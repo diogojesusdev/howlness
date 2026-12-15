@@ -604,7 +604,7 @@ class Store {
           if (event.text.trim()) {
             this.appendItem({
               kind: 'assistant',
-              id: `m_${event.seq}`,
+              id: event.itemId ?? `m_${event.seq}`,
               at: event.at,
               text: event.text,
               model: event.settings?.model ?? this.session(event.sessionId)?.model ?? undefined,

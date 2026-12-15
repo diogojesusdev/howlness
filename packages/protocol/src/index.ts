@@ -2368,7 +2368,7 @@ export type EngineEvent =
   | { type: 'run.end'; sessionId: string; seq: number; at: string; runId: string; reason: 'done' | 'aborted' | 'error'; error?: string; }
   | { type: 'text.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'thinking.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
-  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; settings?: RequestSettings; usage?: RequestUsage; }
+  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; itemId?: string; settings?: RequestSettings; usage?: RequestUsage; }
   | { type: 'tool.start'; sessionId: string; seq: number; at: string; runId: string; callId: string; name: string; title: string; args?: unknown; }
   | { type: 'tool.update'; sessionId: string; seq: number; at: string; runId: string; callId: string; text: string; }
   | { type: 'tool.end'; sessionId: string; seq: number; at: string; runId: string; callId: string; ok: boolean; resultText?: string; durationMs?: number; images?: ToolImage[]; }

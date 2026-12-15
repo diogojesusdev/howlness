@@ -144,6 +144,20 @@ async function runPrompt(session, promptId, text) {
     });
   };
 
+  if (text.includes('[rewrite-output]')) {
+    await streamText(sessionId, JSON.stringify({ decision: 'rewrite-reply', text: 'Checked and rewritten answer.' }));
+    finish('end_turn');
+    return;
+  }
+
+  if (text.includes('[output-check]')) {
+    const redo = text.includes('Continue the task with this feedback');
+    if (redo) await new Promise((resolve) => setTimeout(resolve, 1200));
+    await streamText(sessionId, redo ? 'Checked final answer.' : 'Provisional answer.');
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[inspect-hook]') || text.includes('You are "Secret guard", an agentic hook')) {
     const decision = text.includes('fake-secret-value') ? 'deny' : 'none';
     await streamText(sessionId, JSON.stringify({ decision, reason: 'test decision', prompt: text, mcpServers: session.mcpServers }));

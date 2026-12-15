@@ -1,8 +1,9 @@
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
+import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { HookDefinition, HookInfo, TimelineItem } from '@howlness/protocol';
+import type { EngineEvent, HookDefinition, HookInfo, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 
 /** Agentic hooks against a real engine and the mock model: saved through the API, run at the triggers sessions fire. */
@@ -169,6 +170,102 @@ describe('agentic hooks', () => {
       expect(full.prompt).toContain('<harness_instructions>');
       expect(full.mcpServers.some((server) => server.name === 'howlness')).toBe(true);
     } finally {
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+    }
+  }, 90_000);
+
+  it.each(['copilot', 'openrouter'])('keeps a %s redo in the same running turn and publishes only its accepted answer', async (backend) => {
+    await harness.api('POST', '/api/settings', { backend });
+    const saved = await save(hook({
+      name: 'Check output', triggers: [{ on: 'before-agent-output' }], runAs: 'self-check-wait',
+      prompt: '[output-check] Check before finishing.',
+    }));
+    const events: EngineEvent[] = [];
+    const socket = new WebSocket(`${harness.base.replace('http', 'ws')}/events?token=${harness.token}`);
+    socket.on('message', (data) => events.push(JSON.parse(String(data)) as EngineEvent));
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', resolve);
+      socket.once('error', reject);
+    });
+    try {
+      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: '[output-check] Answer the request.' });
+      await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.from === 'hook');
+      const pending = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
+      expect(pending.items.filter((item) => item.kind === 'assistant')).toEqual([]);
+      const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+      expect(state.sessions.find((item) => item.id === session.id)?.state).toBe('running');
+      expect(events.some((event) => event.sessionId === session.id && event.type === 'run.end')).toBe(false);
+
+      await harness.waitFor(async () => events.find((event) => event.sessionId === session.id && event.type === 'run.end'));
+      const chat = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
+      const answers = chat.items.filter((item) => item.kind === 'assistant');
+      expect(answers).toHaveLength(1);
+      if (backend === 'copilot') expect(answers[0]).toMatchObject({ text: 'Checked final answer.' });
+      const own = events.filter((event) => event.sessionId === session.id);
+      expect(own.filter((event) => event.type === 'run.start')).toHaveLength(1);
+      expect(own.filter((event) => event.type === 'run.end')).toHaveLength(1);
+      const messages = own.filter((event) => event.type === 'message.end' && event.text.trim());
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({ itemId: answers[0]!.id, text: answers[0]!.kind === 'assistant' ? answers[0]!.text : '' });
+      expect(own.indexOf(messages[0]!)).toBeLessThan(own.findIndex((event) => event.type === 'run.end'));
+    } finally {
+      socket.close();
+      await harness.api('DELETE', `/api/hooks/${saved.id}`);
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+    }
+  }, 90_000);
+
+  it('publishes a hook rewrite under the saved answer identity, with its original kept', async () => {
+    await harness.api('POST', '/api/settings', { backend: 'copilot' });
+    const saved = await save(hook({
+      name: 'Rewrite output', triggers: [{ on: 'before-agent-output' }], actions: ['rewrite-reply'],
+      prompt: '[rewrite-output] Rewrite the answer.', runAs: 'oneshot',
+    }));
+    const events: EngineEvent[] = [];
+    const socket = new WebSocket(`${harness.base.replace('http', 'ws')}/events?token=${harness.token}`);
+    socket.on('message', (data) => events.push(JSON.parse(String(data)) as EngineEvent));
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', resolve);
+      socket.once('error', reject);
+    });
+    try {
+      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: 'Answer the request.' });
+      await harness.waitFor(async () => events.find((event) => event.sessionId === session.id && event.type === 'run.end'));
+      const chat = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
+      const answers = chat.items.filter((item) => item.kind === 'assistant');
+      expect(answers).toHaveLength(1);
+      expect(answers[0]).toMatchObject({ text: 'Checked and rewritten answer.', original: expect.any(String), rewrittenBy: ['Rewrite output'] });
+      const messages = events.filter((event) => event.sessionId === session.id && event.type === 'message.end' && event.text.trim());
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({ itemId: answers[0]!.id, text: 'Checked and rewritten answer.' });
+      expect(events.find((event) => event.sessionId === session.id && event.type === 'timeline.item' && event.item.id === answers[0]!.id)).toMatchObject({ item: answers[0] });
+    } finally {
+      socket.close();
+      await harness.api('DELETE', `/api/hooks/${saved.id}`);
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+    }
+  }, 90_000);
+
+  it('stops an output check without publishing its pending answer', async () => {
+    await harness.api('POST', '/api/settings', { backend: 'copilot' });
+    const saved = await save(hook({
+      name: 'Slow output check', triggers: [{ on: 'before-agent-output' }], actions: ['rewrite-reply'],
+      prompt: '[slow] Check the answer.', runAs: 'oneshot',
+    }));
+    try {
+      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: 'Answer the request.' });
+      await waitForItem(harness, session.id, (item) => item.kind === 'hook');
+      const pending = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
+      expect(pending.items.some((item) => item.kind === 'assistant')).toBe(false);
+      await harness.api('POST', `/api/sessions/${session.id}/abort`);
+      await harness.waitFor(async () => {
+        const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+        return state.sessions.find((item) => item.id === session.id)?.state === 'interrupted';
+      });
+      const chat = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
+      expect(chat.items.some((item) => item.kind === 'assistant')).toBe(false);
+    } finally {
+      await harness.api('DELETE', `/api/hooks/${saved.id}`);
       await harness.api('POST', '/api/settings', { backend: 'openrouter' });
     }
   }, 90_000);

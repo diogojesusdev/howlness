@@ -409,6 +409,8 @@ interface LiveSession {
   hookFollowUp?: string[];
   /** Agentic hooks are deciding whether the turn's answer is final (before-agent-output). */
   hookSettling?: boolean;
+  /** The final answer stays private until output hooks accept it. Tool-call commentary is still published live. */
+  pendingReply?: Extract<TimelineItem, { kind: 'assistant' }>;
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -3081,6 +3083,8 @@ export class SessionHost {
     live.runId = shortId('run');
     live.lastText = '';
     live.thinkingText = '';
+    live.pendingReply = undefined;
+    live.hookSettling = false;
     live.providerError = null;
     live.transientAttempts = 0;
     this.#beginTurn(live);
@@ -3184,11 +3188,13 @@ export class SessionHost {
 
   #settle(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
+    if (!aborted && live.hookSettling) return;
     // The agent says it is done: the before-agent-output hooks decide whether that answer is final.
     if (!aborted && !live.hookSettling && this.#hooks?.any('before-agent-output', live.record.scopeId) && !live.record.hookRun && !live.stopBy) {
       live.hookSettling = true;
-      void this.#hooksBeforeOutput(live).finally(() => {
-        live.hookSettling = false;
+      const runId = live.runId;
+      void this.#hooksBeforeOutput(live).catch((error: unknown) => {
+        if (live.running && live.runId === runId) this.#failRun(live, error);
       });
       return;
     }
@@ -3197,10 +3203,11 @@ export class SessionHost {
 
   async #hooksBeforeOutput(live: LiveSession): Promise<void> {
     const record = live.record;
+    const runId = live.runId;
     const reply = live.lastText;
     const result = await this.#fireHooks(record, { trigger: 'before-agent-output', prompt: live.lastPrompt, reply, text: reply });
     // Stopped while the hooks ran: the stop settles the turn.
-    if (!live.running) return;
+    if (!live.running || live.runId !== runId) return;
     if (result.reply && result.reply !== reply) this.#rewriteLastReply(live, reply, result.reply, result.rewrittenBy);
     if (result.redo) {
       const feedback = `${result.redo}\n\nContinue the task with this feedback, then give your final answer again.`;
@@ -3208,12 +3215,16 @@ export class SessionHost {
       this.#timeline.append(record.id, item);
       this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
       live.lastText = '';
+      live.pendingReply = undefined;
       try {
         // The same turn goes on: the session stays running and its clock keeps counting.
         if (live.session) {
-          await live.session.waitForIdle().catch(() => undefined);
+          await live.session.waitForIdle();
+          if (!live.running || live.runId !== runId) return;
+          live.hookSettling = false;
           live.session.prompt(feedback, { expandPromptTemplates: false, source: 'interactive' }).catch((error: unknown) => this.#failRun(live, error));
         } else {
+          live.hookSettling = false;
           void this.#copilotPrompt(live, feedback, []);
         }
         return;
@@ -3222,11 +3233,18 @@ export class SessionHost {
         return;
       }
     }
+    live.hookSettling = false;
     this.#settleNow(live, false);
   }
 
   /** Puts a hook's rewrite in place of the turn's last answer, keeping what the agent wrote one click away. */
   #rewriteLastReply(live: LiveSession, original: string, text: string, by: string[]): void {
+    if (live.pendingReply) {
+      const last = live.pendingReply;
+      live.pendingReply = { ...last, text, original: last.original ?? original, rewrittenBy: [...new Set([...(last.rewrittenBy ?? []), ...by])] };
+      live.lastText = text;
+      return;
+    }
     const items = this.#timeline.list(live.record.id);
     const last = [...items].reverse().find((item) => item.kind === 'assistant');
     if (!last || last.kind !== 'assistant') return;
@@ -3238,6 +3256,9 @@ export class SessionHost {
 
   #settleNow(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
+    if (!aborted && live.pendingReply) this.#publishReply(live, live.pendingReply);
+    live.pendingReply = undefined;
+    live.hookSettling = false;
     this.#clearTransient(live);
     live.running = false;
     const runId = live.runId ?? '';
@@ -3437,6 +3458,8 @@ export class SessionHost {
   #failRun(live: LiveSession, error: unknown): void {
     if (!live.running && !live.settleResolve) return;
     this.#clearTransient(live);
+    live.pendingReply = undefined;
+    live.hookSettling = false;
     const message = error instanceof Error ? error.message : String(error);
     const runId = live.runId ?? '';
     live.running = false;
@@ -3874,6 +3897,26 @@ export class SessionHost {
     this.#timeline.append(live.record.id, { kind: 'thinking', id: timelineItemId('th'), at: nowIso(), text: reasoning });
   }
 
+  #completeMessage(live: LiveSession, text: string, settings: RequestSettings, usage: RequestUsage | undefined, final: boolean): void {
+    const item: Extract<TimelineItem, { kind: 'assistant' }> = {
+      kind: 'assistant', id: timelineItemId('a'), at: nowIso(), text,
+      model: live.record.model ?? undefined, settings, usage,
+    };
+    if (final && text.trim() && this.#hooks?.any('before-agent-output', live.record.scopeId) && !live.record.hookRun && !live.stopBy) {
+      live.pendingReply = item;
+      // Clear the provisional stream while the session remains running; only the accepted answer becomes a row.
+      this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage });
+      return;
+    }
+    this.#publishReply(live, item);
+  }
+
+  #publishReply(live: LiveSession, item: Extract<TimelineItem, { kind: 'assistant' }>): void {
+    if (item.text.trim()) this.#timeline.append(live.record.id, item);
+    this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, settings: item.settings, usage: item.usage });
+    if (item.original !== undefined) this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });
+  }
+
   // ---------- events ----------
 
   #onEvent(live: LiveSession, event: AgentSessionEvent): void {
@@ -3907,18 +3950,7 @@ export class SessionHost {
           live.providerError = failure ? friendlyProviderError(failure, openRouterKey()) : null;
           const usage = requestUsage(message.usage);
           const settings = this.#requestSnapshot(live, record);
-          if (text.trim()) {
-            this.#timeline.append(sessionId, {
-              kind: 'assistant',
-              id: timelineItemId('a'),
-              at: nowIso(),
-              text,
-              model: record.model ?? undefined,
-              settings,
-              usage,
-            });
-          }
-          this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text, settings, usage });
+          this.#completeMessage(live, text, settings, usage, message.stopReason !== 'toolUse' && !failure);
           this.#usage(live, message.usage);
         }
         return;
@@ -4086,18 +4118,7 @@ export class SessionHost {
         live.lastText = event.text;
         const usage = this.#copilotCallUsage(live);
         const settings = this.#requestSnapshot(live, record);
-        if (event.text.trim()) {
-          this.#timeline.append(sessionId, {
-            kind: 'assistant',
-            id: timelineItemId('a'),
-            at: nowIso(),
-            text: event.text,
-            model: record.model ?? undefined,
-            settings,
-            usage,
-          });
-        }
-        this.#hub.publish({ type: 'message.end', sessionId, runId: live.runId ?? '', text: event.text, settings, usage });
+        this.#completeMessage(live, event.text, settings, usage, event.final);
         return;
       }
       case 'tool.start': {

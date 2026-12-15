@@ -39,6 +39,10 @@ checked against, not built-in content.
 
 Known gap, unchanged: Copilot CLI tools that never ask for permission (most reads) are invisible to `before-tool-call`.
 
+Output checks keep the session working until they finish. The final answer is added to the chat only after
+`before-agent-output` accepts it; a redo replaces the pending answer instead of showing both attempts.
+Rewrites keep the same message identity in the live chat and saved history, with the original available on that row.
+
 ## 2. Triggers
 
 Grouped the way the tab groups them: by when they happen in a session.

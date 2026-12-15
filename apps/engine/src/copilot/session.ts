@@ -216,7 +216,7 @@ export class CopilotSession {
         { sessionId: this.id, prompt },
         0,
       );
-      this.#flushSegment();
+      this.#flushSegment(true);
       const usage = usageFromPrompt(result);
       if (usage) this.#emit({ type: 'usage', usage });
       return {
@@ -489,10 +489,10 @@ export class CopilotSession {
     }
   }
 
-  #flushSegment(): void {
+  #flushSegment(final = false): void {
     const text = this.#segment;
     this.#segment = '';
-    if (text.trim()) this.#emit({ type: 'assistant.end', text });
+    if (text.trim()) this.#emit({ type: 'assistant.end', text, final });
   }
 
   #emit(event: CopilotEvent): void {
