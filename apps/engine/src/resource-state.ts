@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { AssetOrigin, ResourceKind } from '@howlness/protocol';
-import { OPT_IN_SKILL_NAMES } from './builtin.js';
+import { OPT_IN_SKILL_NAMES, WORKSPACE_DEFAULT_SKILL_NAMES } from './builtin.js';
 import { copilotDisabledNames } from './copilot/resources.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
@@ -14,7 +14,8 @@ import { readJson, writeJson } from './store.js';
  * (`copilot skill|mcp enable|disable`, and `subagents.disabledSubagents` in its
  * settings.json for agents), so both tools agree. Keys are `<origin>:<id>`, so a user skill and a
  * Copilot skill with the same name switch independently. Builtins are never
- * disabled, except the few that ship switched off (`optIn`), which are listed in `enabledOptIn` once switched on.
+ * disabled, except opt-in skills: enabledOptIn records an explicit on choice. For workspace-dependent defaults,
+ * disabled.skill also records an explicit off choice so a store default cannot undo it.
  */
 interface StateFile {
   seeded?: boolean;
@@ -61,8 +62,14 @@ function save(state: StateFile): void {
   writeJson(stateFile(), state);
 }
 
-export function isDisabled(kind: ResourceKind, origin: AssetOrigin, id: string): boolean {
-  if (origin === 'builtin') return isOptInBuiltin(kind, id) && !(load().enabledOptIn ?? []).includes(id);
+export function isDisabled(kind: ResourceKind, origin: AssetOrigin, id: string, defaultOn = false): boolean {
+  if (origin === 'builtin') {
+    if (!isOptInBuiltin(kind, id)) return false;
+    const state = load();
+    if ((state.enabledOptIn ?? []).includes(id)) return false;
+    if (state.disabled[kind].includes(key(origin, id))) return true;
+    return !defaultOn;
+  }
   return load().disabled[kind].includes(key(origin, id));
 }
 
@@ -76,9 +83,24 @@ export function setDisabled(kind: ResourceKind, origin: AssetOrigin, ids: string
   const state = load();
   if (origin === 'builtin') {
     const on = new Set(state.enabledOptIn ?? []);
-    const changed = ids.filter((id) => isOptInBuiltin(kind, id) && (disabled ? on.delete(id) : !on.has(id) && Boolean(on.add(id))));
+    const off = new Set(state.disabled[kind]);
+    const changed: string[] = [];
+    for (const id of ids) {
+      if (!isOptInBuiltin(kind, id)) continue;
+      const entry = key(origin, id);
+      let updated = disabled ? on.delete(id) : !on.has(id);
+      if (!disabled) on.add(id);
+      if (WORKSPACE_DEFAULT_SKILL_NAMES.has(id)) {
+        if (disabled && !off.has(entry)) {
+          off.add(entry);
+          updated = true;
+        } else if (!disabled && off.delete(entry)) updated = true;
+      }
+      if (updated) changed.push(id);
+    }
     if (changed.length) {
       state.enabledOptIn = [...on].sort();
+      state.disabled[kind] = [...off].sort();
       save(state);
     }
     return changed;

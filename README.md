@@ -25,6 +25,10 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
 - **Personas, skills and MCP servers** — built-in and your own personas (Copilot `.agent.md` agent files) and `SKILL.md` skills (project, personal
   or installed from GitHub), and stdio or HTTP MCP servers in the Copilot `mcpServers` format, with a trust step for a
   project's `.mcp.json`.
+- **Built-in craft skills** — `ui-ux-craft` is on by default, with its design patterns, critique rubric and browser audit.
+  The PR title/description writer ships as `pr-description`, with its template and Mermaid guide. It defaults on only
+  in recognized OpenSpec stores (`openspec/` plus `.openspec-store/store.yaml` with a store id), not ordinary code repos.
+  Explicit Configure and workspace capability choices take precedence; personal and project skills still override built-ins.
 - **Per-session control** — model, reasoning effort, context size and skills, with USD cost per session and per workspace.
 - **Agentic hooks** — your own prompts or commands at moments of a session (a tool call, the final answer, a commit, a
   budget, a schedule…) that may allow, deny, rewrite, send the agent back or act; scoped to repos or folders, fail-open,

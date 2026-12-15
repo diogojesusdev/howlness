@@ -6,6 +6,7 @@ import { AssetError, assertAssetName } from './assets.js';
 import { BUILTIN_SKILLS, BUILTIN_SKILL_NAMES, OPT_IN_SKILL_NAMES } from './builtin.js';
 import { readFrontmatter, stringField, writeFrontmatter } from './frontmatter.js';
 import { fetchGithubSkill } from './asset-github.js';
+import { findRoot } from './features/openspec/detect.js';
 import { resourceOn } from './capability-scope.js';
 import { copilotSkillRoot } from './copilot/resources.js';
 import { userResourcePath } from './home.js';
@@ -102,25 +103,30 @@ function findSkillFiles(dir: string, depth = 0): string[] {
   return found;
 }
 
+function writeBuiltinFiles(dir: string, files: Readonly<Record<string, string>>, overwrite = true): void {
+  for (const [relative, content] of Object.entries(files)) {
+    const file = path.join(dir, relative);
+    if (fs.existsSync(file) && (!overwrite || fs.readFileSync(file, 'utf8') === content)) continue;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content, 'utf8');
+  }
+}
+
+function copyBuiltinCompanions(name: string, dir: string): void {
+  const files = BUILTIN_SKILLS.find((skill) => skill.name === name)?.files;
+  if (files) writeBuiltinFiles(dir, files, false);
+}
+
 export function ensureBuiltinSkills(): void {
   const root = builtinSkillRoot().dir;
   if (builtinsReadyFor === root) return;
-  builtinsReadyFor = root;
   fs.mkdirSync(root, { recursive: true });
   const keep = new Set<string>();
   for (const skill of BUILTIN_SKILLS) {
     keep.add(skill.name);
     const dir = path.join(root, skill.name);
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, 'SKILL.md');
-    let current = '';
-    try {
-      current = fs.readFileSync(file, 'utf8');
-    } catch {
-      // written below
-    }
     const content = writeFrontmatter({ name: skill.name, description: skill.description }, skill.content);
-    if (current !== content) fs.writeFileSync(file, content, 'utf8');
+    writeBuiltinFiles(dir, { ...skill.files, 'SKILL.md': content });
   }
   // Drop embedded skills that this version no longer ships.
   let entries: fs.Dirent[] = [];
@@ -132,6 +138,7 @@ export function ensureBuiltinSkills(): void {
   for (const entry of entries) {
     if (entry.isDirectory() && !keep.has(entry.name)) fs.rmSync(path.join(root, entry.name), { recursive: true, force: true });
   }
+  builtinsReadyFor = root;
 }
 
 /** The effective skill inventory: project wins over user, user wins over howlness. `scopeId` adds that workspace's
@@ -150,7 +157,9 @@ export function listSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
       const skill = readSkillFile(file, root.origin, root.label, fallback);
       if (!skill || seen.has(skill.name)) continue;
       seen.add(skill.name);
-      if (!resourceOn('skill', skill.origin, skill.name, scopeId)) skill.disabled = true;
+      const builtin = skill.origin === 'builtin' ? BUILTIN_SKILLS.find((entry) => entry.name === skill.name) : undefined;
+      const defaultOn = builtin?.defaultFor === 'openspec-store' && Boolean(cwd && findRoot(cwd)?.storeId);
+      if (!resourceOn('skill', skill.origin, skill.name, scopeId, defaultOn)) skill.disabled = true;
       if (skill.origin === 'builtin' && OPT_IN_SKILL_NAMES.has(skill.name)) skill.optIn = true;
       skills.push(skill);
     }
@@ -178,9 +187,9 @@ export function scanSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
  * `/skill:name` because PI only expands one command when the text starts with
  * it, and our prompt has more than that.
  */
-export function forceSkillPrompt(cwd: string, names: string[]): string {
+export function forceSkillPrompt(cwd: string, names: string[], scopeId?: string | null): string {
   if (names.length === 0) return '';
-  const available = listSkills(cwd);
+  const available = listSkills(cwd, scopeId);
   const blocks: string[] = [];
   for (const name of names) {
     const skill = available.find((entry) => entry.name === name);
@@ -340,6 +349,7 @@ export function saveSkill(input: {
     throw new AssetError(`A skill named "${name}" already exists.`, 409);
   }
   const text = input.content.endsWith('\n') ? input.content : `${input.content}\n`;
+  if (target === 'user' && BUILTIN_SKILL_NAMES.has(name) && isManagedUserSkill(file)) copyBuiltinCompanions(name, dir);
   if (target === 'user' && isUnder(copilotSkillRoot(), file)) {
     writeTrackedFile(file, text);
   } else {
@@ -396,6 +406,7 @@ export function restoreSkill(name: string, cwd = ''): boolean {
   if (text !== undefined) {
     const file = path.join(userSkillRoot().dir, name, 'SKILL.md');
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    copyBuiltinCompanions(name, path.dirname(file));
     fs.writeFileSync(file, text, 'utf8');
     invalidateSkills();
     return true;

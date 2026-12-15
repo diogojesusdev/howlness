@@ -165,6 +165,16 @@ describe('MCP servers per workspace', () => {
 });
 
 describe('the workspace view', () => {
+  it('shows the store-only PR default as inherited and follows workspace overrides', () => {
+    write(path.join(cwd, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
+    write(path.join(cwd, '.openspec-store', 'store.yaml'), 'id: planning-store\n');
+    const view = () => scopeCapabilitiesView(cwd, {}, A, []).skills.find((entry) => entry.id === 'pr-description');
+    expect(view()).toMatchObject({ inherited: 'on', override: null, effective: 'on' });
+    setScopeCapability(A, 'skill', 'builtin', 'pr-description', 'off');
+    expect(view()).toMatchObject({ inherited: 'on', override: 'off', effective: 'off' });
+    expect(listSkills(cwd, A).find((entry) => entry.name === 'pr-description')?.disabled).toBe(true);
+  });
+
   it('shows what Configure says, what this workspace says, and the result', () => {
     setDisabled('skill', 'project', ['only-here'], true);
     setScopeCapability(A, 'skill', 'project', 'only-here', 'on');

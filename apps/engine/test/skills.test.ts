@@ -3,7 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
-import { forceSkillPrompt, installSkillFromGithub, invalidateSkills, listSkills, readSkill, revertSkill, saveSkill, skillPaths, skillRead } from '../src/skills.js';
+import { disabledSkillFiles, forceSkillPrompt, installSkillFromGithub, invalidateSkills, listSkills, readSkill, restoreSkill, revertSkill, saveSkill, skillPaths, skillRead } from '../src/skills.js';
+import { setScopeCapability } from '../src/capability-scope.js';
+import { setDisabled } from '../src/resource-state.js';
 
 let root = '';
 let cwd = '';
@@ -21,11 +23,13 @@ beforeEach(() => {
   cwd = path.join(root, 'repo');
   fs.mkdirSync(cwd, { recursive: true });
   process.env.HOWLNESS_DATA_DIR = path.join(root, 'data');
+  vi.stubEnv('COPILOT_HOME', path.join(root, 'copilot'));
   invalidateSkills();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   delete process.env.HOWLNESS_DATA_DIR;
   fs.rmSync(root, { recursive: true, force: true });
   invalidateSkills();
@@ -53,13 +57,85 @@ describe('skill library', () => {
     expect(forceSkillPrompt(cwd, ['pr-review'])).toContain('## Review template');
   });
 
-  it('ships pr-description for the OpenSpec Open PR stage, written for gh and without MAI specifics', () => {
+  it('ships the PR writer with its template and Mermaid guide, without company-specific settings', () => {
     const found = listSkills(cwd).find((entry) => entry.name === 'pr-description');
     expect(found?.origin).toBe('builtin');
     const body = fs.readFileSync(found!.path, 'utf8');
     expect(body).toMatch(/gh pr create --base <base>/);
-    expect(body).toMatch(/## Description template/);
+    expect(body).toMatch(/docs\/PR-TEMPLATE\.md/);
+    const references = ['docs/PR-TEMPLATE.md', 'docs/MERMAID.md'];
+    for (const reference of references) {
+      const content = fs.readFileSync(path.join(path.dirname(found!.path), reference), 'utf8');
+      expect(content.length).toBeGreaterThan(0);
+      expect(content).not.toMatch(/MAI Workstation|bmw|SPRINT|atc\./i);
+    }
     expect(body).not.toMatch(/MAI Workstation|bmw|SPRINT|Jira|atc\./i);
+  });
+
+  it('enables UI/UX craft by default and refreshes all its supporting files', () => {
+    const dir = path.join(root, 'data', '.builtin', 'skills', 'ui-ux-craft');
+    write(path.join(dir, 'PATTERNS.md'), 'outdated bundled reference');
+    const found = listSkills(cwd).find((entry) => entry.name === 'ui-ux-craft')!;
+    expect(found.origin).toBe('builtin');
+    expect(found.disabled).toBeUndefined();
+    const body = fs.readFileSync(found.path, 'utf8');
+    for (const reference of ['PATTERNS.md', 'RUBRIC.md', 'audit.js']) {
+      expect(body).toContain(reference);
+      const content = fs.readFileSync(path.join(dir, reference), 'utf8');
+      expect(content).not.toContain('outdated bundled reference');
+      expect(content.length).toBeGreaterThan(0);
+    }
+    expect(forceSkillPrompt(cwd, ['ui-ux-craft'])).toContain('## 5. Critique');
+  });
+
+  it('defaults the PR writer off outside recognized OpenSpec stores', () => {
+    for (const folder of [cwd, path.join(root, 'specs'), path.join(root, 'product-specs')]) {
+      write(path.join(folder, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
+      const found = listSkills(folder).find((entry) => entry.name === 'pr-description')!;
+      expect(found.disabled).toBe(true);
+      expect(disabledSkillFiles(folder).has(found.path)).toBe(true);
+      expect(forceSkillPrompt(folder, ['pr-description'])).toBe('');
+    }
+  });
+
+  it('enables the PR writer in stores and respects workspace and global choices', () => {
+    write(path.join(cwd, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
+    write(path.join(cwd, '.openspec-store', 'store.yaml'), 'id: planning-store\n');
+    const writer = () => listSkills(cwd, 'store-scope').find((entry) => entry.name === 'pr-description')!;
+    expect(writer().disabled).toBeUndefined();
+    expect(disabledSkillFiles(cwd, 'store-scope').has(writer().path)).toBe(false);
+    expect(forceSkillPrompt(cwd, ['pr-description'], 'store-scope')).toContain('# PR Title and Description Writing');
+
+    setScopeCapability('store-scope', 'skill', 'builtin', 'pr-description', 'off');
+    invalidateSkills();
+    expect(writer().disabled).toBe(true);
+    expect(forceSkillPrompt(cwd, ['pr-description'], 'store-scope')).toBe('');
+    setScopeCapability('store-scope', 'skill', 'builtin', 'pr-description', null);
+    setDisabled('skill', 'builtin', ['pr-description'], true);
+    invalidateSkills();
+    expect(writer().disabled).toBe(true);
+    setScopeCapability('store-scope', 'skill', 'builtin', 'pr-description', 'on');
+    invalidateSkills();
+    expect(writer().disabled).toBeUndefined();
+
+    setDisabled('skill', 'builtin', ['pr-description'], false);
+    invalidateSkills();
+    expect(listSkills(path.join(root, 'ordinary')).find((entry) => entry.name === 'pr-description')?.disabled).toBeUndefined();
+  });
+
+  it('keeps companion references available when editing, reverting and restoring a builtin', () => {
+    const builtin = readSkill(cwd, 'ui-ux-craft');
+    saveSkill({ cwd, name: builtin.name, content: builtin.content.replace('## 1. Ground', '## 1. My house style'), target: 'user' });
+    const edited = listSkills(cwd).find((entry) => entry.name === builtin.name)!;
+    const reference = path.join(path.dirname(edited.path), 'PATTERNS.md');
+    expect(fs.existsSync(reference)).toBe(true);
+    write(reference, 'my customized patterns');
+    saveSkill({ cwd, name: builtin.name, content: builtin.content, target: 'user' });
+    expect(fs.readFileSync(reference, 'utf8')).toBe('my customized patterns');
+    expect(revertSkill(builtin.name)).toBe(true);
+    expect(restoreSkill(builtin.name)).toBe(true);
+    expect(fs.existsSync(reference)).toBe(true);
+    expect(fs.existsSync(path.join(path.dirname(reference), 'audit.js'))).toBe(true);
   });
 
   it('finds project skills in the Copilot and Agent Skills folders', () => {

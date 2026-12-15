@@ -362,8 +362,8 @@ export function provideHookCapabilities(list: () => HookCapabilitySource[]): voi
 }
 
 /** What one row of a workspace's Capabilities tab says: Configure's answer, this workspace's, and the result. */
-function row(kind: 'skill' | 'agent' | 'mcp', origin: ScopeCapabilityRow['origin'], id: string, scopeId: string, extra: Partial<ScopeCapabilityRow> = {}): ScopeCapabilityRow {
-  const inherited = configuredOn(kind, origin, id) ? 'on' : 'off';
+function row(kind: 'skill' | 'agent' | 'mcp', origin: ScopeCapabilityRow['origin'], id: string, scopeId: string, extra: Partial<ScopeCapabilityRow> = {}, inheritedOn = configuredOn(kind, origin, id)): ScopeCapabilityRow {
+  const inherited = inheritedOn ? 'on' : 'off';
   const override = scopeOverrideValue(kind, origin, id, scopeId);
   return { kind, id, origin, inherited, override, effective: override ?? inherited, ...extra };
 }
@@ -375,7 +375,7 @@ function row(kind: 'skill' | 'agent' | 'mcp', origin: ScopeCapabilityRow['origin
 export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'], scopeId: string, tools: CliToolStatus[]): ScopeCapabilities {
   return {
     scopeId,
-    skills: listSkills(cwd).map((skill) => row('skill', skill.origin, skill.name, scopeId, { description: skill.description, ...(skill.overridesBuiltin ? { howlness: true } : {}) })),
+    skills: listSkills(cwd).map((skill) => row('skill', skill.origin, skill.name, scopeId, { description: skill.description, ...(skill.overridesBuiltin ? { howlness: true } : {}) }, !skill.disabled)),
     agents: listAgents(cwd).map((agent) => row('agent', agent.origin ?? 'builtin', agent.id, scopeId, { description: agent.description, ...(agent.overridesBuiltin ? { howlness: true } : {}) })),
     mcp: listMcpServers(cwd).map((server) => row('mcp', server.origin, server.name, scopeId, {
       // A project server runs only once it is trusted; an override alone starts nothing.

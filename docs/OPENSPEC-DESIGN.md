@@ -725,8 +725,10 @@ directory rules are unchanged (no `--add-dir`; howlness has no generic hook for 
 the read-only policy only applies to review sessions).
 
 **Open PR (4.2):** unhidden, an `extra` of the Propose step. Its skill resolves as before and falls back to the
-new `bundled` stage field: the builtin **`pr-description`** skill (MAI's `pr-description-title-writer` + PR
-template, rewritten for `gh`, no Jira/SPRINT/BMW). Gated in the engine and the buttons by `openPrGate`: the store
+new `bundled` stage field: the builtin **`pr-description`** skill (adapted from `pr-title-description-writing`,
+with its PR template and Mermaid guide, using the actual repository and tracker hosts). It defaults on in recognized
+OpenSpec stores only; explicit Configure and workspace choices take precedence.
+Gated in the engine and the buttons by `openPrGate`: the store
 folder must be a git repo with a GitHub `origin` ("needs a GitHub remote…"). The prompt commits the change's
 OpenSpec files on the change's branch (switching to it first) and opens or updates the PR there.
 **PR chips** come from `GitHubHosts.prFor` (passed to `registerOpenSpec` as `prFor`; cached 30 s): the store's PR

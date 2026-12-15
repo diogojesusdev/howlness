@@ -123,14 +123,14 @@ export function scopeOverrideValue(kind: ScopeResourceKind, origin: AssetOrigin,
 }
 
 /** What Configure says on its own, before any workspace override. */
-export function configuredOn(kind: ResourceKind, origin: AssetOrigin, id: string): boolean {
-  return !isDisabled(kind, origin, id);
+export function configuredOn(kind: ResourceKind, origin: AssetOrigin, id: string, defaultOn = false): boolean {
+  return !isDisabled(kind, origin, id, defaultOn);
 }
 
 /** Whether a session of `scopeId` has this resource: its workspace's override, else Configure. */
-export function resourceOn(kind: ResourceKind, origin: AssetOrigin, id: string, scopeId?: string | null): boolean {
+export function resourceOn(kind: ResourceKind, origin: AssetOrigin, id: string, scopeId?: string | null, defaultOn = false): boolean {
   const override = scopeOverrideValue(kind, origin, id, scopeId);
-  return override ? override === 'on' : configuredOn(kind, origin, id);
+  return override ? override === 'on' : configuredOn(kind, origin, id, defaultOn);
 }
 
 /** The mode this workspace pins for a CLI tool, or null when it inherits Configure's. */

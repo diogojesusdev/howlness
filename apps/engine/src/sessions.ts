@@ -3657,7 +3657,7 @@ export class SessionHost {
   ): Promise<string> {
     const parts: string[] = [];
     const record = live.record;
-    const forced = forceSkillPrompt(record.cwd, record.skills);
+    const forced = forceSkillPrompt(record.cwd, record.skills, record.scopeId);
     if (forced) parts.push(forced);
     // Composed per turn, so a mode picked mid-session applies from the next message.
     const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
