@@ -54,8 +54,8 @@ async function openScope(page: Page): Promise<void> {
   await showSessions(page);
 }
 
-/** Unfolds the workspace's session list in the rail. A click on the row of the workspace that is already selected and
- *  open folds it, so after a reload (which keeps the selection) the click in openScope can leave it folded. */
+/** Unfolds the workspace's session list in the rail. A click on a workspace row flips its list, so after a reload
+ *  (which keeps the selection and what was open) the click in openScope can leave it folded. */
 async function showSessions(page: Page): Promise<void> {
   const show = page.getByRole('button', { name: `Show sessions in ${scopeName}` });
   if (await show.count()) await show.first().click();

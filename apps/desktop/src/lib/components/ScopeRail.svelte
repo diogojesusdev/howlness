@@ -393,13 +393,10 @@ function startIn(id: string) {
   store.newSessionIn(id);
 }
 
+/** A click on a workspace row always flips its list; a row that is not the open workspace is also opened. */
 function clickScope(scope: Scope) {
-  if (store.scopeId === scope.id && isOpen(scope)) {
-    toggleOpen(scope);
-    return;
-  }
-  setExpanded({ ...expanded, [scope.id]: true });
-  void openWorkspace(scope.id);
+  toggleOpen(scope);
+  if (store.scopeId !== scope.id) void openWorkspace(scope.id);
 }
 
 /** A workspace row opens the workspace's orchestrator (the one its Orchestrator button opens); if that fails, the workspace itself. */
