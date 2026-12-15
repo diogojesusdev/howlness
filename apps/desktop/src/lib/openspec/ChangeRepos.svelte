@@ -36,7 +36,8 @@ import { lastSeen, remember } from './lastSeen';
  * and "Add" puts back a howlness repo or folder that was removed. One repo of
  * its own (a plain OpenSpec root): this folder. The env-wide buttons and the
  * services of no repo (`EnvBar`) sit above the repos, in their own Env section,
- * and the `top` snippet (the Checks) is drawn above that: checks, env, code.
+ * with unmatched services shown only when the change has a code repo. The
+ * `top` snippet (the Checks) is drawn above that: checks, env, code.
  */
 let { scopeId, change, featureEnv = null, top }: { scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet } = $props();
 
@@ -249,7 +250,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {@render top?.()}
 
 {#if envShown}
-  <EnvBar {env} other={groups.other} {featureEnv} {mode} {shortNames}>
+  <EnvBar {env} other={groups.other} showOther={!!repos?.repos.length} {featureEnv} {mode} {shortNames}>
     {#snippet tabs()}
       <div class="os-envtabs" role="tablist" aria-label="Environment">
         {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}

@@ -20,7 +20,7 @@ import TextOverlay from './TextOverlay.svelte';
  * Local | Feature env switch) is drawn under the toolbar: its buttons apply to
  * both environments, each behaving a little differently.
  */
-let { env, other, featureEnv = null, mode = null, tabs, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; tabs?: Snippet; shortNames?: ReadonlyMap<string, string> } = $props();
+let { env, other, showOther = false, featureEnv = null, mode = null, tabs, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; showOther?: boolean; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; tabs?: Snippet; shortNames?: ReadonlyMap<string, string> } = $props();
 
 const status = $derived(env.env);
 const remote = $derived(status?.services.filter((service) => service.remote) ?? []);
@@ -100,7 +100,7 @@ function startPair() {
     {#if status.error}
       <div class="os-banner err small" role="alert">{status.error}</div>
     {/if}
-    {#if otherCount > 0}
+    {#if showOther && otherCount > 0}
       <div class="os-env-sub">Other services</div>
       <EnvLines {env} group={other} {featureEnv} named {mode} {shortNames} />
     {/if}

@@ -66,7 +66,7 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
 
-test('the Code row lists the env services and the PR comments under their repo, with Start/Stop and Triage', async ({ page }) => {
+test('the Code row lists env services and PR comments, hiding Other services until a code repo is picked', async ({ page }, testInfo) => {
   test.setTimeout(240_000);
   // The store is its own code repo, on the change's branch, with a GitHub remote (the fake gh has PR #5 for it).
   const git = (args: string[]) => execFileSync('git', ['-C', storeDir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
@@ -95,6 +95,7 @@ test('the Code row lists the env services and the PR comments under their repo, 
   fs.writeFileSync(path.join(envDir, 'env.json'), JSON.stringify({
     services: [
       { name: 'api', repo: 'acme/specs', port, health: `http://127.0.0.1:${port}/`, start: { command: `${node} server.cjs` }, stop: { command: `${node} stop.cjs` } },
+      { name: 'unmatched-local' },
       { name: 'ft-api', remote: true, url: 'https://ft.example.com/api', namespace: 'ft', deployment: 'api' },
     ],
     // A cluster setting the app reads itself with its check script (the recorded state is the opposite on purpose).
@@ -123,6 +124,10 @@ test('the Code row lists the env services and the PR comments under their repo, 
   servicePid = Number(fs.readFileSync(path.join(envDir, 'server.pid'), 'utf8'));
   await expect(stop).toBeVisible();
   const envBar = panel.getByRole('region', { name: 'Environment', exact: true });
+  const other = envBar.getByRole('list', { name: 'Other services' });
+  await expect(repos).toContainText('No code repo is picked');
+  await expect(other).toHaveCount(0);
+  await envBar.screenshot({ path: testInfo.outputPath('env-no-code-repos.png') });
   await envBar.getByRole('button', { name: /Runbook/ }).click();
   const runbook = page.getByRole('dialog', { name: 'RUNBOOK.md' });
   await expect(runbook).toContainText('Start the api with');
@@ -131,13 +136,23 @@ test('the Code row lists the env services and the PR comments under their repo, 
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
   await expect(start).toBeVisible();
 
-  // The feature deployment and the cluster link match no repo: they are under Other services, the link read live by its check script.
   await envBar.getByRole('tab', { name: /Feature env/ }).click();
-  const other = envBar.getByRole('list', { name: 'Other services' });
+  await expect(other).toHaveCount(0);
+
+  // Once there is a code repo, unmatched services and links appear under Other services again.
+  const codeDir = path.join(path.dirname(workspace), 'env-code-repo');
+  fs.mkdirSync(codeDir, { recursive: true });
+  await api('PUT', `${changeBase}/repos`, { repos: [{ kind: 'folder', path: codeDir }] });
   const cluster = other.locator('.os-env-link', { hasText: 'ft-ui → ft-api' });
   await expect(cluster.locator('.os-env-chip')).toHaveText('live', { timeout: 45_000 });
   await expect(cluster.locator('.os-env-state')).toHaveText('linked');
   await expect(other.locator('[data-service="ft-api"]')).toBeVisible();
+  await envBar.getByRole('tab', { name: /^Local/ }).click();
+  await expect(other.locator('[data-service="unmatched-local"]')).toBeVisible();
+  await envBar.screenshot({ path: testInfo.outputPath('env-code-repo-picked.png') });
+  await api('PUT', `${changeBase}/repos`, { repos: [] });
+  await expect(repos).toContainText('No code repo is picked');
+  await expect(other).toHaveCount(0);
 
   // No Code reviews list in the column any more.
   await expect(panel.getByRole('region', { name: 'Code reviews' })).toHaveCount(0);

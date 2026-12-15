@@ -872,6 +872,7 @@ detail): Code reviews, PR comments, then Local env.
 - **UI** (`LocalEnvSection`): hidden until env.json, its error or RUNBOOK.md exists; services with a status dot, port,
   open link, log, Start/Stop; **Start all** when env.json has `start`; Runbook in an overlay; a "Feature deployment"
   list (read-only) and Links with Link/Unlink for file links ("cluster" for ConfigMap links). Polls every 10 s.
+  Unmatched services and links appear under **Other services** only when the change has a code repo.
 
 **5.3 Kubernetes MCP, opt-in** (port of MAI's `src/copilot/kubernetesMcp.js`).
 - **Generic per-session MCP allowlist (core hook):** an MCP server entry may say `onRequest: true`; it is then attached
