@@ -29,7 +29,6 @@ import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import BranchPicker from './BranchPicker.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
-import { sessionArtifactList, workspaceArtifactCount } from '../sessionArtifacts';
 import { screens } from '../screens';
 import { sourceColumns, sourceWarnings } from '../sourceControl';
 import { terminals } from '../terminals.svelte';
@@ -261,23 +260,10 @@ $effect(() => {
   if (id) untrack(() => void store.loadMemoryCount(id));
 });
 /**
- * What the session published: the side panel lists it, and the panel exists only when there is something in it (an
- * OpenSpec workspace, or a session with at least one artifact). An artifact of another session that was asked to open
- * in the panel counts, so a link to it still has a panel to open in.
+ * The side panel is there in every workspace, empty or not: its Session artifacts tab is the one place a session's
+ * work shows up, and a panel that appears only once something was published hides exactly where to look.
  */
-const sessionArtifacts = $derived(sessionArtifactList({
-  scopeId: scope?.id ?? '',
-  sessionId: store.sessionId,
-  loadedScope: store.artifactsScope,
-  artifacts: store.repoArtifacts,
-  pinnedId: store.pendingArtifact?.panel ? store.pendingArtifact.id : null,
-}));
-/**
- * The workspace's artifacts, for a session that published none: the tab is the way to them from the chat, so a
- * workspace that has any artifact keeps the panel (an artifact of a deleted session is still the user's).
- */
-const workspaceArtifacts = $derived(workspaceArtifactCount(scope?.id ?? '', store.artifactsScope, store.repoArtifacts));
-const showSidePanel = $derived(!!scope && (!!scope.openspec || sessionArtifacts.length > 0 || workspaceArtifacts > 0));
+const showSidePanel = $derived(!!scope);
 
 // OpenSpec folders: the change the OpenSpec progress column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);

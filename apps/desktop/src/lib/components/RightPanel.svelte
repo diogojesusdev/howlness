@@ -50,10 +50,9 @@ const list = $derived(sessionArtifactList({
   artifacts: store.repoArtifacts,
   pinnedId,
 }));
-/** The workspace's artifacts: what the tab says this session has none of, and what keeps the tab there at all. */
+/** The workspace's artifacts: what the empty state of this session's tab points at. */
 const workspaceArtifacts = $derived(workspaceArtifactCount(scopeId, store.artifactsScope, store.repoArtifacts));
-const hasArtifactsTab = $derived(list.length > 0 || workspaceArtifacts > 0);
-const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab }));
+const tabs = $derived(panelTabs({ openspec }));
 const active = $derived(resolveTab(tabs, picked));
 const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
@@ -181,7 +180,7 @@ function seenNow(artifact: RepoArtifact): void {
   <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
       ...(openspec ? [{ id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }] : []),
-      ...(hasArtifactsTab ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
+      { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },
     ]}
     {edge} {body} />
 {/if}

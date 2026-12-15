@@ -98,9 +98,15 @@ function pick(artifact: RepoArtifact): void {
   </div>
   <ArtifactViewer {scopeId} artifact={selected} compact onRead={onSeen} />
 {:else if list.length === 0}
+  <!-- The tab is always here, so the empty state has to say what would fill it: nothing published in this workspace
+       yet is not the same as nothing in this session, and only the first needs an explanation. -->
   <div class="sa-empty">
-    <p>This session published nothing. The workspace has {workspaceArtifacts} artifact{workspaceArtifacts === 1 ? '' : 's'}.</p>
-    <Button size="sm" variant="ghost" icon="artifact" title="Open every artifact of this workspace" onclick={() => (store.scopeView = 'repoArtifacts')}>Open the workspace's Artifacts</Button>
+    {#if workspaceArtifacts > 0}
+      <p>This session published nothing. The workspace has {workspaceArtifacts} artifact{workspaceArtifacts === 1 ? '' : 's'}.</p>
+      <Button size="sm" variant="ghost" icon="artifact" title="Open every artifact of this workspace" onclick={() => (store.scopeView = 'repoArtifacts')}>Open the workspace's Artifacts</Button>
+    {:else}
+      <p>Nothing published yet. What the agent makes for you to look at — a mockup, a report, a plan — shows up here, ready to read and quote into the chat.</p>
+    {/if}
   </div>
 {:else}
   <ul class="sa-index" aria-label="Artifacts of this session">

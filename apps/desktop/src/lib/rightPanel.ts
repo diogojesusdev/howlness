@@ -10,20 +10,19 @@
  */
 export type PanelTab = 'openspec' | 'artifacts';
 
-/** Which tabs a workspace and its session give the panel. */
+/** Which tabs a workspace gives the panel. */
 export interface PanelLayout {
   /** The workspace is an OpenSpec root. */
   openspec: boolean;
-  /** This session published at least one artifact. */
-  artifacts: boolean;
 }
 
-/** The tabs to show, in order: OpenSpec progress first, the session's artifacts second. */
+/**
+ * The tabs to show, in order: OpenSpec progress first (an OpenSpec workspace), the session artifacts after it. The
+ * artifacts tab is always there: it is where a session's work shows up, and a panel that appears only once something
+ * was published leaves the user without the one place that would explain it.
+ */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  const tabs: PanelTab[] = [];
-  if (layout.openspec) tabs.push('openspec');
-  if (layout.artifacts) tabs.push('artifacts');
-  return tabs;
+  return layout.openspec ? ['openspec', 'artifacts'] : ['artifacts'];
 }
 
 /** The tab shown when this workspace has none picked: OpenSpec progress, else the only one there is. */

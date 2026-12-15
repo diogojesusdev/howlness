@@ -21,11 +21,9 @@ beforeEach(() => {
 });
 
 describe('the tabs of the side panel', () => {
-  it('are OpenSpec progress first and the session artifacts second', () => {
-    expect(panelTabs({ openspec: true, artifacts: true })).toEqual(['openspec', 'artifacts']);
-    expect(panelTabs({ openspec: true, artifacts: false })).toEqual(['openspec']);
-    expect(panelTabs({ openspec: false, artifacts: true })).toEqual(['artifacts']);
-    expect(panelTabs({ openspec: false, artifacts: false })).toEqual([]);
+  it('are OpenSpec progress first and the session artifacts second, the artifacts always', () => {
+    expect(panelTabs({ openspec: true })).toEqual(['openspec', 'artifacts']);
+    expect(panelTabs({ openspec: false })).toEqual(['artifacts']);
   });
 
   it('default to OpenSpec progress in an OpenSpec workspace, and to the artifacts elsewhere', () => {
