@@ -1302,7 +1302,7 @@ const kindLabel = $derived(session && !lead
   <div class="ws-chat-head" class:hl-head-lead={!!lead && !draft} class:master={lead === 'change master'}>
     {#if draft}
       <div class="hz-id">
-        <span class="ws-key">
+        <span class="ws-key hl-kind-tag">
           <Icon name="message-square" size={13} />new session
         </span>
         <h2>New session · {scope?.internal ? 'No workspace' : scope?.label}</h2>
@@ -1314,7 +1314,7 @@ const kindLabel = $derived(session && !lead
             <IconButton icon="arrow-left" class="hl-launcher" label={`Go to ${launcher.title}, the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)} />
           {/if}
           {#if kindLabel}
-            <span class="ws-key" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
+            <span class="ws-key hl-kind-tag" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
           {/if}
         </div>
         {#if lead}
@@ -1928,7 +1928,9 @@ const kindLabel = $derived(session && !lead
   .hl-kind-stack { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; }
   :global(.hl-launcher) { flex: none; color: var(--muted); }
   :global(.hl-launcher):hover { color: var(--text); }
-  .hl-worker-key { background: var(--info); }
+  /* The kind of session is a quiet tag: its glyph and name in a colour, no filled block. */
+  .ws-key.hl-kind-tag { gap: 5px; padding: 0 2px; background: transparent; color: var(--accent); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .09em; }
+  .ws-key.hl-kind-tag.hl-worker-key { color: var(--info); background: transparent; }
   .hl-back-btn.orch { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 60%, var(--border)); }
   .hl-back-btn.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 60%, var(--border)); }
   .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
@@ -1966,7 +1968,7 @@ const kindLabel = $derived(session && !lead
   }
   @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
-  .hl-session-title { font-size: 13px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-session-title { font-size: 11.5px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   :global(.hl-title-edit) { flex: none; }
   .hl-title-emoji { flex: none; font-size: 14px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */

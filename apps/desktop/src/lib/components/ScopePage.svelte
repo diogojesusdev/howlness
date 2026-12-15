@@ -400,7 +400,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
   <div class="hz-head">
     <!-- Kind and path live in the icon and its tooltips, so the name row stays one short line. -->
     <span class="ws-key hz-kind" title={scope?.kind === 'repo' ? 'A repo' : scope?.internal ? 'No workspace' : 'A folder'}>
-      <Icon name={scope?.kind === 'repo' ? 'git-branch' : scope?.internal ? 'circle-dashed' : 'folder'} size={13} />
+      <Icon name={scope?.kind === 'repo' ? 'worktree' : scope?.internal ? 'circle-dashed' : 'folder'} size={17} stroke={1.8} />
     </span>
     <h2 class="hz-name" title={scope?.path ?? undefined}>{scope?.internal ? 'No workspace' : scope?.label}</h2>
     {#if scope?.openspec}<OpenSpecTag info={scope.openspec} size={12} />{/if}
@@ -598,7 +598,8 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
   /* The workspace's folder, said once here: a session header used to repeat it under every session. It is the flexible
      part of the header row: it takes the room that is left (at least a stub, at most 72 characters) and is ellipsized
      there, while the name, the chips and the open buttons keep the width they need. */
-  .hz-kind { padding: 3px 5px; }
+  /* The workspace's kind is its glyph alone, in the accent colour: no filled square. */
+  .ws-key.hz-kind { padding: 0 2px; background: transparent; color: var(--accent); }
   /* The branch is shown whole; it is cut only when it alone is wider than the header. */
   :global(.hz-branch) { max-width: 100%; min-width: 0; }
   .hz-main { height: 100%; }
