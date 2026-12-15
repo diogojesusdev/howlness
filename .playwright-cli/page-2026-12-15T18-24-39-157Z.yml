@@ -1,0 +1,81 @@
+- generic [ref=e1]:
+  - generic [ref=e3]:
+    - banner [ref=e5]:
+      - generic [ref=e6]:
+        - generic [ref=e7]: ◇
+        - generic [ref=e8]: howlness
+        - generic "howlness version" [ref=e32]: v0.1.0
+      - navigation "Sections" [ref=e9]:
+        - button "Workspace" [ref=e10] [cursor=pointer]
+        - button "PR Reviews" [ref=e12] [cursor=pointer]
+      - generic [ref=e14]:
+        - generic "The engine runs the deterministic mock provider; no API calls are made" [ref=e33] [cursor=pointer]: mock provider
+        - generic "Engine connected" [ref=e35]: engine
+        - generic "New sessions run on the PI agent loop (OpenRouter)" [ref=e36]: PI
+        - button "Reload the window" [ref=e21] [cursor=pointer]
+        - button "Customize" [ref=e23] [cursor=pointer]
+        - button "Settings" [ref=e25] [cursor=pointer]
+    - main [ref=e27]:
+      - region "Workspace" [ref=e40]:
+        - generic [ref=e42]:
+          - button "New session, with no repo or folder" [ref=e43] [cursor=pointer]: New Session
+          - generic [ref=e45]:
+            - heading [level=3] [ref=e46]:
+              - button "Workspaces" [expanded] [ref=e47] [cursor=pointer]
+            - button "Collapse the repos and folders panel" [expanded] [ref=e48] [cursor=pointer]
+            - generic [ref=e50]:
+              - button "Add" [ref=e51] [cursor=pointer]
+              - button "Import from Copilot" [ref=e53] [cursor=pointer]
+          - paragraph [ref=e55]:
+            - text: Nothing added yet. Add a repo or a folder with
+            - strong [ref=e56]: Add
+            - text: ", or start a session that belongs to no workspace with"
+            - strong [ref=e57]: + New Session
+            - text: .
+          - list [ref=e58]
+        - separator "Resize the repos and folders panel" [ref=e59]
+        - generic [ref=e61]:
+          - heading "Add a repo or a folder" [level=2] [ref=e62]
+          - paragraph [ref=e63]:
+            - text: Sessions run inside a repo or folder you add on the left. For a session that belongs to no repo or folder, use
+            - strong [ref=e64]: + New Session
+            - text: ": it runs in the app's own private folder, never as a workspace of its own, and shows under"
+            - strong [ref=e65]: No workspace
+            - text: .
+          - generic [ref=e66]:
+            - generic [ref=e67]: Add a repo or folder
+            - generic [ref=e69]: New
+  - dialog "Agentic hook run" [ref=e71]:
+    - banner [ref=e72]:
+      - generic [ref=e73]: Run tests after edits
+      - button "Close" [ref=e75] [cursor=pointer]
+    - generic [ref=e77]:
+      - generic [ref=e78]:
+        - heading "Outcome" [level=4] [ref=e79]
+        - generic [ref=e80]: Note added
+        - paragraph [ref=e84]: You changed a project file. Run the tests that cover the change. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures. Check the changed behaviour and report any failures.
+        - button "Show less" [expanded] [active] [ref=e112] [cursor=pointer]
+      - generic [ref=e87]:
+        - generic [ref=e88]:
+          - term [ref=e89]: Trigger
+          - definition [ref=e90]: after-file-change
+        - generic [ref=e91]:
+          - term [ref=e92]: Session execution
+          - definition [ref=e93]: Continued while the hook ran
+        - generic [ref=e94]:
+          - term [ref=e95]: Run mode
+          - definition [ref=e96]: Reminder
+          - definition [ref=e97]: No model. The hook's fixed texts, with the values filled in, go straight to the agent (or to you).
+        - generic [ref=e98]:
+          - term [ref=e99]: Run time
+          - definition [ref=e100]:
+            - time [ref=e101]: 15/12/2026, 18:24:13
+        - generic [ref=e102]:
+          - term [ref=e103]: Duration
+          - definition [ref=e104]: 0 ms
+      - generic [ref=e105]:
+        - heading "Actions recorded" [level=4] [ref=e106]
+        - list [ref=e107]:
+          - listitem [ref=e108]: Add a note
+    - contentinfo [ref=e109]:
+      - button "Open the hook" [ref=e110] [cursor=pointer]
