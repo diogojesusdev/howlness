@@ -195,6 +195,40 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
   await expect(multiline).toHaveCSS('white-space', 'pre-wrap');
 });
 
+test('shows top reply actions only when the reply is tall', async ({ page }, testInfo) => {
+  await openScope(page);
+  await startSession(page, '[echo] A short reply.');
+  await waitForAssistant(page, 'A short reply.');
+  const reply = page.locator('.hl-msg-copilot').last();
+  const top = reply.locator('.hl-msg-actions-top');
+  const bottom = reply.locator('.hl-msg-actions-bottom');
+  await reply.hover();
+  await expect(top).toBeHidden();
+  await expect(bottom.getByRole('button', { name: 'Quote in prompt' })).toBeVisible();
+  await expect(bottom.getByRole('button', { name: /what this reply ran with/i })).toBeVisible();
+  await reply.screenshot({ path: testInfo.outputPath('short-reply.png') });
+
+  await reply.evaluate((node) => { node.style.height = '161px'; node.style.boxSizing = 'border-box'; });
+  await expect(top.getByRole('button', { name: 'Quote in prompt' })).toBeVisible();
+  await top.getByRole('button', { name: /what this reply ran with/i }).click();
+  await expect(top.locator('.hl-msg-details')).toBeVisible();
+
+  await reply.evaluate((node) => { node.style.height = '160px'; });
+  await expect(top).toBeHidden();
+  await expect(bottom.locator('.hl-msg-details')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const longText = Array.from({ length: 10 }, (_, index) => `Paragraph ${index + 1}: This reply has enough text to need actions at both ends.`).join('\n\n');
+  await page.getByRole('textbox', { name: 'Message' }).fill(`[echo] ${longText}`);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await waitForAssistant(page, 'Paragraph 10');
+  const longReply = page.locator('.hl-msg-copilot').last();
+  await longReply.hover();
+  await expect(longReply.locator('.hl-msg-actions-top')).toBeVisible();
+  await expect(longReply.locator('.hl-msg-actions-bottom')).toBeVisible();
+  await longReply.screenshot({ path: testInfo.outputPath('long-reply.png') });
+});
+
 test('Clear view hides the conversation without losing it, and Clear and forget starts over', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Summarise this clear-view project.');
@@ -800,7 +834,7 @@ test('quotes a message as one chip in the prompt and sends its text to the agent
   const editor = page.locator('.ws-composer [data-prompt-editor]');
   await editor.click();
   await page.keyboard.type('[echo] About ');
-  await page.locator('.hl-msg-copilot .hl-msg-quote').first().click();
+  await page.locator('.hl-msg-copilot .hl-msg-actions-bottom .hl-msg-quote').first().click();
   const chip = editor.locator('.hl-pref[data-ref-kind="quote"]');
   await expect(chip).toHaveCount(1);
   await expect(chip).toContainText('agent');

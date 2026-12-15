@@ -109,6 +109,18 @@ let originalsOpen = $state<Record<string, boolean>>({});
 let detailsFrom = $state<'top' | 'bottom'>('top');
 const preview = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+function measureReply(node: HTMLElement, id: string) {
+  const measure = () => {
+    const long = node.offsetHeight > 160;
+    node.classList.toggle('hl-long-reply', long);
+    if (!long && detailsId === id && detailsFrom === 'top') detailsFrom = 'bottom';
+  };
+  const observer = new ResizeObserver(measure);
+  observer.observe(node);
+  measure();
+  return { destroy: () => observer.disconnect() };
+}
+
 /**
  * Replies to a message another session or the app sent: relays of a report, folded to one line until opened. A
  * dedicated session (one another session started or messaged) is the work itself, so its replies always show whole.
@@ -1546,7 +1558,7 @@ const kindLabel = $derived(session && !lead
                 <button type="button" class="hl-fold-preview" title="Show the whole reply" onclick={() => toggleMsg(item.id)}>{preview(stripLeakedToolCalls(item.text))}</button>
               </div>
             {:else}
-            <div class="hl-msg hl-msg-copilot hl-has-actions">
+            <div class="hl-msg hl-msg-copilot hl-has-actions" use:measureReply={item.id}>
               {#if relayReplyIds.has(item.id)}
                 <button type="button" class="hl-fold-toggle" aria-expanded="true" title="Fold the reply" onclick={() => toggleMsg(item.id)}>
                   <Icon name="chevron-down" size={12} />
@@ -2060,7 +2072,8 @@ const kindLabel = $derived(session && !lead
   /* A reply carries the same pair (quote, what it ran with) at its top and its bottom: both ends of a long reply are
      a place to reach for it. They sit on the text instead of beside it, so they never move it when they appear. */
   .hl-msg-actions { position: absolute; right: 0; display: flex; gap: 2px; opacity: 0; z-index: 2; transition: opacity .1s; }
-  .hl-msg-actions-top { top: 0; }
+  .hl-msg-actions-top { top: 0; display: none; }
+  .hl-msg-copilot:global(.hl-long-reply) .hl-msg-actions-top { display: flex; }
   .hl-msg-actions-bottom { bottom: 0; }
   .hl-has-actions:hover :global(.hl-msg-quote), .hl-has-actions:hover .hl-msg-actions,
   :global(.hl-msg-quote:focus-visible), .hl-msg-actions:focus-within { opacity: 1; }
