@@ -6,7 +6,7 @@ export { default as Button } from './Button.svelte';
 export { default as IconButton } from './IconButton.svelte';
 export { default as CollapseToggle } from './CollapseToggle.svelte';
 export { default as SideDock } from './SideDock.svelte';
-export { default as DockPanel } from './DockPanel.svelte';
+export { default as TabDockPanel } from './TabDockPanel.svelte';
 export { default as Chip } from './Chip.svelte';
 export { default as Menu } from './Menu.svelte';
 export { default as MenuItem } from './MenuItem.svelte';

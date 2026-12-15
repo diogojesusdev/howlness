@@ -1683,11 +1683,6 @@ class Store {
 
   // ---------- artifacts (repo-artifacts.ts in the engine) ----------
 
-  /** What the open session published: the repo's collection, filtered. */
-  get sessionArtifacts(): RepoArtifact[] {
-    return this.sessionId ? this.repoArtifacts.filter((artifact) => artifact.sessionId === this.sessionId) : [];
-  }
-
   /** Loads a repo's Artifacts collection; later changes arrive as `artifacts` events. */
   async loadArtifacts(scopeId: string, force = false): Promise<void> {
     if (!force && this.artifactsScope === scopeId) return;

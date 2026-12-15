@@ -9,7 +9,7 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `Button` | a text button, optional leading icon | `<button class="ws-btn-small/tiny/new">` |
 | `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label (`bare` for a boxless action that belongs to the row beside it) | `<button class="ws-btn-icon">`, `.icon-btn` |
 | `CollapseToggle` | collapsing / expanding any side panel, plus the strip that is left when collapsed | arrows, `«` `»`, chevrons for panels |
-| `SideDock` / `DockPanel` | the column of side panels beside the chat; each panel is a `DockPanel` | a side `<aside>` with its own width, handle and strip |
+| `SideDock` / `TabDockPanel` | the column beside the chat and the one panel in it, switching between views as tabs | a side `<aside>` with its own width, handle, tab row or strip |
 | `Card` | a bordered surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
 | `Menu` / `MenuItem` | popup menus and their rows (`danger` for destructive rows) | `ws-menu`, `ws-menu-item` |
 | `Popover` | a small floating panel opened from a trigger (footer details, a link-target picker, hidden tabs) | a hand-placed absolute panel with its own outside-click code |
@@ -42,13 +42,17 @@ The arrow **and the title** collapse the panel, and a collapsed strip or row is 
   <CollapseToggle side="left" collapsed={false} label="repos panel" onToggle={(next) => (collapsed = next)} />
 {/if}
 ```
-## SideDock, DockPanel
-`SideDock` is the one column to the right of the chat; it holds `DockPanel`s stacked vertically with one shared, resizable width. `DockPanel` props: `id`, `title`, `label`, `icon?`, `open`, `onToggle(open)`, snippets `extra` (next to the title), `actions` (right of the header), `edge` (what the collapsed form shows: a count, a dot), children = the body. Open panels share the column's height, collapsed ones are compact header rows; with every panel collapsed the column shrinks to thin full-height strips.
+## SideDock, TabDockPanel
+`SideDock` is the one column to the right of the chat, with a shared, resizable width; collapsed it shrinks to a thin strip column. It holds `TabDockPanel`s (`components/RightPanel.svelte` is the one in use: OpenSpec progress and Session artifacts, one body at a time).
+
+`TabDockPanel` props: `id`, `tabs` (`{ id, title, icon?, badge?, actions? }[]`, in order of appearance), `active` (the tab id showing), `onPick(id)`, `open`, `onToggle(open)`, optional `label` (collapse tooltips) and `ariaLabel`, snippets `edge` (what the one collapsed strip shows beside its name: a count, a dot) and `body(id)` (each tab's content). With several tabs the header is a real tab row (`role="tablist"`, each `Tab variant="panel"` a `role="tab"`, arrow keys move between them) carrying the active tab's actions; with a single tab it is a plain panel header (name as the collapse title, `badge`, actions, arrow) with no tab row. Collapsed it is one full-length strip named after the active tab. Every tab's body stays mounted and the inactive ones are `hidden`, so switching tabs refetches nothing and loses no scroll or reader state.
 ```svelte
 <SideDock>
-  <DockPanel id="notes" title="Notes" label="notes panel" {open} onToggle={(next) => (open = next)}>…</DockPanel>
+  <TabDockPanel id="notes" {tabs} active={shown} onPick={(id) => (shown = id)} {open} onToggle={(next) => (open = next)} edge={edge} body={body} />
 </SideDock>
+{#snippet body(id: string)}…{/snippet}
 ```
+The panel's open state and its picked tab are remembered per workspace by `lib/rightPanel.ts`, not by the kit.
 
 Inline expandable rows (a chevron beside a tree node or finding) are a different thing and keep their own chevron.
 
@@ -87,7 +91,8 @@ Props: `variant` (`group` \| `empty`), `icon` + `title` (header), `as` (`div` \|
 ## Adding a primitive
 Add it when the same control exists three or more times. Put it in `lib/ui/`, export it from `index.ts`, document it here, reuse
 `Icon` and the existing theme classes (so it looks identical to what it replaces), and migrate the existing copies in the same change.
-`uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button, card or panel toggle outside `lib/ui`.
+`uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button, card or panel toggle outside `lib/ui`,
+and on a side panel that grows its own `<aside>`, dock or `ResizeHandle` instead of living in the `SideDock`.
 
 ## Select
 Props: `options` (`{ value, label, hint?, keywords?, disabled? }[]`), `value`, `onchange(value)`, `placeholder`, `searchThreshold`, `disabled`, `ariaLabel`.

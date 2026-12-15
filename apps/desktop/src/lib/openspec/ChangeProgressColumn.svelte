@@ -1,10 +1,8 @@
 <script lang="ts">
-import Chip from '../ui/Chip.svelte';
 import type { OpenSpecOverview } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
-import DockPanel from '../ui/DockPanel.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
@@ -16,29 +14,24 @@ import { needsByChange } from './needs';
 import { ChangeWatch, checkNames, fetchChecks, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { clarifyQuestions } from './clarifyQuestions';
-import { readPanelCollapsed, writePanelCollapsed } from './panelState';
-import { untrack } from 'svelte';
 import './openspec.css';
 import { lastSeen, remember } from './lastSeen';
 import { changeOf } from './changeOf';
 
 /**
- * MAI Workstation's "OpenSpec progress" column, on the right of the chat in an
- * OpenSpec folder's Sessions tab: everything about the change at once, no
- * tabs. The change's files folded in one row at the top, then the step rail with Next and the task bar,
- * a Checks row, and a Code row (per repo: its checkout,
- * environment and what its pull request asks). The column can be resized and hidden to a strip; both are remembered
- * per folder. It is open until the user collapses it in that workspace, and from then on the
- * workspace keeps their choice (see `panelState`). The change follows the active session's tag, else the last
- * pick for this folder, else the newest change.
+ * MAI Workstation's "OpenSpec progress" view: the body of the side panel's first tab, on the right of the chat in an
+ * OpenSpec folder's Sessions tab. Everything about the change at once, no tabs of its own: the change's files folded
+ * in one row at the top, then the step rail with Next and the task bar, a Checks row, and a Code row (per repo: its
+ * checkout, environment and what its pull request asks).
+ *
+ * The panel around it (its header, tabs, collapse arrow and remembered width) is `components/RightPanel.svelte`; this
+ * file draws the body only. The change follows the active session's tag, else the last pick for this folder, else the
+ * newest change.
  */
 let { scopeId }: { scopeId: string } = $props();
 
 let overview = $state<OpenSpecOverview | null>(null);
 let overviewError = $state<string | null>(null);
-// Read for the initial state rather than only in the effect below: a workspace the user collapsed renders collapsed
-// on the first paint, and one they did not must not flash open and then fold.
-let collapsed = $state(untrack(() => readPanelCollapsed(scopeId)));
 let artifact = $state<string | null>(null);
 // Credits are no longer a tab of this column; the spend is still tracked and shown elsewhere (the session header, the footer's details).
 const watch = new ChangeWatch();
@@ -57,7 +50,6 @@ async function loadOverview(id: string) {
 $effect(() => {
   const id = scopeId;
   overview = lastSeen<OpenSpecOverview>(`overview\n${id}`);
-  collapsed = readPanelCollapsed(id);
   void loadOverview(id);
   return onOpenSpecChanged(id, () => void loadOverview(id), 250);
 });
@@ -118,80 +110,70 @@ $effect(() => {
   return () => { alive = false; };
 });
 
-function setCollapsed(value: boolean) {
-  collapsed = value;
-  writePanelCollapsed(scopeId, value);
-}
-
 const tasksOpen = $derived(!!detail?.artifacts.some((item) => item.id === 'tasks' && item.present));
 const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply'));
 </script>
 
-<DockPanel id="openspec-progress" title="OpenSpec progress" label="OpenSpec progress panel" open={!collapsed} onToggle={(open) => setCollapsed(!open)} ariaLabel="OpenSpec">
-  {#snippet edge()}
-    {#if needs.size > 0}<Chip variant="count" tone="warn">{[...needs.values()].reduce((sum, n) => sum + n, 0)}</Chip>{/if}
-  {/snippet}
-  <div class="os-progress-col">
-    <div class="ws-top">
-      <div class="ws-progress-wrap">
-        <section class="ws-progress" aria-label="OpenSpec progress">
-          <div class="ws-progress-main">
-            {#if overviewError && !overview}
-              <div class="os-banner err" role="alert">{overviewError}</div>
-            {:else if !overview}
-              <p class="ws-faint small"><Spinner size={11} /> Reading openspec/…</p>
-            {:else if overview.changes.length === 0 && overview.archived.length === 0}
-              <p class="ws-faint small">No change yet. Ask the workspace orchestrator to create one, or use <strong>+ New change…</strong> on the workspace in the left rail.</p>
-            {:else}
-              <div class="os-progress-stack">
-                {#if detail}
-                  <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}
-                  </div>
+<div class="os-progress-col">
+  <div class="ws-top">
+    <div class="ws-progress-wrap">
+      <section class="ws-progress" aria-label="OpenSpec progress">
+        <div class="ws-progress-main">
+          {#if overviewError && !overview}
+            <div class="os-banner err" role="alert">{overviewError}</div>
+          {:else if !overview}
+            <p class="ws-faint small"><Spinner size={11} /> Reading openspec/…</p>
+          {:else if overview.changes.length === 0 && overview.archived.length === 0}
+            <p class="ws-faint small">No change yet. Ask the workspace orchestrator to create one, or use <strong>+ New change…</strong> on the workspace in the left rail.</p>
+          {:else}
+            <div class="os-progress-stack">
+              {#if detail}
+                <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}
+                </div>
+              {/if}
+              {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
+              {#if othersNeeding.length}
+                <div class="os-needs-row" role="group" aria-label="Other changes that need you">
+                  {#each othersNeeding as change (change)}
+                    <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${change} needs you`} title={`Show ${change}: a session waits for you`} onclick={() => progressView.choose(scopeId, change)}>
+                      <span class="ws-ask-icon" aria-hidden="true">?</span>{change}
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              {#if detail}
+                <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
+              {/if}
+              {#if selected}
+                <ChangeProgress {scopeId} change={selected} {detail} compact qaCount={questions.length} {qaOpen}
+                  onQa={() => detail && progressView.toggleQa(scopeId, detail.id)}>
+                  {#snippet beforeNext(shown)}
+                    {#if shown.taskList && shown.taskList.total > 0}
+                      <TaskChecklist list={shown.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
+                    {/if}
+                  {/snippet}
+                </ChangeProgress>
+              {/if}
+              {#if detail}
+                {#if !detail.archived}
+                  {#key `${scopeId}\n${detail.name}`}
+                    <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
+                      {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
+                    </ChangeRepos>
+                  {/key}
+                {:else}
+                  <ChecksStrip {scopeId} {detail} />
                 {/if}
-                {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
-                {#if othersNeeding.length}
-                  <div class="os-needs-row" role="group" aria-label="Other changes that need you">
-                    {#each othersNeeding as change (change)}
-                      <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${change} needs you`} title={`Show ${change}: a session waits for you`} onclick={() => progressView.choose(scopeId, change)}>
-                        <span class="ws-ask-icon" aria-hidden="true">?</span>{change}
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-                {#if detail}
-                  <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
-                {/if}
-                {#if selected}
-                  <ChangeProgress {scopeId} change={selected} {detail} compact qaCount={questions.length} {qaOpen}
-                    onQa={() => detail && progressView.toggleQa(scopeId, detail.id)}>
-                    {#snippet beforeNext(shown)}
-                      {#if shown.taskList && shown.taskList.total > 0}
-                        <TaskChecklist list={shown.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
-                      {/if}
-                    {/snippet}
-                  </ChangeProgress>
-                {/if}
-                {#if detail}
-                  {#if !detail.archived}
-                    {#key `${scopeId}\n${detail.name}`}
-                      <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
-                        {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
-                      </ChangeRepos>
-                    {/key}
-                  {:else}
-                    <ChecksStrip {scopeId} {detail} />
-                  {/if}
-                {:else if selected && !watch.error}
-                  <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
-                {/if}
-              </div>
-            {/if}
-          </div>
-        </section>
-      </div>
+              {:else if selected && !watch.error}
+                <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
+              {/if}
+            </div>
+          {/if}
+        </div>
+      </section>
     </div>
   </div>
-</DockPanel>
+  </div>
 
 {#if artifact && detail}
   <ArtifactOverlay {scopeId} {detail} {artifact} onClose={() => (artifact = null)} onReload={() => watch.load()} />

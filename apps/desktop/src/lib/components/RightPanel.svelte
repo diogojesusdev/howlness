@@ -1,0 +1,175 @@
+<script lang="ts">
+/**
+ * The side panel on the right of the chat: one panel, two possible views. OpenSpec progress (an OpenSpec workspace) and
+ * Session artifacts (a session that published something) are tabs of it, so one body shows at a time and a collapsed
+ * panel is one strip instead of one strip per subject.
+ *
+ * The panel exists only when there is something in it: no tab, no sidebar (the chat takes the width back). Both bodies
+ * stay mounted (the inactive one is hidden), so switching tabs keeps the change overview and the artifact reader as
+ * they were. Open state and the picked tab are remembered per workspace (`lib/rightPanel.ts`); what the user asked to
+ * see is followed here: a publish that asks to be shown, a link to an artifact, a change that started waiting for an
+ * answer.
+ */
+import type { RepoArtifact } from '@howlness/protocol';
+import { untrack } from 'svelte';
+import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
+import { needsByChange } from '../openspec/needs';
+import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
+import { sessionArtifactList } from '../sessionArtifacts';
+import { store } from '../store.svelte';
+import Chip from '../ui/Chip.svelte';
+import IconButton from '../ui/IconButton.svelte';
+import TabDockPanel from '../ui/TabDockPanel.svelte';
+import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
+import SessionArtifacts from './SessionArtifacts.svelte';
+
+let { scopeId, openspec }: { scopeId: string; openspec: boolean } = $props();
+
+/** The workspace as a plain value: an artifact read that lands after the panel moved to another workspace must not read
+ *  the reactive prop of a component that is gone (Svelte calls that a stale derived). */
+let currentScope = untrack(() => scopeId);
+$effect(() => {
+  currentScope = scopeId;
+});
+
+/** Read before the first paint: a workspace the user collapsed must not flash open, nor show the other tab. */
+let panelScope: string | null = untrack(() => scopeId);
+let open = $state(untrack(() => readPanelState(scopeId).open));
+let picked = $state<PanelTab | null>(untrack(() => readPanelState(scopeId).tab));
+let seen = $state<Seen>(untrack(() => readSeen(scopeId)));
+/** An artifact of another session opened here (a link in the chat): listed on top of this session's own. */
+let pinnedId = $state<string | null>(null);
+/** The artifact the reader was asked to show; a new object each time, so asking for the same one again works. */
+let reveal = $state<{ id: string } | null>(null);
+
+const sessionId = $derived(store.sessionId);
+const list = $derived(sessionArtifactList({
+  scopeId,
+  sessionId,
+  loadedScope: store.artifactsScope,
+  artifacts: store.repoArtifacts,
+  pinnedId,
+}));
+const tabs = $derived(panelTabs({ openspec, artifacts: list.length > 0 }));
+const active = $derived(resolveTab(tabs, picked));
+const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
+const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
+const unseen = $derived(unseenCount(list, seen));
+
+const needsBadge = $derived(needsTotal > 0
+  ? { text: String(needsTotal), title: `${needsTotal} session${needsTotal === 1 ? '' : 's'} wait for your answer`, tone: 'warn' }
+  : undefined);
+/** What the artifacts tab has for the user: how many are new, else how many there are. */
+const artifactsBadge = $derived(list.length > 0
+  ? (unseen > 0
+    ? { text: String(unseen), title: `${unseen} published or changed since you last opened ${unseen === 1 ? 'it' : 'them'}`, tone: 'accent' }
+    : { text: String(list.length), title: `${list.length} published in this session` })
+  : undefined);
+
+// Another workspace has its own panel: its own open state, its own tab, its own seen marks.
+$effect(() => {
+  const id = scopeId;
+  if (id === panelScope) return;
+  panelScope = id;
+  const state = readPanelState(id);
+  open = state.open;
+  picked = state.tab;
+  seen = readSeen(id);
+  pinnedId = null;
+  reveal = null;
+});
+
+function remember(): void {
+  writePanelState(scopeId, { open, tab: picked });
+}
+
+function setOpen(next: boolean): void {
+  open = next;
+  remember();
+}
+
+function pick(id: string): void {
+  picked = id as PanelTab;
+  remember();
+}
+
+/** Shows a tab and opens the panel for it: what an event about this workspace does, never a background one. */
+function show(id: PanelTab): void {
+  picked = id;
+  open = true;
+  remember();
+}
+
+/** A publish_artifact or a link asked for an artifact in this panel: show its tab, opened, with it in the reader. */
+$effect(() => {
+  const wanted = store.pendingArtifact;
+  if (!wanted?.panel) return;
+  if (store.artifactsScope !== scopeId) return;
+  if (!store.repoArtifacts.some((artifact) => artifact.id === wanted.id)) return;
+  store.pendingArtifact = null;
+  pinnedId = wanted.id;
+  reveal = { id: wanted.id };
+  show('artifacts');
+});
+
+// A change that just started waiting for the user is what this workspace is about: bring its progress forward. What
+// already waited when the workspace opened is not an event — it is on the tab's badge, and the panel keeps the open
+// state the user left it in. So the first look at a workspace (and a load before the session list has arrived) only
+// sets the baseline.
+let needingFor: string | null = null;
+let needing = new Set<string>();
+$effect(() => {
+  const id = scopeId;
+  if (!store.app) return;
+  const changes = [...needs.keys()];
+  const before = needing;
+  const first = id !== needingFor;
+  needingFor = id;
+  needing = new Set(changes);
+  if (first || !openspec) return;
+  if (!changes.some((change) => !before.has(change))) return;
+  show('openspec');
+});
+
+function seenNow(artifact: RepoArtifact): void {
+  seen = markSeen(seen, artifact, store.repoArtifacts);
+  writeSeen(currentScope, seen);
+}
+</script>
+
+{#snippet maximize()}
+  <IconButton icon="maximize-2" label="Open the workspace's Artifacts tab (all of its artifacts)" onclick={() => (store.scopeView = 'repoArtifacts')} />
+{/snippet}
+<!-- Collapsed, one strip says what the whole panel has for the user: what needs an answer, and what is new. -->
+{#snippet edge()}
+  <span class="rp-edge">
+    {#if needsTotal > 0}<Chip variant="count" tone="warn" title={`${needsTotal} session${needsTotal === 1 ? '' : 's'} in this workspace wait for your answer`}>{needsTotal}</Chip>{/if}
+    {#if list.length > 0}
+      <span class="rp-count" title={`${list.length} artifact${list.length === 1 ? '' : 's'} published in this session${unseen ? `, ${unseen} new` : ''}`}>{list.length}</span>
+      {#if unseen > 0}<span class="rp-dot" aria-label={`${unseen} new`}></span>{/if}
+    {/if}
+  </span>
+{/snippet}
+{#snippet body(tabId: string)}
+  {#if tabId === 'openspec'}
+    <ChangeProgressColumn {scopeId} />
+  {:else}
+    <SessionArtifacts {scopeId} {list} {seen} {reveal} visible={open && active === 'artifacts'} onSeen={seenNow} />
+  {/if}
+{/snippet}
+
+{#if active}
+  <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
+    tabs={[
+      ...(openspec ? [{ id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }] : []),
+      ...(list.length > 0 ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
+    ]}
+    {edge} {body} />
+{/if}
+
+<style>
+  /* The strip is 34px wide: its signals stack under the vertical name. */
+  .rp-edge { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .rp-count { font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; }
+  .rp-dot { display: inline-block; width: 7px; height: 7px; background: var(--primary); flex: none; }
+</style>

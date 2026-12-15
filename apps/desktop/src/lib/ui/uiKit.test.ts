@@ -58,13 +58,20 @@ describe('UI kit', () => {
     // It reads every .svelte file: on a busy disk (a landing running several suites at once) that alone took over 10 s.
   }, 60_000);
 
-  it('keeps every right-hand side panel in the SideDock (one stacked column), not as its own aside', () => {
+  it('keeps the side panel in the SideDock as one tabbed panel, not a panel of its own per view', () => {
+    const page = readFileSync(path.resolve(lib, 'components/ScopePage.svelte'), 'utf8');
+    expect(page).toContain('<SideDock>');
+    // One panel, with the two views as tabs of it: nothing else may grow a dock in the chat.
+    expect(page.match(/<SideDock>/g)).toHaveLength(1);
+    expect(page).not.toMatch(/<TabDockPanel\b/);
+    const panel = readFileSync(path.resolve(lib, 'components/RightPanel.svelte'), 'utf8');
+    expect(panel).toContain('<TabDockPanel');
+    expect(panel).not.toMatch(/<aside\b|<ResizeHandle\b/);
     for (const file of ['components/SessionArtifacts.svelte', 'openspec/ChangeProgressColumn.svelte']) {
       const text = readFileSync(path.resolve(lib, file), 'utf8');
-      expect(text, file).toContain('<DockPanel');
-      expect(text, file).not.toMatch(/<aside\b|<ResizeHandle\b/);
+      // The tab bodies carry no panel chrome of their own: no header, no collapse, no width.
+      expect(text, file).not.toMatch(/<aside\b|<TabDockPanel\b|<SideDock\b|<ResizeHandle\b|<CollapseToggle\b/);
     }
-    expect(readFileSync(path.resolve(lib, 'components/ScopePage.svelte'), 'utf8')).toContain('<SideDock>');
   });
 
   it('gives the PR Reviews list a strip and a title toggle like the Workspaces rail', () => {

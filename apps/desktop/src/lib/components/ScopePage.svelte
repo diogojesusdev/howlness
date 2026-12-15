@@ -12,7 +12,6 @@ import { openExternal } from '../shell';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
 import { archiveEarlier, fetchOverview, fetchVersions, onOpenSpecChanged } from '../openspec/openspec.svelte';
@@ -21,7 +20,7 @@ import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
-import SessionArtifacts from './SessionArtifacts.svelte';
+import RightPanel from './RightPanel.svelte';
 import SideDock from '../ui/SideDock.svelte';
 import RunControl from './RunControl.svelte';
 import RunDialog from './RunDialog.svelte';
@@ -30,6 +29,7 @@ import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import BranchPicker from './BranchPicker.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
+import { sessionArtifactList } from '../sessionArtifacts';
 import { screens } from '../screens';
 import { sourceColumns, sourceWarnings } from '../sourceControl';
 import { terminals } from '../terminals.svelte';
@@ -260,8 +260,19 @@ $effect(() => {
   const id = scope?.id;
   if (id) untrack(() => void store.loadMemoryCount(id));
 });
-/** The session's Artifacts tab: only for a session whose backend can publish them. */
-const showArtifacts = $derived(!store.draft && !!store.activeSession && store.chat?.capabilities?.artifacts === true);
+/**
+ * What the session published: the side panel lists it, and the panel exists only when there is something in it (an
+ * OpenSpec workspace, or a session with at least one artifact). An artifact of another session that was asked to open
+ * in the panel counts, so a link to it still has a panel to open in.
+ */
+const sessionArtifacts = $derived(sessionArtifactList({
+  scopeId: scope?.id ?? '',
+  sessionId: store.sessionId,
+  loadedScope: store.artifactsScope,
+  artifacts: store.repoArtifacts,
+  pinnedId: store.pendingArtifact?.panel ? store.pendingArtifact.id : null,
+}));
+const showSidePanel = $derived(!!scope && (!!scope.openspec || sessionArtifacts.length > 0));
 
 // OpenSpec folders: the change the OpenSpec progress column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
@@ -523,10 +534,9 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
           </div>
         {/if}
       </div>
-      {#if showArtifacts || scope?.openspec}
+      {#if showSidePanel && scope}
         <SideDock>
-          {#if scope?.openspec}<ChangeProgressColumn scopeId={scope.id} />{/if}
-          {#if showArtifacts}<SessionArtifacts />{/if}
+          <RightPanel scopeId={scope.id} openspec={!!scope.openspec} />
         </SideDock>
       {/if}
       </div>

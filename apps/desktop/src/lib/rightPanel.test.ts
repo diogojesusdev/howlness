@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  defaultTab,
+  legacyPanelKey,
+  panelKey,
+  panelTabs,
+  readPanelState,
+  resolveTab,
+  writePanelState,
+} from './rightPanel';
+
+let data: Map<string, string>;
+
+/** The unit environment is plain Node: a small localStorage stands in for the browser's. */
+beforeEach(() => {
+  data = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => void data.set(key, value),
+  };
+});
+
+describe('the tabs of the side panel', () => {
+  it('are OpenSpec progress first and the session artifacts second', () => {
+    expect(panelTabs({ openspec: true, artifacts: true })).toEqual(['openspec', 'artifacts']);
+    expect(panelTabs({ openspec: true, artifacts: false })).toEqual(['openspec']);
+    expect(panelTabs({ openspec: false, artifacts: true })).toEqual(['artifacts']);
+    expect(panelTabs({ openspec: false, artifacts: false })).toEqual([]);
+  });
+
+  it('default to OpenSpec progress in an OpenSpec workspace, and to the artifacts elsewhere', () => {
+    expect(defaultTab(['openspec', 'artifacts'])).toBe('openspec');
+    expect(defaultTab(['openspec'])).toBe('openspec');
+    expect(defaultTab(['artifacts'])).toBe('artifacts');
+    expect(defaultTab([])).toBe(null);
+  });
+
+  it('show the tab the user picked here while it still exists', () => {
+    expect(resolveTab(['openspec', 'artifacts'], 'artifacts')).toBe('artifacts');
+  });
+
+  it('fall back to the default when the picked tab is gone: the artifact deleted, another workspace', () => {
+    expect(resolveTab(['openspec'], 'artifacts')).toBe('openspec');
+    expect(resolveTab(['artifacts'], 'openspec')).toBe('artifacts');
+    expect(resolveTab(['openspec', 'artifacts'], null)).toBe('openspec');
+  });
+
+  it('leave no tab at all when the panel has nothing to show', () => {
+    expect(resolveTab([], 'artifacts')).toBe(null);
+  });
+});
+
+describe('the state the side panel remembers', () => {
+  it('is open, on the default tab, where this machine remembers nothing', () => {
+    expect(readPanelState('f-abc')).toEqual({ open: true, tab: null });
+  });
+
+  it('keeps the open state and the picked tab together, per workspace', () => {
+    writePanelState('f-collapsed', { open: false, tab: 'artifacts' });
+    writePanelState('f-open', { open: true, tab: 'openspec' });
+    expect(readPanelState('f-collapsed')).toEqual({ open: false, tab: 'artifacts' });
+    expect(readPanelState('f-open')).toEqual({ open: true, tab: 'openspec' });
+    expect(readPanelState('f-untouched')).toEqual({ open: true, tab: null });
+  });
+
+  it('migrates the collapse the OpenSpec progress column remembered, so it is not forgotten', () => {
+    localStorage.setItem(legacyPanelKey('f-abc'), '1');
+    expect(readPanelState('f-abc')).toEqual({ open: false, tab: null });
+    // Written under this key, so a later read is this one's own state even if the old key goes away.
+    expect(data.get(panelKey('f-abc'))).toBe('{"open":false,"tab":null}');
+    data.delete(legacyPanelKey('f-abc'));
+    expect(readPanelState('f-abc')).toEqual({ open: false, tab: null });
+  });
+
+  it('migrates a remembered open state too, and leaves the old key alone', () => {
+    localStorage.setItem(legacyPanelKey('f-abc'), '0');
+    expect(readPanelState('f-abc')).toEqual({ open: true, tab: null });
+    expect(data.get(legacyPanelKey('f-abc'))).toBe('0');
+  });
+
+  it('stays open on anything but a remembered value: a legacy value it cannot read, garbage, another shape', () => {
+    for (const stored of ['', 'true', 'yes', 'null', '[]', '{']) {
+      localStorage.setItem(legacyPanelKey('f-abc'), stored);
+      localStorage.setItem(panelKey('f-abc'), stored);
+      expect(readPanelState('f-abc')).toEqual({ open: true, tab: null });
+    }
+  });
+
+  it('drops a tab it does not know', () => {
+    localStorage.setItem(panelKey('f-abc'), JSON.stringify({ open: false, tab: 'retro' }));
+    expect(readPanelState('f-abc')).toEqual({ open: false, tab: null });
+  });
+
+  it('stays open when storage cannot be read or written', () => {
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); },
+    };
+    expect(readPanelState('f-abc')).toEqual({ open: true, tab: null });
+    expect(() => writePanelState('f-abc', { open: false, tab: 'artifacts' })).not.toThrow();
+  });
+});

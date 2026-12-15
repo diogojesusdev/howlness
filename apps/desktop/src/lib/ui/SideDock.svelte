@@ -1,10 +1,10 @@
 <script lang="ts">
 /**
- * The one column on the right of the chat that holds every side panel (OpenSpec progress, Session artifacts, …),
- * stacked top to bottom instead of side by side, so several panels do not each eat a column of width.
- * Put `DockPanel`s inside. While any panel is open the column has one shared, resizable width (remembered), the open
- * panels share its height and the collapsed ones are compact header rows. When every panel is collapsed the column
- * shrinks to a thin strip column in which each panel is a full-height clickable strip.
+ * The one column on the right of the chat, holding the side panel (`components/RightPanel.svelte`: one `TabDockPanel`
+ * switching between OpenSpec progress and Session artifacts) instead of one column per subject.
+ * While the panel is open the column has a resizable width (remembered); collapsed, the column shrinks to a thin strip
+ * whose whole length expands it again. It can still hold several panels stacked top to bottom, so more than one of
+ * them shares that width and height.
  */
 import type { Snippet } from 'svelte';
 import { readSize, writeSize } from '../layout';
@@ -32,9 +32,12 @@ const anyOpen = $derived(dockAnyOpen() && Object.keys(dock.open).length > 0);
   }
   /* The handle sits in a flex row here, not in a grid track like the other dividers. */
   :global(.sd-divider) { flex: none; width: 1px; }
-  .sd > :global(.dp:first-child) { border-top: 0; }
+  .sd > :global(.tp:first-child) { border-top: 0; }
   @media (max-width: 700px) {
     .sd, .sd.sd-open { width: 100% !important; max-width: 100%; max-height: 40%; border-left: 0; border-bottom: 1px solid var(--border); order: -1; }
+    /* A panel is `flex: 1 1 0` of this column, so the column needs a definite height while it is open; the max-height
+       alone left the panel at 0 and only its header (overflowing) on screen. Collapsed it keeps to its strip row. */
+    .sd.sd-open { height: 40%; }
     :global(.sd-divider) { display: none; }
   }
 </style>
