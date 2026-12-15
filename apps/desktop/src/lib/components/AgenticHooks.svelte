@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { hookTrigger, type HookInfo } from '@howlness/protocol';
+import { hookAction, hookTrigger, type HookInfo } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { brainstormPrompt, groupHooks, outcomeLabel, outcomeTone, scopeLine } from '../hooks';
 import Button from '../ui/Button.svelte';
@@ -79,7 +79,7 @@ async function remove(hook: HookInfo): Promise<void> {
 }
 
 const triggerNames = (hook: HookInfo) => hook.triggers.map((spec) => hookTrigger(spec.on)?.label ?? spec.on);
-const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).join(' · ')} → ${hook.actions.join(', ') || 'nothing yet'}`;
+const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).join(' · ')} → ${hook.actions.map((action) => hookAction(action)?.label ?? action).join(', ') || 'nothing yet'}`;
 </script>
 
 <div class="hk-page">
@@ -101,9 +101,9 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
     </div>
     <div class="hk-start">
       <div class="hk-start-picks">
-        <Select options={modelOptions} value={model} onchange={(next) => (model = next)} ariaLabel="Model of the brainstorm session" placeholder="Model" />
+        <Select options={modelOptions} value={model} onchange={(next) => (model = next)} ariaLabel="Model of the brainstorm session" placeholder="Default model" />
         <Select options={efforts} value={thinking} onchange={(next) => (thinking = next)} ariaLabel="Effort" />
-        <Select options={agentOptions} value={presetId} onchange={(next) => (presetId = next)} ariaLabel="Agent" placeholder="Agent" />
+        <Select options={agentOptions} value={presetId} onchange={(next) => (presetId = next)} ariaLabel="Agent" placeholder="Default agent" />
       </div>
       <Button variant="primary" icon="message-square-plus" busy={starting} disabled={starting} onclick={() => void brainstorm()}>Brainstorm agentic hook</Button>
     </div>
@@ -117,7 +117,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <span class="grow"></span>
       {#if store.hooksDir}<IconButton icon="open-explorer" label={`Show ${store.hooksDir} in the file explorer`} onclick={() => void store.openHooksFolder()} />{/if}
       <IconButton icon="rotate-cw" label="Read the hook files again" onclick={() => void store.loadHooks()} />
-      <Button variant="primary" icon="plus" pressed={editing === 'new'} onclick={() => (editing = editing === 'new' ? null : 'new')}>New hook</Button>
+      <Button icon="plus" pressed={editing === 'new'} onclick={() => (editing = editing === 'new' ? null : 'new')}>New hook</Button>
     {/snippet}
     <p class="ws-faint small hk-blurb">
       Prompts or commands that run at moments of a session and may allow, deny, rewrite, send back or act. A hook that

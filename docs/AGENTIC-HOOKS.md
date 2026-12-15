@@ -179,3 +179,25 @@ The hook model answers with one JSON object (anywhere in its reply, a fenced blo
 | H4 | Configure → Agentic hooks | Brainstorm composer, list grouped by trigger group, editor that shows only valid actions/filters, scope picker (remote repo picker + folders, include/exclude), autocomplete for tools/agents/models/variables, enable switch, Run now |
 | H5 | Chat | Compact hook rows naming each hook; run modal (prompt, answer, decision, transcript of a session run); original-reply button on a rewritten message; hook runs hidden from the rail |
 | H6 | Sessions know hooks | Built-in `agentic-hooks` skill, `howlness:settings/app/hooks` links, brainstorm session |
+
+## 8. As built (2026-12-15)
+
+All of H1–H6 are in. Where the code went, and what differs from the plan:
+
+- **Engine:** `apps/engine/src/features/hooks/` — `format.ts` (file ↔ `HookDefinition`), `store.ts` (files, and the last
+  400 runs in `<data>/hook-runs.json`), `engine.ts` (matching, scope, fail-open runner, decisions), `index.ts`
+  (routes, scheduler), `skill.ts` (the built-in skill, generated from the catalog). The catalog and shared matchers are
+  `packages/protocol/src/hooks.ts`. `SessionHost` calls the engine at each trigger (`#fireHooks`, `#hooksBeforeTool`,
+  `#hooksAfterTool`, `#hooksBeforeOutput`, `#afterTurnHooks`), and `hookHost()` gives it the session-side actions.
+- **Hook runs:** a hook with `tools: none` on PI is one `completeText` call, kept only as a run record (prompt, answer,
+  decision). Any other run is a hidden session (`SessionRecord.hookRun`, left out of `records()`), which the run dialog
+  shows step by step; it is deleted with its session or once the run log forgets it.
+- **Redo** continues the same turn (the session stays running); its feedback is a `from: 'hook'` message in the chat.
+  `before-agent-output` runs while the session still reads as running, so Stop during it settles the turn.
+- **Copilot:** results cannot be changed (`edit-result` does nothing) and `after-tool-call` notes arrive with the next
+  prompt; `modify-args` and `deny` refuse and send the agent the reason once the CLI has ended the turn.
+- **`review-finding`** fires once per finished review run, in the reviewing session, before the findings are saved.
+- **`schedule`** runs once per included workspace, else once in the no-workspace folder; Run now does the same.
+- **Not verified:** the desktop window (only the browser dev UI was looked at), a rewritten answer's eye button and a
+  hidden-session run (both need a real model; the mock model answers one-shot calls with nothing, which shows the
+  fail-open path instead), and the Copilot backend paths.

@@ -23,6 +23,11 @@ describe('agentic hooks tab', () => {
     ]);
   });
 
+  it('lists a hook with problems on its own, first', () => {
+    const groups = groupHooks([hook('Guard', 'before-tool-call'), hook('Broken', 'before-tool-call', { errors: ['Unknown trigger'] })]);
+    expect(groups.map((group) => [group.id, group.hooks.map((item) => item.name)])).toEqual([['problems', ['Broken']], ['tools', ['Guard']]]);
+  });
+
   it('filters by name and trigger label', () => {
     const list = [hook('Guard', 'before-tool-call'), hook('Notify', 'after-agent-output')];
     expect(groupHooks(list, 'tool call').flatMap((group) => group.hooks.map((item) => item.name))).toEqual(['Guard']);

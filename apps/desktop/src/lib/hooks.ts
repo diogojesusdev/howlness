@@ -10,16 +10,21 @@ import {
 } from '@howlness/protocol';
 
 /** Hooks grouped by when they run, in the order a session meets them; a hook sits under its first trigger's group. */
-export function groupHooks(hooks: HookInfo[], query = ''): Array<HookGroup & { hooks: HookInfo[] }> {
+export function groupHooks(hooks: HookInfo[], query = ''): Array<{ id: HookGroup['id'] | 'problems'; label: string; description: string; hooks: HookInfo[] }> {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = hooks.filter((hook) => {
     if (!words.length) return true;
     const text = `${hook.name} ${hook.description ?? ''} ${hook.triggers.map((spec) => `${spec.on} ${hookTrigger(spec.on)?.label ?? ''}`).join(' ')} ${hook.actions.join(' ')}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
-  return HOOK_GROUPS
-    .map((group) => ({ ...group, hooks: shown.filter((hook) => groupOf(hook) === group.id) }))
-    .filter((group) => group.hooks.length > 0);
+  // A file with problems is not run: it is listed first, on its own, so it does not pass for a working hook.
+  const broken = shown.filter((hook) => hook.errors.length > 0);
+  return [
+    ...(broken.length ? [{ id: 'problems' as const, label: 'Needs fixing', description: 'Not run until the problems are fixed.', hooks: broken }] : []),
+    ...HOOK_GROUPS
+      .map((group) => ({ ...group, hooks: shown.filter((hook) => !hook.errors.length && groupOf(hook) === group.id) }))
+      .filter((group) => group.hooks.length > 0),
+  ];
 }
 
 /** The group a hook is listed under; a hook whose triggers are all unknown is listed under Session. */
@@ -57,7 +62,7 @@ export function outcomeTone(outcome: HookOutcomeKind): 'ok' | 'warn' | 'err' | '
 export function outcomeLabel(outcome: HookOutcomeKind): string {
   const labels: Record<HookOutcomeKind, string> = {
     allowed: 'allowed', denied: 'denied', asked: 'asked you', changed: 'changed it', redo: 'sent back', rewritten: 'rewrote it',
-    noted: 'added a note', acted: 'acted', nothing: 'no change', skipped: 'skipped', failed: 'skipped (failed)',
+    noted: 'added a note', acted: 'acted', nothing: 'no change', skipped: 'skipped', failed: 'skipped',
   };
   return labels[outcome];
 }

@@ -118,6 +118,7 @@ function openHook(): void {
 <style>
   .hr-dialog { width: min(720px, 94vw); max-height: 86vh; display: flex; flex-direction: column; }
   .hr-body { display: grid; gap: 10px; overflow: auto; }
+  .hr-dialog :global(.hl-modal-head) { display: flex; justify-content: space-between; align-items: center; align-self: stretch; gap: 8px; }
   .hr-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   .hr-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
   .hr-detail { margin: 0; font-size: 12.5px; }

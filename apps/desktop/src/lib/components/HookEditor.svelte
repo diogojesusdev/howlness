@@ -190,7 +190,7 @@ async function discuss(): Promise<void> {
   <header class="hk-editor-head">
     <span class="hk-editor-title"><Icon name="zap" size={13} /> {hook ? hook.name : 'New agentic hook'}</span>
     {#if hook}<span class="ws-faint small hk-path" title={hook.path}>{hook.path}</span>{/if}
-    <span class="grow"></span>
+    {#if !hook}<span class="grow"></span>{/if}
     {#if hook}<Button size="sm" icon="file-code" pressed={raw !== null} onclick={() => (raw === null ? void openRaw() : (raw = null))}>Edit file</Button>{/if}
     <Button size="sm" icon="message-square-plus" title="Start a session with no workspace to work this hook out with the agent" onclick={() => void discuss()}>Discuss in a session</Button>
     <IconButton icon="x" label="Close the editor" onclick={onClose} />
@@ -419,8 +419,8 @@ async function discuss(): Promise<void> {
 <style>
   .hk-editor { display: grid; gap: 12px; padding: 10px 12px 12px; border: 1px solid var(--primary); background: var(--panel); }
   .hk-editor-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .hk-editor-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
-  .hk-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10.5px; }
+  .hk-editor-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; white-space: nowrap; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+  .hk-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10.5px; }
   .hk-section { display: grid; gap: 8px; }
   .hk-h { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 12px; font-weight: 600; }
   .hk-h-note { font-weight: 400; }

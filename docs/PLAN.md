@@ -593,6 +593,7 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Tests: unit (engine + SPA), one-engine integration flows, Playwright E2E (system Chrome, mock provider) | shipped |
 | Electron shell: window, tray, notifications, engine supervisor, OS-encrypted key (replaced the Tauri shell, 2026-12-09) | shipped |
 | Packaging (`npm run package`: engine bundle, page, shell, NSIS installer) | shipped; the Windows installer itself is unverified (built only as an unpacked Linux app) |
+| Agentic hooks (Configure → Agentic hooks, every trigger of [AGENTIC-HOOKS.md](AGENTIC-HOOKS.md)) and `~/.howlness/customize` | shipped |
 
 Deliberate deviations: Node is a prerequisite for development only (the installed app runs the engine on Electron's Node), a deterministic mock provider exists for offline
 development and tests, sessions use PI's own JSONL store plus an engine-written UI timeline, and fork is available in PI

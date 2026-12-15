@@ -306,7 +306,7 @@ export class HookEngine {
     } catch (error) {
       record.outcome = 'failed';
       record.error = error instanceof Error ? error.message : String(error);
-      record.detail = `skipped: ${oneLine(record.error, 160)}`;
+      record.detail = oneLine(record.error, 160);
     } finally {
       if (timer) clearTimeout(timer);
     }
