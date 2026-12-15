@@ -139,7 +139,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFor, presetLimits, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
+import { APPROVAL_MODES, READ_ONLY_FIX, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -460,6 +460,19 @@ const COPILOT_MCP_TOOLS = new Set([
   // Public web pages and search, the same two tools PI sessions have.
   'web_search', 'web_fetch',
 ]);
+
+/**
+ * One of the engine's own MCP tools named without its server: a permission request can carry just `set_goal`, where the
+ * tool events say `howlness-set_goal`. web_search and web_fetch are left out because the CLI has built-ins of those names.
+ */
+const bareOwnMcpTool = (name: string | undefined): string | null => {
+  const bare = (name ?? '').trim().toLowerCase();
+  return bare !== 'web_search' && bare !== 'web_fetch' && COPILOT_MCP_TOOLS.has(bare) ? bare : null;
+};
+
+/** The engine's own MCP tool a Copilot tool call is, by any name or title the CLI gives it. */
+export const copilotOwnTool = (call: { name?: string; title?: string }): string | null =>
+  ownMcpToolName(call.name) ?? ownMcpToolName(call.title) ?? bareOwnMcpTool(call.name) ?? bareOwnMcpTool(call.title);
 
 const cleanTitle = (text: string): string => String(text ?? '')
   .replace(/^\s*(\[[^\]]+\]\s*)+/, '')
@@ -4337,12 +4350,13 @@ export class SessionHost {
     // The engine's own MCP tools: the CLI guesses a kind from the name (rename_session → move, todo_write → edit,
     // set_goal → a generic tool) and the gates below would take them for file edits or writes. Judge them by their own
     // name, as PI sessions do.
-    const ownTool = ownMcpToolName(request.toolCall.name) ?? ownMcpToolName(request.toolCall.title);
+    const ownTool = copilotOwnTool(request.toolCall);
     const toolName = ownTool ?? mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
+    const readOnly = readOnlyDenial(toolName, args, readOnlyScope(live.record), ownTool ? '' : request.toolCall.title ?? '');
     const denial = notesWriteDenial(toolName, args, paths.notes())
       ?? (ownTool ? null : await this.#scopeMcpDenial(live.record, request.toolCall.name ?? ''))
-      ?? readOnlyDenial(toolName, args, readOnlyScope(live.record), ownTool ? '' : request.toolCall.title ?? '')
+      ?? readOnly
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd, live.record.scopeId), toolName)
       ?? cliToolDenial(toolName, args, this.#settings.get().cliTools, live.record.scopeId)
@@ -4354,8 +4368,9 @@ export class SessionHost {
       );
     this.#logUsage(live.record, request.toolCall.name?.startsWith('mcp__') ? request.toolCall.name : toolName, args, !!denial);
     if (denial) {
-      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${denial}`);
-      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text: denial });
+      const text = denial === readOnly ? `${denial} ${READ_ONLY_FIX}` : denial;
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${text}`);
+      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
       return 'deny';
     }
     const hooked = ownTool ? {} : await this.#hooksBeforeTool(live, toolName, args);
@@ -4381,7 +4396,7 @@ export class SessionHost {
     }
     if (decision === 'deny') {
       const reason = denialReason(toolName, args, policy);
-      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
+      live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}. ${policyFix(reason)}`);
       this.#hub.publish({
         type: 'notice',
         sessionId: live.record.id,

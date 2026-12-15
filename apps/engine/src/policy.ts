@@ -256,8 +256,19 @@ export function refusedTurnMessage(denials: string[], lastText: string, cancelle
   if (!denials.length) return null;
   if (!cancelled && !CLI_CANCEL_LINE.test(lastText)) return null;
   const what = denials.length === 1 ? 'a tool call' : `${denials.length} tool calls`;
-  return `howlness refused ${what}, so the Copilot CLI stopped the turn (its "Operation cancelled by user" means this refusal, not you):\n`
-    + denials.map((entry) => `- ${entry}`).join('\n');
+  return `howlness refused ${what}, so the Copilot CLI stopped the turn. Nobody cancelled it: the CLI words any refusal as "Operation cancelled by user".\n`
+    + denials.map((entry) => `- ${entry}`).join('\n')
+    + '\nFix what is named above, then press Retry.';
+}
+
+/** What to do about a refusal, appended to its reason. Neither an approval mode nor "Allow all" lifts these. */
+export const READ_ONLY_FIX = 'Fix: no perm setting lifts a read-only review session. Tell the agent not to make this call, or do that step yourself in a normal session.';
+
+/** Fix for a refusal by `classify`: only the user's own deny list and protected paths refuse regardless of the mode. */
+export function policyFix(reason: string): string {
+  return reason.includes('"Always denied"')
+    ? 'Fix: "Allow all" does not override it. Remove that entry from the "Always denied" list in the approval settings, or have the agent do it another way.'
+    : 'Fix: "Allow all" does not override it. Have the agent leave that path alone.';
 }
 
 export function isSensitivePath(value: string): boolean {

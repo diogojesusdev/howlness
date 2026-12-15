@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classify, isSensitivePath, matchesPattern, permissionExtension, policyFor, readOnlyDenial } from '../src/pi/permissions.js';
-import { denialReason, presetLimits, refusedTurnMessage } from '../src/policy.js';
+import { denialReason, policyFix, presetLimits, refusedTurnMessage, READ_ONLY_FIX } from '../src/policy.js';
+import { copilotOwnTool } from '../src/sessions.js';
 import { DEFAULT_POLICY } from '../src/config.js';
 import { loosensApprovals, presetToolDenial } from '../src/policy.js';
 
@@ -88,6 +89,8 @@ describe('permission classification', () => {
     const denials = ['`docker ps`: it matches "format "'];
     const message = refusedTurnMessage(denials, 'Info: Operation cancelled by user', false);
     expect(message).toContain('howlness refused a tool call');
+    expect(message).toContain('Nobody cancelled it');
+    expect(message).toContain('press Retry');
     expect(message).toContain('docker ps');
     expect(refusedTurnMessage(denials, '', true)).not.toBeNull();
     // The agent carried on after the refusal and answered: the turn is its own.
@@ -170,12 +173,32 @@ describe('read-only review sessions', () => {
     expect(denied('start_session', { prompt: 'x' })).toBe(true);
     expect(denied('rename_session', { session_id: 'other', title: 'x' })).toBe(true);
     expect(denied('rename_session', { title: 'Review acme/widgets#12' })).toBe(false);
+    // The plan, the emoji and notes only write howlness's own state: a review may call them.
+    for (const own of ['set_goal', 'set_session_emoji', 'todo_write', 'read_my_notes']) expect(denied(own, {}), own).toBe(false);
     expect(denied('task', { task: 'x' })).toBe(true);
     expect(denied('task', { task: 'x', read_only: true })).toBe(false);
     // Copilot reports MCP tools as a generic kind: the title decides.
     expect(denied('tool', {}, 'github-mcp-server-pull_request_read')).toBe(false);
     expect(denied('tool', {}, 'github-mcp-server-add_comment_to_pending_review')).toBe(true);
     expect(denied('tool', {}, 'something unknown')).toBe(true);
+  });
+
+  it('tells the user how to fix a refusal, and that Allow all is not it', () => {
+    expect(policyFix('it matches "format " in the "Always denied" list of the approval settings')).toContain('Always denied');
+    expect(policyFix('/home/u/.ssh/id_rsa is a protected path (keys, credentials or secrets)')).toContain('leave that path alone');
+    expect(READ_ONLY_FIX).toContain('no perm setting lifts');
+  });
+
+  it('recognises the howlness tools a Copilot permission request names without the server', () => {
+    // The permission request carries `set_goal`; the tool events later say `howlness-set_goal`.
+    for (const title of ['set_goal', 'set_session_emoji', 'todo_write', 'howlness-set_goal', 'mcp__howlness__set_goal']) {
+      const own = copilotOwnTool({ title });
+      expect(own, title).toBe(title.replace(/^.*?(?=set_|todo_)/, ''));
+    }
+    expect(copilotOwnTool({ name: 'set_goal' })).toBe('set_goal');
+    expect(copilotOwnTool({ title: 'web_fetch' })).toBeNull();
+    expect(copilotOwnTool({ title: 'github-mcp-server-add_comment' })).toBeNull();
+    expect(copilotOwnTool({})).toBeNull();
   });
 
   it('does nothing for an ordinary session', () => {
