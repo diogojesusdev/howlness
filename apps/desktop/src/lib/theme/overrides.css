@@ -72,7 +72,7 @@ body { overflow: hidden; }
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  padding: 4px 8px;
+  padding: 2px 4px;
 }
 .hl-view { min-height: 0; min-width: 0; display: grid; }
 
@@ -342,7 +342,7 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
   .hz-layout { grid-template-columns: clamp(200px, var(--rail-width, 300px), 46vw) 1px minmax(0, 1fr); }
 }
 .hz-scopes { padding: 6px; }
-.hz-main { padding: 4px 10px; gap: 4px; }
+.hz-main { padding: 2px 4px; gap: 4px; }
 .hz-head { gap: 4px 8px; padding-bottom: 2px; border-bottom: 1px solid var(--border); }
 .hl-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ws-tabs { margin-top: 0; }

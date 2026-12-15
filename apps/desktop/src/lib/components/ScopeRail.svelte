@@ -1267,8 +1267,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The sessions that belong to no repo or folder: a dashed, muted section under the workspaces, so it reads as
      something else than a repo or folder row from the first glance. */
   .hz-none { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
-  .hz-none-head { display: flex; align-items: stretch; min-width: 0; border: 1px dashed var(--border-strong); background: rgba(240, 228, 212, 0.03); }
-  .hz-none.on > .hz-none-head { border-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)); }
+  .hz-none-head { display: flex; align-items: stretch; min-width: 0; background: rgba(240, 228, 212, 0.05); }
+  .hz-none.on > .hz-none-head { background: rgba(217, 164, 65, 0.1); }
   .hz-none-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
   .hz-none-name:hover, .hz-none.on .hz-none-name { color: var(--text); }
   .hz-none-name .hz-scope-name { color: inherit; font-weight: 600; font-style: italic; }
@@ -1317,6 +1317,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-card-item:has(:global(.ws-menu)), .hz-sess:has(:global(.ws-menu)) { z-index: 25; }
   .hz-card-item:has(:global(.ws-menu)) .hz-card, .hz-sess:has(:global(.ws-menu)) { position: relative; z-index: 25; }
   .hz-card { min-width: 0; padding: 5px 6px 5px 8px; gap: 6px; }
+  /* No outline around a row: the selection and hover are a fill, and only edges against other elements stay drawn. */
+  :global(.hz-card), :global(.hz-card:hover), :global(.hz-card.selected), :global(.hz-card.selected.needs) { border-color: transparent; }
+  :global(.hz-rail .hz-scope-row), :global(.hz-rail .hz-scope-row.on), :global(.hz-rail .ws-lead) { border-color: transparent; }
+  :global(.hz-rail .hz-scope-row.on) { background: rgba(217, 164, 65, 0.1); }
+  :global(.hz-card:hover:not(.selected)) { background: rgba(240, 228, 212, 0.06); }
   .hz-card.compact { padding-top: 3px; padding-bottom: 3px; }
   .hz-card.dim:not(.selected) { opacity: .8; }
   .hz-card .ws-card-time { white-space: nowrap; }

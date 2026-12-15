@@ -1338,7 +1338,6 @@ const kindLabel = $derived(session && !lead
         {/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
-        {#if session.state === 'interrupted' && session.stoppedBy !== 'apply-now'}<Chip variant="tag" title="The engine stopped mid-turn"><Icon name="circle-slash" size={12} />interrupted</Chip>{/if}
         {#if showsPlanStale(session)}<PlanStaleMark size={13} />{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
@@ -1357,6 +1356,7 @@ const kindLabel = $derived(session && !lead
           {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip quiet class="hl-cost" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
           <UsageChip {session} />
         </div>
+        {@render metricsBar()}
         <div class="hz-head-actions">
           <IconButton quiet icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <span class="ws-head-menu">
@@ -1855,7 +1855,18 @@ const kindLabel = $derived(session && !lead
           onSend={send} onStop={stop} />
       {/key}
     {/if}
+    {#if store.waitingCount > 0 || store.steering.length > 0 || store.queueItems.length > 0}
     <div class="hl-metrics">
+      {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
+      {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
+      {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
+    </div>
+    {/if}
+  </div>
+</div>
+
+{#snippet metricsBar()}
+  <div class="hl-head-metrics hl-metrics">
       {#if contextPct !== null}
         <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in the context window`}>Context {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span> {fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
       {:else}
@@ -1875,15 +1886,11 @@ const kindLabel = $derived(session && !lead
           {/if}
         </dl>
       </Popover>
-      {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
-      {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
-      {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
       <div class="ws-seg hl-density" role="group" aria-label="Detail">
         <button type="button" role="switch" aria-checked={density === 'full'} title={densityHelp()} onclick={() => (density = density === 'full' ? 'focus' : 'full')}>verbose</button>
       </div>
-    </div>
   </div>
-</div>
+{/snippet}
 
 <style>
   .hl-metrics-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font: 12px var(--mono); }
@@ -1989,7 +1996,8 @@ const kindLabel = $derived(session && !lead
      answer form is tall, so it never takes the whole window. */
   .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; }
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
-  .hl-density { margin-left: auto; text-transform: none; }
+  .hl-head-metrics { flex: none; align-self: center; }
+  .hl-density { text-transform: none; }
   .hl-density button { padding: 1px 8px; font: 10.5px var(--mono); }
   .hl-density button[aria-checked='true'] { color: #1f1b18; background: var(--primary); border-color: var(--primary); font-weight: 600; }
   .hl-draft-note { padding: 8px 4px; }
