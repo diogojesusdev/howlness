@@ -431,7 +431,9 @@ export class CopilotSession {
   }
 
   async #applyPreferences(model: string | null, thinking: string | null): Promise<void> {
-    if (model && model !== this.currentModelId()) {
+    // Always send the model, even when the CLI already reports it as current: the CLI only reports a default
+    // there and can still resolve its own startup model (`auto`) at the first prompt unless a model is set.
+    if (model) {
       try {
         await this.setModel(model);
       } catch (error) {

@@ -30,6 +30,27 @@ describe('PI context window', () => {
   });
 });
 
+describe('Copilot model request', () => {
+  it('sets the requested model even when the CLI already reports it as current', async () => {
+    const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+    const config = [{ id: 'model', type: 'select', currentValue: 'claude-sonnet-5.5', options: [{ value: 'claude-sonnet-5.5', name: 'Sonnet' }] }];
+    const client = {
+      request: async (method: string, params: Record<string, unknown>) => {
+        calls.push({ method, params });
+        return { sessionId: 'test', configOptions: config };
+      },
+    } as unknown as AcpClient;
+    await CopilotSession.open({
+      client, cwd: 'test', sessionId: null, mcpServers: [], model: 'claude-sonnet-5.5',
+      onEvent: () => {}, onPermission: async () => 'deny', onQuestion: async () => ({ action: 'decline' }),
+    });
+    expect(calls).toContainEqual({
+      method: 'session/set_config_option',
+      params: { sessionId: 'test', configId: 'model', value: 'claude-sonnet-5.5' },
+    });
+  });
+});
+
 describe('Copilot context tier', () => {
   async function open(options: { resume?: boolean; reject?: boolean; unsupported?: boolean; contextTier?: 'long_context'; events?: CopilotEvent[] } = {}) {
     let tier = 'default';
