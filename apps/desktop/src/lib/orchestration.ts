@@ -271,6 +271,23 @@ export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]):
     rows.push({ session: launched, depth: indent, worker: false });
     addWorkers(launched.id, indent + 1);
   }
+  if (master) {
+    // A stage session is archived when it ends, but its sub-agents are not: they would sit in the change's list as
+    // loose rows. They belong to the change, so the master's block draws them, the same as the orchestrator's does.
+    const change = lead.openspec?.change;
+    const byId = new Map(sessions.map((item) => [item.id, item]));
+    const listed = new Set(rows.map((row) => row.session.id));
+    const orphans = sessions.filter((item) => {
+      if (!item.parentId || item.archivedAt || listed.has(item.id)) return false;
+      const spawner = byId.get(item.parentId);
+      return !!spawner && !!spawner.archivedAt && !leadRole(spawner) && !!change
+        && spawner.scopeId === lead.scopeId && spawner.openspec?.change === change;
+    }).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    for (const worker of orphans) {
+      rows.push({ session: worker, depth: 0, worker: true });
+      addWorkers(worker.id, 1);
+    }
+  }
   return rows;
 }
 

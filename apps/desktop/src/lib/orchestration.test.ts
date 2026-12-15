@@ -256,6 +256,16 @@ describe('leadBlockRows (the block under a lead\'s card)', () => {
     expect(depths([tagged('prop', 'Propose', 1), tagged('rev', 'Review', 2)])).toEqual(['prop:0', 'rev:1']);
   });
 
+  it('draws the sub-agents of an archived stage of the change in the change master\'s block', () => {
+    const master = session('m', { kind: 'orchestrator', openspec: { change: 'c', stage: null } });
+    const apply = session('apply', { archivedAt: at(20), openspec: { change: 'c', stage: 'Apply' } });
+    const worker = (id: string, minute: number) => session(id, { parentId: 'apply', createdAt: at(minute) });
+    const other = session('o-apply', { archivedAt: at(20), openspec: { change: 'other', stage: 'Apply' } });
+    const rows = leadBlockRows(master, [master, apply, other, worker('w2', 2), worker('w1', 1), session('o-w', { parentId: 'o-apply' })]);
+    expect(rows.map((row) => `${row.session.id}:${row.depth}:${row.worker}`)).toEqual(['w1:0:true', 'w2:0:true']);
+    expect(leadWorkerIds([master, apply, worker('w1', 1)], master.scopeId)).toEqual(['w1']);
+  });
+
   const lead = session('orch', { kind: 'orchestrator', requestAt: at(30) });
   const stage = session('stage', { launchedBy: 'orch', createdAt: at(10) });
   const ownWorker = session('own', { parentId: 'orch', createdAt: at(12) });
