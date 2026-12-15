@@ -5,7 +5,7 @@ import { actionsFor, describeHook, globMatch, hookVarsIn, hookWaits, lintHook, r
 import { setScopeCapability } from '../src/capability-scope.js';
 import { tempDir } from './helpers/tmp.js';
 import { parseHook, serializeHook } from '../src/features/hooks/format.js';
-import { HookRunStore, HookStore, hooksDir } from '../src/features/hooks/store.js';
+import { HookRunStore, HookStore, hooksDir, summaryOf } from '../src/features/hooks/store.js';
 import { gitActionOf, HookEngine, hookDenyText, hookNoteText, inScope, parseDecision, recentConversation, render, type HookEvent, type HookHost, type HookRow, type HookSession } from '../src/features/hooks/engine.js';
 import { HookScheduler } from '../src/features/hooks/index.js';
 
@@ -382,6 +382,20 @@ describe('hook run modes', () => {
     expect(run).toMatchObject({ dry: true, outcome: 'denied' });
     expect(run.actions.join(' ')).toContain('would run rm -rf x');
     expect(h.recorded).toEqual([]);
+  });
+
+  it('keeps full multiline outcome text in the run while keeping its summary short', async () => {
+    const text = `Check the changed file.\n${'Run its relevant tests before finishing. '.repeat(12)}\nReport failures.`;
+    const { engine } = engineWith([]);
+    const hook = { ...base({ actions: ['inject-context'], reason: undefined, context: text, runAs: 'inline' }), id: 'note', path: '', errors: [] };
+    const run = await engine.dryRun(hook, toolEvent('bash', { command: 'ls' }));
+    expect(run.detail).toBe(text);
+    expect(summaryOf(run).detail).toHaveLength(200);
+    expect(summaryOf(run).detail).toMatch(/…$/);
+
+    const reminder = { ...hook, actions: [], context: undefined, prompt: text, runAs: 'self-check' as const };
+    const reminderRun = await engine.dryRun(reminder, toolEvent('bash', { command: 'ls' }));
+    expect(reminderRun.detail).toBe(`would remind the agent: ${text}`);
   });
 
   it('records the model settings and credits returned for a hook run', async () => {

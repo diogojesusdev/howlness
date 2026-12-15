@@ -568,12 +568,12 @@ export class HookEngine {
           result.redo = result.redo ? `${result.redo}\n\n${reminder}` : reminder;
           record.actions.push('redo');
           record.outcome = 'redo';
-          record.detail = oneLine(dry ? `would send the answer back: ${text}` : text, 200);
+          record.detail = dry ? `would send the answer back: ${text}` : text;
         } else {
           result.deny = { reason: `${hook.name} (a reminder, not a refusal: deal with it, then try again): ${text}`, hooks: [...(result.deny?.hooks ?? []), hook.name] };
           record.actions.push('hold back once');
           record.outcome = 'denied';
-          record.detail = oneLine(dry ? `would hold it back once: ${text}` : text, 200);
+          record.detail = dry ? `would hold it back once: ${text}` : text;
         }
         return;
       }
@@ -581,7 +581,7 @@ export class HookEngine {
     result.context.push(reminder);
     record.actions.push('remind');
     record.outcome = 'noted';
-    record.detail = oneLine(dry ? `would remind the agent: ${text}` : text, 200);
+    record.detail = dry ? `would remind the agent: ${text}` : text;
   }
   async #apply(
     hook: HookInfo,
@@ -612,7 +612,7 @@ export class HookEngine {
     };
     const set = (outcome: HookOutcomeKind, detail?: string) => {
       record.outcome = outcome;
-      if (detail) record.detail = oneLine(detail, 200);
+      if (detail) record.detail = detail;
     };
     const kind = decision.decision ?? 'none';
     const label = hook.name;
@@ -724,7 +724,7 @@ export class HookEngine {
         record.error = `${action}: ${error instanceof Error ? error.message : String(error)}`;
       }
     }
-    if (record.outcome === 'nothing' && !record.detail) record.detail = decision.reason?.trim() ? oneLine(decision.reason, 160) : 'no change';
+    if (record.outcome === 'nothing' && !record.detail) record.detail = decision.reason?.trim() || 'no change';
   }
 
   async #variables(hook: HookInfo, event: HookEvent): Promise<Map<string, string>> {

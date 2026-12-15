@@ -14,16 +14,24 @@ let { runId, onClose }: { runId: string; onClose: () => void } = $props();
 
 let run = $state<HookRunRecord | null>(null);
 let error = $state<string | null>(null);
+let outcomeText = $state<HTMLDivElement | undefined>();
+let outcomeContent = $state<HTMLDivElement | undefined>();
+let expanded = $state(false);
+let overflows = $state(false);
 const mode = $derived(run?.runAs && hookRunMode(run.runAs));
 const needsRetry = $derived(run?.actions.includes('hold back once'));
 const status = $derived(run ? hookOutcome(run.outcome, run.detail) : null);
 const response = $derived(run?.prompt && run.answer ? hookResponse(run.answer) : '');
+const detail = $derived(run?.detail?.endsWith('…') && run.prompt && !run.dry
+  && (run.actions.includes('remind') || run.actions.includes('hold back once'))
+  ? run.prompt : run?.detail);
 
 $effect(() => {
   const id = runId;
   let active = true;
   run = null;
   error = null;
+  expanded = false;
   void store.hookRun(id).then((found) => {
     if (!active) return;
     run = found;
@@ -31,6 +39,21 @@ $effect(() => {
     if (active) error = cause instanceof Error ? cause.message : String(cause);
   });
   return () => { active = false; };
+});
+
+$effect(() => {
+  const node = outcomeText;
+  const content = outcomeContent;
+  if (!node || !content) return;
+  const measure = () => {
+    const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight);
+    overflows = node.scrollHeight > lineHeight * 6 + 1;
+  };
+  const observer = new ResizeObserver(measure);
+  observer.observe(node);
+  observer.observe(content);
+  measure();
+  return () => observer.disconnect();
 });
 
 const seconds = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -69,16 +92,23 @@ function openHook(): void {
             </Chip>
             {#if run.dry}<Chip tone="info">dry run: no changes applied</Chip>{/if}
           </div>
-          {#if response}
-            <div class="hr-answer"><Markdown text={response} /></div>
-          {:else if run.decision?.reason && run.detail !== 'stopped' && !run.detail?.startsWith('redo limit reached')}
-            <p class="hr-detail">{run.decision.reason}</p>
-          {:else if run.detail && run.detail !== run.error}
-            <p class="hr-detail">{run.detail}</p>
-          {/if}
-          {#if run.error}
-            <p class="banner banner-warn small hr-detail"><strong>Hook error:</strong> {run.error}</p>
-            {#if run.outcome === 'failed'}<p class="hr-detail">The session was allowed to continue.</p>{/if}
+          <div class:hr-collapsed={!expanded} class="hr-outcome-text" bind:this={outcomeText} id="hook-outcome-text">
+            <div bind:this={outcomeContent}>
+              {#if response}
+                <div class="hr-answer"><Markdown text={response} /></div>
+              {:else if run.decision?.reason && run.detail !== 'stopped' && !run.detail?.startsWith('redo limit reached')}
+                <p class="hr-detail">{run.decision.reason}</p>
+              {:else if detail && detail !== run.error}
+                <p class="hr-detail">{detail}</p>
+              {/if}
+              {#if run.error}
+                <p class="banner banner-warn small hr-detail"><strong>Hook error:</strong> {run.error}</p>
+                {#if run.outcome === 'failed'}<p class="hr-detail">The session was allowed to continue.</p>{/if}
+              {/if}
+            </div>
+          </div>
+          {#if overflows}
+            <div><Button size="sm" aria-expanded={expanded} aria-controls="hook-outcome-text" onclick={() => (expanded = !expanded)}>{expanded ? 'Show less' : 'Show more'}</Button></div>
           {/if}
         </section>
         {#if run.answer && !run.prompt}
@@ -168,7 +198,9 @@ function openHook(): void {
   .hr-help { color: var(--muted); }
   .hr-meta .hr-help { margin-top: 2px; }
   .hr-usage { display: flex; flex-wrap: wrap; gap: 2px 14px; }
-  .hr-detail { margin: 0; font-size: 13px; }
+  .hr-outcome-text { min-width: 0; font-size: 13px; line-height: 1.5; }
+  .hr-outcome-text.hr-collapsed { max-height: 9em; overflow: hidden; }
+  .hr-detail { margin: 0; font-size: 13px; white-space: pre-wrap; }
   .hr-actions { margin: 0; padding-left: 18px; font-size: 13px; }
   .hr-section h4, .hr-section summary, .hr-meta dt { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
   .hr-section summary { cursor: pointer; min-height: 24px; padding-block: 4px; margin-bottom: 0; }

@@ -249,13 +249,18 @@ export class HookRunStore {
   }
 }
 
+const summaryDetail = (detail: string): string => {
+  const line = detail.replace(/\s+/g, ' ').trim();
+  return line.length > 200 ? `${line.slice(0, 199)}…` : line;
+};
+
 export const summaryOf = (run: HookRunRecord): HookRunSummary => ({
   runId: run.runId,
   hookId: run.hookId,
   name: run.name,
   trigger: run.trigger,
   outcome: run.outcome,
-  ...(run.detail ? { detail: run.detail } : {}),
+  ...(run.detail ? { detail: summaryDetail(run.detail) } : {}),
   durationMs: run.durationMs,
   at: run.at,
   ...(run.state ? { state: run.state } : {}),
