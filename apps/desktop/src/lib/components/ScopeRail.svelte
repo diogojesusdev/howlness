@@ -971,7 +971,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               aria-expanded={showSessions}
               onclick={() => clickScope(scope)}>
               <span class="hz-scope-icon" aria-hidden="true">
-                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : 'folder'} size={14} />{/if}
+                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : showSessions ? 'folder-open' : 'folder'} size={14} />{/if}
               </span>
               <span class="hz-scope-text">
                 <span class="hz-scope-name">{scope.label}</span>
