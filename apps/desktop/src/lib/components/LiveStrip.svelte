@@ -31,8 +31,12 @@ let { steps, earlier, label, seconds }: { steps: LiveStep[]; earlier: number; la
 
 <style>
   /* No box: the 2px accent bar on the left says this is the turn running, and the rows sit on the chat with nothing
-     drawn around them. */
-  .hl-strip { display: grid; gap: 1px; padding: 4px 8px; border: 0; border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: 11px var(--mono); }
+     drawn around them — only a hairline along the top that fades out to the right, the same idiom as the composer's. */
+  .hl-strip { position: relative; display: grid; gap: 1px; padding: 4px 8px; border: 0; border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: 11px var(--mono); }
+  .hl-strip::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; pointer-events: none;
+    background: linear-gradient(to right, var(--border-strong), transparent 80%);
+  }
   .hl-strip-row { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--muted); }
   .hl-strip-row.thought .hl-strip-text { font-style: italic; }
   .hl-strip-row.failed { color: var(--danger, inherit); }
