@@ -1,9 +1,11 @@
 <script lang="ts">
 import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
 import { store } from '../store.svelte';
+import CheckResultReader from './CheckResultReader.svelte';
 import StageDialog from './StageDialog.svelte';
 import { stageClass, stageIcon } from './stageStyle';
 import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
@@ -34,6 +36,9 @@ let running = $state(false);
 let cancel = $state<{ name: string; busy: boolean } | null>(null);
 /** "Edit prompt first": the one ticked check opens in the stage dialog. */
 let editing = $state<string | null>(null);
+/** The check whose result the reader shows, by name: what it wrote (a review file) or its session's answer. */
+let reading = $state<string | null>(null);
+const readingCheck = $derived(report?.checks.find((check) => check.name === reading) ?? null);
 /** The change on screen; async results for another one (or after unmounting) are dropped. */
 let shown: string | null = null;
 /** Loads overlap (poll, events, after Run): only the newest one may land, so an older reading never undoes a newer one. */
@@ -199,6 +204,11 @@ async function run() {
               <span class="ws-check-state is-wait" title={`${check.name} starts when the check before it finishes: the checks run one at a time`}>queued #{wait + 1}</span>
             {/if}
             {#if !working && lastSession(check)}
+              <!-- What the finished run produced, read here instead of opening its session. Absent until one has run. -->
+              <IconButton quiet icon="file-text" size="sm" class="ws-check-result"
+                label={`Open what ${check.name} produced`}
+                title={`Read what ${check.name} produced: its review file, or its session's answer when it wrote none. Quote a line range or the whole thing into your next message.`}
+                onclick={() => (reading = check.name)} />
               <Button size="sm" class="ws-check-last" title={`Open the latest ${check.name} session`} aria-label={`Open the latest ${check.name} session`} onclick={() => void store.openSession(scopeId, lastSession(check)!)}>↩</Button>
             {/if}
             {#if check.running}
@@ -246,4 +256,8 @@ async function run() {
 
 {#if editing}
   <StageDialog {scopeId} change={detail.id} stage={editing} onClose={() => (editing = null)} />
+{/if}
+
+{#if readingCheck}
+  <CheckResultReader check={readingCheck} {scopeId} change={detail.id} onClose={() => (reading = null)} />
 {/if}

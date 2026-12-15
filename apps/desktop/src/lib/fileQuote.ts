@@ -1,3 +1,5 @@
+import { checkQuoteLabel } from './checkQuote';
+
 /**
  * Quotes that point at files in the working folder, added from the Artifacts tab. They travel in the same list as
  * passages quoted from the conversation (`store.quotes`), so the engine and the composer need nothing new: the text
@@ -94,7 +96,10 @@ export function artifactSnapshot(read: { artifact: { id: string; title: string; 
 }
 
 /** For the composer: whether a quote is a file or an artifact, and the one line that names it. */
-export function quoteLabel(quote: string): { file: boolean; artifact?: boolean; label: string } {
+export function quoteLabel(quote: string): { file: boolean; artifact?: boolean; check?: boolean; label: string } {
+  // A check's result carries its own text, not a path: the review folder is outside the workspace.
+  const check = checkQuoteLabel(quote);
+  if (check) return { file: false, check: true, label: check };
   const artifact = artifactRefOf(quote);
   if (artifact) return { file: false, artifact: true, label: `${artifact.title}${artifact.snippet ? ' (selection)' : ''}` };
   if (!quote.startsWith(PREFIX)) return { file: false, label: quote };

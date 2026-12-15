@@ -1,5 +1,7 @@
 import type {
   ChangePrComments,
+  ChangeReviewText,
+  ChangeReviews,
   LocalEnvActionInput,
   LocalEnvActionResult,
   LocalEnvSessionInput,
@@ -50,6 +52,16 @@ export async function saveRepoRunbook(scopeId: string, change: string, repo: str
 
 export async function fetchServiceLog(scopeId: string, change: string, service: string): Promise<{ text: string; path: string }> {
   return api.get<{ text: string; path: string }>(`${changeBase(scopeId, change)}/env/log?service=${encodeURIComponent(service)}`);
+}
+
+/** The change's review documents (one Markdown file per repo, written by a Code review run). */
+export async function fetchChangeReviews(scopeId: string, change: string): Promise<ChangeReviews> {
+  return api.get<ChangeReviews>(`${changeBase(scopeId, change)}/reviews`);
+}
+
+/** The text of one of them. */
+export async function fetchReviewText(scopeId: string, change: string, name: string): Promise<ChangeReviewText> {
+  return api.get<ChangeReviewText>(`${changeBase(scopeId, change)}/reviews/${encodeURIComponent(name)}`);
 }
 
 export async function fetchPrComments(scopeId: string, change: string): Promise<ChangePrComments> {
