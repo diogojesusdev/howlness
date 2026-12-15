@@ -26,19 +26,32 @@ const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind 
  * Splits one turn (a prompt and everything the agent did for it) into its working steps and its final answer. The
  * answer is the assistant text after the turn's last tool call, or the only text when no tool ran; everything before it
  * is process, narration between tools included. A running turn has no answer yet (its latest text may still be followed
- * by a tool), and neither has a turn that stopped on a tool call.
+ * by a tool) unless it has offered next steps, and neither has a turn that stopped on a tool call.
  */
-/** Tools that only label or annotate the turn: a reply written before one of them is still the answer. */
-const BOOKKEEPING_TOOLS = new Set(['suggest_next_steps', 'set_session_emoji', 'rename_session']);
+/**
+ * Tools that only label, annotate or record state for the turn: a reply written before one of them is still the
+ * answer, even when the model then adds a short line after it.
+ */
+const BOOKKEEPING_TOOLS = new Set([
+  'suggest_next_steps', 'set_session_emoji', 'rename_session', 'todo_write', 'set_goal',
+  'record_decision', 'record_correction', 'glossary_set',
+  'memory_save', 'memory_update', 'memory_delete', 'user_memory_save', 'user_memory_update',
+]);
 
 /** Copilot sessions reach the engine's tools through its MCP server, as `mcp__howlness__<tool>` or `howlness-<tool>`. */
 const isBookkeeping = (name: string) =>
   BOOKKEEPING_TOOLS.has(/^(?:mcp__)?howlness(?:__|-|\/|\()([A-Za-z0-9_]+)\)?$/i.exec(name.trim())?.[1] ?? name);
 
 export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[] } {
-  if (running) return { process: items.slice(), answer: [] };
   let lastTool = -1;
-  items.forEach((item, index) => { if (item.kind === 'tool' && !isBookkeeping(item.name)) lastTool = index; });
+  let wrappedUp = false;
+  items.forEach((item, index) => {
+    if (item.kind !== 'tool') return;
+    if (!isBookkeeping(item.name)) { lastTool = index; wrappedUp = false; } else if (/suggest_next_steps$/.test(item.name)) wrappedUp = true;
+  });
+  // A running turn has no answer yet, except once the agent has offered next steps: that is how it wraps up, so the
+  // reply it wrote is the answer now rather than a muted note until the turn's last model call returns.
+  if (running && !wrappedUp) return { process: items.slice(), answer: [] };
   const first = items.findIndex((item, index) => index > lastTool && item.kind === 'assistant');
   if (first === -1) return { process: items.slice(), answer: [] };
   return { process: items.slice(0, first), answer: items.slice(first) };

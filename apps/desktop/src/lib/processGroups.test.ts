@@ -26,6 +26,24 @@ describe('splitTurn', () => {
     expect(splitTurn([user(), say('note'), book('mcp__other__suggest_next_steps'), say('done')]).answer).toHaveLength(1);
   });
 
+  it('keeps a full reply written before todo_write and next steps in the answer, with the short recap after them', () => {
+    const book = (name: string): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name });
+    const { process, answer } = splitTurn([
+      user(), think(), say('the full reply'), book('howlness-suggest_next_steps'), book('howlness-todo_write'), say('short recap'),
+    ]);
+    expect(answer.filter((item) => item.kind === 'assistant').map((item) => (item as { text: string }).text)).toEqual(['the full reply', 'short recap']);
+    expect(ids(process)).toEqual(['user', 'thinking']);
+  });
+
+  it('shows the reply as the answer while the turn runs once next steps were offered after the last real tool', () => {
+    const book = (name: string): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name });
+    const { answer } = splitTurn([user(), tool(), say('the reply'), book('howlness-suggest_next_steps')], true);
+    expect(answer.map((item) => item.kind)).toEqual(['assistant', 'tool']);
+    // A real tool after the next steps means the agent kept working.
+    expect(splitTurn([user(), say('the reply'), book('howlness-suggest_next_steps'), tool(), say('more')], true).answer).toEqual([]);
+    expect(splitTurn([user(), tool(), say('the reply'), book('howlness-todo_write')], true).answer).toEqual([]);
+  });
+
   const ids = (items: TimelineItem[]) => items.map((item) => item.kind);
 
   it('treats the only text of a turn without tools as the answer', () => {
