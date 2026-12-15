@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script module, no declarations
-import { checksFor, integrationFilesFor, scopeOf, testWorkers } from '../../../scripts/lib/landing-checks.mjs';
+import { checksFor, integrationFilesFor, landingHooks, scopeOf, testWorkers } from '../../../scripts/lib/landing-checks.mjs';
 
 const names = (files: string[]): string[] => checksFor(files).steps.map((step: { name: string }) => step.name);
 
@@ -65,9 +65,22 @@ describe('landing checks', () => {
     expect(checksFor(['apps/engine/src/server.ts']).steps.find((item: { name: string }) => item.name === 'integration').args).toEqual(['scripts/chat-suite.mjs', 'integration-engine']);
   });
 
-  it('caps vitest workers only when several suites share the machine', () => {
+  it('splits the free cores between all the suites a landing runs at once', () => {
+    // One suite on an idle machine keeps vitest's default.
     expect(testWorkers(checksFor(['apps/desktop/src/a.ts']), 6)).toBeNull();
-    expect(testWorkers(checksFor(['apps/engine/src/server.ts']), 6)).toBe(3);
+    expect(testWorkers(checksFor(['docs/a.md']), 6)).toBeNull();
+    // Engine: unit-engine + integration, one core for the type checker.
+    expect(testWorkers(checksFor(['apps/engine/src/server.ts']), 12)).toBe(5);
+    // Shared: four suites (integration-landing included) on six cores.
+    expect(testWorkers(checksFor(['package.json']), 6)).toBe(2);
     expect(testWorkers(checksFor(['package.json']), 2)).toBe(2);
+    // A machine other sessions keep busy gets fewer workers, a single suite included.
+    expect(testWorkers(checksFor(['package.json']), 6, 6)).toBe(1);
+    expect(testWorkers(checksFor(['apps/desktop/src/a.ts']), 6, 5)).toBe(1);
+  });
+
+  it('ignores hooks Git only runs on push when deciding to batch', () => {
+    expect(landingHooks(['pre-push', 'pre-push.sample', 'pre-commit.sample', 'update'])).toEqual([]);
+    expect(landingHooks(['pre-push', 'post-checkout', 'pre-rebase'])).toEqual(['post-checkout', 'pre-rebase']);
   });
 });

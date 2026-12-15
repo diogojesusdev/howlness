@@ -115,11 +115,34 @@ export function checksFor(changed) {
 }
 
 /**
- * Vitest workers per suite when a plan runs several suites at once. Each suite alone would start one worker per core
- * (unit) or four (integration); together that is far more than the machine has, and the extra processes only slow each
- * other down until tests time out and are retried. Half the cores each, never fewer than two.
+ * Vitest workers per suite for one landing. All of a plan's steps run at once, and other sessions (dev servers, their
+ * own checks) share the same cores: left alone, each suite starts one worker per core (unit) or three or four
+ * (integration), the machine runs several times more processes than it has cores, every step slows down five to ten
+ * times and integration tests time out, which costs a retry. So the cores left free (`busyCores` is what other
+ * processes use right now) are split between the vitest suites, after one core for the type checkers.
+ * Two workers each at least while half the machine is free, one when it is busier than that. Null leaves vitest's
+ * own default, only for a single suite on a mostly idle machine.
  */
-export function testWorkers(plan, cores) {
-  const suites = plan.steps.filter((step) => /^(unit-engine|unit-ui|integration)$/.test(step.name)).length;
-  return suites > 1 ? Math.max(2, Math.floor(cores / 2)) : null;
+const VITEST_STEPS = new Set(['unit-engine', 'unit-ui', 'integration', 'integration-landing', 'unit-scripts', 'unit-launcher']);
+const CHECKER_STEPS = new Set(['engine-typecheck', 'svelte-check', 'desktop-tsc']);
+
+export function testWorkers(plan, cores, busyCores = 0) {
+  const suites = plan.steps.filter((step) => VITEST_STEPS.has(step.name)).length;
+  if (suites === 0) return null;
+  const free = Math.max(0, cores - busyCores);
+  const quiet = free >= cores / 2;
+  if (suites === 1 && quiet) return null;
+  const checkers = plan.steps.some((step) => CHECKER_STEPS.has(step.name)) ? 1 : 0;
+  return Math.max(quiet ? 2 : 1, Math.floor((free - checkers) / suites));
+}
+
+/**
+ * Hooks Git only runs when pushing or receiving. A landing commits, rebases, merges and checks out, never pushes, so
+ * these (howlness's own pre-push guard among them) cannot change what a batched landing does. Any other hook can.
+ */
+const PUSH_ONLY_HOOKS = new Set(['pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update', 'push-to-checkout', 'sendemail-validate']);
+
+/** The hooks in a hooks folder that could run during a landing (samples and push-only hooks do not). */
+export function landingHooks(names) {
+  return names.filter((name) => !name.endsWith('.sample') && !PUSH_ONLY_HOOKS.has(name));
 }

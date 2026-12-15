@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checksFor, testWorkers } from './lib/landing-checks.mjs';
+import { checksFor, landingHooks, testWorkers } from './lib/landing-checks.mjs';
 import { changesDependencies, describeNames, dirtyFiles, missingDependencies } from './lib/landing-deps.mjs';
 
 // Always the primary checkout, even when this script runs from a session's worktree: the queue, lock and logs are shared.
@@ -509,6 +509,23 @@ function staleInstallHint(cwd) {
   }
 }
 
+/**
+ * How many cores other processes keep busy right now, from two CPU-time samples a second apart (os.loadavg() is
+ * always 0 on Windows). Taken before a landing starts its own steps, so it measures the other sessions' work.
+ */
+async function busyCores(ms = 1000) {
+  const sample = () => os.cpus().reduce((sum, cpu) => {
+    const { idle, ...rest } = cpu.times;
+    return { idle: sum.idle + idle, total: sum.total + idle + Object.values(rest).reduce((a, b) => a + b, 0) };
+  }, { idle: 0, total: 0 });
+  const before = sample();
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  const after = sample();
+  const total = after.total - before.total;
+  if (total <= 0) return 0;
+  return Math.round((1 - (after.idle - before.idle) / total) * os.cpus().length);
+}
+
 const cacheMark = (tree, step) => path.join(cacheDir, `${tree}-${step}.ok`);
 
 /**
@@ -527,7 +544,11 @@ async function runChecks(entry, plan, cwd, tree) {
   const publish = (names) => updateEntry(id, { running: names, phase: 'checks', runningSince: new Date().toISOString(), steps: { ...timings } });
   const live = new Set();
   let failed = null;
-  const workers = testWorkers(plan, os.availableParallelism());
+  const cores = os.availableParallelism();
+  const busy = await busyCores();
+  const workers = testWorkers(plan, cores, busy);
+  fs.mkdirSync(logsDir, { recursive: true });
+  fs.appendFileSync(path.join(logsDir, `${id}.log`), `\nTest workers: ${workers ?? 'vitest default'} per suite (${cores} cores, ~${busy} busy with other work)\n`);
   const withEnv = (step) => (workers ? { ...step, env: { HOWLNESS_TEST_WORKERS: String(workers) } } : step);
   const pass = (step, result) => {
     timings[step.name] = result.seconds;
@@ -787,7 +808,8 @@ function batchesRespectGitConfig() {
   if (signed.status !== 0 && signed.status !== 1) return skipBatch('git config check 4');
   if (signed.status === 0 && signed.stdout.trim() === 'true') return skipBatch('git config check 5');
   const hooks = path.resolve(root, git(['rev-parse', '--git-path', 'hooks']));
-  return !fs.existsSync(hooks) || fs.readdirSync(hooks).every((name) => name.endsWith('.sample')) || skipBatch(`hooks present: ${fs.readdirSync(hooks).join(',')}`);
+  const active = fs.existsSync(hooks) ? landingHooks(fs.readdirSync(hooks)) : [];
+  return active.length === 0 || skipBatch(`hooks present: ${active.join(',')}`);
 }
 
 function updateBatch(ids, patch) {

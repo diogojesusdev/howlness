@@ -25,8 +25,14 @@ running at the same time.
    runs several suites at once. Before `worktree.mjs add`, list the other coding sessions in your environment (the
    session list / `ListAgents`) and `worktree.mjs list`. If one is already working in the area the request touches,
    or has finished and left its worktree idle, send it the change (`SendMessage`) instead of opening a new one.
-   Keep **at most 4 sessions working in worktrees at once**; at the limit, delegate or wait, and do not start a
-   fifth. Remove a worktree when you are done with it (`worktree.mjs remove <slug>`).
+   **At most 3 sessions work on howlness locally at once**, counting every agent on this machine (howlness sessions,
+   Claude Code and any other harness) that is editing, testing or landing in this repository. The machine has few
+   cores: each landing runs up to seven checks at once, and past three sessions every check slows down several
+   times, integration tests time out and are retried, and the landing queue backs up behind them. Before starting
+   work, count the sessions already running; at three, send the change to one of them or wait — do not start a
+   fourth. Remove a worktree when you are done with it (`worktree.mjs remove <slug>`).
+   **Stop your dev server** (`npm run dev:fake`) as soon as your UI check is done; an idle one still costs CPU that
+   every landing needs.
 8. **Report briefly, in a fixed shape.** Your final message on howlness work is short and has three parts, in this order:
    - **First line:** `LANDED` or `NOT LANDED` (use the `land-status` result, not your intent). For `NOT LANDED`, add the
      reason after a dash.
