@@ -413,7 +413,6 @@ async function openWorkspace(id: string) {
 
 async function openSession(scopeId: string, session: SessionSummary) {
   menu = null;
-  if (store.scopeId === scopeId && store.sessionId === session.id && !store.draft) return;
   openingId = session.id;
   try {
     await store.openSession(scopeId, session.id);
