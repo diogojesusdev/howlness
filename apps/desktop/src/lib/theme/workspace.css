@@ -495,7 +495,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row:last-child::before { bottom: 50%; }
 .ws-launched-head { display: flex; align-items: center; gap: 6px; padding: 1px 0; line-height: 14px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--primary); }
 .ws-launched-count { color: var(--muted); }
-.ws-launched-row { display: flex; align-items: center; gap: 6px; padding: 0 6px; line-height: 16px; background: #1b1714; border: 1px solid transparent; border-width: 1px 1px 0; cursor: pointer; }
+/* The launched block is the guide line and its label, with the rows plain: no filled box under them. */
+.ws-launched-row { display: flex; align-items: center; gap: 6px; padding: 0 6px; line-height: 16px; border: 1px solid transparent; border-width: 1px 1px 0; cursor: pointer; }
 .ws-launched-row:hover { border-color: rgba(214, 196, 172, 0.45); }
 .ws-launched-row.selected { border-color: var(--primary); background: #3e362f; }
 .ws-launched-row.needs { border-color: var(--warn); }
@@ -506,7 +507,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row:last-child { border-bottom-width: 1px; }
 /* A sub-agent inside the block: a worker of the row above it (one indent step deeper, `--ws-depth`), quieter than a
    launched session and with a fork instead of a stage tag, so it never reads as another launch of the lead. */
-.ws-launched-row.worker { padding-left: calc(6px + var(--ws-depth, 0) * 12px); background: #191614; }
+.ws-launched-row.worker { padding-left: calc(6px + var(--ws-depth, 0) * 12px); }
 /* A follow-up stage (Review after Propose, Code review after Apply) is one step in under the stage it follows. */
 .ws-launched-row.nested:not(.worker) { padding-left: calc(6px + var(--ws-depth, 0) * 14px); }
 .ws-launched-row.nested:not(.worker) .ws-launched-pick { left: calc(5px + var(--ws-depth, 0) * 14px); }
@@ -551,7 +552,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-delete p { margin: 0; color: var(--muted); font-size: 12px; }
 .ws-delete-actions { display: flex; gap: 8px; }
 /* A lead's card on top of the rail: the workspace orchestrator (purple) and a change's change master (teal), in a filled, edged look no other session has. Gold marks the selection. */
-.ws-card.ws-lead { --lead: var(--lead-orchestrator); --lead-text: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); background: color-mix(in srgb, var(--lead) 7%, #1b1714); }
+/* A lead is recognisable by its accent (border, name, stage tag), not by a tinted slab: the rail leaves colour to states. */
+.ws-card.ws-lead { --lead: var(--lead-orchestrator); --lead-text: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); }
 .ws-card.ws-lead.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
 .ws-card.ws-lead:hover { border-color: var(--lead); }
 .ws-card.ws-lead.selected { border-color: var(--primary); background: color-mix(in srgb, var(--lead) 13%, #2a241f); }
