@@ -51,7 +51,8 @@ function waits(field: ConfigField): boolean {
 
 /** A picker's tooltip: its own explanation, and what a waiting value means for this turn. */
 function pickTitle(field: ConfigField, base: string): string {
-  return waits(field) ? `${base} · applies from your next prompt, not to the turn that is running` : base;
+  const now = current[field] ? `${base} (now: ${current[field]})` : base;
+  return waits(field) ? `${now} · applies from your next prompt, not to the turn that is running` : now;
 }
 
 const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
@@ -167,6 +168,16 @@ const approvalModes = [
 const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'safe');
 const approvalsLabel = $derived(approvalModes.find((item) => item.mode === approvals) ?? approvalModes[0]);
 
+/** The current value of each picker, for its tooltip: the composer's buttons do not show it until they are opened. */
+const current = $derived<Record<string, string>>({
+  preset: preset?.name ?? 'Default',
+  model: model ? shortModel(model.id) : (store.picks.model ?? 'default'),
+  effort: noEffort ? 'auto' : thinking,
+  context: contextLabel,
+  mode,
+  skills: store.picks.skills.length ? store.picks.skills.join(', ') : 'auto',
+  approvals: approvalsLabel.label,
+});
 async function chooseModel(item: ModelInfo) {
   await apply('model', 'model', `${item.provider}/${item.id}`);
 }
@@ -411,7 +422,18 @@ async function chooseModel(item: ModelInfo) {
   .hl-pickers.inline .hl-picker-btn { min-width: 80px; max-width: 136px; }
   /* Space in the action row is tight; the two-line button already reads as a control without its caret. */
   .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
-  .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; padding: 3px 7px; }
+  /* In the composer a picker is its icon and name, no outline and no value: the choice shows once it is opened (and in
+     the tooltip). A narrow composer drops the names and keeps the icons. */
+  .hl-pickers.inline { gap: 0; }
+  .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto auto; grid-template-areas: "ico label"; column-gap: 5px; min-height: 28px; min-width: 0; max-width: none; padding: 3px 7px; border-color: transparent; background: transparent; }
+  .hl-pickers.inline.compact .hl-picker-btn:hover, .hl-pickers.inline.compact .hl-picker-btn.on { background: rgba(240, 228, 212, 0.08); border-color: transparent; }
+  .hl-pickers.inline.compact .hl-picker-btn.pending { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .hl-pickers.inline.compact .hl-picker-label { font-size: 11.5px; color: var(--muted); }
+  .hl-pickers.inline.compact .hl-picker-value { display: none; }
+  @container (max-width: 560px) {
+    .hl-pickers.inline.compact .hl-picker-label { display: none; }
+    .hl-pickers.inline.compact .hl-picker-btn { padding: 3px 8px; }
+  }
   /* Three tabs share a narrow popover: one line, tighter type and padding than the page's tab strips. */
   .hl-picker-tabs { display: flex; flex-wrap: nowrap; gap: 0; margin: 0 0 5px; border-bottom: 1px solid var(--border); }
   .hl-picker-tabs :global(.subtab) { padding: 4px 5px; gap: 3px; font-size: 11px; border-bottom-width: 2px; }

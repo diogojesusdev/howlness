@@ -28,6 +28,8 @@ let {
   sessionId = null,
   /** Settings that belong to the next prompt (agent, model, permissions…), shown by the attach buttons. */
   controls,
+  /** The context meter and the verbose toggle: they sit above the buttons, in the same column, so text never runs behind them. */
+  meta,
   onSend,
   onStop,
 }: {
@@ -37,6 +39,7 @@ let {
   scopeId?: string | null;
   sessionId?: string | null;
   controls?: Snippet;
+  meta?: Snippet;
   onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
   onStop?: () => Promise<void> | void;
 } = $props();
@@ -207,6 +210,8 @@ function stored(name: string) {
       <!-- What goes with the prompt, then the buttons that send it: one group that parks at the row's right end and
            drops onto a line of its own (still right-aligned) when the pickers need the width. -->
       <div class="hl-composer-end">
+        {#if meta}{@render meta()}{/if}
+        <div class="hl-composer-end-row">
         <div class="hl-composer-tools">
           <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
           <IconButton quiet class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
@@ -222,6 +227,7 @@ function stored(name: string) {
           {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
           {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
         </Button>
+        </div>
       </div>
     </div>
   </div>
@@ -240,7 +246,8 @@ function stored(name: string) {
      end, or the buttons drop onto a line of their own - right-aligned - when the settings need the width. A narrow
      composer needs no rule of its own: that is the same wrap. */
   .hl-composer-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; }
-  .hl-composer-end { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+  .hl-composer-end { display: flex; flex-direction: column; align-items: stretch; gap: 3px; flex: none; margin-left: auto; }
+  .hl-composer-end-row { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   .hl-composer-tools { display: flex; align-items: center; gap: 6px; flex: none; }
   /* A container so a picker's own width cap can read the composer's width (.hl-pickers.compact caps at 100cqw). */
   .ws-composer { container-type: inline-size; }
@@ -251,14 +258,6 @@ function stored(name: string) {
   .hl-composer-actions :global(.hl-composer-tool), .hl-composer-actions :global(.ws-secrets > button) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 28px; padding-inline: 6px;
   }
-  /* The model name is the one long value: it ellipsises instead of widening its picker. */
-  .hl-composer-pickers :global(.hl-picker-model .hl-picker-btn) { max-width: 116px; }
-  /* Effort, mode and skills hold short values (medium, normal, auto) and get a width of their own instead of the
-     shared 100-220px rule, so the row fits one window; a value too long for it ellipsises instead of widening
-     the row (autopilot and minimal fit, a long skills list does not). */
-  .hl-composer-pickers :global(.hl-picker-effort .hl-picker-btn) { width: 84px; min-width: 84px; max-width: 84px; }
-  .hl-composer-pickers :global(.hl-picker-mode .hl-picker-btn) { width: 96px; min-width: 96px; max-width: 96px; }
-  .hl-composer-pickers :global(.hl-picker-skills .hl-picker-btn) { width: 84px; min-width: 84px; max-width: 84px; }
   .ws-composer.drag { border-color: var(--primary); }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
   .hl-quote {

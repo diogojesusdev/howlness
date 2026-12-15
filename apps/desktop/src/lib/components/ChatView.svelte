@@ -1356,7 +1356,6 @@ const kindLabel = $derived(session && !lead
           {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip quiet class="hl-cost" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
           <UsageChip {session} />
         </div>
-        {@render metricsBar()}
         <div class="hz-head-actions">
           <IconButton quiet icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <span class="ws-head-menu">
@@ -1851,7 +1850,7 @@ const kindLabel = $derived(session && !lead
         <Composer bind:this={composerBox} busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
           placeholder={draft ? 'Describe the task to start the session… type / to reference files, branches and more' : 'Message the agent… type / to reference files, branches, attachments and more'}
-          controls={composerControls}
+          controls={composerControls} meta={metricsBar}
           onSend={send} onStop={stop} />
       {/key}
     {/if}
@@ -1866,13 +1865,9 @@ const kindLabel = $derived(session && !lead
 </div>
 
 {#snippet metricsBar()}
-  <div class="hl-head-metrics hl-metrics">
-      {#if contextPct !== null}
-        <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in the context window`}>Context {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span> {fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
-      {:else}
-        <span>Context {fmtTokens(metrics.contextTokens)}</span>
-      {/if}
-      <Popover label="Session details" align="start" class="hl-metrics-pop">
+  <div class="hl-meta">
+    <div class="hl-meta-top">
+      <Popover label="Session details" align="end" class="hl-metrics-pop">
         {#snippet trigger({ open, toggle })}
           <IconButton quiet size="sm" icon="info" label="Token and session details" expanded={open} onclick={toggle} />
         {/snippet}
@@ -1889,6 +1884,14 @@ const kindLabel = $derived(session && !lead
       <div class="ws-seg hl-density" role="group" aria-label="Detail">
         <button type="button" role="switch" aria-checked={density === 'full'} title={densityHelp()} onclick={() => (density = density === 'full' ? 'focus' : 'full')}>verbose</button>
       </div>
+    </div>
+    {#if contextPct !== null}
+      <div class="hl-meta-ctx" title={`Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use`}>
+        <span>{contextPct}%</span><span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span><span>{fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
+      </div>
+    {:else}
+      <div class="hl-meta-ctx" title="Tokens in the context window"><span>ctx {fmtTokens(metrics.contextTokens)}</span></div>
+    {/if}
   </div>
 {/snippet}
 
@@ -1996,7 +1999,12 @@ const kindLabel = $derived(session && !lead
      answer form is tall, so it never takes the whole window. */
   .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; }
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
-  .hl-head-metrics { flex: none; align-self: center; }
+  /* The context line and the verbose toggle sit above the composer's attach and Send buttons and take only their width:
+     the 0 width with a 100% minimum lets the block follow that width instead of widening it. */
+  .hl-meta { display: grid; gap: 1px; width: 0; min-width: 100%; justify-items: end; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .hl-meta-top { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+  .hl-meta-ctx { display: flex; align-items: center; justify-content: flex-end; gap: 5px; max-width: 100%; white-space: nowrap; overflow: hidden; line-height: 14px; }
+  .hl-meta-ctx .hl-ctx { width: auto; min-width: 14px; flex: 1 1 28px; max-width: 48px; }
   .hl-density { text-transform: none; }
   .hl-density button { padding: 1px 8px; font: 10.5px var(--mono); }
   .hl-density button[aria-checked='true'] { color: #1f1b18; background: var(--primary); border-color: var(--primary); font-weight: 600; }
