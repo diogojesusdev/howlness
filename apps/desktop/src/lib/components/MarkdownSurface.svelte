@@ -47,6 +47,8 @@ $effect(() => {
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3, 4, 5, 6] },
+        // Its trailing empty paragraph is added by any transaction, a mere click included, which reads as an edit.
+        trailingNode: false,
         link: { openOnClick: false, autolink: true },
       }),
       Markdown.configure({ indentation: { style: 'space', size: 2 } }),

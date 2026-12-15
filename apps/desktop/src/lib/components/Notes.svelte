@@ -65,6 +65,7 @@ $effect(() => {
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3, 4] },
+        trailingNode: false,
         link: { openOnClick: false, autolink: true },
       }),
       Markdown.configure({ indentation: { style: 'space', size: 2 } }),
