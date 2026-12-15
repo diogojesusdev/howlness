@@ -20,6 +20,7 @@ import Spinner from './Spinner.svelte';
 let {
   onAdd,
   onCancel = null,
+  initialKind = 'folder',
   submitLabel = 'Add',
   folderHint = 'Sessions run in the folder itself (no worktree), even when it is a git repo.',
   repoHint = "Sessions run in the app's own clone of this repo, or in a git worktree when you ask for one.",
@@ -27,12 +28,15 @@ let {
   onAdd: (target: RepoTarget) => void | Promise<void>;
   /** When given, a Cancel button is shown; the caller closes the form. */
   onCancel?: (() => void) | null;
+  /** Which of the two the form opens on (a menu that already asked "folder or repo" passes its answer). */
+  initialKind?: 'folder' | 'repo';
   submitLabel?: string;
   folderHint?: string;
   repoHint?: string;
 } = $props();
 
-let kind = $state<'folder' | 'repo'>('folder');
+// svelte-ignore state_referenced_locally
+let kind = $state<'folder' | 'repo'>(initialKind);
 let folder = $state('');
 let repoInput = $state('');
 let busy = $state(false);

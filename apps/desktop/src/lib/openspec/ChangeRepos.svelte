@@ -52,14 +52,24 @@ let repos = $state<ChangeRepos | null>(null);
 let error = $state<string | null>(null);
 let busy = $state<string | null>(null);
 let adding = $state(false);
-const sources = ['proposal.md', 'REPOS.md'] as const;
-type DetectionSource = typeof sources[number];
-let detecting = $state<DetectionSource | null>(null);
-let detection = $state<RepoCandidates | null>(null);
-let detectionError = $state<string | null>(null);
-let checked = $state<string[]>([]);
+/** Which form the + opened: a local folder or a remote repo. */
+let addKind = $state<'folder' | 'repo'>('folder');
+let addMenu = $state(false);
 let codeMenu = $state(false);
+/** What the proposal and REPOS.md name, merged, that the change does not have yet. */
+type Suggestion = { name: string; target: RepoTarget; from: string[] };
+let suggestions = $state<Suggestion[]>([]);
+let unavailable = $state<Array<{ name: string; reason: string }>>([]);
+/** Suggestions the user unticked: they stay listed but are not added with the rest. */
+let skipped = $state<string[]>([]);
+let suggestBusy = $state(false);
+let suggestTick = $state(0);
+let dismissed = $state<string[]>([]);
+const dismissKey = (name: string) => `howlness.openspec.repo-suggest-dismissed.${scopeId}.${name}`;
 let shown: string | null = null;
+
+/** The Code section is locked until the proposal exists: what the change touches is not known before it. */
+const locked = $derived(!!repos && !repos.hasProposal);
 
 async function load(name: string): Promise<void> {
   try {
@@ -79,7 +89,7 @@ $effect(() => {
   repos = lastSeen<ChangeRepos>(`change-repos\n${id}\n${name}`);
   void load(name);
   const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void load(name); }, POLL_MS);
-  const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) void load(name); }, 300);
+  const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) { void load(name); suggestTick += 1; } }, 300);
   return () => {
     if (shown === name) shown = null;
     clearInterval(timer);
@@ -127,8 +137,8 @@ const remoteServices = $derived((envStatus?.services ?? []).filter((service) => 
 const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.type === 'configmap'));
 const unchecked = $derived(clusterLinks.filter((link) => !link.hasCheck));
 const featureWorking = $derived(!!featureEnv?.running);
-const codeMenuShown = $derived(!!repos && (!repos.single
-  || (!!envStatus?.canStartAll && mode !== 'feature')
+const codeMenuShown = $derived(!!repos && !locked && (
+  (!!envStatus?.canStartAll && mode !== 'feature')
   || (!!featureEnv && mode === 'feature')
   || (clusterLinks.length > 0 && mode === 'feature')));
 
@@ -176,35 +186,58 @@ function selection(): RepoTarget[] {
 const targetKey = (target: RepoTarget) => (target.kind === 'repo'
   ? `repo:${target.host.toLowerCase()}/${target.repo.toLowerCase()}`
   : `folder:${target.path.toLowerCase()}`);
-const newCandidates = $derived.by(() => {
-  const existing = new Set(selection().map(targetKey));
-  return (detection?.candidates ?? []).filter(({ target }) => !existing.has(targetKey(target)));
-});
-const pickedCandidates = $derived(newCandidates.filter(({ target }) => checked.includes(targetKey(target))));
-const tooMany = $derived(selection().length + pickedCandidates.length > MAX_CHANGE_REPOS);
+$effect(() => { dismissed = JSON.parse(localStorage.getItem(dismissKey(change)) ?? '[]') as string[]; });
 
-function closeDetection(): void {
-  detecting = null;
-}
-
-async function toggleDetection(source: DetectionSource): Promise<void> {
-  if (busy) return;
-  if (detecting === source) {
-    closeDetection();
+// Suggest repos from the proposal and from REPOS.md: both are read, merged, and what the change already has is left out.
+$effect(() => {
+  const name = change;
+  const id = scopeId;
+  void suggestTick;
+  if (!repos || repos.single || !repos.hasProposal) {
+    suggestions = [];
+    unavailable = [];
     return;
   }
-  detecting = source;
-  detection = null;
-  detectionError = null;
-  checked = [];
-  busy = 'detect';
-  try {
-    detection = await (source === 'proposal.md' ? fetchProposalRepoCandidates(scopeId, change) : fetchRepoCandidates(scopeId));
-  } catch (failure) {
-    detectionError = failure instanceof Error ? failure.message : String(failure);
-  } finally {
-    busy = null;
-  }
+  let current = true;
+  suggestBusy = true;
+  void Promise.allSettled([fetchProposalRepoCandidates(id, name), fetchRepoCandidates(id)]).then((results) => {
+    if (!current) return;
+    const merged = new Map<string, Suggestion>();
+    const missing: Array<{ name: string; reason: string }> = [];
+    results.forEach((result, index) => {
+      if (result.status !== 'fulfilled') return;
+      const from = index === 0 ? 'proposal.md' : 'REPOS.md';
+      for (const { name: label, target } of result.value.candidates) {
+        const key = targetKey(target);
+        const known = merged.get(key);
+        if (known) known.from.push(from);
+        else merged.set(key, { name: label, target, from: [from] });
+      }
+      for (const item of result.value.unavailable) if (!missing.some((other) => other.name === item.name)) missing.push(item);
+    });
+    suggestions = [...merged.values()];
+    unavailable = missing;
+    suggestBusy = false;
+  });
+  return () => { current = false; suggestBusy = false; };
+});
+
+const newCandidates = $derived.by(() => {
+  const existing = new Set(selection().map(targetKey));
+  return suggestions.filter(({ target }) => !existing.has(targetKey(target)) && !dismissed.includes(targetKey(target)));
+});
+const pickedCandidates = $derived(newCandidates.filter(({ target }) => !skipped.includes(targetKey(target))));
+const tooMany = $derived(selection().length + pickedCandidates.length > MAX_CHANGE_REPOS);
+
+function dismissSuggestions(): void {
+  dismissed = [...new Set([...dismissed, ...newCandidates.map(({ target }) => targetKey(target))])];
+  localStorage.setItem(dismissKey(change), JSON.stringify(dismissed));
+}
+
+function openAdd(kind: 'folder' | 'repo'): void {
+  addMenu = false;
+  addKind = kind;
+  adding = true;
 }
 
 /** Replaces the change's repos (the engine adds any howlness repo or folder that is not there yet). */
@@ -215,7 +248,6 @@ async function save(next: RepoTarget[], busyKey = 'save'): Promise<void> {
     const result = await saveChangeRepos(scopeId, change, next);
     if (change === shown) repos = result;
     adding = false;
-    if (busyKey === 'add-detected') detecting = null;
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
   } finally {
@@ -295,8 +327,18 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       </div>
     {/if}
     <span class="grow"></span>
-    {#if repos && !repos.single}
-      <IconButton quiet icon="plus" size="sm" label="Add a repo or folder" disabled={!!busy} onclick={() => { detecting = null; adding = true; }} />
+    {#if locked}
+      <span class="os-code-lock" title="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
+    {:else if repos && !repos.single}
+      <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
+        {#snippet trigger({ open, toggle })}
+          <IconButton quiet icon="plus" size="sm" label="Add a repo or folder" expanded={open} disabled={!!busy} onclick={toggle} />
+        {/snippet}
+        <Menu>
+          <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
+          <MenuItem onclick={() => openAdd('repo')}><Icon name="github" size={14} />Remote repo…</MenuItem>
+        </Menu>
+      </Popover>
     {/if}
     {#if codeMenuShown}
       <Popover label="Code actions" align="end" bind:open={codeMenu}>
@@ -304,11 +346,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           <IconButton quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
         {/snippet}
         <Menu>
-          {#if repos && !repos.single}
-            {#each sources as source (source)}
-              <MenuItem disabled={!!busy} onclick={() => { codeMenu = false; void toggleDetection(source); }}><Icon name="file-text" size={14} />Auto-detect from {source}</MenuItem>
-            {/each}
-          {/if}
           {#if envStatus?.canStartAll && mode !== 'feature'}
             <MenuItem disabled={!!env.busy} title="Run env.json's start command (it skips what already runs)" onclick={() => { codeMenu = false; void env.start(null); }}><Icon name="play" size={14} />Start all services</MenuItem>
           {/if}
@@ -327,6 +364,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       </Popover>
     {/if}
   </div>
+  {#if locked}
+    <p class="ws-faint small os-code-locked" role="status">Locked until the proposal exists: Propose records the repos this change touches.</p>
+  {:else}
   {#if envShown}
     <EnvBar {env} other={groups.other} showOther={!!repos?.repos.length} {featureEnv} {mode} {shortNames} />
   {:else if env.error && !env.env}
@@ -411,49 +451,37 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           submitLabel="Pick for this change"
           folderHint="The change works in this folder itself (no worktree), even when it is a git repo."
           onCancel={() => (adding = false)}
+          initialKind={addKind}
           onAdd={addTarget} />
       {:else}
-        <!-- Adding and auto-detecting are the Code header's + and ⋯ menu. -->
-        {#if detecting}
+        <!-- Adding is the Code header's +; the repos the proposal and REPOS.md name are suggested here. -->
+        {#if newCandidates.length}
           <Card
             as="form"
-            aria-label={`Repositories from ${detecting}`}
-            onkeydown={(event: KeyboardEvent) => {
-              if (event.key !== 'Escape' || busy) return;
-              event.stopPropagation();
-              closeDetection();
-            }}
+            aria-label="Suggested repos"
             onsubmit={(event: SubmitEvent) => {
               event.preventDefault();
               if (pickedCandidates.length && !tooMany) void save([...selection(), ...pickedCandidates.map(({ target }) => target)], 'add-detected');
             }}>
-            {#if busy === 'detect'}
-              <p class="ws-faint small" role="status">Reading {detecting}…</p>
-            {:else if detectionError}
-              <p class="os-banner err small" role="alert">{detectionError}</p>
-            {:else if detection}
-              {#if newCandidates.length}
-                <fieldset class="os-repo-candidates" disabled={!!busy}>
-                  <legend class="ws-faint small">Pick the repos this change touches.</legend>
-                  {#each newCandidates as { name, target } (targetKey(target))}
-                    {@const location = target.kind === 'folder' ? target.path : `${target.host}/${target.repo}`}
-                    <label class="os-repo-candidate">
-                      <input type="checkbox" bind:group={checked} value={targetKey(target)} />
-                      <span>{name}<small title={location}>{location}</small></span>
-                    </label>
-                  {/each}
-                </fieldset>
-              {:else}
-                <p class="ws-faint small" role="status">{detection.note ?? (detection.candidates.length ? 'All available repos are already picked.' : 'No available repos to pick.')}</p>
-              {/if}
-              {#each detection.unavailable as { name, reason } (name)}
-                <p class="ws-faint small os-repo-unavailable">{name}: {reason}.</p>
+            <fieldset class="os-repo-candidates" disabled={!!busy}>
+              <legend class="ws-faint small">Suggested from the proposal and REPOS.md: add the repos this change touches.</legend>
+              {#each newCandidates as { name, target, from } (targetKey(target))}
+                {@const location = target.kind === 'folder' ? target.path : `${target.host}/${target.repo}`}
+                <label class="os-repo-candidate">
+                  <input type="checkbox" checked={!skipped.includes(targetKey(target))}
+                    onchange={(event) => { const key = targetKey(target); skipped = event.currentTarget.checked ? skipped.filter((item) => item !== key) : [...skipped, key]; }} />
+                  <span>{name}<small title={location}>{location} · {from.join(' + ')}</small></span>
+                </label>
               {/each}
-              {#if newCandidates.length}
-                {#if tooMany}<p class="os-repo-unavailable small" role="status">A change can have at most {MAX_CHANGE_REPOS} repos.</p>{/if}
-                <Button type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
-              {/if}
-            {/if}
+            </fieldset>
+            {#each unavailable as { name, reason } (name)}
+              <p class="ws-faint small os-repo-unavailable">{name}: {reason}.</p>
+            {/each}
+            {#if tooMany}<p class="os-repo-unavailable small" role="status">A change can have at most {MAX_CHANGE_REPOS} repos.</p>{/if}
+            <div class="os-suggest-actions">
+              <Button type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
+              <Button size="sm" variant="ghost" disabled={!!busy} onclick={dismissSuggestions} title="Hide these suggestions for this change">Not now</Button>
+            </div>
           </Card>
         {/if}
       {/if}
@@ -461,6 +489,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   </section>
 {:else if error}
   <div class="os-banner err small" role="alert">Repos: {error}</div>
+{/if}
 {/if}
 </section>
 
@@ -480,6 +509,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/if}
 
 <style>
+  .os-code-lock { display: inline-flex; align-items: center; color: var(--faint); }
+  .os-code-locked { margin: 4px 0 0; }
+  .os-suggest-actions { display: flex; align-items: center; gap: 6px; }
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
   .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.12); font-size: 11px; }
   .os-repo-warning span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
