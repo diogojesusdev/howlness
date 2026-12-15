@@ -4,6 +4,7 @@
  * shows a card whose wording comes from here (not from the agent), and a click by the user applies it.
  */
 import type { CliToolMode } from './cli-tools.js';
+import type { HookTag } from './hooks.js';
 import type { AssetOrigin, ResourceKind } from './index.js';
 
 export type CapabilityTarget = 'cli' | 'skill' | 'mcp';
@@ -135,6 +136,8 @@ export interface ScopeCapabilityRow {
   /** A name to show when it differs from the id: a hook's name. */
   label?: string;
   description?: string;
+  /** A hook's audience. `openspec`: only listed in a workspace that has OpenSpec. */
+  tag?: HookTag;
 }
 
 /** One CLI tool as one workspace sees it. */

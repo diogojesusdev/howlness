@@ -76,7 +76,7 @@ export function registerHooks(server: ApiServer, deps: {
   const prune = setInterval(() => sessions.pruneHookRuns(runs.childSessions()), 10 * 60_000);
   prune.unref?.();
 
-  provideHookCapabilities(() => store.active().map((hook) => ({ id: hook.id, name: hook.name, origin: hook.origin ?? 'user', enabled: hook.enabled, ...(hook.overrides ? { howlness: true } : {}), ...(hook.description ? { description: hook.description } : {}) })));
+  provideHookCapabilities(() => store.active().map((hook) => ({ id: hook.id, name: hook.name, origin: hook.origin ?? 'user', enabled: hook.enabled, ...(hook.overrides ? { howlness: true } : {}), ...(hook.tag ? { tag: hook.tag } : {}), ...(hook.description ? { description: hook.description } : {}) })));
 
   const scheduler = new HookScheduler(engine, scopes);
   scheduler.start();

@@ -63,6 +63,7 @@ export class HookStore {
     for (const hook of hooks) {
       if (!shipped.some((item) => item.id === hook.id)) continue;
       hook.overrides = true;
+      hook.tag = shipped.find((item) => item.id === hook.id)?.tag;
       hook.edit = overrideState(builtinHookKey(hook.id), true);
     }
     for (const hook of shipped) {

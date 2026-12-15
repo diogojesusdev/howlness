@@ -68,4 +68,5 @@ let {
   :global(.ri-badge.warn) { color: var(--warn); border-color: rgba(201, 150, 46, 0.6); }
   :global(.ri-badge.ok) { color: var(--ok); border-color: rgba(122, 162, 100, 0.55); }
   :global(.ri-badge.edited) { color: #edd9b7; border-color: rgba(217, 164, 65, 0.7); }
+  :global(.ri-badge.os-only) { display: inline-flex; align-items: center; gap: 3px; color: var(--info); border-color: color-mix(in srgb, var(--info) 55%, transparent); background: color-mix(in srgb, var(--info) 12%, transparent); }
 </style>

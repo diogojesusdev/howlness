@@ -15,6 +15,7 @@ import ResourceFilter from './ResourceFilter.svelte';
 import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import HookEditor from './HookEditor.svelte';
+import OpenSpecOnlyBadge from './OpenSpecOnlyBadge.svelte';
 import Spinner from './Spinner.svelte';
 
 let { focus = null, onFocusHandled }: { focus?: string | null; onFocusHandled: () => void } = $props();
@@ -252,7 +253,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <span class="ri-badge hk-mode" title="How it runs">{modeLabel(hook)}</span>
       {#if waitsOn(hook)}<span class="ri-badge" title="The session waits for this hook">waits</span>{/if}
       {#if frequency}<span class="ri-badge" title="How often it fires">{frequency}</span>{/if}
-      {#if hook.tag}<span class="ri-badge hk-tag" title="The sessions it is meant for">{hook.tag}</span>{/if}
+      {#if hook.tag === 'openspec'}<OpenSpecOnlyBadge />{:else if hook.tag}<span class="ri-badge hk-tag" title="The sessions it is meant for">{hook.tag}</span>{/if}
       {#if hook.edit?.edited || (hook.overrides && !hook.edit)}<span class="ri-badge edited" title="Changed from the hook howlness ships. Open it to revert.">edited</span>{/if}
       {#if hook.scope.mode !== 'all'}<span class="ri-badge" title={scopeLine(hook.scope)}>{hook.scope.mode === 'include' ? 'scoped' : 'excludes'}</span>{/if}
       {#if hook.errors.length}<span class="ri-badge warn" title={hook.errors.join('\n')}>{hook.errors.length} problem{hook.errors.length === 1 ? '' : 's'}</span>{/if}

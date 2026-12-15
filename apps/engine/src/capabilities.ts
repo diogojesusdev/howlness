@@ -12,6 +12,7 @@ import {
   type CliToolMode,
   type CliToolStatus,
   type CopilotCliResources,
+  type HookTag,
   type NextStepItem,
   type SettingsLevel,
   type SettingsSection,
@@ -37,6 +38,7 @@ import {
 } from './capability-scope.js';
 import { CLI_TOOLS, cliToolDef, cliToolMode, resolveAllowedIdentities, usesDefaultIdentity } from './cli-tools.js';
 import { findBinary, lastDetectedTools } from './cli-tools-detect.js';
+import { findRoot } from './features/openspec/detect.js';
 import { listMcpServers, trustMcpServer } from './mcp.js';
 import { invalidateSkills, listSkills } from './skills.js';
 
@@ -352,6 +354,8 @@ export interface HookCapabilitySource {
   /** The user's edit of a hook howlness ships. */
   howlness?: boolean;
   description?: string;
+  /** The hook's audience: an `openspec` hook is only listed in an OpenSpec workspace. */
+  tag?: HookTag;
 }
 
 let hookSource: () => HookCapabilitySource[] = () => [];
@@ -383,10 +387,13 @@ export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'
       ...(server.preset ? { howlness: true } : {}),
       description: server.transport === 'stdio' ? server.summary : `${server.transport} ${server.summary}`,
     })),
-    hooks: hookSource().map((hook): ScopeCapabilityRow => {
+    hooks: hookSource()
+      // An OpenSpec hook means nothing in a workspace without OpenSpec, so that workspace does not list it.
+      .filter((hook) => hook.tag !== 'openspec' || findRoot(cwd))
+      .map((hook): ScopeCapabilityRow => {
       const inherited = hook.enabled ? 'on' : 'off';
       const override = scopeOverrideValue('hook', hook.origin, hook.id, scopeId);
-      return { kind: 'hook', id: hook.id, origin: hook.origin, inherited, override, effective: override ?? inherited, ...(hook.howlness ? { howlness: true } : {}), ...(hook.name && hook.name !== hook.id ? { label: hook.name } : {}), description: hook.description };
+      return { kind: 'hook', id: hook.id, origin: hook.origin, inherited, override, effective: override ?? inherited, ...(hook.howlness ? { howlness: true } : {}), ...(hook.name && hook.name !== hook.id ? { label: hook.name } : {}), ...(hook.tag ? { tag: hook.tag } : {}), description: hook.description };
     }),
     cli: tools.map((tool): ScopeCliCapabilityRow => {
       const inherited = cliToolMode(settings, tool.id);

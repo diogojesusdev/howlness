@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CliToolSetting, CliToolStatus, Settings } from '@howlness/protocol';
 import { tempDir } from './helpers/tmp.js';
 import { invalidateAgents, listAgents } from '../src/agents.js';
-import { applyScopeCapability, scopeCapabilitiesView } from '../src/capabilities.js';
+import { applyScopeCapability, provideHookCapabilities, scopeCapabilitiesView } from '../src/capabilities.js';
 import {
   onCapabilityScopeChange,
   removeScopeCapabilities,
@@ -173,6 +173,22 @@ describe('the workspace view', () => {
     setScopeCapability(A, 'skill', 'builtin', 'pr-description', 'off');
     expect(view()).toMatchObject({ inherited: 'on', override: 'off', effective: 'off' });
     expect(listSkills(cwd, A).find((entry) => entry.name === 'pr-description')?.disabled).toBe(true);
+  });
+
+  it('lists OpenSpec hooks only in a workspace that has OpenSpec', () => {
+    provideHookCapabilities(() => [
+      { id: 'spec-hook', origin: 'builtin', enabled: true, tag: 'openspec' },
+      { id: 'plain-hook', origin: 'builtin', enabled: true, tag: 'coding' },
+    ]);
+    try {
+      expect(scopeCapabilitiesView(cwd, {}, A, []).hooks.map((entry) => entry.id)).toEqual(['plain-hook']);
+      write(path.join(cwd, 'openspec', 'config.yaml'), 'schema: spec-driven\n');
+      const hooks = scopeCapabilitiesView(cwd, {}, A, []).hooks;
+      expect(hooks.map((entry) => entry.id)).toEqual(['spec-hook', 'plain-hook']);
+      expect(hooks[0]?.tag).toBe('openspec');
+    } finally {
+      provideHookCapabilities(() => []);
+    }
   });
 
   it('shows what Configure says, what this workspace says, and the result', () => {

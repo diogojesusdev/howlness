@@ -13,6 +13,7 @@ import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
+import OpenSpecOnlyBadge from './OpenSpecOnlyBadge.svelte';
 import ResourceActions from './ResourceActions.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import ResourceFilter from './ResourceFilter.svelte';
@@ -350,6 +351,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
             title={[row.description, fixed(row) ? 'The Copilot CLI\'s own list: its switch is app-wide.' : ''].filter(Boolean).join('\n') || undefined}>
             {#snippet badges()}
+              {#if row.kind === 'hook' && row.tag === 'openspec'}<OpenSpecOnlyBadge />{/if}
               {#if row.override}<span class="ri-badge edited" title={`Overrides global (Configure: ${row.inherited})`}>overrides global</span>{/if}
               {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}<span class="ri-badge warn" title="Turning it on trusts it: howlness will run its program for this workspace's sessions.">trusts on enable</span>{/if}
               {#if row.kind === 'skill' && row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
