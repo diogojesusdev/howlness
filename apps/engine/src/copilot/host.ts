@@ -291,7 +291,11 @@ export class CopilotHost {
           'initialize',
           {
             protocolVersion: 1,
-            clientCapabilities: { elicitation: { form: {} } },
+            clientCapabilities: {
+              elicitation: { form: {} },
+              // howlness is user-driven; without this the CLI treats unknown clients as automation.
+              _meta: { 'github.com/copilot': { interactive: true } },
+            },
             clientInfo: { name: 'howlness', version: '0.1.0' },
           },
           60_000,

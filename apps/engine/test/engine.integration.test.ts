@@ -1710,6 +1710,11 @@ rl.on('line', (line) => {
       expect(tool.resultText).toContain('denied');
     }, 60_000);
 
+    it('declares the Copilot ACP client as interactive during initialize', async () => {
+      const session = await createSession('[caps] report capabilities');
+      await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && (item.text ?? '').includes('interactive=true'));
+    }, 60_000);
+
     it('shows a Copilot elicitation as a question card and answers it', async () => {
       const session = await createSession('[ask] pick a colour');
       const question = await harness.waitFor(async () => {

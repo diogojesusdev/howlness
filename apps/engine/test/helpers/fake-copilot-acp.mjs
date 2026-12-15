@@ -22,6 +22,7 @@ let nextServerRequest = 100;
 const sessions = new Map();
 const pendingServerRequests = new Map();
 let buffer = '';
+let initializeInteractive = false;
 
 const MODELS = {
   availableModels: [
@@ -273,6 +274,12 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
+  if (text.includes('[caps]')) {
+    await streamText(sessionId, `interactive=${initializeInteractive}`);
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[recap]')) {
     const recap = text.includes('<previous_conversation>');
     await streamText(sessionId, `session=${sessionId} recap=${recap} rewound=${text.includes('rewound this conversation')} kept=${text.includes('Kept prompt')} dropped=${text.includes('Dropped prompt')}`);
@@ -290,6 +297,7 @@ function handleRequest(message) {
   const id = message.id;
 
   if (method === 'initialize') {
+    initializeInteractive = params.clientCapabilities?._meta?.['github.com/copilot']?.interactive === true;
     respond(id, {
       protocolVersion: 1,
       agentCapabilities: {
