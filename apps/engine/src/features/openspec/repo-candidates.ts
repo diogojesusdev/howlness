@@ -108,7 +108,8 @@ function proposalRefs(markdown: string): Set<string> {
   let level = 0;
   let repoColumn = -1;
   let fence: string | undefined;
-  for (const [index, line] of lines.entries()) {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
     const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
       if (marker?.startsWith(fence)) fence = undefined;
@@ -127,6 +128,7 @@ function proposalRefs(markdown: string): Set<string> {
     if (/^\s*\|/.test(line)) {
       if (/^\s*\|?\s*:?-{3,}/.test(lines[index + 1] ?? '')) {
         repoColumn = cells(line).findIndex((cell) => /^(?:affected )?(?:repo(?:sitory)?|name)s?$/i.test(cell));
+        index += 1;
         continue;
       }
       value = cells(line)[repoColumn];
