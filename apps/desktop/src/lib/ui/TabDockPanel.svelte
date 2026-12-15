@@ -103,7 +103,7 @@ function keydown(event: KeyboardEvent): void {
               <Tab variant="panel" class="tp-tab" role="tab" id={`${id}-tab-${tab.id}`} data-tab={tab.id}
                 aria-selected={tab.id === current.id} aria-controls={`${id}-pane-${tab.id}`}
                 tabindex={tab.id === current.id ? 0 : -1} selected={tab.id === current.id} onclick={() => onPick(tab.id)}
-                onkeydown={keydown}>
+                onkeydown={keydown} title={tab.title}>
                 {#if tab.icon}<Icon name={tab.icon} size={13} />{/if}
                 <span class="tp-tab-title">{tab.title}</span>
                 {#if tab.badge}<Chip variant="count" tone={tab.badge.tone} title={tab.badge.title}>{tab.badge.text}</Chip>{/if}
@@ -146,8 +146,10 @@ function keydown(event: KeyboardEvent): void {
   .tp-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--muted); }
   /* The tab row brings its own frame, so the header only gives it room. */
   .tp-head-tabbed { padding: 4px 6px; gap: 5px; }
-  /* The row wraps instead of cutting a name in half: two long titles in a narrow panel keep their words. */
-  .tp-tabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
+  /* The header keeps one row whatever the panel’s width: everything in it holds its size (`> *`) except the tabs,
+     which share what is left and cut their own names with an ellipsis (the full name is the tab’s tooltip). */
+  .tp-head > * { flex: none; }
+  .tp-tabs { flex: 0 1 auto; display: flex; gap: 2px; min-width: 0; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
   .tp-tabs :global(.os-tab) { flex: 0 1 auto; min-width: 0; gap: 4px; padding: 2px 6px; font-size: 11.5px; }
   .tp-tab-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tp-title { margin: 0; min-width: 0; font: 600 12.5px var(--sans); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
