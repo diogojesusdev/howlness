@@ -1863,7 +1863,6 @@ const kindLabel = $derived(session && !lead
     <Popover label="Session details" align="end" class="hl-metrics-pop">
       {#snippet trigger({ open, toggle })}
         <button type="button" class="hl-meta-ctx" aria-expanded={open} aria-label="Token and session details" title={contextPct !== null ? `Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use. Click for details` : 'Tokens in the context window. Click for details'} onclick={toggle}>
-          <Icon name="info" size={13} />
           {#if contextPct !== null}
             <span>{contextPct}%</span><span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span><span>{fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
           {:else}
@@ -1997,7 +1996,7 @@ const kindLabel = $derived(session && !lead
   .hl-meta { display: grid; gap: 2px; width: 0; min-width: 100%; justify-items: stretch; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
   .hl-meta :global(.ws-pop-wrap) { display: block; min-width: 0; }
   .hl-meta-ctx { width: 100%; padding: 2px 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; line-height: 16px; }
-  /* The bar takes what is left between the info button and the token count: the row ends where the attach button starts. */
+  /* The bar takes what is left between the percentage and the token count: the row ends where the attach button starts. */
   .hl-meta-ctx .hl-ctx { width: auto; min-width: 16px; flex: 1 1 auto; }
   .hl-meta-ctx:hover, .hl-meta-ctx[aria-expanded='true'] { color: var(--text); }
   .hl-ctx-fill { flex: 1; text-align: right; }
