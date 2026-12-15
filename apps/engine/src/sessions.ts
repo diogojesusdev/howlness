@@ -4225,9 +4225,11 @@ export class SessionHost {
     if (size) record.contextWindow = size;
     record.updatedAt = nowIso();
     this.#save();
-    this.#hub.publish({ type: 'context', sessionId: record.id, used, size: size || null });
-    this.#publishSummary(record);
+    // A caller that only knows the used tokens (a PI usage record) must not take the window away: the chat turns
+    // the window it has into the "Context N%" bar, so publishing null there drops the bar for the rest of the turn.
     const window = size || record.contextWindow || 0;
+    this.#hub.publish({ type: 'context', sessionId: record.id, used, size: window || null });
+    this.#publishSummary(record);
     if (this.#hooks && window > 0 && used > 0) {
       const percent = Math.round((used / window) * 100);
       // Below a threshold again (a compaction): it may fire again on the next crossing.

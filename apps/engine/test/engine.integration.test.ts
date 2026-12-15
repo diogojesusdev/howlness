@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import type { EngineEvent } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness, type TimelineLike } from './helpers/engine.js';
 
 // The Copilot backend tests run against a deterministic ACP server instead of
@@ -42,7 +44,7 @@ async function createOrchestrator(prompt: string, scope: string): Promise<{ id: 
 
 async function chat(id: string): Promise<{
   items: TimelineLike[];
-  metrics: { costUsd: number; contextTokens: number };
+  metrics: { costUsd: number; contextTokens: number; contextWindow: number | null };
   questions: Array<{
     id: string;
     question: string;
@@ -125,6 +127,33 @@ describe('engine and chat flows (mock provider)', () => {
     const data = await chat(session.id);
     expect(data.metrics.costUsd).toBeGreaterThan(0);
     expect(data.metrics.contextTokens).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('publishes the session\'s context window with every usage, so the chat keeps its bar', async () => {
+    const socket = new WebSocket(`${harness.base.replace('http', 'ws')}/events?token=${harness.token}`);
+    const events: EngineEvent[] = [];
+    socket.on('message', (data) => events.push(JSON.parse(String(data)) as EngineEvent));
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve());
+      socket.once('error', reject);
+    });
+    try {
+      const session = await createSession('Say hello again in the mock provider.');
+      await waitForAssistant(session.id);
+      const { metrics } = await chat(session.id);
+      expect(metrics.contextWindow).toBeGreaterThan(0);
+      const contexts = () => events.filter((event): event is Extract<EngineEvent, { type: 'context' }> => event.type === 'context' && event.sessionId === session.id);
+      // The event lands just after the reply it belongs to, so wait for it rather than reading the buffer once.
+      await harness.waitFor(async () => contexts()[0] ?? null);
+      // A PI usage record knows the tokens used but not the window: publishing null there took the window away from
+      // the chat, which draws its "Context N%" bar from it, so the bar vanished after the first answer.
+      for (const event of contexts()) {
+        expect(event.size).toBe(metrics.contextWindow);
+        expect(event.used).toBeGreaterThan(0);
+      }
+    } finally {
+      socket.close();
+    }
   }, 60_000);
 
   it('keeps the model\'s reasoning in its own item and out of the reply', async () => {
