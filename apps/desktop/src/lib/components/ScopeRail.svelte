@@ -22,7 +22,6 @@ import PlanStaleMark from './PlanStaleMark.svelte';
 import { showsPlanStale } from '../planStale';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
-import Popover from '../ui/Popover.svelte';
 import RepoPicker from './RepoPicker.svelte';
 import ChangePicker from '../openspec/ChangePicker.svelte';
 import { untrack } from 'svelte';
@@ -34,7 +33,6 @@ let { onCollapse }: { onCollapse?: () => void } = $props();
 
 let adding = $state(false);
 /** The Workspaces header's ⋯ menu (add a workspace, import from Copilot) and the import dialog it opens. */
-let wsMenu = $state(false);
 let importer = $state<ReturnType<typeof CopilotAppImport> | null>(null);
 /** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
 let newBusy = $state(false);
@@ -851,30 +849,24 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         {#if workspaceCount > 0}<span class="hz-ws-count">{workspaceCount}</span>{/if}
       </h3>
       <span class="hz-head-actions">
-        <Popover label="Workspaces actions" align="end" bind:open={wsMenu} class="hz-ws-pop">
-          {#snippet trigger({ open, toggle })}
-            <IconButton quiet icon="plus" size="sm" label="Add or import workspaces" expanded={open}
-              onclick={(event) => { event.stopPropagation(); toggle(); }} />
-          {/snippet}
-          <Menu>
-            <MenuItem onclick={() => { wsMenu = false; adding = true; }}><Icon name="plus" size={14} />Add workspace…</MenuItem>
-            {#if importer?.isInstalled()}
-              <MenuItem onclick={() => { wsMenu = false; void importer?.show(); }}><Icon name="arrow-down" size={14} />Import from Copilot</MenuItem>
-            {/if}
-          </Menu>
-        </Popover>
+        <IconButton quiet icon="message-square" label="New session, with no repo or folder (runs in the app's own folder, shown under No workspace)" busy={newBusy}
+          class={`hz-add ${newBusy ? 'is-busy' : ''}`} onclick={() => void newTopLevel()}>
+          <Icon name="plus" size={10} stroke={2.6} />
+        </IconButton>
+        <IconButton quiet icon="folder" label="Add workspace" class="hz-add" onclick={() => (adding = true)}>
+          <Icon name="plus" size={10} stroke={2.6} />
+        </IconButton>
+        {#if importer?.isInstalled()}
+          <IconButton quiet icon="copilot" label="Import Workspaces From Copilot" class="hz-add" onclick={() => void importer?.show()}>
+            <Icon name="arrow-down" size={10} stroke={2.6} />
+          </IconButton>
+        {/if}
         <CopilotAppImport bind:this={importer} />
         {#if onCollapse}
           <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />
         {/if}
       </span>
     </div>
-
-    <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
-    <Button class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session that belongs to no repo or folder: it runs in the app's own private folder and shows under No workspace" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
-      {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
-      New session
-    </Button>
 
     {#if workspaceCount > 3}
       <div class="hz-search-wrap">

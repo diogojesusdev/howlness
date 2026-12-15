@@ -120,6 +120,7 @@ import {
   ZoomOut,
 } from '@lucide/svelte';
 import GithubMark from './components/GithubMark.svelte';
+import CopilotMark from './components/CopilotMark.svelte';
 
 export const ICONS = {
   activity: Activity,
@@ -178,6 +179,8 @@ export const ICONS = {
   'git-pull-request': GitPullRequest,
   'git-pull-request-closed': GitPullRequestClosed,
   'git-pull-request-draft': GitPullRequestDraft,
+  /** GitHub Copilot (importing its workspaces). */
+  copilot: CopilotMark,
   /** Open something on GitHub (the pull request of a repo). */
   github: GithubMark,
   globe: Globe,

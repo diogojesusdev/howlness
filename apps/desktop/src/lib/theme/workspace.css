@@ -1390,6 +1390,7 @@ a.ws-chip:hover { border-color: rgba(214, 196, 172, 0.45); }
 .hz-ws-title { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text); }
 .hz-ws-count { color: var(--faint); font: 600 10.5px var(--mono); letter-spacing: 0; }
 .hz-head-actions { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+.hz-head-actions .hz-add { gap: 1px; width: auto; padding-inline: 6px; }
 /* Add is pressed while its form is open: the button says Close and keeps the accent */
 .hz-head-actions .ws-btn-small[aria-pressed="true"] { color: #edd9b7; border-color: var(--primary); background: rgba(217, 164, 65, 0.12); }
 .hz-strip { display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
