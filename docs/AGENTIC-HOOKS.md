@@ -177,7 +177,7 @@ The hook model answers with one JSON object (anywhere in its reply, a fenced blo
 | H2 | Hook model, file store, catalog, API | `packages/protocol/src/hooks.ts` (triggers, actions, filters, variables, matrix); `features/hooks` store with parse/validate/save/toggle/delete; `/api/hooks*` routes; unit tests |
 | H3 | Hook engine | Dispatcher with scope + filter matching, fail-open runner (one-shot or hidden session), decisions applied, loop guard, run records; every trigger of §2 wired into the session host, reviews, OpenSpec and the scheduler; unit + integration tests |
 | H4 | Configure → Agentic hooks | Brainstorm composer, list grouped by trigger group, editor that shows only valid actions/filters, scope picker (remote repo picker + folders, include/exclude), autocomplete for tools/agents/models/variables, enable switch, Run now |
-| H5 | Chat | Compact hook rows naming each hook; run modal (prompt, answer, decision, transcript of a session run); original-reply button on a rewritten message; hook runs hidden from the rail |
+| H5 | Chat | Compact hook rows naming each hook; run dialog labels the outcome, trigger, run mode, whether the session waited, and recorded actions, with the exact prompt, response, decision, and transcript when available; original-reply button on a rewritten message; hook runs hidden from the rail |
 | H6 | Sessions know hooks | Built-in `agentic-hooks` skill, `howlness:settings/app/hooks` links, brainstorm session |
 
 ## 8. As built (2026-12-15)
