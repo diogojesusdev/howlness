@@ -240,8 +240,8 @@ function stored(name: string) {
 </div>
 
 <style>
-  .ws-composer { padding: 8px 8px 6px; gap: 4px; transition: border-color .15s, box-shadow .15s; }
-  .ws-composer:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 45%, transparent); }
+  .ws-composer { padding: 8px 8px 6px; gap: 4px; }
+
   /* The writing area takes the row and the column of buttons ends it, so a typed line never runs over or under
      them. The pickers keep their own row (as wide as the box), the meta line closes the column under the buttons. */
   .hl-composer-row {
@@ -269,7 +269,6 @@ function stored(name: string) {
   .hl-composer-end :global(.hl-composer-tool), .hl-composer-end :global(.ws-secrets > button) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 28px; padding-inline: 6px;
   }
-  .ws-composer.drag { border-color: var(--primary); }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
   .hl-quote {
     display: flex; align-items: center; gap: 6px; max-width: 100%;
