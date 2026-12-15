@@ -219,12 +219,12 @@ function stored(name: string) {
         </div>
         {#if busy && onStop}
           <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
-            {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
+            {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={11} />{/if}
             {stopping ? 'Stopping…' : 'Stop'}
           </Button>
         {/if}
         <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
-          {#if sending}<Spinner size={13} />{:else}<Icon name="send" size={14} />{/if}
+          {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
           {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
         </Button>
         </div>
@@ -252,8 +252,9 @@ function stored(name: string) {
   /* A container so a picker's own width cap can read the composer's width (.hl-pickers.compact caps at 100cqw). */
   .ws-composer { container-type: inline-size; }
   /* Stop and Queue/Send share one footprint so the pair does not jump around: the minimum is what the widest
-     normal label (Queue) needs, and only a busy label (Stopping…, Sending…) may grow it. */
-  .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; flex: none; width: max-content; min-width: 92px; min-height: 34px; padding-inline: 14px; justify-content: center; }
+     normal label (Queue) needs, and only a busy label (Stopping…, Sending…) may grow it. They stay small: the width
+     they leave is what lets the pickers show their chosen values. */
+  .hl-composer-actions :global(.hl-composer-main) { box-sizing: border-box; flex: none; width: max-content; min-width: 68px; min-height: 30px; padding: 4px 9px; gap: 5px; font-size: 12px; justify-content: center; }
   /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
   .hl-composer-actions :global(.hl-composer-tool), .hl-composer-actions :global(.ws-secrets > button) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 28px; padding-inline: 6px;

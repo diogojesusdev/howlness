@@ -436,7 +436,8 @@ async function chooseModel(item: ModelInfo) {
   .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; column-gap: 6px; min-height: 34px; min-width: 0; max-width: 128px; padding: 3px 7px; border-color: transparent; background: transparent; }
   .hl-pickers.inline.compact .hl-picker-btn:hover, .hl-pickers.inline.compact .hl-picker-btn.on { background: rgba(240, 228, 212, 0.08); border-color: transparent; }
   .hl-pickers.inline.compact .hl-picker-btn.pending { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
-  @container (max-width: 940px) {
+  /* The values are the point of these buttons: only a really narrow composer drops them. */
+  @container (max-width: 700px) {
     .hl-pickers.inline.compact .hl-picker-btn { grid-template-areas: "ico label"; grid-template-columns: auto auto; min-height: 28px; }
     .hl-pickers.inline.compact .hl-picker-label { font-size: 11.5px; color: var(--muted); }
     .hl-pickers.inline.compact .hl-picker-value { display: none; }
