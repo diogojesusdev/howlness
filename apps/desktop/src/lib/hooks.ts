@@ -31,6 +31,14 @@ export function groupHooks(hooks: HookInfo[], query = ''): Array<{ id: HookGroup
   ];
 }
 
+/** What the OpenSpec section of a hook list says it holds. */
+export const OPENSPEC_SECTION = { label: 'OpenSpec', description: 'Only run in workspaces that use OpenSpec. Other workspaces never list them.' } as const;
+
+/** A hook list split in two: the hooks for every workspace, and the ones that only mean something in an OpenSpec workspace. */
+export function splitOpenSpec<T extends { tag?: HookInfo['tag'] }>(items: readonly T[]): { general: T[]; openspec: T[] } {
+  return { general: items.filter((item) => item.tag !== 'openspec'), openspec: items.filter((item) => item.tag === 'openspec') };
+}
+
 /** The group a hook is listed under; a hook whose triggers are all unknown is listed under Session. */
 export function groupOf(hook: Pick<HookInfo, 'triggers'>): HookGroup['id'] {
   for (const spec of hook.triggers) {

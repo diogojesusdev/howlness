@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HookInfo } from '@howlness/protocol';
-import { blankHook, brainstormPrompt, groupHooks, scopeLine } from './hooks';
+import { blankHook, brainstormPrompt, groupHooks, scopeLine, splitOpenSpec } from './hooks';
 
 const hook = (name: string, on: string, extra: Partial<HookInfo> = {}): HookInfo => ({
   ...blankHook(),
@@ -21,6 +21,12 @@ describe('agentic hooks tab', () => {
       ['tools', ['Guard']],
       ['output', ['Notify']],
     ]);
+  });
+
+  it('keeps the OpenSpec hooks apart from the rest, in their own order', () => {
+    const split = splitOpenSpec([hook('Guard', 'before-tool-call', { tag: 'coding' }), hook('Validate', 'openspec-after-step', { tag: 'openspec' }), hook('Notify', 'after-agent-output'), hook('Archive', 'openspec-before-step', { tag: 'openspec' })]);
+    expect(split.general.map((item) => item.name)).toEqual(['Guard', 'Notify']);
+    expect(split.openspec.map((item) => item.name)).toEqual(['Validate', 'Archive']);
   });
 
   it('lists a hook with problems on its own, first', () => {

@@ -13,7 +13,6 @@ import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
-import OpenSpecOnlyBadge from './OpenSpecOnlyBadge.svelte';
 import ResourceActions from './ResourceActions.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import ResourceFilter from './ResourceFilter.svelte';
@@ -21,6 +20,7 @@ import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import Spinner from './Spinner.svelte';
 import { activeTab, matches } from '../resourceFilter';
+import { OPENSPEC_SECTION, splitOpenSpec } from '../hooks';
 import { sourceOf, type SourceTab } from '../resourceSources';
 
 let { scopeId }: { scopeId: string } = $props();
@@ -346,41 +346,22 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
       </div>
     {/if}
     {#if group && group.rows.length > 0}
-      <div class="rg">
-        {#each group.rows as row (row.id)}
-          <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
-            title={[row.description, fixed(row) ? 'The Copilot CLI\'s own list: its switch is app-wide.' : ''].filter(Boolean).join('\n') || undefined}>
-            {#snippet badges()}
-              {#if row.kind === 'hook' && row.tag === 'openspec'}<OpenSpecOnlyBadge />{/if}
-              {#if row.override}<span class="ri-badge edited" title={`Overrides global (Configure: ${row.inherited})`}>overrides global</span>{/if}
-              {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}<span class="ri-badge warn" title="Turning it on trusts it: howlness will run its program for this workspace's sessions.">trusts on enable</span>{/if}
-              {#if row.kind === 'skill' && row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
-            {/snippet}
-            {#snippet actions()}
-              <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
-                {#if row.kind === 'hook'}
-                  <IconButton icon="pencil" size="sm" label="Open the hook in Configure" onclick={() => store.openSettings('app', 'hooks', row.id)} />
-                {:else}
-                  <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
-                {/if}
-                <div class="caps-seg" role="radiogroup" aria-label={`${row.label ?? row.id} in this workspace`}>
-                  <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'on'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'on'}
-                    title={row.kind === 'hook' ? 'The hook runs for sessions in this workspace' : 'Sessions in this workspace load or start it'}
-                    onclick={() => void setRow(row, 'on')}>On</Button>
-                  <Button size="sm" variant={row.effective === 'off' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'off'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'off'}
-                    title={row.kind === 'hook' ? 'The hook never runs for sessions in this workspace' : 'Sessions in this workspace do not load or start it'}
-                    onclick={() => void setRow(row, 'off')}>Off</Button>
-                </div>
-              </span>
-              <span class="caps-slot">
-                {#if row.override}
-                  <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${row.inherited})`} onclick={() => void setRow(row, null)} />
-                {/if}
-              </span>
-            {/snippet}
-          </ResourceItem>
-        {/each}
-      </div>
+      {@const split = splitOpenSpec(group.rows)}
+      {#if split.general.length > 0}
+        <div class="rg">
+          {#each split.general as row (row.id)}{@render capRow(row)}{/each}
+        </div>
+      {/if}
+      {#if split.openspec.length > 0}
+        <div class="caps-section-head">
+          <Icon name="layers" size={13} />
+          <span class="caps-section-name">{OPENSPEC_SECTION.label}</span>
+          <span class="ws-faint small">{OPENSPEC_SECTION.description}</span>
+        </div>
+        <div class="rg">
+          {#each split.openspec as row (row.id)}{@render capRow(row)}{/each}
+        </div>
+      {/if}
       <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Takes effect at the next trigger, in every session of this workspace. Shipped hooks start on.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
     {/if}
     {#if empty && cliLoading}
@@ -392,6 +373,39 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     {/if}
   {/if}
 </div>
+
+{#snippet capRow(row: ScopeCapabilityRow)}
+  <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
+    title={[row.description, fixed(row) ? 'The Copilot CLI\'s own list: its switch is app-wide.' : ''].filter(Boolean).join('\n') || undefined}>
+    {#snippet badges()}
+      {#if row.override}<span class="ri-badge edited" title={`Overrides global (Configure: ${row.inherited})`}>overrides global</span>{/if}
+      {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}<span class="ri-badge warn" title="Turning it on trusts it: howlness will run its program for this workspace's sessions.">trusts on enable</span>{/if}
+      {#if row.kind === 'skill' && row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
+    {/snippet}
+    {#snippet actions()}
+      <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
+        {#if row.kind === 'hook'}
+          <IconButton icon="pencil" size="sm" label="Open the hook in Configure" onclick={() => store.openSettings('app', 'hooks', row.id)} />
+        {:else}
+          <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
+        {/if}
+        <div class="caps-seg" role="radiogroup" aria-label={`${row.label ?? row.id} in this workspace`}>
+          <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'on'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'on'}
+            title={row.kind === 'hook' ? 'The hook runs for sessions in this workspace' : 'Sessions in this workspace load or start it'}
+            onclick={() => void setRow(row, 'on')}>On</Button>
+          <Button size="sm" variant={row.effective === 'off' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'off'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'off'}
+            title={row.kind === 'hook' ? 'The hook never runs for sessions in this workspace' : 'Sessions in this workspace do not load or start it'}
+            onclick={() => void setRow(row, 'off')}>Off</Button>
+        </div>
+      </span>
+      <span class="caps-slot">
+        {#if row.override}
+          <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${row.inherited})`} onclick={() => void setRow(row, null)} />
+        {/if}
+      </span>
+    {/snippet}
+  </ResourceItem>
+{/snippet}
 
 <style>
   .caps-head { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -405,6 +419,8 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
   .caps-count { opacity: .6; font-size: 11px; margin-left: 2px; }
   .caps-off { color: var(--warn); font-size: 11px; margin-left: 4px; }
   .caps-own { color: var(--info); font-size: 11px; margin-left: 4px; }
+  .caps-section-head { display: flex; align-items: center; gap: 8px; margin: 12px 0 2px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--info); }
+  .caps-section-name { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
   .caps-act { display: inline-flex; align-items: center; gap: 3px; }
   .caps-seg { display: flex; gap: 3px; align-items: center; }
   /* `primary` is the taller `ws-btn-new` and `default` the 24px `ws-btn-tiny`: pin both to the small control height, so

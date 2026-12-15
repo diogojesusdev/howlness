@@ -2,7 +2,7 @@
 import { onMount, tick } from 'svelte';
 import { hookAction, hookTrigger, type HookInfo, type HookOrigin } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { brainstormPrompt, frequencyLabel, groupHooks, modeLabel, outcomeLabel, outcomeTone, scopeLine, waitsOn } from '../hooks';
+import { brainstormPrompt, frequencyLabel, groupHooks, modeLabel, OPENSPEC_SECTION, outcomeLabel, outcomeTone, scopeLine, splitOpenSpec, waitsOn } from '../hooks';
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -15,7 +15,6 @@ import ResourceFilter from './ResourceFilter.svelte';
 import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import HookEditor from './HookEditor.svelte';
-import OpenSpecOnlyBadge from './OpenSpecOnlyBadge.svelte';
 import Spinner from './Spinner.svelte';
 
 let { focus = null, onFocusHandled }: { focus?: string | null; onFocusHandled: () => void } = $props();
@@ -61,7 +60,10 @@ $effect(() => {
 const yours = $derived(listed.filter((hook) => !isHowlness(hook)));
 const shipped = $derived(listed.filter(isHowlness));
 const groups = $derived(groupHooks(yours, query));
-const shippedGroups = $derived(groupHooks(shipped, query));
+// The OpenSpec hooks have a section of their own, so a row never needs a badge to say it is one.
+const shippedSplit = $derived(splitOpenSpec(shipped));
+const shippedGroups = $derived(groupHooks(shippedSplit.general, query));
+const shippedOpenSpec = $derived(groupHooks(shippedSplit.openspec, query).flatMap((group) => group.hooks));
 const offCount = $derived(yours.filter((hook) => !hook.enabled).length);
 const modelOptions = $derived((store.app?.models ?? []).map((item) => ({ value: `${item.provider}/${item.id}`, label: item.name || item.id, hint: item.provider })));
 const efforts = ['minimal', 'low', 'medium', 'high', 'xhigh'].map((value) => ({ value, label: value }));
@@ -203,7 +205,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
         Hooks that ship with howlness. They start <strong>on</strong>; switch one off here, or per workspace in Workspace settings → Capabilities.
         Open one to read or change it: an edited hook is marked <strong>edited</strong>, and <strong>Revert to original</strong> brings back the shipped one.
       </p>
-      {#if shippedGroups.length === 0}
+      {#if shippedGroups.length === 0 && shippedOpenSpec.length === 0}
         <p class="muted small">No shipped hook matches &ldquo;{query.trim()}&rdquo;.</p>
       {/if}
       {#each shippedGroups as group (group.id)}
@@ -217,6 +219,18 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
           {/each}
         </div>
       {/each}
+      {#if shippedOpenSpec.length > 0}
+        <div class="hk-section-head">
+          <Icon name="layers" size={13} />
+          <span class="hk-section-name">{OPENSPEC_SECTION.label}</span>
+          <span class="muted small">{OPENSPEC_SECTION.description}</span>
+        </div>
+        <div class="rg">
+          {#each shippedOpenSpec as hook (hook.id)}
+            {@render row(hook)}
+          {/each}
+        </div>
+      {/if}
     {:else}
       {#if yours.length === 0}
         <Card variant="empty" icon="zap" title="No hooks of your own yet">
@@ -253,7 +267,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <span class="ri-badge hk-mode" title="How it runs">{modeLabel(hook)}</span>
       {#if waitsOn(hook)}<span class="ri-badge" title="The session waits for this hook">waits</span>{/if}
       {#if frequency}<span class="ri-badge" title="How often it fires">{frequency}</span>{/if}
-      {#if hook.tag === 'openspec'}<OpenSpecOnlyBadge />{:else if hook.tag}<span class="ri-badge hk-tag" title="The sessions it is meant for">{hook.tag}</span>{/if}
+      {#if hook.tag && hook.tag !== 'openspec'}<span class="ri-badge hk-tag" title="The sessions it is meant for">{hook.tag}</span>{/if}
       {#if hook.edit?.edited || (hook.overrides && !hook.edit)}<span class="ri-badge edited" title="Changed from the hook howlness ships. Open it to revert.">edited</span>{/if}
       {#if hook.scope.mode !== 'all'}<span class="ri-badge" title={scopeLine(hook.scope)}>{hook.scope.mode === 'include' ? 'scoped' : 'excludes'}</span>{/if}
       {#if hook.errors.length}<span class="ri-badge warn" title={hook.errors.join('\n')}>{hook.errors.length} problem{hook.errors.length === 1 ? '' : 's'}</span>{/if}
@@ -293,6 +307,8 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
   .hk-group-head { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; }
   .hk-group-head:first-of-type { margin-top: 4px; }
   .hk-group-name { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .hk-section-head { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--info); }
+  .hk-section-name { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
   .hk-loading { display: inline-flex; align-items: center; gap: 6px; }
   .hk-origin { margin: 6px 0 0; }
   .hk-page :global(.hk-mode) { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
