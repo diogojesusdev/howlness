@@ -1322,6 +1322,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* No outline around a row: the selection and hover are a fill, and only edges against other elements stay drawn. */
   :global(.hz-card), :global(.hz-card:hover), :global(.hz-card.selected), :global(.hz-card.selected.needs) { border-color: transparent; }
   :global(.hz-rail .hz-scope-row), :global(.hz-rail .hz-scope-row.on), :global(.hz-rail .ws-lead) { border-color: transparent; }
+  /* The workspace's own row sits on the same tint as everything under it, not on a darker slab of its own. */
+  :global(.hz-rail .hz-scope-row:not(.on)) { background: transparent; }
   :global(.hz-rail .hz-scope-row.on) { background: rgba(217, 164, 65, 0.1); }
   :global(.hz-card:hover:not(.selected)) { background: rgba(240, 228, 212, 0.06); }
   .hz-card.compact { padding-top: 3px; padding-bottom: 3px; }

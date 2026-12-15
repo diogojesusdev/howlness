@@ -287,13 +287,13 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
           {/if}
         </section>
 
-        <section class="rd-again" aria-label="Work it out again">
+        <section class="rd-again" aria-label="Re-generate">
           <span class="ws-row-label">Not right?</span>
           <p class="ws-faint small">Let the agent look again: it gets this runbook in its prompt, so what you wrote is respected instead of being overwritten blindly. It only reads your project.</p>
           <div class="rd-again-row">
             <Input bind:value={note} placeholder="What should it look at again? (optional)" aria-label="What the agent should look at" />
             <Button disabled={!!busy || running} busy={busy === 'rediscover'} onclick={() => void rediscover()} title={running ? 'Stop the project first' : 'A temporary session works the project out again and rewrites env.json and RUNBOOK.md'}>
-              <Icon name="rotate-cw" size={12} />Work it out again
+              <Icon name="sparkles" size={12} />Re-generate
             </Button>
           </div>
         </section>
