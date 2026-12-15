@@ -31,10 +31,14 @@ const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind 
 /** Tools that only label or annotate the turn: a reply written before one of them is still the answer. */
 const BOOKKEEPING_TOOLS = new Set(['suggest_next_steps', 'set_session_emoji', 'rename_session']);
 
+/** Copilot sessions reach the engine's tools through its MCP server, as `mcp__howlness__<tool>` or `howlness-<tool>`. */
+const isBookkeeping = (name: string) =>
+  BOOKKEEPING_TOOLS.has(/^(?:mcp__)?howlness(?:__|-|\/|\()([A-Za-z0-9_]+)\)?$/i.exec(name.trim())?.[1] ?? name);
+
 export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[] } {
   if (running) return { process: items.slice(), answer: [] };
   let lastTool = -1;
-  items.forEach((item, index) => { if (item.kind === 'tool' && !BOOKKEEPING_TOOLS.has(item.name)) lastTool = index; });
+  items.forEach((item, index) => { if (item.kind === 'tool' && !isBookkeeping(item.name)) lastTool = index; });
   const first = items.findIndex((item, index) => index > lastTool && item.kind === 'assistant');
   if (first === -1) return { process: items.slice(), answer: [] };
   return { process: items.slice(0, first), answer: items.slice(first) };

@@ -17,11 +17,13 @@ const groups = (entries: ReturnType<typeof groupTimeline>) => entries.flatMap((e
 describe('splitTurn', () => {
   it('keeps the reply written before a bookkeeping tool call in the answer', () => {
     const book = (name: string): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name });
-    for (const name of ['suggest_next_steps', 'set_session_emoji', 'rename_session']) {
+    for (const name of ['suggest_next_steps', 'set_session_emoji', 'rename_session', 'mcp__howlness__suggest_next_steps', 'howlness-suggest_next_steps']) {
       const { process, answer } = splitTurn([user(), tool(), say('real answer'), book(name), say('Want me to go on?')]);
       expect(answer.filter((item) => item.kind === 'assistant').map((item) => (item as { text: string }).text)).toEqual(['real answer', 'Want me to go on?']);
       expect(process.map((item) => item.kind)).toEqual(['user', 'tool']);
     }
+    expect(splitTurn([user(), say('note'), book('mcp__howlness__message_session'), say('done')]).answer).toHaveLength(1);
+    expect(splitTurn([user(), say('note'), book('mcp__other__suggest_next_steps'), say('done')]).answer).toHaveLength(1);
   });
 
   const ids = (items: TimelineItem[]) => items.map((item) => item.kind);
