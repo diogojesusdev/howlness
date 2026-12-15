@@ -95,4 +95,23 @@ describe('agentic hooks', () => {
     const chat = await harness.api<{ items: TimelineItem[] }>('GET', `/api/sessions/${session.id}/chat`);
     expect(chat.items.some((item) => item.kind === 'hook')).toBe(false);
   }, 90_000);
+
+  it('does not use a non-Copilot hook model when the default backend is Copilot', async () => {
+    await harness.api('POST', '/api/settings', { backend: 'copilot' });
+    try {
+      const { run } = await harness.api<{ run: { outcome: string; error: string | null } }>('POST', '/api/hooks/dry-run', {
+        hook: hook({
+          triggers: [{ on: 'before-tool-call', tools: ['bash'] }],
+          actions: ['deny'],
+          prompt: 'Check the command.',
+          model: 'mock/mock-coder',
+        }),
+        values: { tool: 'bash', command: 'echo hello' },
+      });
+      expect(run.outcome).toBe('failed');
+      expect(run.error).toContain('Choose a Copilot model or auto');
+    } finally {
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+    }
+  }, 90_000);
 });

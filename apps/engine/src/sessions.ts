@@ -77,6 +77,7 @@ import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
+import { selectHookModel } from './features/hooks/model.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
 import { classify, permissionExtension, type PermissionRequest } from './pi/permissions.js';
@@ -1092,8 +1093,11 @@ export class SessionHost {
   async #runHookModel(input: Parameters<HookHost['runModel']>[0]): Promise<{ text: string; costUsd: number; model: string | null; childSessionId?: string | null }> {
     const { hook, system, event, signal } = input;
     let { prompt } = input;
-    const target = await this.#hookModel(hook, event.session?.backend ?? null);
-    if (!target) throw new Error('no model is available for hooks (add an OpenRouter key or sign in to Copilot)');
+    const backend = event.session?.backend ?? this.#settings.get().backend ?? 'openrouter';
+    const target = await this.#hookModel(hook, backend);
+    if (!target) throw new Error(backend === 'copilot'
+      ? 'No Copilot model is available for hooks. Sign in to Copilot and check that a model is available.'
+      : 'no model is available for hooks (add an OpenRouter key or sign in to Copilot)');
     // Context check reads the session's recent conversation; on Copilot it runs as a Quick check (H9).
     const mode = input.mode === 'context-check' && target.backend !== 'openrouter' ? 'oneshot' : input.mode;
     if (target.backend === 'openrouter' && mode !== 'session') {
@@ -1141,13 +1145,8 @@ export class SessionHost {
     return { text, costUsd: child.record.costUsd, model: child.record.model ?? target.ref, childSessionId: child.record.id };
   }
 
-  /** `auto` is the fastest good model the backend offers (AGENTIC-HOOKS.md H6); an explicit reference is used as given. */
-  async #hookModel(hook: HookInfo, prefer: BackendId | null): Promise<{ backend: BackendId; ref: string } | null> {
-    const ref = hook.model?.trim() || 'auto';
-    if (ref !== 'auto') {
-      if (ref.startsWith('copilot/')) return { backend: 'copilot', ref };
-      return { backend: 'openrouter', ref };
-    }
+  /** `auto` is the fastest good model the backend offers (AGENTIC-HOOKS.md H6). */
+  async #hookModel(hook: HookInfo, backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> {
     const piReady = !COPILOT_ONLY && !!this.#models.runtime;
     const pick = async (backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> => {
       if (backend === 'openrouter') {
@@ -1162,14 +1161,7 @@ export class SessionHost {
       const found = fastestModel(models, COPILOT_FAST_MODELS) ?? this.#copilot.defaultModelReference();
       return found ? { backend, ref: found.startsWith('copilot/') ? found : `copilot/${found}` } : null;
     };
-    const order: BackendId[] = prefer === 'copilot' ? ['copilot', 'openrouter'] : ['openrouter', 'copilot'];
-    // A PI one-shot is the cheapest run: prefer it whenever the hook needs no tools and PI has a key.
-    if (hook.tools === 'none' && piReady && (openRouterKey() || this.#models.cached().some((model) => model.provider === 'mock'))) order.sort((a) => (a === 'openrouter' ? -1 : 1));
-    for (const backend of order) {
-      const found = await pick(backend).catch(() => null);
-      if (found) return found;
-    }
-    return null;
+    return selectHookModel(hook.model, backend, pick);
   }
 
   /** Closes a live session's process (a hidden hook run that is done). */
