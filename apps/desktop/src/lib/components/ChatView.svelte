@@ -1899,10 +1899,13 @@ const kindLabel = $derived(session && !lead
     padding: 2px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
     color: var(--bg); background: var(--lead); border: 1px solid var(--lead);
   }
-  .hl-back-line { display: flex; margin: 0 0 6px; }
+  /* "Back to …" is a tab on the composer's top edge: the line takes no height, and the tab overlaps the end of the
+     transcript instead of pushing the composer down. Its bottom covers the composer's border so the two read as one. */
+  .hl-back-line { position: relative; height: 0; z-index: 4; }
   .hl-back-btn {
-    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; font-size: 12px; cursor: pointer;
-    color: var(--text); background: var(--surface); border: 1px solid var(--border);
+    position: absolute; left: 10px; bottom: -1px;
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px 3px; font-size: 12px; line-height: 16px; cursor: pointer;
+    color: var(--text); background: #201c19; border: 1px solid var(--border); border-bottom: none; border-radius: 5px 5px 0 0;
   }
   .hl-back-btn:hover { border-color: var(--primary); }
   /* A sub-agent's page says whose worker it is beside its title and goes back there: breadcrumb context, not another
