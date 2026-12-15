@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { actionClashes, actionEnabled, actionWaitText, clashText, STAGES, stageByName, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
+import { actionClashes, actionEnabled, actionWaitText, clashText, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
 
 /**
  * The code checks of a change (the stages flagged `check`: Code review and
@@ -52,10 +52,7 @@ export function actionRunState(name: string, last: { at: number; sessionId: stri
 }
 
 /** A run counts only when it ended well: a failed or stopped session did not finish its check. */
-const finished = (session: SessionSummary) => {
-  const kind = stateKind(session);
-  return kind !== 'running' && kind !== 'needs' && kind !== 'error' && kind !== 'interrupted';
-};
+const finished = stageFinished;
 
 /**
  * The newest finished session of each stage, archived ones included: putting a

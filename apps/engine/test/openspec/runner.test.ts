@@ -182,6 +182,22 @@ describe('StageRunner.preview and detail', () => {
     expect(detail.next).toMatchObject({ name: 'Apply', enabled: false, waitText: 'Apply is already running' });
     expect(detail.activity).toEqual([{ step: 'Apply', state: 'running', sessionId: 'mine', stage: 'Apply' }]);
   });
+
+  it('Next goes through the code checks, then Sync, then Archive once the change is done', async () => {
+    const dir = path.join(root, 'openspec/changes/harden-auth');
+    const tasks = path.join(dir, 'tasks.md');
+    fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[ \]/g, '[x]'));
+    fs.writeFileSync(path.join(dir, 'verify.md'), '# Verify\n\nAll good.\n');
+    const next = async () => (await runner.detail(scope, root, schema(), 'harden-auth')).next;
+    expect(await next()).toMatchObject({ name: 'Code review', text: 'Run code checks', enabled: true, checks: ['Code review', 'Code quality'] });
+    sessions.push(tagged('r', 'Code review', 'idle'), tagged('q', 'Code quality', 'running'));
+    expect(await next()).toMatchObject({ name: 'Code quality', text: 'Run Code quality', enabled: false });
+    sessions[1]!.state = 'idle';
+    expect(await next()).toMatchObject({ name: 'Sync', text: 'Sync the specs', enabled: true });
+    expect((await next())?.checks).toBeUndefined();
+    sessions.push(tagged('y', 'Sync', 'idle'));
+    expect(await next()).toMatchObject({ name: 'Archive', enabled: true });
+  });
 });
 
 describe('StageRunner.newChange', () => {

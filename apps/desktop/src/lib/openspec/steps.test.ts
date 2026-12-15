@@ -37,14 +37,16 @@ describe('step menus', () => {
     expect(menuActions(actions, 'Propose', 'Review').map((item) => item.name)).toEqual(['Propose', 'Open PR', 'Summary']);
     // Local env and Feature env stay: nothing else starts them before env.json exists.
     expect(menuActions(actions, 'Apply', 'Archive').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
-    expect(menuActions(actions, 'Archive', null).map((item) => item.name)).toEqual(['Archive', 'Sync']);
+    expect(menuActions(actions, 'Archive', null).map((item) => item.name)).toEqual(['Sync', 'Archive']);
     expect(menuActions([...actions, action('Lint check', 'Apply')], 'Apply', 'Apply', ['Lint check']).map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
   });
 
   it('puts a step\'s own action first even when it is the Next one', () => {
     // Apply is the next stage (tasks left): its menu must lead with Apply, wherever the engine lists it.
     expect(menuActions(actions, 'Apply', 'Apply').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
-    expect(menuActions(actions, 'Archive', 'Archive').map((item) => item.name)).toEqual(['Archive', 'Sync']);
+    // Sync runs before Archive, so Archive's menu keeps that order instead of leading with its own action.
+    expect(menuActions(actions, 'Archive', 'Archive').map((item) => item.name)).toEqual(['Sync', 'Archive']);
+    expect(menuActions(actions, 'Archive', 'Sync').map((item) => item.name)).toEqual(['Archive']);
     const shuffled = [action('Update change', 'Apply'), action('Local env', 'Apply'), action('Apply', 'Apply'), action('Feature env', 'Apply')];
     expect(menuActions(shuffled, 'Apply', 'Apply').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
     // Nothing to lead with when the engine offers no action of the step's own name.

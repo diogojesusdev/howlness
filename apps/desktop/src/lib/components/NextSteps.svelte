@@ -5,7 +5,7 @@ import { api } from '../api';
 import { applyCapability } from '../capabilityApply';
 import { nextStepsTitle, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
-import { fetchChange, startStage } from '../openspec/openspec.svelte';
+import { fetchChange, startNext, startStage } from '../openspec/openspec.svelte';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -68,7 +68,7 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       const change = changeOf(effect);
       const detail = await fetchChange(store.scopeId ?? '', change);
       if (!detail.next?.enabled) throw new Error(`No stage is ready to start for ${change} right now.`);
-      await startStage(store.scopeId ?? '', change, detail.next.name);
+      await startNext(store.scopeId ?? '', detail);
       return;
     }
     case 'open_change':

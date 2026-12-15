@@ -56,6 +56,27 @@ export async function startStage(scopeId: string, change: string, stage: string,
   return session;
 }
 
+/**
+ * Starts what the Next button stands for: its stage, or the code checks it names (the ones that can start now),
+ * one after another as the Checks strip runs them. Throws with the engine's reason when nothing can start.
+ */
+export async function startNext(scopeId: string, detail: ChangeDetail): Promise<void> {
+  const next = detail.next;
+  if (!next) throw new Error('Nothing is left to start for this change.');
+  if (!next.checks) {
+    await startStage(scopeId, detail.id, next.name);
+    return;
+  }
+  const names = next.checks.filter((name) => {
+    const action = detail.actions.find((item) => item.name === name);
+    return !!action?.enabled && !action.running;
+  });
+  const result = await runChecks(scopeId, detail.id, names);
+  for (const session of result.started) store.upsertSession(session);
+  if (result.refused.length) store.toast('error', result.refused.map((item) => `${item.name}: ${item.reason}`).join('\n'));
+  if (result.started[0]) await landOn(scopeId, result.started[0]);
+}
+
 /** The global per-stage model, effort and context, and the stages they can be set for. */
 export async function fetchGlobalStageSettings(): Promise<OpenSpecGlobalStageSettings> {
   return api.get<OpenSpecGlobalStageSettings>('/api/openspec/stage-settings');

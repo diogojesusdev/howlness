@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SessionSummary } from '@howlness/protocol';
+import type { CheckState, SessionSummary } from '@howlness/protocol';
 import {
   actionClashes,
   clashText,
@@ -172,6 +172,50 @@ describe('next stage and Next button', () => {
     expect(nextAction({ step: 4, files: [{ id: 'verify', present: true }] })?.name).toBe('Archive');
     expect(nextAction({ step: 4, files: [], artifacts: DEFAULT_SCHEMA })?.name).toBe('Archive');
     expect(nextAction({ step: 5, allDone: true })).toBeNull();
+  });
+});
+
+describe('Next: checks, then Sync, then Archive', () => {
+  const ready: StageChange = { step: 4, files: [{ id: 'specs', present: true }, { id: 'verify', present: true }] };
+  const check = (name: string, run: CheckState['run'], extra: Partial<CheckState> = {}): CheckState => ({ name, icon: null, run, enabled: true, waitText: null, running: null, ...extra });
+  const never = { kind: 'never' } as const;
+  const fresh = { kind: 'fresh', at: '2026-12-01T10:00:00Z', sessionId: 's' } as const;
+  const stale = { kind: 'stale', at: '2026-12-01T10:00:00Z', sessionId: 's', changedAt: '2026-12-02T10:00:00Z', sources: ['x'] } as const;
+
+  it('runs the checks that never ran or are out of date before anything else', () => {
+    expect(nextAction(ready, { checks: [check('Code review', never), check('Code quality', stale)] })).toEqual({ name: 'Code review', text: 'Run code checks', checks: ['Code review', 'Code quality'] });
+    expect(nextAction(ready, { checks: [check('Code review', fresh), check('Code quality', stale)] })).toEqual({ name: 'Code quality', text: 'Run Code quality', checks: ['Code quality'] });
+    // A check that works now keeps Next on the checks, so Sync does not jump the queue.
+    const working = check('Code review', fresh, { running: { sessionId: 'r', state: 'running' }, enabled: false });
+    expect(nextAction(ready, { checks: [working, check('Code quality', never, { enabled: false })] })?.name).toBe('Code review');
+  });
+
+  it('syncs the specs before it archives, and archives when there is nothing to sync', () => {
+    const fine = [check('Code review', fresh), check('Code quality', fresh)];
+    expect(nextAction(ready, { checks: fine })).toEqual({ name: 'Sync', text: 'Sync the specs' });
+    expect(nextAction(ready, { checks: fine, synced: true })?.name).toBe('Archive');
+    expect(nextAction({ step: 4, files: [{ id: 'verify', present: true }] }, { checks: fine })?.name).toBe('Archive');
+    // Without what it needs to know, Next goes on as before.
+    expect(nextAction({ step: 4, files: [{ id: 'verify', present: true }] })?.name).toBe('Archive');
+  });
+
+  it('verifies first, and the checks wait for the code: tasks left means Apply', () => {
+    expect(nextAction({ step: 4, files: [] }, { checks: [check('Code review', never)] })?.name).toBe('Apply');
+    expect(nextAction({ step: 3, tasks: { done: 1, total: 2 } }, { checks: [check('Code review', never)] })?.name).toBe('Apply');
+  });
+
+  it('stageView hands Next the checks, and knows a finished Sync from a failed or running one', () => {
+    const session = (id: string, state: SessionSummary['state']): SessionSummary => ({
+      id, scopeId: 's', title: id, kind: 'work', state, createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z', cwd: '/', costUsd: 0, tokens: 0,
+      openspec: { change: 'c', stage: 'Sync' },
+    });
+    const fine = [check('Code review', fresh), check('Code quality', fresh)];
+    expect(stageView(ready, [], STAGES, [], [check('Code review', never), check('Code quality', never)]).next)
+      .toEqual({ name: 'Code review', text: 'Run code checks', enabled: true, waitText: null, checks: ['Code review', 'Code quality'] });
+    expect(stageView(ready, [], STAGES, [], fine).next).toMatchObject({ name: 'Sync', enabled: true });
+    expect(stageView(ready, [session('a', 'error')], STAGES, [], fine).next?.name).toBe('Sync');
+    expect(stageView(ready, [session('b', 'running')], STAGES, [], fine).next).toMatchObject({ name: 'Sync', enabled: false });
+    expect(stageView(ready, [session('c', 'idle')], STAGES, [], fine).next?.name).toBe('Archive');
   });
 });
 

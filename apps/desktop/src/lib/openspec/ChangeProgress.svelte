@@ -8,7 +8,7 @@ import Spinner from '../components/Spinner.svelte';
 import QuickArchive from './QuickArchive.svelte';
 import StageDialog from './StageDialog.svelte';
 import StepMenu, { type StepMenuItem } from './StepMenu.svelte';
-import { checkNames, ChangeWatch, setReviewOverride, startStage } from './openspec.svelte';
+import { checkNames, ChangeWatch, setReviewOverride, startNext } from './openspec.svelte';
 import { actionHint, menuActions, STEPS, stepState, stepSub } from './steps';
 
 /**
@@ -114,13 +114,14 @@ function menuItems(step: OpenSpecStep): StepMenuItem[] {
 /** Next starts the stage straight away, unless it would repeat work: then the dialog asks first. */
 async function runNext() {
   if (!detail?.next?.enabled || startingNext || nextAction?.running) return;
-  if (nextAction?.followUp) {
+  // The checks are a run of their own; a stage that would repeat earlier work asks first.
+  if (nextAction?.followUp && !detail.next.checks) {
     dialog = detail.next.name;
     return;
   }
   startingNext = true;
   try {
-    await startStage(scopeId, detail.id, detail.next.name);
+    await startNext(scopeId, detail);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -183,7 +184,7 @@ async function setOverride(on: boolean) {
           {@const running = !!nextAction?.running}
           <button type="button" class={`ws-next-btn os-next-btn ${running || startingNext ? 'is-running' : ''}`}
             aria-disabled={!detail.next.enabled && !running} disabled={startingNext || running}
-            title={running ? `${detail.next.name}: a session is working on it` : detail.next.enabled ? `${detail.next.name}: start it` : `${detail.next.name}: ${detail.next.waitText ?? 'not available yet'}`}
+            title={running ? `${detail.next.name}: a session is working on it` : detail.next.enabled ? (detail.next.checks ? `Run ${detail.next.checks.join(', ')}, one after another` : `${detail.next.name}: start it`) : `${detail.next.text}: ${detail.next.waitText ?? 'not available yet'}`}
             onclick={() => void runNext()}>
             {#if startingNext || running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">{nextAction?.icon ?? '▶'}</span>{/if}
             Next: {detail.next.text}

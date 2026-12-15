@@ -46,6 +46,7 @@ import {
   stageRuns,
   stageSkillCandidates,
   stageVariables,
+  nextOf,
   stageView,
   type SkillLike,
   type StageChange,
@@ -173,7 +174,9 @@ export class StageRunner {
   async detail(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeDetail> {
     const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
     const stages = this.#deps.state.stages(scope.id);
-    const view = stageView(change, sessions, stages, this.queuedChecks(scope.id, files.name));
+    // Next puts the code checks that never ran or went out of date before Sync and Archive: read them once the tasks are done.
+    const report = change.step >= 4 && !change.allDone ? await this.#checkReport(scope, root, files, change, sessions).catch(() => null) : null;
+    const view = stageView(change, sessions, stages, this.queuedChecks(scope.id, files.name), report?.checks);
     const gate = await this.#openPrGate(scope, root);
     if (gate) {
       view.actions = view.actions.map((action) => (action.name === OPEN_PR && action.enabled ? { ...action, enabled: false, waitText: gate } : action));
@@ -183,6 +186,8 @@ export class StageRunner {
     if (needs) {
       const code = new Set(this.#deps.state.stages(scope.id).filter((item) => stageNeedsRepos(item)).map((item) => item.name));
       view.actions = view.actions.map((action) => (action.enabled && code.has(action.name) ? { ...action, enabled: false, waitText: needs } : action));
+      // Next waits for the same thing as the stage it would start.
+      if (view.next) view.next = nextOf(view.next, view.actions);
     }
     return {
       ...files,
@@ -519,6 +524,10 @@ export class StageRunner {
   /** Which checks never ran, are fresh or are out of date, and the order the user saved. */
   async checks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChecksReport> {
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
+    return this.#checkReport(scope, root, files, change, sessions);
+  }
+
+  async #checkReport(scope: Scope, root: string, files: ChangeFiles, change: StageChange, sessions: SessionSummary[]): Promise<ChecksReport> {
     const saved = this.#deps.state.get(scope.id);
     const stages = this.#deps.state.stages(scope.id);
     const names = checkNames(stages);

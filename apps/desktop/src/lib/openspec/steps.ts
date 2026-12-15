@@ -39,10 +39,11 @@ export const OWN_SECTIONS = ['Code review', 'Code quality', 'SonarQube'];
 /**
  * The actions of a step for its ⋯ menu: the step's own action first — also when it is the Next one, since the menu is
  * where an already running stage is opened — then the others, without the Next action and without the ones that have a
- * section of their own (Checks).
+ * section of their own (Checks). The Archive step keeps the stage order instead: Sync comes before Archive.
  */
 export function menuActions(actions: StageAction[], step: OpenSpecStep, next: string | null | undefined, checks: string[] = []): StageAction[] {
   const kept = actions.filter((action) => action.step === step && (action.name === step || action.name !== next) && !OWN_SECTIONS.includes(action.name) && !checks.includes(action.name));
+  if (step === 'Archive') return kept;
   const own = kept.filter((action) => action.name === step);
   return [...own, ...kept.filter((action) => action.name !== step)];
 }

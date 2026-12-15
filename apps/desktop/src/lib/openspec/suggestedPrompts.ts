@@ -216,15 +216,15 @@ export function changeMasterSuggestions(input: {
     openPrReady ? { label: 'Open / update PR', prompt: 'Start Open PR to open or update the pull request for this change.', icon: 'git-pull-request' as const } : null,
   ];
 
-  // Ready to archive (verify written or schema has no verify step).
-  if (detail.next?.name === 'Archive') {
+  // Ready to archive (verify written or schema has no verify step): the checks, then Sync, then Archive.
+  if (detail.next?.name === 'Archive' || detail.next?.name === 'Sync' || (!!detail.next?.checks && allTasksDone)) {
     return collect([
       ...urgent,
       checksPrompt(),
       mergePrompt,
       syncPrompt,
       syncDone && archiveAction?.enabled && !archiveAction.running
-        ? { label: 'Archive change', prompt: 'Start the Archive stage to sync specs and archive this change.', icon: 'archive' }
+        ? { label: 'Archive change', prompt: 'Start the Archive stage to archive this change.', icon: 'archive' }
         : null,
       STATUS_UPDATE,
       ...extras,

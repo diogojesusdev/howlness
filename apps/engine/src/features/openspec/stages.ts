@@ -1,5 +1,6 @@
 import type {
   AssetOrigin,
+  CheckState,
   OpenSpecStageChoice,
   OpenSpecStageDefaults,
   OpenSpecStageSettings,
@@ -366,16 +367,41 @@ export function nextStepText(stage: StageDef, change: StageChange): string {
   }
 }
 
+/** What the Next button needs to know besides the change's files. */
+export interface NextFacts {
+  /** The code checks and how each stands, when known: one that never ran or is out of date comes before Sync and Archive. */
+  checks?: CheckState[];
+  /** A Sync session has finished. */
+  synced?: boolean;
+}
+
+/** A change that has delta specs has something to sync into the main specs before it is archived. */
+export const needsSync = (change: StageChange): boolean => schemaHas(change, 'specs') && present(change, 'specs');
+
+/** A check that has to run (again) before the change is synced and archived: never run, out of date, or running now. */
+export const checkPending = (check: CheckState): boolean => !!check.running || check.run.kind === 'never' || check.run.kind === 'stale';
+
 /**
  * The one action the primary "Next" button runs, or null once archived. When
  * the tasks are done but the schema's verify.md is missing, Apply runs again to
- * verify (Apply covers the verification).
+ * verify (Apply covers the verification). After that come the code checks that
+ * never ran or are out of date (`checks` names them, they run as one check run),
+ * then Sync when the change has delta specs, and Archive last: the main specs
+ * are brought up to date before the change moves away.
  */
-export function nextAction(change: StageChange | null): { name: string; text: string } | null {
+export function nextAction(change: StageChange | null, facts: NextFacts = {}): { name: string; text: string; checks?: string[] } | null {
   const index = nextStageIndex(change);
   if (index === null || !change) return null;
   const stage = STAGES[index]!;
   if (change.step === 4 && schemaHas(change, 'verify') && !present(change, 'verify')) return { name: 'Apply', text: 'Verify the change' };
+  if (stage.name === 'Archive') {
+    const pending = (facts.checks ?? []).filter(checkPending);
+    if (pending.length) {
+      const lead = pending.find((check) => check.running) ?? pending.find((check) => check.enabled) ?? pending[0]!;
+      return { name: lead.name, text: pending.length === 1 ? `Run ${lead.name}` : 'Run code checks', checks: pending.map((check) => check.name) };
+    }
+    if (needsSync(change) && !facts.synced) return { name: 'Sync', text: nextStepText(STAGES[STAGES.findIndex((item) => item.name === 'Sync')]!, change) };
+  }
   return { name: stage.name, text: nextStepText(stage, change) };
 }
 
@@ -650,11 +676,34 @@ export function stageInfos(stages: StageDef[] = STAGES): StageInfo[] {
   }));
 }
 
+/** A session that ended its turn well: not working, not waiting for the user, not failed or stopped. */
+export const stageFinished = (session: SessionSummary): boolean => {
+  const kind = stateKind(session);
+  return kind !== 'running' && kind !== 'needs' && kind !== 'error' && kind !== 'interrupted';
+};
+
+/**
+ * The Next button for what `nextAction` chose, from the stage buttons: it can start when its stage can, or, for
+ * checks, when one of them can; otherwise it carries the first reason that one waits.
+ */
+export function nextOf(raw: { name: string; text: string; checks?: string[] }, actions: StageAction[]): StageNext {
+  const named = raw.checks ?? [raw.name];
+  const own = actions.filter((action) => named.includes(action.name));
+  const enabled = own.some((action) => action.enabled);
+  return {
+    name: raw.name,
+    text: raw.text,
+    enabled,
+    waitText: enabled ? null : own.find((action) => action.waitText)?.waitText ?? null,
+    ...(raw.checks ? { checks: raw.checks } : {}),
+  };
+}
+
 /**
  * Everything the change detail needs about its stages, computed from the
  * change and its tagged sessions: buttons, the Next action, step activity.
  */
-export function stageView(change: StageChange, sessions: SessionSummary[], stages: StageDef[] = STAGES, queued: string[] = []): {
+export function stageView(change: StageChange, sessions: SessionSummary[], stages: StageDef[] = STAGES, queued: string[] = [], checkStates?: CheckState[]): {
   actions: StageAction[];
   next: StageNext | null;
   activity: StepActivity[];
@@ -705,11 +754,9 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
       followUp: stageFollowUp(stage.name, change, counts.get(stage.name) ?? 0),
     };
   });
-  const nextRaw = nextAction(change);
-  const nextButton = nextRaw ? actions.find((action) => action.name === nextRaw.name) : null;
-  const next: StageNext | null = nextRaw
-    ? { name: nextRaw.name, text: nextRaw.text, enabled: nextButton?.enabled ?? false, waitText: nextButton?.waitText ?? null }
-    : null;
+  const synced = sessions.some((session) => session.openspec?.stage === 'Sync' && stageFinished(session));
+  const nextRaw = nextAction(change, { checks: checkStates, synced });
+  const next: StageNext | null = nextRaw ? nextOf(nextRaw, actions) : null;
   const activity: StepActivity[] = [...stepActivity(items, change, stages)].map(([index, item]) => ({
     step: STEP_NAMES[index]!,
     state: item.kind === 'needs' ? 'needs' : 'running',
