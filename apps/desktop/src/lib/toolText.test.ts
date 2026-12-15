@@ -170,6 +170,8 @@ describe('toolOutcome', () => {
     expect(toolOutcome('bash', undefined, undefined)).toBe('');
     expect(toolOutcome('edit', true, 'Edited file')).toBe('');
     expect(toolOutcome('todo_write', true, 'Todo list updated.')).toBe('');
+    // todo_tick answers with the whole list, which the row does not repeat.
+    expect(toolOutcome('todo_tick', true, 'Todos (1/3 done):\n- [x] Read the code')).toBe('');
     expect(toolOutcome('start_session', true, 'Started')).toBe('');
   });
 
@@ -199,6 +201,12 @@ describe('the plan tools', () => {
   it('summarises a todo_write as progress and the step in hand', () => {
     expect(planToolText('todo_write', { todos })).toBe('1/3 done · ▸ Write the fix');
     expect(planToolText('todo_write', { todos: [] })).toBe('todo list cleared');
+  });
+
+  it('summarises a todo_tick as the step it marked', () => {
+    expect(planToolText('todo_tick', { step: 2, status: 'completed' })).toBe('step 2 · completed');
+    expect(planToolText('todo_tick', { content: 'Run checks', status: 'in_progress' })).toBe('Run checks · in progress');
+    expect(planToolText('todo_tick', { status: 'completed' })).toBeNull();
   });
 
   it('summarises set_goal as the objective, with a status that is not active', () => {

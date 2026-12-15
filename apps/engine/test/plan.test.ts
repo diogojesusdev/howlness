@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionGoal, TodoItem } from '@howlness/protocol';
-import { MAX_TODOS, PLAN_STALE_TOOL_CALLS, PlanWatch, describePlan, emptyPlan, planProgress, sanitizePlan, setGoal, setTodos, shortTitle, stalePlanNudge, staleTodoNote, SHORT_TITLE_MAX, type PlanWork } from '../src/plan.js';
+import { MAX_TODOS, PLAN_REMINDER_TOOL_CALLS, PLAN_STALE_TOOL_CALLS, PLAN_TOOLS, PlanWatch, describePlan, emptyPlan, nextOpenStep, planProgress, planReminder, planResult, sanitizePlan, setGoal, setTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo, SHORT_TITLE_MAX, type PlanWork } from '../src/plan.js';
 
 const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
   objective: 'Ship the queue',
@@ -258,9 +258,114 @@ describe('the stale-plan nudge: work done while the visible plan is empty or fin
       { id: 'b', content: 'two', status: 'in_progress' },
       { id: 'c', content: 'three', status: 'pending' },
     ] satisfies TodoItem[] };
-    expect(stalePlanNudge(open, work({ toolCalls: 1 }))).toMatch(/2 steps are still not completed.*todo_write/s);
-    expect(stalePlanNudge({ goal: null, todos: open.todos.slice(1, 2) }, work({ messaged: 1 }))).toMatch(/1 step is still not completed/);
+    expect(stalePlanNudge(open, work({ toolCalls: 1 }))).toMatch(/you ran 1 tool since then and 2 steps are still open.*todo_write/s);
+    expect(stalePlanNudge({ goal: null, todos: open.todos.slice(1, 2) }, work({ messaged: 1 }))).toMatch(/you messaged 1 other session since then and one step is still open/);
     expect(stalePlanNudge(open, work({ toolCalls: 4, planned: true }))).toBeNull();
     expect(stalePlanNudge(open, work())).toBeNull();
+  });
+
+  it('counts the tools since the plan was written, and only exists when the plan was not the last thing the turn did', () => {
+    const open = { goal: goal({ status: 'active', ...soon }), todos: [{ id: 'b', content: 'two', status: 'in_progress' }] satisfies TodoItem[] };
+    expect(stalePlanNudge(open, work({ toolCalls: 9, sincePlan: 9 }))).toMatch(/you ran 9 tools since then/);
+    // A list written early in the turn and never touched again is stale, however the turn went on.
+    expect(stalePlanNudge(open, work({ toolCalls: 9, sincePlan: 7 }))).toMatch(/you ran 7 tools since then/);
+    expect(stalePlanNudge(open, work({ toolCalls: 9, sincePlan: 0, planned: true }))).toBeNull();
+    // It no longer claims the turn never touched the plan: the list is named as written and left behind.
+    expect(stalePlanNudge(open, work({ toolCalls: 9, sincePlan: 9 }))).not.toMatch(/without touching/);
+  });
+});
+
+describe('the mid-turn plan reminder', () => {
+  const open = (...states: Array<'pending' | 'in_progress' | 'completed'>) => ({
+    goal: null,
+    todos: states.map((status, index) => ({ id: `td${index}`, content: status === 'in_progress' ? 'Run checks' : `step ${index}`, status })),
+  });
+
+  it('names the header, the open count and the step in hand, in one line', () => {
+    const reminder = planReminder(open('completed', 'in_progress', 'pending'));
+    expect(reminder).toBe('Todo list (shown in the session header): 2 open, next is "Run checks" — tick what you finished with todo_tick, so the user sees the real state.');
+    expect(reminder!.includes('\n')).toBe(false);
+  });
+
+  it('stays quiet with no list, or a list with nothing open', () => {
+    expect(planReminder(emptyPlan())).toBeNull();
+    expect(planReminder(open('completed', 'completed'))).toBeNull();
+  });
+
+  it('fires after the fourth tool call since the plan, not the third', () => {
+    expect(PLAN_REMINDER_TOOL_CALLS).toBe(4);
+  });
+});
+
+describe('the result a plan tool answers with', () => {
+  const plan = { goal: null, todos: [
+    { id: 'a', content: 'Read the code', status: 'completed' as const },
+    { id: 'b', content: 'Run checks', status: 'pending' as const },
+    { id: 'c', content: 'Reply', status: 'pending' as const },
+  ] };
+
+  it('ends with the next open step, numbered as the list draws it', () => {
+    expect(planResult(plan)).toMatch(/Next: 2\. Run checks$/);
+    expect(nextOpenStep(plan)?.content).toBe('Run checks');
+  });
+
+  it('prefers the step already in progress', () => {
+    const withMarker = { goal: null, todos: plan.todos.map((item) => (item.id === 'c' ? { ...item, status: 'in_progress' as const } : item)) };
+    expect(planResult(withMarker)).toMatch(/Next: 3\. Reply$/);
+  });
+
+  it('says so when nothing is open, and says nothing about a next step with no list', () => {
+    const done = { goal: null, todos: plan.todos.map((item) => ({ ...item, status: 'completed' as const })) };
+    expect(planResult(done)).toMatch(/Next: nothing — every step is completed/);
+    expect(planResult(emptyPlan())).not.toMatch(/Next:/);
+  });
+});
+
+describe('todo_tick: one step marked without rewriting the list', () => {
+  const list: TodoItem[] = [
+    { id: 'a', content: 'Read the code', status: 'completed' },
+    { id: 'b', content: 'Make the change', status: 'in_progress' },
+    { id: 'c', content: 'Run checks', status: 'pending' },
+  ];
+  const statuses = (result: ReturnType<typeof tickTodo>) => ('error' in result ? result.error : result.todos.map((item) => item.status));
+
+  it('marks a step by its 1-based position', () => {
+    expect(statuses(tickTodo(list, { step: 2, status: 'completed' }))).toEqual(['completed', 'completed', 'pending']);
+    expect(statuses(tickTodo(list, { step: 3, status: 'in_progress' }))).toEqual(['completed', 'pending', 'in_progress']);
+    expect(statuses(tickTodo(list, { step: 3, status: 'pending' }))).toEqual(['completed', 'in_progress', 'pending']);
+  });
+
+  it('marks a step by its exact content', () => {
+    expect(statuses(tickTodo(list, { content: 'Run checks', status: 'in_progress' }))).toEqual(['completed', 'pending', 'in_progress']);
+    expect(statuses(tickTodo(list, { content: '  Make the change  ', status: 'completed' }))).toEqual(['completed', 'completed', 'pending']);
+  });
+
+  it('keeps the ids of the rows the user is looking at', () => {
+    const result = tickTodo(list, { step: 3, status: 'completed' });
+    expect('error' in result ? [] : result.todos.map((item) => item.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('moves the in-progress marker to the step just ticked instead of leaving two', () => {
+    const result = tickTodo(list, { step: 3, status: 'in_progress' });
+    expect('error' in result ? [] : result.todos.filter((item) => item.status === 'in_progress').map((item) => item.content)).toEqual(['Run checks']);
+  });
+
+  it('names the list when the step is not there', () => {
+    const missing = tickTodo(list, { step: 9, status: 'completed' });
+    expect('error' in missing ? missing.error : '').toBe('Step 9 is not in the list, and the list has 3 steps: 1. Read the code; 2. Make the change; 3. Run checks.');
+    const unknown = tickTodo(list, { content: 'Deploy it', status: 'completed' });
+    expect('error' in unknown ? unknown.error : '').toMatch(/^No step says "Deploy it", and the list has 3 steps: /);
+    expect('error' in tickTodo([], { content: 'x', status: 'completed' })).toBe(true);
+  });
+
+  it('asks for a step and a status it knows', () => {
+    expect('error' in tickTodo(list, { status: 'completed' })).toBe(true);
+    expect('error' in tickTodo(list, { step: 1, status: 'nonsense' })).toBe(true);
+  });
+});
+
+describe('the plan tools', () => {
+  it('are the three calls that make the plan current', () => {
+    expect([...PLAN_TOOLS]).toEqual(['set_goal', 'todo_write', 'todo_tick']);
   });
 });

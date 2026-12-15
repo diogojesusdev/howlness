@@ -4,15 +4,19 @@ import { nowIso } from './store.js';
 
 /**
  * The visible plan of a session: the goal it is working towards and the ordered
- * steps. The agent owns it through the `set_goal` and `todo_write` tools, so the
- * rules here are the ones the model cannot get wrong: lengths are clipped, a
- * second in-progress item degrades to pending, and an empty objective clears.
+ * steps. The agent owns it through the `set_goal`, `todo_write` and `todo_tick`
+ * tools, so the rules here are the ones the model cannot get wrong: lengths are
+ * clipped, a second in-progress item degrades to pending, and an empty objective
+ * clears.
  */
 export const MAX_TODOS = 20;
 const MAX_OBJECTIVE = 500;
 const MAX_DONE_WHEN = 300;
 const MAX_NOTE = 300;
 const MAX_TODO_TEXT = 200;
+
+/** The tools that write the visible plan: the only calls that make the plan current again. */
+export const PLAN_TOOLS = new Set(['set_goal', 'todo_write', 'todo_tick']);
 
 const GOAL_STATUSES: GoalStatus[] = ['active', 'done', 'blocked'];
 const TODO_STATUSES: TodoStatus[] = ['pending', 'in_progress', 'completed'];
@@ -163,6 +167,12 @@ export class PlanWatch {
   }
 }
 
+/**
+ * Tool calls a turn may run after the last plan write before it hears about the header mid-turn. Four is the work of
+ * one step (a read, an edit, a search, a command) and few enough that a session which ticks per step never sees it.
+ */
+export const PLAN_REMINDER_TOOL_CALLS = 4;
+
 export const SHORT_TITLE_MAX = 40;
 
 /**
@@ -179,7 +189,12 @@ export interface PlanWork {
   started: number;
   /** Messages it sent to other sessions (`message_session` and the change master / orchestrator hand-offs). */
   messaged: number;
-  /** The turn called set_goal or todo_write: the plan it shows is the plan it just wrote. */
+  /**
+   * Tool calls since the last plan write: 0 means the plan was the last thing the turn did. What `planned` used to say
+   * about the whole turn, it now says about the plan being current — a list written early does not stay fresh.
+   */
+  sincePlan?: number;
+  /** Whether the turn wrote its plan at all: the turn called set_goal, todo_write or todo_tick. */
   planned?: boolean;
 }
 
@@ -212,7 +227,9 @@ export function stalePlanNudge(plan: SessionPlan, work: PlanWork): string | null
   if (work.planned) return null;
   const open = plan.todos.filter((item) => item.status !== 'completed').length;
   if (open > 0 && (work.toolCalls > 0 || work.started > 0 || work.messaged > 0)) {
-    return `You did work this turn without touching the todo list, and ${count(open, 'step')} ${open === 1 ? 'is' : 'are'} still not completed in the session header, which is what the user reads. `
+    const since = work.sincePlan ?? work.toolCalls;
+    const did = didWhat({ ...work, toolCalls: since }) || `ran ${count(since, 'tool')}`;
+    return `The todo list shown in the session header has not been touched since it was written: you ${did} since then and ${open === 1 ? 'one step is' : `${open} steps are`} still open, which is what the user reads. `
       + 'Re-evaluate it now: call todo_write with every step at its true status (completed for what is finished, the next one in progress, drop or reword what no longer applies), even if nothing changed. Answer in one short line.';
   }
   if (!planNotCurrent(plan) || !planWorthWork(work)) return null;
@@ -241,6 +258,72 @@ export function shortTitle(text: string, max = SHORT_TITLE_MAX): string {
   const cut = value.slice(0, max - 1);
   const space = cut.lastIndexOf(' ');
   return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:\-–—(]+$/, '')}…`;
+}
+
+/** The step the agent should act on next: the one already in progress, else the first one still open. */
+export function nextOpenStep(plan: SessionPlan): TodoItem | null {
+  const open = plan.todos.filter((item) => item.status !== 'completed');
+  return open.find((item) => item.status === 'in_progress') ?? open[0] ?? null;
+}
+
+/**
+ * One short line for the agent while it works: what the header draws, and the step to do next. Nothing when no step is
+ * open — a finished list needs no reminder.
+ */
+export function planReminder(plan: SessionPlan): string | null {
+  const next = nextOpenStep(plan);
+  if (!next) return null;
+  const open = plan.todos.filter((item) => item.status !== 'completed').length;
+  return `Todo list (shown in the session header): ${open} open, next is "${next.content}" — tick what you finished with todo_tick, so the user sees the real state.`;
+}
+
+/**
+ * What a plan tool answers with: the plan as it now stands, then the step to do next (numbered as `describePlan` draws
+ * it), so the model's next action follows from the result it just read instead of from its memory of the list.
+ */
+export function planResult(plan: SessionPlan): string {
+  const described = describePlan(plan);
+  if (!plan.todos.length) return described;
+  const next = nextOpenStep(plan);
+  if (!next) return `${described}\nNext: nothing — every step is completed. Use todo_write when the work moves on.`;
+  return `${described}\nNext: ${plan.todos.indexOf(next) + 1}. ${next.content}`;
+}
+
+/**
+ * Marks one step of the list without rewriting it: the cheap tick a model actually makes between tool calls. The step
+ * is named by its 1-based position (as `describePlan` numbers it) or by its exact content; an unknown one is an error
+ * that names the list. Only one step is in progress: the one just ticked takes the marker from whichever had it, and
+ * `setTodos` still has the last word.
+ */
+export function tickTodo(
+  previous: TodoItem[],
+  input: { step?: unknown; content?: unknown; status?: unknown },
+): { todos: TodoItem[] } | { error: string } {
+  const status = asTodoStatus(input.status);
+  const hasContent = typeof input.content === 'string' && clip(input.content, MAX_TODO_TEXT) !== '';
+  if (!status || (!hasContent && input.step === undefined)) {
+    return { error: 'A tick needs the step (its 1-based position) or its exact content, and status completed, in_progress or pending.' };
+  }
+  const listed = previous.length
+    ? `the list has ${previous.length} step${previous.length === 1 ? '' : 's'}: ${previous.map((item, index) => `${index + 1}. ${item.content}`).join('; ')}`
+    : 'there is no todo list yet: call todo_write first';
+  if (!previous.length) return { error: `Nothing to tick, ${listed}.` };
+  let index = -1;
+  if (input.step !== undefined) {
+    const position = typeof input.step === 'number' ? input.step : Number(String(input.step).trim());
+    if (!Number.isInteger(position)) return { error: `The step must be a 1-based position, and ${listed}.` };
+    index = position - 1;
+    if (index < 0 || index >= previous.length) return { error: `Step ${position} is not in the list, and ${listed}.` };
+  } else {
+    const wanted = clip(input.content, MAX_TODO_TEXT);
+    index = previous.findIndex((item) => item.content === wanted);
+    if (index === -1) return { error: `No step says "${wanted}", and ${listed}.` };
+  }
+  const next = previous.map((item, at) => ({
+    content: item.content,
+    status: at === index ? status : status === 'in_progress' && item.status === 'in_progress' ? 'pending' : item.status,
+  }));
+  return { todos: setTodos(previous, next) };
 }
 
 export function planProgress(plan: SessionPlan): { done: number; total: number } {

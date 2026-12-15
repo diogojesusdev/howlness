@@ -86,6 +86,7 @@ const INTERNAL_TOOLS = new Set([
   // The visible plan: it only writes the session's own goal and todo list.
   'set_goal',
   'todo_write',
+  'todo_tick',
   // The repo's Artifacts tab: copies text or a file into the app's data folder, never the repo, and reads it back.
   'publish_artifact',
   'read_artifacts',

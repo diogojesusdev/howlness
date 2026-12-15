@@ -220,7 +220,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const imagePath = /\[image\]\s*(\S+)/i.exec(text)?.[1] ?? '';
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
   // [call <tool> <json args>] …: call the tools one after another (one per step), then answer (scripted tool calls in tests).
-  const scriptedCalls = [...text.matchAll(/\[call\s+([a-z_][a-z0-9_]*)\s*(\{[\s\S]*?\})?\]/gi)];
+  const scriptedCalls = scriptedCallsIn(text);
   const lastUserAt = messages.map((message) => message.role).lastIndexOf('user');
   const callsDone = messages.slice(lastUserAt + 1).filter((message) => message.role === 'tool').length;
   const scripted = scriptedCalls[callsDone] ?? null;
@@ -277,14 +277,14 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   if (scripted) {
     let args: Record<string, unknown> = {};
     try {
-      args = scripted[2] ? JSON.parse(scripted[2]) as Record<string, unknown> : {};
+      args = scripted.args ? JSON.parse(scripted.args) as Record<string, unknown> : {};
     } catch {
       args = {};
     }
     // [pre <text>]: the note a model writes before a tool call, said ahead of each scripted call.
     const pre = /\[pre\s+([^\]]+)\]/i.exec(text)?.[1]?.trim();
     if (pre) send({ content: `${pre} (step ${callsDone + 1}). Then more detail follows here.\n\n` });
-    sendToolCall(send, scripted[1]!, args);
+    sendToolCall(send, scripted.name, args);
     res.write('data: [DONE]\n\n');
     res.end();
     return;
@@ -550,6 +550,47 @@ function sendToolCall(
       function: { name, arguments: JSON.stringify(args) },
     }],
   }, 'tool_calls');
+}
+
+/**
+ * The `[call <tool> <json args>]` scripts in a prompt, in order. The arguments are read with their braces balanced and
+ * strings respected, so a scripted call can carry nested objects (a todo list) and not just flat arguments.
+ */
+export function scriptedCallsIn(text: string): Array<{ name: string; args: string }> {
+  const calls: Array<{ name: string; args: string }> = [];
+  const head = /\[call\s+([a-z_][a-z0-9_]*)/gi;
+  for (let found = head.exec(text); found; found = head.exec(text)) {
+    let at = found.index + found[0].length;
+    while (/\s/.test(text[at] ?? '')) at += 1;
+    if (text[at] !== '{') {
+      calls.push({ name: found[1]!, args: '' });
+      continue;
+    }
+    let depth = 0;
+    let quoted = false;
+    let end = -1;
+    for (let index = at; index < text.length; index += 1) {
+      const char = text[index]!;
+      if (quoted) {
+        if (char === '\\') index += 1;
+        else if (char === '"') quoted = false;
+        continue;
+      }
+      if (char === '"') quoted = true;
+      else if (char === '{') depth += 1;
+      else if (char === '}' && (depth -= 1) === 0) {
+        end = index;
+        break;
+      }
+    }
+    if (end === -1) {
+      calls.push({ name: found[1]!, args: '' });
+      continue;
+    }
+    calls.push({ name: found[1]!, args: text.slice(at, end + 1) });
+    head.lastIndex = end + 1;
+  }
+  return calls;
 }
 
 function chunkText(text: string, size: number): string[] {  const chunks: string[] = [];

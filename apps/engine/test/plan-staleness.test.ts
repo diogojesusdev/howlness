@@ -281,3 +281,81 @@ describe('the stale-plan nudge', () => {
     expect(nudges(r.prompts)).toHaveLength(2);
   }, 30_000);
 });
+
+describe('the mid-turn plan reminder', () => {
+  const REMINDER = 'Todo list (shown in the session header)';
+  const reminders = (prompts: string[]): string[] => prompts.filter((text) => text.includes(REMINDER));
+  const backstops = (prompts: string[]): string[] => prompts.filter((text) => text.includes('has not been touched since it was written'));
+  const seed = (id: string): Array<{ content: string; status: 'pending' | 'in_progress' | 'completed' }> => [
+    { content: 'Read the code', status: 'completed' },
+    { content: 'Make the change', status: 'in_progress' },
+    { content: 'Run checks', status: 'pending' },
+  ];
+
+  it('reminds once, naming the next step, when four tools ran since the plan — and the turn-end nudge still follows', async () => {
+    const r = await rig();
+    const session = await r.created();
+    r.host.writeTodos(session.record.id, seed(session.record.id));
+    r.during(async () => {
+      for (let index = 0; index < 6; index += 1) r.toolCall();
+    });
+    await r.host.message(session.record.id, 'Keep going.');
+    await quiet(r, session.record.id);
+
+    const heard = reminders(r.prompts);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain('2 open, next is "Make the change"');
+    expect(heard[0]).toContain('todo_tick');
+    // The reminder does not consume the once-per-prompt gate: a model that ignores it is still caught at the end.
+    expect(backstops(r.prompts)).toHaveLength(1);
+    // The plan is still open at the end of the turn: nothing ticked it for the model.
+    expect(r.host.planOf(session.record.id).todos.map((todo) => todo.status)).toEqual(['completed', 'in_progress', 'pending']);
+  }, 30_000);
+
+  it('stays quiet while three tools ran since the plan', async () => {
+    const r = await rig();
+    const session = await r.created();
+    r.host.writeTodos(session.record.id, seed(session.record.id));
+    r.during(async () => {
+      r.toolCall();
+      r.toolCall();
+      r.toolCall();
+    });
+    await r.host.message(session.record.id, 'Keep going.');
+    await quiet(r, session.record.id);
+    expect(reminders(r.prompts)).toHaveLength(0);
+    // Three tools is still a turn the end-of-turn nudge reads as work worth re-planning.
+    expect(backstops(r.prompts)).toHaveLength(1);
+  }, 30_000);
+
+  it('never reminds a preset that cannot plan', async () => {
+    const r = await rig('explorer');
+    const session = await r.created();
+    r.host.writeTodos(session.record.id, seed(session.record.id));
+    r.during(async () => {
+      for (let index = 0; index < 6; index += 1) r.toolCall();
+    });
+    await r.host.message(session.record.id, 'Look around.');
+    await quiet(r, session.record.id);
+    expect(reminders(r.prompts)).toHaveLength(0);
+    expect(backstops(r.prompts)).toHaveLength(0);
+  }, 30_000);
+
+  it('counts the plan as current again after a tick, and catches a plan written early when the turn ends', async () => {
+    const r = await rig();
+    const session = await r.created();
+    // A turn that writes its plan first and then works: the old "the turn touched the plan" exemption hid exactly this.
+    r.during(async () => {
+      await r.host.copilotMcpTools(session.record.id).call('todo_write', { todos: seed(session.record.id) });
+      r.toolCall();
+      r.toolCall();
+      r.toolCall();
+    });
+    await r.host.message(session.record.id, 'Start on it.');
+    await quiet(r, session.record.id);
+    const heard = backstops(r.prompts);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain('you ran 3 tools since then');
+    expect(heard[0]).toContain('2 steps are still open');
+  }, 30_000);
+});

@@ -152,6 +152,8 @@ export const READ_ARTIFACT_MAX = 100_000;
 export interface PlanBridge {
   setGoal(input: { objective: string; doneWhen?: string; status?: GoalStatus; note?: string; title?: string }): { plan: SessionPlan; text: string };
   writeTodos(todos: Array<{ content: string; status?: TodoStatus }>): { plan: SessionPlan; text: string };
+  /** Marks one step by position or content; it throws with the list named when there is no such step. */
+  tickTodo(input: { step?: unknown; content?: unknown; status?: unknown }): { plan: SessionPlan; text: string };
 }
 
 /** The Artifacts tab of this session's repo/folder: what agents chose to keep in front of the user. */
@@ -663,6 +665,28 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             }))
             : [];
           return text(plan.writeTodos(todos).text);
+        },
+      },
+      {
+        name: 'todo_tick',
+        label: 'Tick a todo step',
+        description:
+          'Mark one step of the visible todo list without rewriting it: the cheap call to make between tools as you work. '
+          + 'Name the step by its 1-based position (as todo_write numbers them) or by its exact content, with the status it '
+          + 'has now. Only one step is in progress: ticking another one in progress takes the marker from the previous one. '
+          + 'The result is the list as it now stands, with the step to do next.',
+        promptSnippet: 'todo_tick: tick one step without rewriting the list.',
+        promptGuidelines: [
+          'Tick a step the moment you finish it (status completed) and move the marker on (status in_progress), instead of re-sending the whole list with todo_write.',
+          'Rewrite the list with todo_write when its steps change; use todo_tick when only a status or two moved.',
+        ],
+        parameters: schema({
+          step: { type: 'number', description: 'The 1-based position of the step, as the todo list numbers them.' },
+          content: { type: 'string', description: 'The step\'s exact text, instead of its position.' },
+          status: { type: 'string', enum: ['pending', 'in_progress', 'completed'], description: 'The status the step has now.' },
+        }, ['status']),
+        async execute(_callId: string, params: any) {
+          return text(plan.tickTodo({ step: params.step, content: params.content, status: params.status }).text);
         },
       },
     );

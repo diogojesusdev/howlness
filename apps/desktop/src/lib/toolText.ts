@@ -157,7 +157,8 @@ export function toolOutcome(name: string, ok: boolean | undefined, resultText: s
   if (ok === false) return clipLine(firstLine(text) || 'failed');
   const tool = name.toLowerCase();
   if (tool.startsWith('mcp__')) return '';
-  if (tool.includes('todo_write') || tool.startsWith('set_') || tool.includes('edit') || tool.includes('write')) return '';
+  // The plan tools answer with the whole list: the row already draws it, so the outcome says nothing.
+  if (tool.includes('todo_write') || tool.includes('todo_tick') || tool.startsWith('set_') || tool.includes('edit') || tool.includes('write')) return '';
   if (tool.includes('read')) return text ? plural(text.split('\n').length, 'line') : 'empty';
   if (tool.includes('grep') || tool.includes('find') || tool.includes('glob') || tool === 'ls') {
     const count = nonEmptyLines(text);
@@ -201,6 +202,13 @@ export function planToolText(name: string, args: unknown): string | null {
     const done = lines.filter((line) => line.status === 'completed').length;
     const current = lines.find((line) => line.status === 'in_progress');
     return `${done}/${lines.length} done${current ? ` · ▸ ${current.content}` : ''}`;
+  }
+  if (name === 'todo_tick') {
+    const value = (args ?? {}) as { step?: unknown; content?: unknown; status?: unknown };
+    const step = typeof value.step === 'number' ? `step ${value.step}` : typeof value.content === 'string' && value.content.trim() ? value.content.trim() : '';
+    if (!step) return null;
+    const status = typeof value.status === 'string' ? value.status.replace('_', ' ') : 'completed';
+    return `${step} · ${status}`;
   }
   if (name === 'set_goal') {
     const value = (args ?? {}) as { objective?: unknown; status?: unknown };

@@ -26,7 +26,7 @@ describe('permission classification', () => {
   });
 
   it('always allows the visible-plan tools', () => {
-    for (const tool of ['set_goal', 'todo_write', 'publish_artifact']) {
+    for (const tool of ['set_goal', 'todo_write', 'todo_tick', 'publish_artifact']) {
       expect(classify(tool, {}, policy, new Set())).toBe('allow');
     }
   });
@@ -174,7 +174,7 @@ describe('read-only review sessions', () => {
     expect(denied('rename_session', { session_id: 'other', title: 'x' })).toBe(true);
     expect(denied('rename_session', { title: 'Review acme/widgets#12' })).toBe(false);
     // The plan, the emoji and notes only write howlness's own state: a review may call them.
-    for (const own of ['set_goal', 'set_session_emoji', 'todo_write', 'read_my_notes']) expect(denied(own, {}), own).toBe(false);
+    for (const own of ['set_goal', 'set_session_emoji', 'todo_write', 'todo_tick', 'read_my_notes']) expect(denied(own, {}), own).toBe(false);
     expect(denied('task', { task: 'x' })).toBe(true);
     expect(denied('task', { task: 'x', read_only: true })).toBe(false);
     // Copilot reports MCP tools as a generic kind: the title decides.
@@ -191,7 +191,7 @@ describe('read-only review sessions', () => {
 
   it('recognises the howlness tools a Copilot permission request names without the server', () => {
     // The permission request carries `set_goal`; the tool events later say `howlness-set_goal`.
-    for (const title of ['set_goal', 'set_session_emoji', 'todo_write', 'howlness-set_goal', 'mcp__howlness__set_goal']) {
+    for (const title of ['set_goal', 'set_session_emoji', 'todo_write', 'todo_tick', 'howlness-set_goal', 'mcp__howlness__set_goal']) {
       const own = copilotOwnTool({ title });
       expect(own, title).toBe(title.replace(/^.*?(?=set_|todo_)/, ''));
     }

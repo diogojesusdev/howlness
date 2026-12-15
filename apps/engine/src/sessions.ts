@@ -133,7 +133,7 @@ import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, typ
 import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources, type SuggestOptions } from './references.js';
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
-import { describePlan, emptyPlan, planProgress, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, PlanWatch } from './plan.js';
+import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -368,7 +368,7 @@ interface LiveSession {
   cancelStart?: boolean;
   /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
   lastContext?: string;
-  /** False when the preset leaves out set_goal and todo_write, so there is no plan to keep in step. */
+  /** False when the preset leaves out the plan tools (set_goal, todo_write, todo_tick), so there is no plan to keep in step. */
   canPlan?: boolean;
   /** False when the preset leaves out suggest_next_steps: a leaked block of it is then hidden, never made into buttons. */
   canSuggest?: boolean;
@@ -435,19 +435,37 @@ function fastestModel(refs: string[], patterns: RegExp[]): string | null {
 /** A long session can read a skill many times; the panel only needs recent history. */
 const MAX_SKILL_USES = 200;
 
-/** What one turn did, for the turn-end decisions (the stale-plan nudge): delegation, and whether it touched the plan. */
+/** What one turn did, for the plan reminders: delegation, and how far it has run since it last wrote the plan. */
 interface TurnWork {
   started: number;
   messaged: number;
-  /** A set_goal or todo_write call in this turn: the plan it shows is the plan it wrote. */
-  planned: boolean;
+  /** Tool calls since the last plan write: 0 means the plan was the last thing the turn did (see stalePlanNudge). */
+  sincePlan: number;
+  /** The turn wrote the plan at all: with nothing since, the plan is what the turn last did, so it is current. */
+  wrotePlan: boolean;
+  /** The turn already heard the mid-turn plan reminder: at most one per turn (see #remindStalePlan). */
+  planReminded?: boolean;
 }
 
 /**
- * Whether a preset can keep a visible plan: it has set_goal and todo_write, or it leaves the tool set to the app. A
- * session that cannot write a plan is never asked to (see #nudgeStalePlan), on either backend.
+ * Whether a preset can keep a visible plan: it has one of the plan tools (set_goal, todo_write, todo_tick), or it
+ * leaves the tool set to the app. A session that cannot write a plan is never asked to (#remindStalePlan, and
+ * #nudgeStalePlan when the turn ends), on either backend.
  */
-const canPlanWith = (preset: Preset): boolean => !preset.tools?.length || preset.tools.includes('set_goal') || preset.tools.includes('todo_write');
+const canPlanWith = (preset: Preset): boolean => !preset.tools?.length
+  || preset.tools.includes('set_goal') || preset.tools.includes('todo_write') || preset.tools.includes('todo_tick');
+
+/**
+ * A preset's tool list with the siblings that cannot be left out: read_artifacts came after publish_artifact, and a
+ * session told to keep its plan current must be able to tick a step (todo_tick), not only rewrite the whole list.
+ */
+function presetToolList(preset: Preset): string[] | undefined {
+  if (!preset.tools?.length) return undefined;
+  const tools = [...preset.tools];
+  if (tools.includes('publish_artifact') && !tools.includes('read_artifacts')) tools.push('read_artifacts');
+  if (tools.includes('todo_write') && !tools.includes('todo_tick')) tools.push('todo_tick');
+  return tools;
+}
 
 /** The howlness tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
 const COPILOT_MCP_TOOLS = new Set([
@@ -456,7 +474,7 @@ const COPILOT_MCP_TOOLS = new Set([
   'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
-  'set_goal', 'todo_write', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
+  'set_goal', 'todo_write', 'todo_tick', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
   // What the agents know about the user (user-memory.ts): notes and a glossary in howlness's own data folder.
   'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
   // Public web pages and search, the same two tools PI sessions have.
@@ -1946,10 +1964,7 @@ export class SessionHost {
       resourceLoader: loader,
       settingsManager: sessionSettings,
       customTools: customTools as never,
-      // read_artifacts came after publish_artifact: a preset that allows one gets both.
-      tools: preset.tools?.length
-        ? (preset.tools.includes('publish_artifact') && !preset.tools.includes('read_artifacts') ? [...preset.tools, 'read_artifacts'] : preset.tools)
-        : undefined,
+      tools: presetToolList(preset),
       excludeTools: preset.excludeTools?.length ? preset.excludeTools : undefined,
     });
 
@@ -2586,6 +2601,25 @@ export class SessionHost {
     return { plan: meta.plan, text: 'Todo list updated.' };
   }
 
+  /**
+   * Marks one step of the todo list as it is worked on: the tick the agent makes between tool calls instead of
+   * re-sending up to twenty steps. Throws with the list named when the step is not there.
+   */
+  tickTodo(
+    sessionId: string,
+    input: { step?: unknown; content?: unknown; status?: unknown },
+  ): { plan: SessionPlan; text: string } {
+    const { record, meta } = this.#metaOf(sessionId);
+    const ticked = applyTodoTick(meta.plan.todos, input);
+    if ('error' in ticked) throw new Error(ticked.error);
+    meta.plan = { ...meta.plan, todos: ticked.todos };
+    this.#saveMeta(record, meta);
+    this.#planWatch(sessionId).todosWritten();
+    this.#planWritten(sessionId);
+    this.#publishPlan(record, meta.plan);
+    return { plan: meta.plan, text: 'Todo step updated.' };
+  }
+
   // ---------- artifacts: what sessions published for the user, one collection per repo/folder ----------
 
   /** The repo collection (`repo-artifacts.ts`) the artifact routes and the Copilot MCP endpoint use. */
@@ -3170,7 +3204,7 @@ export class SessionHost {
       prepMs: start ? now - start.at : 0,
     });
     live.turn = clock;
-    live.turnWork = { started: 0, messaged: 0, planned: false };
+    live.turnWork = { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false };
     live.turnDenials = [];
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
     if (start?.from !== 'app' && start?.from !== 'internal') {
@@ -3361,8 +3395,8 @@ export class SessionHost {
 
   /**
    * The ways the plan a session shows the user goes out of date, all caught when a turn ends:
-   * - it did work and left todo steps open without touching the list (the usual "finished, but the header still shows
-   *   pending steps");
+   * - it did work and left todo steps open without touching the list, or wrote it early and never came back to it (the
+   *   usual "finished, but the header still shows pending steps");
    * - it changed the goal and left the old steps open (PlanWatch: one per changed goal);
    * - it did work a plan should describe while showing no plan, or one whose goal is marked done or blocked, and never
    *   touched the plan in that turn. Silence is invisible to PlanWatch, and an orchestrator that marked its goal done and
@@ -3371,13 +3405,19 @@ export class SessionHost {
    * and never after a stopped turn.
    */
   #nudgeStalePlan(live: LiveSession, turn: TurnRecord | null): void {
-    const work = live.turnWork ?? { started: 0, messaged: 0, planned: false };
+    const work = live.turnWork ?? { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false };
     live.turnWork = null;
     if (live.canPlan === false) return;
     const changed = this.#planWatch(live.record.id).nudge(live.meta.plan);
     const stale = live.planNudged
       ? null
-      : stalePlanNudge(live.meta.plan, { toolCalls: turn?.toolCalls ?? 0, started: work.started, messaged: work.messaged, planned: work.planned });
+      : stalePlanNudge(live.meta.plan, {
+        toolCalls: turn?.toolCalls ?? 0,
+        started: work.started,
+        messaged: work.messaged,
+        sincePlan: work.sincePlan,
+        planned: work.wrotePlan && work.sincePlan === 0,
+      });
     const nudge = changed ?? stale;
     if (!nudge) return;
     if (stale) {
@@ -3406,22 +3446,67 @@ export class SessionHost {
     return watch;
   }
 
-  /** A set_goal or todo_write: the plan is current again, and this turn does touch the plan. */
+  /** A set_goal, todo_write or todo_tick: the plan is current again, and the turn's count since the plan restarts. */
   #planWritten(sessionId: string): void {
-    this.#markWork(sessionId, 'planned');
+    const work = this.#live.get(sessionId)?.turnWork;
+    if (work) {
+      work.sincePlan = 0;
+      work.wrotePlan = true;
+    }
     const record = this.#records.get(sessionId);
     if (!record?.planStale) return;
     record.planStale = undefined;
     this.#save();
   }
 
-  /** Records what the running turn did, for the stale-plan decision when it ends. */
-  #markWork(sessionId: string, kind: 'started' | 'messaged' | 'planned'): void {
+  /** Records what the running turn did, for the plan reminders (when it ends, and while it runs). */
+  #markWork(sessionId: string, kind: 'started' | 'messaged'): void {
     const work = this.#live.get(sessionId)?.turnWork;
     if (!work) return;
-    if (kind === 'planned') work.planned = true;
-    else if (kind === 'started') work.started += 1;
+    if (kind === 'started') work.started += 1;
     else work.messaged += 1;
+  }
+
+  /**
+   * A tool call started: the turn's clock counts it, and the plan counter says how far the turn has run since it last
+   * wrote the plan. A plan tool is not counted — it restarts the count itself when it writes (see #planWritten).
+   */
+  #toolStarted(live: LiveSession, name: string): void {
+    live.turn?.toolStart();
+    const work = live.turnWork;
+    if (!work || PLAN_TOOLS.has(name)) return;
+    work.sincePlan += 1;
+    this.#remindStalePlan(live);
+  }
+
+  /** Whether the agent asked the user something and is waiting: no reminder goes into that wait. */
+  #waitingForUser(live: LiveSession): boolean {
+    return live.questions.size > 0
+      || live.approvals.size > 0
+      || live.meta.questions.some((question) => !question.answeredAt && !question.dismissedAt)
+      || live.meta.approvals.some((approval) => !approval.decision);
+  }
+
+  /**
+   * The mid-turn plan reminder: after PLAN_REMINDER_TOOL_CALLS tools since the last plan write, with a step still open,
+   * the agent hears once in that turn what the header draws — as steering on PI, as a queued note on Copilot, whose CLI
+   * cannot take steering mid-turn. It never consumes `planNudged`, the once-per-prompt gate of the end-of-turn nudge: a
+   * reminder the agent ignores must still be caught when the turn ends.
+   */
+  #remindStalePlan(live: LiveSession): void {
+    const work = live.turnWork;
+    if (!work || work.planReminded || live.canPlan === false) return;
+    if (work.sincePlan < PLAN_REMINDER_TOOL_CALLS) return;
+    // Never the last word of a turn: a stop in flight, an answer the hooks are judging, a question the user must answer.
+    if (!live.running || !live.turn || live.stopBy || live.hookSettling || this.#waitingForUser(live)) return;
+    const reminder = planReminder(live.meta.plan);
+    if (!reminder) return;
+    work.planReminded = true;
+    if (live.session) {
+      live.session.steer(reminder).catch(() => { work.planReminded = false; });
+      return;
+    }
+    this.message(live.record.id, reminder, [], { from: 'internal' }).catch(() => { work.planReminded = false; });
   }
 
   /**
@@ -3962,7 +4047,7 @@ export class SessionHost {
         return;
       }
       case 'tool_execution_start': {
-        live.turn?.toolStart();
+        this.#toolStarted(live, event.toolName);
         // A read of a skill file is the moment a skill is actually used: PI lists
         // skills in the prompt and leaves it to the agent to open the one it needs.
         const read = skillRead(record.cwd, event.toolName, event.args);
@@ -4128,11 +4213,11 @@ export class SessionHost {
         return;
       }
       case 'tool.start': {
-        live.turn?.toolStart();
         const toolName = canonicalMcpName(event.name, event.title, [
           MCP_SERVER_NAME,
           ...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId).map((server) => String(server.name)),
         ]) ?? event.name;
+        this.#toolStarted(live, toolName);
         (live.copilotTools ??= new Map()).set(event.callId, {
           name: toolName,
           args: (event.args ?? {}) as Record<string, unknown>,
@@ -5581,7 +5666,11 @@ export class SessionHost {
         },
         writeTodos: (input) => {
           const result = this.writeTodos(record.id, input);
-          return { plan: result.plan, text: `${result.text}\n\n${describePlan(result.plan)}` };
+          return { plan: result.plan, text: `${result.text}\n\n${planResult(result.plan)}` };
+        },
+        tickTodo: (input) => {
+          const result = this.tickTodo(record.id, input);
+          return { plan: result.plan, text: planResult(result.plan) };
         },
       },
       // Every session may coordinate the others: start, message, rename and
