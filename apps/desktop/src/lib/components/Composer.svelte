@@ -259,8 +259,16 @@ function stored(name: string) {
   @container (max-width: 560px) {
     .hl-composer-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'editor' 'end' 'pickers' 'meta'; }
   }
-  /* A container so a picker's own width cap can read the composer's width (.hl-pickers.compact caps at 100cqw). */
-  .ws-composer { container-type: inline-size; }
+  /* A container so a picker's own width cap can read the composer's width (.hl-pickers.compact caps at 100cqw), and the
+     box the hairline below is placed in. */
+  .ws-composer { container-type: inline-size; position: relative; }
+  /* The box has no outline, and its own fill is close to the chat's: a hairline along the top edge, fading out at both
+     ends, marks where the composer starts without drawing a box. It is the same in every state — focus is the caret,
+     and a dragged file changes nothing about the edge. */
+  .ws-composer::before {
+    content: ''; position: absolute; top: 0; left: 10%; right: 10%; height: 1px; pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--border-strong), transparent);
+  }
   /* Stop and Queue/Send share one footprint so the pair does not jump around: the minimum is what the widest
      normal label (Queue) needs, and only a busy label (Stopping…, Sending…) may grow it. They stay small: the width
      they leave is what lets the pickers show their chosen values. */
