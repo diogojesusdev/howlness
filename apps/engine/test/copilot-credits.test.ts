@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { creditsOfLines, readSessionCredits } from '../src/copilot/credits.js';
+import { callsOfLines, creditsOfLines, readSessionCalls, readSessionCredits, servedBy } from '../src/copilot/credits.js';
 import { tempDir } from './helpers/tmp.js';
 
 let home = '';
@@ -66,6 +66,28 @@ describe('creditsOfLines', () => {
     expect(creditsOfLines([JSON.stringify({ type: 'session.start', data: { totalNanoAiu: 9e9 } })])).toBeNull();
     expect(creditsOfLines([record(1_000_000_000), '{"type":"session.usage_record","data":{"usa'])).toBe(1);
     expect(creditsOfLines([record(-5), record(Number.NaN)])).toBeNull();
+  });
+});
+
+describe('what auto actually served', () => {
+  const call = (model: string, effort: string, maxPromptTokens?: number) =>
+    JSON.stringify({ type: 'session.usage_record', data: { usage: { model, reasoningEffort: effort, maxPromptTokens, copilotUsage: { totalNanoAiu: 1 } } } });
+
+  it('reads each call the session made, new calls included as the log grows', () => {
+    writeLog('sess-3', [JSON.stringify({ type: 'session.start', data: { selectedModel: 'auto' } }), call('claude-opus-5.5', 'medium', 200_000)]);
+    expect(readSessionCalls('sess-3')).toEqual([{ model: 'claude-opus-5.5', effort: 'medium', contextWindow: 200_000 }]);
+    writeLog('sess-3', [call('claude-opus-5.5', 'medium', 200_000), call('gpt-6-luna', 'high'), '{"type":"session.usage_record","da']);
+    expect(readSessionCalls('sess-3')).toEqual([
+      { model: 'claude-opus-5.5', effort: 'medium', contextWindow: 200_000 },
+      { model: 'gpt-6-luna', effort: 'high', contextWindow: null },
+    ]);
+    expect(readSessionCalls('missing')).toBeNull();
+  });
+
+  it('names each distinct model and effort of a reply, with the last context window reported', () => {
+    expect(servedBy(callsOfLines([call('claude-opus-5.5', 'medium', 200_000), call('claude-opus-5.5', 'high', 200_000), call('gpt-6-luna', 'high')])))
+      .toEqual({ models: ['claude-opus-5.5', 'gpt-6-luna'], efforts: ['medium', 'high'], contextWindow: 200_000 });
+    expect(servedBy([])).toBeNull();
   });
 });
 

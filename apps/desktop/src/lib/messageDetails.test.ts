@@ -60,6 +60,18 @@ describe('the panel under a reply', () => {
     expect(value(rows, 'tokens')).toBe(NOT_REPORTED);
   });
 
+  it('shows what Copilot auto really served next to what was asked for', () => {
+    const served = { models: ['claude-opus-5.5'], efforts: ['medium'], contextWindow: 200_000 };
+    const rows = detailRows(reply({ settings: { model: 'copilot/auto', thinking: 'medium', contextLimit: null }, usage: { served } }));
+    expect(value(rows, 'model')).toBe('auto → claude opus-5.5');
+    expect(value(rows, 'effort')).toBe('medium');
+    expect(value(rows, 'context')).toBe('model maximum (200k tokens)');
+    const mixed = detailRows(reply({ settings: { model: 'copilot/claude-opus-5.5' }, usage: { served: { models: ['claude-opus-5.5', 'gpt-6-luna'], efforts: ['high'] } } }));
+    expect(value(mixed, 'model')).toBe('claude opus-5.5 → claude opus-5.5, gpt-6-luna');
+    expect(value(mixed, 'effort')).toBe('high');
+    expect(value(mixed, 'context')).toBe('model maximum');
+  });
+
   it('says "not reported" instead of inventing a figure the backend never sent', () => {
     const rows = detailRows(reply({ usage: {} }));
     expect(value(rows, 'cost')).toBe(NOT_REPORTED);

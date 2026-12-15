@@ -139,7 +139,7 @@ import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
 import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFor, presetLimits, presetToolDenial, readOnlyDenial, refusedTurnMessage, type ReadOnlyScope } from './policy.js';
-import { readSessionCredits } from './copilot/credits.js';
+import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
 import { logUsage, usageOf } from './usage.js';
@@ -396,6 +396,8 @@ interface LiveSession {
   settings?: RequestSettings;
   /** AI credits of the Copilot log already attributed to a message, so a call's share is the delta the CLI wrote. */
   creditsSeen?: number;
+  /** Calls in the Copilot log already attributed to a message, so a reply names only the models of its own calls. */
+  callsSeen?: number;
   /** Who stops the turn: set by `abort` before it settles, so a deliberate stop is not read as a lost turn. */
   stopBy?: 'user' | 'apply-now';
   /** Tool calls howlness refused in the running Copilot turn, each with why: the CLI stops a turn after a refusal. */
@@ -3050,6 +3052,7 @@ export class SessionHost {
     // thread records them on each reply, so a reader can see what a message was actually produced with.
     live.settings = this.#requestSettings(record);
     live.creditsSeen = record.credits ?? 0;
+    live.callsSeen = readSessionCalls(record.copilotSessionId)?.length;
     record.stoppedBy = null;
     await this.#promptNow(live, prompt, images);
     return { settled };
@@ -4209,12 +4212,20 @@ export class SessionHost {
    */
   #copilotCallUsage(live: LiveSession): RequestUsage | undefined {
     const record = live.record;
+    const calls = readSessionCalls(record.copilotSessionId);
+    let served: RequestUsage['served'] | null = null;
+    if (calls) {
+      // A turn started before the log existed has seen none of it.
+      served = servedBy(calls.slice(Math.min(live.callsSeen ?? 0, calls.length)));
+      live.callsSeen = calls.length;
+    }
     const credits = readSessionCredits(record.copilotSessionId);
-    if (credits == null) return undefined;
+    if (credits == null) return served ? { served } : undefined;
     const seen = live.creditsSeen ?? Math.max(0, (record.credits ?? 0) - (record.copilotCreditsBefore ?? 0));
     live.creditsSeen = credits;
     const delta = Math.round((credits - seen) * 1000) / 1000;
-    return delta > 0 ? { credits: delta } : undefined;
+    const usage: RequestUsage = { ...(delta > 0 ? { credits: delta } : {}), ...(served ? { served } : {}) };
+    return Object.keys(usage).length ? usage : undefined;
   }
 
   /**

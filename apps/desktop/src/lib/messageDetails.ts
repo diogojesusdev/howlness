@@ -27,17 +27,28 @@ export function contextText(settings: Pick<RequestSettings, 'contextLimit' | 'co
   return `${fmtContext(settings.contextLimit)} tokens`;
 }
 
+/** What was asked for, followed by what the backend served when that differs (`auto → claude opus-5.5`). */
+function askedThenServed(asked: string, served: string[] | undefined): string {
+  if (!served?.length) return asked || NOT_REPORTED;
+  const got = served.join(', ');
+  if (!asked || asked === got) return got;
+  return `${asked} → ${got}`;
+}
+
 /**
  * The settings a reply ran with, one row each. `settings` is absent on items written before the engine recorded
- * them: the panel then says so once instead of drawing seven rows of "not reported".
+ * them: the panel then says so once instead of drawing seven rows of "not reported". `served` is what the backend
+ * really used (Copilot `auto` chooses it), shown next to what was asked for.
  */
-function settingsRows(settings: RequestSettings | undefined, model: string | undefined): DetailRow[] {
+function settingsRows(settings: RequestSettings | undefined, model: string | undefined, served: RequestUsage['served']): DetailRow[] {
   if (!settings) return [{ label: 'settings', value: 'not recorded for this reply' }];
   const skills = settings.skills ?? [];
+  const context = contextText(settings);
+  const askedModel = settings.model ?? model;
   return [
-    { label: 'model', value: shortModel(settings.model ?? model) || NOT_REPORTED },
-    { label: 'effort', value: settings.thinking || NOT_REPORTED },
-    { label: 'context', value: contextText(settings) },
+    { label: 'model', value: askedModel || served ? askedThenServed(askedModel ? shortModel(askedModel) : '', served?.models.map(shortModel)) : shortModel(askedModel) },
+    { label: 'effort', value: askedThenServed(settings.thinking ?? '', served?.efforts) },
+    { label: 'context', value: served?.contextWindow ? `${context} (${fmtContext(served.contextWindow)} tokens)` : context },
     { label: 'mode', value: settings.mode || NOT_REPORTED },
     { label: 'skills', value: skills.length ? skills.join(', ') : 'automatic' },
     { label: 'permissions', value: settings.approvals ? APPROVAL_LABELS[settings.approvals] : 'from Settings' },
@@ -66,5 +77,5 @@ function usageRows(usage: RequestUsage | undefined): DetailRow[] {
 
 /** Every row of the panel, in reading order: what the request ran with, then what it cost. */
 export function detailRows(item: ReplyItem): DetailRow[] {
-  return [...settingsRows(item.settings, item.model), ...usageRows(item.usage)];
+  return [...settingsRows(item.settings, item.model, item.usage?.served), ...usageRows(item.usage)];
 }

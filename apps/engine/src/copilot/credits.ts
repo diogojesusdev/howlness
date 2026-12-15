@@ -71,13 +71,44 @@ export function creditsOfLines(lines: Iterable<string>): number | null {
   return round(Math.max(live, shutdown ?? 0));
 }
 
-const cache = new Map<string, { mtimeMs: number; size: number; credits: number | null }>();
-
 /**
- * The AI credits a CLI session has spent so far. Null when the session has no log yet (it has not run a prompt)
- * or the log cannot be read, so the caller keeps the figure it already had instead of writing a made-up zero.
+ * One model call as the CLI ran it. With `auto` the picker only ever says `auto`: these records are the one place
+ * the CLI says which model it chose, at what reasoning effort and with what context window.
  */
-export function readSessionCredits(sessionId: string | undefined | null): number | null {
+export interface CopilotCall {
+  model: string | null;
+  effort: string | null;
+  /** The prompt-token limit of that call, i.e. the context window it ran with. */
+  contextWindow: number | null;
+}
+
+/** Every `session.usage_record` of an events.jsonl, in order (a half-written last line is skipped). */
+export function callsOfLines(lines: Iterable<string>): CopilotCall[] {
+  const calls: CopilotCall[] = [];
+  const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+  for (const line of lines) {
+    if (!line.includes('"type":"session.usage_record"')) continue;
+    try {
+      const usage = (JSON.parse(line) as { data?: { usage?: Record<string, unknown> } }).data?.usage ?? {};
+      const window = Number(usage.maxPromptTokens);
+      calls.push({
+        model: text(usage.model),
+        effort: text(usage.reasoningEffort),
+        contextWindow: Number.isFinite(window) && window > 0 ? window : null,
+      });
+    } catch {
+      // a half-written last line while the CLI is still running
+    }
+  }
+  return calls;
+}
+
+interface SessionLog { credits: number | null; calls: CopilotCall[] }
+
+const cache = new Map<string, { mtimeMs: number; size: number; log: SessionLog }>();
+
+/** The parsed events.jsonl of a CLI session, cached on its size and time; null when there is none or it is unreadable. */
+function readSessionLog(sessionId: string | undefined | null): SessionLog | null {
   if (!sessionId || !/^[\w-]{1,80}$/.test(sessionId)) return null;
   // The test double does not use the real Copilot home; never read the developer's.
   if (process.env.HOWLNESS_COPILOT_ACP_ENTRY) return null;
@@ -85,13 +116,35 @@ export function readSessionCredits(sessionId: string | undefined | null): number
   try {
     const { mtimeMs, size } = fs.statSync(file);
     if (size > MAX_FILE_BYTES) return null;
-    const key = `${file}`;
-    const hit = cache.get(key);
-    if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.credits;
-    const credits = creditsOfLines(fs.readFileSync(file, 'utf8').split('\n'));
-    cache.set(key, { mtimeMs, size, credits });
-    return credits;
+    const hit = cache.get(file);
+    if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.log;
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const log = { credits: creditsOfLines(lines), calls: callsOfLines(lines) };
+    cache.set(file, { mtimeMs, size, log });
+    return log;
   } catch {
     return null;
   }
+}
+
+/**
+ * The AI credits a CLI session has spent so far. Null when the session has no log yet (it has not run a prompt)
+ * or the log cannot be read, so the caller keeps the figure it already had instead of writing a made-up zero.
+ */
+export function readSessionCredits(sessionId: string | undefined | null): number | null {
+  return readSessionLog(sessionId)?.credits ?? null;
+}
+
+/** The model calls a CLI session has made so far; null when its log cannot be read. */
+export function readSessionCalls(sessionId: string | undefined | null): CopilotCall[] | null {
+  return readSessionLog(sessionId)?.calls ?? null;
+}
+
+/** What a run of calls was served with: each distinct model and effort in order, and the last context window. */
+export function servedBy(calls: CopilotCall[]): { models: string[]; efforts: string[]; contextWindow?: number } | null {
+  const distinct = (values: Array<string | null>) => [...new Set(values.filter((value): value is string => !!value))];
+  const models = distinct(calls.map((call) => call.model));
+  if (!models.length) return null;
+  const contextWindow = [...calls].reverse().find((call) => call.contextWindow)?.contextWindow;
+  return { models, efforts: distinct(calls.map((call) => call.effort)), ...(contextWindow ? { contextWindow } : {}) };
 }

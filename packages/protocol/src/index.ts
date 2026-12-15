@@ -2078,6 +2078,11 @@ export interface RequestUsage {
   credits?: number;
   tokensIn?: number;
   tokensOut?: number;
+  /**
+   * What the backend really served the request with, from the Copilot CLI's usage log. `auto` picks the model, the
+   * effort and the context itself, so these can differ from `settings`; a reply spanning several calls can list more.
+   */
+  served?: { models: string[]; efforts: string[]; contextWindow?: number };
 }
 
 export type TimelineItem =
