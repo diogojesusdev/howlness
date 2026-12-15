@@ -32,7 +32,6 @@ import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
-import HandoffDialog from './HandoffDialog.svelte';
 import Composer from './Composer.svelte';
 import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
@@ -81,8 +80,6 @@ let follow = $state(true);
 let menu = $state(false);
 /** The "Clear…" dialog of the session menu. */
 let clearOpen = $state(false);
-/** The "Continue on another backend/model…" dialog of the session menu. */
-let handoffOpen = $state(false);
 let renaming = $state(false);
 let renameText = $state('');
 let quotePos = $state<{ x: number; y: number } | null>(null);
@@ -1370,11 +1367,6 @@ const kindLabel = $derived(session && !lead
                 <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
                   <Icon name="link-2" size={14} />Copy link
                 </MenuItem>
-                {#if !lead && session.kind === 'work' && !session.parentId}
-                  <MenuItem title="Start a new session that continues this one on another backend or model, from a hand-off summary" onclick={() => { menu = false; handoffOpen = true; }}>
-                    <Icon name="handoff" size={14} />Continue on another backend/model…
-                  </MenuItem>
-                {/if}
                 {#if !lead}
                   <MenuItem onclick={archive}>
                     <Icon name="archive" size={14} />Archive
@@ -1835,7 +1827,6 @@ const kindLabel = $derived(session && !lead
     {#if session}
       <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
         onClearView={clearVisually} onForget={() => void clearAndForget()} onCancel={() => (clearOpen = false)} />
-      <HandoffDialog open={handoffOpen} {session} onClose={() => (handoffOpen = false)} />
     {/if}
     {#snippet composerControls()}
       <Pickers compact inline />
