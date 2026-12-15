@@ -51,7 +51,8 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
 
 <!-- One quiet line per trigger that ran hooks: the trigger, then each hook by name and what it did; a click opens the run. -->
 <div class="hk-row" class:denied role="group" aria-label={`Agentic hooks · ${label}`}>
-  <Icon name={denied ? 'triangle-alert' : 'zap'} size={denied ? 13 : 11} />
+  {#if denied}<Icon name="triangle-alert" size={13} />{/if}
+  <span class="hk-row-tag">Agentic Hook</span>
   <span class="hk-row-trigger">{label}</span>
   {#each item.runs as run (run.runId)}
     {@const running = run.state === 'running'}
@@ -84,7 +85,9 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
 <style>
   /* One tight line, drawn like the other quiet rows around it (a setting changed, a step group's head): no box, no
      vertical padding, so a turn that fires a hook per tool call does not double the height of its thread. */
-  .hk-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; font-size: 11px; line-height: 15px; color: var(--faint); }
+  .hk-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; margin-left: 14px; font-size: 11px; line-height: 15px; color: var(--faint); }
+  /* The same small tag a tool call carries for an MCP server (`MCP`), so a hook row reads as its own kind of line. */
+  .hk-row-tag { flex: none; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; padding: 0 4px; border-radius: 3px; background: var(--ws-bg-3, rgba(127, 127, 127, 0.18)); color: var(--muted); }
   .hk-row-trigger { flex: none; }
   .hk-run { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; padding: 0 3px; border-radius: 3px; color: var(--muted); }
   .hk-run:hover { background: rgba(240, 228, 212, 0.06); color: var(--text); }
@@ -97,7 +100,7 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
   .tone-err .hk-run-outcome { color: var(--danger, #e06c6c); }
   /* A refusal is the one hook outcome that stops the agent, so it is drawn as a red band with a red chip, and flashes once
      when it appears, like an unread answer does in the rail. */
-  .hk-row.denied { padding: 4px 8px; margin: 2px 0; border-left: 3px solid var(--error); background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--text); font-size: 12px; line-height: 17px; animation: hk-denied-in 1.6s ease-out 1; }
+  .hk-row.denied { padding: 4px 8px; margin: 2px 0 2px 14px; border-left: 3px solid var(--error); background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--text); font-size: 12px; line-height: 17px; animation: hk-denied-in 1.6s ease-out 1; }
   .hk-row.denied > :global(.hl-ico) { color: var(--error); }
   .hk-row.denied .hk-run.tone-err { align-items: center; max-width: 100%; }
   .hk-row.denied .hk-run.tone-err .hk-run-outcome { padding: 0 6px; background: var(--error); color: #fff6ee; font: 700 10px/16px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
@@ -110,5 +113,5 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
   .tone-warn .hk-run-outcome { color: var(--warn); }
   .tone-ok .hk-run-outcome { color: var(--ok); }
   .tone-info .hk-run-outcome { color: var(--info); }
-  .hk-off { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 4px 17px; font-size: 11.5px; color: var(--muted); }
+  .hk-off { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 4px 31px; font-size: 11.5px; color: var(--muted); }
 </style>

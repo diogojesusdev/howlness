@@ -121,7 +121,7 @@ body { overflow: hidden; }
 /* tool calls: a plain stack of rows, no outline or fill */
 .hl-tools { display: grid; gap: 0; margin: 0; min-width: 0; }
 .hl-tool { min-width: 0; }
-.hl-tool > summary { display: flex; align-items: center; gap: 8px; padding: 2px 8px; cursor: pointer; font: 12px var(--mono); color: var(--muted); list-style: none; min-width: 0; }
+.hl-tool > summary { display: flex; align-items: center; gap: 8px; padding: 1px 8px; cursor: pointer; font: 12px var(--mono); color: var(--muted); list-style: none; min-width: 0; }
 .hl-tool > summary::-webkit-details-marker { display: none; }
 .hl-tool[open] > summary { border-bottom: 1px solid var(--border); }
 .hl-tool-name { color: var(--accent); }

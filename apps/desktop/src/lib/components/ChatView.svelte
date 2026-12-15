@@ -1443,7 +1443,7 @@ const kindLabel = $derived(session && !lead
           <div class="hl-find-item" data-find-id={item.id}>
           {#if item.kind === 'user'}
             {@const cancelledId = cancelledFor(item.id)}
-            <div class="ws-msg-user hl-has-actions" data-prompt-id={item.from ? undefined : item.id}>
+            <div class="ws-msg-user hl-has-actions" class:hl-msg-other={!!item.from} data-prompt-id={item.from ? undefined : item.id}>
               <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' && item.sender ? 'ws-bubble-report' : ''}">
                 {#if cancelledId}<span class="ws-msg-label">cancelled</span>{/if}
                 {#if item.from}
@@ -2041,7 +2041,7 @@ const kindLabel = $derived(session && !lead
   .hl-config-more { color: var(--faint); }
   .hl-config-when { color: var(--faint); }
   .hl-config-list { display: flex; flex-direction: column; align-items: center; gap: 1px; padding-top: 2px; }
-  .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: .92em; }
+  .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: .92em; }
   .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: 11px var(--mono); text-align: left; cursor: pointer; }
   .hl-process-head:hover { color: var(--muted); }
   .hl-process-label { white-space: nowrap; }
@@ -2055,8 +2055,8 @@ const kindLabel = $derived(session && !lead
   .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
   .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
   .hl-answer-label::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
-  .hl-reads-body { display: grid; gap: 4px; padding: 4px 0 2px 14px; }
-  .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
+  .hl-reads-body { display: grid; gap: 1px; padding: 2px 0 1px 14px; }
+  .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
   .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
   .hl-quote-chip { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -2070,6 +2070,8 @@ const kindLabel = $derived(session && !lead
   .hl-quote-btn:hover { background: #38301a; }
   .hl-has-actions { position: relative; }
   .ws-msg-user.hl-has-actions { align-items: flex-start; gap: 4px; }
+  /* What the user typed sits on the right; a message from another session, an orchestrator, a hook or the app sits on the left. */
+  .ws-msg-user.hl-msg-other { justify-content: flex-start; }
   /* The message's own actions: the look is the kit's bare IconButton, the reveal is this row's. */
   .ws-msg-user.hl-has-actions :global(.hl-msg-quote) { order: -1; }
   :global(.hl-msg-quote) { opacity: 0; flex: none; align-self: flex-start; }
