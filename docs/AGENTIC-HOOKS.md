@@ -201,3 +201,164 @@ All of H1–H6 are in. Where the code went, and what differs from the plan:
 - **Not verified:** the desktop window (only the browser dev UI was looked at), a rewritten answer's eye button and a
   hidden-session run (both need a real model; the mock model answers one-shot calls with nothing, which shows the
   fail-open path instead), and the Copilot backend paths.
+
+## 9. Lighter hooks, visible timing, an easier builder (design, 2026-12-15)
+
+Decided with the user on 2026-12-15. Not built yet; milestones in §9.8.
+
+**Why.** As built (§8), every hook on a trigger is awaited one after another, so even a hook that only leaves a
+note holds up the tool call or the answer. Any hook with a prompt costs a model call or a hidden session, even when
+"remind the agent of X" is all it needs. The chat row appears only after every hook has finished and shows no time:
+while hooks run, the session just looks stuck. And the editor exposes many settings without saying what they add up
+to.
+
+### 9.1 Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| H14 | How does a hook run? | A new **run mode**, `runAs`, with four values (§9.2). `auto` (the default) picks one from the hook, as §8 does today. The new mode, `self-check`, hands the hook's prompt to the session's own agent as a reminder: no second model, no new session. |
+| H15 | Does the session wait for a hook? | `wait: auto` (default) waits only for a hook that can change what happens next: a blocking action (§9.3) on a blocking trigger. Hooks that only advise run in the background, and their notes reach the agent when they are ready. `wait: yes` / `no` overrides it. |
+| H16 | How often does a hook fire? | `frequency`: `always` (default), `once-per-turn`, `once-per-session` or `every-n` (with `everyN`), counted per session and hook. A fire it skips is silent: no run and no chat row. |
+| H17 | How does a prompt name the trigger's values? | With **references**, not `{{…}}`: a new **Agentic hooks** group in the `/` reference menu (§9.4). `{{name}}` keeps working in files, as an alias. |
+| H18 | Does a hook row show time? | Yes. The row appears when the first hook starts. Each hook shows a live timer while it runs and its duration once done. The trigger shows its total wall time, in the same format as tool cards (§9.5). |
+| H19 | How does the user see what a hook can do and build one well? | The editor reads as a sentence (*When … check … then …*). The run mode is chosen from four cards that show cost and delay. A plain-English summary and a lint stay in view, and **Try it** replays a real event without acting on it (§9.6). |
+| H20 | Do agents help build and judge hooks? | Yes. The built-in `agentic-hooks` skill gains a review checklist, and sessions get a read-only `agentic_hooks` tool: list, lint, recent runs, dry run. Hooks can be referenced in the chat composer, and the editor has a **Review with an agent** button (§9.7). |
+
+### 9.2 Run modes (H14)
+
+| `runAs` | Card title | What runs | Can take | Cost / delay |
+|---|---|---|---|---|
+| `inline` | Reminder | Nothing: the hook's fixed texts, with references filled in | `inject-context`, `notify`, `run-command`, fixed `deny`/`allow`/`ask`, `write-memory`, `update-todos` | Free, instant |
+| `self-check` | Ask the agent | The prompt goes to the session's agent as a `<hook_reminder>`, the same path as hook notes (PI: steered into the running turn; Copilot: with the next prompt) | Only advisory effects (see below) | The session model's tokens; never waits |
+| `oneshot` | Quick check | One call to the hook model, no tools (today's PI path) | Every action of the trigger | Small model, about 1–3 s |
+| `session` | Full check | A hidden session with the hook's `tools` (today's other path) | Every action of the trigger | Slowest; tools and transcript |
+
+- **`auto`** resolves like this: no prompt → `inline`; prompt with `tools: none` → `oneshot`; any other prompt →
+  `session`. It never picks `self-check`, which the user must choose.
+- **`self-check` is advisory.** Its answer is not parsed, so it cannot deny, rewrite or allow. The editor shows only
+  the actions it can take:
+  - `inject-context` on any trigger that offers it.
+  - On `before-agent-output` it works as a *redo without a judge*: the reminder sends the agent back once ("before you
+    finish, check that …"). It counts against `maxRedo` and fires at most once per turn.
+  - On `after-agent-output` it is a `send-message`.
+- **The `oneshot` path on Copilot.** A Copilot model still needs a hidden session, so `oneshot` on Copilot keeps
+  today's behaviour. The card says so.
+- **Fixed texts in `inline` hooks are filled in.** Today `reason`, `context`, `message`, `notify`, `memory` and
+  `command` are sent as written. From now on, references are filled in (§9.4), so an `inline` hook can say "you just
+  edited ⟦hookvar:tool.paths⟧; run the tests for it".
+
+### 9.3 Waiting (H15)
+
+- **Blocking actions:** `allow`, `deny`, `ask`, `modify-args`, `rewrite-prompt`, `rewrite-reply`, `edit-result`,
+  `redo`, `drop-findings`, and `run-command` on a blocking trigger (a formatter before a commit must finish first).
+- **Advisory actions:** everything else, for example `inject-context`, `notify`, `write-memory`, `update-todos`,
+  `create-artifact` and `send-message`.
+- **With `wait: auto`,** the session waits only for hooks whose enabled actions include a blocking action, on a
+  trigger whose catalog entry is `blocking`.
+- **Order on one trigger:** the waited-for hooks run first, in `priority` order (H12 unchanged). The background ones
+  start at the same moment and run in parallel. Their notes go through `#hookNotes` whenever they arrive.
+- **A background note that misses its turn** waits for the next request, as Copilot notes already do. It is never
+  dropped.
+- **Background hooks keep the same guarantees:** `timeoutSec`, fail-open (H5) and the loop guard (H11) still apply.
+- **`wait: no` on a hook with a blocking action** is rejected by the lint. A refusal that arrives after the call has
+  run is meaningless.
+
+### 9.4 References instead of `{{…}}` (H17)
+
+There are two new reference kinds in `packages/protocol/src/refs.ts`, both in a new group, `hooks` (label **Agentic
+hooks**, menu words `hook`, `hooks`, `var`, `value`):
+
+| Kind | Token | Offered in | Means |
+|---|---|---|---|
+| `hookvar` | `⟦hookvar:tool.args⟧` | The hook editor's prompt and fixed texts only | A value the trigger hands the hook; the engine replaces the token with the value before the hook runs |
+| `hook` | `⟦hook:secret-guard⟧` | The chat composer (every session) | One of the user's hooks; the references table gives the agent its file path |
+
+- **What the menu lists.** In the editor, the group lists only the values *every* chosen trigger fills
+  (`HOOK_SESSION_VARIABLES` plus each trigger's `variables`, intersected). Each value has a one-line description and
+  an example. The other groups stay available, so a prompt can also point at a spec file or a skill. Those references
+  get the normal references table the engine already adds (`references.ts`), now in one-shot prompts too.
+- **Changed triggers.** If the triggers change, a chip whose value is no longer filled is drawn as an error. The lint
+  names it.
+- **Compatibility.** Files may still say `{{tool.args}}`. The parser accepts both forms. The editor turns `{{…}}` into
+  chips on load and saves tokens. Agents are taught the token form (§9.7). The `diff` value is still read only when
+  it is used.
+
+### 9.5 Timing in the chat (H18)
+
+- **Protocol.** `HookRunSummary` gains `state: 'running' | 'done'` and `startedAt`. The `hook` timeline item gains
+  `startedAt` and `endedAt`. The engine appends the row when the first hook on the trigger starts, then replaces it
+  (`timeline.update`) as each hook finishes. A background hook updates its row even after the turn has moved on.
+- **Row.**
+  - Each hook chip shows a spinner and a ticking time while it runs (`Secret guard · 1.4 s`), then its outcome and
+    duration.
+  - At the end of the row: the trigger's total wall time, and `· waited` when the session was held. Background hooks
+    run in parallel, so the total is wall time, not the sum.
+  - Durations use `fmtDuration`, like tool cards.
+- **Session status.** While the session waits on hooks, its status reads *Running hooks…* instead of looking idle.
+  Stop cancels waiting hooks (fail-open: the call goes on as if they had answered `none`).
+- **Run dialog.** It opens on a running hook and follows it live, including the hidden session's transcript.
+
+### 9.6 Making the power easy to use (H19)
+
+The editor guides the user from what they want to the settings, instead of starting from a form:
+
+1. **Recipes.** Next to the brainstorm composer, a gallery of starting points taken from §6 (Secret guard, Format
+   before commit, Remind after edits, Spec check before answering, Notify on long turns…). A recipe opens the editor
+   prefilled and installs nothing until the user saves, so "howlness ships no hooks" still holds.
+2. **A sentence, not a form.** The editor has three steps:
+   - **When:** the trigger and its filters.
+   - **Check:** the run mode cards with cost and delay, then the prompt or fixed texts.
+   - **Then:** the actions the trigger and mode allow.
+   Each step offers only what fits (H8). Wait, frequency, timeout, priority, model and tools are under **Advanced**,
+   each with its current value shown folded.
+3. **Plain-English summary**, always in view and also the description in the hook list. It comes from one protocol
+   helper, `describeHook()`, which the skill and the tool use too. For example: *"Before every `bash` call in
+   acme/api, a small model checks for secrets and may refuse the call. The session waits up to 60 s. Runs every time."*
+4. **Lint**, also one protocol helper, `lintHook()`, shown inline next to the field it is about:
+   - **Errors:** a value the triggers do not fill; `wait: no` with a blocking action; a `self-check` with blocking
+     actions.
+   - **Warnings:** a waited-for model hook on a busy trigger with no filter ("adds about 2 s to every tool call"); a
+     `self-check` or `inline` reminder on a busy trigger with `frequency: always`; a prompt that never says when to
+     answer `none`; `tools: session` without a need.
+5. **Try it.** Pick a recent real event of the same trigger from any session (the run log and timelines have them),
+   or fill sample values. The hook runs **dry**: the decision, notes, duration and cost are shown and nothing is
+   applied. Run now stays for `schedule`.
+6. **List rows** show each hook's mode, whether it waits, and the last week's fires, average duration and cost, so a
+   slow or noisy hook stands out.
+
+### 9.7 Agents build and judge hooks (H20)
+
+- **Skill.** The built-in `agentic-hooks` skill (generated from the catalog, §8) now also covers:
+  - run modes, `wait` and `frequency`;
+  - the `⟦hookvar:…⟧` tokens;
+  - "prefer the cheapest mode that works": `inline`, then `self-check`, then `oneshot`, then `session`;
+  - a **Review a hook** section, used when the user asks to judge one, with this checklist:
+    - Is the trigger right?
+    - Are the filters narrow enough?
+    - Is this the cheapest mode?
+    - Does it need to wait?
+    - Does the prompt say when to act and when to answer `none`?
+    - Is there a loop or a permission risk?
+    - Does the frequency fit?
+    - What do its recent runs show (failures, timeouts, durations, cost)?
+    The agent answers with findings and an edited file to approve. It never writes without the user's yes (unchanged
+    from §8).
+- **Tool.** A read-only `agentic_hooks` tool for sessions (PI tool and Copilot MCP, like the other howlness tools)
+  with four actions:
+  - `list`: id, name, mode, summary;
+  - `lint`: of a file, or of a draft text;
+  - `runs`: the last N runs of a hook, with outcome, duration, cost and error;
+  - `dry-run`: §9.6 step 5, given a draft and an event.
+  It never enables, saves or applies anything.
+- **Entry points.** In the editor, **Review with an agent** starts a no-workspace session with "Review ⟦hook:<id>⟧"
+  and switches to it (like the brainstorm button). In any chat, `/hooks` lists the user's hooks as references.
+
+### 9.8 Milestones
+
+| # | Milestone | Done when |
+|---|---|---|
+| H7 | Timing | Running/done states, live row and dialog, `Running hooks…` status, Stop cancels waiting hooks; unit + integration |
+| H8 | Run modes + wait + frequency | `runAs`, `wait`, `frequency` in the format, catalog, engine and lint; `self-check` on both backends; references filled in fixed texts; unit + integration |
+| H9 | Hook references | `hookvar` / `hook` kinds and the **Agentic hooks** group; editor chips with a per-trigger list; `{{…}}` alias and conversion; unit |
+| H10 | Builder | Recipes, three-step editor, mode cards, `describeHook`, inline lint, Try it (dry run), list stats; checked in the desktop window |
+| H11 | Agents | Skill update, `agentic_hooks` tool on PI and Copilot, Review with an agent, `/hooks` in the chat composer |

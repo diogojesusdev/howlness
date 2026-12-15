@@ -569,6 +569,8 @@ Agentic hooks (2026-12-14), decided with the user; full design, spike results an
 | AH2 | Where are they kept? | `~/.howlness/customize/agentic-hooks/*.hook.md`; `~/.howlness/customize` becomes the home of agents, skills and MCP servers too (copied once from the data folder, which stays as a fallback). |
 | AH3 | Failure | Fail-open: a broken or slow hook is skipped and the chat says so. |
 | AH4 | Default hook model | `auto`: Claude Haiku, then Gemini Flash, then GPT mini (Copilot: Haiku, then GPT mini); effort low, 64k context, no tools, 60 s. |
+| AH5 | Lighter hooks (2026-12-15, [§9](AGENTIC-HOOKS.md#9-lighter-hooks-visible-timing-an-easier-builder-design-2026-12-15)) | Run modes `inline` / `self-check` (the session's own agent gets a reminder) / `oneshot` / `session`; the session waits only for hooks that can block; a `frequency` throttle. |
+| AH6 | Timing and building | Hook rows show live and total time. Values are `⟦hookvar:…⟧` references in a new **Agentic hooks** menu group instead of `{{…}}`. A guided editor (recipes, mode cards, summary, lint, dry run). Agents build and review hooks with the skill and a read-only `agentic_hooks` tool. |
 
 ## 14. Implementation status (0.1)
 
