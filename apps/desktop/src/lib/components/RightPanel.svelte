@@ -15,7 +15,7 @@ import { untrack } from 'svelte';
 import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
 import { needsByChange } from '../openspec/needs';
 import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
-import { sessionArtifactList } from '../sessionArtifacts';
+import { sessionArtifactList, workspaceArtifactCount } from '../sessionArtifacts';
 import { store } from '../store.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -50,7 +50,10 @@ const list = $derived(sessionArtifactList({
   artifacts: store.repoArtifacts,
   pinnedId,
 }));
-const tabs = $derived(panelTabs({ openspec, artifacts: list.length > 0 }));
+/** The workspace's artifacts: what the tab says this session has none of, and what keeps the tab there at all. */
+const workspaceArtifacts = $derived(workspaceArtifactCount(scopeId, store.artifactsScope, store.repoArtifacts));
+const hasArtifactsTab = $derived(list.length > 0 || workspaceArtifacts > 0);
+const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab }));
 const active = $derived(resolveTab(tabs, picked));
 const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
@@ -154,7 +157,7 @@ function seenNow(artifact: RepoArtifact): void {
   {#if tabId === 'openspec'}
     <ChangeProgressColumn {scopeId} />
   {:else}
-    <SessionArtifacts {scopeId} {list} {seen} {reveal} visible={open && active === 'artifacts'} onSeen={seenNow} />
+    <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={open && active === 'artifacts'} onSeen={seenNow} />
   {/if}
 {/snippet}
 
@@ -162,7 +165,7 @@ function seenNow(artifact: RepoArtifact): void {
   <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
       ...(openspec ? [{ id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }] : []),
-      ...(list.length > 0 ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
+      ...(hasArtifactsTab ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
     ]}
     {edge} {body} />
 {/if}

@@ -29,7 +29,7 @@ import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import BranchPicker from './BranchPicker.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
-import { sessionArtifactList } from '../sessionArtifacts';
+import { sessionArtifactList, workspaceArtifactCount } from '../sessionArtifacts';
 import { screens } from '../screens';
 import { sourceColumns, sourceWarnings } from '../sourceControl';
 import { terminals } from '../terminals.svelte';
@@ -272,7 +272,12 @@ const sessionArtifacts = $derived(sessionArtifactList({
   artifacts: store.repoArtifacts,
   pinnedId: store.pendingArtifact?.panel ? store.pendingArtifact.id : null,
 }));
-const showSidePanel = $derived(!!scope && (!!scope.openspec || sessionArtifacts.length > 0));
+/**
+ * The workspace's artifacts, for a session that published none: the tab is the way to them from the chat, so a
+ * workspace that has any artifact keeps the panel (an artifact of a deleted session is still the user's).
+ */
+const workspaceArtifacts = $derived(workspaceArtifactCount(scope?.id ?? '', store.artifactsScope, store.repoArtifacts));
+const showSidePanel = $derived(!!scope && (!!scope.openspec || sessionArtifacts.length > 0 || workspaceArtifacts > 0));
 
 // OpenSpec folders: the change the OpenSpec progress column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);

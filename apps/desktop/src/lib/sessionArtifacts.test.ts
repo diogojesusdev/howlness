@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RepoArtifact } from '@howlness/protocol';
-import { sessionArtifactList } from './sessionArtifacts';
+import { sessionArtifactList, workspaceArtifactCount } from './sessionArtifacts';
 
 const artifact = (id: string, sessionId: string | null): RepoArtifact => ({
   id,
@@ -15,6 +15,20 @@ const artifact = (id: string, sessionId: string | null): RepoArtifact => ({
   sessionId,
   lastEditor: { by: 'ai', at: '2026-01-01T10:00:00.000Z' },
   etag: `etag-${id}`,
+});
+
+describe('what the workspace has', () => {
+  const all = [artifact('a', 's1'), artifact('b', 'gone')];
+
+  it('counts every artifact of the loaded workspace, a deleted session\'s included', () => {
+    expect(workspaceArtifactCount('f-shop', 'f-shop', all)).toBe(2);
+  });
+
+  it('is 0 while another workspace\'s collection is loaded, or with no workspace', () => {
+    expect(workspaceArtifactCount('f-shop', 'f-garden', all)).toBe(0);
+    expect(workspaceArtifactCount('f-shop', null, all)).toBe(0);
+    expect(workspaceArtifactCount('', 'f-shop', all)).toBe(0);
+  });
 });
 
 describe('the artifacts of one session', () => {

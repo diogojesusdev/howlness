@@ -23,6 +23,7 @@ let {
   list,
   seen,
   reveal,
+  workspaceArtifacts,
   visible,
   onSeen,
 }: {
@@ -34,6 +35,8 @@ let {
   seen: Seen;
   /** An artifact to open in the reader; a new object each time, so the same one can be asked for again. */
   reveal: { id: string } | null;
+  /** How many artifacts the whole workspace has: what this session published none of, when that is why the tab is here. */
+  workspaceArtifacts: number;
   /** The panel is open on this tab: only then does the reader pick something by itself. */
   visible: boolean;
   onSeen: (artifact: RepoArtifact) => void;
@@ -94,6 +97,11 @@ function pick(artifact: RepoArtifact): void {
     {/if}
   </div>
   <ArtifactViewer {scopeId} artifact={selected} compact onRead={onSeen} />
+{:else if list.length === 0}
+  <div class="sa-empty">
+    <p>This session published nothing. The workspace has {workspaceArtifacts} artifact{workspaceArtifacts === 1 ? '' : 's'}.</p>
+    <Button size="sm" variant="ghost" icon="artifact" title="Open every artifact of this workspace" onclick={() => (store.scopeView = 'repoArtifacts')}>Open the workspace's Artifacts</Button>
+  </div>
 {:else}
   <ul class="sa-index" aria-label="Artifacts of this session">
     {#each list as artifact (artifact.id)}
@@ -121,6 +129,8 @@ function pick(artifact: RepoArtifact): void {
 <style>
   .sa-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 3px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
   .sa-pos { font: 10.5px var(--mono); color: var(--faint); }
+  .sa-empty { display: grid; gap: 10px; align-content: start; justify-items: start; padding: 14px 12px; font: 12px var(--sans); color: var(--muted); }
+  .sa-empty p { margin: 0; line-height: 1.5; }
   .sa-index { list-style: none; margin: 0; padding: 8px; display: grid; gap: 6px; align-content: start; flex: 1; min-height: 0; overflow-y: auto; }
   .sa-card { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer; font: 12px var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); }
   .sa-card:hover { border-color: var(--primary); color: var(--text); }
