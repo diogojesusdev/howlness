@@ -129,6 +129,12 @@ body { overflow: hidden; }
 .hl-tool-ok { margin-left: auto; color: var(--ok); }
 .hl-tool-bad { margin-left: auto; color: var(--error); }
 .hl-tool-body { padding: 5px 8px; display: grid; gap: 5px; min-width: 0; }
+/* Two columns: call on the left, result on the right. The body is the container so the split follows the chat width, not the window. */
+.hl-tool-body { container-type: inline-size; }
+.hl-tool-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; min-width: 0; }
+.hl-tool-split.single { grid-template-columns: minmax(0, 1fr); }
+.hl-tool-col { min-width: 0; }
+@container (max-width: 560px) { .hl-tool-split { grid-template-columns: minmax(0, 1fr); } }
 .hl-tool-args { margin: 0; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--muted); max-height: 260px; overflow: auto; }
 .hl-tool-result { margin: 0; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--text); max-height: 360px; overflow: auto; background: #17140f; border: 1px solid var(--border); padding: 6px 8px; }
 

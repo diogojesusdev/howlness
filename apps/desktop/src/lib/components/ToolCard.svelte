@@ -53,6 +53,9 @@ const steps = $derived(item.name === 'todo_write' ? todoLines(item.args) : []);
 const displayName = $derived(toolDisplayName(item.name));
 const mcp = $derived(mcpParts(item.name));
 const pending = $derived(item.ok === undefined && !item.resultText);
+/** Left column: the todo checklist or the call's arguments. Right column: the result, or the running note. */
+const hasInput = $derived(steps.length > 0 || !!argText);
+const hasOutput = $derived(!!item.resultText || pending);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
 const touched = $derived(toolSessions(item));
 /** The file or artifact the call worked on, as a button that goes there. */
@@ -89,22 +92,35 @@ const elapsedMs = $derived.by(() => {
     {/if}
   </summary>
   <div class="hl-tool-body">
-    {#if steps.length > 0}
-      <div class="ws-block-label">Todo list</div>
-      <ul class="hl-tool-steps">
-        {#each steps as step, index (index)}
-          <li class={step.status}><span class="hl-tool-step-mark" aria-hidden="true">{step.status === 'completed' ? '✓' : step.status === 'in_progress' ? '▸' : '○'}</span>{step.content}</li>
-        {/each}
-      </ul>
-    {:else if argText}
-      <div class="ws-block-label">Call</div>
-      <pre class="hl-tool-args">{argText}</pre>
-    {/if}
-    {#if item.resultText}
-      <div class="ws-block-label">Result</div>
-      <pre class="hl-tool-result">{item.resultText.length > 20000 ? `${item.resultText.slice(0, 20000)}\n…[truncated]` : item.resultText}</pre>
-    {:else if pending}
-      <span class="ws-faint small hl-tool-running"><Spinner size={10} /> running… {fmtDuration(elapsedMs)}</span>
+    {#if hasInput || hasOutput}
+      <!-- Input on the left, output on the right; stacks at narrow widths. Images stay below the split. -->
+      <div class="hl-tool-split" class:single={!(hasInput && hasOutput)}>
+        {#if hasInput}
+          <div class="hl-tool-col hl-tool-input">
+            {#if steps.length > 0}
+              <div class="ws-block-label">Todo list</div>
+              <ul class="hl-tool-steps">
+                {#each steps as step, index (index)}
+                  <li class={step.status}><span class="hl-tool-step-mark" aria-hidden="true">{step.status === 'completed' ? '✓' : step.status === 'in_progress' ? '▸' : '○'}</span>{step.content}</li>
+                {/each}
+              </ul>
+            {:else}
+              <div class="ws-block-label">Call</div>
+              <pre class="hl-tool-args">{argText}</pre>
+            {/if}
+          </div>
+        {/if}
+        {#if hasOutput}
+          <div class="hl-tool-col hl-tool-output">
+            {#if item.resultText}
+              <div class="ws-block-label">Result</div>
+              <pre class="hl-tool-result">{item.resultText.length > 20000 ? `${item.resultText.slice(0, 20000)}\n…[truncated]` : item.resultText}</pre>
+            {:else}
+              <span class="ws-faint small hl-tool-running"><Spinner size={10} /> running… {fmtDuration(elapsedMs)}</span>
+            {/if}
+          </div>
+        {/if}
+      </div>
     {/if}
     {#if item.images?.length}
       <div class="ws-block-label">Image{item.images.length > 1 ? 's' : ''}</div>
