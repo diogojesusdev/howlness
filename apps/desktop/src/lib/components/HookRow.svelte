@@ -13,6 +13,8 @@ let open = $state<string | null>(null);
 
 const label = $derived(hookTrigger(item.trigger)?.label ?? item.trigger);
 const live = $derived(item.runs.some((run) => run.state === 'running'));
+/** A hook refused something for real (a dry run only reports): the row says so loudly, since the agent's step did not happen. */
+const denied = $derived(item.runs.some((run) => run.state !== 'running' && run.outcome === 'denied' && !run.dry));
 
 /** Ticks while a hook runs so its elapsed time counts up live, as a tool call's does. */
 let now = $state(Date.now());
@@ -48,8 +50,8 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
 </script>
 
 <!-- One quiet line per trigger that ran hooks: the trigger, then each hook by name and what it did; a click opens the run. -->
-<div class="hk-row" role="group" aria-label={`Agentic hooks · ${label}`}>
-  <Icon name="zap" size={11} />
+<div class="hk-row" class:denied role="group" aria-label={`Agentic hooks · ${label}`}>
+  <Icon name={denied ? 'triangle-alert' : 'zap'} size={denied ? 13 : 11} />
   <span class="hk-row-trigger">{label}</span>
   {#each item.runs as run (run.runId)}
     {@const running = run.state === 'running'}
@@ -93,6 +95,18 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
   .hk-run-time, .hk-row-total { font: 10px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
   .hk-run-detail { min-width: 0; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tone-err .hk-run-outcome { color: var(--danger, #e06c6c); }
+  /* A refusal is the one hook outcome that stops the agent, so it is drawn as a red band with a red chip, and flashes once
+     when it appears, like an unread answer does in the rail. */
+  .hk-row.denied { padding: 4px 8px; margin: 2px 0; border-left: 3px solid var(--error); background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--text); font-size: 12px; line-height: 17px; animation: hk-denied-in 1.6s ease-out 1; }
+  .hk-row.denied > :global(.hl-ico) { color: var(--error); }
+  .hk-row.denied .hk-run.tone-err { align-items: center; max-width: 100%; }
+  .hk-row.denied .hk-run.tone-err .hk-run-outcome { padding: 0 6px; background: var(--error); color: #fff6ee; font: 700 10px/16px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  .hk-row.denied .hk-run.tone-err .hk-run-detail { max-width: none; white-space: normal; color: var(--text); }
+  @keyframes hk-denied-in {
+    0% { background: color-mix(in srgb, var(--error) 55%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--error) 60%, transparent); }
+    100% { background: color-mix(in srgb, var(--error) 16%, transparent); box-shadow: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .hk-row.denied { animation: none; } }
   .tone-warn .hk-run-outcome { color: var(--warn); }
   .tone-ok .hk-run-outcome { color: var(--ok); }
   .tone-info .hk-run-outcome { color: var(--info); }
