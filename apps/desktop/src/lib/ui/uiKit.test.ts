@@ -55,7 +55,8 @@ describe('UI kit', () => {
       }
     }
     expect(found, 'Use the kit in lib/ui instead (see lib/ui/README.md)').toEqual([]);
-  });
+    // It reads every .svelte file: on a busy disk (a landing running several suites at once) that alone took over 10 s.
+  }, 60_000);
 
   it('keeps every right-hand side panel in the SideDock (one stacked column), not as its own aside', () => {
     for (const file of ['components/SessionArtifacts.svelte', 'openspec/ChangeProgressColumn.svelte']) {
