@@ -42,7 +42,7 @@ async function openBrowser() {
 const settings = $derived(store.app?.settings ?? null);
 const backend = $derived(settings?.backend ?? 'copilot');
 const copilot = $derived(store.app?.copilot ?? null);
-/** "account · host" for the signed-in CLI, e.g. "Diogo-Jesus · bmw.ghe.com". */
+/** "account · host" for the signed-in CLI, e.g. "octocat · acme.ghe.com". */
 const copilotAccount = $derived([copilot?.account ? githubNames.label(copilot.host, copilot.account) : null, copilot?.host].filter(Boolean).join(' · '));
 $effect(() => {
   const host = copilot?.host;

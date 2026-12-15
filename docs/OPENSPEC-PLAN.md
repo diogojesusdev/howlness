@@ -216,7 +216,7 @@ archive are built; deviations in the design §4.10. Not checked in the Tauri win
 ## Phase 5 — MAI retirement parity
 
 MAI Workstation will drop **all** interactive Copilot features: the OpenSpec workspace, the Harness tab and the PR
-Reviews tab. Only its Automations stay ([Diogo-Jesus/mai-workstation#1](https://bmw.ghe.com/Diogo-Jesus/mai-workstation/issues/1)).
+Reviews tab. Only its Automations stay, tracked in MAI Workstation's own issue tracker.
 Each item below is a gate on that removal: it must be done here, or explicitly accepted as dropped.
 
 **OpenSpec workspace — not yet in Phases 1–4**
@@ -256,5 +256,5 @@ without opening MAI's Harness, PR Reviews or OpenSpec tabs.
 ## Future work (not planned here)
 
 The removal itself happens in MAI Workstation and is tracked in
-[Diogo-Jesus/mai-workstation#1](https://bmw.ghe.com/Diogo-Jesus/mai-workstation/issues/1). Its preconditions are
+MAI Workstation's own issue tracker. Its preconditions are
 Phase 5 above.

@@ -120,7 +120,7 @@ docs/             plan, design notes, development guide
   and the UI-testing tools; the UI hides what it cannot do. Structured questions need Copilot CLI 1.0.115+.
 - No Jira or Figma integrations.
 - Attachments are extracted to text (PDF, Word, Excel, PowerPoint); images go to the model as images.
-- The permission gate is a guardrail, not a sandbox. See [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
+- The permission gate is a guardrail, not a sandbox.
 - Agent and skill installs accept only github.com links. MCP supports stdio and Streamable HTTP; OAuth-only servers need a
   token in a header or environment variable.
 - PI is pinned to an exact version.

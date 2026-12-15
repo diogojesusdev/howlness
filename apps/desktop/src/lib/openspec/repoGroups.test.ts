@@ -20,8 +20,8 @@ const entry = (name: string, extra: Partial<ChangePrCommentsEntry> = {}): Change
   name, store: false, host: null, repo: null, dir: null, pr: null, comments: null, open: 0, error: null, ...extra,
 });
 
-const ui = target('equipment-planning-ui', 'PRICE/equipment-planning-ui');
-const agg = target('equipment-aggregator', 'price/equipment-aggregator');
+const ui = target('equipment-planning-ui', 'ACME/equipment-planning-ui');
+const agg = target('equipment-aggregator', 'acme/equipment-aggregator');
 const self = target('specs', 'acme/specs', true);
 const targets = [self, ui, agg];
 
@@ -64,7 +64,7 @@ describe('groupEnv', () => {
   it('puts services and their links under their repo, the rest under other', () => {
     const groups = groupEnv(targets,
       [service('equipment-aggregator'), service('equipment-planning-ui'), service('equipment-planning-ui-ft-9', null, true), service('ft-api', null, true)],
-      [link('equipment-planning-ui', 'equipment-aggregator'), link('ft-ui', 'ft-api'), link('ghost', 'equipment-aggregator', 'price/equipment-aggregator')]);
+      [link('equipment-planning-ui', 'equipment-aggregator'), link('ft-ui', 'ft-api'), link('ghost', 'equipment-aggregator', 'acme/equipment-aggregator')]);
     expect(groups.byRepo.get('equipment-planning-ui')!.services.map((item) => item.name)).toEqual(['equipment-planning-ui', 'equipment-planning-ui-ft-9']);
     expect(groups.byRepo.get('equipment-planning-ui')!.links.map((item) => item.to)).toEqual(['equipment-aggregator']);
     expect(groups.byRepo.get('equipment-aggregator')!.services.map((item) => item.name)).toEqual(['equipment-aggregator']);
@@ -74,7 +74,7 @@ describe('groupEnv', () => {
   });
 
   it('keeps a link with the service it starts from even when that service has no repo', () => {
-    const groups = groupEnv(targets, [service('mock')], [link('mock', 'equipment-aggregator', 'price/equipment-aggregator')]);
+    const groups = groupEnv(targets, [service('mock')], [link('mock', 'equipment-aggregator', 'acme/equipment-aggregator')]);
     expect(groups.other.links).toHaveLength(1);
   });
 });

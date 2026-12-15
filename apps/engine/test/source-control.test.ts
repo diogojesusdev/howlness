@@ -52,11 +52,11 @@ describe('pull request comments', () => {
 
   it('shows the person behind a login: the name from the profile, null when there is none', () => {
     const pr = pullRequest();
-    pr.reviewThreads!.nodes![0]!.comments!.nodes![0]!.author = { login: 'qxz2fa9', __typename: 'User', name: 'Diogo-Jesus' };
+    pr.reviewThreads!.nodes![0]!.comments!.nodes![0]!.author = { login: 'u1234ab', __typename: 'User', name: 'Ada-Lovelace' };
     pr.reviewThreads!.nodes![2]!.comments!.nodes![1]!.author = { login: 'me', __typename: 'User', name: '  ' };
     const byId = Object.fromEntries(prCommentItems(pr).map((item) => [item.id, item]));
-    expect(byId.T_open).toMatchObject({ author: 'qxz2fa9', authorName: 'Diogo-Jesus' });
-    expect(byId.T_open!.messages[0]).toMatchObject({ author: 'qxz2fa9', authorName: 'Diogo-Jesus' });
+    expect(byId.T_open).toMatchObject({ author: 'u1234ab', authorName: 'Ada-Lovelace' });
+    expect(byId.T_open!.messages[0]).toMatchObject({ author: 'u1234ab', authorName: 'Ada-Lovelace' });
     expect(byId.T_replied!.messages[1]).toMatchObject({ author: 'me', authorName: null });
     expect(byId.g2).toMatchObject({ author: 'me', authorName: null });
   });

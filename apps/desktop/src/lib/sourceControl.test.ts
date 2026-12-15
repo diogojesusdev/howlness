@@ -110,14 +110,14 @@ describe('review comment prompts', () => {
   const ctx = { repo: 'o/ui', pr: { number: 4, title: 'Login' }, branch: 'howl/feature', items: [item(1), item(2, { kind: 'general', path: null, line: null, outdated: false })] };
 
   it('shows the name of a GitHub user, and the login when there is none', () => {
-    expect(userLabel('qxz2fa9', 'Diogo-Jesus')).toBe('Diogo-Jesus');
-    expect(userLabel('qxz2fa9', null)).toBe('qxz2fa9');
-    expect(userLabel('qxz2fa9', '  ')).toBe('qxz2fa9');
-    expect(userLabel('qxz2fa9', 'Jane Doe (jane@example.com)')).toBe('Doe Jane');
+    expect(userLabel('u1234ab', 'Ada-Lovelace')).toBe('Ada-Lovelace');
+    expect(userLabel('u1234ab', null)).toBe('u1234ab');
+    expect(userLabel('u1234ab', '  ')).toBe('u1234ab');
+    expect(userLabel('u1234ab', 'Jane Doe (jane@example.com)')).toBe('Doe Jane');
     expect(userLabel('Jane Doe (jane@example.com)', null)).toBe('Jane Doe');
     expect(userLabel('github-actions', null)).toBe('github-actions');
-    expect(userLabel('qxz2fa9', '(jane@example.com)')).toBe('qxz2fa9');
-    expect(userLabel('qxz2fa9', 'Jane Doe (she/her)')).toBe('Jane Doe (she/her)');
+    expect(userLabel('u1234ab', '(jane@example.com)')).toBe('u1234ab');
+    expect(userLabel('u1234ab', 'Jane Doe (she/her)')).toBe('Jane Doe (she/her)');
     expect(userLabel(null)).toBe('someone');
   });
 

@@ -96,7 +96,7 @@ describe('taint rules in a harness worktree', () => {
   const harness = { cwd: 'C:/Users/me/AppData/Roaming/com.howlness.app/repos/worktrees/w1' };
   const inWorktree = (command: string, state = tainted()) => taintReason('bash', { command }, state, harness);
   const reported =
-    'cd "C:/Users/dijes/AppData/Roaming/com.howlness.app/repos/worktrees/f-ff0538d571/TASK-tile-the-capabilities-rows" && ls apps/desktop/src/lib/components/ | head -80 && echo ---- && rg -l "cap-cli-" apps/desktop/src | head';
+    'cd "C:/Users/alex/AppData/Roaming/com.howlness.app/repos/worktrees/f-ff0538d571/TASK-tile-the-capabilities-rows" && ls apps/desktop/src/lib/components/ | head -80 && echo ---- && rg -l "cap-cli-" apps/desktop/src | head';
 
   it('takes naming its own folder, or the worktrees area, as ordinary work', () => {
     expect(inWorktree(reported)).toBeNull();

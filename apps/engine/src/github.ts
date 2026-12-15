@@ -42,7 +42,7 @@ async function ghJson<T>(args: string[], options: { host?: string; input?: strin
 }
 
 /**
- * A GitHub host name (`github.com`, `bmw.ghe.com`, `ghe.local:8443`). An account name such as `octocat` has no dot, so an
+ * A GitHub host name (`github.com`, `acme.ghe.com`, `ghe.local:8443`). An account name such as `octocat` has no dot, so an
  * account that an older version saved as a host is recognised and dropped instead of being queried as one.
  */
 export const isGitHubHost = (value: string): boolean => /^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+(?::\d{1,5})?$/i.test(value) || /^localhost(?::\d{1,5})?$/i.test(value);

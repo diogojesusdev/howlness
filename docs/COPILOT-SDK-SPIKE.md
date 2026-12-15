@@ -38,7 +38,7 @@ Each row is a live probe against the real CLI through the SDK. Scripts were scra
 | # | Assumption | Result | Evidence |
 |---|---|---|---|
 | 1 | Client starts and stops cleanly over stdio | **Proven** | `client.start()` 141–200 ms, `stop()` returns; `getStatus()` → `{version:"1.0.112", protocolVersion:3}` |
-| 2 | Auth and enterprise host come through untouched | **Proven** | `getAuthStatus()` → `{isAuthenticated:true, authType:"env", host:"https://bmw.ghe.com", statusMessage:"Diogo-Jesus (via GH_TOKEN)", login:"Diogo-Jesus"}` |
+| 2 | Auth and enterprise host come through untouched | **Proven** | `getAuthStatus()` → `{isAuthenticated:true, authType:"env", host:"https://<enterprise-host>", statusMessage:"<login> (via GH_TOKEN)", login:"<login>"}` |
 | 3 | Model list with effort/billing capability | **Proven** | `listModels()` → 18 models (`auto`, `claude-sonnet-5.5`, `claude-opus-5.5`, `claude-haiku-5.5`, `gpt-6.1-sol`…), each with `capabilities.supports.reasoningEffort` and `billing.discountPercent`. Replaces parsing `configOptions._meta` |
 | 4 | Streaming text turn | **Proven** | `sendAndWait()` → `SPIKE-OK` in 1,451 ms; `assistant.message_delta` / `assistant.message` / `assistant.turn_start`/`turn_end` events |
 | 5 | **Approval cards still block a turn** | **Proven** | `permissionMode:'manual'` + `onPermissionRequest` fires *before* a builtin `powershell` call; `session.permissionModeResult` → `{success:true, mode:"manual"}`. This was the assumed casualty and it is not one |

@@ -28,3 +28,6 @@ Thumbs.db
 coverage/
 apps/engine/test/.tmp/
 .vitest/
+
+# Security assessments stay local: the repository is public.
+SECURITY-REVIEW.md

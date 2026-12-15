@@ -51,7 +51,7 @@ describe('skill library', () => {
       expect(found?.origin).toBe('builtin');
       const body = fs.readFileSync(found!.path, 'utf8');
       expect(body).toMatch(/gh api repos\/<owner>\/<repo>\/pulls\/<n>\/comments/);
-      expect(body).not.toMatch(/MAI Workstation|bmw|github-unified-mcp/i);
+      expect(body).not.toMatch(/MAI Workstation|github-unified-mcp/i);
     }
     // Reviewer sessions get the skill forced into their first prompt.
     expect(forceSkillPrompt(cwd, ['pr-review'])).toContain('## Review template');
@@ -67,9 +67,9 @@ describe('skill library', () => {
     for (const reference of references) {
       const content = fs.readFileSync(path.join(path.dirname(found!.path), reference), 'utf8');
       expect(content.length).toBeGreaterThan(0);
-      expect(content).not.toMatch(/MAI Workstation|bmw|SPRINT|atc\./i);
+      expect(content).not.toMatch(/MAI Workstation|SPRINT|atc\./i);
     }
-    expect(body).not.toMatch(/MAI Workstation|bmw|SPRINT|Jira|atc\./i);
+    expect(body).not.toMatch(/MAI Workstation|SPRINT|Jira|atc\./i);
   });
 
   it('enables UI/UX craft by default and refreshes all its supporting files', () => {

@@ -203,7 +203,7 @@ async function copy(key: string, stages: CustomStage[]) {
         <strong class="small">Import</strong>
         <span class="grow"></span>
         {#each settings.examples as example (example.name)}
-          <Button size="sm" disabled={busy !== null} title={`Add MAI Workstation's ${example.name} stage to this folder (edit it after)`} onclick={() => void runImport(exportStagesJson([example]), 'scope', `example:${example.name}`)}>
+          <Button size="sm" disabled={busy !== null} title={`Add the ${example.name} example stage to this folder (edit it after)`} onclick={() => void runImport(exportStagesJson([example]), 'scope', `example:${example.name}`)}>
             {#if busy === `example:${example.name}`}<Spinner size={10} />{:else if example.icon}<span aria-hidden="true">{example.icon}</span>{/if}{example.name} example
           </Button>
         {/each}

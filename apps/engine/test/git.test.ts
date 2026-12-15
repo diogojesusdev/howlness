@@ -8,7 +8,7 @@ import { tempDir } from './helpers/tmp.js';
 describe('remote URLs', () => {
   it('reads host and owner/name from https, ssh and scp forms', () => {
     expect(parseRemoteUrl('https://github.com/acme/widgets.git')).toEqual({ host: 'github.com', repo: 'acme/widgets' });
-    expect(parseRemoteUrl('https://user@bmw.ghe.com/Team/my.repo')).toEqual({ host: 'bmw.ghe.com', repo: 'Team/my.repo' });
+    expect(parseRemoteUrl('https://user@acme.ghe.com/Team/my.repo')).toEqual({ host: 'acme.ghe.com', repo: 'Team/my.repo' });
     expect(parseRemoteUrl('git@github.com:acme/widgets.git')).toEqual({ host: 'github.com', repo: 'acme/widgets' });
     expect(parseRemoteUrl('ssh://git@GitHub.com:22/acme/widgets.git\n')).toEqual({ host: 'github.com', repo: 'acme/widgets' });
   });
