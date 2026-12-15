@@ -69,7 +69,7 @@ const FEATURE_ENV_TASK = 'Find the feature-branch deployment of {change} (branch
   + 'To change a cluster link later (link, unlink or read it again), I start this stage again and say which: then change only that one key, restart what reads it, '
   + 'and record "state", "current" and "checkedAt" in env.json.\n'
   + 'Finish with a short table: each remote service with its address and whether it answers, and each link with the setting it changes and its current value. '
-  + 'Add the same under a "Feature deployment" heading in {env folder}/RUNBOOK.md, if that file exists.';
+  + 'Add what applies to each repo under a "Feature deployment" heading in that repo\'s runbook, {env folder}/runbooks/<repo>.md (the repo\'s name with every character other than letters, digits, ".", "_" and "-" replaced by "-"); create it when it does not exist yet.';
 
 export const FEATURE_ENV_EXAMPLE: CustomStage = {
   name: FEATURE_ENV_STAGE,

@@ -220,13 +220,13 @@ async function run() {
             <span aria-hidden="true">{running ? '⏳' : '🚀'}</span> {running ? 'Starting…' : `Start ${picked.length} session${picked.length === 1 ? '' : 's'}`}
           </Button>
           {#if picked.length === 1}
-            <Button size="sm" title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</Button>
+            <Button size="sm" quiet title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</Button>
           {/if}
-          <Button size="sm" title="Untick all" onclick={() => (ticked = {})}>Clear</Button>
+          <Button size="sm" quiet title="Clear the selection" onclick={() => (ticked = {})}>Clear</Button>
         {:else}
-          <span class="ws-faint small">Tick the checks to run again</span>
+          <span class="ws-faint small">Select the checks to run again</span>
           {#if outdated.length > 0}
-            <Button size="sm" title={`Ticks the checks that never ran or are out of date: ${outdated.join(', ')}`} onclick={() => (ticked = Object.fromEntries(outdated.map((name) => [name, true])))}>Tick outdated ({outdated.length})</Button>
+            <Button size="sm" quiet title={`Selects the checks that never ran or are out of date: ${outdated.join(', ')}`} onclick={() => (ticked = Object.fromEntries(outdated.map((name) => [name, true])))}>Select outdated ({outdated.length})</Button>
           {/if}
         {/if}
       </div>

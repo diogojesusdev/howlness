@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { expandWorkspaceTabs } from './tabs';
 import type { ChangeDetail } from '@howlness/protocol';
 import { pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
@@ -18,6 +19,7 @@ const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..',
 const storeDir = path.join(path.dirname(workspace), 'openspec-extras-store');
 
 test.beforeEach(async ({ page }) => {
+  await expandWorkspaceTabs(page);
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
@@ -111,10 +113,8 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await expect(qa.locator('.ws-qa-answer')).toHaveText('Only selected packages.');
   await page.keyboard.press('Escape');
   await expect(qa).toHaveCount(0);
-  // The cost is not in the stage list: it is in the Credits tab, per step and in total.
+  // Credits are tracked but no longer a tab or a stage-list cost.
   await expect(panel.locator('.os-stage .os-cost')).toHaveCount(0);
-  await panel.getByRole('tab', { name: /Credits/ }).click();
-  const credits = panel.getByRole('region', { name: 'Credits' });
-  await expect(credits.locator('li', { hasText: 'Apply' }).first().locator('.ws-credits')).toHaveText(/^\$/);
-  await panel.getByRole('tab', { name: 'Progress' }).click();
+  await expect(panel.getByRole('tab', { name: /Credits/ })).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: 'Credits' })).toHaveCount(0);
 });

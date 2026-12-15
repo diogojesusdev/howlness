@@ -36,6 +36,18 @@ export async function saveRunbook(scopeId: string, change: string, text: string,
   return api.put<{ etag: string }>(`${changeBase(scopeId, change)}/env/runbook`, { text, etag, force });
 }
 
+const repoRunbookUrl = (scopeId: string, change: string, repo: string) => `${changeBase(scopeId, change)}/env/runbooks/${encodeURIComponent(repo)}`;
+
+/** One repo's runbook (`runbooks/<repo>.md` of the change's env folder); 404 until it is written. */
+export async function fetchRepoRunbook(scopeId: string, change: string, repo: string): Promise<{ text: string; at: string; path: string; etag: string }> {
+  return api.get<{ text: string; at: string; path: string; etag: string }>(repoRunbookUrl(scopeId, change, repo));
+}
+
+/** Saves one repo's runbook; an empty `etag` creates it, a 409 says it changed on disk. */
+export async function saveRepoRunbook(scopeId: string, change: string, repo: string, text: string, etag: string, force: boolean): Promise<{ etag: string }> {
+  return api.put<{ etag: string }>(repoRunbookUrl(scopeId, change, repo), { text, etag: etag || undefined, force });
+}
+
 export async function fetchServiceLog(scopeId: string, change: string, service: string): Promise<{ text: string; path: string }> {
   return api.get<{ text: string; path: string }>(`${changeBase(scopeId, change)}/env/log?service=${encodeURIComponent(service)}`);
 }

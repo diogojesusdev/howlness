@@ -28,7 +28,16 @@ describe('workspace source control warnings', () => {
       name: 'code repo', self: false, scopeId: null, dir: null, repo: null, note: 'No worktree', pr: changePr,
     }]);
     expect(columns.map((column) => column.pr)).toEqual([null, changePr]);
-    expect(sourceWarnings(columns).map((item) => item.icon)).toEqual(['message-square', 'circle-dot']);
+    expect(sourceWarnings(columns).map((item) => item.icon)).toEqual(['message-square', 'circle-dot', 'git-pull-request']);
+  });
+
+  it('also warns about commits to pull and a branch without a pull request (they left the workspace header)', () => {
+    const open = pr();
+    expect(sourceWarnings(sourceColumns('scope', [repo({ behind: 2, pr: open })], null)).map((item) => item.label)).toEqual(['Commits to pull']);
+    expect(sourceWarnings(sourceColumns('scope', [repo({ pr: null })], null)).map((item) => item.label)).toEqual(['Branch without a pull request']);
+    // The default branch needs no pull request, and a checkout with no GitHub remote cannot have one.
+    expect(sourceWarnings(sourceColumns('scope', [repo({ branch: 'main', pr: null })], null))).toEqual([]);
+    expect(sourceWarnings(sourceColumns('scope', [repo({ repo: null, pr: null })], null))).toEqual([]);
   });
 });
 

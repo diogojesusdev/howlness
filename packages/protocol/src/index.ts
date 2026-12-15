@@ -474,6 +474,21 @@ export type RepoTarget = { kind: 'folder'; path: string } | { kind: 'repo'; host
 
 export const MAX_CHANGE_REPOS = 30;
 
+/**
+ * The file name (without `.md`) of a repo's runbook in a change's env folder, `runbooks/<slug>.md`. A repo name is
+ * reduced to letters, digits, `.`, `_` and `-` (anything else becomes `-`), never starts with a dot and stays short, so
+ * it can never name a path outside `runbooks/`. Empty when nothing usable is left: the caller refuses it.
+ * The engine and the app use this one function, so the file the app asks for is the file the engine reads.
+ */
+export function runbookSlug(repo: string): string {
+  return String(repo ?? '')
+    .trim()
+    .replace(/[^A-Za-z0-9._-]+/g, '-')
+    .replace(/^[.-]+/, '')
+    .replace(/[.-]+$/, '')
+    .slice(0, 80);
+}
+
 export interface RepoCandidates {
   candidates: Array<{ name: string; target: RepoTarget }>;
   unavailable: Array<{ name: string; reason: string }>;
@@ -750,6 +765,12 @@ export interface LocalEnvStatus {
   manifest: boolean;
   error: string | null;
   runbook: boolean;
+  /**
+   * The repos that have a runbook of their own (`{env folder}/runbooks/<repo>.md`, named by `runbookSlug`). The single
+   * `runbook` above stays: a change-level RUNBOOK.md is the shared fallback until a repo has its own, and the workspace
+   * environment (no change) keeps using it alone.
+   */
+  runbooks: string[];
   canStartAll: boolean;
   /** env.json's top-level start command, shown before Start all runs it. */
   startAllCommand: string | null;

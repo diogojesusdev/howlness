@@ -158,13 +158,13 @@ async function pick(item: SuggestedPrompt) {
     margin-right: 2px;
   }
   .os-suggest :global(.os-suggest-btn) {
-    border-color: color-mix(in srgb, var(--lead) 38%, var(--border));
-    background: color-mix(in srgb, var(--lead) 8%, var(--bg-soft));
+    border-color: transparent;
+    background: color-mix(in srgb, var(--lead) 10%, var(--bg-soft));
     color: var(--text);
   }
   .os-suggest :global(.os-suggest-btn:hover:not(:disabled)) {
-    border-color: var(--lead);
-    background: color-mix(in srgb, var(--lead) 18%, var(--bg-soft));
+    border-color: transparent;
+    background: color-mix(in srgb, var(--lead) 20%, var(--bg-soft));
     color: var(--lead-text);
   }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Markdown from '../components/Markdown.svelte';
@@ -7,13 +8,15 @@ import Spinner from '../components/Spinner.svelte';
 import { fileFind } from '../fileFind.svelte';
 
 /** A document over the Sessions tab: a code review, the env runbook or a service log. */
-let { title, subtitle = null, text, markdown = true, loading = false, error = null, edit = null, onClose }: {
+let { title, subtitle = null, text, markdown = true, loading = false, error = null, edit = null, actions, onClose }: {
   title: string;
   subtitle?: string | null;
   text: string;
   markdown?: boolean;
   loading?: boolean;
   error?: string | null;
+  /** Extra buttons in the header, before Close (the runbook's Regenerate with AI). */
+  actions?: Snippet;
   /** The document is editable here (the runbook): its version, how it is saved and reloaded. */
   edit?: { etag: string; save: (text: string, etag: string, force: boolean) => Promise<{ etag: string }>; reload: () => Promise<void> } | null;
   onClose: () => void;
@@ -33,6 +36,7 @@ function close() {
     <header class="hl-modal-head">
       <Icon name="file-text" size={14} />
       <h2>{title}{#if subtitle} <span class="os-id">{subtitle}</span>{/if}</h2>
+      {@render actions?.()}
       <IconButton icon="x" label="Close" onclick={close} />
     </header>
     <div class="hl-modal-body">

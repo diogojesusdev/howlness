@@ -9,6 +9,7 @@ import type {
   LocalEnvStatus,
   LocalServiceStatus,
 } from '@howlness/protocol';
+import { runbookSlug } from '@howlness/protocol';
 import { exec } from '../exec.js';
 
 /**
@@ -44,6 +45,8 @@ import { exec } from '../exec.js';
 
 export const MANIFEST = 'env.json';
 export const RUNBOOK = 'RUNBOOK.md';
+/** The folder of the per-repo runbooks inside an env folder: `runbooks/<repo>.md`. */
+export const RUNBOOKS = 'runbooks';
 const MAX_BYTES = 256 * 1024;
 const START_GRACE_MS = 120_000;
 const STOP_TIMEOUT_MS = 60_000;
@@ -176,22 +179,42 @@ export function cleanManifest(data: unknown): EnvManifest {
   return { start: commandOf(raw.start), services, links };
 }
 
-/** env.json and RUNBOOK.md of an env folder: the cleaned manifest, or why there is none. */
-export async function readManifest(dir: string): Promise<{ manifest: EnvManifest | null; error: string | null; runbook: boolean }> {
+/** env.json and the runbooks of an env folder: the cleaned manifest, or why there is none. `runbooks` are the repos with their own file. */
+export async function readManifest(dir: string): Promise<{ manifest: EnvManifest | null; error: string | null; runbook: boolean; runbooks: string[] }> {
   const runbook = await fs.stat(path.join(dir, RUNBOOK)).then((stat) => stat.isFile(), () => false);
+  const runbooks = await listRepoRunbooks(dir);
   let raw: string;
   try {
     const stat = await fs.stat(path.join(dir, MANIFEST));
-    if (stat.size > MAX_BYTES) return { manifest: null, error: `${MANIFEST} is too large`, runbook };
+    if (stat.size > MAX_BYTES) return { manifest: null, error: `${MANIFEST} is too large`, runbook, runbooks };
     raw = await fs.readFile(path.join(dir, MANIFEST), 'utf8');
   } catch {
-    return { manifest: null, error: null, runbook };
+    return { manifest: null, error: null, runbook, runbooks };
   }
   try {
-    return { manifest: cleanManifest(JSON.parse(raw.replace(/^\uFEFF/, ''))), error: null, runbook };
+    return { manifest: cleanManifest(JSON.parse(raw.replace(/^\uFEFF/, ''))), error: null, runbook, runbooks };
   } catch (error) {
-    return { manifest: null, error: `${MANIFEST} is not valid: ${error instanceof Error ? error.message : String(error)}`, runbook };
+    return { manifest: null, error: `${MANIFEST} is not valid: ${error instanceof Error ? error.message : String(error)}`, runbook, runbooks };
   }
+}
+
+/** `{env folder}/runbooks/<repo>.md`, or null when the repo name leaves no safe file name. */
+export function repoRunbookFile(dir: string, repo: unknown): string | null {
+  const slug = runbookSlug(typeof repo === 'string' ? repo : '');
+  if (!slug) return null;
+  const folder = path.resolve(dir, RUNBOOKS);
+  const file = path.resolve(folder, `${slug}.md`);
+  // The slug has no separators, but the result is checked anyway: a runbook never lies outside its folder.
+  return path.dirname(file) === folder ? file : null;
+}
+
+/** The repos that have a runbook file (names without `.md`), sorted; nothing when the folder is missing. */
+export async function listRepoRunbooks(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(path.join(dir, RUNBOOKS), { withFileTypes: true }).catch(() => []);
+  return entries
+    .filter((entry) => entry.isFile() && /\.md$/i.test(entry.name))
+    .map((entry) => entry.name.replace(/\.md$/i, ''))
+    .sort((a, b) => a.localeCompare(b));
 }
 
 /** Does the declared repo ("owner/name", "host/owner/name", "name" or a worktree path) belong to this repo? */
@@ -579,7 +602,8 @@ export function localEnvText(status: LocalEnvStatus | null): string {
     'Local environment (the services of this change\'s repos that run on this machine; a snapshot, so it may have changed since):',
     services.length ? services.join('\n') : '- no services described',
     links.length ? `Links between services:\n${links.join('\n')}` : null,
-    `Files: ${path.join(status.dir, MANIFEST)}${status.runbook ? `, ${path.join(status.dir, RUNBOOK)} (how to start, stop and link them)` : ''}. `
+    `Files: ${path.join(status.dir, MANIFEST)}${status.runbooks.length ? `, one runbook per repo in ${path.join(status.dir, RUNBOOKS)}${path.sep} (${status.runbooks.map((name) => `${name}.md`).join(', ')}: how to start, stop and link that repo's services)` : ''}`
+      + `${status.runbook ? `, ${path.join(status.dir, RUNBOOK)} (the shared runbook: how to start, stop and link them)` : ''}. `
       + 'The user starts, stops and links services in the OpenSpec panel\'s Local env section.',
   ].filter(Boolean).join('\n');
 }
@@ -713,8 +737,8 @@ export class LocalEnvs {
    * env folder, `checkouts` its target repos' folders on the change's branch.
    */
   async status(key: string, change: string, dir: string, checkouts: EnvCheckout[], options: { links?: boolean } = {}): Promise<LocalEnvStatus> {
-    const { manifest, error, runbook } = await readManifest(dir);
-    const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, canStartAll: false, startAllCommand: null, services: [], links: [] };
+    const { manifest, error, runbook, runbooks } = await readManifest(dir);
+    const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, runbooks, canStartAll: false, startAllCommand: null, services: [], links: [] };
     if (!manifest) return base;
     base.canStartAll = !!manifest.start;
     base.startAllCommand = manifest.start?.command ?? null;

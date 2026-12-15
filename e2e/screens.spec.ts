@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { expandWorkspaceTabs } from './tabs';
 import { changeRow, pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
@@ -23,6 +24,7 @@ const storeName = path.basename(storeDir);
 let problems: string[] = [];
 
 test.beforeEach(async ({ page }) => {
+  await expandWorkspaceTabs(page);
   problems = [];
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
@@ -102,11 +104,13 @@ const views = (page: Page) => page.getByRole('navigation', { name: 'Scope views'
 /** Clicks every button of a navigation in turn, checking each screen. */
 async function everyView(page: Page, prefix: string): Promise<string[]> {
   const nav = views(page);
-  const count = await nav.getByRole('button').count();
+  // The ⋯ toggle only shows or hides the extra tabs (expanded by the init script): it is not a view.
+  const tabs = nav.locator('button:not(.hz-more)');
+  const count = await tabs.count();
   const seen: string[] = [];
   for (let index = 0; index < count; index += 1) {
-    const button = nav.getByRole('button').nth(index);
-    const name = (await button.innerText()).replace(/\s+/g, ' ').trim() || `view ${index}`;
+    const button = tabs.nth(index);
+    const name = ((await button.getAttribute('aria-label')) ?? (await button.innerText())).replace(/\s+/g, ' ').trim() || `view ${index}`;
     await button.click();
     await sane(page, `${prefix} · ${name}`);
     seen.push(name);

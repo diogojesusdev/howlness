@@ -89,7 +89,8 @@ test('the Code row lists env services and PR comments, hiding Other services unt
     `require('node:http').createServer((req, res) => res.end('ok')).listen(${port}, '127.0.0.1');`,
   ].join('\n'));
   fs.writeFileSync(path.join(envDir, 'stop.cjs'), "process.kill(Number(require('node:fs').readFileSync('server.pid', 'utf8')));\n");
-  fs.writeFileSync(path.join(envDir, 'RUNBOOK.md'), '# Runbook\n\nStart the api with `node server.cjs`.\n');
+  fs.mkdirSync(path.join(envDir, 'runbooks'), { recursive: true });
+  fs.writeFileSync(path.join(envDir, 'runbooks', 'acme-specs.md'), '# Runbook\n\nStart the api with `node server.cjs`.\n');
   const node = `"${process.execPath}"`;
   fs.writeFileSync(path.join(envDir, 'check-ft-ui.cjs'), "console.log('https://ft.example.com/api');\n");
   fs.writeFileSync(path.join(envDir, 'env.json'), JSON.stringify({
@@ -127,16 +128,16 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   const other = envBar.getByRole('list', { name: 'Other services' });
   await expect(repos).toContainText('No code repo is picked');
   await expect(other).toHaveCount(0);
-  await envBar.screenshot({ path: testInfo.outputPath('env-no-code-repos.png') });
-  await envBar.getByRole('button', { name: /Runbook/ }).click();
-  const runbook = page.getByRole('dialog', { name: 'RUNBOOK.md' });
-  await expect(runbook).toContainText('Start the api with');
+  await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-no-code-repos.png') });
+  await repos.getByRole('button', { name: 'Runbook of this folder' }).click();
+  const runbook = page.getByRole('dialog', { name: 'Runbook · acme/specs' });
+  await expect(runbook.getByRole('textbox')).toHaveValue(/Start the api with/);
   await runbook.getByRole('button', { name: 'Close' }).click();
   await stop.click();
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
   await expect(start).toBeVisible();
 
-  await envBar.getByRole('tab', { name: /Feature env/ }).click();
+  await panel.getByRole('tab', { name: /Feature env/ }).click();
   await expect(other).toHaveCount(0);
 
   // Once there is a code repo, unmatched services and links appear under Other services again.
@@ -147,9 +148,9 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(cluster.locator('.os-env-chip')).toHaveText('live', { timeout: 45_000 });
   await expect(cluster.locator('.os-env-state')).toHaveText('linked');
   await expect(other.locator('[data-service="ft-api"]')).toBeVisible();
-  await envBar.getByRole('tab', { name: /^Local/ }).click();
+  await panel.getByRole('tab', { name: /^Local/ }).click();
   await expect(other.locator('[data-service="unmatched-local"]')).toBeVisible();
-  await envBar.screenshot({ path: testInfo.outputPath('env-code-repo-picked.png') });
+  await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-code-repo-picked.png') });
   await api('PUT', `${changeBase}/repos`, { repos: [] });
   await expect(repos).toContainText('No code repo is picked');
   await expect(other).toHaveCount(0);

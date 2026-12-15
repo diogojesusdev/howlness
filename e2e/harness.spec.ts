@@ -141,9 +141,13 @@ test('a session link opens the linked session, and the metrics line counts token
 
   const metrics = page.locator('.hl-metrics');
   // The window is the model's: 128k for mock-coder, 200k for mock-alt, which chat.spec's model-switch tests may leave picked.
-  await expect(metrics).toContainText(/ctx \d+%.*\d[\d.,k]*\/(128|200)k/);
-  await expect(metrics).toContainText(/\d[\d.,k]* in · \d[\d.,k]* out/);
-  await expect(metrics).toContainText('$');
+  await expect(metrics).toContainText(/Context \d+%.*\d[\d.,k]*\/(128|200)k/);
+  await page.getByRole('button', { name: 'Token and session details' }).click();
+  const facts = page.locator('.hl-metrics-facts');
+  await expect(facts).toContainText(/In\s*\d[\d.,k]*\s*Out\s*\d[\d.,k]*/);
+  await expect(facts).not.toContainText('$');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.hl-cost')).toContainText('$');
 
   await links.getByRole('button', { name: /^Linked target/ }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Linked target');

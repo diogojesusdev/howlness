@@ -14,7 +14,7 @@ import './extras.css';
  * update the store's skills to a version (`npx … update`), or update the CLI
  * with the command it names. Both updates ask first.
  */
-let { scopeId, align = 'right', compact = false }: { scopeId: string; align?: 'left' | 'right'; compact?: boolean } = $props();
+let { scopeId, align = 'right', compact = false, onavailable }: { scopeId: string; align?: 'left' | 'right'; compact?: boolean; onavailable?: (available: boolean) => void } = $props();
 
 let versions = $state<OpenSpecVersions | null>(null);
 let check = $state<OpenSpecUpdateCheck | null>(null);
@@ -65,6 +65,10 @@ const label = $derived(storeVersion
 const latest = $derived(check?.available[0] ?? null);
 const choice = $derived(picked || latest || cliVersion || '');
 const skillsOutdated = $derived(!!storeVersion && !!latest && compareVersions(latest, storeVersion) > 0);
+// The Workspace settings tab shows a badge while an update exists (skills older than the CLI, or than the newest on npm).
+$effect(() => {
+  if (versions) onavailable?.(versions.behind || skillsOutdated);
+});
 const skillsNote = $derived(
   storeVersion
     ? versions?.store.minimum ? 'From 2.2.0 on, skill files carry no version.'

@@ -303,6 +303,8 @@ body { overflow: hidden; }
 .hl-git-name { font: 600 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-git-path { font: 10.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+/* Composer attachments and the uploading chip: a soft fill instead of an outline (declutter). */
+.ws-composer .hl-chips .hl-chip, .ws-composer .hl-chips .ws-chip { border-color: transparent; background: rgba(214, 196, 172, 0.1); }
 .hl-chip { display: inline-flex; align-items: center; gap: 5px; font: 11px var(--mono); line-height: 20px; border: 1px solid var(--border-strong); color: var(--muted); padding: 1px 7px; white-space: nowrap; }
 button.hl-chip { background: transparent; cursor: pointer; transition: border-color .14s, background .14s, color .14s; }
 button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
@@ -341,6 +343,38 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-tabs > .ws-tab { padding: 4px 9px; gap: 6px; }
 .ws-tab.active { background: #2a2413; border-color: var(--border-strong); border-bottom-color: var(--primary); color: var(--accent); }
 .ws-tab-badge { margin-left: 4px; }
+
+/* Sidebar declutter: session and lead cards have no outline at rest (selection and hover are a fill), and no left border. */
+.hz-card, .os-lead-card { border-color: transparent; }
+.hz-card:hover, .os-lead-card:hover { border-color: transparent; background: rgba(240, 228, 212, 0.06); }
+.hz-card.selected, .hz-card.selected.needs, .os-lead-card.selected, .os-lead-card.selected.needs { border-color: transparent; }
+.hz-card.selected.needs, .os-lead-card.selected.needs { box-shadow: inset 2px 0 0 var(--warn); }
+
+/* OpenSpec progress: Tasks is a count and a thin bar with no outline; the Checks rows have no border, a ticked one is filled. */
+.ws-checklist { border: 0; padding: 2px 0; }
+.ws-checklist.active .ws-checklist-bar span { background: var(--accent); }
+.ws-checklist.clickable:hover .ws-checklist-title, .ws-checklist.clickable:focus-visible .ws-checklist-title { color: var(--accent); }
+.ws-checks-row .ws-run-bubble { border-color: transparent; background: transparent; padding: 2px 8px 2px 4px; }
+.ws-checks-row .ws-run-bubble:hover:not(:disabled) { background: rgba(240, 228, 212, 0.06); border-color: transparent; }
+.ws-checks-row .ws-run-bubble[aria-pressed="true"]:not(:disabled) { background: rgba(217, 164, 65, 0.2); border-color: transparent; box-shadow: inset 2px 0 0 var(--primary); }
+.ws-checks-row .ws-run-bubble.run-stale, .ws-checks-row .ws-run-bubble.run-never, .ws-checks-row .ws-run-bubble.run-fresh { border-color: transparent; }
+.ws-check-item.is-queued .ws-run-bubble { border-style: solid; }
+/* Icon-only scope tabs: no box, an amber underline marks the open one, the name shows on hover and focus. */
+.hz-tabs { overflow: visible; align-items: stretch; }
+.hz-tabs .hz-tab { position: relative; padding: 5px 10px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); }
+.hz-tabs .hz-tab:hover, .hz-tabs .hz-tab:focus-visible { color: var(--text); background: transparent; }
+.hz-tabs .hz-tab.active { background: transparent; color: var(--accent); border-bottom-color: var(--primary); }
+.hz-tabs .hz-tab .ws-tab-badge { position: absolute; top: -2px; right: -2px; margin: 0; min-width: 14px; padding: 0 3px; font-size: 10px; line-height: 13px; background: var(--surface-solid); }
+.hz-tabs .hz-tab .scm-warning { margin-left: 3px; }
+.hz-tabs .hz-tab::after { content: attr(data-label); position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 40; padding: 3px 8px; white-space: nowrap; font-size: 11.5px; color: var(--text); background: var(--surface-solid); border: 1px solid var(--border-strong); box-shadow: var(--shadow); pointer-events: none; opacity: 0; visibility: hidden; }
+.hz-tabs .hz-tab:hover::after, .hz-tabs .hz-tab:focus-visible::after { opacity: 1; visibility: visible; }
+.hz-tabs-more { margin-left: auto; display: inline-flex; align-items: stretch; gap: 2px; }
+.hz-tabs-more .hz-tab::after { left: auto; right: 0; transform: none; }
+.hz-tabs-more .hz-more { position: relative; }
+.hz-more-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+.hz-settings-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hz-settings-version { display: inline-flex; align-items: center; gap: 8px; }
+.hz-git { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
 
 /* ---------- rich chat widgets (howl-code, howl-tasks, howl-details, howl-diff, howl-tabs) ---------- */
 .rich-head {

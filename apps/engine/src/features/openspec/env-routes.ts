@@ -22,7 +22,7 @@ import { changeDetail, etagOf } from './changes.js';
 import { readCodeWindow } from './code-window.js';
 import type { OpenSpecDetector } from './detect.js';
 import { FEATURE_ENV_STAGE } from './feature-env.js';
-import { localEnvText, readManifest, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
+import { localEnvText, readManifest, repoRunbookFile, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
 import { clusterLinkStep, linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remote-env.js';
 import type { TargetRepos } from './repos.js';
 import { listReviews, readReview } from './reviews.js';
@@ -83,6 +83,15 @@ export function registerEnvRoutes(server: ApiServer, deps: {
 
   const snapshots = new Map<string, string>();
   const snapshotKey = (scopeId: string, change: string) => `${scopeId}/${change}`;
+
+  /** The runbook file of one repo of a change: a repo name that leaves no safe file name is refused. */
+  const repoRunbookOf = async (id: string, change: unknown, repo: unknown): Promise<string> => {
+    const { scope, root } = rootOf(id);
+    const files = await changeDetail(root, readSchema(root), change);
+    const file = repoRunbookFile(deps.runner.envFolder(scope.id, files.name), repo);
+    if (!file) throw new HttpError(400, 'That is not a valid repo name.');
+    return file;
+  };
 
   const status = async (id: string, change: unknown): Promise<LocalEnvStatus> => {
     const { scope, files, repos } = await load(id, change);
@@ -181,6 +190,33 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const current = await fs.readFile(file, 'utf8').catch(() => null);
       if (current === null) throw new HttpError(404, 'There is no RUNBOOK.md yet: the Local env stage writes it.');
       if (input.force !== true && input.etag !== etagOf(current)) throw new HttpError(409, 'RUNBOOK.md changed on disk since it was opened. Reload it to see the new version.');
+      await fs.writeFile(file, input.text, 'utf8');
+      return { etag: etagOf(input.text) };
+    })
+    // One runbook per code repo: `{env folder}/runbooks/<repo>.md`. Same etag, conflict and size rules as the shared one.
+    .get(`${BASE}/changes/:change/env/runbooks/:repo`, async ({ params }): Promise<{ text: string; at: string; path: string; etag: string }> => {
+      const file = await repoRunbookOf(params.id!, params.change, params.repo);
+      const stat = await fs.stat(file).catch(() => null);
+      if (!stat?.isFile()) throw new HttpError(404, 'This repo has no runbook yet: the Local env stage writes one per repo, or use Regenerate with AI.');
+      if (stat.size > MAX_RUNBOOK) throw new HttpError(413, 'The runbook is too large to show');
+      const text = await fs.readFile(file, 'utf8');
+      return { text, at: stat.mtime.toISOString(), path: file, etag: etagOf(text) };
+    })
+    // `etag` is the version the editor started from; without one (a runbook that does not exist yet) the file is created.
+    .put(`${BASE}/changes/:change/env/runbooks/:repo`, async ({ params, body }): Promise<{ etag: string }> => {
+      const input = jsonBody<{ text?: unknown; etag?: unknown; force?: unknown }>(body);
+      if (typeof input.text !== 'string') throw new HttpError(400, 'text is required');
+      if (input.text.length > MAX_RUNBOOK) throw new HttpError(413, 'The runbook is too large');
+      const { files } = await load(params.id!, params.change);
+      if (files.archived) throw new HttpError(409, 'The change is archived.');
+      const file = await repoRunbookOf(params.id!, params.change, params.repo);
+      const current = await fs.readFile(file, 'utf8').catch(() => null);
+      if (current === null) {
+        if (input.etag) throw new HttpError(404, 'This runbook is gone: reload to see what is on disk.');
+      } else if (input.force !== true && input.etag !== etagOf(current)) {
+        throw new HttpError(409, 'This runbook changed on disk since it was opened. Reload it to see the new version.');
+      }
+      await fs.mkdir(path.dirname(file), { recursive: true });
       await fs.writeFile(file, input.text, 'utf8');
       return { etag: etagOf(input.text) };
     })

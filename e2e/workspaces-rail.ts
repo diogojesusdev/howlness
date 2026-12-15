@@ -240,20 +240,24 @@ export async function narrowWorkspacesRail(page: Page): Promise<void> {
 
 export async function checkWorkspacesRailHead(page: Page): Promise<void> {
   const rail = page.locator('.hz-rail');
-  const add = rail.getByRole('button', { name: 'Add', exact: true });
+  const menu = rail.getByRole('button', { name: 'Add or import workspaces' });
   const collapse = rail.getByRole('button', { name: 'Collapse the repos and folders panel' });
-  await expect(rail.getByRole('button', { name: /Import from Copilot/ })).toBeVisible();
+  await expect(menu).toBeVisible();
+  await menu.click();
+  await expect(page.getByRole('menuitem', { name: 'Add workspace…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Import from Copilot/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(collapse).toBeVisible();
 
   const railBox = (await rail.boundingBox())!;
   const collapseBox = (await collapse.boundingBox())!;
-  const addBox = (await add.boundingBox())!;
+  const menuBox = (await menu.boundingBox())!;
   expect(railBox.width).toBeLessThanOrEqual(210);
   expect(collapseBox.x).toBeGreaterThanOrEqual(railBox.x);
   expect(collapseBox.x + collapseBox.width).toBeLessThanOrEqual(railBox.x + railBox.width);
-  // The arrow is the kit's compact icon button on the title row, and Add has a row of its own below it (6c8205b), so
-  // the two no longer share a height; what matters is that the arrow stays inside the rail, above Add.
-  expect(collapseBox.y + collapseBox.height).toBeLessThanOrEqual(addBox.y + 0.5);
+  // The menu trigger stays inside the rail too, even when the rail is at its minimum width.
+  expect(menuBox.x).toBeGreaterThanOrEqual(railBox.x);
+  expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(railBox.x + railBox.width + 0.5);
 
   await collapse.click();
   await expect(collapse).toHaveCount(0);

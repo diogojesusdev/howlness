@@ -36,6 +36,11 @@
 .ws-btn-new.on, .ws-btn-new:hover { background: rgba(217, 164, 65, 0.15); }
 /* an icon with no label still gets a square, comfortable target */
 .ws-btn-icon { padding: 0; width: 30px; min-width: 30px; height: 30px; }
+/* Quiet: the same button with no outline at rest (top bar, sidebar, header actions); hover and focus bring the box back. */
+.ws-btn-quiet, .ws-btn-quiet:hover:not(:disabled) { border-color: transparent; }
+.ws-btn-quiet { color: var(--muted); }
+.ws-btn-quiet:hover:not(:disabled), .ws-btn-quiet.on { color: var(--text); background: rgba(240, 228, 212, 0.08); }
+.ws-btn-quiet:focus-visible { border-color: var(--border-strong); }
 .ws-btn-tiny.ws-btn-icon { width: 26px; min-width: 26px; height: 26px; }
 /* A bare icon action belongs to the thing beside it: no box at rest, muted, and the hover look of the row it sits in.
    The caller decides when it is revealed (a message's actions show on its hover). */
@@ -1325,6 +1330,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-new:hover .hz-new-note { color: #edd9b7; }
 .hz-new.is-busy .hz-new-note { color: var(--faint); }
 .hz-scope-menu .ws-menu { min-width: 210px; }
+/* A Menu inside a Popover sits in the panel's flow: the panel already has the frame, position and shadow. */
+.ws-pop .ws-menu { position: static; min-width: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .hz-search { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 9px; font: inherit; font-size: 12.5px; color: var(--text); background: #1d1916; border: 1px solid var(--border-strong); border-radius: 0; }
 .hz-search:focus { outline: none; border-color: var(--primary); }
 /* the search field carries its own magnifier, so an empty box still says what it does */
@@ -1345,7 +1352,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-id h2::before { display: none; }
 .hz-right { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
 .hz-open { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.hz-gitsep { flex: none; width: 1px; height: 16px; background: var(--border-strong); }
 .hz-tree { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; padding-left: 4px; }
 .hz-tree .hz-tree-arm { color: var(--faint); flex: none; }
 .hz-credits { flex: none; color: var(--faint); font-family: var(--mono); font-size: 11px; white-space: nowrap; }

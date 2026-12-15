@@ -10,6 +10,7 @@ export { default as DockPanel } from './DockPanel.svelte';
 export { default as Chip } from './Chip.svelte';
 export { default as Menu } from './Menu.svelte';
 export { default as MenuItem } from './MenuItem.svelte';
+export { default as Popover } from './Popover.svelte';
 export { default as Tab } from './Tab.svelte';
 export { default as Input } from './Input.svelte';
 export { default as Textarea } from './Textarea.svelte';

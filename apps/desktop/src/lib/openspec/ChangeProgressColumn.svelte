@@ -1,14 +1,11 @@
 <script lang="ts">
 import Chip from '../ui/Chip.svelte';
-import Tab from '../ui/Tab.svelte';
 import type { OpenSpecOverview } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { fmtCredits } from '../format';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import DockPanel from '../ui/DockPanel.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
-import ChangeCredits from './ChangeCredits.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
@@ -43,8 +40,7 @@ let overviewError = $state<string | null>(null);
 // on the first paint, and one they did not must not flash open and then fold.
 let collapsed = $state(untrack(() => readPanelCollapsed(scopeId)));
 let artifact = $state<string | null>(null);
-/** Progress (the rail, code, checks, files) or Credits: remembered while the app runs. */
-let tab = $state<'progress' | 'credits'>('progress');
+// Credits are no longer a tab of this column; the spend is still tracked and shown elsewhere (the session header, the footer's details).
 const watch = new ChangeWatch();
 
 async function loadOverview(id: string) {
@@ -163,15 +159,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   </div>
                 {/if}
                 {#if detail}
-                  <div class="os-tabs" role="tablist" aria-label="Change side bar">
-                    <Tab variant="panel" selected={tab === 'progress'} role="tab" aria-selected={tab === 'progress'} onclick={() => (tab = 'progress')}>Progress</Tab>
-                    <Tab variant="panel" selected={tab === 'credits'} role="tab" aria-selected={tab === 'credits'} onclick={() => (tab = 'credits')} title="What this change's Copilot sessions spent">Credits{#if (detail.cost?.credits ?? 0) > 0}<span class="os-tab-count">{fmtCredits(detail.cost?.credits)}</span>{/if}</Tab>
-                  </div>
-                {/if}
-                {#if detail && tab === 'credits'}
-                  <ChangeCredits {scopeId} {detail} />
-                {:else}
-                {#if detail}
                   <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
                 {/if}
                 {#if selected}
@@ -196,7 +183,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   {/if}
                 {:else if selected && !watch.error}
                   <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
-                {/if}
                 {/if}
               </div>
             {/if}

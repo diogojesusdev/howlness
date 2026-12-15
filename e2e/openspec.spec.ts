@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import { expandWorkspaceTabs } from './tabs';
 import { changeRow, pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
@@ -15,6 +16,7 @@ const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..',
 const storeDir = path.join(path.dirname(workspace), 'openspec-fixture-store');
 
 test.beforeEach(async ({ page }) => {
+  await expandWorkspaceTabs(page);
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
@@ -46,6 +48,12 @@ const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'Ope
 /** The OpenSpec progress column of the Sessions tab (MAI Workstation's layout): everything about the change at once. */
 const openspecPanel = (page: Page) => page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
 
+/** The Code header's ⋯ menu (it floats outside the Code region): opens it and picks one item. */
+async function codeMenu(page: Page, name: string): Promise<void> {
+  await openspecPanel(page).getByRole('region', { name: 'Code', exact: true }).getByRole('button', { name: 'More Code actions' }).click();
+  await page.getByRole('menuitem', { name }).click();
+}
+
 test('Code detects repos from REPOS.md and adds only the confirmed picks', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   const pageErrors: string[] = [];
@@ -62,7 +70,7 @@ test('Code detects repos from REPOS.md and adds only the confirmed picks', async
   await openScope(page, path.basename(root));
   await pickChange(page, 'harden-auth');
   const code = openspecPanel(page).getByRole('region', { name: 'Code', exact: true });
-  const detect = code.getByRole('button', { name: 'Auto-detect from REPOS.md' });
+  const detect = { click: () => codeMenu(page, 'Auto-detect from REPOS.md') };
   const form = code.getByRole('form', { name: 'Repositories from REPOS.md' });
   await detect.click();
   await expect(form).toContainText('No REPOS.md or REPOS.local.md found.');
@@ -81,16 +89,12 @@ test('Code detects repos from REPOS.md and adds only the confirmed picks', async
   await expect(item).not.toBeChecked();
   await expect(submit).toBeDisabled();
   await expect(form).toContainText('unavailable: Local folder not found');
-  await detect.focus();
-  await page.keyboard.press('Tab');
-  await expect(item).toBeFocused();
+  await item.focus();
   await page.keyboard.press('Escape');
   await expect(form).toBeHidden();
-  await expect(detect).toBeFocused();
-  await detect.press('Enter');
+  await detect.click();
   await expect(item).toBeVisible();
-  await detect.focus();
-  await page.keyboard.press('Tab');
+  await item.focus();
   await page.keyboard.press('Space');
   await expect(item).toBeChecked();
   await form.screenshot({ path: testInfo.outputPath('repo-candidates.png') });
@@ -123,10 +127,12 @@ test('Code offers proposal detection before the full repo list', async ({ page }
   await openScope(page, path.basename(root));
   await pickChange(page, 'harden-auth');
   const code = openspecPanel(page).getByRole('region', { name: 'Code', exact: true });
-  const detect = code.getByRole('button', { name: 'Auto-detect from proposal.md' });
-  const catalog = code.getByRole('button', { name: 'Auto-detect from REPOS.md' });
+  const detect = { click: () => codeMenu(page, 'Auto-detect from proposal.md') };
+  const catalog = { click: () => codeMenu(page, 'Auto-detect from REPOS.md') };
   const form = code.getByRole('form', { name: 'Repositories from proposal.md' });
-  await expect(code.getByRole('button', { name: /^Auto-detect from/ }).first()).toHaveText('Auto-detect from proposal.md');
+  await code.getByRole('button', { name: 'More Code actions' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Auto-detect from/ }).first()).toHaveText('Auto-detect from proposal.md');
+  await page.keyboard.press('Escape');
   await detect.click();
   await expect(form).toContainText('No proposal.md found for this change.');
   await code.screenshot({ path: testInfo.outputPath('proposal-picker-empty.png') });
@@ -140,15 +146,10 @@ test('Code offers proposal detection before the full repo list', async ({ page }
   const submit = form.getByRole('button', { name: 'Add selected repos' });
   await expect(form.getByRole('checkbox')).toHaveCount(1);
   await expect(submit).toBeDisabled();
-  await detect.focus();
-  await page.keyboard.press('Tab');
-  await expect(catalog).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(item).toBeFocused();
+  await item.focus();
   await page.keyboard.press('Escape');
-  await expect(detect).toBeFocused();
   await expect(form).toBeHidden();
-  await detect.press('Enter');
+  await detect.click();
   await item.check();
   await code.screenshot({ path: testInfo.outputPath('proposal-picker.png') });
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -232,7 +233,7 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await expect(panel.locator('.os-stage.current')).toContainText('Apply');
 
   // Mid-apply: the Tasks bar reads 3/7, and a click opens tasks.md.
-  await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7 · 43%');
+  await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7');
   await panel.locator('.ws-checklist').click();
   const tasks = page.getByRole('dialog', { name: 'tasks of harden-auth' });
   await expect(tasks).toBeVisible();
@@ -330,7 +331,7 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   await expect(panel.locator('.ws-lock-row')).toContainText('Apply is locked: the review verdict is REVISE: fix the findings and run Review again');
 
   // The task bar is read-only: the agent ticks its own lines, so tasks.md is left alone.
-  await expect(panel.locator('.ws-checklist-count')).toHaveText('0/7 · 0%');
+  await expect(panel.locator('.ws-checklist-count')).toHaveText('0/7');
   expect(fs.readFileSync(path.join(stagesDir, 'openspec/changes/gated-change/tasks.md'), 'utf8')).not.toContain('- [x] 1.1 Write a failing test');
 });
 
@@ -349,7 +350,7 @@ test('the Sessions tab of a store has the OpenSpec progress column: progress, ta
   await expect(panel).toBeVisible();
   await pickChange(page, 'harden-auth');
   await expect(panel.locator('.os-stage.current')).toContainText('Apply');
-  await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7 · 43%');
+  await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7');
 
   // A file opens over the tab, and closing it leaves the user where they were.
   await panel.getByRole('button', { name: /Files \d+/ }).click();
@@ -415,13 +416,13 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await expect(page.locator('.os-chat-line')).toHaveCount(0);
   await expect(group.locator('.ws-card.ws-lead.master.selected')).toHaveText(/Change master/);
 
-  // Both checks never ran (○). MAI's chips start unticked: "Tick outdated" ticks both; untick Code quality and start one.
+  // Both checks never ran (○). MAI's chips start unticked: "Select outdated" ticks both; untick Code quality and start one.
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
   const review = checks.locator('.ws-run-bubble', { hasText: 'Code review' });
   const quality = checks.locator('.ws-run-bubble', { hasText: 'Code quality' });
   await expect(review.locator('.ws-run-badge')).toHaveText('○');
   await expect(review).toHaveAttribute('aria-pressed', 'false');
-  await checks.getByRole('button', { name: 'Tick outdated (2)' }).click();
+  await checks.getByRole('button', { name: 'Select outdated (2)' }).click();
   await expect(review).toHaveAttribute('aria-pressed', 'true');
   await expect(quality).toHaveAttribute('aria-pressed', 'true');
   await quality.click();
@@ -432,14 +433,14 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await expect(freshReview.locator('.ws-run-badge')).toHaveText('✓', { timeout: 60_000 });
   await expect(freshReview).toHaveAttribute('aria-pressed', 'false');
 
-  // A commit after the review makes it stale: ↻, and "Tick outdated" offers it again.
+  // A commit after the review makes it stale: ↻, and "Select outdated" offers it again.
   fs.writeFileSync(path.join(orchDir, 'src', 'auth.ts'), 'export const login = () => false;\n');
   const later = `@${Math.floor(Date.now() / 1000) + 60} +0000`;
   git(['commit', '-q', '-am', 'fix'], later);
   const staleReview = checks.locator('.ws-run-bubble.run-stale', { hasText: 'Code review' });
   await expect(staleReview.locator('.ws-run-badge')).toHaveText('↻', { timeout: 30_000 });
   await expect(staleReview).toHaveAttribute('title', /Out of date: openspec-orch-store changed after the last run at/);
-  await expect(checks.getByRole('button', { name: 'Tick outdated (2)' })).toBeVisible();
+  await expect(checks.getByRole('button', { name: 'Select outdated (2)' })).toBeVisible();
 });
 
 test('the OpenSpec progress column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }) => {

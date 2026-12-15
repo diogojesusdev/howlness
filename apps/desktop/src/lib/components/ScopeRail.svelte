@@ -22,6 +22,7 @@ import PlanStaleMark from './PlanStaleMark.svelte';
 import { showsPlanStale } from '../planStale';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
+import Popover from '../ui/Popover.svelte';
 import RepoPicker from './RepoPicker.svelte';
 import ChangePicker from '../openspec/ChangePicker.svelte';
 import { untrack } from 'svelte';
@@ -32,6 +33,9 @@ const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (
 let { onCollapse }: { onCollapse?: () => void } = $props();
 
 let adding = $state(false);
+/** The Workspaces header's ⋯ menu (add a workspace, import from Copilot) and the import dialog it opens. */
+let wsMenu = $state(false);
+let importer = $state<ReturnType<typeof CopilotAppImport> | null>(null);
 /** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
 let newBusy = $state(false);
 let query = $state('');
@@ -748,8 +752,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       </button>
       {#if !archived && sessionUnread(session)}
         <span class="hz-new-tag" title={`New answer, finished ${fmtTime(session.lastTurnEndedAt ?? session.updatedAt)}`}>new</span>
-      {:else}
-        <span class="hz-sess-time">{fmtTime(archived ? session.archivedAt : session.updatedAt)}</span>
       {/if}
       {#if !archived && !leadRole(session)}
         <span class="hz-sess-pencil">
@@ -828,7 +830,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         {:else}
           <span class="hz-swap">
             {#if !archived && sessionUnread(session)}<span class="hz-new-tag" title="New answer you have not read">new</span>{/if}
-            <span class="ws-card-time">{fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}</span>
             <div class="ws-card-actions">
               {#if !leadRole(session)}<IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
               {@render sessionMenu(session, 'session', shown)}
@@ -841,12 +842,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 <div class="ws-top hz-scopes">
-  <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
-  <Button variant="primary" class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session that belongs to no repo or folder: it runs in the app's own private folder and shows under No workspace" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
-    {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
-    New Session
-  </Button>
-
+  <!-- The Workspaces header comes first; the session and add/import controls are calm and sit below it. -->
   <!-- The title and the arrow both collapse the panel (the same toggle as every side panel). -->
   <div class="ws-sessions-head hz-ws-head">
     <h3 class="ws-sessions-title">
@@ -856,12 +852,28 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />
     {/if}
     <span class="hz-head-actions">
-      <Button class={` ${adding ? 'on' : ''}`} pressed={adding} onclick={(event) => { event.stopPropagation(); adding = !adding; }} title="Add a repo or a folder">
-        <Icon name={adding ? 'x' : 'plus'} size={13} />{adding ? 'Close' : 'Add'}
-      </Button>
-      <CopilotAppImport />
+      <Popover label="Workspaces actions" align="end" bind:open={wsMenu} class="hz-ws-pop">
+        {#snippet trigger({ open, toggle })}
+          <IconButton quiet icon="more" size="sm" label="Add or import workspaces" expanded={open}
+            onclick={(event) => { event.stopPropagation(); toggle(); }} />
+        {/snippet}
+        <Menu>
+          <MenuItem onclick={() => { wsMenu = false; adding = true; }}><Icon name="plus" size={14} />Add workspace…</MenuItem>
+          {#if importer?.isInstalled()}
+            <MenuItem onclick={() => { wsMenu = false; void importer?.show(); }}><Icon name="arrow-down" size={14} />Import from Copilot</MenuItem>
+          {/if}
+        </Menu>
+      </Popover>
+      <CopilotAppImport bind:this={importer} />
     </span>
   </div>
+
+  <!-- A session that belongs to no repo or folder: it sits above the list, not inside a row -->
+  <Button quiet class={`hz-new ${newBusy ? 'is-busy' : ''}`} disabled={newBusy} title="Start a session that belongs to no repo or folder: it runs in the app's own private folder and shows under No workspace" aria-label="New session, with no repo or folder" onclick={() => void newTopLevel()}>
+    {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2.2} />{/if}
+    New Session
+  </Button>
+
 
   {#if workspaceCount > 3}
     <div class="hz-search-wrap">
@@ -1312,13 +1324,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The age and the ⋯ menu share one cell: the menu is always in the tab order, and shows when the card is hovered,
      open, focused, or has its menu open (workspace.css hides it with display:none, out of reach of the keyboard). */
   /* The time, the actions and the "new" tag share one slot; the tag needs its own column or it lands on the ⋯. */
-  .hz-swap { display: grid; grid-template-columns: auto auto; align-items: center; justify-items: end; column-gap: 4px; }
-  .hz-swap > * { grid-area: 1 / 2; }
+  .hz-swap { display: grid; grid-template-columns: auto; align-items: center; justify-items: end; }
+  .hz-swap > * { grid-area: 1 / 1; }
   .hz-swap > .hz-new-tag { grid-area: 1 / 1; }
   .hz-card .ws-card-actions { display: flex; opacity: 0; pointer-events: none; }
   .hz-card:hover .ws-card-actions, .hz-card.selected .ws-card-actions, .hz-card:focus-within .ws-card-actions, .hz-card.menu-open .ws-card-actions { opacity: 1; pointer-events: auto; }
-  .hz-card:focus-within .ws-card-time { visibility: hidden; }
-  .hz-card.menu-open .ws-card-time { display: none; }
+  .hz-card:hover .hz-new-tag, .hz-card:focus-within .hz-new-tag, .hz-card.menu-open .hz-new-tag { visibility: hidden; }
   .hz-card .hz-sess-menu { align-self: center; }
   .hz-card .hz-sess-more { opacity: 1; }
   .hz-card .ws-card-title { font-size: 12.5px; }
@@ -1328,7 +1339,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
   /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
   .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 3px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 8px; }
-  .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; border-left: 2px solid transparent; }
+  .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; }
   .hz-sess:hover { background: rgba(240, 228, 212, 0.05); }
   .hz-sess.dragging { opacity: .45; }
   /* The line sits in the gap above or below a block (a row and what it launched), like the repos and folders' drop line */
@@ -1338,13 +1349,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   }
   .hz-sess.drop-before::after { top: -3px; }
   .hz-sess.drop-after::after { bottom: -3px; }
-  .hz-sess.on { background: rgba(217, 164, 65, 0.12); border-left-color: var(--primary); }
+  .hz-sess.on { background: rgba(217, 164, 65, 0.12); }
   /* Unread: an accent-filled row with a wide bar, a full-contrast bold title and a NEW tag in place of the age. It is
      clearly louder than the selected row (a faint amber tint, 2px bar) and than a working one (just a pulsing dot),
      and it flashes once when it appears. */
-  .hz-sess.unread:not(.on) { border-left-color: transparent; box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
+  .hz-sess.unread:not(.on) { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
   .hz-sess.unread .hz-sess-name { color: #fff6e6; font-weight: 700; }
-  .hz-card.unread:not(.selected) { border-left: 3px solid transparent; box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
+  .hz-card.unread:not(.selected) { box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
   .hz-card.unread .ws-card-title { color: #fff6e6; font-weight: 700; }
   .hz-new-tag { flex: none; padding: 0 5px; margin-right: 4px; background: var(--accent); color: #1b1710; font: 700 9.5px/15px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
   @keyframes hz-unread-in {

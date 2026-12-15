@@ -57,6 +57,9 @@ export function sourceWarnings(columns: SourceColumn[]): SourceWarning[] {
   if (open.some((pr) => (pr.checks?.failing ?? 0) > 0)) warnings.push({ icon: 'circle-x', label: 'Failing CI checks', tone: 'err' });
   if (checkouts.some((repo) => repo.changed > 0)) warnings.push({ icon: 'circle-dot', label: 'Uncommitted changes', tone: 'warn' });
   if (checkouts.some((repo) => repo.ahead > 0 || (repo.unpublished && !!repo.repo))) warnings.push({ icon: 'arrow-up', label: 'Unpushed changes', tone: 'warn' });
+  // The workspace header used to show these two as chips; the tab carries them now.
+  if (checkouts.some((repo) => repo.behind > 0)) warnings.push({ icon: 'arrow-down', label: 'Commits to pull', tone: 'warn' });
+  if (checkouts.some((repo) => !repo.pr && !!repo.repo && !!repo.branch && repo.branch !== repo.defaultBranch)) warnings.push({ icon: 'git-pull-request', label: 'Branch without a pull request', tone: 'warn' });
   return warnings;
 }
 

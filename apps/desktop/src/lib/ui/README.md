@@ -12,6 +12,7 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `SideDock` / `DockPanel` | the column of side panels beside the chat; each panel is a `DockPanel` | a side `<aside>` with its own width, handle and strip |
 | `Card` | a bordered surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
 | `Menu` / `MenuItem` | popup menus and their rows (`danger` for destructive rows) | `ws-menu`, `ws-menu-item` |
+| `Popover` | a small floating panel opened from a trigger (footer details, a link-target picker, hidden tabs) | a hand-placed absolute panel with its own outside-click code |
 | `Tab` | every tab: `variant` `page` \| `sub` \| `top` \| `panel`, `selected` | `ws-tab`, `subtab`, `hl-tab`, `os-tab` |
 | `Chip` | status labels: `variant` `chip` \| `count` \| `tag`, `tone` `ok` \| `warn` \| `err` \| `info` \| `accent` | `hl-chip`, `ws-count`, `ws-tag` spans |
 | `Input` / `Textarea` | single- and multi-line text fields (`bind:value`, `bind:el` for the element) | raw `<input>` / `<textarea>` (checkbox, radio, file, range stay native) |
@@ -19,13 +20,13 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `Select` | any dropdown; gets a filter input once it is long (wraps `components/SearchSelect.svelte`) | native `<select>` |
 
 ## Button
-Props: `variant` (`default` \| `primary` \| `ghost` \| `danger` \| `send` \| `save`), `size` (`sm` \| `md`, for default/danger), `icon`, `busy`, `disabled`, `pressed`, `title`, `type`, `onclick`; any other attribute (aria-*, data-*, style) is passed to the `<button>`.
+Props: `variant` (`default` \| `primary` \| `ghost` \| `danger` \| `send` \| `save`), `size` (`sm` \| `md`, for default/danger), `icon`, `busy`, `disabled`, `pressed`, `quiet` (no outline at rest, for chrome), `title`, `type`, `onclick`; any other attribute (aria-*, data-*, style) is passed to the `<button>`.
 ```svelte
 <Button variant="primary" icon="plus" onclick={add}>Add</Button>
 ```
 
 ## IconButton
-Props: `icon`, **`label`** (required), `size` (`sm` 26px \| `md` 30px), `href`/`download` (renders a link), `disabled`, `busy` (spinner), `active`, `pressed`, `expanded`, `bare` (no box at rest, for an action revealed with its row), `onclick`.
+Props: `icon`, **`label`** (required), `size` (`sm` 26px \| `md` 30px), `href`/`download` (renders a link), `disabled`, `busy` (spinner), `active`, `pressed`, `expanded`, `bare` (no box at rest, for an action revealed with its row), `quiet` (outline only on hover/focus, any size), `onclick`.
 Utility actions (open in Explorer / VS Code / GitHub, copy, refresh, close, delete) are icon-only with the tooltip saying what they do. Use the shared icons `open-explorer`, `open-vscode`, `external-link`.
 ```svelte
 <IconButton icon="open-vscode" label="Open the folder in VS Code" busy={opening === 'vscode'} onclick={openVscode} />
@@ -60,6 +61,15 @@ Inline expandable rows (a chevron beside a tree node or finding) are a different
 </Menu>
 <Tab variant="sub" selected={view === 'a'} onclick={() => (view = 'a')}>A</Tab>
 <Chip tone="warn">needs you</Chip>
+```
+
+## Popover
+Props: `open` (bindable), `align` (`start` \| `end`), `maxHeight`, **`label`** (the panel's accessible name), `class`, snippet `trigger({ open, toggle })` that draws the button, children = the panel. It floats above the page (nothing clips it) and closes on a click outside or Escape. `Button` / `IconButton` also have a borderless look: `variant="ghost"` and `bare`.
+```svelte
+<Popover label="Session details" align="end">
+  {#snippet trigger({ open, toggle })}<IconButton icon="info" label="Details" expanded={open} onclick={toggle} />{/snippet}
+  <p>…</p>
+</Popover>
 ```
 
 ## Input, Textarea, Field

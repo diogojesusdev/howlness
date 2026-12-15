@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { expandWorkspaceTabs } from './tabs';
 
 const token = process.env.E2E_TOKEN ?? 'e2e-token';
 const enginePort = Number(process.env.E2E_ENGINE_PORT ?? 8796);
@@ -11,6 +12,7 @@ const count = (page: Page) => page.locator('.file-find .hl-find-count');
 const problems = new WeakMap<Page, string[]>();
 
 test.beforeEach(async ({ page }) => {
+  await expandWorkspaceTabs(page);
   const errors: string[] = [];
   problems.set(page, errors);
   page.on('pageerror', (error) => errors.push(error.message));

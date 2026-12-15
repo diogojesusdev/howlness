@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { expandWorkspaceTabs } from './tabs';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
@@ -12,6 +13,7 @@ function newSessionButton(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await expandWorkspaceTabs(page);
   // Point the SPA at the engine this run started, regardless of Vite env.
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
@@ -154,7 +156,12 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
   await startSession(page, 'Summarise this project.');
   await waitForAssistant(page, 'the engine is wired correctly');
   await expect(page.locator('.hl-prose')).toContainText('const answer = 42');
-  await expect(page.locator('.hl-metrics')).toContainText('$');
+  await expect(page.locator('.hl-cost')).toContainText('$');
+  // The footer keeps the context inline; credits and dollars live in the header chip, not in its details.
+  await expect(page.locator('.hl-metrics')).toContainText('Context');
+  await page.getByRole('button', { name: 'Token and session details' }).click();
+  await expect(page.locator('.hl-metrics-facts')).not.toContainText('$');
+  await page.keyboard.press('Escape');
   // The user message is in the thread too.
   await expect(page.locator('.ws-bubble')).toContainText('Summarise this project');
   const prompt = page.locator('.ws-bubble').first();

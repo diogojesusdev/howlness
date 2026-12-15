@@ -1,6 +1,8 @@
 import type { ChangePrComments, ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
+import { runbookSlug } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRunbook, fetchServiceLog, saveRunbook, triagePrComments } from './envApi';
+import { envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
+import { regenerateRunbookPrompt } from './repoRunbook';
 import { onOpenSpecChanged } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 
@@ -18,7 +20,11 @@ const message = (failure: unknown) => (failure instanceof Error ? failure.messag
 /** Services start and stop outside the app: probe again now and then. */
 const ENV_POLL_MS = 10_000;
 
-export type EnvDoc = { title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null; etag?: string; runbook?: boolean };
+export type EnvDoc = {
+  title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null; etag?: string; runbook?: boolean;
+  /** A repo's runbook: which repo, its checkout, and where the text came from (its own file, the shared RUNBOOK.md, or not written yet). */
+  repo?: string; worktree?: string | null; source?: 'repo' | 'shared' | 'new';
+};
 
 export class ChangeEnv {
   env = $state<LocalEnvStatus | null>(null);
@@ -137,19 +143,67 @@ export class ChangeEnv {
     }
   }
 
-  /** Saves the runbook the overlay is editing. */
-  saveRunbook = (text: string, etag: string, force: boolean): Promise<{ etag: string }> => {
-    if (!this.#change) return Promise.reject(new Error('No change is open'));
-    return saveRunbook(this.#scopeId, this.#change, text, etag, force);
+  /**
+   * One repo's runbook. Its own file when it has one; else the change's shared RUNBOOK.md (the older single
+   * runbook, still read until per-repo ones exist); else an empty template whose first save creates the file.
+   */
+  openRepoRunbook(repo: string, worktree: string | null): void {
+    const change = this.#change;
+    if (!change) return;
+    const title = `Runbook · ${repo}`;
+    const own = !!this.env?.runbooks?.includes(runbookSlug(repo));
+    const shared = !own && !!this.env?.runbook;
+    const meta = { runbook: true, repo, worktree };
+    if (!own && !shared) {
+      this.doc = { title, subtitle: change, text: `# ${repo}\n\n## Start\n\n## Stop\n\n## Link\n`, markdown: true, loading: false, error: null, etag: '', source: 'new', ...meta };
+      return;
+    }
+    const read = () => (own ? fetchRepoRunbook(this.#scopeId, change, repo) : fetchRunbook(this.#scopeId, change));
+    void this.#openDoc(title, change, true, read).then(() => { if (this.doc?.title === title) this.doc = { ...this.doc, source: own ? 'repo' : 'shared', ...meta }; });
+  }
+
+  /** Saves the runbook the overlay is editing (the repo's own file, or the shared one it was opened from). */
+  saveRunbook = async (text: string, etag: string, force: boolean): Promise<{ etag: string }> => {
+    const change = this.#change;
+    const doc = this.doc;
+    if (!change) throw new Error('No change is open');
+    if (doc?.repo && doc.source !== 'shared') {
+      const result = await saveRepoRunbook(this.#scopeId, change, doc.repo, text, etag, force);
+      if (this.doc?.repo === doc.repo) this.doc = { ...this.doc!, source: 'repo' };
+      void this.load();
+      return result;
+    }
+    return saveRunbook(this.#scopeId, change, text, etag, force);
   };
 
   /** Loads the runbook again (after a save conflict), keeping the overlay open. */
   reloadRunbook = async (): Promise<void> => {
     const change = this.#change;
-    if (!change) return;
-    const result = await fetchRunbook(this.#scopeId, change);
-    if (this.doc?.runbook) this.doc = { ...this.doc, text: result.text, etag: result.etag };
+    const doc = this.doc;
+    if (!change || !doc?.runbook) return;
+    const result = doc.repo && doc.source !== 'shared' ? await fetchRepoRunbook(this.#scopeId, change, doc.repo) : await fetchRunbook(this.#scopeId, change);
+    if (this.doc?.runbook) this.doc = { ...this.doc, text: result.text, etag: result.etag, source: doc.source === 'new' ? 'repo' : doc.source };
   };
+
+  /**
+   * "Regenerate with AI": a new session's composer gets a prompt to write this repo's runbook, for the user to
+   * edit and send (nothing starts by itself). The prompt carries what is on disk now.
+   */
+  regenerateRunbook(): void {
+    const doc = this.doc;
+    const status = this.env;
+    if (!doc?.repo || !status) return;
+    const prompt = regenerateRunbookPrompt({
+      repo: doc.repo,
+      worktree: doc.worktree ?? null,
+      envDir: status.dir,
+      services: status.services.filter((service) => service.repo === doc.repo).map((service) => service.name),
+      current: doc.source === 'new' ? '' : doc.text,
+    });
+    this.doc = null;
+    store.newSessionIn(this.#scopeId);
+    store.prefillComposer(null, prompt);
+  }
 
   openLog(service: LocalEnvService): void {
     const change = this.#change;

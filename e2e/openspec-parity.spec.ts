@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expandWorkspaceTabs } from './tabs';
 import { changeRow, pickChange } from './change-picker';
 import { pickCodeRepo } from './openspec-repos';
 
@@ -16,6 +17,7 @@ const workspace = process.env.E2E_WORKSPACE!;
 const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store');
 
 test.beforeEach(async ({ page }) => {
+  await expandWorkspaceTabs(page);
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });

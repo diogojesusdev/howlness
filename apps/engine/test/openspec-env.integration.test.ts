@@ -69,7 +69,8 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     expect(session).toMatchObject({ openspec: { change: 'harden-auth', stage: 'Local env' } });
     expect(session.mcp).toBeUndefined();
     const prompt = await waitForItem(harness, session.id, (item) => item.kind === 'user');
-    expect(prompt.text).toContain(`Save RUNBOOK.md in ${envDir}`);
+    expect(prompt.text).toContain(`${envDir}/runbooks/<repo>.md`);
+    expect(prompt.text).not.toContain('Save RUNBOOK.md');
     expect(prompt.text).toContain(`Also save env.json in ${envDir}`);
     expect(prompt.text).toMatch(/The code is in .+: run the services from there/);
     expect(prompt.text).not.toMatch(/\{(env folder|target repos)\}/);
@@ -115,6 +116,39 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     await harness.api<LocalEnvActionResult>('POST', `${base()}/changes/harden-auth/env`, { action: 'stop', service: 'api', confirm: `${node} stop.cjs` });
     await harness.waitFor(async () => ((await env()).services[0]!.status === 'stopped' ? true : null), 30_000);
   }, 150_000);
+
+  it('keeps one runbook per repo: create, list in the status, etag conflicts, size cap, safe names, and the shared RUNBOOK.md fallback', async () => {
+    const url = (repo: string) => `${base()}/changes/harden-auth/env/runbooks/${encodeURIComponent(repo)}`;
+    fs.rmSync(path.join(envDir, 'runbooks'), { recursive: true, force: true });
+    expect((await env()).runbooks).toEqual([]);
+    await expect(harness.api('GET', url('api'))).rejects.toThrow(/404/);
+
+    // No etag: the first save creates the file (and its folder), named after the sanitized repo.
+    const created = await harness.api<{ etag: string }>('PUT', url('acme/api'), { text: '# api\n' });
+    expect(fs.readFileSync(path.join(envDir, 'runbooks', 'acme-api.md'), 'utf8')).toBe('# api\n');
+    const read = await harness.api<{ text: string; etag: string; path: string }>('GET', url('acme/api'));
+    expect(read).toMatchObject({ text: '# api\n', etag: created.etag });
+    expect((await env()).runbooks).toEqual(['acme-api']);
+
+    // The editor's etag must still match; force overwrites.
+    fs.writeFileSync(path.join(envDir, 'runbooks', 'acme-api.md'), '# agent wrote this\n');
+    await expect(harness.api('PUT', url('acme/api'), { text: 'mine', etag: created.etag })).rejects.toThrow(/409/);
+    await harness.api('PUT', url('acme/api'), { text: 'mine', etag: created.etag, force: true });
+    expect(fs.readFileSync(path.join(envDir, 'runbooks', 'acme-api.md'), 'utf8')).toBe('mine');
+    await expect(harness.api('PUT', url('acme/api'), { text: 'x'.repeat(512 * 1024 + 1) })).rejects.toThrow(/413/);
+
+    // A name that could leave the folder is reduced to a plain file name, or refused.
+    await harness.api('PUT', url('..%2F..%2Fevil'), { text: 'x' }).catch(() => undefined);
+    await expect(harness.api('PUT', url('...'), { text: 'x' })).rejects.toThrow(/400/);
+    expect(fs.existsSync(path.join(envDir, '..', 'evil.md'))).toBe(false);
+    expect(fs.readdirSync(path.join(envDir, 'runbooks')).every((name) => /^[A-Za-z0-9._-]+\.md$/.test(name))).toBe(true);
+
+    // The change-level RUNBOOK.md still works as before, next to the per-repo ones.
+    fs.writeFileSync(path.join(envDir, 'RUNBOOK.md'), '# shared\n');
+    expect(await env()).toMatchObject({ runbook: true });
+    expect((await harness.api<{ text: string }>('GET', `${base()}/changes/harden-auth/env/runbook`)).text).toBe('# shared\n');
+    fs.rmSync(path.join(envDir, 'RUNBOOK.md'));
+  }, 60_000);
 
   it('Code review gets the change\'s review folder; the reviews route lists and reads what it wrote', async () => {
     const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Code review`, {});

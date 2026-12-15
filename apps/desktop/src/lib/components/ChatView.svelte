@@ -7,6 +7,7 @@ import Menu from '../ui/Menu.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import Popover from '../ui/Popover.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
 import type { ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
@@ -1232,9 +1233,6 @@ function onFindKey(event: KeyboardEvent) {
 }
 
 const metrics = $derived(store.metrics);
-// What the spend figure means: the loaded payload says it, and a draft on the
-// Copilot backend has no payload yet but will not be billed in USD either.
-const costUnit = $derived(store.chat?.capabilities?.costUnit ?? (store.backend === 'copilot' ? 'credits' : 'usd'));
 const contextPct = $derived.by(() => {
   if (!metrics.contextWindow) return null;
   return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
@@ -1857,19 +1855,24 @@ const kindLabel = $derived(session && !lead
     {/if}
     <div class="hl-metrics">
       {#if contextPct !== null}
-        <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in the context window`}>ctx {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span> {fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
+        <span title={`${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in the context window`}>Context {contextPct}% <span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span> {fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
       {:else}
-        <span>ctx {fmtTokens(metrics.contextTokens)}</span>
+        <span>Context {fmtTokens(metrics.contextTokens)}</span>
       {/if}
-      <span class="hl-metric-strong">{fmtTokens(metrics.inputTokens)} in · {fmtTokens(metrics.outputTokens)} out</span>
-      {#if metrics.cacheReadTokens > 0}<span>cache {fmtTokens(metrics.cacheReadTokens)}</span>{/if}
-      {#if costUnit === 'credits'}
-        <span class="hl-metric-strong" title={metrics.credits == null ? 'The Copilot CLI has not reported AI credits for this session yet' : 'AI credits spent by the Copilot CLI in this session, read from its own usage log'}>{fmtCredits(metrics.credits)}</span>
-      {:else}
-        <span class="hl-metric-strong">{fmtUsd(metrics.costUsd)}</span>
-      {/if}
-      {#if metrics.compactions > 0}<span>{metrics.compactions} compaction{metrics.compactions === 1 ? '' : 's'}</span>{/if}
-      {#if !draft && session?.skillsUsed?.length}<span title={`Skills used: ${session.skillsUsed.join(', ')}`}>{session.skillsUsed.length} skill{session.skillsUsed.length === 1 ? '' : 's'}</span>{/if}
+      <Popover label="Session details" align="start" class="hl-metrics-pop">
+        {#snippet trigger({ open, toggle })}
+          <IconButton quiet size="sm" icon="info" label="Token and session details" expanded={open} onclick={toggle} />
+        {/snippet}
+        <dl class="hl-metrics-facts">
+          <dt>In</dt><dd>{fmtTokens(metrics.inputTokens)}</dd>
+          <dt>Out</dt><dd>{fmtTokens(metrics.outputTokens)}</dd>
+          <dt>Cached</dt><dd>{fmtTokens(metrics.cacheReadTokens)}</dd>
+          <dt>Compactions</dt><dd>{metrics.compactions}</dd>
+          {#if !draft && session?.skillsUsed?.length}
+            <dt>Skills</dt><dd title={session.skillsUsed.join(', ')}>{session.skillsUsed.length}</dd>
+          {/if}
+        </dl>
+      </Popover>
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
       {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
@@ -1881,6 +1884,10 @@ const kindLabel = $derived(session && !lead
 </div>
 
 <style>
+  .hl-metrics-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font: 12px var(--mono); }
+  .hl-metrics-facts dt { color: var(--faint); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+  .hl-metrics-facts dd { margin: 0; text-align: right; }
+
   /* A lead's header: an edge and tint in its colour, and a badge next to the title. The orchestrator is purple, a change master teal. */
   .ws-chat-head.hl-head-lead {
     --lead: var(--lead-orchestrator);

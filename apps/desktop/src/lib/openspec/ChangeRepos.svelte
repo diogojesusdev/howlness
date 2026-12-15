@@ -14,6 +14,10 @@ import { openExternal } from '../shell';
 import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
+import TextOverlay from './TextOverlay.svelte';
+import Popover from '../ui/Popover.svelte';
+import Menu from '../ui/Menu.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
 import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
 import { groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
@@ -54,7 +58,7 @@ let detecting = $state<DetectionSource | null>(null);
 let detection = $state<RepoCandidates | null>(null);
 let detectionError = $state<string | null>(null);
 let checked = $state<string[]>([]);
-let detectActions = $state<HTMLDivElement>();
+let codeMenu = $state(false);
 let shown: string | null = null;
 
 async function load(name: string): Promise<void> {
@@ -116,6 +120,29 @@ const kinds = $derived.by(() => {
   return { local: { count: of(false).length, health: health(of(false)) }, feature: { count: of(true).length, health: health(of(true)) } };
 });
 const storeGroup = $derived(groups.byRepo.get(STORE) ?? null);
+
+/** The env facts the Code header's menu decides on. */
+const envStatus = $derived(env.env);
+const remoteServices = $derived((envStatus?.services ?? []).filter((service) => service.remote).length > 0);
+const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.type === 'configmap'));
+const unchecked = $derived(clusterLinks.filter((link) => !link.hasCheck));
+const featureWorking = $derived(!!featureEnv?.running);
+const codeMenuShown = $derived(!!repos && (!repos.single
+  || (!!envStatus?.canStartAll && mode !== 'feature')
+  || (!!featureEnv && mode === 'feature')
+  || (clusterLinks.length > 0 && mode === 'feature')));
+
+/** Read the cluster settings: the app runs the check scripts itself; the links without one are read by a session. */
+function readCluster() {
+  if (unchecked.length > 0) void env.session('refresh', { kind: 'refresh' });
+  else void env.act('check', { action: 'check' });
+}
+
+function openPair() {
+  const services = envStatus?.services ?? [];
+  if (services.length < 2) return;
+  env.pair = { from: services[0]!.name, to: services[1]!.name, note: '' };
+}
 const entries = $derived(prs.prs?.prs ?? []);
 const storeEntry = $derived(entries.find((entry) => entry.store) ?? null);
 const storeShown = $derived(!!storeGroup || !!prAttention(repos?.store.pr ?? null, storeEntry));
@@ -157,7 +184,6 @@ const pickedCandidates = $derived(newCandidates.filter(({ target }) => checked.i
 const tooMany = $derived(selection().length + pickedCandidates.length > MAX_CHANGE_REPOS);
 
 function closeDetection(): void {
-  detectActions?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
   detecting = null;
 }
 
@@ -254,9 +280,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 
 {@render top?.()}
 
-{#if envShown}
-  <EnvBar {env} other={groups.other} showOther={!!repos?.repos.length} {featureEnv} {mode} {shortNames}>
-    {#snippet tabs()}
+<section class="os-code" aria-label="Code">
+  <div class="os-code-head">
+    <span class="ws-row-label os-code-label">Code{#if featureWorking} <Spinner size={9} />{/if}</span>
+    {#if envShown}
       <div class="os-envtabs" role="tablist" aria-label="Environment">
         {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
           {@const k = kinds[key as 'local' | 'feature']}
@@ -266,14 +293,45 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           </button>
         {/each}
       </div>
-    {/snippet}
-  </EnvBar>
-{:else if env.error && !env.env}
-  <EnvBar {env} other={groups.other} {featureEnv} {mode} />
-{/if}
-
-<section class="os-code" aria-label="Code">
-  <div class="ws-row-label os-code-label">Code</div>
+    {/if}
+    <span class="grow"></span>
+    {#if repos && !repos.single}
+      <IconButton quiet icon="plus" size="sm" label="Add a repo or folder" disabled={!!busy} onclick={() => { detecting = null; adding = true; }} />
+    {/if}
+    {#if codeMenuShown}
+      <Popover label="Code actions" align="end" bind:open={codeMenu}>
+        {#snippet trigger({ open, toggle })}
+          <IconButton quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
+        {/snippet}
+        <Menu>
+          {#if repos && !repos.single}
+            {#each sources as source (source)}
+              <MenuItem disabled={!!busy} onclick={() => { codeMenu = false; void toggleDetection(source); }}><Icon name="file-text" size={14} />Auto-detect from {source}</MenuItem>
+            {/each}
+          {/if}
+          {#if envStatus?.canStartAll && mode !== 'feature'}
+            <MenuItem disabled={!!env.busy} title="Run env.json's start command (it skips what already runs)" onclick={() => { codeMenu = false; void env.start(null); }}><Icon name="play" size={14} />Start all services</MenuItem>
+          {/if}
+          {#if featureEnv && envStatus?.manifest && envStatus.services.length >= 2}
+            <MenuItem disabled={!!env.busy || featureWorking} title="A Feature env session makes one service call another (local or in the cluster) and records the link in env.json" onclick={() => { codeMenu = false; openPair(); }}><Icon name="link-2" size={14} />Link services…</MenuItem>
+          {/if}
+          {#if featureEnv && mode === 'feature'}
+            <MenuItem disabled={!!env.busy || featureWorking} title="A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json" onclick={() => { codeMenu = false; void env.session('find', { kind: 'find' }); }}><Icon name="search" size={14} />{remoteServices ? 'Find again' : 'Find deployment'}</MenuItem>
+          {/if}
+          {#if clusterLinks.length > 0 && mode === 'feature'}
+            <MenuItem disabled={!!env.busy || (unchecked.length > 0 && (featureWorking || !featureEnv))} title={unchecked.length === 0
+                ? 'Read the cluster links now (read-only, without a session): the ConfigMap and the value the running pods have'
+                : 'A Feature env session reads the cluster settings that have no check script, and writes a check script for each'} onclick={() => { codeMenu = false; readCluster(); }}><Icon name="rotate-cw" size={14} />Read cluster</MenuItem>
+          {/if}
+        </Menu>
+      </Popover>
+    {/if}
+  </div>
+  {#if envShown}
+    <EnvBar {env} other={groups.other} showOther={!!repos?.repos.length} {featureEnv} {mode} {shortNames} />
+  {:else if env.error && !env.env}
+    <EnvBar {env} other={groups.other} {featureEnv} {mode} />
+  {/if}
 {#if repos}
   <section class="os-repos" aria-label="Repos">
     {#if repos.warning}
@@ -297,11 +355,18 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       <div class="os-repo" data-state={target.state}>
         <div class="ws-env-repo" title={tooltip(target, repos.branch)}>
           <span class="ws-env-repo-name">{nameOf(target)}</span>{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
+          {#if envShown}
+            {@const group = groups.byRepo.get(target.name)}
+            {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="services" />{/if}
+          {/if}
           <span class="ws-env-repo-actions">
             <IconButton icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
             <IconButton icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
             {#if target.pr}
               <IconButton icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
+            {/if}
+            {#if env.env}
+              <IconButton icon="file-text" label={`Runbook of ${nameOf(target)}`} onclick={() => env.openRepoRunbook(target.repo ?? target.name, target.dir ?? target.worktree)} />
             {/if}
             {#if !target.self && !repos?.single}
               <IconButton icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
@@ -318,7 +383,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </div>
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
-          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} />{/if}
+          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="links" />{/if}
         {/if}
         <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
       </div>
@@ -326,8 +391,16 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     {#if !repos.repos.some((target) => target.self)}
       {#if storeShown}
         <div class="os-repo">
-          <div class="ws-env-repo" title="This folder: the change's OpenSpec files"><span class="ws-env-repo-name">this folder</span></div>
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} />{/if}
+          <div class="ws-env-repo" title="This folder: the change's OpenSpec files">
+            <span class="ws-env-repo-name">this folder</span>
+            {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="services" />{/if}
+            {#if env.env}
+              <span class="ws-env-repo-actions">
+                <IconButton icon="file-text" label="Runbook of this folder" onclick={() => env.openRepoRunbook(repos!.store.repo ?? 'this folder', null)} />
+              </span>
+            {/if}
+          </div>
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="links" />{/if}
           <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
         </div>
       {/if}
@@ -340,14 +413,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           onCancel={() => (adding = false)}
           onAdd={addTarget} />
       {:else}
-        <div class="os-repo-actions" bind:this={detectActions}>
-          <Button size="sm" disabled={!!busy} onclick={() => { detecting = null; adding = true; }}><Icon name="plus" size={12} />Add a repo or folder</Button>
-          {#each sources as source (source)}
-            <Button size="sm" icon="file-text" busy={busy === 'detect' && detecting === source} disabled={!!busy} aria-expanded={detecting === source} onclick={() => void toggleDetection(source)}>
-              Auto-detect from {source}
-            </Button>
-          {/each}
-        </div>
+        <!-- Adding and auto-detecting are the Code header's + and ⋯ menu. -->
         {#if detecting}
           <Card
             as="form"
@@ -398,6 +464,17 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/if}
 </section>
 
+{#if env.doc}
+  <TextOverlay title={env.doc.title} subtitle={env.doc.subtitle} text={env.doc.text} markdown={env.doc.markdown} loading={env.doc.loading} error={env.doc.error}
+    edit={env.doc.runbook && env.doc.etag !== undefined ? { etag: env.doc.etag, save: env.saveRunbook, reload: env.reloadRunbook } : null} onClose={() => (env.doc = null)}>
+    {#snippet actions()}
+      {#if env.doc?.repo && !env.doc.loading}
+        <Button size="sm" icon="sparkles" title="Opens a new session with a prompt to write this runbook: you edit it before it is sent" onclick={() => env.regenerateRunbook()}>Regenerate with AI</Button>
+      {/if}
+    {/snippet}
+  </TextOverlay>
+{/if}
+
 {#if prs.error && !prs.prs}
   <div class="ws-faint small os-prs-error" title={prs.error}>PR comments: {prs.error}</div>
 {/if}
@@ -406,7 +483,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
   .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.12); font-size: 11px; }
   .os-repo-warning span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .os-repo-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
   .os-repo-candidates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; padding: 0; margin: 0 0 6px; border: 0; }
   .os-repo-candidates legend { margin-bottom: 6px; padding: 0; }
   .os-repo-candidate { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; color: var(--text); cursor: pointer; }
@@ -414,16 +491,19 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-candidate small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
   .os-repos .ws-env-head { min-width: 0; }
+  .os-repo :global(.ws-env-repo) { flex-wrap: nowrap; }
+  .os-repo :global(.ws-env-repo > .os-svc-inline) { flex: 1 1 auto; min-width: 0; margin-left: 6px; font-weight: 400; color: var(--muted); }
+  .os-repo :global(.ws-env-repo > .ws-env-repo-actions) { margin-left: auto; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
   .os-repo-line { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: var(--faint); }
   .os-repo-state { min-width: 0; overflow-wrap: anywhere; }
   .os-repo-state.ok { color: var(--ok); }
   .os-repo-state.warn { color: var(--warn); }
   .os-repo-state.err { color: var(--error); white-space: normal; }
-  .os-envtabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
-  .os-envtab { flex: 1 1 100px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 8px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; border: 1px solid transparent; cursor: pointer; }
+  .os-envtabs { display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; flex: none; margin-left: 6px; }
+  .os-envtab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 1px 8px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
   .os-envtab:hover { color: var(--text); }
-  .os-envtab.on { color: var(--text); background: rgba(217, 164, 65, 0.16); border-color: rgba(217, 164, 65, 0.5); }
-  .os-envtab.feature.on { background: rgba(127, 180, 255, 0.14); border-color: rgba(127, 180, 255, 0.5); }
+  .os-envtab.on { color: var(--text); background: rgba(214, 196, 172, 0.14); }
+  .os-envtab.feature.on { background: rgba(127, 180, 255, 0.14); }
   .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: 10px; text-align: center; border-radius: 999px; background: rgba(214, 196, 172, 0.15); color: var(--muted); }
 </style>

@@ -9,10 +9,12 @@ import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
 /**
- * "Import from Copilot": shown only when the GitHub Copilot desktop app is on this machine. It opens a list of the
- * folders and sessions that app shows, and copies the ones picked into howlness, where they continue on their own.
+ * "Import from Copilot": offered only when the GitHub Copilot desktop app is on this machine. This component draws the
+ * dialog only; the rail's Workspaces menu holds the entry and calls `show()` (after checking `isInstalled()`). The dialog
+ * lists the folders and sessions that app shows, and copies the ones picked into howlness, where they continue on their own.
  */
 let installed = $state(false);
+export const isInstalled = (): boolean => installed;
 let open = $state(false);
 let loading = $state(false);
 let importing = $state(false);
@@ -29,7 +31,7 @@ const selectable = (folder: CopilotAppFolder) => folder.sessions.filter((session
 const chosenFolders = $derived(folders.filter((folder) => picked[folder.path] && selectable(folder).length > 0));
 const chosen = $derived(chosenFolders.flatMap((folder) => selectable(folder).map((session) => session.id)));
 
-async function show(): Promise<void> {
+export async function show(): Promise<void> {
   open = true;
   loading = true;
   error = null;
@@ -84,12 +86,6 @@ async function run(): Promise<void> {
 </script>
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape' && open) close(); }} />
-
-{#if installed}
-  <Button title="Copy sessions from the GitHub Copilot app into howlness" onclick={(event) => { event.stopPropagation(); void show(); }}>
-    <Icon name="arrow-down" size={13} />Import from Copilot
-  </Button>
-{/if}
 
 {#if open}
   <!-- This modal is rendered inside the rail's Workspaces header, whose own click collapses the panel. Every click in the

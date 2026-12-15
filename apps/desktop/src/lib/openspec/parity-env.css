@@ -53,3 +53,21 @@
 .os-prs-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .os-env-head:not(:has(*)) { display: none; }
 .os-env-choice > .os-env-name { flex: 0 1 auto; }
+
+/* Code & services redesign: the services sit inline on the repo row, the row's actions show on hover or focus. */
+.os-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.os-svc-inline { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+.os-svc-inline .os-env-svc { flex-wrap: nowrap; gap: 5px; }
+.os-svc-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; }
+.os-repo .os-svc-actions, .os-repo .ws-env-repo-actions { opacity: 0; transition: opacity 0.12s; }
+.os-repo:hover .os-svc-actions, .os-repo:focus-within .os-svc-actions,
+.os-repo:hover .ws-env-repo-actions, .os-repo:focus-within .ws-env-repo-actions { opacity: 1; }
+.os-env-targets { display: grid; gap: 2px; min-width: 160px; }
+.os-env-targets .os-tab { justify-content: flex-start; gap: 6px; padding: 3px 8px; font: 11.5px var(--mono); }
+.os-link-pick { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font: 11px var(--mono); color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+.os-link-pick:hover, .os-link-pick[aria-expanded="true"] { color: var(--text); background: rgba(214, 196, 172, 0.1); }
+.os-link-pick:disabled { cursor: default; }
+.os-code-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.os-code-head .os-envtabs { flex: none; padding: 0; border: 0; background: transparent; gap: 2px; margin-left: 6px; }
+.os-code-head .os-envtab { flex: none; padding: 1px 8px; border-color: transparent; }
+.os-code-head .os-envtab.on, .os-code-head .os-envtab.feature.on { border-color: transparent; background: rgba(214, 196, 172, 0.14); }

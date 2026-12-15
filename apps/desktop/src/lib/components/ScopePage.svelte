@@ -15,7 +15,7 @@ import IconButton from '../ui/IconButton.svelte';
 import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
-import { archiveEarlier, fetchOverview, onOpenSpecChanged } from '../openspec/openspec.svelte';
+import { archiveEarlier, fetchOverview, fetchVersions, onOpenSpecChanged } from '../openspec/openspec.svelte';
 import { pickedChange } from '../openspec/changePick';
 import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
@@ -33,6 +33,8 @@ import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
 import { sourceColumns, sourceWarnings } from '../sourceControl';
 import { terminals } from '../terminals.svelte';
+import { overflowView, readTabsExpanded, writeTabsExpanded, type OverflowTab } from '../tabOverflow';
+import type { IconName } from '../icons';
 
 let git = $state<ScopeGitRepo[] | null>(null);
 let changeGit = $state<ChangeGitColumn[] | null>(null);
@@ -86,16 +88,8 @@ $effect(() => {
 
 const overview = $derived.by(() => {
   if (!git) return null;
-  const totals = {
-    trees: git.filter((item) => item.sessionId).length,
-    dirty: git.filter((item) => item.changed > 0).length,
-    toPush: git.filter((item) => item.ahead > 0 || item.unpublished).length,
-    failing: git.filter((item) => (item.pr?.checks?.failing ?? 0) > 0).length,
-    noPr: git.filter((item) => !item.pr && item.branch && item.branch !== item.defaultBranch).length,
-    repos: git.length,
-  };
   const first = git.find((item) => !item.sessionId) ?? git[0] ?? null;
-  return { totals, first };
+  return { repos: git.length, first };
 });
 
 /** The checkout the open session works in (its own worktree), shown nested under the folder's branch. */
@@ -336,6 +330,53 @@ $effect(() => {
 /** The subtab Workspace settings shows: a workspace without OpenSpec has only Capabilities. */
 const settingsSub = $derived(scope?.openspec ? store.scopeSettingsSub : 'capabilities');
 const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.id] ?? 0 : 0);
+
+// An OpenSpec update (the folder's skills are older than the CLI) is shown as a badge on the Workspace settings tab, where the
+// update control lives now. StoreVersion reports changes (an update, a check) back through `onavailable`.
+let updateAvailable = $state(false);
+$effect(() => {
+  const id = openSpecScope;
+  updateAvailable = false;
+  if (!id) return;
+  let live = true;
+  fetchVersions(id).then((versions) => { if (live) updateAvailable = versions.behind; }, () => undefined);
+  return () => { live = false; };
+});
+
+// The tabs on the right sit behind a "more" button; the open/closed choice is remembered.
+let tabsExpanded = $state(readTabsExpanded());
+function setTabsExpanded(next: boolean) {
+  tabsExpanded = next;
+  writeTabsExpanded(next);
+}
+interface ExtraTab extends OverflowTab {
+  label: string;
+  icon: IconName;
+  description?: string;
+  badges: { text: string; title: string; tone: string }[];
+}
+const count = (n: number, title: string): ExtraTab['badges'] => (n > 0 ? [{ text: String(n), title, tone: '' }] : []);
+const extraTabs = $derived.by((): ExtraTab[] => {
+  const list: ExtraTab[] = [];
+  const add = (tab: Omit<ExtraTab, 'badge'>) => list.push({ ...tab, badge: tab.badges.length > 0 });
+  if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
+  add({ id: 'repoArtifacts', label: 'Artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') });
+  add({ id: 'notes', label: 'My Notes', icon: 'square-pen', badges: [] });
+  if (store.terminalAvailable) add({ id: 'terminal', label: 'Terminal', icon: 'terminal', description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') });
+  add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
+  if (!scope?.internal) {
+    add({
+      id: 'settings', label: 'Workspace settings', icon: 'sliders',
+      description: scope?.openspec ? 'Per-stage models, the OpenSpec version, and the capabilities this workspace\'s sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against Configure',
+      badges: [
+        ...count(capabilityBadge, 'Capabilities this workspace switched for itself'),
+        ...(scope?.openspec && updateAvailable ? [{ text: '↑', title: 'An OpenSpec update is available', tone: 'warn' }] : []),
+      ],
+    });
+  }
+  return list;
+});
+const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
 </script>
 
 <div class="hz-main">
@@ -348,41 +389,17 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
     </span>
     <h2 class="hz-name" title={scope?.path ?? undefined}>{scope?.internal ? 'No workspace' : scope?.label}</h2>
     {#if scope?.openspec}<OpenSpecTag info={scope.openspec} size={12} />{/if}
-    {#if scope?.path}
-      <IconButton icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
-    {/if}
-    {#if scope?.openspec}
-      {#if current}
-        <Chip variant="tag" tone="accent" title={`OpenSpec change ${current.id}: ${current.label}`}>{current.label}{current.tasks ? ` ${current.tasks.done}/${current.tasks.total}` : ''}</Chip>
-      {/if}
-      <StoreVersion scopeId={scope.id} compact />
-    {/if}
-    <span class="hz-state">
-      <RunControl {run} onDialog={() => (runDialog = true)} onStop={stopRun} onOpen={openSession} />
-      {#if needing.length > 0}
-        <button type="button" class="ws-tag warn ws-tag-button" title="Open the question" onclick={() => openSession(needing[0]!.id)}>
-          <Icon name="message-circle-question" size={13} />{needing.length} question{needing.length === 1 ? '' : 's'} for you
-        </button>
-      {/if}
-      {#if agentsWorking > 0}
-        <Chip variant="tag" class="ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</Chip>
-      {/if}
-      <span class="hz-gitsep" aria-hidden="true"></span>
+    <span class="hz-git">
       {#if scope?.kind === 'repo'}
         {#if clone?.state === 'cloning'}
           <span class="ws-faint small" title="The repo is being cloned into the app's own copy"><Spinner size={11} /> Cloning…</span>
         {:else if clone?.state === 'failed'}
           <span class="small hz-clone-err" title={clone.error}>Clone failed: {clone.error}</span>
           <Button size="sm" icon="rotate-cw" busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
-        {:else if overview && overview.totals.repos > 0}
+        {:else if overview && overview.repos > 0}
           {#if overview.first && !overview.first.error}
             <BranchPicker scopeId={scope!.id} branch={overview.first.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
           {/if}
-          {#if overview.totals.trees > 0}<Chip title="Worktrees checked out"><Icon name="git-branch" size={12} />{overview.totals.trees} worktree{overview.totals.trees === 1 ? '' : 's'}</Chip>{/if}
-          {#if overview.totals.dirty > 0}<Chip tone="info" title="Checkouts with uncommitted changes"><Icon name="circle-dot" size={12} />{overview.totals.dirty} with changes</Chip>{/if}
-          {#if overview.totals.toPush > 0}<Chip tone="info" title="Checkouts with commits to push"><Icon name="arrow-up" size={12} />{overview.totals.toPush} to push</Chip>{/if}
-          {#if overview.totals.noPr > 0}<Chip tone="warn" title="Branches without a pull request"><Icon name="git-pull-request" size={12} />{overview.totals.noPr} without a PR</Chip>{/if}
-          {#if overview.totals.failing > 0}<Chip tone="err" title="Pull requests with failing checks"><Icon name="x" size={12} />{overview.totals.failing} failing</Chip>{/if}
         {:else}
           <span class="ws-faint small" title="Source control">Nothing checked out yet: new sessions run in the app's clone.</span>
         {/if}
@@ -396,27 +413,27 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
           {/if}
         {:else}
           <BranchPicker scopeId={scope!.id} branch={item.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
-          {#if item.unpublished}<Chip tone="warn" title="This branch is not on the remote yet"><Icon name="upload" size={12} />local</Chip>{/if}
-          {#if item.behind > 0}<Chip tone="warn" title={`${item.behind} commit${item.behind === 1 ? '' : 's'} to pull`}><Icon name="arrow-down" size={12} />{item.behind}</Chip>{/if}
-          {#if item.ahead > 0}<Chip tone="info" title={`${item.ahead} commit${item.ahead === 1 ? '' : 's'} to push`}><Icon name="arrow-up" size={12} />{item.ahead}</Chip>{/if}
-          {#if item.changed > 0}<Chip tone="info" title={`${item.changed} uncommitted change${item.changed === 1 ? '' : 's'}`}><Icon name="circle-dot" size={12} />{item.changed}</Chip>{/if}
-          {#if item.pr}
-            <button type="button" class="hl-chip info" title={item.pr.title} onclick={() => openExternal(item.pr!.url)}>
-              <Icon name="git-pull-request" size={12} />PR #{item.pr.number}{item.pr.draft ? ' · draft' : ''}<Icon name="arrow-up-right" size={11} />
-            </button>
-          {/if}
+          <!-- Git status (behind, ahead, changes, PR) is on the Source control tab; only where this session works stays. -->
           {#if sessionTree}
-            <span class="hz-tree" title={`This session works in its own worktree: ${sessionTree.path}`}>
-              <Icon name="nested-under" size={14} class="hz-tree-arm" />
-              <Chip tone="accent" title={sessionTree.path}><Icon name="worktree" size={12} />{treeName(sessionTree.path)}</Chip>
-              <Chip title="Worktree branch"><Icon name="git-branch" size={12} />{sessionTree.branch ?? 'detached'}</Chip>
-              {#if sessionTree.ahead > 0}<Chip tone="info" title="Commits to push"><Icon name="arrow-up" size={12} />{sessionTree.ahead}</Chip>{/if}
-              {#if sessionTree.changed > 0}<Chip tone="info" title="Uncommitted changes in the worktree"><Icon name="circle-dot" size={12} />{sessionTree.changed}</Chip>{/if}
-            </span>
+            <Chip tone="accent" class="hz-tree" title={`This session works in its own worktree: ${sessionTree.path}`}><Icon name="worktree" size={12} />{treeName(sessionTree.path)}</Chip>
           {/if}
         {/if}
       {:else}
         <span class="ws-faint small">Not a git repo</span>
+      {/if}
+    </span>
+    <span class="hz-state">
+      <!-- An OpenSpec workspace runs per code repo (Code, in the progress column), not as one workspace. -->
+      {#if !scope?.openspec}
+        <RunControl {run} onDialog={() => (runDialog = true)} onStop={stopRun} onOpen={openSession} />
+      {/if}
+      {#if needing.length > 0}
+        <button type="button" class="ws-tag warn ws-tag-button" title="Open the question" onclick={() => openSession(needing[0]!.id)}>
+          <Icon name="message-circle-question" size={13} />{needing.length} question{needing.length === 1 ? '' : 's'} for you
+        </button>
+      {/if}
+      {#if agentsWorking > 0}
+        <Chip variant="tag" class="ws-sa-tag" title="Sub-agents running right now"><Icon name="git-fork" size={13} /> {agentsWorking} sub-agent{agentsWorking === 1 ? '' : 's'} working</Chip>
       {/if}
       {#if current?.spent && fmtSpent(current.spent)}
         <Chip tone="accent" class="hz-spent" title={spentTitle(current.spent)}><Icon name="coins" size={12} />{fmtSpent(current.spent)}</Chip>
@@ -426,6 +443,9 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
     <span class="hz-right">
       {#if spent > 0}<span class="hz-credits" title="Estimated spend of this scope">{fmtUsd(spent)}</span>{/if}
       <span class="hz-open">
+        {#if scope?.path}
+          <IconButton size="md" icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
+        {/if}
         <IconButton size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
         <IconButton size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
         {#if scope?.kind === 'repo' && scope.host && scope.repo}
@@ -435,51 +455,41 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
     </span>
   </div>
 
-  <nav class="ws-tabs" aria-label="Scope views">
-    <Tab selected={tab === 'sessions'} onclick={() => (store.scopeView = 'sessions')}>
-      <Icon name="messages" size={14} />Sessions
+  <!-- Icon-only tabs: the name is the accessible name and shows on hover and focus (data-label). The tabs on the right sit behind an
+       expandable "more" button; the active one always stays visible. -->
+  <nav class="ws-tabs hz-tabs" aria-label="Scope views">
+    <Tab class="hz-tab" selected={tab === 'sessions'} aria-label="Sessions" data-label="Sessions" onclick={() => (store.scopeView = 'sessions')}>
+      <Icon name="messages" size={15} />
       {#if needing.length > 0}<span class="ws-tab-badge warn" title="Questions for you">{needing.length}</span>{/if}
     </Tab>
-    <Tab selected={tab === 'source'} aria-description={warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined} onclick={() => (store.scopeView = 'source')}>
-      <Icon name="git-branch" size={14} />Source control
+    <Tab class="hz-tab" selected={tab === 'source'} aria-label="Source control" data-label="Source control" aria-description={warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined} onclick={() => (store.scopeView = 'source')}>
+      <Icon name="git-branch" size={15} />
       {#each warnings as warning (warning.icon)}
         <span class="scm-warning" class:ci={warning.tone === 'err'} title={warning.label} aria-hidden="true">
           <Icon name={warning.icon} size={13} />
         </span>
       {/each}
     </Tab>
-    <Tab selected={tab === 'artifacts'} title={scope?.openspec ? 'OpenSpec artifacts: the open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
-      <Icon name="files" size={14} />{scope?.openspec ? 'OpenSpec artifacts' : 'Files'}
+    <Tab class="hz-tab" selected={tab === 'artifacts'} aria-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} data-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} aria-description={scope?.openspec ? 'The open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
+      <Icon name="files" size={15} />
     </Tab>
-    {#if scope?.openspec}
-      <Tab selected={tab === 'retro'} title="Questions, decisions and corrections of the change" onclick={() => (store.scopeView = 'retro')}>
-        <Icon name="clock" size={14} />Retro
-      </Tab>
-    {/if}
-    <Tab selected={tab === 'repoArtifacts'} title="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
-      <Icon name="artifact" size={14} />Artifacts
-      {#if artifactCount > 0}<span class="ws-tab-badge">{artifactCount}</span>{/if}
-    </Tab>
-    <Tab selected={tab === 'notes'} onclick={() => (store.scopeView = 'notes')}>
-      <Icon name="square-pen" size={14} />My Notes
-    </Tab>
-    {#if store.terminalAvailable}
-      <Tab selected={tab === 'terminal'} title="Interactive shells in this folder (Ctrl+Shift+` for a new one)" onclick={() => (store.scopeView = 'terminal')}>
-        <Icon name="terminal" size={14} />Terminal
-        {#if terminalCount > 0}<span class="ws-tab-badge">{terminalCount}</span>{/if}
-      </Tab>
-    {/if}
-    <Tab selected={tab === 'memory'} onclick={() => (store.scopeView = 'memory')} title="What every session of this folder is shown when it opens">
-      <Icon name="sparkles" size={14} />Memory
-      {#if memoryCount > 0}<span class="ws-tab-badge">{memoryCount}</span>{/if}
-    </Tab>
-    {#if !scope?.internal}
-      <Tab selected={tab === 'settings'} title={scope?.openspec ? 'Per-stage models of this workspace, and the capabilities its sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against Configure'} onclick={() => (store.scopeView = 'settings')}>
-        <Icon name="sliders" size={14} />Workspace settings
-        {#if capabilityBadge > 0}<span class="ws-tab-badge" title="Capabilities this workspace switched for itself">{capabilityBadge}</span>{/if}
-      </Tab>
-    {/if}
+    <span class="hz-tabs-more">
+      {#each tabsView.visible as extra (extra.id)}
+        <Tab class="hz-tab" selected={tab === extra.id} aria-label={extra.label} data-label={extra.label} aria-description={extra.description} onclick={() => (store.scopeView = extra.id as typeof store.scopeView)}>
+          <Icon name={extra.icon} size={15} />
+          {#each extra.badges as badge (badge.title)}
+            <span class={`ws-tab-badge ${badge.tone}`.trim()} title={badge.title}>{badge.text}</span>
+          {/each}
+        </Tab>
+      {/each}
+      <IconButton quiet class="hz-more" icon={tabsExpanded ? 'chevron-right' : 'more'} expanded={tabsExpanded}
+        label={tabsExpanded ? 'Hide the extra tabs' : tabsView.dot ? 'More tabs (something needs a look)' : 'More tabs'}
+        onclick={() => setTabsExpanded(!tabsExpanded)}>
+        {#if tabsView.dot}<span class="hz-more-dot" aria-hidden="true"></span>{/if}
+      </IconButton>
+    </span>
   </nav>
+
 
   <div class="ws-panes">
     {#if tab === 'sessions'}
@@ -535,9 +545,15 @@ const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.
     {:else if tab === 'settings' && !scope?.internal}
       <div class="hz-settings">
         {#if scope?.openspec}
-          <div class="ws-seg hz-settings-nav" role="group" aria-label="Workspace settings sections">
-            <button type="button" aria-pressed={settingsSub === 'stages'} onclick={() => (store.scopeSettingsSub = 'stages')}>OpenSpec stages</button>
-            <button type="button" aria-pressed={settingsSub === 'capabilities'} onclick={() => (store.scopeSettingsSub = 'capabilities')}>Capabilities{#if capabilityBadge > 0} <span class="ws-tab-badge">{capabilityBadge}</span>{/if}</button>
+          <div class="hz-settings-top">
+            <div class="ws-seg hz-settings-nav" role="group" aria-label="Workspace settings sections">
+              <button type="button" aria-pressed={settingsSub === 'stages'} onclick={() => (store.scopeSettingsSub = 'stages')}>OpenSpec stages</button>
+              <button type="button" aria-pressed={settingsSub === 'capabilities'} onclick={() => (store.scopeSettingsSub = 'capabilities')}>Capabilities{#if capabilityBadge > 0} <span class="ws-tab-badge">{capabilityBadge}</span>{/if}</button>
+            </div>
+            <span class="hz-settings-version">
+              <span class="ws-faint small">OpenSpec version</span>
+              <StoreVersion scopeId={scope.id} align="right" onavailable={(available) => (updateAvailable = available)} />
+            </span>
           </div>
         {/if}
         {#if scope?.openspec && settingsSub === 'stages'}

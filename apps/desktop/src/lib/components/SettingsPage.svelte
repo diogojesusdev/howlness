@@ -14,7 +14,7 @@ import { fmtContext, fmtUsd, shortModel } from '../format';
 import { githubNames } from '../githubNames.svelte';
 import { checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
-import { getViewPreference, setViewPreference, type ViewPreference } from '../shell';
+import { getViewPreference, openInBrowser, setViewPreference, type ViewPreference } from '../shell';
 import Icon from './Icon.svelte';
 import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
@@ -29,6 +29,15 @@ let keyBusy = $state(false);
 let saving = $state<string | null>(null);
 let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
 let viewPreference = $state<ViewPreference | null>(null);
+
+/** Open this howlness in the default browser (desktop only; the top bar button moved here). */
+async function openBrowser() {
+  try {
+    await openInBrowser();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
+}
 
 const settings = $derived(store.app?.settings ?? null);
 const backend = $derived(settings?.backend ?? 'copilot');
@@ -347,6 +356,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         </Button>
       </div>
       <small class="ws-faint">Switches now and is remembered next time. The engine keeps running in the background.</small>
+      <div class="hl-row">
+        <Button icon="globe" title="Open this howlness in your browser" onclick={() => void openBrowser()}>Open in browser</Button>
+      </div>
     </Card>
   {/if}
 

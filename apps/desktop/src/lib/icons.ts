@@ -17,6 +17,7 @@ import {
   Ban,
   Blocks,
   Bot,
+  Brain,
   Check,
   ChevronDown,
   ChevronRight,
@@ -191,6 +192,8 @@ export const ICONS = {
   'list-checks': ListChecks,
   'loader-circle': LoaderCircle,
   'maximize-2': Maximize2,
+  /** Memory: what the workspace remembers between sessions. */
+  memory: Brain,
   'message-circle-question': MessageCircleQuestion,
   'message-square': MessageSquare,
   'message-square-plus': MessageSquarePlus,

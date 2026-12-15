@@ -16,6 +16,7 @@ let {
   busy = false,
   disabled = false,
   pressed,
+  quiet = false,
   title,
   type = 'button',
   href,
@@ -32,6 +33,8 @@ let {
   busy?: boolean;
   disabled?: boolean;
   pressed?: boolean;
+  /** No outline at rest (the box comes back on hover and focus). For chrome that should not draw lines. */
+  quiet?: boolean;
   /** Tooltip: explain what the button does when its label is short. */
   title?: string;
   type?: 'button' | 'submit';
@@ -53,14 +56,15 @@ const base = $derived(
   : variant === 'danger' ? `${sizeClass} ws-btn-danger`
   : size === 'sm' ? 'ws-btn-tiny' : 'ws-btn-small');
 const px = $derived(size === 'sm' ? 12 : 13);
+const quietClass = $derived(quiet ? 'ws-btn-quiet' : '');
 </script>
 
 {#if href}
-  <a {...rest} {href} class={`${base} ${extra}`.trim()} {title} {onclick}>
+  <a {...rest} {href} class={`${base} ${quietClass} ${extra}`.trim()} {title} {onclick}>
     {#if icon}<Icon name={icon} size={px} />{/if}{@render children()}
   </a>
 {:else}
-<button {...rest} {type} class={`${base} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()} {title}
+<button {...rest} {type} class={`${base} ${quietClass} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()} {title}
   disabled={disabled || busy} aria-pressed={pressed} {onclick}>
   {#if busy}<Spinner size={px - 2} />{:else if icon}<Icon name={icon} size={px} />{/if}{@render children()}
 </button>
