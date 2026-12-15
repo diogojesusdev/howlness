@@ -1490,7 +1490,7 @@ const kindLabel = $derived(session && !lead
                       </div>
                     {/each}
                   {:else if !folded}
-                    <div class="hl-user-text" class:hl-struck={cancelledId}>{#if item.attachments?.length}<PromptText text={item.text} attachments={item.attachments} />{:else}<Markdown text={item.text} />{/if}</div>
+                    <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown text={item.text} attachments={item.attachments ?? []} /></div>
                   {/if}
                 {:else if store.rewindEditing === item.id}
                   <div class="hl-rewind-edit">
@@ -1504,7 +1504,7 @@ const kindLabel = $derived(session && !lead
                     </div>
                   </div>
                 {:else}
-                  <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText text={item.text} attachments={item.attachments ?? []} /></div>
+                  <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown text={item.text} attachments={item.attachments ?? []} /></div>
                 {/if}
                 {#if item.quotes?.length && !item.from}
                   <div class="hl-chips">
@@ -1608,7 +1608,7 @@ const kindLabel = $derived(session && !lead
             <div class="ws-msg-user">
               <div class="ws-bubble ws-bubble-cancelled">
                 <span class="ws-msg-label">cancelled</span>
-                <div class="hl-user-text hl-struck"><PromptText text={item.text} attachments={item.attachments ?? []} /></div>
+                <div class="hl-user-text hl-struck"><PromptText markdown text={item.text} attachments={item.attachments ?? []} /></div>
                 <div class="hl-cancelled-actions">
                   <Button size="sm" onclick={() => editAndResend(item)}><Icon name="pencil" size={12} />Edit and resend</Button>
                   <Button size="sm" onclick={() => store.deleteTimelineItem(item.id)}><Icon name="trash" size={12} />Delete</Button>
@@ -1976,7 +1976,9 @@ const kindLabel = $derived(session && !lead
   .hl-user-text { white-space: pre-wrap; }
   /* Messages from other sessions and the app are markdown: the prose lays itself out. */
   .hl-user-text :global(.hl-prose) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
-  .hl-user-text :global(.hl-prose code), .hl-notice-step :global(.hl-prose code) { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+  .hl-user-text :global(.hl-prose :not(pre) > code), .hl-notice-step :global(.hl-prose :not(pre) > code) { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+  /* A fenced block keeps its lines and indentation (its box scrolls sideways), also inside a prompt's pre-wrap. */
+  .hl-user-text :global(.hl-prose pre), .hl-user-text :global(.hl-prose pre code) { white-space: pre; }
   .hl-notice, .hl-notice-work, .hl-notice-step { min-width: 0; overflow-wrap: anywhere; }
   .hl-user-text :global(.hl-prose > :first-child), .hl-notice-step :global(.hl-prose > :first-child) { margin-top: 0; }
   .hl-user-text :global(.hl-prose > :last-child), .hl-notice-step :global(.hl-prose > :last-child) { margin-bottom: 0; }
