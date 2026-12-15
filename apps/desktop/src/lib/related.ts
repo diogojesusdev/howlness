@@ -27,17 +27,20 @@ export const RELATION_LABEL: Record<Relation, string> = {
  */
 export const LIVE_TURN = 'live-turn';
 
-/** The session tools whose call names other sessions, and what the card under the call says about them. */
-const SESSION_TOOLS: Record<string, { note: string; relation: Relation }> = {
-  start_session: { note: 'Started', relation: 'launched' },
-  message_session: { note: 'Messaged', relation: 'messaged' },
-  wait_for_session: { note: 'Waiting on', relation: 'followed' },
-  watch_session: { note: 'Watching', relation: 'followed' },
-  read_session: { note: 'Read', relation: 'followed' },
-  read_session_artifacts: { note: 'Read artifacts of', relation: 'followed' },
-  configure_session: { note: 'Configured', relation: 'followed' },
-  rename_session: { note: 'Renamed', relation: 'followed' },
-  archive_sessions: { note: 'Archived', relation: 'followed' },
+/**
+ * The session tools whose call names other sessions, and how the call touched them. The row under the call shows no
+ * label of its own: the tool row above already says `message_session` or `rename_session`.
+ */
+const SESSION_TOOLS: Record<string, Relation> = {
+  start_session: 'launched',
+  message_session: 'messaged',
+  wait_for_session: 'followed',
+  watch_session: 'followed',
+  read_session: 'followed',
+  read_session_artifacts: 'followed',
+  configure_session: 'followed',
+  rename_session: 'followed',
+  archive_sessions: 'followed',
 };
 const SESSION_TOOL_NAME = new RegExp(`(?:^|__|-|\\.)(${Object.keys(SESSION_TOOLS).join('|')})$`);
 const idOfRef = (value: unknown) => {
@@ -46,8 +49,6 @@ const idOfRef = (value: unknown) => {
 };
 
 export interface ToolSessions {
-  /** What the card under the call says: "Waiting on", "Started"… */
-  note: string;
   relation: Relation;
   ids: string[];
 }
@@ -69,7 +70,7 @@ export function toolSessions(item: Extract<TimelineItem, { kind: 'tool' }>): Too
     if (started) ids.add(started);
   }
   ids.delete('');
-  return ids.size ? { ...SESSION_TOOLS[tool]!, ids: [...ids] } : null;
+  return ids.size ? { relation: SESSION_TOOLS[tool]!, ids: [...ids] } : null;
 }
 
 const time = (value: string | null | undefined) => Date.parse(value ?? '') || 0;

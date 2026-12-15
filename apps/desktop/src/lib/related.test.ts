@@ -14,7 +14,7 @@ const tool = (id: string, at: string, name: string, args: unknown, resultText?: 
 describe('toolSessions', () => {
   it('reads the sessions a session tool names, links included', () => {
     expect(toolSessions(tool('t1', '', 'wait_for_session', { session_id: 'howlness://session/abc-123', until: 'idle' })))
-      .toEqual({ note: 'Waiting on', relation: 'followed', ids: ['abc-123'] });
+      .toEqual({ relation: 'followed', ids: ['abc-123'] });
     expect(toolSessions(tool('t2', '', 'archive_sessions', { session_ids: ['a1', 'howlness:session/b2'] }))?.ids).toEqual(['a1', 'b2']);
     expect(toolSessions(tool('t3', '', 'mcp__howlness__message_session', { session_id: 'x9', text: 'hi' }))?.relation).toBe('messaged');
   });

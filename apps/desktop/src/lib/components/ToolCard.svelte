@@ -136,13 +136,13 @@ const elapsedMs = $derived.by(() => {
   </div>
 </details>
 {#if touched}
-  <div class="hl-tool-sessions"><RelatedSessions refs={touched.ids.map((id) => ({ id }))} note={touched.note} /></div>
+  <div class="hl-tool-sessions"><RelatedSessions refs={touched.ids.map((id) => ({ id }))} compact /></div>
 {/if}
 <ImagePreview file={preview} onClose={() => (preview = null)} />
 
 <style>
   .hl-tool.pending { margin-left: -2px; border-left: 2px solid var(--primary); }
-  .hl-tool-sessions { margin: -2px 0 4px 14px; }
+  .hl-tool-sessions { margin: -1px 0 2px 14px; }
   /* The go-to control sits in the row itself, small, so a call costs no extra line. */
   .hl-tool :global(.hl-tool-goto) { flex: none; width: 18px; height: 18px; min-width: 0; padding: 0; margin: -2px 0; }
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }

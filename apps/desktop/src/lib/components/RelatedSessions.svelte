@@ -9,37 +9,52 @@ import StateMark from './StateMark.svelte';
 /**
  * "Related sessions" under a reply: a button per session the reply launched, messaged, linked or mentions.
  * A click opens it; the button shows what is useful at a glance (state, relation, the OpenSpec change it
- * works on, progress and last activity) — never the backend, the model or the branch.
+ * works on and progress) — never the backend, the model or the branch. Last activity stays in the tooltip: at the
+ * card's width a time at the end of the meta row wraps onto a line of its own for very little.
+ *
+ * `compact` draws the same row as a one-liner with no box and no label, for the sessions a session tool named under
+ * its call: there the tool row above already says what happened.
  */
-let { refs, note = 'Related sessions' }: { refs: Array<RelatedRef | { id: string; relation?: Relation }>; note?: string } = $props();
+let { refs, note = 'Related sessions', compact = false }: {
+  refs: Array<RelatedRef | { id: string; relation?: Relation }>; note?: string; compact?: boolean;
+} = $props();
 
 const rows = $derived(refs.map((ref) => {
   const session = store.session(ref.id);
   return { ref, session, info: session ? relatedInfo(session) : null };
 }));
+
+/** The card's tooltip: what it is and when it last did something (the time is not on the card itself). */
+const tooltip = (title: string, info: { stateLabel: string; activityAt: string }) =>
+  [title, info.stateLabel, info.activityAt ? `Last active ${fmtTime(info.activityAt)}` : ''].filter(Boolean).join('\n');
 </script>
 
-<div class="hl-related" role="group" aria-label={note}>
-  <span class="hl-related-label">{note}</span>
+<div class="hl-related" class:compact role="group" aria-label={note}>
+  {#if !compact}<span class="hl-related-label">{note}</span>{/if}
   <div class="hl-related-list">
     {#each rows as { ref, session, info } (ref.id)}
       {#if session && info}
         <button type="button" class="hl-rel-card" class:needs={info.state === 'needs'} class:failed={info.state === 'error'}
-          title={`${session.title}\n${info.stateLabel}`} onclick={() => store.openSession(session.scopeId, session.id)}>
+          title={tooltip(session.title, info)} onclick={() => store.openSession(session.scopeId, session.id)}>
           <span class="hl-rel-head">
             <StateMark state={stateMark(session)} seed={session.id} />
             {#if session.emoji}<span aria-hidden="true">{session.emoji}</span>{/if}
             <span class="hl-rel-title">{session.title || 'Untitled session'}</span>
-            {#if info.stage}<span class="hl-rel-stage" title={`OpenSpec stage ${info.stage}`}>{info.stage}</span>{/if}
+            {#if compact}
+              <span class={`hl-rel-state ${info.state}`}>{info.stateLabel}</span>
+            {:else if info.stage}
+              <span class="hl-rel-stage" title={`OpenSpec stage ${info.stage}`}>{info.stage}</span>
+            {/if}
             <Icon name="arrow-up-right" size={12} />
           </span>
-          <span class="hl-rel-meta">
-            <span class={`hl-rel-state ${info.state}`}>{info.stateLabel}</span>
-            {#if ref.relation}<span>{RELATION_LABEL[ref.relation]}</span>{/if}
-            {#if info.where}<span>{info.where}</span>{/if}
-            {#if info.progress}<span>{info.progress}</span>{/if}
-            <span class="hl-rel-time">{fmtTime(info.activityAt)}</span>
-          </span>
+          {#if !compact}
+            <span class="hl-rel-meta">
+              <span class={`hl-rel-state ${info.state}`}>{info.stateLabel}</span>
+              {#if ref.relation}<span>{RELATION_LABEL[ref.relation]}</span>{/if}
+              {#if info.where}<span>{info.where}</span>{/if}
+              {#if info.progress}<span>{info.progress}</span>{/if}
+            </span>
+          {/if}
         </button>
       {:else}
         <button type="button" class="hl-rel-card" disabled title="This session is not available any more">
@@ -68,5 +83,11 @@ const rows = $derived(refs.map((ref) => {
   .hl-rel-state.running { color: #a4c04a; }
   .hl-rel-state.needs { color: var(--warn); }
   .hl-rel-state.error { color: var(--error); }
-  .hl-rel-time { margin-left: auto; color: var(--faint); }
+  /* Under a session tool's call: one line per session, no box, no label — the tool row above is the label. */
+  .hl-related.compact { border: 0; padding: 0; gap: 0; background: none; }
+  .hl-related.compact .hl-related-list { grid-template-columns: 1fr; gap: 0; }
+  .hl-related.compact .hl-rel-card { display: block; gap: 0; padding: 1px 2px; border: 0; font-size: 11.5px; }
+  .hl-related.compact .hl-rel-card:hover:not(:disabled) { background: rgba(240, 228, 212, 0.05); }
+  .hl-related.compact .hl-rel-card.needs, .hl-related.compact .hl-rel-card.failed { border: 0; }
+  .hl-related.compact .hl-rel-title { font-weight: 400; color: var(--muted); }
 </style>
