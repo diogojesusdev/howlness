@@ -187,7 +187,7 @@ $effect(() => {
 });
 
 const DENSITY_HELP: Record<Density, string> = {
-  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; reasoning and the hook rows that changed nothing are hidden, and each step group keeps one short line of what the agent said first. Click a line to open its steps.',
+  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; reasoning is hidden, and so are the hook rows that only passed (a hook row that refused, failed, sent work back or asked you still shows). Each step group keeps one short line of what the agent said first; click a line to open its steps.',
   full: 'Verbose is on: every step, reasoning, compaction and hook row shows.'
 };
 

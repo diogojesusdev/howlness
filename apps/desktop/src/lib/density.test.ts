@@ -39,25 +39,29 @@ describe('parseDensity', () => {
 });
 
 describe('isQuietItem', () => {
-  it('drops reasoning, compactions and the hook rows that changed nothing below full, and never a tool call', () => {
+  it('drops reasoning, compactions and hook rows with nothing to answer for below full, and never a tool call', () => {
     for (const density of ['focus'] as Density[]) {
       expect(isQuietItem(thinking, density)).toBe(true);
       expect(isQuietItem({ kind: 'compaction', id: 'c', at }, density)).toBe(true);
-      expect(isQuietItem(hook(['nothing']), density)).toBe(true);
-      expect(isQuietItem(hook(['nothing', 'nothing']), density)).toBe(true);
+      for (const outcome of ['nothing', 'allowed', 'noted', 'acted', 'changed', 'rewritten', 'skipped'] as HookOutcomeKind[]) {
+        expect(isQuietItem(hook([outcome]), density)).toBe(true);
+        expect(isQuietItem(hook(['nothing', outcome]), density)).toBe(true);
+      }
       expect(isQuietItem(tool('read'), density)).toBe(false);
       expect(isQuietItem(next, density)).toBe(false);
     }
     expect(isQuietItem(thinking, 'full')).toBe(false);
-    expect(isQuietItem(hook(['nothing']), 'full')).toBe(false);
+    for (const outcome of ['nothing', 'noted', 'denied'] as HookOutcomeKind[]) expect(isQuietItem(hook([outcome]), 'full')).toBe(false);
   });
 
-  it('keeps every hook row that did something, refused something, or is still running', () => {
-    for (const outcome of ['denied', 'failed', 'noted', 'acted', 'changed', 'rewritten', 'redo', 'asked', 'allowed'] as HookOutcomeKind[]) {
+  it('keeps every hook row that refused, broke, sent work back, asked the user or is still running', () => {
+    for (const outcome of ['denied', 'failed', 'redo', 'asked'] as HookOutcomeKind[]) {
       expect(isQuietItem(hook([outcome]), 'focus')).toBe(false);
       expect(isQuietItem(hook(['nothing', outcome]), 'focus')).toBe(false);
+      expect(isQuietItem(hook([outcome, 'noted']), 'focus')).toBe(false);
     }
     expect(isQuietItem(hook(['running']), 'focus')).toBe(false);
+    expect(isQuietItem(hook(['noted', 'running']), 'focus')).toBe(false);
   });
 });
 

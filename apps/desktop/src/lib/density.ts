@@ -1,11 +1,11 @@
-import type { TimelineItem } from '@howlness/protocol';
+import type { HookOutcomeKind, TimelineItem } from '@howlness/protocol';
 import { toolSessions } from './related';
 
 /**
  * How much of the agent's work the chat shows. Every step keeps the full history of tool calls: a mode changes how
  * densely it is drawn, never whether a tool call can be found again.
  * - focus: each turn's work is one folded line (counts, plus the tools used); open it to read the steps;
- * - full ("verbose" in the UI): nothing merged or hidden, reasoning and compactions included.
+ * - full ("verbose" in the UI): nothing merged or hidden, reasoning, compactions and every hook row included.
  */
 export type Density = 'focus' | 'full';
 
@@ -52,18 +52,25 @@ export function isMergeableRead(item: TimelineItem): item is ToolItem {
 }
 
 /**
- * A hook row that brings no news: no run is still going and every one ended in `nothing`. A refused or failed call,
- * anything a hook changed, sent back or asked, and a live run all stay visible below `full` — they explain why the
- * thread does what it does.
+ * The hook outcomes the reader has to answer for: a refusal (the call did not run), a hook that broke or timed out (the
+ * call went on without it), work sent back to the agent, and a question the hook put to the user. Everything else a hook
+ * can do — pass, note, act, change the args, rewrite the answer, change nothing — leaves the thread as it stands, and the
+ * tool card or the message already shows the result: those rows are the working history, not news.
+ */
+const TROUBLESOME: ReadonlySet<HookOutcomeKind> = new Set<HookOutcomeKind>(['denied', 'failed', 'redo', 'asked']);
+
+/**
+ * A hook row with nothing to answer for: no run is still going and none refused, failed, sent work back or asked the
+ * user. Below `full` these are dropped with the reasoning; above it every row shows.
  */
 export function isQuietHook(item: Extract<TimelineItem, { kind: 'hook' }>): boolean {
-  return item.runs.every((run) => run.state !== 'running' && run.outcome === 'nothing');
+  return !item.runs.some((run) => run.state === 'running' || TROUBLESOME.has(run.outcome));
 }
 
 /**
- * Whether the mode drops a timeline row. Below `full` only the rows that say nothing on their own are dropped — reasoning,
- * compactions and the hook rows that changed nothing: tool calls, questions, approvals, sub-agents, errors, next steps
- * and session cards are never noise.
+ * Whether the mode drops a timeline row. Below `full` only the rows with nothing to answer for are dropped — reasoning,
+ * compactions and the hook rows that only passed: tool calls, questions, approvals, sub-agents, errors, next steps and
+ * session cards are never noise.
  */
 export function isQuietItem(item: TimelineItem, density: Density): boolean {
   if (density === 'full') return false;
