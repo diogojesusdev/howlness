@@ -266,6 +266,9 @@ body { overflow: hidden; }
 
 /* ---------- metrics ---------- */
 .hl-metrics { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 11px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .05em; padding: 0 2px; }
+.hl-metrics { gap: 0 10px; line-height: 1.2; padding: 0 2px; }
+/* The info button would otherwise make this strip a whole small control (24px) tall for a 11px line of text. */
+.hl-metrics .ws-btn-tiny.ws-btn-icon { width: 16px; min-width: 16px; height: 16px; min-height: 16px; }
 .hl-metrics .hl-metric-strong { color: var(--muted); }
 .hl-ctx { width: 64px; height: 4px; background: var(--border); display: inline-block; }
 .hl-ctx i { display: block; height: 100%; background: var(--primary); }

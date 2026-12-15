@@ -1976,7 +1976,7 @@ const kindLabel = $derived(session && !lead
   .hl-fold-toggle:hover { opacity: 1; }
   .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-fold-preview:hover { color: var(--text); }
-  .hl-composer-wrap { display: grid; gap: 2px; }
+  .hl-composer-wrap { display: grid; gap: 0; }
   /* A waiting question sits just under the live strip, where the reader is looking. It scrolls inside itself when the
      answer form is tall, so it never takes the whole window. */
   .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; }
