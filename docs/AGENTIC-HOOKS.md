@@ -204,7 +204,7 @@ All of H1–H6 are in. Where the code went, and what differs from the plan:
 
 ## 9. Lighter hooks, visible timing, an easier builder (design, 2026-12-15)
 
-Decided with the user on 2026-12-15. Not built yet; milestones in §9.8.
+Decided with the user on 2026-12-15. Built the same day, with the changes listed in §9.9; milestones in §9.8.
 
 **Why.** As built (§8), every hook on a trigger is awaited one after another, so even a hook that only leaves a
 note holds up the tool call or the answer. Any hook with a prompt costs a model call or a hidden session, even when
@@ -304,7 +304,8 @@ The editor guides the user from what they want to the settings, instead of start
 
 1. **Recipes.** Next to the brainstorm composer, a gallery of starting points taken from §6 (Secret guard, Format
    before commit, Remind after edits, Spec check before answering, Notify on long turns…). A recipe opens the editor
-   prefilled and installs nothing until the user saves, so "howlness ships no hooks" still holds.
+   prefilled and installs nothing until the user saves. (Superseded by §9.9: howlness now ships twelve hooks, all
+   off.)
 2. **A sentence, not a form.** The editor has three steps:
    - **When:** the trigger and its filters.
    - **Check:** the run mode cards with cost and delay, then the prompt or fixed texts.
@@ -362,3 +363,45 @@ The editor guides the user from what they want to the settings, instead of start
 | H9 | Hook references | `hookvar` / `hook` kinds and the **Agentic hooks** group; editor chips with a per-trigger list; `{{…}}` alias and conversion; unit |
 | H10 | Builder | Recipes, three-step editor, mode cards, `describeHook`, inline lint, Try it (dry run), list stats; checked in the desktop window |
 | H11 | Agents | Skill update, `agentic_hooks` tool on PI and Copilot, Review with an agent, `/hooks` in the chat composer |
+
+### 9.9 As built (2026-12-15)
+
+Decided with the user while building, and different from §9.1–§9.8:
+
+- **Six run modes, not four.** `HOOK_RUN_MODES` in `packages/protocol/src/hooks.ts` holds each mode's label, a
+  plain-words summary and its cost; the editor shows them as cards, and `resolveRunAs()` turns `auto` into one.
+
+  | `runAs` | Card title | What runs |
+  |---|---|---|
+  | `inline` | Reminder | Nothing: the fixed texts, values filled in, go into the session's loop |
+  | `self-check` | Ask the agent | The prompt goes to the session's agent as a `<hook_reminder>` note (`#hookNotes`); never waits |
+  | `self-check-wait` | Ask the agent and wait | The same reminder, but the turn does not end until the agent has answered it: PI steers it into the running turn or refuses the answer once; Copilot refuses the answer once and the reminder goes with the next prompt |
+  | `context-check` | Context check | One side call to the hook model with the session's recent conversation (PI `completeText`). On Copilot it runs as Quick check |
+  | `oneshot` | Quick check | Unchanged. On Copilot it stays a hidden ACP session |
+  | `session` | Full check | Unchanged |
+
+  The lint rejects `wait: no` with a blocking action, and a `self-check` mode with a blocking action.
+- **Howlness ships hooks** (reverses AH1 and §9.6 step 1). Twelve hooks in `apps/engine/src/features/hooks/builtin.ts`,
+  every one **off** until the user turns it on: `secret-guard`, `no-force-push`, `run-tests-after-edits`,
+  `keep-tasks-ticked`, `verify-before-done`, `answer-matches-the-spec`, `notify-long-turn`, `review-diff-before-commit`,
+  `validate-the-change`, `dont-archive-unverified`, `context-almost-full`, `budget-warning`. Each carries a tag (any
+  session, coding, OpenSpec). They are the `builtin` origin: read-only, listed under **Howlness** in Configure → Hooks,
+  and switched on or off there (the switch is kept in the data folder). **Copy to my hooks** writes a user file with the
+  same id, and the user's copy replaces the shipped one (the shipped row says "your copy runs").
+- **Every value, always.** The hook model always gets every value of the trigger plus the session references in one
+  values block, whether or not the prompt names them. `⟦hookvar:name⟧` (the editor's insert buttons) and `{{name}}` both
+  fill in a value in place.
+- **Per-workspace switch.** Workspace settings → Capabilities has an **Agentic hooks** tab, like skills, agents and MCP
+  servers: On/Off per hook, "overrides global" and a reset arrow (scope capability kind `hook`, keyed by origin).
+- **Configure → Hooks.** The card is called **Hooks**, with **Your library** and **Howlness** tabs. Rows show the
+  triggers, mode, whether the session waits, the frequency and the tag. **Build a hook manually instead** opens an empty
+  editor next to the brainstorm composer. Shipped hooks open read-only in the editor with **Copy to my hooks**. **Try
+  it** runs the draft dry (`POST /api/hooks/dry-run`) against sample values.
+- **Chat row.** Each hook shows a spinner and a live timer while it runs and its duration after; the row ends with the
+  total and whether the session was held ("held 1.2s") or not ("background · 1.2s"). The run dialog shows the mode,
+  whether the session waited, and "dry run".
+
+Not built (left for later): the read-only `agentic_hooks` session tool and **Review with an agent** (§9.7), the
+recipe gallery (the shipped hooks take its place), picking a recent real event in Try it, the *Running hooks…*
+session status, and the last-week stats on list rows. Shortcuts taken: `dont-archive-unverified` is a fixed refusal
+with a reminder as its reason, and `keep-tasks-ticked` has no `when` filter.

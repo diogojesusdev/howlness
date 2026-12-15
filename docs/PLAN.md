@@ -565,12 +565,12 @@ Agentic hooks (2026-12-14), decided with the user; full design, spike results an
 
 | # | Question | Decision |
 |---|---|---|
-| AH1 | What are they? | User-defined prompts or commands on session triggers (tool calls, the final answer, budgets, git, schedules…) that may allow, deny, rewrite, redo or act; howlness ships none. |
+| AH1 | What are they? | User-defined prompts or commands on session triggers (tool calls, the final answer, budgets, git, schedules…) that may allow, deny, rewrite, redo or act. Howlness ships twelve, all off (2026-12-15, [§9.9](AGENTIC-HOOKS.md#99-as-built-2026-12-15)). |
 | AH2 | Where are they kept? | `~/.howlness/customize/agentic-hooks/*.hook.md`; `~/.howlness/customize` becomes the home of agents, skills and MCP servers too (copied once from the data folder, which stays as a fallback). |
 | AH3 | Failure | Fail-open: a broken or slow hook is skipped and the chat says so. |
 | AH4 | Default hook model | `auto`: Claude Haiku, then Gemini Flash, then GPT mini (Copilot: Haiku, then GPT mini); effort low, 64k context, no tools, 60 s. |
-| AH5 | Lighter hooks (2026-12-15, [§9](AGENTIC-HOOKS.md#9-lighter-hooks-visible-timing-an-easier-builder-design-2026-12-15)) | Run modes `inline` / `self-check` (the session's own agent gets a reminder) / `oneshot` / `session`; the session waits only for hooks that can block; a `frequency` throttle. |
-| AH6 | Timing and building | Hook rows show live and total time. Values are `⟦hookvar:…⟧` references in a new **Agentic hooks** menu group instead of `{{…}}`. A guided editor (recipes, mode cards, summary, lint, dry run). Agents build and review hooks with the skill and a read-only `agentic_hooks` tool. |
+| AH5 | Lighter hooks (2026-12-15, [§9](AGENTIC-HOOKS.md#9-lighter-hooks-visible-timing-an-easier-builder-design-2026-12-15)) | Run modes `inline` / `self-check` / `self-check-wait` (the session's own agent gets a reminder) / `context-check` / `oneshot` / `session`; the session waits only for hooks that can block; a `frequency` throttle. Built 2026-12-15 (§9.9). |
+| AH6 | Timing and building | Hook rows show live and total time. Values are `⟦hookvar:…⟧` references in a new **Agentic hooks** menu group instead of `{{…}}`. A guided editor (mode cards, summary, lint, dry run). Agents build and review hooks with the skill; the read-only `agentic_hooks` tool and recipes are not built yet. |
 
 ## 14. Implementation status (0.1)
 
@@ -595,7 +595,8 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Tests: unit (engine + SPA), one-engine integration flows, Playwright E2E (system Chrome, mock provider) | shipped |
 | Electron shell: window, tray, notifications, engine supervisor, OS-encrypted key (replaced the Tauri shell, 2026-12-09) | shipped |
 | Packaging (`npm run package`: engine bundle, page, shell, NSIS installer) | shipped; the Windows installer itself is unverified (built only as an unpacked Linux app) |
-| Agentic hooks (Configure → Agentic hooks, every trigger of [AGENTIC-HOOKS.md](AGENTIC-HOOKS.md)) and `~/.howlness/customize` | shipped |
+| Agentic hooks (Configure → Hooks, every trigger of [AGENTIC-HOOKS.md](AGENTIC-HOOKS.md)) and `~/.howlness/customize` | shipped |
+| Lighter hooks: six run modes, wait, frequency, twelve shipped hooks (off), live timing, per-workspace switch ([§9.9](AGENTIC-HOOKS.md#99-as-built-2026-12-15)) | shipped; Copilot and real-model paths unverified |
 
 Deliberate deviations: Node is a prerequisite for development only (the installed app runs the engine on Electron's Node), a deterministic mock provider exists for offline
 development and tests, sessions use PI's own JSONL store plus an engine-written UI timeline, and fork is available in PI
