@@ -589,6 +589,8 @@ async function main(): Promise<void> {
         contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
         worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
         mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
+        /** The OpenSpec change this session belongs to (a UI action of that change starts it). */
+        openspec?: { change?: string; stage?: string | null } | null;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
       if (input.kind === 'orchestrator') throw new HttpError(400, 'the orchestrator is opened with POST /api/scopes/:id/orchestrator: a workspace has exactly one');
@@ -611,6 +613,9 @@ async function main(): Promise<void> {
         mcp: Array.isArray(input.mcp) ? input.mcp : undefined,
         approvals: input.approvals ?? null,
         worktree: input.worktree === true,
+        ...(scope.openspec && typeof input.openspec?.change === 'string' && input.openspec.change
+          ? { openspec: { change: input.openspec.change, stage: typeof input.openspec.stage === 'string' ? input.openspec.stage : null } }
+          : {}),
       });
       return created.summary;
     })

@@ -10,7 +10,9 @@ import { OpenSpecDetector } from './detect.js';
 import { openspecScopeHooks, warmDetection } from './scopeHooks.js';
 import { changeDetail } from './changes.js';
 import { registerEnvRoutes, type EnvSummaries } from './env-routes.js';
-import { LocalEnvs } from '../../env/localenv.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { LocalEnvs, MANIFEST, readManifest } from '../../env/localenv.js';
 import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
@@ -23,6 +25,7 @@ import { registerRepoRoutes } from './repo-routes.js';
 import { gatherReport, registerReportRoute } from './report-gather.js';
 import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
+import { ENV_RUNBOOK_STAGE } from './env-stage.js';
 import { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { OpenSpecState } from './state.js';
@@ -237,6 +240,27 @@ export function registerOpenSpec(
     for (const { scopeId, change } of pending.values()) publish(scopeId, change);
     pending.clear();
   };
+  /**
+   * A session that only writes the environment (the Local env and Feature env stages, and "Regenerate with AI" for a
+   * repo's runbook) is archived once it has written a usable env.json since it started. One that did not stays where
+   * it is: the user has to look at why.
+   */
+  const ENV_SESSION_STAGES = new Set(['Local env', 'Feature env', ENV_RUNBOOK_STAGE]);
+  const archiveWhenEnvWritten = async (sessionId: string): Promise<void> => {
+    try {
+      const record = deps.sessions.record(sessionId);
+      const tag = record?.openspec;
+      if (!record || record.archivedAt || !tag?.stage || !ENV_SESSION_STAGES.has(tag.stage)) return;
+      const dir = runner.envFolder(record.scopeId, tag.change);
+      const { manifest } = await readManifest(dir);
+      if (!manifest) return;
+      const written = await fs.stat(path.join(dir, MANIFEST)).catch(() => null);
+      if (!written || written.mtimeMs < Date.parse(record.createdAt)) return;
+      deps.sessions.archive(sessionId, true, { system: true });
+    } catch {
+      // Nothing is archived on doubt.
+    }
+  };
   const unsubscribe = deps.hub.subscribe((event) => {
     if (event.type === 'run.start') {
       turns.started(event.sessionId, event.runId);
@@ -244,6 +268,7 @@ export function registerOpenSpec(
     }
     if (event.type === 'run.end') {
       const { sessionId, reason } = event;
+      if (reason === 'done') void archiveWhenEnvWritten(sessionId);
       const late = setTimeout(() => {
         void runner.checkFinished(sessionId, reason === 'done')
           .then((result) => { if (result) publish(result.scopeId, result.change); })

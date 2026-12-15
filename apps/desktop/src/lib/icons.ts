@@ -80,6 +80,7 @@ import {
   Paperclip,
   Pause,
   Pencil,
+  FastForward,
   Play,
   Lock,
   Plug,
@@ -214,6 +215,8 @@ export const ICONS = {
   pause: Pause,
   pencil: Pencil,
   play: Play,
+  /** Start every service of a list at once (two play triangles). */
+  'play-all': FastForward,
   lock: Lock,
   plug: Plug,
   plus: Plus,

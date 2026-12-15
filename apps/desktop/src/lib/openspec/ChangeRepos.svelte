@@ -137,9 +137,9 @@ const remoteServices = $derived((envStatus?.services ?? []).filter((service) => 
 const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.type === 'configmap'));
 const unchecked = $derived(clusterLinks.filter((link) => !link.hasCheck));
 const featureWorking = $derived(!!featureEnv?.running);
+const startAllShown = $derived(!!repos && !locked && !!envStatus?.canStartAll && mode !== 'feature');
 const codeMenuShown = $derived(!!repos && !locked && (
-  (!!envStatus?.canStartAll && mode !== 'feature')
-  || (!!featureEnv && mode === 'feature')
+  (!!featureEnv && mode === 'feature')
   || (clusterLinks.length > 0 && mode === 'feature')));
 
 /** Read the cluster settings: the app runs the check scripts itself; the links without one are read by a session. */
@@ -340,15 +340,15 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </Menu>
       </Popover>
     {/if}
+    {#if startAllShown}
+      <IconButton quiet icon="play-all" size="sm" label="Start all services" disabled={!!env.busy} onclick={() => void env.start(null)} />
+    {/if}
     {#if codeMenuShown}
       <Popover label="Code actions" align="end" bind:open={codeMenu}>
         {#snippet trigger({ open, toggle })}
           <IconButton quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
         {/snippet}
         <Menu>
-          {#if envStatus?.canStartAll && mode !== 'feature'}
-            <MenuItem disabled={!!env.busy} title="Run env.json's start command (it skips what already runs)" onclick={() => { codeMenu = false; void env.start(null); }}><Icon name="play" size={14} />Start all services</MenuItem>
-          {/if}
           {#if featureEnv && envStatus?.manifest && envStatus.services.length >= 2}
             <MenuItem disabled={!!env.busy || featureWorking} title="A Feature env session makes one service call another (local or in the cluster) and records the link in env.json" onclick={() => { codeMenu = false; openPair(); }}><Icon name="link-2" size={14} />Link services…</MenuItem>
           {/if}

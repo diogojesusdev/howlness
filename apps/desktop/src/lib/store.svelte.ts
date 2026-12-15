@@ -1333,8 +1333,12 @@ class Store {
     return api.get<SessionUsage>(`/api/sessions/${id}/usage`);
   }
 
+  /** The OpenSpec change the draft session will belong to, when a button of that change opened it. */
+  draftChange: { change: string; stage: string } | null = null;
+
   newSessionDraft(): void {
     if (!this.scopeId) return;
+    this.draftChange = null;
     this.sessionId = null;
     this.resetChat();
     const settings = this.app?.settings;
@@ -1359,7 +1363,7 @@ class Store {
    * the scope first, then open the draft. Nothing is cloned or fetched yet; the
    * engine does that when the first message starts the session.
    */
-  newSessionIn(scopeId: string): void {
+  newSessionIn(scopeId: string, belongsTo: { change: string; stage: string } | null = null): void {
     if (!this.app?.scopes.some((scope) => scope.id === scopeId)) return;
     if (this.scopeId !== scopeId) {
       this.scopeId = scopeId;
@@ -1369,6 +1373,7 @@ class Store {
     }
     this.scopeView = 'sessions';
     this.newSessionDraft();
+    this.draftChange = belongsTo;
   }
 
   /**
@@ -1561,7 +1566,9 @@ class Store {
       mode: this.picks.mode,
       skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
       approvals: this.picks.approvals,
+      ...(this.draftChange ? { openspec: this.draftChange } : {}),
     });
+    this.draftChange = null;
     await this.refreshState();
     this.draft = null;
     await this.selectSession(session.id);

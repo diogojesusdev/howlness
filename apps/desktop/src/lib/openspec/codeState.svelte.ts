@@ -201,7 +201,7 @@ export class ChangeEnv {
       current: doc.source === 'new' ? '' : doc.text,
     });
     this.doc = null;
-    store.newSessionIn(this.#scopeId);
+    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook' } : null);
     store.prefillComposer(null, prompt);
   }
 

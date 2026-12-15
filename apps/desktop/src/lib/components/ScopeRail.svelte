@@ -662,6 +662,37 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@render sessionMenu(session, 'session', session.title || 'Untitled session')}
 {/snippet}
 
+{#snippet archivedOfGroup(scope: Scope, group: RailGroup)}
+  {@const groupDone = groupArchived(group)}
+  {@const doneKey = `${scope.id}\n${group.key}\narchived`}
+  {@const describe = selectingFor === scope.id ? undefined : group.describe}
+    {#if groupDone.length > 0}
+      <li class="hz-sess-archived">
+        <button type="button" class="hz-archived-toggle" aria-expanded={!!archivedOpen[doneKey]}
+          onclick={() => (archivedOpen = { ...archivedOpen, [doneKey]: !archivedOpen[doneKey] })}>
+          <Icon name={archivedOpen[doneKey] ? 'chevron-down' : 'chevron-right'} size={11} />
+          <span>Archived</span>
+          <span class="hz-sess-count">{groupDone.length}</span>
+        </button>
+        <button type="button" class="hz-archived-clear" disabled={bulkBusy === doneKey}
+          aria-label={`Delete all ${groupDone.length} archived session${groupDone.length === 1 ? '' : 's'} of ${group.label}`}
+          title={`Delete all archived sessions of ${group.label}`}
+          onclick={() => void deleteArchived(scope, groupDone, doneKey, group.label)}>
+          {#if bulkBusy === doneKey}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}
+        </button>
+      </li>
+      {#if archivedOpen[doneKey]}
+        {#each groupDone as session (session.id)}
+          {#if describe}
+            {@render sessionCard(scope.id, session, describe(session), true)}
+          {:else}
+            {@render sessionRow(scope.id, session, true)}
+          {/if}
+        {/each}
+      {/if}
+    {/if}
+{/snippet}
+
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false, worker = false,
   drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
@@ -1086,35 +1117,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                             {groupDone.length > 0 ? `Nothing pending. ${groupDone.length} session${groupDone.length === 1 ? ' is' : 's are'} archived.` : 'No session yet. Ask the change master, or start a stage.'}
                           </li>
                         {/if}
-                        {#if groupDone.length > 0}
-                          <li class="hz-sess-archived">
-                            <button type="button" class="hz-archived-toggle" aria-expanded={!!archivedOpen[doneKey]}
-                              onclick={() => (archivedOpen = { ...archivedOpen, [doneKey]: !archivedOpen[doneKey] })}>
-                              <Icon name={archivedOpen[doneKey] ? 'chevron-down' : 'chevron-right'} size={11} />
-                              <span>Archived</span>
-                              <span class="hz-sess-count">{groupDone.length}</span>
-                            </button>
-                            <button type="button" class="hz-archived-clear" disabled={bulkBusy === doneKey}
-                              aria-label={`Delete all ${groupDone.length} archived session${groupDone.length === 1 ? '' : 's'} of ${group.label}`}
-                              title={`Delete all archived sessions of ${group.label}`}
-                              onclick={() => void deleteArchived(scope, groupDone, doneKey, group.label)}>
-                              {#if bulkBusy === doneKey}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}
-                            </button>
-                          </li>
-                          {#if archivedOpen[doneKey]}
-                            {#each groupDone as session (session.id)}
-                              {#if describe}
-                                {@render sessionCard(scope.id, session, describe(session), true)}
-                              {:else}
-                                {@render sessionRow(scope.id, session, true)}
-                              {/if}
-                            {/each}
-                          {/if}
-                        {/if}
                       </ul>
                     {/if}
                   </li>
                 {/if}
+              {/each}
+              <!-- The archived sessions of the changes come last, below "Other". -->
+              {#each groups as group (group.key)}
+                {#if groupShown(group)}{@render archivedOfGroup(scope, group)}{/if}
               {/each}
             {:else}
               <!-- A row and the ones it launched are one block: dragging moves them together (see railBlocks). -->
