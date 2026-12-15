@@ -97,6 +97,8 @@ const dominantSource = $derived.by(() => {
 function pick(origin: string): void { chosen = origin; saveSubtab(kind, origin); }
 
 const resourceKind = $derived(kind === 'skill' ? 'skill' as const : 'agent' as const);
+/** What the UI calls this kind: an agent file is a persona in howlness. */
+const noun = $derived(kind === 'skill' ? 'skill' : 'persona');
 
 let editing = $state<LibraryItem | null>(null);
 let content = $state('');
@@ -156,8 +158,8 @@ function startNew(): void {
   } else {
     editState = undefined;
     readOnly = false;
-    editing = { id: '', name: 'New agent', description: '', origin: 'user', source: 'Your library', path: null };
-    content = '---\nname: New agent\ndescription: What this agent is for and when to use it.\nmodel: \nthinking: medium\n---\n\nYou are a focused agent. Say what you do, the rules that matter, and how to report back.\n';
+    editing = { id: '', name: 'New persona', description: '', origin: 'user', source: 'Your library', path: null };
+    content = '---\nname: New persona\ndescription: What this persona is for and when to use it.\nmodel: \nthinking: medium\n---\n\nYou are a focused agent. Say what you do, the rules that matter, and how to report back.\n';
   }
 }
 
@@ -173,7 +175,7 @@ async function save(): Promise<void> {
     if (editing.cli) await api.put<TrackedFileContent>('/api/edits/file', { path: editing.path, content });
     else if (editing.id) await api.put<AssetContent>(`${base}/${encodeURIComponent(editing.id)}/content`, body);
     else await api.post<AssetContent>(base, body);
-    store.toast('info', `${kind === 'skill' ? 'Skill' : 'Agent'} saved`);
+    store.toast('info', `${kind === 'skill' ? 'Skill' : 'Persona'} saved`);
     editing = null;
     await onChanged();
   } catch (error) {
@@ -279,7 +281,7 @@ async function install(overwrite = false): Promise<void> {
       overwrite,
     });
     url = '';
-    store.toast('info', `${result.kind === 'skill' ? 'Skill' : 'Agent'} "${result.name}" installed${result.replaced ? ' (replaced)' : ''}`);
+    store.toast('info', `${result.kind === 'skill' ? 'Skill' : 'Persona'} "${result.name}" installed${result.replaced ? ' (replaced)' : ''}`);
     editing = null;
     await onChanged();
   } catch (error) {
@@ -352,11 +354,11 @@ async function install(overwrite = false): Promise<void> {
   <header class="ws-group-head library-head">
     <span class="ws-group-name"><Icon name={kind === 'skill' ? 'sparkles' : 'bot'} size={14} /> {title}</span>
     <Chip variant="count">{filtering ? `${visible.length}/${items.length}` : items.length}</Chip>
-    <ResourceFilter bind:value={query} noun={`${kind}s`} />
+    <ResourceFilter bind:value={query} noun={`${noun}s`} />
     <span class="grow"></span>
-    {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={kind} onChanged={() => onChanged()} />{/if}
-    <IconButton icon="rotate-cw" label={`Read the ${kind}s again`} disabled={installing || saving} onclick={() => onChanged()} />
-    <Button disabled={installing || saving} pressed={installOpen} onclick={() => (installOpen = !installOpen)} title={`A GitHub link to a ${kind === 'skill' ? 'SKILL.md file or a skill folder' : '.agent.md file'}. Only github.com is accepted.`}>
+    {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={noun} onChanged={() => onChanged()} />{/if}
+    <IconButton icon="rotate-cw" label={`Read the ${noun}s again`} disabled={installing || saving} onclick={() => onChanged()} />
+    <Button disabled={installing || saving} pressed={installOpen} onclick={() => (installOpen = !installOpen)} title={`A GitHub link to a ${kind === 'skill' ? 'SKILL.md file or a skill folder' : '.agent.md file (a persona)'}. Only github.com is accepted.`}>
       <Icon name="arrow-down" size={12} /> Install
     </Button>
     <Button disabled={installing || saving} pressed={uploading} onclick={() => (uploading = !uploading)}>
@@ -374,7 +376,7 @@ async function install(overwrite = false): Promise<void> {
 
   {#if installOpen}
     <div class="library-install">
-      <Input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${kind} from GitHub`} />
+      <Input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${noun} from GitHub`} />
       <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace', disabled: !projectCwd && !cwd }]} value={target} onchange={(next) => { target = next as typeof target; }} ariaLabel="Install into" />
       <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
         {#if installing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={13} />{/if}
@@ -432,7 +434,7 @@ async function install(overwrite = false): Promise<void> {
   {#if items.length === 0}
     <p class="ws-faint small">Nothing here yet. Install one from a GitHub link above.</p>
   {:else if filtering && visible.length === 0}
-    <p class="ws-faint small">No {kind} matches “{query.trim()}”.</p>
+    <p class="ws-faint small">No {noun} matches “{query.trim()}”.</p>
   {/if}
 </Card>
 

@@ -92,7 +92,7 @@ const mcpTab = $derived(copilotMode && cli?.available
 
 const tabs = $derived<Array<{ id: Section; label: string; icon: 'sparkles' | 'bot' | 'plug' | 'terminal' | 'zap'; count?: number; off?: number }>>([
   { id: 'skills', label: 'Skills', icon: 'sparkles', ...skillTab },
-  { id: 'agents', label: 'Agents', icon: 'bot', count: agentItems.length, off: agentItems.filter((item) => item.disabled).length },
+  { id: 'agents', label: 'Personas', icon: 'bot', count: agentItems.length, off: agentItems.filter((item) => item.disabled).length },
   { id: 'mcp', label: 'MCP servers', icon: 'plug', ...mcpTab },
   { id: 'cli', label: 'CLI tools', icon: 'terminal' },
   { id: 'hooks', label: 'Agentic hooks', icon: 'zap', ...(store.hooksLoaded ? { count: activeHooks.length, off: activeHooks.filter((hook) => !hook.enabled).length } : {}) },
@@ -106,7 +106,7 @@ onMount(() => {
 <div class="hl-scroll configure" style="padding:8px 10px;width:100%;box-sizing:border-box;display:grid;gap:6px;max-width:1280px;margin:0 auto;align-content:start">
   <header class="configure-head">
     <h2><Icon name="wrench" size={16} /> Configure</h2>
-    <span class="ws-faint small configure-sub" title="Skills, agents, MCP servers and CLI tools that sessions can use. Changes apply to new sessions; a workspace can override any of them in its Workspace settings → Capabilities.">What sessions can use. Changes apply to new sessions; a workspace can override them in Workspace settings → Capabilities.</span>
+    <span class="ws-faint small configure-sub" title="Skills, personas, MCP servers and CLI tools that sessions can use. Changes apply to new sessions; a workspace can override any of them in its Workspace settings → Capabilities.">What sessions can use. Changes apply to new sessions; a workspace can override them in Workspace settings → Capabilities.</span>
     <span class="configure-spacer"></span>
     {#if copilotMode && cli?.available}
       <Chip tone="ok" title="As listed by the Copilot CLI">
@@ -114,7 +114,7 @@ onMount(() => {
       </Chip>
     {:else if copilot?.found}
       <Chip tone="ok" title={copilot.home}>
-        <Icon name="terminal" size={11} />Copilot found · {copilot.skills} skills · {copilot.agents} agents · {copilot.mcp} MCP
+        <Icon name="terminal" size={11} />Copilot found · {copilot.skills} skills · {copilot.agents} personas · {copilot.mcp} MCP
       </Chip>
     {:else if copilot}
       <Chip title={copilot.home}><Icon name="terminal" size={11} />Copilot folder not found</Chip>
@@ -143,14 +143,14 @@ onMount(() => {
       onChanged={() => store.refreshLibrary()} />
   {:else if section === 'agents'}
     {#if copilotMode}
-      <p class="ws-faint small configure-note" title="The Copilot CLI has no per-agent switch, so agents are managed here: Off hides one from howlness's agent list (the CLI's own /agent list is not changed).">
-        The Copilot CLI has no per-agent switch: Off hides an agent from howlness's list only (the CLI's <code>/agent</code> list is unchanged).
+      <p class="ws-faint small configure-note" title="The Copilot CLI has no per-agent switch, so personas (Copilot agents) are managed here: Off hides one from howlness's persona list (the CLI's own /agent list is not changed).">
+        The Copilot CLI has no per-agent switch: Off hides a persona from howlness's list only (the CLI's <code>/agent</code> list is unchanged).
       </p>
     {/if}
     <Library
       kind="agent"
-      title="Agents"
-      blurb="The specialist an agent session starts with. Howlness ships a few; upload your own, install from GitHub, or add .github/agents to a repo."
+      title="Personas"
+      blurb="The specialist a session starts as: a Copilot agent file (.agent.md). Howlness ships a few; upload your own, install from GitHub, or add .github/agents to a repo."
       items={agentItems}
       copilotImport={!copilotMode}
       cwd={store.cwd}

@@ -4994,7 +4994,7 @@ export class SessionHost {
     }
     if (patch.presetId && patch.presetId !== record.presetId) {
       const messages = this.#timeline.list(sessionId).filter((item) => item.kind === 'user').length;
-      if (messages > 0) throw fail('Start a new session to change the agent preset.', 409);
+      if (messages > 0) throw fail('Start a new session to change the persona.', 409);
       record.presetId = patch.presetId;
       recordChange({ field: 'preset', from: before.presetId, to: patch.presetId, applied: !running });
     }

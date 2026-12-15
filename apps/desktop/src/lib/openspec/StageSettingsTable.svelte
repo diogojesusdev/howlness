@@ -82,13 +82,13 @@ function change(stage: string, field: 'presetId' | 'model' | 'thinking' | 'conte
 
 <div class="sst" role="table" aria-label={workspace ? 'Stage settings of this workspace' : 'Stage settings'}>
   <div class="sst-row sst-head" role="row">
-    <span role="columnheader">Stage</span><span role="columnheader">Agent</span><span role="columnheader">Model</span><span role="columnheader">Effort</span><span role="columnheader">Context</span><span></span>
+    <span role="columnheader">Stage</span><span role="columnheader">Persona</span><span role="columnheader">Model</span><span role="columnheader">Effort</span><span role="columnheader">Context</span><span></span>
   </div>
   {#each stages as stage (stage.name)}
     {@const choice = own(stage.name)}
     <div class="sst-row" role="row">
       <span class="sst-name" role="cell">{stage.name}{#if busy === stage.name} <Spinner size={10} />{/if}</span>
-      <span role="cell"><Select options={presetOptions(stage.name)} value={choice.presetId ?? ''} onchange={(next) => change(stage.name, 'presetId', next)} ariaLabel={`Agent for ${stage.name}`} /></span>
+      <span role="cell"><Select options={presetOptions(stage.name)} value={choice.presetId ?? ''} onchange={(next) => change(stage.name, 'presetId', next)} ariaLabel={`Persona for ${stage.name}`} /></span>
       <span role="cell"><Select options={modelOptions(stage.name)} value={choice.model ?? ''} onchange={(next) => change(stage.name, 'model', next)} ariaLabel={`Model for ${stage.name}`} /></span>
       <span role="cell"><Select options={effortOptions(stage.name)} value={choice.thinking ?? ''} onchange={(next) => change(stage.name, 'thinking', next)} ariaLabel={`Effort for ${stage.name}`} /></span>
       <span role="cell"><Select options={contextOptions(stage.name)} value={contextValue(choice)} onchange={(next) => change(stage.name, 'context', next)} ariaLabel={`Context for ${stage.name}`} /></span>

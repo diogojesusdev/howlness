@@ -366,13 +366,13 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
       </Field>
       <div class="hl-field" style="min-width:200px">
-        <span>Agent preset</span>
+        <span>Default persona</span>
         <SearchSelect
           options={presetOptions}
           value={settings?.defaultPresetId ?? 'default'}
           placeholder="Default"
-          searchPlaceholder="Filter presets…"
-          ariaLabel="Default agent preset"
+          searchPlaceholder="Filter personas…"
+          ariaLabel="Default persona"
           onchange={(next) => patch({ defaultPresetId: next }, 'preset')} />
       </div>
     </div>

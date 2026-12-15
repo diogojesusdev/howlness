@@ -18,7 +18,7 @@ function resolveFile(raw: string): { file: string; readOnly: boolean } {
   } catch {
     throw new AssetError('That file does not exist.', 404);
   }
-  if (!/(^|[\\/])SKILL\.md$/i.test(file) && !/\.agent\.md$/i.test(file)) throw new AssetError('Only skill and agent files can be opened.');
+  if (!/(^|[\\/])SKILL\.md$/i.test(file) && !/\.agent\.md$/i.test(file)) throw new AssetError('Only skill and persona (.agent.md) files can be opened.');
   const home = path.resolve(copilotHome());
   const inside = file.toLowerCase().startsWith(`${home.toLowerCase()}${path.sep}`);
   return { file, readOnly: !inside };

@@ -284,7 +284,7 @@ async function main(): Promise<void> {
     .get('/api/agents/:id/content', ({ params, url }) => readAgent(url.searchParams.get('cwd') ?? '', params.id))
     .put('/api/agents/:id/content', ({ params, body }) => {
       const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
-      if (!input.content) throw new HttpError(400, 'the agent content is required');
+      if (!input.content) throw new HttpError(400, 'the persona content is required');
       return saveAgent({
         cwd: input.cwd ?? '',
         id: params.id,
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
     })
     .post('/api/agents', ({ body }) => {
       const input = jsonBody<{ content?: string; target?: 'user' | 'project'; cwd?: string; overwrite?: boolean }>(body);
-      if (!input.content) throw new HttpError(400, 'the agent content is required');
+      if (!input.content) throw new HttpError(400, 'the persona content is required');
       return saveAgent({
         cwd: input.cwd ?? '',
         content: input.content,
@@ -308,11 +308,11 @@ async function main(): Promise<void> {
       return { ok: true };
     })
     .post('/api/agents/:id/revert', ({ params, url }) => {
-      if (!revertAgent(params.id, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that agent has no edit to revert');
+      if (!revertAgent(params.id, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that persona has no edit to revert');
       return { ok: true };
     })
     .post('/api/agents/:id/restore', ({ params, url }) => {
-      if (!restoreAgent(params.id, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that agent has no edit to restore');
+      if (!restoreAgent(params.id, url.searchParams.get('cwd') ?? '')) throw new HttpError(404, 'that persona has no edit to restore');
       return { ok: true };
     })
     .post('/api/agents/bulk', ({ body }) => bulkInstallAgents(jsonBody<BulkInstallRequest>(body)))

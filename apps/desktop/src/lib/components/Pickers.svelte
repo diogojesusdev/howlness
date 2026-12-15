@@ -184,7 +184,7 @@ async function chooseModel(item: ModelInfo) {
 }} />
 
 {#snippet originTabs(kind: 'preset' | 'skills', counts: Record<PickerTab, number>, current: PickerTab)}
-  <div class="subtabs hl-picker-tabs" role="tablist" aria-label={kind === 'preset' ? 'Agent source' : 'Skill source'}>
+  <div class="subtabs hl-picker-tabs" role="tablist" aria-label={kind === 'preset' ? 'Persona source' : 'Skill source'}>
     {#each PICKER_TABS as tab (tab.id)}
       <Tab variant="sub" role="tab" selected={current === tab.id} aria-selected={current === tab.id} data-tab={tab.id}
         onclick={() => chooseTab(kind, tab.id)} onkeydown={(event: KeyboardEvent) => tabKey(event, kind)}>
@@ -198,9 +198,9 @@ async function chooseModel(item: ModelInfo) {
   <!-- A hidden preset (the orchestrator) is implicit to its session: nothing to choose, so no picker. -->
   {#if store.presets.length > 0 && !preset?.hidden}
     <div class="hl-picker">
-      <button type="button" class="hl-picker-btn" class:on={open === 'preset'} class:pending={waits('preset')} title={pickTitle('preset', 'Agent preset: the system prompt and tools the agent starts with')} onclick={() => toggle('preset')}>
+      <button type="button" class="hl-picker-btn" class:on={open === 'preset'} class:pending={waits('preset')} title={pickTitle('preset', 'Persona: the system prompt and tools the agent starts with')} onclick={() => toggle('preset')}>
         {#if saving === 'preset'}<Spinner size={11} />{:else}<Icon name="bot" size={13} />{/if}
-        <span class="hl-picker-label">agent</span><span class="hl-picker-value">{preset?.name ?? 'Default'}</span>
+        <span class="hl-picker-label">persona</span><span class="hl-picker-value">{preset?.name ?? 'Default'}</span>
         {@render pendingMark('preset')}
         <span class="hl-picker-caret"><Icon name="chevron-down" size={11} /></span>
       </button>

@@ -34,7 +34,7 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: 'skills', label: 'Skills', icon: 'sparkles', note: 'Instructions a session loads only when a task needs them.' },
-  { id: 'agents', label: 'Agents', icon: 'bot', note: 'The specialists a session here can start with.' },
+  { id: 'agents', label: 'Personas', icon: 'bot', note: 'The specialists a session here can start as.' },
   { id: 'mcp', label: 'MCP servers', icon: 'plug', note: 'Programs howlness starts for this workspace, and the tools they add to a prompt.' },
   { id: 'hooks', label: 'Agentic hooks', icon: 'zap', note: 'Hooks that watch this workspace\'s sessions: yours, and the ones howlness ships.' },
   { id: 'cli', label: 'CLI tools', icon: 'terminal', note: 'Modes are enforced on every shell command, whatever the session approval mode.' },
@@ -232,7 +232,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
   await store.setScopeCapability(scopeId, { kind: 'cli', ids: [tool.id], value: mode });
 }
 
-const noun = $derived(section === 'cli' ? 'CLI tools' : section === 'mcp' ? 'MCP servers' : section === 'hooks' ? 'hooks' : section);
+const noun = $derived(section === 'cli' ? 'CLI tools' : section === 'mcp' ? 'MCP servers' : section === 'hooks' ? 'hooks' : section === 'agents' ? 'personas' : section);
 const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum, entry) => sum + entry.rows.length + entry.cli.length, 0));
 </script>
 
@@ -384,7 +384,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     {#if empty && cliLoading}
       <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
     {:else if empty && filtering}
-      <p class="ws-faint small">{changedOnly && !query.trim() ? `This workspace changes no ${noun}.` : `No ${noun === 'skills' || noun === 'agents' || noun === 'hooks' ? noun.slice(0, -1) : 'MCP server'} matches “${query.trim()}”${changedOnly ? ' among the changed ones' : ''}.`}</p>
+      <p class="ws-faint small">{changedOnly && !query.trim() ? `This workspace changes no ${noun}.` : `No ${noun === 'skills' || noun === 'personas' || noun === 'hooks' ? noun.slice(0, -1) : 'MCP server'} matches “${query.trim()}”${changedOnly ? ' among the changed ones' : ''}.`}</p>
     {:else if empty}
       <Card variant="empty"><p>Nothing of this kind is available here.</p></Card>
     {/if}

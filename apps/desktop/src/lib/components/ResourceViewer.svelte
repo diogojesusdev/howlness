@@ -29,7 +29,7 @@ $effect(() => {
   return () => { current = false; };
 });
 
-const noun = $derived(target?.kind === 'mcp' ? 'MCP server' : target?.kind === 'agent' ? 'Agent' : 'Skill');
+const noun = $derived(target?.kind === 'mcp' ? 'MCP server' : target?.kind === 'agent' ? 'Persona' : 'Skill');
 </script>
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape' && target) closeResourceView(); }} />

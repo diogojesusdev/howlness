@@ -118,7 +118,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <div class="hk-start-picks">
         <Select options={modelOptions} value={model} onchange={(next) => (model = next)} ariaLabel="Model of the brainstorm session" placeholder="Default model" />
         <Select options={efforts} value={thinking} onchange={(next) => (thinking = next)} ariaLabel="Effort" />
-        <Select options={agentOptions} value={presetId} onchange={(next) => (presetId = next)} ariaLabel="Agent" placeholder="Default agent" />
+        <Select options={agentOptions} value={presetId} onchange={(next) => (presetId = next)} ariaLabel="Persona" placeholder="Default persona" />
       </div>
       <Button icon="pencil" pressed={editing === 'new'} title="Skip the brainstorm and fill in the hook editor yourself" onclick={() => { origin = 'user'; editing = 'new'; }}>Build a hook manually instead</Button>
       <Button variant="primary" icon="message-square-plus" busy={starting} disabled={starting} onclick={() => void brainstorm()}>Brainstorm agentic hook</Button>

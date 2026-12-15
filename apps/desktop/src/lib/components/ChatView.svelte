@@ -1435,7 +1435,7 @@ const kindLabel = $derived(session && !lead
             ? 'Ask where this change stands, or have it run its stages. It hands work outside the change to the orchestrator.'
             : lead === 'orchestrator'
               ? `Ask where the work stands, or have it ${scope?.openspec ? 'delegate to the change masters and ' : ''}start other sessions of this workspace.`
-              : 'Describe the task. Use the pickers below to choose the agent, model and effort.'}</p>
+              : 'Describe the task. Use the pickers below to choose the persona, model and effort.'}</p>
           {/if}
         </Card>
       </div>

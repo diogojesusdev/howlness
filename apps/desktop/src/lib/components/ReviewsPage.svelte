@@ -983,7 +983,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       </label>
     </div>
     <div class="hl-review-options">
-      <div class="hl-field"><span>Agent</span><SearchSelect options={agents} value={reviewAgent} ariaLabel="Review agent" onchange={(value) => reviewAgent = value} /></div>
+      <div class="hl-field"><span>Persona</span><SearchSelect options={agents} value={reviewAgent} ariaLabel="Review persona" onchange={(value) => reviewAgent = value} /></div>
       <div class="hl-field"><span>Model</span><SearchSelect options={modelOptions} value={reviewModel} ariaLabel="Review model" onchange={(value) => { reviewSetupTouched = true; reviewModel = value; const model = store.models.find((item) => `${item.provider}/${item.id}` === value); if (model?.thinkingLevels.length && !model.thinkingLevels.includes(reviewThinking)) reviewThinking = model.thinkingLevels[0]; }} /></div>
       <Field label="Effort"><Select options={[...effortLevels.map((level) => ({ value: level, label: level }))]} value={reviewThinking} onchange={(next) => { reviewThinking = next as typeof reviewThinking; }} ariaLabel="Review effort" /></Field>
       {#if store.backend === 'copilot'}
@@ -1160,7 +1160,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {#if activeRun}
               <Button size="sm" icon="square" busy={rowBusy === `stop:${activeRun.id}`} disabled={rowBusy === `stop:${activeRun.id}`} title="Stop the running review sessions" onclick={() => act(`stop:${activeRun.id}`, () => store.stopReview(selected!.id, activeRun.id), 'Review stopped')}>Stop</Button>
             {:else}
-              <Button size="sm" icon="scan-search" busy={busy === 'start'} disabled={busy === 'start'} onclick={openReviewSetup} title="Start an AI code review: choose depth, agent, model and effort">AI code review</Button>
+              <Button size="sm" icon="scan-search" busy={busy === 'start'} disabled={busy === 'start'} onclick={openReviewSetup} title="Start an AI code review: choose depth, persona, model and effort">AI code review</Button>
             {/if}
             {#if discussSession}
               <IconButton icon="messages" label="Open the AI review session: talk to the reviewer like any other session" onclick={() => openSession(discussSession!)} />

@@ -219,8 +219,8 @@ function requireAgentName(files: GithubFile[], fallback: string): { name: string
   const front = readFrontmatter(file.content);
   const name = stringField(front.data, 'name') ?? slugify(fallback);
   const description = stringField(front.data, 'description') ?? '';
-  if (!name) throw new AssetError('The agent file has no name. Add `name` to its frontmatter.');
-  if (!description) throw new AssetError('The agent file has no description. Add `description` to its frontmatter.');
+  if (!name) throw new AssetError('The persona file has no name. Add `name` to its frontmatter.');
+  if (!description) throw new AssetError('The persona file has no description. Add `description` to its frontmatter.');
   return { name, description };
 }
 
@@ -244,9 +244,9 @@ export async function fetchGithubSkill(input: string): Promise<GithubAsset> {
 
 export async function fetchGithubAgent(input: string): Promise<GithubAsset> {
   const link = parseGithubLink(input);
-  if (link.mode === 'dir') throw new AssetError('An agent link must point at the .agent.md file itself.');
+  if (link.mode === 'dir') throw new AssetError('A persona link must point at the .agent.md file itself.');
   const file = link.segments[link.segments.length - 1] ?? '';
-  if (!/\.(agent\.)?md$/i.test(file)) throw new AssetError('An agent link must point at an .agent.md or .md file.');
+  if (!/\.(agent\.)?md$/i.test(file)) throw new AssetError('A persona link must point at an .agent.md or .md file.');
   const content = await readText(rawUrl(link), file);
   const files = [{ path: file, content }];
   const { name, description } = requireAgentName(files, file.replace(/\.agent\.md$/i, '').replace(/\.md$/i, ''));

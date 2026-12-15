@@ -22,14 +22,14 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
 - **Visible plan** — a goal and a todo list stay above the chat, so you always see what the agent is doing and what is left.
 - **Sub-agents and orchestrator** — delegate to child sessions, or let an orchestrator start, message and link the
   sessions of a workspace.
-- **Agents, skills and MCP servers** — built-in and your own `.agent.md` agents and `SKILL.md` skills (project, personal
+- **Personas, skills and MCP servers** — built-in and your own personas (Copilot `.agent.md` agent files) and `SKILL.md` skills (project, personal
   or installed from GitHub), and stdio or HTTP MCP servers in the Copilot `mcpServers` format, with a trust step for a
   project's `.mcp.json`.
 - **Per-session control** — model, reasoning effort, context size and skills, with USD cost per session and per workspace.
 - **Agentic hooks** — your own prompts or commands at moments of a session (a tool call, the final answer, a commit, a
   budget, a schedule…) that may allow, deny, rewrite, send the agent back or act; scoped to repos or folders, fail-open,
   and visible in the chat as one row per trigger. Brainstorm one with an agent in **Configure → Agentic hooks**
-  ([design](docs/AGENTIC-HOOKS.md)). Your hooks, agents, skills and MCP servers live in `~/.howlness/customize`.
+  ([design](docs/AGENTIC-HOOKS.md)). Your hooks, personas (in `agents/`), skills and MCP servers live in `~/.howlness/customize`.
 
 ![A tool call waiting for approval](docs/images/approvals.png)
 

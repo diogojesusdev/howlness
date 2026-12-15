@@ -40,7 +40,7 @@ test('configuration source tabs look interactive and switch sources', async ({ p
 
   for (const [section, source, item] of [
     ['Skills', 'Skills source', 'skill'],
-    ['Agents', 'Agents source', 'agent'],
+    ['Personas', 'Personas source', 'agent'],
     ['MCP servers', 'MCP server source', 'server'],
   ]) {
     const sectionTab = page.getByRole('tab', { name: new RegExp(`^${section}`) });

@@ -35,7 +35,8 @@ export function openTab(counts: Record<PickerTab, number>, selectedOrigin?: Asse
 
 /** The one muted line a tab with no entries shows. */
 export function emptyTabLine(kind: 'skills' | 'agents', tab: PickerTab): string {
-  if (tab === 'howlness') return `No howlness ${kind}`;
-  if (tab === 'workspace') return `No ${kind} from this workspace`;
+  const noun = kind === 'agents' ? 'personas' : kind;
+  if (tab === 'howlness') return `No howlness ${noun}`;
+  if (tab === 'workspace') return `No ${noun} from this workspace`;
   return 'Nothing installed yet';
 }

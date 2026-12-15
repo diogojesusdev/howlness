@@ -134,11 +134,11 @@ function resetPrompt() {
           <Textarea rows={3} aria-label="Notes" placeholder="Anything this session should know" bind:value={notes} class="os-textarea" />
         </Field>
         <div class="os-grid">
-          <Field label="Agent" variant="os">
-            <Select options={[...store.presets.filter((item) => (!item.hidden && !item.disabled) || item.id === presetId).map((item) => ({ value: item.id, label: item.name })), ...(!store.presets.some((item) => item.id === presetId) ? [{ value: presetId, label: presetId }] : [])]} value={presetId} onchange={(next) => { presetId = next; }} ariaLabel="Agent" />
+          <Field label="Persona" variant="os">
+            <Select options={[...store.presets.filter((item) => (!item.hidden && !item.disabled) || item.id === presetId).map((item) => ({ value: item.id, label: item.name })), ...(!store.presets.some((item) => item.id === presetId) ? [{ value: presetId, label: presetId }] : [])]} value={presetId} onchange={(next) => { presetId = next; }} ariaLabel="Persona" />
           </Field>
           <Field variant="os">
-{#snippet caption()}Model <small class="ws-faint">{preview!.tier} tier · {effectiveModel ? shortModel(effectiveModel) : 'agent default'}</small>{/snippet}
+{#snippet caption()}Model <small class="ws-faint">{preview!.tier} tier · {effectiveModel ? shortModel(effectiveModel) : 'persona default'}</small>{/snippet}
             <Select options={[{ value: '', label: `Last used (${defaultModel ? shortModel(defaultModel) : 'agent choice'})` }, ...store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: shortModel(item.id) })), ...(model && !store.models.some((item) => `${item.provider}/${item.id}` === model) ? [{ value: model, label: model }] : [])]} value={model} onchange={(next) => { model = next; }} ariaLabel="Model" />
           </Field>
           <Field label="Effort" variant="os">

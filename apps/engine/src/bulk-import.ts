@@ -131,7 +131,7 @@ export function bulkInstallAgents(input: BulkInstallRequest): BulkInstallResult 
       continue;
     }
     if (!/\.md$/i.test(cleaned)) {
-      outcomes.push({ name: label, status: 'invalid', error: 'Not a markdown agent file. Skipped.' });
+      outcomes.push({ name: label, status: 'invalid', error: 'Not a markdown persona (.agent.md) file. Skipped.' });
       continue;
     }
     try {

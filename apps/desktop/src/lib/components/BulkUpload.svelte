@@ -25,7 +25,7 @@ let {
 } = $props();
 
 const endpoint = $derived(kind === 'skill' ? '/api/skills/bulk' : '/api/agents/bulk');
-const noun = $derived(kind === 'skill' ? 'skill' : 'agent');
+const noun = $derived(kind === 'skill' ? 'skill' : 'persona');
 
 let items = $state<BulkItem[]>([]);
 let skipped = $state<string[]>([]);

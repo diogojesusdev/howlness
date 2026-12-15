@@ -347,7 +347,7 @@ async function discuss(): Promise<void> {
               {/each}
             </div>
           </Field>
-          <Field label="Agents" hint="Agent ids, comma separated; empty: every agent.">
+          <Field label="Personas" hint="Persona ids, comma separated; empty: every persona.">
             <Input value={(draft.when?.agents ?? []).join(', ')} list="hk-agents" placeholder="developer"
               oninput={(event) => { const value = list(event.currentTarget.value); draft.when ??= {}; if (value.length) draft.when.agents = value; else delete draft.when.agents; }} />
           </Field>
@@ -427,7 +427,7 @@ async function discuss(): Promise<void> {
           <Field label="Effort"><Select options={efforts} value={draft.effort} onchange={(next) => (draft.effort = next)} ariaLabel="Effort" /></Field>
           <Field label="The hook can"><Select options={toolOptions} value={draft.tools} onchange={(next) => (draft.tools = next as HookDefinition['tools'])} ariaLabel="What the hook's model can do" /></Field>
           {#if draft.tools !== 'none'}
-            <Field label="Agent"><Select options={agentOptions} value={draft.agent ?? ''} onchange={(next) => (draft.agent = next || null)} ariaLabel="Agent" /></Field>
+            <Field label="Persona"><Select options={agentOptions} value={draft.agent ?? ''} onchange={(next) => (draft.agent = next || null)} ariaLabel="Persona" /></Field>
           {/if}
         </div>
       {/if}

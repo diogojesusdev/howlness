@@ -278,7 +278,7 @@ export function getAgent(id: string | null | undefined, cwd: string, scopeId?: s
 
 export function readAgent(cwd: string, id: string): AssetContent {
   const agent = listAgents(cwd).find((entry) => entry.id === id);
-  if (!agent) throw new AssetError(`No agent named "${id}" is available here.`, 404);
+  if (!agent) throw new AssetError(`No persona named "${id}" is available here.`, 404);
   let content = '';
   if (agent.path) {
     try {
@@ -322,14 +322,14 @@ export function saveAgent(input: {
   overwrite?: boolean;
 }): AssetContent {
   const front = readFrontmatter(input.content);
-  if (front.error) throw new AssetError(`The agent frontmatter is not valid YAML: ${front.error}`);
+  if (front.error) throw new AssetError(`The persona frontmatter is not valid YAML: ${front.error}`);
   const name = stringField(front.data, 'name');
-  if (!name) throw new AssetError('An agent needs a name in its frontmatter.');
-  if (!stringField(front.data, 'description')) throw new AssetError('An agent needs a description in its frontmatter.');
+  if (!name) throw new AssetError('A persona needs a name in its frontmatter.');
+  if (!stringField(front.data, 'description')) throw new AssetError('A persona needs a description in its frontmatter.');
   if (input.id?.startsWith('copilot:')) {
     // A Copilot CLI agent is edited where it lives.
     const existing = listAgents(input.cwd).find((entry) => entry.id === input.id);
-    if (!existing?.path) throw new AssetError(`No agent named "${input.id}" is available here.`, 404);
+    if (!existing?.path) throw new AssetError(`No persona named "${input.id}" is available here.`, 404);
     writeTrackedFile(existing.path, input.content.endsWith('\n') ? input.content : `${input.content}\n`);
     invalidateAgents();
     return readAgent(input.cwd, input.id);
@@ -340,12 +340,12 @@ export function saveAgent(input: {
     ? validateFileId(input.cwd, wanted, target)
     : slugify(name);
   id = slugify(id);
-  if (!id) throw new AssetError('Could not derive a file name from that agent name.');
+  if (!id) throw new AssetError('Could not derive a file name from that persona name.');
   const { dir } = destinationFor(input.cwd, target, id);
   const file = path.join(dir, `${id}.agent.md`);
   const existed = fs.existsSync(file);
   if (!wanted && existed && input.overwrite !== true) {
-    throw new AssetError(`An agent named "${id}" already exists. Confirm to replace it.`, 409);
+    throw new AssetError(`A persona named "${id}" already exists. Confirm to replace it.`, 409);
   }
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
@@ -366,17 +366,17 @@ export function installAgentContent(input: {
   dryRun?: boolean;
 }): { id: string; name: string; description: string; path: string; replaced: boolean } {
   const front = readFrontmatter(input.content);
-  if (front.error) throw new AssetError(`The agent frontmatter is not valid YAML: ${front.error}`);
+  if (front.error) throw new AssetError(`The persona frontmatter is not valid YAML: ${front.error}`);
   const name = stringField(front.data, 'name');
-  if (!name) throw new AssetError('An agent needs a name in its frontmatter.');
+  if (!name) throw new AssetError('A persona needs a name in its frontmatter.');
   const description = stringField(front.data, 'description');
-  if (!description) throw new AssetError('An agent needs a description in its frontmatter.');
+  if (!description) throw new AssetError('A persona needs a description in its frontmatter.');
   const id = slugify(name);
-  if (!id) throw new AssetError('Could not derive a file name from that agent name.');
+  if (!id) throw new AssetError('Could not derive a file name from that persona name.');
   const { dir } = destinationFor(input.cwd, input.target ?? 'user', id);
   const file = path.join(dir, `${id}.agent.md`);
   const replaced = fs.existsSync(file);
-  if (replaced && input.overwrite !== true) throw new AssetError(`An agent named "${id}" already exists.`, 409);
+  if (replaced && input.overwrite !== true) throw new AssetError(`A persona named "${id}" already exists.`, 409);
   if (input.dryRun) return { id, name, description, path: file, replaced };
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, input.content.endsWith('\n') ? input.content : `${input.content}\n`, 'utf8');
@@ -424,9 +424,9 @@ export function restoreAgent(id: string, cwd = ''): boolean {
 
 export function deleteAgent(cwd: string, id: string): void {
   const agent = listAgents(cwd).find((entry) => entry.id === id);
-  if (!agent) throw new AssetError(`No agent named "${id}" is available here.`, 404);
+  if (!agent) throw new AssetError(`No persona named "${id}" is available here.`, 404);
   if (agent.origin === 'builtin' || !agent.path) {
-    throw new AssetError('Howlness agents cannot be deleted. Revert an edit instead.');
+    throw new AssetError('Howlness personas cannot be deleted. Revert an edit instead.');
   }
   const resolved = path.resolve(agent.path);
   const allowed = [
@@ -435,7 +435,7 @@ export function deleteAgent(cwd: string, id: string): void {
     path.resolve(copilotAgentDir()),
   ];
   if (!allowed.some((root) => resolved.startsWith(`${root}${path.sep}`))) {
-    throw new AssetError('That agent file is outside the library folders.');
+    throw new AssetError('That persona file is outside the library folders.');
   }
   fs.rmSync(resolved, { force: true });
   forget('agent', agent.origin ?? 'user', agent.id);
@@ -455,7 +455,7 @@ export async function installAgentFromGithub(input: {
   const file = path.join(dir, `${id}.agent.md`);
   const replaced = fs.existsSync(file);
   if (replaced && input.overwrite !== true) {
-    throw new AssetError(`An agent named "${id}" already exists. Confirm to replace it.`, 409);
+    throw new AssetError(`A persona named "${id}" already exists. Confirm to replace it.`, 409);
   }
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, asset.files[0]!.content.endsWith('\n') ? asset.files[0]!.content : `${asset.files[0]!.content}\n`, 'utf8');
