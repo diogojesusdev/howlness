@@ -47,7 +47,7 @@
   --chat: "Source Sans 3 Variable", var(--field);
   /* Conversation text sizes: what the user types and reads back, and what the agent writes. */
   --chat-prompt-size: 15px;
-  --chat-agent-size: 16.5px;
+  --chat-agent-size: 15.5px;
   color-scheme: dark;
 }
 

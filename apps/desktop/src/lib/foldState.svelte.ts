@@ -13,10 +13,8 @@ function makeFolds() {
 
 export const toolFolds = makeFolds();
 export const runFolds = makeFolds();
-export const thoughtFolds = makeFolds();
 
 export function resetChatFolds() {
   toolFolds.clear();
   runFolds.clear();
-  thoughtFolds.clear();
 }

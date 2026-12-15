@@ -1580,7 +1580,7 @@ const kindLabel = $derived(session && !lead
             {/if}
             {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
-            <Thinking id={item.id} text={item.text} />
+            <Thinking text={item.text} />
           {:else if item.kind === 'tool'}
             <ToolCard {item} root={toolRoot} />
           {:else if item.kind === 'question' && !pendingAskIds.has(item.question.id) && !askCards.askSkip.has(item.id)}
