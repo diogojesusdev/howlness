@@ -1845,11 +1845,11 @@ const kindLabel = $derived(session && !lead
           onSend={send} onStop={stop} />
       {/key}
     {/if}
-    {#if store.waitingCount > 0 || store.steering.length > 0 || store.queueItems.length > 0}
+    {#if store.waitingCount > 0 || store.steering.length > 0}
+    <!-- The queue says its own count above the box (hl-queue-title), so this strip only carries what nothing else does. -->
     <div class="hl-metrics">
       {#if store.waitingCount > 0}<span class="warn">{store.waitingCount} waiting for you</span>{/if}
       {#if store.steering.length > 0}<span>{store.steering.length} steering</span>{/if}
-      {#if store.queueItems.length > 0}<span>{store.queueItems.length} queued</span>{/if}
     </div>
     {/if}
   </div>
