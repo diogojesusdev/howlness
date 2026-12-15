@@ -23,6 +23,7 @@ import type {
   HandoffResult,
   HookDefinition,
   HookInfo,
+  HookOrigin,
   HookRunRecord,
   HookRunSummary,
   SettingsSection,
@@ -2069,15 +2070,34 @@ class Store {
     return saved;
   }
 
-  async setHookEnabled(id: string, enabled: boolean): Promise<void> {
-    const hook = this.hooks.find((item) => item.id === id);
+  /** Switches a hook on or off; `origin` picks the shipped hook when a user copy has the same id. */
+  async setHookEnabled(id: string, enabled: boolean, origin: HookOrigin = 'user'): Promise<void> {
+    const hook = this.hooks.find((item) => item.id === id && (item.origin ?? 'user') === origin);
     if (hook) hook.enabled = enabled;
     try {
-      await api.post(`/api/hooks/${encodeURIComponent(id)}/enabled`, { enabled });
+      await api.post(`/api/hooks/${encodeURIComponent(id)}/enabled`, { enabled, origin });
     } catch (error) {
       if (hook) hook.enabled = !enabled;
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
+  }
+
+  /** Copies a shipped hook into the user's folder: the copy replaces the shipped one and can be changed. */
+  async copyHook(id: string): Promise<HookInfo | null> {
+    try {
+      const copy = await api.post<HookInfo>(`/api/hooks/${encodeURIComponent(id)}/copy`, {});
+      await this.loadHooks();
+      this.toast('info', `Copied ${copy.name} to your hooks`);
+      return copy;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return null;
+    }
+  }
+
+  /** Runs a hook as written on sample values without applying anything it decides (Try it). */
+  async dryRunHook(hook: HookDefinition, values: Record<string, string> = {}): Promise<HookRunRecord> {
+    return (await api.post<{ run: HookRunRecord }>('/api/hooks/dry-run', { hook, values })).run;
   }
 
   async deleteHook(id: string): Promise<void> {

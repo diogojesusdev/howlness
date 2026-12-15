@@ -19,6 +19,8 @@ export const REF_ICONS: Record<RefKind, IconName> = {
   skill: 'sparkles',
   model: 'cpu',
   quote: 'quote',
+  hook: 'zap',
+  hookvar: 'code',
 };
 
 export const GROUP_ICONS: Record<RefGroupId, IconName> = {
@@ -32,6 +34,7 @@ export const GROUP_ICONS: Record<RefGroupId, IconName> = {
   agents: 'bot',
   skills: 'sparkles',
   models: 'cpu',
+  hooks: 'zap',
 };
 
 /** An attachment chip shows a picture icon for pictures. */

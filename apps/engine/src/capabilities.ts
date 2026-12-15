@@ -346,6 +346,7 @@ function card(change: CapabilityChange, reason: string, scopeId?: string): Capab
 /** One agentic hook as the Capabilities tab needs it: the hooks feature registers the list (it owns the store). */
 export interface HookCapabilitySource {
   id: string;
+  name?: string;
   origin: 'user' | 'builtin';
   enabled: boolean;
   description?: string;
@@ -382,7 +383,7 @@ export function scopeCapabilitiesView(cwd: string, settings: Settings['cliTools'
     hooks: hookSource().map((hook): ScopeCapabilityRow => {
       const inherited = hook.enabled ? 'on' : 'off';
       const override = scopeOverrideValue('hook', hook.origin, hook.id, scopeId);
-      return { kind: 'hook', id: hook.id, origin: hook.origin, inherited, override, effective: override ?? inherited, description: hook.description };
+      return { kind: 'hook', id: hook.id, origin: hook.origin, inherited, override, effective: override ?? inherited, ...(hook.name && hook.name !== hook.id ? { label: hook.name } : {}), description: hook.description };
     }),
     cli: tools.map((tool): ScopeCliCapabilityRow => {
       const inherited = cliToolMode(settings, tool.id);

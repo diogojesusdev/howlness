@@ -23,11 +23,11 @@ import { activeTab, matches } from '../resourceFilter';
 
 let { scopeId }: { scopeId: string } = $props();
 
-type Section = 'skills' | 'agents' | 'mcp' | 'cli';
+type Section = 'skills' | 'agents' | 'mcp' | 'hooks' | 'cli';
 interface SectionDef {
   id: Section;
   label: string;
-  icon: 'sparkles' | 'bot' | 'plug' | 'terminal';
+  icon: 'sparkles' | 'bot' | 'plug' | 'zap' | 'terminal';
   note: string;
 }
 
@@ -35,6 +35,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'skills', label: 'Skills', icon: 'sparkles', note: 'Instructions a session loads only when a task needs them.' },
   { id: 'agents', label: 'Agents', icon: 'bot', note: 'The specialists a session here can start with.' },
   { id: 'mcp', label: 'MCP servers', icon: 'plug', note: 'Programs howlness starts for this workspace, and the tools they add to a prompt.' },
+  { id: 'hooks', label: 'Agentic hooks', icon: 'zap', note: 'Hooks that watch this workspace\'s sessions: yours, and the ones howlness ships.' },
   { id: 'cli', label: 'CLI tools', icon: 'terminal', note: 'Modes are enforced on every shell command, whatever the session approval mode.' },
 ];
 
@@ -65,7 +66,7 @@ let query = $state('');
 // A howlness:settings link names the list and the entry it is about: open that list filtered to it, once.
 $effect(() => {
   const focus = store.settingsFocus;
-  if (!focus || focus.level !== 'workspace' || focus.section === 'hooks') return;
+  if (!focus || focus.level !== 'workspace') return;
   section = focus.section;
   query = focus.name ?? '';
   changedOnly = false;
@@ -113,8 +114,8 @@ const originLabel = (id: string) => ORIGINS.find((entry) => entry.id === id)?.la
 function listFor(id: Section): ScopeCapabilityRow[] {
   if (!caps) return [];
   const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
-  const all = id === 'skills' ? own(caps.skills) : id === 'agents' ? caps.agents : id === 'mcp' ? own(caps.mcp) : [];
-  return all.filter((row) => (!changedOnly || !!row.override) && matches(query, row.id, row.description, originLabel(row.origin), row.kind));
+  const all = id === 'skills' ? own(caps.skills) : id === 'agents' ? caps.agents : id === 'mcp' ? own(caps.mcp) : id === 'hooks' ? caps.hooks : [];
+  return all.filter((row) => (!changedOnly || !!row.override) && matches(query, row.id, row.label, row.description, originLabel(row.origin), row.kind));
 }
 
 /** The Copilot CLI's skills or servers this workspace switched off: the only override a CLI entry can have. */
@@ -159,7 +160,7 @@ const cliLoading = $derived(copilotBackend && (section === 'skills' || section =
 function unfilteredRows(): ScopeCapabilityRow[] {
   if (!caps) return [];
   const own = (list: ScopeCapabilityRow[]) => (copilotBackend ? list.filter((row) => row.origin !== 'copilot') : list);
-  return section === 'skills' ? own(caps.skills) : section === 'agents' ? caps.agents : section === 'mcp' ? own(caps.mcp) : [];
+  return section === 'skills' ? own(caps.skills) : section === 'agents' ? caps.agents : section === 'mcp' ? own(caps.mcp) : section === 'hooks' ? caps.hooks : [];
 }
 
 function unfilteredCli(): CopilotCliResource[] {
@@ -171,7 +172,7 @@ function unfilteredCli(): CopilotCliResource[] {
 function overridesOf(id: Section): string[] {
   if (!caps) return [];
   if (id === 'cli') return caps.cli.filter((tool) => tool.overrideMode).map((tool) => tool.id);
-  const rows = id === 'skills' ? caps.skills : id === 'agents' ? caps.agents : caps.mcp;
+  const rows = id === 'skills' ? caps.skills : id === 'agents' ? caps.agents : id === 'hooks' ? caps.hooks : caps.mcp;
   const own = rows.filter((row) => row.override && !(copilotBackend && row.kind !== 'agent' && row.origin === 'copilot')).map((row) => row.id);
   return [...new Set([...own, ...(copilotBackend ? offHere(id) : [])])];
 }
@@ -186,7 +187,7 @@ async function resetSection(id: Section): Promise<void> {
   if (!ids.length) return;
   resetting = id;
   try {
-    await store.setScopeCapability(scopeId, { kind: id === 'cli' ? 'cli' : id === 'skills' ? 'skill' : id === 'agents' ? 'agent' : 'mcp', ids, value: null });
+    await store.setScopeCapability(scopeId, { kind: id === 'cli' ? 'cli' : id === 'skills' ? 'skill' : id === 'agents' ? 'agent' : id === 'hooks' ? 'hook' : 'mcp', ids, value: null });
   } finally {
     resetting = null;
   }
@@ -226,7 +227,7 @@ async function setMode(tool: ScopeCliCapabilityRow, mode: CliToolMode | null): P
   await store.setScopeCapability(scopeId, { kind: 'cli', ids: [tool.id], value: mode });
 }
 
-const noun = $derived(section === 'cli' ? 'CLI tools' : section === 'mcp' ? 'MCP servers' : section);
+const noun = $derived(section === 'cli' ? 'CLI tools' : section === 'mcp' ? 'MCP servers' : section === 'hooks' ? 'hooks' : section);
 const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum, entry) => sum + entry.rows.length + entry.cli.length, 0));
 </script>
 
@@ -259,7 +260,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     </div>
     <ResourceFilter bind:value={query} noun={noun} />
     <span class="caps-actions">
-      <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section === 'cli' ? 'cli' : section === 'mcp' ? 'mcp' : section === 'agents' ? 'agents' : 'skills')}>Manage in Configure</Button>
+      <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section)}>Manage in Configure</Button>
       {#if caps && overridesOf(section).length > 0}
         <Button size="sm" icon="rotate-cw" busy={resetting === section} disabled={!!resetting} onclick={() => void resetSection(section)}
           title={`Follow Configure again for every ${noun === 'CLI tools' ? 'CLI tool' : noun === 'MCP servers' ? 'MCP server' : noun.slice(0, -1)} this workspace changes`}>
@@ -340,22 +341,26 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     {:else if group && group.rows.length > 0}
       <div class="rg">
         {#each group.rows as row (row.id)}
-          <ResourceItem name={row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
+          <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
             title={[row.description, fixed(row) ? 'The Copilot CLI\'s own list: its switch is app-wide.' : ''].filter(Boolean).join('\n') || undefined}>
             {#snippet badges()}
               {#if row.override}<span class="ri-badge edited" title={`Overrides global (Configure: ${row.inherited})`}>overrides global</span>{/if}
               {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}<span class="ri-badge warn" title="Turning it on trusts it: howlness will run its program for this workspace's sessions.">trusts on enable</span>{/if}
-              {#if row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
+              {#if row.kind === 'skill' && row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
             {/snippet}
             {#snippet actions()}
               <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
-                <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
-                <div class="caps-seg" role="radiogroup" aria-label={`${row.id} in this workspace`}>
+                {#if row.kind === 'hook'}
+                  <IconButton icon="pencil" size="sm" label="Open the hook in Configure" onclick={() => store.openSettings('app', 'hooks', row.id)} />
+                {:else}
+                  <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
+                {/if}
+                <div class="caps-seg" role="radiogroup" aria-label={`${row.label ?? row.id} in this workspace`}>
                   <Button size="sm" variant={row.effective === 'on' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'on'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'on'}
-                    title="Sessions in this workspace load or start it"
+                    title={row.kind === 'hook' ? 'The hook runs for sessions in this workspace' : 'Sessions in this workspace load or start it'}
                     onclick={() => void setRow(row, 'on')}>On</Button>
                   <Button size="sm" variant={row.effective === 'off' ? 'primary' : 'default'} class="caps-choice" pressed={row.effective === 'off'} disabled={fixed(row)} role="radio" aria-checked={row.effective === 'off'}
-                    title="Sessions in this workspace do not load or start it"
+                    title={row.kind === 'hook' ? 'The hook never runs for sessions in this workspace' : 'Sessions in this workspace do not load or start it'}
                     onclick={() => void setRow(row, 'off')}>Off</Button>
                 </div>
               </span>
@@ -368,11 +373,11 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           </ResourceItem>
         {/each}
       </div>
-      <p class="ws-faint small caps-foot">New sessions only: a session that is already open keeps what it started with.</p>
+      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Takes effect at the next trigger, in every session of this workspace. Shipped hooks start off.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
     {:else if cliLoading}
       <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
     {:else if filtering}
-      <p class="ws-faint small">{changedOnly && !query.trim() ? `This workspace changes no ${noun}.` : `No ${noun === 'skills' || noun === 'agents' ? noun.slice(0, -1) : 'MCP server'} matches “${query.trim()}”${changedOnly ? ' among the changed ones' : ''}.`}</p>
+      <p class="ws-faint small">{changedOnly && !query.trim() ? `This workspace changes no ${noun}.` : `No ${noun === 'skills' || noun === 'agents' || noun === 'hooks' ? noun.slice(0, -1) : 'MCP server'} matches “${query.trim()}”${changedOnly ? ' among the changed ones' : ''}.`}</p>
     {:else}
       <Card variant="empty"><p>Nothing of this kind is available here.</p></Card>
     {/if}

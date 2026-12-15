@@ -1,5 +1,5 @@
 <script lang="ts">
-import { hookTrigger, type ChatPayload, type HookRunRecord, type TimelineItem } from '@howlness/protocol';
+import { hookRunMode, hookTrigger, type ChatPayload, type HookRunRecord, type TimelineItem } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import { outcomeLabel, outcomeTone } from '../hooks';
@@ -60,6 +60,9 @@ function openHook(): void {
         <div class="hr-meta">
           <Chip tone={outcomeTone(run.outcome)}>{outcomeLabel(run.outcome)}</Chip>
           <span>{hookTrigger(run.trigger)?.label ?? run.trigger}</span>
+          {#if run.runAs}<Chip variant="tag" title={hookRunMode(run.runAs)?.summary}>{hookRunMode(run.runAs)?.label ?? run.runAs}</Chip>{/if}
+          {#if run.waited !== undefined}<Chip variant="tag">{run.waited ? 'session waited' : 'ran in the background'}</Chip>{/if}
+          {#if run.dry}<Chip variant="tag" tone="info">dry run · nothing applied</Chip>{/if}
           <span class="ws-faint">· {new Date(run.at).toLocaleString()} · {seconds(run.durationMs)}{run.model ? ` · ${run.model}` : ''}{cost(run.costUsd) ? ` · ${cost(run.costUsd)}` : ''}</span>
         </div>
         {#if run.detail}<p class="hr-detail">{run.detail}</p>{/if}

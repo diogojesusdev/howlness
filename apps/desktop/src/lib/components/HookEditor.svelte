@@ -2,24 +2,34 @@
 import {
   HOOK_ACTIONS,
   HOOK_FILTERS,
+  HOOK_FREQUENCIES,
   HOOK_GROUPS,
+  HOOK_RUN_MODES,
+  HOOK_VARIABLE_INFO,
   HOOK_SESSION_KINDS,
   HOOK_TRIGGERS,
   actionsFor,
+  describeHook,
+  hookRunMode,
   hookTrigger,
+  hookVarToken,
+  lintHook,
+  resolveRunAs,
   validateHook,
   variablesFor,
   type HookActionId,
   type HookDefinition,
   type HookFilterId,
   type HookInfo,
+  type HookRunAs,
+  type HookRunRecord,
   type HookSessionKind,
   type HookTriggerSpec,
   type RepoTarget,
 } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
-import { blankHook, brainstormPrompt, definitionOf } from '../hooks';
+import { blankHook, brainstormPrompt, definitionOf, outcomeLabel, outcomeTone } from '../hooks';
 import Button from '../ui/Button.svelte';
 import Field from '../ui/Field.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -30,7 +40,10 @@ import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';
 import RepoPicker from './RepoPicker.svelte';
 
-let { hook = null, onClose }: { hook?: HookInfo | null; onClose: () => void } = $props();
+let { hook = null, onClose, onCopy }: { hook?: HookInfo | null; onClose: () => void; onCopy?: () => void } = $props();
+
+/** A shipped hook is read, not edited: copy it to change it. */
+const shipped = $derived(hook?.origin === 'builtin');
 
 // The form edits a copy; nothing is written until Save.
 let draft = $state<HookDefinition>(hook ? definitionOf(hook) : blankHook());
@@ -54,6 +67,19 @@ $effect(() => {
 });
 const variables = $derived(variablesFor(triggerIds));
 const errors = $derived(validateHook(draft));
+const hints = $derived(lintHook(draft).filter((item) => item.level !== 'error' || !errors.includes(item.text)));
+const sentence = $derived(describeHook(draft));
+const mode = $derived(resolveRunAs(draft));
+const modeInfo = $derived(hookRunMode(mode));
+const modeOptions: Array<{ id: HookRunAs; label: string }> = [{ id: 'auto', label: 'Auto' }, ...HOOK_RUN_MODES.map((item) => ({ id: item.id, label: item.label }))];
+const waitOptions = [
+  { value: 'auto', label: 'Auto', hint: 'Waits only when the hook can refuse, allow or rewrite what happens next.' },
+  { value: 'yes', label: 'Always wait', hint: 'The session holds until the hook has finished.' },
+  { value: 'no', label: 'Never wait', hint: 'The hook runs in the background; its notes reach the agent when it ends.' },
+];
+const frequencyOptions = HOOK_FREQUENCIES.map((item) => ({ value: item.id, label: item.label }));
+let trying = $state(false);
+let tried = $state<HookRunRecord | null>(null);
 const has = (action: HookActionId) => draft.actions.includes(action);
 const needsReason = $derived(has('deny') || has('allow') || has('ask'));
 const usesModel = $derived(!!draft.prompt.trim());
@@ -110,9 +136,29 @@ function toggleKind(kind: HookSessionKind): void {
   if (!when.sessionKinds.length) delete when.sessionKinds;
 }
 
-/** Puts `{{name}}` where the cursor is in the prompt. */
+function setMode(id: HookRunAs): void {
+  if (id === 'auto') delete draft.runAs;
+  else draft.runAs = id;
+  // Reminder modes only advise: drop the actions they cannot take so the form stays valid.
+  if (id === 'self-check' || id === 'self-check-wait') draft.actions = draft.actions.filter((action) => !['allow', 'deny', 'ask', 'modify-args', 'rewrite-prompt', 'rewrite-reply', 'edit-result', 'redo', 'drop-findings'].includes(action));
+}
+
+/** Runs the hook as it is in the form on sample values; nothing it decides is applied. */
+async function tryIt(): Promise<void> {
+  trying = true;
+  tried = null;
+  try {
+    tried = await store.dryRunHook($state.snapshot(draft) as HookDefinition);
+  } catch (cause) {
+    store.toast('error', cause instanceof Error ? cause.message : String(cause));
+  } finally {
+    trying = false;
+  }
+}
+
+/** Puts a value token (`⟦hookvar:name⟧`) where the cursor is in the prompt. */
 function insertVariable(name: string): void {
-  const token = `{{${name}}}`;
+  const token = hookVarToken(name);
   const el = promptEl;
   const at = el ? el.selectionStart : draft.prompt.length;
   const end = el ? el.selectionEnd : at;
@@ -189,9 +235,11 @@ async function discuss(): Promise<void> {
 <form class="hk-editor" aria-label={hook ? `Edit ${hook.name}` : 'New agentic hook'} onsubmit={(event) => { event.preventDefault(); void save(); }}>
   <header class="hk-editor-head">
     <span class="hk-editor-title"><Icon name="zap" size={13} /> {hook ? hook.name : 'New agentic hook'}</span>
-    {#if hook}<span class="ws-faint small hk-path" title={hook.path}>{hook.path}</span>{/if}
+    {#if shipped}<span class="ws-faint small hk-path">Ships with howlness · read only</span>
+    {:else if hook}<span class="ws-faint small hk-path" title={hook.path}>{hook.path}</span>{/if}
     {#if !hook}<span class="grow"></span>{/if}
-    {#if hook}<Button size="sm" icon="file-code" pressed={raw !== null} onclick={() => (raw === null ? void openRaw() : (raw = null))}>Edit file</Button>{/if}
+    {#if shipped && onCopy}<Button size="sm" icon="copy" disabled={!!hook?.shadowed} title="Your copy replaces the shipped hook and can be changed" onclick={onCopy}>Copy to my hooks</Button>{/if}
+    {#if hook && !shipped}<Button size="sm" icon="file-code" pressed={raw !== null} onclick={() => (raw === null ? void openRaw() : (raw = null))}>Edit file</Button>{/if}
     <Button size="sm" icon="message-square-plus" title="Start a session with no workspace to work this hook out with the agent" onclick={() => void discuss()}>Discuss in a session</Button>
     <IconButton icon="x" label="Close the editor" onclick={onClose} />
   </header>
@@ -205,6 +253,7 @@ async function discuss(): Promise<void> {
       <Button onclick={() => (raw = null)}>Back to the form</Button>
     </div>
   {:else}
+    <fieldset class="hk-fields" disabled={shipped}>
     <section class="hk-section" aria-label="Name">
       <div class="hk-grid">
         <Field label="Name"><Input bind:value={draft.name} placeholder="Secret guard" /></Field>
@@ -336,16 +385,33 @@ async function discuss(): Promise<void> {
       </div>
     </section>
 
-    <section class="hk-section" aria-label="Prompt">
-      <h4 class="hk-h"><span class="hk-step">3</span> Prompt <span class="ws-faint small hk-h-note">optional: without one, the hook takes its actions as written, with no model</span></h4>
-      <Textarea bind:value={draft.prompt} bind:el={promptEl} autosize minRows={4} maxRows={16} spellcheck="false"
-        placeholder={'Look at {{tool.args}}. If it writes a real credential, deny it and say which line.'} />
-      <div class="hk-vars" aria-label="Variables you can use">
-        <span class="ws-faint small">Insert:</span>
-        {#each variables as name (name)}
-          <button type="button" class="hk-var" title={`Insert {{${name}}}`} onclick={() => insertVariable(name)}>{name}</button>
+    <section class="hk-section" aria-label="How it runs">
+      <h4 class="hk-h"><span class="hk-step">3</span> How it runs</h4>
+      <div class="hk-chips" role="group" aria-label="Run mode">
+        {#each modeOptions as option (option.id)}
+          <Button size="sm" pressed={(draft.runAs ?? 'auto') === option.id} title={option.id === 'auto' ? 'Pick from the prompt and tools' : hookRunMode(option.id)?.summary}
+            onclick={() => setMode(option.id)}>{#if (draft.runAs ?? 'auto') === option.id}<Icon name="check" size={11} />{/if}{option.label}</Button>
         {/each}
       </div>
+      {#if modeInfo}
+        <p class="ws-faint small hk-mode-note">
+          {#if (draft.runAs ?? 'auto') === 'auto'}<strong>Auto: {modeInfo.label}.</strong>{:else}<strong>{modeInfo.label}.</strong>{/if}
+          {modeInfo.summary} <span class="hk-cost">{modeInfo.cost}.</span>
+        </p>
+      {/if}
+    </section>
+
+    <section class="hk-section" aria-label="Prompt">
+      <h4 class="hk-h"><span class="hk-step">4</span> Prompt <span class="ws-faint small hk-h-note">{modeInfo?.needsPrompt ? 'what the model or the agent reads' : 'optional: without one, the hook takes its actions as written, with no model'}</span></h4>
+      <Textarea bind:value={draft.prompt} bind:el={promptEl} autosize minRows={4} maxRows={16} spellcheck="false"
+        placeholder={'Look at ⟦hookvar:tool.args⟧. If it writes a real credential, deny it and say which line; otherwise answer none.'} />
+      <div class="hk-vars" aria-label="Values you can insert">
+        <span class="ws-faint small">Insert a value:</span>
+        {#each variables as name (name)}
+          <button type="button" class="hk-var" title={`${HOOK_VARIABLE_INFO[name] ?? name}: inserts ${hookVarToken(name)}`} onclick={() => insertVariable(name)}>{name}</button>
+        {/each}
+      </div>
+      {#if mode !== 'inline'}<p class="ws-faint small hk-mode-note">The hook always gets every value of the trigger and the session's links too; insert one only to point at it.</p>{/if}
       {#if usesModel}
         <div class="hk-grid hk-model">
           <Field label="Model"><Select options={modelOptions} value={draft.model} onchange={(next) => (draft.model = next)} ariaLabel="Model" /></Field>
@@ -359,7 +425,7 @@ async function discuss(): Promise<void> {
     </section>
 
     <section class="hk-section" aria-label="Where it runs">
-      <h4 class="hk-h"><span class="hk-step">4</span> Where it runs</h4>
+      <h4 class="hk-h"><span class="hk-step">5</span> Where it runs</h4>
       <div class="hk-row">
         <Select ariaLabel="Scope" value={draft.scope.mode}
           options={[{ value: 'all', label: 'Every workspace' }, { value: 'include', label: 'Only these repos and folders' }, { value: 'exclude', label: 'Every workspace except these' }]}
@@ -393,8 +459,33 @@ async function discuss(): Promise<void> {
         <Field label="Send back at most" hint="Times per prompt (redo, send a message)."><Input type="number" min={0} max={10} bind:value={draft.maxRedo} /></Field>
         <Field label="Priority" hint="Higher runs first; a deny stops the rest."><Input type="number" bind:value={draft.priority} /></Field>
         {#if usesModel && draft.tools !== 'none'}<Field label="Context cap (tokens)"><Input type="number" min={8000} step={1000} bind:value={draft.contextLimit} /></Field>{/if}
+        <Field label="Wait for it" hint={waitOptions.find((item) => item.value === (draft.wait ?? 'auto'))?.hint}>
+          <Select options={waitOptions} value={draft.wait ?? 'auto'} ariaLabel="Wait for it"
+            onchange={(next) => { if (next === 'auto') delete draft.wait; else draft.wait = next as 'yes' | 'no'; }} />
+        </Field>
+        <Field label="How often" hint="Counted per session; once per turn starts again with each message you send.">
+          <Select options={frequencyOptions} value={draft.frequency ?? 'always'} ariaLabel="How often"
+            onchange={(next) => { if (next === 'always') { delete draft.frequency; delete draft.everyN; } else { draft.frequency = next as HookDefinition['frequency']; if (next === 'every-n') draft.everyN ??= 3; else delete draft.everyN; } }} />
+        </Field>
+        {#if draft.frequency === 'every-n'}<Field label="Every Nth time (N)"><Input type="number" min={2} bind:value={draft.everyN} /></Field>{/if}
       </div>
     </details>
+    </fieldset>
+
+    <p class="small hk-sentence"><Icon name="info" size={12} /> {sentence}</p>
+    {#if hints.length}
+      <ul class="hk-hints" aria-label="Hints">
+        {#each hints as item (item.text)}<li class:err={item.level === 'error'}>{item.text}</li>{/each}
+      </ul>
+    {/if}
+    {#if tried}
+      <div class="hk-tried" aria-label="Try it result">
+        <Chip tone={outcomeTone(tried.outcome)}>{outcomeLabel(tried.outcome)}</Chip>
+        <span class="small">{tried.detail ?? 'Nothing to report.'}</span>
+        {#if tried.actions.length}<span class="ws-faint small">{tried.actions.join(' · ')}</span>{/if}
+        <span class="ws-faint small">{tried.durationMs} ms · nothing was applied</span>
+      </div>
+    {/if}
 
     {#if errors.length || error}
       <div class="banner banner-error small" role="alert">
@@ -403,11 +494,16 @@ async function discuss(): Promise<void> {
       </div>
     {/if}
     <div class="hk-foot">
-      <Button variant="send" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
-      <label class="hk-check"><input type="checkbox" bind:checked={draft.enabled} /> On</label>
+      {#if shipped}
+        {#if onCopy}<Button variant="send" icon="copy" disabled={!!hook?.shadowed} onclick={onCopy}>Copy to my hooks</Button>{/if}
+      {:else}
+        <Button variant="send" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
+        <label class="hk-check"><input type="checkbox" bind:checked={draft.enabled} /> On</label>
+      {/if}
+      <Button icon="play" busy={trying} disabled={trying || errors.length > 0} title="Run it once on sample values; nothing it decides is applied" onclick={() => void tryIt()}>Try it</Button>
       <span class="grow"></span>
-      {#if hook}<Button variant="danger" size="md" icon="trash" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
-      <Button disabled={busy} onclick={onClose}>Cancel</Button>
+      {#if hook && !shipped}<Button variant="danger" size="md" icon="trash" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
+      <Button disabled={busy} onclick={onClose}>{shipped ? 'Close' : 'Cancel'}</Button>
     </div>
   {/if}
 
@@ -422,6 +518,14 @@ async function discuss(): Promise<void> {
   .hk-editor-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; white-space: nowrap; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
   .hk-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10.5px; }
   .hk-section { display: grid; gap: 8px; }
+  .hk-fields { display: grid; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+  .hk-mode-note { margin: 0; }
+  .hk-mode-note strong { color: var(--text); font-weight: 600; }
+  .hk-cost { color: var(--primary); }
+  .hk-sentence { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--text); }
+  .hk-hints { margin: 0; padding-left: 18px; font-size: 12px; color: var(--warn); }
+  .hk-hints li.err { color: var(--error); }
+  .hk-tried { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border: 1px dashed var(--border-strong); }
   .hk-h { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 12px; font-weight: 600; }
   .hk-h-note { font-weight: 400; }
   .hk-step { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--border-strong); font-size: 10px; color: var(--text); flex: none; }

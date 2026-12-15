@@ -54,7 +54,11 @@ describe('agentic hooks', () => {
     expect(fs.readFileSync(saved.path, 'utf8')).toContain('the shell is off-limits here');
     await expect(save(hook({ name: 'Bad', triggers: [{ on: 'after-agent-output' }], actions: ['deny'] }))).rejects.toThrow(/not offered/);
     const listed = await harness.api<{ hooks: HookInfo[] }>('GET', '/api/hooks');
-    expect(listed.hooks.map((item) => item.id)).toEqual(['no-shell']);
+    expect(listed.hooks.filter((item) => item.origin !== 'builtin').map((item) => item.id)).toEqual(['no-shell']);
+    // The shipped hooks are listed next to the user's, and every one starts off.
+    const shipped = listed.hooks.filter((item) => item.origin === 'builtin');
+    expect(shipped.length).toBeGreaterThan(0);
+    expect(shipped.every((item) => !item.enabled)).toBe(true);
   }, 90_000);
 
   it('refuses a tool call, tells the agent why, and names the hook in the chat', async () => {

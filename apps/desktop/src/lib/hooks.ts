@@ -1,7 +1,11 @@
 import {
   HOOK_DEFAULTS,
+  HOOK_FREQUENCIES,
   HOOK_GROUPS,
+  hookRunMode,
   hookTrigger,
+  hookWaits,
+  resolveRunAs,
   type HookDefinition,
   type HookGroup,
   type HookInfo,
@@ -67,6 +71,25 @@ export function outcomeLabel(outcome: HookOutcomeKind): string {
   return labels[outcome];
 }
 
+/** The label of the mode a hook runs in (its own, or the one `auto` picks). */
+export function modeLabel(hook: Pick<HookDefinition, 'runAs' | 'prompt' | 'tools'>): string {
+  return hookRunMode(resolveRunAs(hook))?.label ?? '';
+}
+
+/** Whether the session waits for the hook on any of its triggers. */
+export function waitsOn(hook: Pick<HookDefinition, 'runAs' | 'prompt' | 'tools' | 'wait' | 'actions' | 'triggers'>): boolean {
+  return hook.triggers.some((spec) => hookWaits(hook, spec.on));
+}
+
+/** How often the hook fires, in words; empty for every time. */
+export function frequencyLabel(hook: Pick<HookDefinition, 'frequency' | 'everyN'>): string {
+  if (!hook.frequency || hook.frequency === 'always') return '';
+  if (hook.frequency === 'every-n') return `every ${hook.everyN ?? 2}${ordinal(hook.everyN ?? 2)} time`;
+  return (HOOK_FREQUENCIES.find((item) => item.id === hook.frequency)?.label ?? hook.frequency).toLowerCase();
+}
+
+const ordinal = (n: number): string => (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+
 /** A new hook as the editor starts it: the first trigger, the defaults, nothing else. */
 export function blankHook(): HookDefinition {
   return {
@@ -89,7 +112,7 @@ export function blankHook(): HookDefinition {
 
 /** The definition part of a listed hook, for the editor (a plain copy: `$state` proxies cannot be cloned). */
 export function definitionOf(hook: HookInfo): HookDefinition {
-  const { id: _id, path: _path, errors: _errors, lastRun: _last, ...definition } = hook;
+  const { id: _id, path: _path, errors: _errors, lastRun: _last, origin: _origin, overrides: _overrides, shadowed: _shadowed, tag: _tag, ...definition } = hook;
   return JSON.parse(JSON.stringify(definition)) as HookDefinition;
 }
 

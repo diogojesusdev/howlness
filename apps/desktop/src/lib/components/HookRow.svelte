@@ -1,13 +1,45 @@
 <script lang="ts">
-import { hookTrigger, type TimelineItem } from '@howlness/protocol';
+import { hookRunMode, hookTrigger, type HookRunSummary, type TimelineItem } from '@howlness/protocol';
+import { fmtDuration } from '../format';
 import { outcomeLabel, outcomeTone } from '../hooks';
 import Icon from './Icon.svelte';
+import Spinner from './Spinner.svelte';
 import HookRunDialog from './HookRunDialog.svelte';
 
 let { item }: { item: Extract<TimelineItem, { kind: 'hook' }> } = $props();
 let open = $state<string | null>(null);
 
 const label = $derived(hookTrigger(item.trigger)?.label ?? item.trigger);
+const live = $derived(item.runs.some((run) => run.state === 'running'));
+
+/** Ticks while a hook runs so its elapsed time counts up live, as a tool call's does. */
+let now = $state(Date.now());
+$effect(() => {
+  if (!live) return;
+  now = Date.now();
+  const timer = setInterval(() => (now = Date.now()), 250);
+  return () => clearInterval(timer);
+});
+
+const since = (iso: string | undefined): number => {
+  const start = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(start) ? Math.max(0, now - start) : 0;
+};
+/** A run's time: counting while it runs, its duration once done. */
+const runMs = (run: HookRunSummary): number => (run.state === 'running' ? since(run.startedAt ?? run.at) : run.durationMs);
+/** The whole row's time: from the first start to the last end (live while any still runs). */
+const totalMs = $derived.by(() => {
+  const start = item.startedAt ? Date.parse(item.startedAt) : NaN;
+  const end = item.endedAt ? Date.parse(item.endedAt) : NaN;
+  if (Number.isFinite(start) && Number.isFinite(end)) return Math.max(0, end - start);
+  if (live) return since(item.startedAt ?? item.at);
+  return Math.max(0, ...item.runs.map((run) => run.durationMs));
+});
+const runTitle = (run: HookRunSummary): string => [
+  `${run.name}: ${run.state === 'running' ? 'running' : outcomeLabel(run.outcome)}${run.detail ? ` — ${run.detail}` : ''}`,
+  [run.runAs ? hookRunMode(run.runAs)?.label : '', run.waited === false ? 'ran in the background' : run.waited ? 'the session waited' : ''].filter(Boolean).join(' · '),
+  'Open this run',
+].filter(Boolean).join('\n');
 </script>
 
 <!-- One quiet line per trigger that ran hooks: the trigger, then each hook by name and what it did; a click opens the run. -->
@@ -15,13 +47,21 @@ const label = $derived(hookTrigger(item.trigger)?.label ?? item.trigger);
   <Icon name="zap" size={11} />
   <span class="hk-row-trigger">{label}</span>
   {#each item.runs as run (run.runId)}
-    <button type="button" class={`hk-run tone-${outcomeTone(run.outcome) ?? 'none'}`} title={`${run.name}: ${outcomeLabel(run.outcome)}${run.detail ? ` — ${run.detail}` : ''}\nOpen this run`}
-      onclick={() => (open = run.runId)}>
+    {@const running = run.state === 'running'}
+    <button type="button" class={`hk-run tone-${running ? 'none' : outcomeTone(run.outcome) ?? 'none'}`} class:running title={runTitle(run)}
+      disabled={running} onclick={() => (open = run.runId)}>
+      {#if running}<Spinner size={9} />{/if}
       <span class="hk-run-name">{run.name}</span>
-      <span class="hk-run-outcome">{outcomeLabel(run.outcome)}</span>
-      {#if run.detail && run.outcome !== 'nothing'}<span class="hk-run-detail">{run.detail}</span>{/if}
+      <span class="hk-run-outcome">{running ? 'running…' : outcomeLabel(run.outcome)}</span>
+      {#if !running && run.detail && run.outcome !== 'nothing'}<span class="hk-run-detail">{run.detail}</span>{/if}
+      <span class="hk-run-time">{fmtDuration(runMs(run))}</span>
     </button>
   {/each}
+  {#if item.runs.length > 1 || item.waited !== undefined}
+    <span class="hk-row-total" title={item.waited ? 'The session waited this long for its hooks' : 'Ran next to the session; it did not wait'}>
+      {live ? '' : item.waited ? 'held ' : 'background · '}{fmtDuration(totalMs)}
+    </span>
+  {/if}
 </div>
 
 {#if open}<HookRunDialog runId={open} onClose={() => (open = null)} />{/if}
@@ -34,6 +74,8 @@ const label = $derived(hookTrigger(item.trigger)?.label ?? item.trigger);
   .hk-run:focus-visible { outline: 1px solid var(--primary); }
   .hk-run-name { color: var(--text); font-weight: 600; white-space: nowrap; }
   .hk-run-outcome { white-space: nowrap; }
+  .hk-run.running { cursor: progress; border-style: dashed; }
+  .hk-run-time, .hk-row-total { font: 10.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
   .hk-run-detail { min-width: 0; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tone-err .hk-run-outcome { color: var(--danger, #e06c6c); }
   .tone-warn .hk-run-outcome { color: var(--warn); }

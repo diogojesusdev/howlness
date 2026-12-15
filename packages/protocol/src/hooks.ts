@@ -573,9 +573,11 @@ export function describeHook(hook: Pick<HookDefinition, 'triggers' | 'actions' |
   const waits = triggers.some((spec) => hookWaits(hook, spec.on));
   const wait = waits ? `The session waits up to ${hook.timeoutSec || HOOK_DEFAULTS.timeoutSec} s.` : 'It runs in the background.';
   const often = hook.frequency === 'once-per-turn' ? 'Once per turn.' : hook.frequency === 'once-per-session' ? 'Once per session.'
-    : hook.frequency === 'every-n' ? `Every ${hook.everyN ?? 2}th time.` : 'Every time.';
+    : hook.frequency === 'every-n' ? `Every ${nth(hook.everyN ?? 2)} time.` : 'Every time.';
   return `${when}${where}, ${what}. ${wait} ${often}`;
 }
+
+const nth = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
 export interface HookLint {
   level: 'error' | 'warn';
