@@ -5264,7 +5264,8 @@ export class SessionHost {
   async rename(sessionId: string, title: string, options: { byUser?: boolean } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
-    if (leadRole(record)) throw fail('An orchestrator or change master has no name to change: its role is its label.', 409);
+    // The orchestrator is known by its role; a change master carries the title of the feature it drives.
+    if (leadRole(record) === 'orchestrator') throw fail('The orchestrator has no name to change: its role is its label.', 409);
     record.title = title.trim().slice(0, 120) || record.title;
     if (options.byUser) record.titleEdited = true;
     record.updatedAt = nowIso();
@@ -5739,6 +5740,9 @@ export class SessionHost {
           const target = sessionId || record.id;
           const refused = renameRefusal(record, this.#coordinated(target));
           if (refused) throw new Error(refused);
+          // A title the user typed is theirs: an agent leaves it alone (the change master most of all, it names itself once).
+          const named = this.#records.get(target);
+          if (named && leadRole(named) === 'change master' && named.titleEdited) throw new Error('the user named this session; leave its title as it is');
           await this.rename(target, title);
         },
         archiveSessions: async ({ sessionIds }) => {

@@ -1327,14 +1327,14 @@ const kindLabel = $derived(session && !lead
                that is not a lead keeps its groups in the strip. -->
           <LaunchedSessions orchestrator={session} part="toggle" bind:open={launchedOpen} />
         {/if}
-        {#if lead}
-          <!-- A lead is known by its role, not by a name: nothing to show and nothing to rename. -->
+        {#if lead === 'orchestrator'}
+          <!-- The orchestrator is known by its role, not by a name: nothing to show and nothing to rename. A change master shows the feature it drives, which it names itself and the user may edit. -->
         {:else if renaming}
           <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Session name" class="hz-scope-input" />
         {:else}
           {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
-          <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />
+          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = lead ? headTitle : session.title; }} title={titleTooltip}>{headTitle}</h2>
+          <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label={lead ? 'Rename: the feature this change master drives' : 'Rename this session'} onclick={() => { renaming = true; renameText = lead ? headTitle : session.title; }} />
         {/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
@@ -1362,8 +1362,8 @@ const kindLabel = $derived(session && !lead
             <IconButton quiet icon="more" label={lead ? 'Clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
-                {#if !lead}
-                  <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
+                {#if lead !== 'orchestrator'}
+                  <MenuItem onclick={() => { menu = false; renaming = true; renameText = lead ? headTitle : session.title; }}>
                     <Icon name="pencil" size={14} />Rename…
                   </MenuItem>
                 {/if}
@@ -1448,7 +1448,7 @@ const kindLabel = $derived(session && !lead
           {#if item.kind === 'user'}
             {@const cancelledId = cancelledFor(item.id)}
             <div class="ws-msg-user hl-has-actions" class:hl-msg-other={!!item.from} data-prompt-id={item.from ? undefined : item.id}>
-              <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' && item.sender ? 'ws-bubble-report' : ''}">
+              <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' ? 'ws-bubble-report' : ''}">
                 {#if cancelledId}<span class="ws-msg-label">cancelled</span>{/if}
                 {#if item.from}
                   {@const folded = !openedMsgs[item.id]}
@@ -2097,6 +2097,8 @@ const kindLabel = $derived(session && !lead
   .ws-msg-user.hl-msg-other { justify-content: flex-start; }
   /* The message's own actions: the look is the kit's bare IconButton, the reveal is this row's. */
   .ws-msg-user.hl-has-actions :global(.hl-msg-quote) { order: -1; }
+  /* A message from another session or the app starts at the left edge: its quote button goes after it, not before. */
+  .ws-msg-user.hl-msg-other.hl-has-actions :global(.hl-msg-quote) { order: 1; }
   :global(.hl-msg-quote) { opacity: 0; flex: none; align-self: flex-start; }
   /* A reply carries the same pair (quote, what it ran with) at its top and its bottom: both ends of a long reply are
      a place to reach for it. They sit on the text instead of beside it, so they never move it when they appear. */
