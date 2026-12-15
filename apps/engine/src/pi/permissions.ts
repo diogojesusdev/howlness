@@ -1,6 +1,7 @@
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent';
 import {
   classify,
+  denialReason,
   describeTool,
   notesWriteDenial,
   type ApprovalAnswer,
@@ -60,7 +61,8 @@ export function permissionExtension(options: {
       const policyDecision = options.classify(toolName, input);
       // A hook may pre-approve a call the policy would ask about, never one the policy denies.
       const classified = policyDecision === 'ask' && hooked.allow && !hooked.ask ? 'allow' : hooked.ask && policyDecision === 'allow' ? 'ask' : policyDecision;
-      if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}).` };
+      // Say what denied it: a deny pattern the user cannot see in the message is a deny list they cannot debug.
+      if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}): ${denialReason(toolName, input, options.policy)}.` };
       // A tainted session asks even where the policy would allow — except in "allow all", which is the user's own
       // standing answer to every card and therefore answers this one too: that mode never asks.
       const taint = taintAsks(options.policy.mode) ? (options.taintReason?.(toolName, input) ?? null) : null;

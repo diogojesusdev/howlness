@@ -176,9 +176,33 @@ export function shellCode(command: string): string {
   return out;
 }
 
-/** Whether a shell command matches a deny pattern, judged on its code (see `shellCode`), not on the data it quotes. */
+/** Where a command starts: the beginning, or just after one of these (a quote counts: `bash -c "format D:"` runs it). */
+const COMMAND_BOUNDARY = /[;&|(\n'"`{]/;
+/** A pattern that is one word names a program (`format`, `dd`, `mkfs`), not a phrase to find anywhere. */
+const PROGRAM_NAME = /^[a-z][\w-]*$/i;
+
+/**
+ * Whether a shell command matches a deny pattern, judged on its code (see `shellCode`), not on the data it quotes.
+ *
+ * A one-word pattern names a program, so it only matches where a command starts: `format` refused the drive utility,
+ * but it also killed `… | Format-Table -AutoSize` and `git log --format=…`, which run nothing of the sort. Phrases
+ * (`rm -rf /`) and patterns with a wildcard keep matching anywhere in the code.
+ */
 export function commandMatchesPattern(command: string, pattern: string): boolean {
-  return matchesPattern(shellCode(command), pattern);
+  const code = shellCode(command);
+  // The shipped list writes `format ` with the space that used to stand for "followed by"; the word is the program.
+  const program = pattern.trim();
+  if (!PROGRAM_NAME.test(program)) return matchesPattern(code, pattern);
+  const text = code.toLowerCase();
+  const wanted = program.toLowerCase();
+  for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1)) {
+    const after = text[at + wanted.length];
+    if (after !== undefined && /[\w-]/.test(after)) continue;
+    let before = at - 1;
+    while (before >= 0 && /\s/.test(code[before]!)) before -= 1;
+    if (before < 0 || COMMAND_BOUNDARY.test(code[before]!)) return true;
+  }
+  return false;
 }
 
 export function describeTool(toolName: string, input: Record<string, unknown>): string {

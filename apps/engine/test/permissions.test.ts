@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classify, isSensitivePath, matchesPattern, permissionExtension, policyFor } from '../src/pi/permissions.js';
-import { denialReason, policyFix, presetLimits, refusedTurnMessage } from '../src/policy.js';
+import { commandMatchesPattern, denialReason, policyFix, presetLimits, refusedTurnMessage } from '../src/policy.js';
 import { copilotOwnTool } from '../src/sessions.js';
 import { DEFAULT_POLICY } from '../src/config.js';
 import { loosensApprovals, presetToolDenial } from '../src/policy.js';
@@ -62,10 +62,36 @@ describe('permission classification', () => {
     expect(matchesPattern('deploy-prod now', '*prod')).toBe(true);
   });
 
+  it('matches a one-word pattern where a command starts, not inside an argument', () => {
+    // The false positive: the `format` (drive utility) pattern killed a read-only PowerShell one-liner, where
+    // `Format-Table` sits in pipeline command position and the old word-start match took it for the program.
+    const oneLiner = 'powershell -NoProfile -Command "Get-Process Code | Where-Object {$_.MainWindowTitle} | Select-Object Id | Format-Table -AutoSize"';
+    for (const pattern of ['format', 'format ']) expect(commandMatchesPattern(oneLiner, pattern), pattern).toBe(false);
+    expect(commandMatchesPattern('git log --format=%H -5', 'format ')).toBe(false);
+    expect(commandMatchesPattern('az rest --format=json', 'format ')).toBe(false);
+    expect(commandMatchesPattern('docker ps --format "{{.Names}}"', 'format ')).toBe(false);
+    // …while the command it names is still refused, wherever it is run.
+    expect(commandMatchesPattern('format D: /q', 'format ')).toBe(true);
+    expect(commandMatchesPattern('format.com D: /q', 'format ')).toBe(true);
+    expect(commandMatchesPattern('cd x && format y:', 'format ')).toBe(true);
+    expect(commandMatchesPattern('echo x; format y:', 'format ')).toBe(true);
+    expect(commandMatchesPattern('bash -c "format D: /q"', 'format ')).toBe(true);
+    // Phrases and wildcards keep matching anywhere, as before.
+    expect(commandMatchesPattern('rtk git push --force', 'git push --force')).toBe(true);
+    expect(commandMatchesPattern('deploy-prod now', '*prod')).toBe(true);
+    expect(commandMatchesPattern('rm -rf /', 'rm -rf /')).toBe(true);
+  });
+
   it('names the deny pattern that refused a call', () => {
     const policy = { mode: 'all' as const, denyPatterns: ['format '], alwaysAllow: ['bash'] };
     expect(classify('bash', { command: 'format D: /q' }, policy, new Set())).toBe('deny');
     expect(denialReason('bash', { command: 'format D: /q' }, policy)).toContain('"format "');
+  });
+
+  it('says in the refusal which pattern denied the call', () => {
+    const policy = { mode: 'all' as const, denyPatterns: ['format '], alwaysAllow: ['bash'] };
+    expect(denialReason('bash', { command: 'format D: /q' }, policy)).toContain('it matches "format "');
+    expect(denialReason('bash', { command: 'Format-Table' }, policy)).toBe('the approval policy does not allow it');
   });
 
   it('judges a command on its code, not on the text it quotes, but still on quoted code that runs', () => {
