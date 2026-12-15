@@ -45,7 +45,7 @@ function close() {
       {:else if error}
         <div class="os-banner err" role="alert">{error}</div>
       {:else if edit}
-        <ArtifactDoc doc={{ path: title, text, etag: edit.etag, editable: true }} saver={edit.save} onConflict={edit.reload} onDirty={(value) => (unsaved = value)} />
+        <ArtifactDoc doc={{ path: title, text, etag: edit.etag, editable: true }} {markdown} saver={edit.save} onConflict={edit.reload} onDirty={(value) => (unsaved = value)} />
       {:else if markdown}
         <Markdown {text} />
       {:else}

@@ -14,9 +14,16 @@ describe('regenerateRunbookPrompt', () => {
     const prompt = regenerateRunbookPrompt(base);
     expect(prompt).toContain('acme/api');
     expect(prompt).toContain('C:/w/api');
-    expect(prompt).toContain('Write the result to: C:/env/runbooks/acme-api.md');
+    expect(prompt).toContain('Write the runbook to: C:/env/runbooks/acme-api.md');
     expect(prompt).toContain('api, db');
     expect(prompt).toContain('# api\nrun it');
+  });
+
+  it('also asks for the repo\'s services in env.json, which is what gives the Code row its Start button', () => {
+    const prompt = regenerateRunbookPrompt(base);
+    expect(prompt).toContain("into: C:/env/env.json");
+    expect(prompt).toContain('keep every other repo\'s services and links');
+    expect(prompt).toContain('"start":{"command"');
   });
 
   it('says so when there is no runbook yet', () => {

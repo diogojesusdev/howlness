@@ -33,6 +33,7 @@ let {
   saver,
   actions,
   onPick,
+  markdown,
 }: {
   doc: { path: string; text: string; etag: string; editable: boolean };
   children?: Snippet;
@@ -48,17 +49,19 @@ let {
   actions?: Snippet;
   /** Lines selected in the code editor (null when none), with the text being edited. */
   onPick?: (range: { start: number; end: number } | null, text: string) => void;
+  /** Whether the text is Markdown, for a document whose `path` is only a title (the runbook); by default its extension says. */
+  markdown?: boolean;
 } = $props();
 let codeBox = $state<HTMLTextAreaElement | null>(null);
 
-const isMarkdown = $derived(/\.md$/i.test(doc.path));
+const isMarkdown = $derived(markdown ?? /\.md$/i.test(doc.path));
 const same = (a: string, b: string) => a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
 
 /** What the surface was built from, and a counter that rebuilds it. */
 let seed = $state(untrack(() => doc.text));
 let version = $state(0);
 /** The seed as the editor writes it (null until the surface is ready). */
-let baseline = $state<string | null>(untrack(() => (/\.md$/i.test(doc.path) ? null : doc.text)));
+let baseline = $state<string | null>(untrack(() => ((markdown ?? /\.md$/i.test(doc.path)) ? null : doc.text)));
 let draft = $state<string | null>(null);
 let baseEtag = $state(untrack(() => doc.etag));
 let shownPath = untrack(() => doc.path);
