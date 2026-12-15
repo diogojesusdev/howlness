@@ -88,6 +88,20 @@ export function insertToken(text: string, caret: number, token: string): { text:
   return { text: `${before}${lead}${token}${trail}${after}`, caret: before.length + lead.length + token.length + trail.length };
 }
 
+const SESSION_ID = /(?<![\w-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\w-])/gi;
+
+/** Writes every pasted session id that `isSession` recognises as a session reference; other ids and tokens stay as they are. */
+export function linkSessionIds(text: string, isSession: (id: string) => boolean): string {
+  return parsePrompt(text)
+    .map((segment) => (segment.type === 'ref'
+      ? segment.token
+      : segment.text.replace(SESSION_ID, (id) => {
+        const known = id.toLowerCase();
+        return isSession(id) ? refToken({ kind: 'session', id }) : isSession(known) ? refToken({ kind: 'session', id: known }) : id;
+      })))
+    .join('');
+}
+
 /** Removes every reference to attachment `number` (the reader removed the attachment). */
 export function dropAttachmentRefs(text: string, number: number): string {
   const id = String(number);

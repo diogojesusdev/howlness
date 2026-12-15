@@ -10,14 +10,22 @@ import { api } from '../api';
 import { iconOf } from '../refIcons';
 import { refInfo, type RefScope } from '../refInfo.svelte';
 import { openInternal } from '../openInternal';
+import { stateMark } from '../orchestration';
+import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
+import StateMark from './StateMark.svelte';
 
 let { ref, scope, onopen }: { ref: PromptRef; scope: RefScope; onopen?: () => void } = $props();
 
 const info = $derived(refInfo.info(scope, ref));
-const label = $derived(info?.label ?? refFallbackLabel(ref));
-const broken = $derived(info ? !info.ok : false);
+// A session chip follows the live session: its title and its status mark, as the session list shows them.
+const live = $derived(ref.kind === 'session' ? store.session(ref.id) : null);
+const mark = $derived(live ? stateMark(live) : '');
+const MARK_TEXT: Record<string, string> = { needs: 'waiting for your answer', running: 'working', failed: 'failed', done: 'finished', '': 'not started' };
+const label = $derived(live ? `${live.emoji ? `${live.emoji} ` : ''}${live.title || 'Untitled session'}` : info?.label ?? refFallbackLabel(ref));
+const broken = $derived(live ? false : info ? !info.ok : false);
+const detail = $derived(live ? `${store.scope(live.scopeId)?.label ?? 'session'} · ${live.archivedAt ? 'archived' : MARK_TEXT[mark]}` : info?.detail);
 const attachment = $derived(ref.kind === 'att' ? scope.attachments.find((item) => String(item.number) === ref.id) ?? null : null);
 const icon = $derived(iconOf(ref, info?.attachment?.kind ?? attachment?.kind));
 const quote = $derived(ref.kind === 'quote' ? parseQuote(ref.id) : null);
@@ -85,7 +93,11 @@ function open(event: MouseEvent) {
 
 <span bind:this={el} class="hl-pref" class:is-broken={broken} class:is-open={clickable} data-ref-kind={ref.kind}
   role="presentation" onmouseenter={enter} onmouseleave={leaveSoon} onmousedown={leave} onclick={open}>
-  <Icon name={broken ? 'triangle-alert' : icon} size={12} />
+  {#if live && mark}
+    <StateMark state={mark} seed={live.id} title={MARK_TEXT[mark]} />
+  {:else}
+    <Icon name={broken ? 'triangle-alert' : icon} size={12} />
+  {/if}
   <span class="hl-pref-label">{label}</span>
 </span>
 
@@ -99,10 +111,10 @@ function open(event: MouseEvent) {
       <div class="hl-pref-quote">{quote.text}</div>
     {:else}
     <div class="hl-pref-title"><Icon name={broken ? 'triangle-alert' : icon} size={12} /> {label}</div>
-    {#if info?.detail}<div class="hl-pref-detail">{info.detail}</div>{/if}
+    {#if detail}<div class="hl-pref-detail">{detail}</div>{/if}
     {/if}
     {#if broken}<div class="hl-pref-problem">Broken: {info?.problem ?? 'it no longer resolves'}.</div>{/if}
-    {#if !info}<div class="hl-pref-detail">{ref.kind}: {ref.id}</div>{/if}
+    {#if !info && !live}<div class="hl-pref-detail">{ref.kind}: {ref.id}</div>{/if}
   </div>
 {/if}
 

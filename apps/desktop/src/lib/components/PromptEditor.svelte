@@ -11,7 +11,8 @@
  */
 import { mount, unmount, untrack } from 'svelte';
 import { parsePrompt, refToken, type PromptRef, type RefCandidate } from '@howlness/protocol';
-import { applyRef, insertToken, triggerAt, type Trigger } from '../promptRefs';
+import { applyRef, insertToken, linkSessionIds, triggerAt, type Trigger } from '../promptRefs';
+import { store } from '../store.svelte';
 import { refInfo, type RefScope } from '../refInfo.svelte';
 import { bestIndex, loadCandidates, quietCandidates } from '../refSuggest';
 import PromptChip from './PromptChip.svelte';
@@ -262,7 +263,7 @@ function onpaste(event: ClipboardEvent) {
   if (!text) return;
   event.preventDefault();
   const range = selectionOffsets() ?? { start: lastValue.length, end: lastValue.length };
-  replaceRange(range.start, range.end, text.replace(/\r\n?/g, '\n'));
+  replaceRange(range.start, range.end, linkSessionIds(text.replace(/\r\n?/g, '\n'), (id) => !!store.session(id)));
 }
 
 function ondrop(event: DragEvent) {

@@ -733,6 +733,35 @@ test('drops and pastes attachments into the composer', async ({ page }) => {
   await expect(bubble.locator('.hl-chip')).toContainText('notes.txt');
 });
 
+test('turns a pasted session id into a chip with the session title and status, and offers sessions after a slash', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Remember the walrus.');
+  await waitForAssistant(page, 'mock provider');
+  const state = await (await fetch(`${ENGINE}/api/state`, { headers: { authorization: `Bearer ${TOKEN}` } })).json() as {
+    sessions: Array<{ id: string; title: string }>;
+  };
+  const target = state.sessions.find((item) => item.title.includes('walrus'));
+  expect(target).toBeTruthy();
+
+  await newSessionButton(page).click();
+  const editor = page.locator('.ws-composer [data-prompt-editor]');
+  await editor.click();
+  await editor.evaluate((element, text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+  }, `see ${target!.id} and ${'00000000-0000-4000-8000-000000000000'}`);
+  const chips = editor.locator('.hl-pref[data-ref-kind="session"]');
+  await expect(chips).toHaveCount(1);
+  await expect(chips.first()).toContainText('Remember the walrus.');
+  await expect(editor).toContainText('00000000-0000-4000-8000-000000000000');
+
+  await page.keyboard.press('End');
+  await page.keyboard.type(' /walrus');
+  const menu = page.getByRole('listbox', { name: 'References' });
+  await expect(menu.getByRole('option', { name: /walrus/ }).first()).toBeVisible();
+});
+
 test('references files and numbered attachments inline in the prompt', async ({ page }) => {
   await openScope(page);
   await newSessionButton(page).click();

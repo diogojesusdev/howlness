@@ -3281,6 +3281,12 @@ export class SessionHost {
         .filter((item) => item.scopeId === scopeId && !item.archivedAt && !item.parentId)
         .sort((x, y) => (y.updatedAt ?? '').localeCompare(x.updatedAt ?? ''))
         .map((item) => ({ id: item.id, title: item.title, state: this.#live.get(item.id)?.running ? 'running' : item.state, scope: scope?.label ?? scopeId })),
+      session: (id) => {
+        const item = this.#records.get(id);
+        if (!item) return null;
+        const own = this.#scopes.get(item.scopeId);
+        return { id: item.id, title: item.title, state: item.archivedAt ? 'archived' : this.#live.get(item.id)?.running ? 'running' : item.state, scope: own?.label ?? item.scopeId };
+      },
       workspaces: () => this.#scopes.list().map((item) => ({ id: item.id, label: item.label, path: item.path })),
       artifacts: () => this.#artifacts.list(scopeId).artifacts.map((item) => ({ id: item.id, title: item.title, kind: item.kind, size: item.size })),
       agents: () => listAgents(cwd || scope?.path || '', scopeId)

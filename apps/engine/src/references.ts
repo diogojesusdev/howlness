@@ -44,6 +44,8 @@ export interface RefSources {
   cwd: string;
   attachments: () => RefAttachment[];
   sessions: () => Array<{ id: string; title: string; state: string; scope: string }>;
+  /** Any session by id, whatever its workspace, archived or not: a pasted id may name one the menu does not list. */
+  session?: (id: string) => { id: string; title: string; state: string; scope: string } | null;
   workspaces: () => Array<{ id: string; label: string; path: string }>;
   artifacts: () => Array<{ id: string; title: string; kind: string; size: number }>;
   /** Agents a session can be started with: `id` is the `preset` of start_session. */
@@ -116,7 +118,7 @@ export async function resolveRef(ref: PromptRef, sources: RefSources): Promise<R
       };
     }
     case 'session': {
-      const found = sources.sessions().find((item) => item.id === ref.id);
+      const found = sources.sessions().find((item) => item.id === ref.id) ?? sources.session?.(ref.id);
       return found ? { ref, ok: true, label: found.title, detail: `session in ${found.scope} · ${found.state}` } : broken(ref, 'this session no longer exists');
     }
     case 'workspace': {

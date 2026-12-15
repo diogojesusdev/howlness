@@ -180,6 +180,13 @@ describe('resolving references', () => {
     expect(infos[18]!.label).toBe('2.1 Wire the API');
   });
 
+  it('resolves a session of another workspace or an archived one when the lookup knows it', async () => {
+    const sources = fake(tmp(), { session: (id) => (id === 'far' ? { id: 'far', title: 'Old chat', state: 'archived', scope: 'other' } : null) });
+    const [far, none] = await resolveRefs([{ kind: 'session', id: 'far' }, { kind: 'session', id: 'nope' }], sources);
+    expect(far).toMatchObject({ ok: true, label: 'Old chat', detail: 'session in other · archived' });
+    expect(none!.ok).toBe(false);
+  });
+
   it('resolves agents, skills and models, and tells the agent how to use them', async () => {
     const sources = fake(tmp());
     const infos = await resolveRefs([

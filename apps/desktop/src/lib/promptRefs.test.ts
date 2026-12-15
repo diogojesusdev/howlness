@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { refToken } from '@howlness/protocol';
-import { applyRef, dropAttachmentRefs, insertToken, mentionedAttachments, narrowQuery, triggerAt } from './promptRefs';
+import { applyRef, dropAttachmentRefs, insertToken, linkSessionIds, mentionedAttachments, narrowQuery, triggerAt } from './promptRefs';
+
+describe('pasted session ids', () => {
+  const known = '9580f093-ae4f-4f7c-8415-3a73ee328e3c';
+  const isSession = (id: string) => id === known;
+
+  it('turns a known session id into a session reference and leaves everything else alone', () => {
+    const other = '11111111-2222-3333-4444-555555555555';
+    expect(linkSessionIds(`after ${known} and ${other}`, isSession)).toBe(`after ${refToken({ kind: 'session', id: known })} and ${other}`);
+    expect(linkSessionIds(`x${known}`, isSession)).toBe(`x${known}`);
+    const token = refToken({ kind: 'session', id: known });
+    expect(linkSessionIds(`${token} ${known.toUpperCase()}`, isSession)).toBe(`${token} ${token}`);
+  });
+});
 
 describe('where the menu opens', () => {
   it('opens on a slash that starts a word, and filters with what follows it', () => {
