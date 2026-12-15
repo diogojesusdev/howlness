@@ -8,6 +8,7 @@
   import { isOutsideFilePath, parseInternalHref } from '../internalLinks';
   import { readSnippet, type Snippet } from '../fileSnippet';
   import { codeFileUrl } from '../codeFiles';
+  import { sessionCardFacts } from '../sessionCard';
   import FileSnippet from './FileSnippet.svelte';
   import Markdown from './Markdown.svelte';
   import { openInternal } from '../openInternal';
@@ -17,7 +18,7 @@
   import Icon from './Icon.svelte';
   import { IconButton } from '../ui';
 
-  type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
+  type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file' | 'session'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
 
   let card = $state<Card | null>(null);
   let snippet = $state<Snippet | null>(null);
@@ -25,6 +26,8 @@
   const SNIPPET_LINES = 20;
   /** Width of a file card in px; the stylesheet below uses the same number. */
   const FILE_CARD_WIDTH = 920;
+  /** A session card is a handful of lines: narrow, so it never covers the sentence it explains. */
+  const SESSION_CARD_WIDTH = 400;
   const fileTarget = $derived.by(() => {
     const target = card?.kind === 'file' ? parseInternalHref(card.data.hl ?? '') : null;
     return target?.kind === 'file' ? target : null;
@@ -38,6 +41,16 @@
   const pr = $derived(prTarget ? refs.pr(prTarget) : undefined);
   const task = $derived(card?.kind === 'task' && card.data.change && card.data.task ? refs.task(card.data.change, card.data.task) : undefined);
   const jiraLookup = $derived(card?.kind === 'jira' ? refs.jira(card.data.key ?? '') : undefined);
+  /**
+   * A session link carries only its id: the card reads the session from the app's list, so a session that starts,
+   * stops or is renamed while the card is open changes with it, and a hover costs no request.
+   */
+  const sessionTarget = $derived(card?.kind === 'session' ? parseInternalHref(card.data.hl ?? '') : null);
+  const session = $derived(sessionTarget?.kind === 'session' ? store.session(sessionTarget.id) : null);
+  const sessionFacts = $derived(session
+    ? sessionCardFacts(session, { workspace: store.app?.scopes.find((entry) => entry.id === session.scopeId)?.label ?? null })
+    : null);
+
   const jira = $derived(card?.kind === 'jira' ? {
     key: card.data.key ?? '',
     title: (jiraLookup?.status === 'ok' ? jiraLookup.data.title : null) || card.data.refTitle || jiraTitle(card.data.key ?? ''),
@@ -51,10 +64,13 @@
   }
 
   function show(el: HTMLElement) {
-    const isFile = !el.dataset.ref && parseInternalHref(el.dataset.hl ?? '')?.kind === 'file';
-    const kind = (isFile ? 'file' : el.dataset.ref) as Card['kind'] | undefined;
-    if (kind !== 'pr' && kind !== 'jira' && kind !== 'task' && kind !== 'file') return;
+    // A chip says what it is (`data-ref`); a plain internal link is only known by its `data-hl`, and of those only a
+    // file and a session have a card.
+    const link = el.dataset.ref ? null : parseInternalHref(el.dataset.hl ?? '');
+    const kind = (el.dataset.ref ?? (link?.kind === 'file' || link?.kind === 'session' ? link.kind : undefined)) as Card['kind'] | undefined;
+    if (kind !== 'pr' && kind !== 'jira' && kind !== 'task' && kind !== 'file' && kind !== 'session') return;
     const rect = el.getBoundingClientRect();
+    const width = kind === 'file' ? FILE_CARD_WIDTH : kind === 'session' ? SESSION_CARD_WIDTH : 560;
     const tall = kind === 'file' ? 380 : 200;
     const flip = rect.bottom + tall > window.innerHeight && rect.top > tall;
     card = {
@@ -63,7 +79,7 @@
       anchorLeft: rect.left,
       kind,
       data: { ...el.dataset } as Record<string, string>,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - (Math.min(FILE_CARD_WIDTH, window.innerWidth - 16) + 20))),
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - (Math.min(width, window.innerWidth - 16) + 20))),
       top: flip ? null : rect.bottom + 6,
       bottom: flip ? window.innerHeight - rect.top + 6 : null,
     };
@@ -134,6 +150,9 @@
     if (kind === 'pr' && prTarget) openInternal(prTarget);
     if (kind === 'jira') openInternal({ kind: 'jira', key: data.key ?? '' });
     if (kind === 'task') openInternal({ kind: 'task', change: data.change || null, id: data.task ?? '' });
+    // `openSession` rather than `openInternal`: a session named here may belong to another workspace, and opening it
+    // has to switch the scope with it.
+    if (kind === 'session' && session) void store.openSession(session.scopeId, session.id);
     if (kind === 'file' && fileTarget) openInternal(snippet?.status === 'ok' && !snippet.artifact ? { ...fileTarget, path: snippet.path } : fileTarget);
     close();
   }
@@ -146,13 +165,35 @@
   <div
     class="hl-refcard"
     class:wide={card.kind === 'file'}
+    class:compact={card.kind === 'session'}
     style:left="{card.left}px"
     style:top={card.top === null ? undefined : `${card.top}px`}
     style:bottom={card.bottom === null ? undefined : `${card.bottom}px`}
     onmouseenter={() => clearTimeout(hideTimer)}
     onmouseleave={() => { hideTimer = setTimeout(() => (card = null), 160); }}
   >
-    {#if card.kind === 'pr' && prTarget}
+    {#if card.kind === 'session'}
+      {#if !session || !sessionFacts}
+        <div class="hl-refcard-head"><Icon name="messages" size={13} /><span class="hl-refcard-title">That session no longer exists.</span></div>
+      {:else}
+        <div class="hl-refcard-head">
+          <Icon name="messages" size={13} />
+          {#if sessionFacts.emoji}<span aria-hidden="true">{sessionFacts.emoji}</span>{/if}
+          <span class="hl-refcard-title">{sessionFacts.title}</span>
+          <span class="hl-refcard-state {sessionFacts.tone}">{sessionFacts.state}</span>
+        </div>
+        {#if sessionFacts.model || sessionFacts.preset}
+          <p class="hl-refcard-note">{[sessionFacts.model, sessionFacts.preset].filter(Boolean).join(' · ')}</p>
+        {/if}
+        {#if sessionFacts.place || sessionFacts.workspace}
+          <p class="hl-refcard-note">{[sessionFacts.place, sessionFacts.workspace].filter(Boolean).join(' · ')}</p>
+        {/if}
+        {#if sessionFacts.cost || sessionFacts.todos || sessionFacts.changed}
+          <p class="hl-refcard-note">{[sessionFacts.cost, sessionFacts.todos, sessionFacts.changed].filter(Boolean).join(' · ')}</p>
+        {/if}
+        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="arrow-up-right" size={11} />Open the session</button>
+      {/if}
+    {:else if card.kind === 'pr' && prTarget}
       <div class="hl-refcard-head">
         <Icon name="git-pull-request" size={13} />
         <span class="hl-refcard-id">{prTarget.repo}#{prTarget.number}</span>
@@ -237,8 +278,12 @@
   }
   .hl-refcard.wide { width: min(920px, calc(100vw - 16px)); }
   .hl-refcard-code { max-height: 360px; overflow: auto; border: 1px solid var(--border); }
+  /* A session card is a few short lines: it stays narrow so it never covers the sentence it explains. */
+  .hl-refcard.compact { min-width: min(280px, calc(100vw - 16px)); max-width: min(400px, calc(100vw - 16px)); }
   .hl-refcard-head { display: flex; align-items: center; gap: 6px; color: var(--accent); }
   .hl-refcard-id { font: 600 12px var(--mono); }
+  .hl-refcard-title { min-width: 0; font: 600 12px var(--field); color: var(--text); overflow-wrap: anywhere; }
+  .hl-refcard-state.warn { color: var(--warn); }
   .hl-refcard-state { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }
   .hl-refcard-state.ok, .hl-refcard-facts .ok { color: var(--ok); }
   .hl-refcard-state.bad, .hl-refcard-facts .bad { color: var(--error); }
