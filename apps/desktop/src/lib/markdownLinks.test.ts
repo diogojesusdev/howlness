@@ -4,6 +4,22 @@ vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
 import { renderMarkdown } from './markdown';
 
 describe('file destinations in agent replies', () => {
+  it('links URLs in inline code while preserving their code appearance', () => {
+    const url = 'https://ghe.example.com/settings/tokens?type=personal&sort=new';
+    for (const options of [{}, { highlight: false }, { github: true }]) {
+      const html = renderMarkdown(`Open \`${url}\`.`, options);
+      expect(html).toContain('<a href="https://ghe.example.com/settings/tokens?type=personal&amp;sort=new" class="hl-urlcode" target="_blank" rel="noreferrer noopener"><code>https://ghe.example.com/settings/tokens?type=personal&amp;sort=new</code></a>');
+    }
+  });
+  it('keeps fenced code, non-web schemes and inline code inside links unchanged', () => {
+    expect(renderMarkdown('```\nhttps://example.com\n```')).not.toContain('<a ');
+    expect(renderMarkdown('`javascript:alert(1)`')).not.toContain('<a ');
+    expect(renderMarkdown('`https://`')).not.toContain('<a ');
+    const html = renderMarkdown('[`https://example.com`](https://example.org)');
+    expect(html.match(/<a /g)).toHaveLength(1);
+    expect(html).toContain('<code>https://example.com</code>');
+    expect(html).toContain('href="https://example.org"');
+  });
   it('keeps remote source URLs intact instead of dropping their repo and revision', () => {
     const url = 'https://ghe.example.com/team/shared-actions/blob/feature/cache-fix/action.yml#L320-L323';
     for (const options of [{}, { highlight: false }, { github: true }]) {

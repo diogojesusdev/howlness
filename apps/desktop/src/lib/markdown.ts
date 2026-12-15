@@ -45,6 +45,9 @@ function createMarked(highlight: boolean, github = false): Marked {
         return `<pre><code class="hljs language-${escapeAttr(language)}">${body}</code></pre>`;
       },
       codespan({ text }: { text: string }) {
+        if (!insideLink && /^https?:\/\/\S+$/i.test(text) && URL.canParse(text)) {
+          return `<a href="${escapeAttr(text)}" class="hl-urlcode" target="_blank" rel="noreferrer noopener"><code>${escapeHtml(text)}</code></a>`;
+        }
         const href = insideLink ? null : fileCodeHref(text);
         if (!href) return false;
         return `<a href="#" class="hl-ilink hl-filecode" data-hl="${escapeAttr(href)}"><code>${escapeHtml(text)}</code></a>`;

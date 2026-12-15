@@ -105,10 +105,10 @@ $effect(() => {
 {/if}
 
 <style>
-  /* A file written as inline code is a link too: keep it looking like code, with the link's colour. */
-  :global(a.hl-filecode) { text-decoration: none; }
-  :global(a.hl-filecode code) { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }
-  :global(a.hl-filecode:hover code) { text-decoration-style: solid; }
+  /* Inline code links keep their code styling while showing they are clickable. */
+  :global(a.hl-filecode), :global(a.hl-urlcode) { text-decoration: none; }
+  :global(a.hl-filecode code), :global(a.hl-urlcode code) { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }
+  :global(a.hl-filecode:hover code), :global(a.hl-urlcode:hover code) { text-decoration-style: solid; }
   /* GitHub HTML: an image shows as its alt text, and an anchor with no link is not a link. */
   :global(.hl-prose .hl-img-alt) { color: var(--muted); }
   :global(.hl-prose a:not([href])) { color: inherit; text-decoration: none; cursor: inherit; }
