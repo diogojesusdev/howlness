@@ -113,6 +113,12 @@ function resetPrompt() {
       {:else if !preview}
         <p class="ws-faint small"><Spinner size={11} /> Composing the prompt…</p>
       {:else}
+        {#if preview.stage !== stage}
+          <div class="os-banner" role="status">
+            <Icon name="info" size={13} />
+            <span>{stage} runs {preview.stage} first, then the rest in the same run. This is the {preview.stage} prompt; the others use their own.</span>
+          </div>
+        {/if}
         {#if !preview.enabled}
           <div class="os-banner warn" role="status"><Icon name="clock" size={13} />{preview.waitText}</div>
         {/if}

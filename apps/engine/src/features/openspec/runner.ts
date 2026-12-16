@@ -241,8 +241,14 @@ export class StageRunner {
     return this.#deps.reviewFolder ? this.#deps.reviewFolder(scopeId, change) : path.join(paths.root(), 'openspec', 'reviews', scopeId, change);
   }
 
+  /**
+   * The stage a name stands for. The merged check is not a stage: its prompt is the one of its first half
+   * (Code quality), which a start of the merged check sends, and the second half then follows by itself.
+   */
   #stage(scope: Scope, name: string): StageDef {
-    const stage = stageByName(name, this.#deps.state.stages(scope.id));
+    const stages = this.#deps.state.stages(scope.id);
+    const pair = name === MERGED_CHECK ? mergedPair(stages) : null;
+    const stage = stageByName(pair ? pair[0] : name, stages);
     if (!stage || stage.hidden) throw fail(`Unknown stage: ${name}`, 404);
     return stage;
   }
@@ -362,6 +368,13 @@ export class StageRunner {
       userDefaults?: boolean;
     } = {},
   ): Promise<SessionSummary> {
+    if (stageName === MERGED_CHECK && mergedPair(this.#deps.state.stages(scope.id))) {
+      // Not a stage: it starts as the strip starts it (quality, then the review queued), with the edited first prompt.
+      const { launchedBy, title, coordinated, userDefaults, ...first } = input;
+      const result = await this.runChecks(scope, root, schema, id, { names: [MERGED_CHECK] }, first);
+      if (!result.started[0]) throw fail(result.refused[0]?.reason ?? `${MERGED_CHECK} could not start`, 409);
+      return result.started[0];
+    }
     const stage = this.#stage(scope, stageName);
     const { files, change, sessions } = await this.#load(scope, root, schema, id);
     const refusal = this.refusal(stage, change, sessions, input.coordinated === true, scope);
@@ -620,11 +633,12 @@ export class StageRunner {
   }
 
   /** Starts the first of `names` that can start; the rest of them stay in `rest`. */
-  async #startFirst(scope: Scope, root: string, change: string, names: string[], result: ChecksRunResult): Promise<{ session: SessionSummary; rest: string[] } | null> {
+  async #startFirst(scope: Scope, root: string, change: string, names: string[], result: ChecksRunResult, input: StageStartInput = {}): Promise<{ session: SessionSummary; rest: string[] } | null> {
     for (let index = 0; index < names.length; index += 1) {
       const name = names[index]!;
       try {
-        const session = await this.start(scope, root, readSchema(root), change, name);
+        // The edited prompt, notes and choices are for the first check only: a refusal never hands them to the next one.
+        const session = await this.start(scope, root, readSchema(root), change, name, index === 0 ? input : {});
         result.started.push(session);
         return { session, rest: names.slice(index + 1) };
       } catch (error) {
@@ -640,7 +654,7 @@ export class StageRunner {
    * side by side, as one can change the code another one is reading. Names
    * are taken in the saved order; unknown ones are refused.
    */
-  async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown }): Promise<ChecksRunResult> {
+  async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown }, first: StageStartInput = {}): Promise<ChecksRunResult> {
     const files = await changeDetail(root, schema, id);
     const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string') : [];
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
@@ -662,10 +676,10 @@ export class StageRunner {
     // A new run supersedes the change's finished check sessions (both halves of the previous operation).
     this.#archiveSuperseded(scope.id, files.name, names);
     const operation = merged ? this.#openOperation(scope.id, files.name, [...pair!]) : null;
-    const first = await this.#startFirst(scope, root, files.name, names, result);
-    if (first && first.rest.length) {
-      this.#checkQueue.set(first.session.id, { scope, root, change: files.name, rest: first.rest, ...(operation ? { operation: operation.id } : {}) });
-      result.queued = first.rest;
+    const started = await this.#startFirst(scope, root, files.name, names, result, first);
+    if (started && started.rest.length) {
+      this.#checkQueue.set(started.session.id, { scope, root, change: files.name, rest: started.rest, ...(operation ? { operation: operation.id } : {}) });
+      result.queued = started.rest;
     }
     return result;
   }

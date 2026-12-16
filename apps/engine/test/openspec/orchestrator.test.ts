@@ -410,6 +410,21 @@ describe('running checks', () => {
     code = [];
   });
 
+  it('previews and starts the merged check by its name: the first half\'s prompt, the review queued behind it', async () => {
+    const preview = await runner.preview(scope, root, schema(), 'harden-auth', 'Code review & quality');
+    expect(preview.stage).toBe('Code quality');
+    const started = await runner.start(scope, root, schema(), 'harden-auth', 'Code review & quality', { prompt: 'My edited quality prompt', notes: 'Mind the cache' });
+    expect(started.openspec?.stage).toBe('Code quality');
+    expect(created.at(-1)!.prompt).toBe('My edited quality prompt\n\nMind the cache');
+    const operations = runner.operationsOf(scope.id, 'harden-auth');
+    expect(operations[0]).toMatchObject({ stages: ['Code quality', 'Code review'] });
+    sessions.find((session) => session.id === started.id)!.state = 'idle';
+    const next = await runner.checkFinished(started.id, true);
+    expect(next?.started?.openspec?.stage).toBe('Code review');
+    // The edit belongs to the first half only.
+    expect(created.at(-1)!.prompt).not.toContain('My edited quality prompt');
+  });
+
   it('does not start the second half when the first fails or is stopped', async () => {
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review & quality'] });
     sessions.find((session) => session.id === result.started[0]!.id)!.state = 'error';
