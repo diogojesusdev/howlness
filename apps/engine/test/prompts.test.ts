@@ -64,6 +64,14 @@ describe('harnessSections', () => {
     }
   });
 
+  it('tells both backends that the last message must stand alone', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const text = harnessSections({ backend }).join('\n');
+      expect(text).toContain('complete and stand alone');
+      expect(text).toContain('restate the whole answer');
+    }
+  });
+
   it('tells both backends to act instead of announce and to recover from tool failures', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend }).join('\n');

@@ -129,6 +129,7 @@ export const OUTPUT_GUIDANCE = [
   '- Do not paste long logs, whole files or large diffs into the reply. Quote only the lines that matter and link or reference the rest.',
   '- Use the rich blocks below whenever they help the user understand faster than prose would: howl-tasks for a checklist, howl-diff or howl-code for a change or excerpt, howl-tabs for alternatives, howl-details to tuck away long supporting material, howl-refs and howlness: links for files, sessions and changes, and a mermaid diagram for a flow or data model. Use bullets or a small table for lists and comparisons.',
   '- Match the size of the reply to the question: a sentence for a simple one, a short structured summary for finished work.',
+  '- The last message of a turn is what the user reads, so it must be complete and stand alone: never "see above", "as stated above" or "fixed the wording above". If a hook or a note makes you revise, restate the whole answer, not just the change.',
 ].join('\n');
 
 import { INSTRUCTIONS_ARE_BINDING } from './config.js';

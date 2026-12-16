@@ -42,7 +42,7 @@ const BOOKKEEPING_TOOLS = new Set([
 const isBookkeeping = (name: string) =>
   BOOKKEEPING_TOOLS.has(/^(?:mcp__)?howlness(?:__|-|\/|\()([A-Za-z0-9_]+)\)?$/i.exec(name.trim())?.[1] ?? name);
 
-export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[] } {
+export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[]; lifted: ReadonlySet<string> } {
   let lastTool = -1;
   let wrappedUp = false;
   items.forEach((item, index) => {
@@ -51,10 +51,54 @@ export function splitTurn(items: readonly TimelineItem[], running = false): { pr
   });
   // A running turn has no answer yet, except once the agent has offered next steps: that is how it wraps up, so the
   // reply it wrote is the answer now rather than a muted note until the turn's last model call returns.
-  if (running && !wrappedUp) return { process: items.slice(), answer: [] };
+  if (running && !wrappedUp) return { process: items.slice(), answer: [], lifted: NONE };
   const first = items.findIndex((item, index) => index > lastTool && item.kind === 'assistant');
-  if (first === -1) return { process: items.slice(), answer: [] };
-  return { process: items.slice(0, first), answer: items.slice(first) };
+  if (first === -1) return { process: items.slice(), answer: [], lifted: NONE };
+  const process = items.slice(0, first);
+  const answer = items.slice(first);
+  return { process, answer, lifted: liftedProse(process, answer) };
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** The text of a message without its markup, whitespace squeezed: what length and "is this a real answer" are judged on. */
+const plain = (text: string) => String(text ?? '').replace(/[*_`#>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+const STRUCTURE = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|\||```|~~~)/m;
+/** A message that points the reader back at one written earlier, so it cannot be read alone. */
+export const REFERS_BACK = /\b(?:above|earlier|as (?:stated|mentioned|said|noted|described|shown)|(?:previous|prior|last) (?:message|answer|reply|response|summary))\b/i;
+
+/** The shortest message that counts as real content, and the shortest one that does when it is a list, table or code. */
+export const SUBSTANTIVE_MIN = 200;
+export const STRUCTURED_MIN = 80;
+
+/**
+ * Whether a message is a result rather than a lead-in such as "I'm going to check git status first.": about two
+ * sentences of text (`SUBSTANTIVE_MIN` characters), or a shorter one built as a list, table, heading or code block.
+ */
+export function isSubstantiveProse(text: string): boolean {
+  const length = plain(text).length;
+  return length >= SUBSTANTIVE_MIN || (length >= STRUCTURED_MIN && STRUCTURE.test(String(text ?? '')));
+}
+
+/**
+ * The prose a turn wrote before its final answer that the reader still has to see. When the final answer is thin (not
+ * `isSubstantiveProse`, or it points back with "above"), the substantive message before it is the real result: the
+ * last such message and the ones just before it with no tool call between stay open instead of folding into the
+ * working steps. Lead-ins stay folded, and so does everything when the final answer stands on its own.
+ */
+export function liftedProse(process: readonly TimelineItem[], answer: readonly TimelineItem[]): ReadonlySet<string> {
+  const final = answer.filter((item) => item.kind === 'assistant').map((item) => item.text).join('\n');
+  if (!final.trim() || (isSubstantiveProse(final) && !REFERS_BACK.test(final))) return NONE;
+  const lifted = new Set<string>();
+  for (let index = process.length - 1; index >= 0; index -= 1) {
+    const item = process[index];
+    if (item.kind === 'tool' && !isBookkeeping(item.name)) {
+      if (lifted.size) break;
+      continue;
+    }
+    if (item.kind === 'assistant' && isSubstantiveProse(item.text)) lifted.add(item.id);
+  }
+  return lifted.size ? lifted : NONE;
 }
 
 /** The longest the muted lead line of a step group may be, however wordy the model. */
@@ -93,7 +137,8 @@ export function focusView(items: readonly TimelineItem[], running = false): { it
   starts.forEach((start, turn) => {
     const turnItems = items.slice(start, turn + 1 === starts.length ? items.length : starts[turn + 1]);
     const live = running && turn + 1 === starts.length;
-    const answers = splitTurn(turnItems, live).answer.filter((item) => item.kind === 'assistant');
+    const { answer, lifted } = splitTurn(turnItems, live);
+    const answers = [...turnItems.filter((item) => lifted.has(item.id)), ...answer.filter((item) => item.kind === 'assistant')];
     const kept = answers.length ? answers : turnItems.filter((item) => item.kind === 'assistant').slice(-1);
     for (const item of kept) keep.add(item.id);
     for (const item of turnItems) if (item.kind === 'assistant' && !keep.has(item.id)) dropped.add(item.id);
@@ -142,11 +187,11 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
     const end = last ? items.length : starts[turn + 1];
     const turnItems = items.slice(start, end);
     const live = running && last;
-    const { process, answer } = splitTurn(turnItems, live);
+    const { process, answer, lifted } = splitTurn(turnItems, live);
     // The answer is a suffix of the turn, so an index says which rows are the answer: no Set of its ids per turn.
     const answerStart = turnItems.length - answer.length;
     let answerShown = false;
-    const hasWork = process.some(isProcess);
+    const hasWork = process.some((item) => isProcess(item) && !lifted.has(item.id));
 
     let run: TimelineItem[] = [];
     const flush = (next?: TimelineItem) => {
@@ -182,7 +227,7 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
         nextSteps.push(item);
         return;
       }
-      const inAnswer = index >= answerStart;
+      const inAnswer = index >= answerStart || lifted.has(item.id);
       // Only the answer's text is shown open: thinking and bookkeeping calls between its paragraphs still fold as work.
       if (isProcess(item) && !(inAnswer && item.kind === 'assistant')) {
         run.push(item);

@@ -77,6 +77,64 @@ describe('splitTurn', () => {
   });
 });
 
+describe('liftedProse', () => {
+  const summary = 'All three PRs are open and look good; the equipment-planning-ui branch has 2 uncommitted files, SonarQube is re-running since code changed at 10:58, with task 10.3 still open and the Feature env not linked yet.';
+  const list = '- PR 1 is open and approved\n- PR 2 is open, one approval missing\n- PR 3 is open, 2 files uncommitted';
+
+  it('keeps a lead-in folded when the final answer stands on its own', () => {
+    const lead = say('I am going to check git status across the repos.');
+    expect(splitTurn([user(), tool(), lead, tool(), say(summary)]).lifted.size).toBe(0);
+  });
+
+  it('lifts the substantive message written before a tiny final that points back', () => {
+    const lead = say('I am going to check git status across the repos. Then I can reply.');
+    const result = say(summary);
+    const final = say('Fixed the wording above: the link gap concerns the feature environment only.');
+    const split = splitTurn([user(), tool(), lead, result, tool(), final]);
+    expect([...split.lifted]).toEqual([result.id]);
+    expect(split.process).toContain(result);
+  });
+
+  it('lifts it when the final is merely tiny, and a list counts as substantive when short', () => {
+    const result = say(list);
+    expect([...splitTurn([user(), tool(), result, tool(), say('Done.')]).lifted]).toEqual([result.id]);
+  });
+
+  it('lifts consecutive substantive messages, but not those before a tool call between them', () => {
+    const first = say(summary);
+    const second = say(list);
+    const older = say(summary);
+    const split = splitTurn([user(), older, tool(), first, second, tool(), say('ok')]);
+    expect([...split.lifted].sort()).toEqual([first.id, second.id].sort());
+  });
+
+  it('lifts nothing for a single message, a turn without prose before the answer, or no answer', () => {
+    expect(splitTurn([user(), say('Done.')]).lifted.size).toBe(0);
+    expect(splitTurn([user(), tool(), tool(), say('Done.')]).lifted.size).toBe(0);
+    expect(splitTurn([user(), say(summary), tool()]).lifted.size).toBe(0);
+    expect(splitTurn([user(), tool(), say(summary)], true).lifted.size).toBe(0);
+  });
+
+  it('lifts the result even when the final is long but refers back', () => {
+    const result = say(summary);
+    const final = say(`${summary} As stated above, nothing else needs a decision from you right now.`);
+    expect([...splitTurn([user(), result, tool(), final]).lifted]).toEqual([result.id]);
+  });
+
+  it('draws a lifted message as an answer row before the final answer, and keeps it in the compact view', () => {
+    const result = say(summary);
+    const final = say('Fixed the wording above.');
+    const turn = [user(), tool(), say('Checking git status first.'), result, tool(), final];
+    const rows = groupTimeline(turn);
+    expect(rows.map((row) => (row.kind === 'item' ? `${row.item.kind}${row.answer ? ':answer' : ''}` : `process:${row.items.length}`)))
+      .toEqual(['user', 'process:2', 'assistant:answer', 'process:1', 'assistant:answer']);
+    const first = rows.find((row) => row.kind === 'item' && row.item === result);
+    expect(first).toMatchObject({ answer: { label: true } });
+    const texts = focusView(turn).items.filter((item) => item.kind === 'assistant').map((item) => (item as { text: string }).text);
+    expect(texts).toEqual([summary, 'Fixed the wording above.']);
+  });
+});
+
 describe('groupTimeline', () => {
   it('shows next steps after the answer, and not before the turn has ended', () => {
     const next = (): TimelineItem => ({ kind: 'next', id: id(), at, steps: [] });
