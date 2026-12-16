@@ -95,6 +95,9 @@ const INTERNAL_TOOLS = new Set([
   // OpenSpec (features/openspec): a read-only digest, and starting a stage session (gated by the engine, like start_session).
   'openspec_status',
   'openspec_run_stage',
+  // Tracking another pull request of a change (features/openspec): it only writes howlness's own record of the change and reads GitHub.
+  'openspec_related_pr_add',
+  'openspec_related_pr_remove',
   // OpenSpec log entries (features/openspec): they only write howlness's own record of the change.
   'record_decision',
   'record_correction',

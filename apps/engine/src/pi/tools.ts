@@ -188,6 +188,9 @@ export interface OpenSpecBridge {
   runStage(input: { change?: string; stage: string; name: string; notes?: string }): Promise<string>;
   /** Reads, or replaces, the code repos a change works in (`openspec_repos`); the text is the tool result. */
   repos?(input: { change?: string; action?: 'list' | 'set' | 'add' | 'remove'; repos?: string[] }): Promise<string>;
+  /** Tracks, or stops tracking, another pull request the change depends on (`openspec_related_pr_add/remove`); the text is the tool result. */
+  relatedPrAdd?(input: { change?: string; pr: string }): Promise<string>;
+  relatedPrRemove?(input: { change?: string; pr: string }): Promise<string>;
   /** Creates a new change (and its change master); the text is the tool result, a refusal included. */
   newChange?(input: { description: string; jiraKey?: string; id?: string }): Promise<string>;
   /**
@@ -839,6 +842,50 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           }));
         },
       });
+    }
+    if (openspec.relatedPrAdd && openspec.relatedPrRemove) {
+      const add = openspec.relatedPrAdd.bind(openspec);
+      const remove = openspec.relatedPrRemove.bind(openspec);
+      const own3 = openspec.change ? ` (default: ${openspec.change})` : '';
+      const prSchema = () => schema({
+        pr: { type: 'string', description: 'The pull request: its URL (https://host/owner/repo/pull/12), host/owner/repo#12, or owner/repo#12 on the store\'s host.' },
+        change: { type: 'string', description: `The change id${own3}.` },
+      }, ['pr']);
+      const args = (params: any) => ({
+        pr: typeof params.pr === 'string' ? params.pr : '',
+        change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
+      });
+      tools.push(
+        {
+          name: 'openspec_related_pr_add',
+          label: 'Track a related pull request',
+          description:
+            'Track another pull request the change depends on (for example the PR of a library or API this change needs first). It shows in the '
+            + 'Related PRs section of the progress sidebar with its approvals, whether its branch is behind its base, and whether it is merged, '
+            + 'and openspec_status lists it. These are PRs of OTHER work, not the change\'s own code repos (those go through openspec_repos).',
+          promptSnippet: 'openspec_related_pr_add: track another pull request this change depends on in the progress sidebar.',
+          promptGuidelines: [
+            'Add a pull request the moment you learn the change depends on it (from the Jira issue, the proposal, a comment or the user): a PR that must merge or release first, or whose code this change builds on.',
+            'Do not add the change\'s own PR or the PRs of its code repos: those are tracked already.',
+          ],
+          parameters: prSchema(),
+          async execute(_callId: string, params: any) {
+            return text(await add(args(params)));
+          },
+        },
+        {
+          name: 'openspec_related_pr_remove',
+          label: 'Stop tracking a related pull request',
+          description:
+            'Stop tracking a related pull request of the change, for example when the dependency turned out not to apply. You can only remove the ones you added; '
+            + 'the ones the user added stay until they remove them.',
+          promptSnippet: 'openspec_related_pr_remove: stop tracking a related pull request you added.',
+          parameters: prSchema(),
+          async execute(_callId: string, params: any) {
+            return text(await remove(args(params)));
+          },
+        },
+      );
     }
     if (openspec.newChange) {
       const newChange = openspec.newChange.bind(openspec);

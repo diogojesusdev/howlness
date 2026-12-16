@@ -8,6 +8,7 @@ import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
+import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import { pickedChange } from './changePick';
 import { needsByChange } from './needs';
@@ -160,6 +161,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                     <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
                       {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
                     </ChangeRepos>
+                    <RelatedPrs {scopeId} change={detail.name} />
                   {/key}
                 {:else}
                   <ChecksStrip {scopeId} {detail} />

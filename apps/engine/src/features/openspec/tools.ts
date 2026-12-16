@@ -4,6 +4,7 @@ import type { OpenSpecBridge } from '../../pi/tools.js';
 import { findChange, listChanges } from './changes.js';
 import { changeDigest, oneLine, storeDigest } from './digest.js';
 import { reportText } from './report.js';
+import { parseRelatedPr, relatedPrKey, relatedPrsText, type RelatedPrTracker } from './related-prs.js';
 import type { LeadRole, ReportContribution } from '../../coordination.js';
 import type { StageRunner } from './runner.js';
 import { parseRemote, originOf, repoTargetKey, repoTargetName, type ChangeRef, type TargetRepos } from './repos.js';
@@ -82,6 +83,8 @@ export function openspecBridge(deps: {
   env?: (scopeId: string, change: string) => Promise<string>;
   /** The change's picks (`openspec_repos`) and what an agent added to them. */
   repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve'>;
+  /** The other pull requests a change depends on (`openspec_related_pr_add/remove`), and how the UI is told of a change. */
+  related?: { tracker: Pick<RelatedPrTracker, 'read' | 'add' | 'remove' | 'list'>; notify: (change: string) => void };
   /** Where the change's code repos stand (pull requests, CI, comments, unpushed work), for the digest. */
   report?: (scope: Scope, root: string, change: string) => Promise<ChangeReport>;
   /** The change log: `record_decision` and `record_correction` write it. */
@@ -135,7 +138,10 @@ export function openspecBridge(deps: {
         const log = deps.changeLog ? await deps.changeLog(scope, root, detail.name).catch(() => null) : null;
         const env = deps.env ? await deps.env(scope.id, detail.name).catch(() => '') : '';
         const report = deps.report ? await deps.report(scope, root, detail.name).then(reportText, (error: unknown) => `Status of the code repos could not be read: ${oneLine(error instanceof Error ? error.message : error, 160)}`) : '';
-        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env, report });
+        const related = deps.related
+          ? await deps.related.tracker.read(scope.id, detail.name).then((value) => relatedPrsText(value.prs), () => '')
+          : '';
+        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env, report, related });
       } catch (error) {
         return `Could not read the OpenSpec state: ${error instanceof Error ? error.message : String(error)}`;
       }
@@ -261,8 +267,58 @@ export function openspecBridge(deps: {
       }
       : {}),
 
+    ...(deps.related
+      ? {
+        async relatedPrAdd(input) {
+          return relatedPrChange('add', input);
+        },
+        async relatedPrRemove(input) {
+          return relatedPrChange('remove', input);
+        },
+      }
+      : {}),
+
     ...(deps.log ? logTools(deps.log, { where, change: deps.change, sessionId: deps.sessionId, unknownChange }) : {}),
   };
+
+  /** `openspec_related_pr_add` and `openspec_related_pr_remove`: the change's tracked pull requests, as the Related PRs section shows them. */
+  async function relatedPrChange(action: 'add' | 'remove', input: { change?: string; pr: string }): Promise<string> {
+    const related = deps.related!;
+    const verb = action === 'add' ? 'added' : 'removed';
+    try {
+      const { scope, root } = where();
+      const wanted = (input.change ?? deps.change ?? '').trim();
+      if (!wanted) return 'Not changed: say which change with `change` (openspec_status with change "*" lists them).';
+      const entry = findChange(root, wanted);
+      if (!entry) return `Not changed: ${await unknownChange(root, wanted)}`;
+      if (entry.archived) return `Not changed: ${entry.name} is archived.`;
+      const ref = parseRelatedPr(String(input.pr ?? ''), parseRemote(originOf(root))?.host ?? null);
+      if (!ref) {
+        return `Not changed: "${input.pr}" is not a pull request. Pass its URL (https://host/owner/repo/pull/12) or host/owner/repo#12 (owner/repo#12 on the store's host).`;
+      }
+      const label = `${ref.repo}#${ref.number}`;
+      let text: string;
+      if (action === 'add') {
+        const before = related.tracker.list(scope.id, entry.name).some((item) => relatedPrKey(item) === relatedPrKey(ref));
+        const state = await related.tracker.add(scope.id, entry.name, ref, 'agent');
+        text = before
+          ? `${label} is already tracked for ${entry.name}.`
+          : `Now tracking ${label}${state.title ? ` ("${state.title}")` : ''} for ${entry.name}: it shows in the Related PRs section of the progress sidebar.`;
+      } else {
+        const result = related.tracker.remove(scope.id, entry.name, ref, 'agent');
+        text = result.removed
+          ? `Stopped tracking ${label} for ${entry.name}.`
+          : result.kept
+            ? `${label} stays: the user added it, and only the user removes their own entries.`
+            : `${label} was not tracked for ${entry.name}.`;
+      }
+      related.notify(entry.name);
+      const list = relatedPrsText((await related.tracker.read(scope.id, entry.name).catch(() => ({ prs: [] }))).prs);
+      return list ? `${text}\n\n${list}` : text;
+    } catch (error) {
+      return `Not ${verb}: ${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
 }
 
 /** `record_decision` and `record_correction`: both write howlness's log of the change, never the store. */

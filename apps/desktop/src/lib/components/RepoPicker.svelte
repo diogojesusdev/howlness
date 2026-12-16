@@ -38,6 +38,7 @@ let {
   submitLabel = 'Add',
   folderHint = 'Sessions run in the folder itself (no worktree), even when it is a git repo.',
   repoHint = "Sessions run in the app's own clone of this repo, or in a git worktree when you ask for one.",
+  repoOnly = false,
 }: {
   onAdd: (target: RepoTarget) => void | Promise<void>;
   /** When given, a Cancel button is shown; the caller closes the form. */
@@ -47,6 +48,8 @@ let {
   submitLabel?: string;
   folderHint?: string;
   repoHint?: string;
+  /** Asks for a remote repo only: no Folder/Repo segment, the field is focused at once. */
+  repoOnly?: boolean;
 } = $props();
 
 /** Several forms can be on screen (the rail's and a change's): every id this one owns is its own. */
@@ -55,7 +58,7 @@ const listId = `${uid}-list`;
 const hintId = `${uid}-hint`;
 
 // svelte-ignore state_referenced_locally
-let kind = $state<'folder' | 'repo'>(initialKind);
+let kind = $state<'folder' | 'repo'>(repoOnly ? 'repo' : initialKind);
 let folder = $state('');
 let repoInput = $state('');
 let busy = $state(false);
@@ -73,6 +76,11 @@ let suggestSeq = 0;
 let field = $state<HTMLInputElement | null>(null);
 
 const repoSearch = $derived(repoSearchOf(repoInput, store.app?.settings.hosts ?? []));
+
+// A picker that can only ask for a repo is opened to type in: its suggestions open with the focus.
+$effect(() => {
+  if (repoOnly) void tick().then(() => field?.focus());
+});
 
 /** The engine's answer already matches the text; this keeps a slow answer for an older text from showing stale rows. */
 const shownRepos = $derived.by(() => {
@@ -206,6 +214,7 @@ async function add(pickedFolder?: string) {
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form class="hz-add" aria-label="Pick a repo or folder" onsubmit={(event) => { event.preventDefault(); void add(); }} onkeydown={formKeydown}>
   <div class="hz-add-head">
+    {#if !repoOnly}
     <div class="ws-seg hz-add-kinds" role="radiogroup" aria-label="What to pick" tabindex={-1} onkeydown={kindKeydown}>
       <button type="button" role="radio" aria-checked={kind === 'folder'} title={folderHint} onclick={() => choose('folder')}>
         <Icon name="folder" size={11} />Folder
@@ -214,7 +223,7 @@ async function add(pickedFolder?: string) {
         <Icon name="git-branch" size={11} />Repo
       </button>
     </div>
-    <!-- Cancel belongs to the form, not to the field: it sits with the kind, out of the way of Add. In a narrow panel
+    {/if}  <!-- Cancel belongs to the form, not to the field: it sits with the kind, out of the way of Add. In a narrow panel
          the word does not fit beside the kind, so the same way out shows as its ✕ (the label stays the tooltip). -->
     {#if onCancel}
       <Button variant="ghost" size="sm" class="hz-add-cancel" onclick={onCancel} title="Close without adding">Cancel</Button>

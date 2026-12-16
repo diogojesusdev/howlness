@@ -177,6 +177,46 @@ export async function prSummary({ host, repo, number }: { host: string; repo: st
   return { host, repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft, ...(checks ? { checks } : {}), review: review ?? null };
 }
 
+/** What the sidebar's related pull requests show of one PR: its state, approvals and how far its branch is behind the base. */
+export interface PrStanding {
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  draft: boolean;
+  base: string | null;
+  approvals: number;
+  /** Commits the base has that the head lacks; null when the PR is not open or the comparison failed. */
+  behindBy: number | null;
+}
+
+export async function prStanding({ host, repo, number }: { host: string; repo: string; number: number }): Promise<PrStanding> {
+  const pr = await ghJson<GhPr>([
+    'pr', 'view', String(number),
+    '--repo', `${host}/${repo}`,
+    '--json', 'number,title,url,isDraft,state,baseRefName,headRefOid,reviews',
+  ], { host });
+  const { approvers } = toPullRequest(pr);
+  let behindBy: number | null = null;
+  if (pr.state === 'OPEN' && pr.baseRefName && pr.headRefOid) {
+    const base = encodeURI(pr.baseRefName).replace(/[?#]/g, (char) => encodeURIComponent(char));
+    // per_page=1 keeps the answer small: only the counts are read.
+    const compared = await gh(['api', '-X', 'GET', `repos/${repo}/compare/${base}...${pr.headRefOid}`, '-f', 'per_page=1', ...hostnameArgs(host)], { host });
+    if (compared.code === 0) {
+      try {
+        const value = Number((JSON.parse(compared.stdout) as { behind_by?: number }).behind_by);
+        if (Number.isFinite(value)) behindBy = value;
+      } catch {
+        // an unreadable answer leaves the count unknown
+      }
+    }
+  }
+  return {
+    number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft,
+    base: pr.baseRefName ?? null, approvals: approvers?.length ?? 0, behindBy,
+  };
+}
+
 /**
  * The approving reviews a base branch requires, from its branch protection and its rulesets (the larger wins).
  * `known` is false when a read failed for a reason other than missing access (network, timeout), so the caller

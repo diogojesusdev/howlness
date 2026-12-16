@@ -1,6 +1,6 @@
 import type { PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { ghAvailable, ghErrorLine, isGitHubHost, listHosts, prForBranch, prSummary, prView, requiredApprovals, reviewPrDetails, suggestRepos } from './github.js';
+import { ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, requiredApprovals, reviewPrDetails, suggestRepos, type PrStanding } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -16,6 +16,8 @@ export class GitHubHosts {
   #prTtl = 30_000;
   #infoCache = new Map<string, { at: number; value: PrRefInfo }>();
   #infoTtl = 60_000;
+  #standingCache = new Map<string, { at: number; value: PrStanding }>();
+  #standingTtl = 20_000;
   #checksCache = new Map<string, { at: number; value: { name: string; state: string; url?: string }[] }>();
   #requiredCache = new Map<string, { at: number; value: number | null }>();
   #requiredTtl = 60 * 60_000;
@@ -94,6 +96,21 @@ export class GitHubHosts {
     const value = await prSummary({ host, repo, number });
     this.#infoCache.set(key, { at: Date.now(), value });
     return value;
+  }
+
+  /** One pull request's standing for the related-PRs section; `fresh` skips the short cache (the refresh button). Failures are thrown, never cached. */
+  async prStanding(host: string, repo: string, number: number, fresh = false): Promise<PrStanding> {
+    const key = `${host}/${repo}#${number}`;
+    const cached = this.#standingCache.get(key);
+    if (!fresh && cached && Date.now() - cached.at < this.#standingTtl) return cached.value;
+    const value = await prStanding({ host, repo, number });
+    this.#standingCache.set(key, { at: Date.now(), value });
+    return value;
+  }
+
+  /** The open pull requests of a repo, for the picker of the related-PRs section. */
+  openPrs(host: string, repo: string): Promise<PullRequest[]> {
+    return listPullRequests({ host, repo });
   }
 
   /** Approving reviews a base branch requires, or null when none or unreadable. Settings rarely change, so a settled answer is kept for an hour. */

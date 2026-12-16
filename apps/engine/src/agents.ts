@@ -82,6 +82,8 @@ const CUSTOM_TOOLS = new Set([
   'answer_question',
   'openspec_status',
   'openspec_run_stage',
+  'openspec_related_pr_add',
+  'openspec_related_pr_remove',
   'record_decision',
   'record_correction',
   'memory_save',

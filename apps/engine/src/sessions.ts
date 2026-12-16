@@ -471,7 +471,7 @@ const COPILOT_MCP_TOOLS = new Set([
   'list_capabilities', 'request_capability',
   'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_orchestrator',
   'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
-  'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'record_decision', 'record_correction',
+  'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
   'set_goal', 'todo_write', 'todo_tick', 'set_session_emoji', 'read_my_notes', 'memory_save', 'memory_update', 'memory_delete', 'memory_list',
   // What the agents know about the user (user-memory.ts): notes and a glossary in howlness's own data folder.

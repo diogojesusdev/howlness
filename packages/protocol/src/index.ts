@@ -438,6 +438,8 @@ export interface OpenSpecScopeSettings {
   changeRepos: Record<string, RepoTarget[]>;
   /** Of `changeRepos`, the repos an agent added (by target key): an agent may drop these again, never the user's picks. */
   agentRepos: Record<string, string[]>;
+  /** The other pull requests each change tracks (the sidebar's Related PRs); a change with none keeps the key absent. */
+  relatedPrs?: Record<string, RelatedPr[]>;
 }
 
 /**
@@ -592,6 +594,40 @@ export interface OpenSpecPrs {
   host: string | null;
   repo: string | null;
   changes: Record<string, { branch: string; pr: PullRequest | null }>;
+}
+
+/** A pull request another repo's work gates a change on, tracked in the change's sidebar. `agent` marks one an agent added. */
+export interface RelatedPr {
+  host: string;
+  /** owner/name */
+  repo: string;
+  number: number;
+  agent?: boolean;
+}
+
+/** How one tracked pull request stands now; a failed read keeps the ref and sets `error`. */
+export interface RelatedPrState extends RelatedPr {
+  title: string | null;
+  url: string;
+  /** GitHub's own state (OPEN, CLOSED, MERGED); null when it could not be read. */
+  state: string | null;
+  draft: boolean;
+  base: string | null;
+  approvals: number | null;
+  /** Approving reviews the base branch requires; null when none is set or the settings could not be read. */
+  requiredApprovals: number | null;
+  /** The approval chip text ("Approved 1/2", "Approvals 0/2", "1 approval"), absent when there is nothing to say. */
+  approval: ReportFlag | null;
+  /** Commits the base has that the PR branch lacks; null for a PR that is not open or when it could not be counted. */
+  behindBy: number | null;
+  readAt: string;
+  error: string | null;
+}
+
+/** GET …/openspec/changes/:change/related-prs, and what add/remove return. */
+export interface RelatedPrs {
+  change: string;
+  prs: RelatedPrState[];
 }
 
 export type ReportTone = 'bad' | 'warn' | 'info' | 'ok';

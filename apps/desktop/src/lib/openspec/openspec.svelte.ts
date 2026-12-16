@@ -20,6 +20,9 @@ import type {
   OpenSpecVersions,
   QuickArchiveResult,
   PrepareReposResult,
+  PullRequest,
+  RelatedPr,
+  RelatedPrs,
   RepoCandidates,
   RepoTarget,
   SessionSummary,
@@ -320,6 +323,25 @@ export function fetchProposalRepoCandidates(scopeId: string, change: string): Pr
 /** Replaces the repos one change works in (an empty list forgets the choice). */
 export async function saveChangeRepos(scopeId: string, change: string, repos: RepoTarget[]): Promise<ChangeRepos> {
   return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`, { repos });
+}
+
+/** The pull requests the change depends on, with their state; `fresh` skips the engine's short cache (the refresh button). */
+export async function fetchRelatedPrs(scopeId: string, change: string, fresh = false): Promise<RelatedPrs> {
+  return api.get<RelatedPrs>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs${fresh ? '?fresh=1' : ''}`);
+}
+
+export async function addRelatedPr(scopeId: string, change: string, pr: RelatedPr): Promise<RelatedPrs> {
+  return api.post<RelatedPrs>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs`, { host: pr.host, repo: pr.repo, number: pr.number });
+}
+
+export async function removeRelatedPr(scopeId: string, change: string, pr: RelatedPr): Promise<RelatedPrs> {
+  return api.post<RelatedPrs>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs/remove`, { host: pr.host, repo: pr.repo, number: pr.number });
+}
+
+/** The open pull requests of a repo, to pick one from. */
+export async function fetchOpenPrs(scopeId: string, host: string, repo: string): Promise<PullRequest[]> {
+  const query = new URLSearchParams({ host, repo });
+  return (await api.get<{ prs: PullRequest[] }>(`${base(scopeId)}/related-prs/open?${query}`)).prs;
 }
 
 /** Creates the change's missing worktrees on its branch. */

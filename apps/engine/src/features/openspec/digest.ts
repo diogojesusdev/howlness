@@ -89,6 +89,8 @@ export function changeDigest(input: {
   env?: string | null;
   /** Where its code repos stand (reportText), when it was read. */
   report?: string | null;
+  /** The other pull requests the change depends on (relatedPrsText). */
+  related?: string | null;
   /** The session asking (marked "this is you" / "started by you"). */
   self?: string | null;
   now?: Date;
@@ -126,6 +128,7 @@ export function changeDigest(input: {
   if (open.length) facts.push(`Open tasks (${open.length}): ${open.slice(0, 6).map((item) => oneLine(item.text, 90)).join(' · ')}${open.length > 6 ? ' · …' : ''}`);
   facts.push(...logLines(input.log));
   if (input.report) facts.push(input.report.length > REPORT_MAX ? `${input.report.slice(0, REPORT_MAX - 1)}…` : input.report);
+  if (input.related) facts.push(input.related.length > REPORT_MAX ? `${input.related.slice(0, REPORT_MAX - 1)}…` : input.related);
   if (input.env) facts.push(input.env.length > ENV_MAX ? `${input.env.slice(0, ENV_MAX - 1)}…` : input.env);
 
   const sessions = detail.sessions;

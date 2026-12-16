@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CustomStage, OpenSpecScopeSettings, RepoTarget, ShippedStageInfo } from '@howlness/protocol';
+import type { CustomStage, OpenSpecScopeSettings, RelatedPr, RepoTarget, ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
+import { sanitizeRelatedPrs } from './related-prs.js';
 import { repoTargetKey, sanitizeChangeRepos, sanitizeRepoTargets } from './repos.js';
 import { sanitizeShipped, SHIPPED_STAGE_NAMES, shippedInfos, shippedStageDefs } from './shipped.js';
 import { sanitizeStageChoice, sanitizeStageSettings, STAGES, stageByName, type StageDef } from './stages.js';
@@ -65,6 +66,7 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
   const legacy = sanitizeRepoTargets(raw.legacyRepos ?? (raw as Record<string, unknown>).repos);
   // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item) : [];
+  const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
   return {
     skills: stringMap(raw.skills, known),
     templates: stringMap(raw.templates, known),
@@ -74,6 +76,7 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
     ...(legacy.length ? { legacyRepos: legacy } : {}),
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
     agentRepos: sanitizeAgentRepos(raw.agentRepos),
+    ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
     // Only when the user chose something, so settings saved before Phase 5.4 read back the same.
     ...(Object.keys(shipped).length ? { shippedStages: shipped } : {}),
     ...(Object.keys(stageSettings).length ? { stageSettings } : {}),
@@ -235,6 +238,23 @@ export class OpenSpecState {
     return this.#save(scopeId, { ...current, changeRepos, agentRepos });
   }
 
+  /** The other pull requests a change tracks (the sidebar's Related PRs). */
+  relatedPrs(scopeId: string, change: string): RelatedPr[] {
+    return this.get(scopeId).relatedPrs?.[change] ?? [];
+  }
+
+  /** Replaces one change's tracked pull requests (an empty list forgets the change again). */
+  setRelatedPrs(scopeId: string, change: string, prs: unknown): OpenSpecScopeSettings {
+    if (!CHANGE_NAME.test(change)) throw fail(`Invalid change name: ${change}`);
+    const current = this.get(scopeId);
+    const { relatedPrs: old, ...rest } = current;
+    const next = { ...old };
+    const refs = sanitizeRelatedPrs({ [change]: prs })[change];
+    if (refs) next[change] = refs;
+    else delete next[change];
+    return this.#save(scopeId, { ...rest, ...(Object.keys(next).length ? { relatedPrs: next } : {}) });
+  }
+
   /**
    * Forgets the picks of changes that are no longer in the store (archived changes keep theirs). Also the one-time
    * move of the old workspace-wide list: each change that has no picks of its own gets that list, then it is dropped.
@@ -244,16 +264,19 @@ export class OpenSpecState {
     const changeRepos = { ...current.changeRepos };
     const agentRepos = { ...current.agentRepos };
     const stale = Object.keys(changeRepos).filter((change) => !known.has(change));
+    const { relatedPrs: related, ...withoutRelated } = current;
+    const relatedKept = Object.fromEntries(Object.entries(related ?? {}).filter(([change]) => known.has(change)));
+    const relatedStale = Object.keys(related ?? {}).length !== Object.keys(relatedKept).length;
     for (const change of stale) {
       delete changeRepos[change];
       delete agentRepos[change];
     }
-    const { legacyRepos, ...rest } = current;
+    const { legacyRepos, ...rest } = withoutRelated;
     if (legacyRepos?.length) {
       for (const change of known) if (!changeRepos[change] && CHANGE_NAME.test(change)) changeRepos[change] = legacyRepos;
     }
-    if (!stale.length && !legacyRepos) return;
-    this.#save(scopeId, { ...rest, changeRepos, agentRepos });
+    if (!stale.length && !legacyRepos && !relatedStale) return;
+    this.#save(scopeId, { ...rest, changeRepos, agentRepos, ...(Object.keys(relatedKept).length ? { relatedPrs: relatedKept } : {}) });
   }
 
   /** Applies a settings patch from the UI (only the fields it names). */

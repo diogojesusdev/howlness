@@ -707,6 +707,14 @@ back. There is no workspace-level list and no **Code repos** tab; a change start
 - **Auto-detect from proposal.md** suggests only the repos listed under that change's **Affected Repositories**
   heading. Names are matched against the same repo lists, including local overrides; explicit remote URLs can
   also be picked without a list entry. As with the REPOS.md picker, nothing is added until confirmed.
+- **A change's related pull requests** (`OpenSpecScopeSettings.relatedPrs[change]`, same file): other PRs the change
+  depends on, each `{host, repo, number}` plus `agent: true` when an agent added it. The progress sidebar shows them
+  in a Related PRs section under Code: approvals against the required count (`requiredApprovals`), how far the head
+  is behind its base, and merged/closed/draft. The state is read live (`GET .../related-prs`, cached 20 s) and never
+  stored; a failed read is a row error that the UI shows over the last known state. The user adds one with the repo
+  picker (then a pick of the repo's open PRs or a number) and removes any; agents use **`openspec_related_pr_add`**
+  and **`openspec_related_pr_remove`** (a PR URL, `host/owner/repo#N` or `owner/repo#N`; an agent cannot remove
+  the user's entries), and `openspec_status` lists the tracked PRs. At most 20 per change.
 
 **Which branch:** `clarify.md`'s `Branch:` line (also `**Branch:**`, or a `## Branch` heading), validated
 (MAI's `validBranchName`), else `feat/<change>`.

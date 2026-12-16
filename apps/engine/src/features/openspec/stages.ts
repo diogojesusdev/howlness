@@ -77,7 +77,8 @@ export const STAGES: StageDef[] = [
       + 'Before writing anything, ask me every open question, and every place where the request and the code disagree: one at a time with ask_user, with choices, until all are answered. Record my answers in the change.\n'
       + 'Then write the artifacts of {change} in the order its schema asks for, up to the design (when the schema has a review, the tasks come after it).\n'
       + 'Finally record the code repos this change touches with the `openspec_repos` tool (`action: "set"`), but only the ones you know with confidence, from our discussion and the code, that must be changed to implement THE CHANGE (not a repo that merely blocks it, relates to it or is read). '
-      + 'Take candidates from REPOS.md: they are almost always a subset of it. Ask me when you are unsure about a repo. Keep an "Affected repos" section in proposal.md in step with it, one `owner/name` per bullet, so the change reads on its own.',
+      + 'Take candidates from REPOS.md: they are almost always a subset of it. Ask me when you are unsure about a repo. Keep an "Affected repos" section in proposal.md in step with it, one `owner/name` per bullet, so the change reads on its own. '
+      + 'When the change depends on another pull request (one that must merge or release first), track it with the `openspec_related_pr_add` tool so the progress sidebar shows its state.',
     context: 'Its proposal, design and delta specs are in openspec/changes/{change}.',
   },
   {
@@ -100,7 +101,7 @@ export const STAGES: StageDef[] = [
   {
     name: 'Apply', step: 'Apply', kind: 'run', words: ['apply'], own: 'openspec-apply-change', tier: 'normal', branch: true,
     task: 'Apply the {tasks left} remaining tasks in tasks.md of {change}, one at a time. Tick each when done (`- [x]`) and verify it against the specs.\n'
-      + 'The code is in {target repos}. Ask me before a task that is ambiguous, and before you push. If a task shows that another repo must be edited to implement the change, add it with the `openspec_repos` tool (`action: "add"`); remove a repo you added when the change no longer needs it. Only repos the change itself edits count, not ones that merely block it.\n'
+      + 'The code is in {target repos}. Ask me before a task that is ambiguous, and before you push. If a task shows that another repo must be edited to implement the change, add it with the `openspec_repos` tool (`action: "add"`); remove a repo you added when the change no longer needs it. Only repos the change itself edits count, not ones that merely block it. When the change turns out to depend on another pull request, track it with `openspec_related_pr_add` (and `openspec_related_pr_remove` for one you added that no longer applies).\n'
       + `You are the orchestrator: you ask me questions, tick tasks.md, run git and verify. Do not write the code yourself. Delegate it to the \`${DEVELOPER_PRESET}\` agent with the task tool `
       + `(preset \`${DEVELOPER_PRESET}\`; when your task tool has no such agent, use its general coding agent), one task or one small group of related tasks per call. `
       + 'It does not see this conversation, so give it the task text, the folder to work in, the relevant specs and design, my answers so far, and what to run to test. '

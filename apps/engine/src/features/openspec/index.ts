@@ -22,6 +22,9 @@ import { leadRole } from '../../coordination.js';
 import { listMcpServers } from '../../mcp.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
 import { registerRepoRoutes } from './repo-routes.js';
+import { RelatedPrTracker } from './related-prs.js';
+import { registerRelatedPrRoutes } from './related-pr-routes.js';
+import type { PrStanding } from '../../github.js';
 import { gatherReport, registerReportRoute } from './report-gather.js';
 import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
@@ -64,6 +67,10 @@ export function registerOpenSpec(
     prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
     /** The approving reviews a base branch requires (`GitHubHosts.requiredApprovals`), for the change report. */
     requiredApprovals?: (host: string, repo: string, base: string) => Promise<number | null>;
+    /** One pull request's standing (`GitHubHosts.prStanding`), for the sidebar's related pull requests. */
+    prStanding?: (host: string, repo: string, number: number, fresh?: boolean) => Promise<PrStanding>;
+    /** The open pull requests of a repo (`GitHubHosts.openPrs`), to pick a related one from. */
+    openPrs?: (host: string, repo: string) => Promise<PullRequest[]>;
     /** Every scope's agent memory, read by the `/openspec/memory` alias routes (5.1). */
     memory: ScopeMemory;
     /** The one environment store of the engine: shared with the workspace runs, which use the same code. */
@@ -117,6 +124,13 @@ export function registerOpenSpec(
   };
   const turns = new TurnTracker();
   const reportSources = { runner, repos, prComments: deps.prComments, prChecks: deps.prChecks, requiredApprovals: deps.requiredApprovals };
+  const related = new RelatedPrTracker({
+    state,
+    sources: {
+      standing: deps.prStanding ?? (() => Promise.reject(new Error('GitHub is not available'))),
+      requiredApprovals: deps.requiredApprovals,
+    },
+  });
   /** The change environments as text for agents; set when the routes are registered below. */
   let envSummaries: EnvSummaries | null = null;
 
@@ -193,6 +207,7 @@ export function registerOpenSpec(
         env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),
         report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
         repos,
+        related: { tracker: related, notify: (change) => publish(record.scopeId, change) },
         log: {
           log,
           questions: () => deps.sessions.chat(record.id).questions,
@@ -308,6 +323,13 @@ export function registerOpenSpec(
   });
   registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
   registerReportRoute(server, { scopes: deps.scopes, detector, sources: reportSources });
+  registerRelatedPrRoutes(server, {
+    scopes: deps.scopes,
+    detector,
+    tracker: related,
+    openPrs: deps.openPrs ?? (() => Promise.reject(new Error('GitHub is not available'))),
+    notify: publish,
+  });
   registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory: deps.memory, notify: publish });
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
   // The engine's one store: a workspace's environment is a second caller of the same code.
