@@ -194,8 +194,11 @@ const DENSITY_HELP: Record<Density, string> = {
 const notified = $derived(groupNotifications(store.timeline, running));
 /** The thread without howlness's own steering and the turns it started (see internalTurns.ts). */
 const conversation = $derived(withoutInternalTurns(notified.items));
+const hiddenTurn = $derived(inInternalTurn(store.timeline));
 /** The running turn answers an internal message or a notification: its live reply and steps are not shown either. */
-const internalTurn = $derived(inInternalTurn(store.timeline) || inNotificationTurn(store.timeline));
+const internalTurn = $derived(hiddenTurn || inNotificationTurn(store.timeline));
+/** An internal turn does not make the preceding visible turn live again. */
+const visibleTurnRunning = $derived(!hiddenTurn && (running || session?.state === 'needs'));
 
 const folded = $derived.by(() => {
   const cutoff = clearedAt;
@@ -206,7 +209,7 @@ const folded = $derived.by(() => {
     : conversation;
   const shown = timeline.filter((item) => !isQuietItem(item, density));
   // Compact view: only each turn's answer keeps its text; the notes before tool calls shrink to a one-line lead per step group.
-  const compact = density === 'focus' ? focusView(shown, running || session?.state === 'needs') : { items: shown, leads: new Map<string, string>() };
+  const compact = density === 'focus' ? focusView(shown, visibleTurnRunning) : { items: shown, leads: new Map<string, string>() };
   return { ...foldCancelled(compact.items), leads: compact.leads };
 });
 const visibleTimeline = $derived(folded.items);
@@ -265,8 +268,7 @@ const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 // The agent's intermediate work between two prompts folds into one row, and only a click on that row's header folds
 // or opens it; a group starts open while its turn runs and folded once the turn is over.
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
-// A turn waiting for an answer or an approval is still in progress, so it counts as running here.
-const entries = $derived(groupTimeline(visibleTimeline, running || session?.state === 'needs'));
+const entries = $derived(groupTimeline(visibleTimeline, visibleTurnRunning));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
 /** `links` rows the turn's final reply already covers with its own related card. */
 const coveredLinks = $derived(linksUnderReply(store.timeline));

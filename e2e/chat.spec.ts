@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import type { ChatPayload, SessionPlan, TimelineItem } from '@howlness/protocol';
 import { expandWorkspaceTabs } from './tabs';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -349,6 +350,74 @@ test('folds a finished turn\'s steps to one line, opens them on a click, and the
   await heads.first().click();
   await expect(heads.first()).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hl-tool')).toHaveCount(0);
+});
+
+test('keeps the completed answer visible during a silent checklist reminder and after reload', async ({ page }, testInfo) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(`${ENGINE.replace('http:', 'ws:')}/events?*`, (socket) => {
+    socket.connectToServer();
+    sockets.push(socket);
+  });
+  await openScope(page);
+  const created = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/scopes\/[^/]+\/sessions$/.test(response.url()));
+  await startSession(page, 'Keep my completed answer visible.');
+  const { id: sessionId } = await (await created).json() as { id: string };
+  await waitForAssistant(page, 'mock provider');
+  const answer = page.locator('[data-answer]', { hasText: 'mock provider' });
+  await expect(answer).toBeVisible();
+  expect(sockets).toHaveLength(1);
+
+  const at = new Date().toISOString();
+  const tools = [
+    { id: 't_status', callId: 'status', name: 'mcp__howlness__openspec_status', title: 'Read reminder status' },
+    { id: 't_tick', callId: 'tick', name: 'mcp__howlness__todo_tick', title: 'Tick reminder todo' },
+  ];
+  const tail: TimelineItem[] = [
+    { kind: 'user', id: 'u_reminder', at, from: 'internal', text: '' },
+    ...tools.map((tool): TimelineItem => ({ kind: 'tool', at, ...tool, ok: true })),
+  ];
+  const plan: SessionPlan = { goal: null, todos: [{ id: 'todo', content: 'Verify the change', status: 'completed' }] };
+  const staleRead = Promise.withResolvers<void>();
+  const releaseRead = Promise.withResolvers<void>();
+  let reads = 0;
+  await page.route(`${ENGINE}/api/sessions/${sessionId}/chat`, async (route) => {
+    const response = await route.fetch();
+    if (++reads === 1) {
+      // The just-finished user run's refresh was already in flight when the reminder started.
+      staleRead.resolve();
+      await releaseRead.promise;
+      await route.fulfill({ response });
+      return;
+    }
+    const chat = await response.json() as ChatPayload;
+    await route.fulfill({ response, json: { ...chat, items: [...chat.items, ...tail], plan } });
+  });
+  let seq = 10_000;
+  const send = (event: object) => sockets[0].send(JSON.stringify({ sessionId, runId: 'reminder', seq: seq++, at, ...event }));
+  send({ type: 'run.end', runId: 'original', reason: 'done' });
+  await staleRead.promise;
+  send({ type: 'message.user', text: '', from: 'internal' });
+  send({ type: 'run.start' });
+  for (const tool of tools) send({ type: 'tool.start', ...tool });
+  send({ type: 'plan', plan });
+  releaseRead.resolve();
+
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await expect(page.getByTitle('1 of 1 steps done')).toBeVisible();
+  await expect(answer).toBeVisible();
+  await expect(page.locator('.hl-process-head')).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('answer-during-reminder.png') });
+  send({ type: 'run.end', reason: 'done' });
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+  await expect(answer).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(answer).toBeVisible();
+  await expect(page.getByTitle('1 of 1 steps done')).toBeVisible();
+  await expect(page.locator('.hl-process-head')).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
 });
 
 test('starts a session from the repo or folder row, with the caret in the composer', async ({ page }) => {

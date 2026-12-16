@@ -295,6 +295,7 @@ class Store {
   #chats = new ChatCache<ChatSnapshot>(CHAT_CACHE_LIMIT);
   /** The session whose conversation the visible chat state belongs to (null while a draft is open). */
   #shownChat: string | null = null;
+  #internalTurnRevision = 0;
 
   /** Lets a feature module hear every engine event without the store knowing it. Returns the unsubscribe. */
   onEvent(listener: (event: EngineEvent) => void): () => void {
@@ -916,6 +917,7 @@ class Store {
       }
       case 'message.user': {
         if (isSelected) {
+          if (event.from === 'internal') this.#internalTurnRevision += 1;
           // The engine's row takes the place of the one this page drew while the send was in flight. It replaces that
           // item in place (the thread keys the row by its clientId), so no node is removed and the view cannot clamp.
           const drawn = event.clientId ? this.timeline.findIndex((item) => item.id === optimisticRowId(event.clientId!)) : -1;
@@ -1310,8 +1312,14 @@ class Store {
     const id = this.sessionId;
     if (!id) return;
     try {
-      const data = await api.get<ChatPayload>(`/api/sessions/${id}/chat`);
-      if (this.sessionId !== id) return;
+      let data: ChatPayload;
+      let revision: number;
+      do {
+        revision = this.#internalTurnRevision;
+        data = await api.get<ChatPayload>(`/api/sessions/${id}/chat`);
+        if (this.sessionId !== id) return;
+        // A previous run's refresh may have started before the internal turn's boundary was stored.
+      } while (revision !== this.#internalTurnRevision);
       this.chat = data;
       // A prompt sent while this payload was in flight is not in it yet: keep the drawn row so a refresh never makes
       // the prompt vanish (and the thread shrink under the reader) just because the confirmation is slower.

@@ -1516,7 +1516,7 @@ export class SessionHost {
       thinking: record.thinking,
     };
     const items = this.#timeline.list(sessionId);
-    const lastUser = [...items].reverse().find((item) => item.kind === 'user');
+    const lastUser = [...items].reverse().find((item) => item.kind === 'user' && item.text !== '');
     return {
       items,
       metrics,
@@ -2865,17 +2865,20 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (this.#live.get(sessionId)?.running) throw fail('the session is still working', 409);
-    const lastUser = [...this.#timeline.list(sessionId)].reverse().find((item) => item.kind === 'user');
+    const newestFirst = [...this.#timeline.list(sessionId)].reverse();
+    const lastTurn = newestFirst.find((item) => item.kind === 'user');
+    const lastUser = newestFirst.find((item) => item.kind === 'user' && item.text !== '');
     const text = lastUser && lastUser.kind === 'user' ? lastUser.text : this.#live.get(sessionId)?.lastPrompt;
     if (!text) throw fail('there is nothing to retry yet', 409);
-    // The same message again, with what was attached and quoted to it; the thread already shows it once.
+    // The same message again, with what was attached and quoted to it.
     await this.message(sessionId, text, lastUser?.kind === 'user' ? lastUser.attachments ?? [] : [], {
       quotes: lastUser?.kind === 'user' ? lastUser.quotes : undefined,
       // A lead's recovery is not the user writing again: it keeps the user's recovery allowance and says who did it.
       from: by ? 'app' : lastUser?.kind === 'user' ? lastUser.from : undefined,
       sender: by ? this.#senderOf(by) : lastUser?.kind === 'user' ? lastUser.sender : undefined,
       note: 'The previous attempt failed or was interrupted. Continue the same task from where it stopped, check what is already done, and do not repeat completed steps.',
-      retry: true,
+      // A reminder boundary closed the old visible turn, so a retry after it needs another visible prompt.
+      retry: lastTurn === lastUser,
     });
   }
 
@@ -3147,6 +3150,8 @@ export class SessionHost {
     live.creditsSeen = record.credits ?? 0;
     live.callsSeen = readSessionCalls(record.copilotSessionId)?.length;
     record.stoppedBy = null;
+    // Mark where the reminder's work starts without showing its prompt.
+    if (live.silentPlanTurn) this.#appendUser(live, '', [], 'internal');
     await this.#promptNow(live, prompt, images);
     return { settled };
   }
@@ -3264,7 +3269,7 @@ export class SessionHost {
     if (!live.running) return;
     if (!aborted && live.hookSettling) return;
     // The agent says it is done: the before-agent-output hooks decide whether that answer is final.
-    if (!aborted && !live.hookSettling && this.#hooks?.any('before-agent-output', live.record.scopeId) && !live.record.hookRun && !live.stopBy) {
+    if (!aborted && !live.silentPlanTurn && !live.hookSettling && this.#hooks?.any('before-agent-output', live.record.scopeId) && !live.record.hookRun && !live.stopBy) {
       live.hookSettling = true;
       const runId = live.runId;
       void this.#hooksBeforeOutput(live).catch((error: unknown) => {
@@ -3385,10 +3390,12 @@ export class SessionHost {
       }, 0).unref?.();
     }
     if (!this.#hooks || record.hookRun) return;
-    const reply = live.lastText;
-    const turnMinutes = turn ? turn.durationMs / 60_000 : 0;
-    this.#fireHooksLater(record, { trigger: 'after-agent-output', prompt: live.lastPrompt, reply, text: reply, turnMinutes });
-    if (record.openspec) this.#fireHooksLater(record, { trigger: 'openspec-after-step', step: record.openspec.stage ?? '', change: record.openspec.change, reply, text: reply });
+    const reply = live.silentPlanTurn ? record.lastResult ?? '' : live.lastText;
+    if (!live.silentPlanTurn) {
+      const turnMinutes = turn ? turn.durationMs / 60_000 : 0;
+      this.#fireHooksLater(record, { trigger: 'after-agent-output', prompt: live.lastPrompt, reply, text: reply, turnMinutes });
+      if (record.openspec) this.#fireHooksLater(record, { trigger: 'openspec-after-step', step: record.openspec.stage ?? '', change: record.openspec.change, reply, text: reply });
+    }
     const session = this.#hookSession(record);
     if (session) this.#hooks.idleStart(session, reply);
   }

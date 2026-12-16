@@ -826,7 +826,9 @@ describe('engine and chat flows (mock provider)', () => {
     // The goal changed but the old steps are still on screen: once the turn ends the engine asks the agent, once,
     // to rewrite the todo list instead of leaving a stale header.
     await expect.poll(() => privatePlanPrompts()).toEqual(expect.arrayContaining([expect.stringContaining('goal changed')]));
-    expect((await chat(session.id)).items.some((item) => item.from === 'internal')).toBe(false);
+    expect((await chat(session.id)).items.filter((item) => item.from === 'internal')).toEqual([
+      expect.objectContaining({ kind: 'user', text: '' }),
+    ]);
   }, 60_000);
 
   it('reminds a session mid-turn when the plan it shows was written and then left behind', async () => {
@@ -848,7 +850,10 @@ describe('engine and chat flows (mock provider)', () => {
     expect(plan.todos.map((todo) => todo.status)).toEqual(['completed', 'completed', 'pending']);
     const { items, queue } = await chat(session.id);
     expect(queue).toEqual([]);
-    expect(items.some((item) => item.from === 'internal' || item.text?.includes('NO_REPLY') || item.text?.includes('Todo list (shown in the session header)'))).toBe(false);
+    expect(items.filter((item) => item.from === 'internal')).toEqual([
+      expect.objectContaining({ kind: 'user', text: '' }),
+    ]);
+    expect(items.some((item) => item.text?.includes('NO_REPLY') || item.text?.includes('Todo list (shown in the session header)'))).toBe(false);
   }, 60_000);
 
   it('asks before reading a secret after untrusted content came in, except in a session that allows everything', async () => {

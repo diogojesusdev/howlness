@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Scope } from '@howlness/protocol';
+import { TimelineStore } from '../src/timeline.js';
 import { tempDir } from './helpers/tmp.js';
 
 /**
@@ -30,11 +31,14 @@ afterAll(() => {
 interface Rig {
   host: InstanceType<typeof import('../src/sessions.js').SessionHost>;
   scope: Scope;
+  timeline: TimelineStore;
   /** Every prompt the fake CLI received, in order. */
   prompts: string[];
   published: ReturnType<typeof vi.spyOn<InstanceType<typeof import('../src/ws.js').EventHub>, 'publish'>>;
   /** What runs inside the next turn, before it settles. */
   during: (run: () => Promise<void>) => void;
+  duringReminder: (run: () => Promise<void>) => void;
+  reply: (text: string) => void;
   /** Emits one finished tool call in the turn that is running. */
   toolCall: (name?: string) => void;
   /** Holds the next turn open until `cancel` arrives, then answers as a cancelled turn. */
@@ -49,6 +53,7 @@ async function rig(presetId = 'default'): Promise<Rig> {
   const prompts: string[] = [];
   let emit: (event: unknown) => void = () => undefined;
   let during: (() => Promise<void>) | null = null;
+  let duringReminder: (() => Promise<void>) | null = null;
   let hold = false;
   let release: (() => void) | null = null;
   let cancelled = false;
@@ -62,6 +67,9 @@ async function rig(presetId = 'default'): Promise<Rig> {
       if (text.includes('<internal_plan_reminder>')) {
         emit({ type: 'text', text: 'Acknowledged the reminder.' });
         emit({ type: 'assistant.end', text: 'Acknowledged the reminder.', final: true });
+        const run = duringReminder;
+        duringReminder = null;
+        if (run) await run();
       }
       const run = during;
       during = null;
@@ -84,9 +92,10 @@ async function rig(presetId = 'default'): Promise<Rig> {
   const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
   const hub = new EventHub();
   const published = vi.spyOn(hub, 'publish');
+  const timeline = new TimelineStore();
   const host = new SessionHost({
     hub,
-    timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
+    timeline,
     scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
     settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
     models: { cached: () => [] } as never,
@@ -118,10 +127,13 @@ async function rig(presetId = 'default'): Promise<Rig> {
   return {
     host,
     scope,
+    timeline,
     prompts,
     published,
     created,
     during: (run) => { during = run; },
+    duringReminder: (run) => { duringReminder = run; },
+    reply: (text) => emit({ type: 'assistant.end', text, final: true }),
     toolCall: (name = 'read') => {
       const callId = `c${Math.random().toString(36).slice(2, 8)}`;
       emit({ type: 'tool.start', callId, name, title: name, args: {} });
@@ -299,6 +311,57 @@ describe('the mid-turn plan reminder', () => {
     { content: 'Make the change', status: 'in_progress' },
     { content: 'Run checks', status: 'pending' },
   ];
+
+  it('records a hidden boundary before a reminder reads status and updates the checklist', async () => {
+    const r = await rig();
+    const { record: { id } } = await r.created();
+    const statusTool = 'mcp__howlness__openspec_status';
+    const tickTool = 'mcp__howlness__todo_tick';
+    r.host.writeTodos(id, seed(id));
+    r.during(async () => {
+      r.toolCall(statusTool);
+      for (let index = 0; index < 3; index += 1) r.toolCall();
+      r.reply('The requested work is complete.');
+    });
+    r.duringReminder(async () => {
+      r.toolCall(statusTool);
+      r.toolCall(tickTool);
+      await r.host.copilotMcpTools(id).call('todo_tick', { step: 2, status: 'completed' });
+    });
+
+    await r.host.message(id, 'Finish the change.');
+    await waitFor(() => r.host.planOf(id).todos[1]?.status === 'completed' && stateOf(r, id) === 'idle');
+
+    const events = r.published.mock.calls.map(([event]) => event);
+    const answer = events.findIndex((event) => event.type === 'message.end' && event.text === 'The requested work is complete.');
+    const boundary = events.findIndex((event) => event.type === 'message.user' && event.from === 'internal');
+    const reminderRun = events.findIndex((event, index) => index > answer && event.type === 'run.start');
+    expect(answer).toBeGreaterThanOrEqual(0);
+    expect(boundary).toBeGreaterThan(answer);
+    expect(reminderRun).toBeGreaterThan(boundary);
+    expect(events.filter((event) => event.type === 'tool.start' && event.name === statusTool)).toHaveLength(2);
+    expect(events.some((event) => event.type === 'message.end' && event.text === 'Acknowledged the reminder.')).toBe(false);
+
+    r.timeline.flush(id);
+    const saved = new TimelineStore().list(id);
+    const savedAnswer = saved.findIndex((item) => item.kind === 'assistant');
+    expect(savedAnswer).toBeGreaterThan(0);
+    expect(saved.slice(savedAnswer - 1, savedAnswer + 4)).toMatchObject([
+      { kind: 'tool', name: 'read' },
+      { kind: 'assistant', text: 'The requested work is complete.' },
+      { kind: 'user', from: 'internal', text: '' },
+      { kind: 'tool', name: statusTool },
+      { kind: 'tool', name: tickTool },
+    ]);
+    expect(r.host.chat(id).lastPrompt).toBe('Finish the change.');
+    r.during(async () => r.reply('The retry finished.'));
+    await r.host.retry(id);
+    await waitFor(() => stateOf(r, id) === 'idle');
+    expect(r.host.chat(id).items.slice(-2)).toMatchObject([
+      { kind: 'user', text: 'Finish the change.' },
+      { kind: 'assistant', text: 'The retry finished.' },
+    ]);
+  }, 30_000);
 
   it('reminds once, naming the next step, when four tools ran since the plan — and the turn-end nudge still follows', async () => {
     const r = await rig();
