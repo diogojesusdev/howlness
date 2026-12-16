@@ -900,8 +900,10 @@ detail): Code reviews, PR comments, then Local env.
   `GET …/env/log?service=` (last 16 KB).
 - **UI** (`LocalEnvSection`): hidden until env.json, its error or RUNBOOK.md exists; services with a status dot, port,
   open link, log, Start/Stop; **Start all** when env.json has `start`; the selected env's runbook of the repo in an
-  overlay; K8S services (read-only) and Links with Link/Unlink for file links ("cluster" for ConfigMap links). Polls
-  every 10 s. Unmatched services and links appear under **Other services** only when the change has a code repo.
+  overlay; K8S services (read-only) and Links in one row for both environments (`LinkAction`): the same button, word
+  and states for a file link and a ConfigMap link; a cluster link shows that same button behind a one-time review of
+  its exact target (context, namespace, ConfigMap, key, deployment), and a "Read" button while the cluster has not
+  said what the setting holds. Polls every 10 s. Unmatched services and links appear under **Other services** only when the change has a code repo.
 - **Runbooks, one per repo and environment** (`runbooks/<repo>.local.md`, `runbooks/<repo>.k8s.md`): the Local env
   stage writes the local one, the Feature env stage the K8S one (no migration: a `<repo>.md` from before is
   ignored). The Code row shows the icon of the tab's environment: the file when it is written, a sparkle with a dot

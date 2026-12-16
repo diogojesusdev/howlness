@@ -7,7 +7,7 @@ import Spinner from '../components/Spinner.svelte';
 import Popover from '../ui/Popover.svelte';
 import Tab from '../ui/Tab.svelte';
 import { clusterKey, type ChangeEnv } from './codeState.svelte';
-import ClusterLinkControl from './ClusterLinkControl.svelte';
+import LinkAction from './LinkAction.svelte';
 import { linkRows, type LinkRow, type LinkTarget } from './linkChoices';
 import type { EnvGroup } from './repoGroups';
 import { shortEnvName } from './repoGroups';
@@ -153,11 +153,6 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         <span class="os-env-name os-env-target">{attached ? shortEnvName(link.to, shortNames) : `${shortEnvName(link.from, shortNames)} → ${shortEnvName(link.to, shortNames)}`}</span>
         {#if row.target}<span class="os-env-port">({row.target.local ? row.target.label.toLowerCase() : 'remote'})</span>{/if}
       </span>
-      {#if link.type === 'configmap'}
-        <span class={`os-env-state ${link.status === 'linked' ? 'running' : link.status === 'unlinked' ? 'stopped' : 'unknown'}`}>
-          {link.status === 'linked' ? link.cluster ? 'config linked' : 'linked' : link.status === 'unlinked' ? link.cluster ? 'config unlinked' : 'not linked' : 'unknown'}
-        </span>
-      {/if}
       {#if link.auto}
         <span class="os-env-undeclared" role="img" aria-label="Not declared in env.json"
           data-tip="Not declared in env.json: read from the code, so it is only a hint. Set it up to make it switchable.">
@@ -169,18 +164,9 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         <IconButton icon="rotate-cw" bare class="os-env-retry" label={link.checkFailed ? 'Try reading the cluster again' : 'Read the cluster again'} disabled={!!env.busy && env.busy !== 'check'} busy={env.busy === 'check'} onclick={() => void env.act('check', { action: 'check' })} />
       {/if}
       <span class="grow"></span>
-      {#if link.type === 'configmap' && link.cluster}
-        <ClusterLinkControl {env} {link} working={featureWorking} />
-      {:else if toggles}
-        <!-- The word on the button is the state ("Linked" / "Link"); the tooltip says what pressing it does. -->
-        <Button size="sm" quiet icon="link-2" class={`os-env-linkbtn ${link.status === 'linked' ? 'on' : ''}`} disabled={!!env.busy} busy={env.busy === `link:${link.id}`}
-          aria-label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} ${link.status === 'linked' ? 'from' : 'to'} ${link.to}`}
-          title={link.status === 'linked' ? `Linked: press to unlink (sets ${link.key} back to ${link.unlinkValue})` : `Not linked: press to link (sets ${link.key} to ${link.value})`}
-          onclick={() => env.toggle(link)}>{link.status === 'linked' ? 'Linked' : 'Link'}</Button>
-      {:else if link.canToggle && link.status === 'linked'}
-        <!-- Linked, but env.json holds no value to go back to: the button stays, disabled, and says why. -->
-        <Button size="sm" quiet icon="link-2" class="os-env-linkbtn on" disabled aria-label={`${link.from} is linked to ${link.to}`}
-          title={`Linked, and it cannot be unlinked: env.json has no unlinkValue for ${link.key}, so there is no value to put back. Run "Link services…" again and ask for one.`}>Linked</Button>
+      {#if link.cluster || toggles || (link.canToggle && link.status === 'linked')}
+        <!-- One action for both environments: the same word, icon and states. A cluster link reviews its target first (LinkAction). -->
+        <LinkAction {env} {link} working={featureWorking} />
       {:else if link.auto}
         <!-- A detected link names no setting to write, so there is nothing to flip yet: an agent session finds it and records it in env.json, after which this row gets Link and Unlink. It needs env.json, and nothing else (no stage has to be set up). -->
         {#if env.env?.manifest}
