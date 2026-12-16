@@ -40,8 +40,8 @@ describe('harnessSections', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const regular = harnessSections({ backend, solo: true }).join('\n');
       expect(regular).toContain(SOLO_GUIDANCE);
-      expect(regular).toContain('do the work yourself');
-      expect(regular).toContain('new, developer or worktree session');
+      expect(regular).toContain('Do the work in this session');
+      expect(regular).toContain('Do not propose or start a new session');
       expect(harnessSections({ backend, lead: true }).join('\n')).not.toContain(SOLO_GUIDANCE);
       expect(harnessSections({ backend }).join('\n')).not.toContain(SOLO_GUIDANCE);
     }

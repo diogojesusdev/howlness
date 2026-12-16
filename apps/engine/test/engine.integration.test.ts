@@ -533,7 +533,6 @@ describe('engine and chat flows (mock provider)', () => {
     // Every step is a typed action: the legacy `here` step became send_prompt, and the typed ones were validated.
     expect(next.steps.map((step: { label: string; action: unknown }) => [step.label, step.action])).toEqual([
       ['Run the tests', { kind: 'send_prompt', prompt: 'Run the tests and report the failures' }],
-      ['Review in a new session', { kind: 'start_session', prompt: 'Review the change for bugs' }],
       ['Run verify', { kind: 'run_check', check: 'verify' }],
       ['Commit and push', { kind: 'commit_and_push' }],
     ]);

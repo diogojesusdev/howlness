@@ -12,9 +12,8 @@ export const NEXT_STEPS_GUIDANCE = 'When your reply ends by pointing the user at
   + 'Write your full answer as usual, question included: the call does not replace it.';
 
 /** Regular sessions do the work; handing it to a new session is the job of the orchestrator and the change master. */
-export const SOLO_GUIDANCE = 'In this session you do the work yourself: implement, fix and verify here (in this session\'s own worktree when the repo\'s rules ask for one). '
-  + 'Never end a turn by offering to start a new, developer or worktree session for work you could do yourself, and do not start or delegate to another session unless the user asks you to. '
-  + 'Offer next steps that run in this session ("Implement it", "Run the tests", "Leave it").';
+export const SOLO_GUIDANCE = 'Do the work in this session: implement and verify it here, in its own worktree if the repo\'s rules ask for one. '
+  + 'Do not propose or start a new session for it unless the user asks.';
 
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',

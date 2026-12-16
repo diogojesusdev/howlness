@@ -24,6 +24,8 @@ export function normalizeNextSteps(
     sessionExists?: (id: string) => boolean;
     /** The OpenSpec context of the session: whether its folder uses OpenSpec, and the change it works on. */
     openspec?: () => { enabled: boolean; change: string | null };
+    /** A regular session does its own work: a step that starts a new session is dropped (a lead may still offer it). */
+    refuseNewSession?: boolean;
   } = {},
 ): { steps: NextStepItem[]; errors: string[] } {
   const steps: NextStepItem[] = [];
@@ -48,6 +50,10 @@ export function normalizeNextSteps(
     }
     if (parsed.action.kind === 'capability') {
       errors.push(`${at}: use request_capability to ask for a setting to be switched`);
+      return;
+    }
+    if (options.refuseNewSession && parsed.action.kind === 'start_session') {
+      errors.push(`${at}: starting a new session is for orchestrators; do the work in this session and offer a step that runs here (send_prompt, run_check, …)`);
       return;
     }
     const refused = openSpecRefusal(parsed.action, options.openspec);

@@ -3388,6 +3388,7 @@ export class SessionHost {
         const { steps } = normalizeNextSteps(leakedNextSteps(call), {
           sessionExists: (id) => this.#records.get(id)?.scopeId === live.record.scopeId,
           openspec: () => ({ enabled: !!live.record.openspec || !!this.#scopes.get(live.record.scopeId)?.openspec, change: live.record.openspec?.change ?? null }),
+          refuseNewSession: live.record.kind !== 'orchestrator',
         });
         if (steps.length) {
           this.#showNextSteps(live.record.id, steps);

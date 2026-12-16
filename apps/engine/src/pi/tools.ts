@@ -473,7 +473,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       }, ['steps']),
       async execute(_callId: string, params: any) {
-        const { steps, errors } = normalizeNextSteps(params.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext });
+        const { steps, errors } = normalizeNextSteps(params.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true });
         if (steps.length) host.suggestNextSteps(steps);
         if (!steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'give at least one step'}.`);
         return text(`${steps.length} next step${steps.length === 1 ? '' : 's'} shown as buttons under your reply.${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}`);

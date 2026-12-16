@@ -104,25 +104,20 @@ test('shows an image a tool returned in its card, full screen on click', async (
   await expect(overlay).toHaveCount(0);
 });
 
-test('next-step buttons are picked, then run: sent here or started as a new session', async ({ page }) => {
+test('next-step buttons are picked, then run in this session', async ({ page }) => {
   await openScope(page, workspace);
   await startSession(page, '[next] what now?');
   await verbose(page);
   const steps = page.locator('.hl-next');
   await expect(steps).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');
+  // A regular session is not offered a "new session" step: it does the work itself.
+  await expect(steps.getByRole('button', { name: 'Review in a new session' })).toHaveCount(0);
 
   await steps.getByRole('button', { name: 'Run the tests' }).click();
   await steps.getByRole('button', { name: /Run selected \(1\)/ }).click();
   await expect(page.locator('.ws-bubble').last()).toContainText('Run the tests and report the failures');
   await waitForAssistant(page, 'Run the tests and report the failures');
-
-  const before = await page.locator('.hl-session-title').textContent();
-  await page.locator('.hl-next').first().getByRole('button', { name: 'Review in a new session' }).click();
-  await page.locator('.hl-next').first().getByRole('button', { name: /Run selected \(1\)/ }).click();
-  await expect(page.locator('.hl-session-title')).toHaveText('Review in a new session', { timeout: 30_000 });
-  expect(before).not.toBe('Review in a new session');
-  await expect(page.locator('.ws-bubble').first()).toContainText('Review the change for bugs');
 });
 
 test('a session link opens the linked session, and the metrics line counts tokens, cost and context', async ({ page }) => {

@@ -170,6 +170,25 @@ describe('session tools', () => {
   });
 
   describe('suggest_next_steps', () => {
+    it('drops a "start a session" step from a regular session and keeps it for an orchestrator', async () => {
+      const steps = [
+        { label: 'Fix it in a new session', action: { kind: 'start_session', prompt: 'Implement the fix', worktree: true } },
+        { label: 'Legacy new session', prompt: 'Implement the fix', kind: 'session' },
+        { label: 'Run the tests', action: { kind: 'run_check', check: 'test' } },
+      ];
+      for (const [bridge, labels] of [
+        [undefined, ['Run the tests']],
+        [makeBridge(), ['Run the tests']],
+        [makeBridge({ coordinator: true }), ['Fix it in a new session', 'Legacy new session', 'Run the tests']],
+      ] as const) {
+        const shown: Array<Array<{ label: string }>> = [];
+        const host = { ...makeHost(bridge), suggestNextSteps: (items: unknown[]) => void shown.push(items as Array<{ label: string }>) };
+        const reply = outputOf(await findTool(createCustomTools(host), 'suggest_next_steps').execute('c', { steps }));
+        expect(shown[0].map((step) => step.label)).toEqual(labels);
+        if (labels.length === 1) expect(reply).toContain('starting a new session is for orchestrators');
+      }
+    });
+
     it('tells a regular session that starting a new session is for orchestrators, and leaves an orchestrator\'s tool as it was', () => {
       const note = 'is for orchestrators only';
       for (const bridge of [undefined, makeBridge()]) {
