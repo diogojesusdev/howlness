@@ -26,6 +26,7 @@ import RepoPicker from './RepoPicker.svelte';
 import { untrack } from 'svelte';
 import { OTHER_GROUP } from '../openspec/rail.svelte';
 import { progressView } from '../openspec/progress.svelte';
+import { draftPlace } from '../railDraft';
 
 /** The hover text of a session in the rail; Copilot sessions add the AI credits they have spent. */
 const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (session.credits ?? 0) > 0 ? `${fmtCredits(session.credits)} spent` : ''].filter(Boolean).join('\n');
@@ -130,6 +131,16 @@ let selected = $state<string[]>([]);
 let bulkBusy = $state<string | null>(null);
 /** Session groups a feature supplies (OpenSpec: by change) that the user folded, by `scopeId\ngroupKey`. */
 let groupClosed = $state<Record<string, boolean>>({});
+// A session started from a change shows its new row in that change's group, so a folded group opens for it.
+$effect(() => {
+  const scopeId = store.draft?.scopeId;
+  const change = store.draftChange?.change ?? store.stageDraft?.change;
+  if (!scopeId || !change) return;
+  untrack(() => {
+    const key = `${scopeId}\n${change}`;
+    if (groupClosed[key]) groupClosed = { ...groupClosed, [key]: false };
+  });
+});
 /** The card whose name is being edited, and the text so far. */
 let renamingSession = $state<string | null>(null);
 let renameSessionText = $state('');
@@ -735,6 +746,23 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     {/if}
 {/snippet}
 
+{#snippet draftRow(scopeId: string)}
+  <!-- The session being composed: it exists only here until its first prompt is sent, then the real row takes its place. -->
+  <li class="hz-sess on hz-sess-draft">
+    <button type="button" class="hz-sess-open" aria-current="true" title="This session starts when you send its first prompt"
+      onclick={() => { store.scopeView = 'sessions'; }}>
+      <span class="hz-sess-mark"><Icon name="message-square-plus" size={11} /></span>
+      <span class="hz-sess-body">
+        <span class="hz-sess-line"><span class="hz-sess-name">New session</span></span>
+      </span>
+    </button>
+    <span class="hz-sess-pencil">
+      <IconButton bare icon="x" size="sm" label="Discard this new session"
+        onclick={() => { store.cancelDraft(); void store.selectScope(scopeId); }} />
+    </span>
+  </li>
+{/snippet}
+
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false, worker = false,
   drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
@@ -987,6 +1015,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const reviews = query.trim() ? allReviews.filter((session) => matches(session.title)) : allReviews}
       {@const showSessions = isOpen(scope)}
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
+      <!-- The session being composed has no engine session yet; its row stands where the real one will be. -->
+      {@const draftHere = draftPlace(store, scope.id, (groups ?? []).map((group) => group.key))}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" title={rowNews(status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
@@ -1105,11 +1135,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           </div>
         {/if}
 
-        {#if showSessions && (sessions.length + reviews.length + archived.length + archivedInGroups > 0 || groupsKeepEmpty)}
+        {#if showSessions && (sessions.length + reviews.length + archived.length + archivedInGroups > 0 || groupsKeepEmpty || draftHere)}
           <ul class="hz-sess-list" aria-label={`Sessions in ${scope.label}`}>
+            {#if draftHere && draftHere.group === null}{@render draftRow(scope.id)}{/if}
             {#if groups}
               {#each groups as group (group.key)}
-                {#if groupShown(group)}
+                {#if groupShown(group) || draftHere?.group === group.key}
                   {@const groupKey = `${scope.id}\n${group.key}`}
                   {@const groupOpen = !groupClosed[groupKey]}
                   {@const Lead = group.lead}
@@ -1148,7 +1179,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                     </div>
                     {#if groupOpen}
                       <ul class="hz-group-list" class:hz-cards={!!describe} aria-label={`Sessions of ${group.label}`}>
-                        {#if Lead}
+                        {#if draftHere?.group === group.key}{@render draftRow(scope.id)}{/if}                        {#if Lead}
                           <li class="hz-group-lead">
                             <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
                               onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
@@ -1258,7 +1289,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         </div>
         {#if noWorkspaceOpen}
           <ul class="hz-sess-list hz-none-list" aria-label="Sessions with no workspace">
-            {#each noWorkspace.live as session (session.id)}
+            {#if store.draft?.scopeId === id}{@render draftRow(id)}{/if}            {#each noWorkspace.live as session (session.id)}
               {@render sessionRow(id, session)}
             {/each}
             {#if noWorkspace.reviews.length > 0}
@@ -1297,7 +1328,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 {/each}
               {/if}
             {/if}
-            {#if noWorkspace.live.length + noWorkspace.reviews.length === 0 && noWorkspace.archived.length === 0}
+            {#if noWorkspace.live.length + noWorkspace.reviews.length === 0 && noWorkspace.archived.length === 0 && store.draft?.scopeId !== id}
               <li class="ws-faint small hz-group-empty">No session. Start one with <strong>+ New Session</strong>.</li>
             {/if}
           </ul>
