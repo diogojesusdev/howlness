@@ -141,7 +141,7 @@ export const workerTitle = (title: string): string => title.replace(/^sub-agent\
 
 /**
  * A stage session's own title for the rail: without the change id the agent or the app put in front of it
- * (`SPRINT-1: Fix it`, `Apply · sprint-1`), and empty when nothing but that default is left, so the stage tag stands alone.
+ * (`SPRINT-1: Fix it`, `Apply · sprint-1`), and empty when nothing but that default is left.
  */
 export function stageSessionTitle(title: string, change: string | null | undefined, stage: string | null | undefined): string {
   let text = title.trim();

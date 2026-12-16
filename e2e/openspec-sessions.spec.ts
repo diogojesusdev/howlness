@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
@@ -37,6 +37,51 @@ async function openScope(page: Page, name: string): Promise<void> {
   await scope.click();
   await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
+
+async function expectTagBelowName(name: Locator, tag: Locator): Promise<void> {
+  await expect(name).toBeVisible();
+  await expect(tag).toBeVisible();
+  const titleBox = await name.boundingBox();
+  const tagBox = await tag.boundingBox();
+  if (!titleBox || !tagBox) throw new Error('Expected both the session name and its stage tag to be laid out');
+  expect(tagBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height);
+  expect(tagBox.x).toBeCloseTo(titleBox.x, 0);
+}
+
+test('the workspace rail shows stage tags below the names of sessions', async ({ page }) => {
+  test.setTimeout(150_000);
+  const storeDir = path.join(path.dirname(workspace), `openspec-stage-lines-${test.info().retry}`);
+  fs.cpSync(fixture, storeDir, { recursive: true });
+  const name = path.basename(storeDir);
+  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: storeDir });
+  await pickCodeRepo(scope.id, 'harden-auth', storeDir);
+  await finishApply(scope.id, 'harden-auth');
+
+  const { session: master } = await api<{ session: { id: string } }>('POST', `/api/scopes/${scope.id}/openspec/changes/harden-auth/change-master`, {});
+  const title = 'Check expired reset links when users retry sign-in';
+  await api('POST', `/api/sessions/${master.id}/message`, {
+    text: `[call openspec_run_stage ${JSON.stringify({ stage: 'Code review', name: title })}]`,
+  });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await openScope(page, name);
+  const showSessions = page.getByRole('button', { name: `Show sessions in ${name}` });
+  if (await showSessions.isVisible()) await showSessions.click();
+  const group = page.getByRole('list', { name: 'Sessions of harden-auth', exact: true });
+  const launched = group.getByRole('button', { name: `Open ${title}`, exact: true });
+  const launchedName = launched.locator('.ws-launched-title');
+  const launchedTag = launched.locator('.ws-stage-tag');
+  await expect(launchedName).toHaveText(title);
+  await expect(launchedTag).toContainText('Code review');
+  await expectTagBelowName(launchedName, launchedTag);
+
+  const divider = page.getByRole('separator', { name: 'Resize the repos and folders panel' });
+  for (let i = 0; i < 7; i++) await divider.press('ArrowLeft');
+  await expect(divider).toHaveAttribute('aria-valuenow', '200');
+  await expectTagBelowName(launchedName, launchedTag);
+  await launched.press('Enter');
+  await expect(launched).toHaveAttribute('aria-current', 'true');
+});
 
 test('the rail lists a change\'s sessions as rows: stage tags, a per-change Archived with Restore, rename', async ({ page }) => {
   test.setTimeout(240_000);

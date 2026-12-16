@@ -121,12 +121,14 @@ const activate = (item: SessionSummary) => {
       {@const item = row.session}
       {@const stage = item.openspec?.stage ?? null}
       {@const itemRole = leadRole(item)}
+      {@const name = row.worker ? workerTitle(item.title) : itemRole ? item.openspec?.change ?? ''
+        : stage ? stageSessionTitle(item.title, item.openspec?.change, stage) || item.title : item.title}
       {@const state = launchedState(item)}
       {@const checked = selecting && selectedIds.includes(item.id)}
       <!-- The row is a container, not a button: its checkbox and its ⋯ menu are real buttons of their own, and a
            button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
            opens the session and Enter/Space work from the keyboard. -->
-      <div class="ws-launched-row" class:worker={row.worker} class:nested={row.depth > 0} class:selecting class:checked={checked}
+      <div class="ws-launched-row" class:worker={row.worker} class:nested={row.depth > 0} class:staged={!!stage} class:selecting class:checked={checked}
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
         style={`--ws-depth: ${row.depth}`}>
         {#if selecting}
@@ -154,16 +156,16 @@ const activate = (item: SessionSummary) => {
             {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
             <StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} />
           </span>
-          {#if row.worker}
-            <span class="ws-launched-title">{workerTitle(item.title)}</span>
-            {#if stage}<span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>{/if}
+          {#if stage}
+            <span class="ws-launched-label">
+              <span class="ws-launched-title">{name || 'Untitled session'}</span>
+              <span class={`ws-stage-tag ws-launched-stage ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+            </span>
           {:else}
-            {#if itemRole}
+            {#if !row.worker && itemRole}
               <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
-            {:else if stage}
-              <span class={`ws-stage-tag ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
             {/if}
-            <span class="ws-launched-title">{itemRole ? item.openspec?.change ?? '' : stage ? stageSessionTitle(item.title, item.openspec?.change, stage) : item.title}</span>
+            <span class="ws-launched-title">{name}</span>
           {/if}
         </button>
         {#if rowMenu}{@render rowMenu(item)}{/if}
@@ -178,12 +180,19 @@ const activate = (item: SessionSummary) => {
   .ws-launched-row :global(.hz-sess-menu) { flex: none; display: flex; align-self: stretch; margin-right: -4px; }
   .ws-launched-row :global(.hz-sess-more) { width: 20px; }
   .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more), .ws-launched-row :global(.hz-sess-more[aria-expanded='true']) { opacity: 1; }
-  /* The row's one control: its body, transparent so the row still reads as a single line with its tick and menu beside it. */
+  /* The open control spans the session's label; the tick and menu are separate controls. */
   .ws-launched-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .ws-launched-open:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   /* A block row's leading slot holds the fork (workers) and the state mark; it is hidden under the tick on hover. */
   .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
+  .ws-launched-row.staged { padding-bottom: 2px; }
+  .ws-launched-row.staged::after { top: 9px; }
+  .ws-launched-row.staged:last-child::before { bottom: calc(100% - 9px); }
+  .ws-launched-row.staged .hz-sess-mark { min-width: 8px; }
+  .ws-launched-row.staged .ws-launched-open, .ws-launched-row.staged .ws-launched-check-btn { align-self: start; align-items: flex-start; }
+  .ws-launched-label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ws-launched-stage { align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 8px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
   /* A lead with no conversation (never asked, or its view cleared) reads as quiet: dashed edge, softer name, "empty". */
