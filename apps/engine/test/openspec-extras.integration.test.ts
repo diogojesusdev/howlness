@@ -74,7 +74,7 @@ describe('OpenSpec extras (engine)', () => {
 
     const report = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
     // The two built-in code checks are one row; a custom check stage keeps its own.
-    expect(report.checks.map((check) => check.name)).toEqual(['Code review & quality', 'Lint check']);
+    expect(report.checks.map((check) => check.name)).toEqual(['Code Review', 'Lint check']);
     expect(report.checks.find((check) => check.name === 'Lint check')).toMatchObject({ icon: '🧹', enabled: true, run: { kind: 'never' } });
 
     const run = await harness.api<ChecksRunResult>('POST', `${base()}/changes/harden-auth/checks`, { names: ['Lint check'] });

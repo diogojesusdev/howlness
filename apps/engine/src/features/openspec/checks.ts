@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { actionClashes, actionEnabled, actionWaitText, clashText, MERGED_CHECK, mergedCheckStages, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
-export { MERGED_CHECK };
+import { actionClashes, actionEnabled, actionWaitText, canonicalCheckName, clashText, MERGED_CHECK, mergedCheckStages, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
+export { canonicalCheckName, MERGED_CHECK };
 
 /**
  * The code checks of a change (the stages flagged `check`: Code review and

@@ -116,7 +116,7 @@ function resetPrompt() {
         {#if preview.stage !== stage}
           <div class="os-banner" role="status">
             <Icon name="info" size={13} />
-            <span>{stage} runs {preview.stage} first, then the rest in the same run. This is the {preview.stage} prompt; the others use their own.</span>
+            <span>{stage} starts with {preview.stage}, then its other stage follows in the same run. This is the {preview.stage} prompt; the other stage uses its own.</span>
           </div>
         {/if}
         {#if !preview.enabled}

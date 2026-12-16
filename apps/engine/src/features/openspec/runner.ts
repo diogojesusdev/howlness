@@ -24,7 +24,7 @@ import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmptyChange } from './changes.js';
 import { pairRenames } from './rename.js';
-import { checkNames, checkStates, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
+import { canonicalCheckName, checkNames, checkStates, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
 import { changeCostSessions, creditsByStep, type RemovedCosts } from './cost.js';
 import { describeTargets, OPEN_PR, openPrGate, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
@@ -248,6 +248,7 @@ export class StageRunner {
    */
   #stage(scope: Scope, name: string): StageDef {
     const stages = this.#deps.state.stages(scope.id);
+    name = canonicalCheckName(name);
     const pair = name === MERGED_CHECK ? mergedPair(stages) : null;
     const stage = stageByName(pair ? pair[0] : name, stages);
     if (!stage || stage.hidden) throw fail(`Unknown stage: ${name}`, 404);
@@ -370,6 +371,7 @@ export class StageRunner {
       userDefaults?: boolean;
     } = {},
   ): Promise<SessionSummary> {
+    stageName = canonicalCheckName(stageName);
     if (stageName === MERGED_CHECK && mergedPair(this.#deps.state.stages(scope.id))) {
       // Not a stage: it starts as the strip starts it (quality, then the review queued), with the edited first prompt.
       const { launchedBy, title, coordinated, userDefaults, ...first } = input;
@@ -658,7 +660,7 @@ export class StageRunner {
    */
   async runChecks(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { names?: unknown }, first: StageStartInput = {}): Promise<ChecksRunResult> {
     const files = await changeDetail(root, schema, id);
-    const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string') : [];
+    const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string').map(canonicalCheckName) : [];
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
     const checks = checkNames(this.#deps.state.stages(scope.id));
     const pair = mergedPair(this.#deps.state.stages(scope.id));

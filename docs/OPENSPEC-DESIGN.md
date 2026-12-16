@@ -547,7 +547,10 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its orchestrator button and gets the strip too.
 - **Checks (3.8, `checks.ts`).** A stage is a check when its definition has `check: true` (Code review, Code quality
   today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
-  stage like the built-in ones. `actionRunState(name, last, codeChanges)` is MAI's: `never` / `fresh` / `stale`
+  stage like the built-in ones. When a folder has both, the strip offers one merged check, **Code Review** (`MERGED_CHECK`),
+  that runs Code quality and then the Code review stage as one operation; it was called "Code review & quality" before,
+  and `canonicalCheckName` still maps that name (saved check orders, older windows) to the new one. Its name differs
+  from the Code review stage by a capital letter only, so match stage names exactly, never case-insensitively, where the merged check can appear. `actionRunState(name, last, codeChanges)` is MAI's: `never` / `fresh` / `stale`
   (with `changedAt` and the places that changed) with `CHANGE_SLACK_MS = 5000`. The "last run" is the newest
   *finished* session of the stage (not running, not waiting on the user), archived ones included: archiving a
   finished review does not undo it. It is timed by `SessionSummary.lastTurnEndedAt`, a generic field the core now

@@ -47,6 +47,11 @@ describe('OpenSpecState', () => {
     expect(() => state.get('../evil')).toThrow(/Invalid scope id/);
   });
 
+  it('reads a check order saved under the merged check\'s old name as its new one', () => {
+    fs.writeFileSync(path.join(dir, 'scope_e.json'), JSON.stringify({ checkOrder: ['SonarQube', 'Code review & quality'] }));
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_e').checkOrder).toEqual(['SonarQube', 'Code Review']);
+  });
+
   it('keeps the check order as saved (deduplicated) and ignores a run mode left by an older version', () => {
     const state = new OpenSpecState({ dir: () => dir });
     state.update('scope_c', { checkOrder: ['Code quality', 'Code quality', 'SonarQube', 3] });

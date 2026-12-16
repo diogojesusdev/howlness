@@ -108,7 +108,7 @@ describe('checkStates', () => {
   it('offers one check for both code stages, quality first', () => {
     const checks = checkStates(applying, []);
     expect(checks.map((check) => check.name)).toEqual([MERGED_CHECK]);
-    expect(checks[0]).toMatchObject({ name: 'Code review & quality', icon: '🔍✨', stages: pair, stagesDone: 0, run: { kind: 'never' }, enabled: true, running: null });
+    expect(checks[0]).toMatchObject({ name: 'Code Review', icon: '🔍✨', stages: pair, stagesDone: 0, run: { kind: 'never' }, enabled: true, running: null });
   });
 
   it('is one operation: what the fixer changed inside it does not make its review stale', () => {

@@ -682,7 +682,10 @@ export function stageInfos(stages: StageDef[] = STAGES): StageInfo[] {
  * The one check the CHECKS strip offers when both code checks exist: the fixer writes the code the verdict then reads, so
  * quality runs first and the review second, as one operation. It is a grouping of two stages, not a stage of its own.
  */
-export const MERGED_CHECK = 'Code review & quality';
+export const MERGED_CHECK = 'Code Review';
+/** What the merged check was called before it was renamed: a name still sent by an older window or script maps to it. */
+export const LEGACY_MERGED_CHECK = 'Code review & quality';
+export const canonicalCheckName = (name: string): string => (name === LEGACY_MERGED_CHECK ? MERGED_CHECK : name);
 
 /** The two stage names the merged check runs, quality first; null when the folder has not got both. */
 export function mergedCheckStages(stages: StageDef[] = STAGES): [string, string] | null {

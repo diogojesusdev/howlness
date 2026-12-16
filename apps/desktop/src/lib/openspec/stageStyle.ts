@@ -4,15 +4,18 @@
  * Workstation's) and the icon some stages carry.
  */
 
-/** `Code review` → `stage-code-review`. */
-export const stageClass = (name: string): string => `stage-${name.toLowerCase().replace(/\s+/g, '-')}`;
+/** The merged check of Code quality + Code review (`MERGED_CHECK` in the engine's stages.ts). It differs from the Code review stage by capital letter only. */
+export const MERGED_CHECK_NAME = 'Code Review';
+
+/** `Code review` → `stage-code-review`; the merged check gets its own class so it never takes the Code review stage's colours. */
+export const stageClass = (name: string): string => (name === MERGED_CHECK_NAME ? 'stage-code-review-merged' : `stage-${name.toLowerCase().replace(/\s+/g, '-')}`);
 
 const ICONS: Record<string, string> = {
   'Open PR': '🔀',
   'Code review': '🔍',
   'Code quality': '✨',
   /** The merged check of both code checks (`checks.ts`'s `MERGED_CHECK`): the fixer, then the verdict. */
-  'Code review & quality': '🔍✨',
+  [MERGED_CHECK_NAME]: '🔍✨',
   SonarQube: '📡',
   'Local env': '🧪',
 };

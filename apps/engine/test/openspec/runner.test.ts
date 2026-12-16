@@ -211,10 +211,10 @@ describe('StageRunner.preview and detail', () => {
     fs.writeFileSync(path.join(dir, 'verify.md'), '# Verify\n\nAll good.\n');
     const next = async () => (await runner.detail(scope, root, schema(), 'harden-auth')).next;
     // The two code checks are one operation: Next offers it once, by its own name.
-    expect(await next()).toMatchObject({ name: 'Code review & quality', text: 'Run Code review & quality', enabled: true, checks: ['Code review & quality'] });
+    expect(await next()).toMatchObject({ name: 'Code Review', text: 'Run Code Review', enabled: true, checks: ['Code Review'] });
     sessions.push(tagged('r', 'Code review', 'idle'), tagged('q', 'Code quality', 'running'));
     // While a half runs the pair cannot start again: Next still offers it, disabled.
-    expect(await next()).toMatchObject({ name: 'Code review & quality', enabled: false });
+    expect(await next()).toMatchObject({ name: 'Code Review', enabled: false });
     sessions[1]!.state = 'idle';
     expect(await next()).toMatchObject({ name: 'Sync', text: 'Sync the specs', enabled: true });
     expect((await next())?.checks).toBeUndefined();

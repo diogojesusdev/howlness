@@ -7,7 +7,7 @@ import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.j
 import { sanitizeRelatedPrs } from './related-prs.js';
 import { repoTargetKey, sanitizeChangeRepos, sanitizeRepoTargets } from './repos.js';
 import { sanitizeShipped, SHIPPED_STAGE_NAMES, shippedInfos, shippedStageDefs } from './shipped.js';
-import { sanitizeStageChoice, sanitizeStageSettings, STAGES, stageByName, type StageDef } from './stages.js';
+import { canonicalCheckName, sanitizeStageChoice, sanitizeStageSettings, STAGES, stageByName, type StageDef } from './stages.js';
 import { SUMMARY_STAGE } from './summary.js';
 
 /**
@@ -65,7 +65,8 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
   // Files written before repos became per-change hold the workspace list under `repos`.
   const legacy = sanitizeRepoTargets(raw.legacyRepos ?? (raw as Record<string, unknown>).repos);
   // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
-  const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item) : [];
+  // The merged check kept its place when it was renamed: an order saved under the old name now holds the new one.
+  const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item).map(canonicalCheckName) : [];
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
   return {
     skills: stringMap(raw.skills, known),
