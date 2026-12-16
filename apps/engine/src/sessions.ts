@@ -110,6 +110,7 @@ import {
   leadRole,
   messageRefusal,
   notificationRule,
+  QUIET_REPLY,
   stopRefusal,
   steerRefusal,
   oneLine,
@@ -386,6 +387,9 @@ interface LiveSession {
   turnLagOff?: (() => void) | null;
   /** What the running turn did besides the plan tools, read once when it ends (see #nudgeStalePlan). */
   turnWork?: TurnWork | null;
+  /** Copilot steering and end-of-turn plan nudges wait here, outside the user's editable queue. */
+  planReminders?: string[];
+  silentPlanTurn?: boolean;
   /**
    * The app already asked for a plan rewrite during this prompt's turn: once per prompt, so a session that ignores the
    * nudge is not nudged again for the same work. Cleared when the next prompt (not an app one) starts.
@@ -445,6 +449,8 @@ interface TurnWork {
   wrotePlan: boolean;
   /** The turn already heard the mid-turn plan reminder: at most one per turn (see #remindStalePlan). */
   planReminded?: boolean;
+  /** PI's next response may be a quiet acknowledgement; do not stream it before we know. */
+  planReplyPending?: boolean;
 }
 
 /**
@@ -2483,6 +2489,16 @@ export class SessionHost {
   /** Sends the next queued message once a turn has ended on its own. */
   async #drainQueue(live: LiveSession): Promise<void> {
     if (live.running || live.starting || live.holdQueue) return;
+    const reminder = live.planReminders?.shift();
+    if (reminder) {
+      try {
+        const started = await this.#startRun(live, reminder, [], 'internal', undefined, undefined, undefined, false, undefined, true);
+        started.settled.catch((error) => this.#failRun(live, error));
+      } catch (error) {
+        this.#failRun(live, error);
+      }
+      return;
+    }
     const next = live.meta.queue.shift();
     if (!next) return;
     this.#saveMeta(live.record, live.meta);
@@ -2962,9 +2978,11 @@ export class SessionHost {
     sender?: MessageSender,
     retry = false,
     clientId?: string,
+    silentPlanTurn = false,
   ): Promise<{ settled: Promise<void> }> {
     live.starting = true;
     live.cancelStart = false;
+    live.silentPlanTurn = silentPlanTurn;
     try {
       return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender, retry, clientId);
     } finally {
@@ -2998,8 +3016,10 @@ export class SessionHost {
     // A pick recorded during an earlier turn (or one Apply now stopped) takes effect with this prompt.
     await this.#applyPendingConfig(live);
     // The user's own message is in the thread before the hooks judge it, so their row lands under it.
-    if (!retry) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
-    let sentText = text;
+    if (!retry && !live.silentPlanTurn) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
+    let sentText = live.silentPlanTurn
+      ? `<internal_plan_reminder>${text}\nUpdate the plan if needed. Do not acknowledge this reminder; reply exactly ${QUIET_REPLY} when done.</internal_plan_reminder>`
+      : text;
     const hookNotes: string[] = [];
     if (this.#hooks && !record.hookRun) {
       const byUser = (!from || from === 'resend') && !retry;
@@ -3102,6 +3122,7 @@ export class SessionHost {
       if (digest) prompt = `<session_state>\n${digest}\n</session_state>\n\n${prompt}`;
     }
     if (live.cancelStart) {
+      if (live.silentPlanTurn) return { settled: Promise.resolve() };
       // Stop was pressed while this turn was still being prepared: it never reaches the model.
       this.#timeline.append(record.id, {
         kind: 'cancelled',
@@ -3346,7 +3367,7 @@ export class SessionHost {
     // A turn that ended on its own releases the next queued message; a stopped
     // turn leaves the queue for the user to decide.
     if (!aborted) {
-      this.#recoverLeakedCalls(live);
+      if (!live.silentPlanTurn) this.#recoverLeakedCalls(live);
       this.#nudgeStalePlan(live, turn);
       this.#afterTurnHooks(live, turn);
       setTimeout(() => void this.#drainQueue(live), 0).unref?.();
@@ -3438,9 +3459,7 @@ export class SessionHost {
       live.planNudged = true;
       this.#setPlanStale(live.record, true);
     }
-    setTimeout(() => {
-      this.message(live.record.id, nudge, [], { from: 'internal' }).catch(() => undefined);
-    }, 0).unref?.();
+    (live.planReminders ??= []).push(nudge);
   }
 
   /**
@@ -3509,7 +3528,7 @@ export class SessionHost {
    */
   #remindStalePlan(live: LiveSession): void {
     const work = live.turnWork;
-    if (!work || work.planReminded || live.canPlan === false) return;
+    if (!work || work.planReminded || live.silentPlanTurn || live.canPlan === false) return;
     if (work.sincePlan < PLAN_REMINDER_TOOL_CALLS) return;
     // Never the last word of a turn: a stop in flight, an answer the hooks are judging, a question the user must answer.
     if (!live.running || !live.turn || live.stopBy || live.hookSettling || this.#waitingForUser(live)) return;
@@ -3517,10 +3536,14 @@ export class SessionHost {
     if (!reminder) return;
     work.planReminded = true;
     if (live.session) {
-      live.session.steer(reminder).catch(() => { work.planReminded = false; });
+      live.session.sendCustomMessage({
+        customType: 'plan-reminder',
+        content: `<internal_plan_reminder>${reminder}\nContinue the original task. Do not acknowledge this reminder; if there is nothing else to say, reply exactly ${QUIET_REPLY}.</internal_plan_reminder>`,
+        display: false,
+      }, { deliverAs: 'steer', triggerTurn: true }).catch(() => { work.planReminded = false; });
       return;
     }
-    this.message(live.record.id, reminder, [], { from: 'internal' }).catch(() => { work.planReminded = false; });
+    (live.planReminders ??= []).push(reminder);
   }
 
   /**
@@ -3640,7 +3663,7 @@ export class SessionHost {
       await live.session!.abort().catch(() => undefined);
     }
     // The turn the user stopped stays in the thread as a cancelled message they can resend or delete.
-    if (wasRunning && prompt) {
+    if (wasRunning && prompt && !live.silentPlanTurn) {
       this.#timeline.append(live.record.id, {
         kind: 'cancelled',
         id: timelineItemId('cx'),
@@ -4001,12 +4024,14 @@ export class SessionHost {
    * deltas it already holds (`message.end` in the UI store), so no event of its own is published here.
    */
   #appendThinking(live: LiveSession, text: string): void {
+    if (live.silentPlanTurn) return;
     const reasoning = text.trim();
     if (!reasoning) return;
     this.#timeline.append(live.record.id, { kind: 'thinking', id: timelineItemId('th'), at: nowIso(), text: reasoning });
   }
 
   #completeMessage(live: LiveSession, text: string, settings: RequestSettings, usage: RequestUsage | undefined, final: boolean): void {
+    if (live.silentPlanTurn) return;
     const item: Extract<TimelineItem, { kind: 'assistant' }> = {
       kind: 'assistant', id: timelineItemId('a'), at: nowIso(), text,
       model: live.record.model ?? undefined, settings, usage,
@@ -4034,6 +4059,7 @@ export class SessionHost {
     switch (event.type) {
       case 'message_update': {
         live.turn?.activity();
+        if (live.silentPlanTurn || live.turnWork?.planReplyPending) return;
         const update = event.assistantMessageEvent as unknown as { type: string; delta?: string };
         if (update.type === 'text_delta' && typeof update.delta === 'string') {
           this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: update.delta });
@@ -4043,23 +4069,28 @@ export class SessionHost {
         return;
       }
       case 'message_end': {
-        const message = event.message as unknown as { role?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown };
+        const message = event.message as unknown as { role?: string; customType?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown };
+        if (message.role === 'custom' && message.customType === 'plan-reminder' && live.turnWork) {
+          live.turnWork.planReplyPending = true;
+        }
         if (message.role === 'assistant') {
           live.turn?.modelCall();
           // Reasoning is how the agent got there, not what it says: it becomes its own quiet item (the chat folds it
           // into the "Worked" group) instead of leading the reply at body size.
           const thinking = thinkingOfContent(message.content);
           const text = textOfContent(message.content);
-          if (thinking) this.#appendThinking(live, thinking);
+          const quiet = live.turnWork?.planReplyPending && text.trim() === QUIET_REPLY;
+          if (live.turnWork) live.turnWork.planReplyPending = false;
+          if (thinking && !quiet) this.#appendThinking(live, thinking);
           // A message that only reasoned is not a result: the session card keeps the last answer.
-          if (text.trim()) live.lastText = text;
+          if (text.trim() && !quiet && !live.silentPlanTurn) live.lastText = text;
           // A failed request ends the turn with no content; remember why, and report it when the run settles
           // (a later good message, after PI's own retry, clears it).
           const failure = providerFailure(message);
           live.providerError = failure ? friendlyProviderError(failure, openRouterKey()) : null;
           const usage = requestUsage(message.usage);
           const settings = this.#requestSnapshot(live, record);
-          this.#completeMessage(live, text, settings, usage, message.stopReason !== 'toolUse' && !failure);
+          if (!quiet) this.#completeMessage(live, text, settings, usage, message.stopReason !== 'toolUse' && !failure);
           this.#usage(live, message.usage);
         }
         return;
@@ -4213,10 +4244,12 @@ export class SessionHost {
       }
       case 'text': {
         live.turn?.activity();
+        if (live.silentPlanTurn) return;
         this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: event.text });
         return;
       }
       case 'thinking': {
+        if (live.silentPlanTurn) return;
         // Copilot reports reasoning as chunks, so the message that holds it only exists on our side.
         live.thinkingText += event.text;
         this.#hub.publish({ type: 'thinking.delta', sessionId, runId: live.runId ?? '', text: event.text });
@@ -4226,7 +4259,7 @@ export class SessionHost {
         live.turn?.modelCall();
         this.#appendThinking(live, live.thinkingText);
         live.thinkingText = '';
-        live.lastText = event.text;
+        if (!live.silentPlanTurn) live.lastText = event.text;
         const usage = this.#copilotCallUsage(live);
         const settings = this.#requestSnapshot(live, record);
         this.#completeMessage(live, event.text, settings, usage, event.final);

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Scope } from '@howlness/protocol';
 import { tempDir } from './helpers/tmp.js';
 
@@ -32,6 +32,7 @@ interface Rig {
   scope: Scope;
   /** Every prompt the fake CLI received, in order. */
   prompts: string[];
+  published: ReturnType<typeof vi.spyOn<InstanceType<typeof import('../src/ws.js').EventHub>, 'publish'>>;
   /** What runs inside the next turn, before it settles. */
   during: (run: () => Promise<void>) => void;
   /** Emits one finished tool call in the turn that is running. */
@@ -58,6 +59,10 @@ async function rig(presetId = 'default'): Promise<Rig> {
     contextSelection: () => ({ contextTier: null, contextOptions: [] }),
     prompt: async (text: string) => {
       prompts.push(text);
+      if (text.includes('<internal_plan_reminder>')) {
+        emit({ type: 'text', text: 'Acknowledged the reminder.' });
+        emit({ type: 'assistant.end', text: 'Acknowledged the reminder.', final: true });
+      }
       const run = during;
       during = null;
       if (run) await run();
@@ -77,8 +82,10 @@ async function rig(presetId = 'default'): Promise<Rig> {
     dispose: () => undefined,
   };
   const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
+  const hub = new EventHub();
+  const published = vi.spyOn(hub, 'publish');
   const host = new SessionHost({
-    hub: new EventHub(),
+    hub,
     timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
     scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
     settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
@@ -112,6 +119,7 @@ async function rig(presetId = 'default'): Promise<Rig> {
     host,
     scope,
     prompts,
+    published,
     created,
     during: (run) => { during = run; },
     toolCall: (name = 'read') => {
@@ -298,6 +306,10 @@ describe('the mid-turn plan reminder', () => {
     r.host.writeTodos(session.record.id, seed(session.record.id));
     r.during(async () => {
       for (let index = 0; index < 6; index += 1) r.toolCall();
+      expect(r.host.chat(session.record.id).queue).toEqual([]);
+      expect(reminders(r.prompts)).toEqual([]);
+      expect(await r.host.message(session.record.id, 'A real follow-up.')).toMatchObject({ queued: true });
+      expect(r.host.chat(session.record.id).queue.map((item) => item.text)).toEqual(['A real follow-up.']);
     });
     await r.host.message(session.record.id, 'Keep going.');
     await quiet(r, session.record.id);
@@ -308,6 +320,11 @@ describe('the mid-turn plan reminder', () => {
     expect(heard[0]).toContain('todo_tick');
     // The reminder does not consume the once-per-prompt gate: a model that ignores it is still caught at the end.
     expect(backstops(r.prompts)).toHaveLength(1);
+    expect(r.prompts.some((text) => text.includes('A real follow-up.'))).toBe(true);
+    const events = JSON.stringify(r.published.mock.calls);
+    expect(events).not.toContain(REMINDER);
+    expect(events).not.toContain('Acknowledged the reminder.');
+    expect(events).toContain('A real follow-up.');
     // The plan is still open at the end of the turn: nothing ticked it for the model.
     expect(r.host.planOf(session.record.id).todos.map((todo) => todo.status)).toEqual(['completed', 'in_progress', 'pending']);
   }, 30_000);

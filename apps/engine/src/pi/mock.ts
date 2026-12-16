@@ -503,7 +503,9 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
 
   // [echo]: answer with the whole prompt as the model received it (the reference table included).
   const wantsEcho = /\[echo\]/i.test(text) && !hasToolResult;
-  const reply = wantsEcho
+  const reply = text.includes('<internal_plan_reminder>')
+    ? 'NO_REPLY'
+    : wantsEcho
     ? `PROMPT-START\n${text}\nPROMPT-END`
     : systemProbe && !hasToolResult
     ? (systemLines.length ? `System prompt has "${systemProbe}":\n${systemLines.join('\n')}` : `System prompt has no "${systemProbe}".`)
