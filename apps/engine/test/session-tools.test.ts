@@ -170,17 +170,16 @@ describe('session tools', () => {
   });
 
   describe('suggest_next_steps', () => {
-    it('offers "start a session" only to an orchestrator, not to a regular session', () => {
-      const coordinator = makeBridge({ coordinator: true });
-      for (const [bridge, offered] of [[undefined, false], [makeBridge(), false], [coordinator, true]] as const) {
-        const tool = findTool(createCustomTools(makeHost(bridge)), 'suggest_next_steps');
-        const items = (tool.parameters.properties.steps as { items: { properties: Record<string, any> } }).items.properties;
-        expect(tool.description.includes('- start_session (')).toBe(offered);
-        expect(items.action.properties.kind.enum.includes('start_session')).toBe(offered);
-        expect(items.kind.enum.includes('session')).toBe(offered);
-        // The other kinds stay for everyone.
-        expect(items.action.properties.kind.enum).toContain('send_prompt');
-        expect(tool.description).toContain('- run_check (');
+    it('tells a regular session that starting a new session is for orchestrators, and leaves an orchestrator\'s tool as it was', () => {
+      const note = 'is for orchestrators only';
+      for (const bridge of [undefined, makeBridge()]) {
+        expect(findTool(createCustomTools(makeHost(bridge)), 'suggest_next_steps').description).toContain(note);
+      }
+      const lead = findTool(createCustomTools(makeHost(makeBridge({ coordinator: true }))), 'suggest_next_steps');
+      expect(lead.description).not.toContain(note);
+      // Both still list the registry, so a step that starts a session stays valid for the lead.
+      for (const bridge of [undefined, makeBridge({ coordinator: true })]) {
+        expect(findTool(createCustomTools(makeHost(bridge)), 'suggest_next_steps').description).toContain('- start_session (');
       }
     });
 

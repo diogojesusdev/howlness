@@ -33,9 +33,9 @@ How it stays safe:
 - **No commands.** `run_check` takes a name, not a shell string. `commit_and_push`, `open_pr` and `run_check` resolve to
   a *prompt to the agent*, so its own tool approvals apply; the UI never runs git or a shell itself.
 - **Scope.** `open_session` / `send_message` ids must exist in the session's workspace; `open_url` is http(s) only.
-- **Regular sessions do the work.** `start_session` (and the old `kind: "session"`) is listed in the tool only for an
-  orchestrator or change master; a regular session is also told (`SOLO_GUIDANCE`, `apps/engine/src/prompts.ts`) to
-  implement in itself and offer next steps that run there. The engine still accepts such a step if one arrives.
+- **Regular sessions do the work.** A regular session is told (`SOLO_GUIDANCE`, `apps/engine/src/prompts.ts`, and a line in
+  the `suggest_next_steps` description) that starting a new session is for orchestrators and change masters: it implements
+  in itself and offers next steps that run there. The registry and the engine still accept `start_session` from any session.
 - **OpenSpec actions** are refused by the engine outside a folder that uses OpenSpec, and when neither the action nor the
   session names a change. `openspec_sonarqube` fails at click time with the runner's reason when the folder has not turned
   that check on. They only start stages; the stage prompts and gates are the OpenSpec feature's own.

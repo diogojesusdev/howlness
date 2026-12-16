@@ -1,4 +1,4 @@
-import { describeNextActions, nextActionJsonSchema, LEAD_ONLY_NEXT_ACTIONS, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepItem, type SessionPlan, type TodoStatus } from '@howlness/protocol';
+import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepItem, type SessionPlan, type TodoStatus } from '@howlness/protocol';
 import { normalizeNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import { WEB_TOOLS } from '../web.js';
@@ -333,8 +333,9 @@ const text = (value: string) => ({ content: [{ type: 'text' as const, text: valu
 export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
   const agentChoices = host.sessions?.sessionCatalog().presets ?? [];
   const agentList = agentChoices.map((agent) => `${agent.id} (${agent.name})`).join(', ');
-  // A regular session is not offered "start a new session" as a next step: it does the work itself (see SOLO_GUIDANCE).
-  const hiddenNextActions = host.sessions?.coordinator === true ? [] : LEAD_ONLY_NEXT_ACTIONS;
+  // Only an orchestrator or change master hands work to new sessions; a regular session does it itself (see SOLO_GUIDANCE).
+  const soloNote = host.sessions?.coordinator === true ? ''
+    : '\nstart_session (and a step that starts a new session) is for orchestrators only: in this session you do the work yourself, so offer steps that run here (send_prompt, run_check, commit_and_push, …) and never "start a new/developer/worktree session".';
   const tools: ToolDefinition<any>[] = [
     {
       name: 'ask_user',
@@ -443,7 +444,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         `Offer the user up to ${MAX_NEXT_STEPS} next steps as buttons under your reply. Use it before your final reply when your answer ends with a question for the user or points at actions they could take next (each answer or action becomes a button); not for a step you will carry out yourself or when there is nothing for the user to decide. `
         + 'Nothing runs until the user clicks. Each step has a short button label, an optional `hint`, and an `action` of one of these kinds '
         + '(pick the most specific one; send_prompt is the generic fallback):\n'
-        + describeNextActions(hiddenNextActions)
+        + describeNextActions()
+        + soloNote
         + '\nA `label` must make sense with your reply deleted: never "option A", "1+2", "the second one" or a reference to a numbered part of your message. '
         + 'A `hint` says what the step will do and where it runs, in one sentence. '
         + 'Give steps that are options of the same decision the same `group`: selecting one clears its siblings, so the user picks exactly one of them. '
@@ -460,10 +462,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
               label: { type: 'string', description: 'Short button label that makes sense on its own, without the reply (up to 60 characters).' },
               hint: { type: 'string', description: `One plain sentence saying what the step will do and where it runs (up to ${NEXT_STEP_HINT_MAX} characters); shown under the label.` },
               group: { type: 'string', description: `Optional: steps that share a group are options the user must choose between, selecting one clears its siblings (up to ${NEXT_STEP_GROUP_MAX} characters).` },
-              action: nextActionJsonSchema(hiddenNextActions),
+              action: nextActionJsonSchema(),
               // Older shape, still accepted: a prompt run here / in a new session, or a link.
               prompt: { type: 'string', description: 'Deprecated: use action.' },
-              kind: { type: 'string', enum: hiddenNextActions.length ? ['here', 'open'] : ['session', 'here', 'open'], description: 'Deprecated: use action.' },
+              kind: { type: 'string', enum: ['session', 'here', 'open'], description: 'Deprecated: use action.' },
               target: { type: 'string', description: 'Deprecated: use action.' },
             },
             required: ['label'],
