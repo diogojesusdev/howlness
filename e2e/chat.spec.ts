@@ -451,6 +451,50 @@ test('keeps the completed answer visible during a silent checklist reminder and 
   expect(pageErrors).toEqual([]);
 });
 
+test('shows activity while a quiet completion notification is processed', async ({ page }, testInfo) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(`${ENGINE.replace('http:', 'ws:')}/events?*`, (socket) => {
+    socket.connectToServer();
+    sockets.push(socket);
+  });
+  await openScope(page);
+  const created = page.waitForResponse((response) => response.request().method() === 'POST' && /\/api\/scopes\/[^/]+\/sessions$/.test(response.url()));
+  await startSession(page, 'Review the release notes.');
+  const { id: sessionId } = await (await created).json() as { id: string };
+  await waitForAssistant(page, 'mock provider');
+  expect(sockets).toHaveLength(1);
+
+  const at = new Date().toISOString();
+  let seq = 10_000;
+  const send = (event: object) => sockets[0].send(JSON.stringify({ sessionId, runId: 'notification', seq: seq++, at, ...event }));
+  send({
+    type: 'message.user', from: 'app', text: 'howlness: The documentation session finished its turn.',
+    sender: { sessionId: 'docs-session', title: 'Check the migration guide' },
+  });
+  send({ type: 'run.start' });
+
+  const activity = page.getByRole('status').filter({ hasText: 'Processing notification' });
+  await expect(activity).toHaveText('Processing notification…');
+  const notice = page.getByRole('button', { name: 'Show the notifications and what the agent did with them' });
+  await expect(notice).toHaveAttribute('aria-expanded', 'false');
+  send({ type: 'tool.start', callId: 'read', name: 'read_session', title: 'Reading completion details' });
+  send({ type: 'text.delta', text: 'NO_REPLY' });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: testInfo.outputPath('processing-notification.png') });
+  await expect(activity).toHaveText('Processing notification…');
+  await expect(page.getByText('Reading completion details', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('NO_REPLY', { exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-answer]', { hasText: 'mock provider' })).toBeVisible();
+
+  send({ type: 'message.end', text: 'NO_REPLY' });
+  send({ type: 'run.end', reason: 'done', quiet: true });
+  await expect(activity).toHaveCount(0);
+  await expect(page.getByText('NO_REPLY', { exact: true })).toHaveCount(0);
+  expect(pageErrors).toEqual([]);
+});
+
 test('notifies the desktop bridge once for each real background run', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
