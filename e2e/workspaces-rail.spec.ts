@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { checkOrchestratorPulse, checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+import { checkOrchestratorPulse, checkPendingWorkspaceSwitch, checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
 test('the workspace orchestrator pulses only while it is working', async ({ page }) => {
   await checkOrchestratorPulse(page);
@@ -24,7 +24,7 @@ test('workspace rename requires explicit confirmation and never starts on double
   expect(errors).toEqual([]);
 });
 
-test('workspace headers select inactive workspaces and fold only the active workspace without fetching', async ({ page }) => {
+test('workspace headers toggle once and revisit cached workspaces without fetching', async ({ page }) => {
   await page.addInitScript(({ port, token }) => {
     window.__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
@@ -33,6 +33,10 @@ test('workspace headers select inactive workspaces and fold only the active work
   await page.goto('/');
   await checkWorkspaceSwitching(page);
   expect(errors).toEqual([]);
+});
+
+test('workspace headers keep their toggle while first opening a workspace', async ({ page }) => {
+  await checkPendingWorkspaceSwitch(page);
 });
 
 test('a narrow Workspaces rail keeps the collapse button visible and as tall as Add', async ({ page }) => {

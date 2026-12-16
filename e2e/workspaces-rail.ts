@@ -211,15 +211,15 @@ export async function checkWorkspaceRename(page: Page, screenshotPath?: string):
   expect(saved).toEqual(['Saved name', 'Keyboard name']);
 }
 
-/** Inactive headers select even if already expanded; only the active header folds, and revisits reuse reads. */
+/** A header click toggles once, including while opening an inactive workspace; revisits reuse reads. */
 export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   const scopes: Scope[] = ['Cache A', 'Cache B'].map((label, index) => ({
     id: `cache-${index}`, label, kind: 'folder', path: `C:\\cache-${index}`, addedAt: new Date().toISOString(),
   }));
   const counts = new Map<string, number>();
   await page.addInitScript(() => {
-    localStorage.setItem('howlness.scope', 'cache-0');
-    localStorage.setItem('howlness.rail.expanded', JSON.stringify({ 'cache-0': true }));
+    if (!localStorage.getItem('howlness.scope')) localStorage.setItem('howlness.scope', 'cache-0');
+    if (!localStorage.getItem('howlness.rail.expanded')) localStorage.setItem('howlness.rail.expanded', JSON.stringify({ 'cache-0': true }));
   });
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
@@ -248,32 +248,111 @@ export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
   const before = [...counts];
   await a.click();
-  await expect(a).toHaveAttribute('aria-expanded', 'true');
   await expect(a).toHaveClass(/active/);
+  await expect(a).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
   expect([...counts]).toEqual(before);
-  await a.click();
-  await expect(a).toHaveAttribute('aria-expanded', 'false');
+  await a.press('Space');
+  await expect(a).toHaveAttribute('aria-expanded', 'true');
   await expect(a).toHaveClass(/active/);
   expect([...counts]).toEqual(before);
   await b.click();
-  await expect(b).toHaveAttribute('aria-expanded', 'true');
   await expect(b).toHaveClass(/active/);
+  await expect(b).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
   expect([...counts]).toEqual(before);
   await a.click();
-  await expect(a).toHaveAttribute('aria-expanded', 'true');
   await expect(a).toHaveClass(/active/);
-  await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
-  expect([...counts]).toEqual(before);
-  await a.click();
   await expect(a).toHaveAttribute('aria-expanded', 'false');
-  await expect(a).toHaveClass(/active/);
+  await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
   expect([...counts]).toEqual(before);
+  await page.getByRole('button', { name: 'Show sessions in Cache B' }).click();
+  await expect(b).toHaveAttribute('aria-expanded', 'true');
+  await expect(a).toHaveClass(/active/);
+  await page.getByRole('button', { name: 'Hide sessions in Cache B' }).click();
+  await expect(b).toHaveAttribute('aria-expanded', 'false');
+  expect([...counts]).toEqual(before);
+
+  await page.reload();
+  await expect(a).toHaveClass(/active/);
+  await expect(a).toHaveAttribute('aria-expanded', 'false');
+  await expect(b).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'New session in Cache B' }).click();
+  await expect(b).toHaveClass(/active/);
+  await expect(b).toHaveAttribute('aria-expanded', 'true');
   await a.click();
   await expect(a).toHaveAttribute('aria-expanded', 'true');
-  await expect(a).toHaveClass(/active/);
-  expect([...counts]).toEqual(before);
+}
+
+/** First visits can wait for the engine to create the orchestrator. */
+export async function checkPendingWorkspaceSwitch(page: Page): Promise<void> {
+  const scopes: Scope[] = ['Open workspace', 'Pending workspace', 'Next workspace', 'Fallback workspace'].map((label, index) => ({
+    id: `pending-${index}`, label, kind: 'folder', path: `C:\\pending-${index}`, addedAt: '2026-12-01T09:00:00.000Z',
+  }));
+  const [open, pending, next] = fakeOrchestrators(scopes);
+  let pendingCreated = false;
+  await page.addInitScript(() => {
+    localStorage.setItem('howlness.scope', 'pending-0');
+    localStorage.setItem('howlness.rail.expanded', JSON.stringify({ 'pending-0': true, 'pending-1': true, 'pending-3': true }));
+  });
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    const state: AppState = await response.json();
+    await route.fulfill({ json: { ...state, scopes, sessions: pendingCreated ? [open, next, pending] : [open, next] } });
+  });
+  await routeFakeOrchestrators(page);
+  await page.route(/\/api\/scopes\/pending-\d\/git$/, (route) => route.fulfill({ json: { repos: [] } }));
+  let finish = () => {};
+  let requests = 0;
+  await page.route('**/api/scopes/pending-1/orchestrator', async (route) => {
+    requests++;
+    await new Promise<void>((resolve) => { finish = resolve; });
+    pendingCreated = true;
+    await route.fulfill({ json: { session: pending, created: true } });
+  });
+  let finishFailure = () => {};
+  let fallbacks = 0;
+  await page.route('**/api/scopes/pending-3/orchestrator', async (route) => {
+    if (++fallbacks > 1) await new Promise<void>((resolve) => { finishFailure = resolve; });
+    await route.fulfill({ status: 409, json: { error: 'Not available' } });
+  });
+  await page.goto('/');
+
+  const pendingRow = page.getByRole('button', { name: 'Pending workspace', exact: true });
+  const nextRow = page.getByRole('button', { name: 'Next workspace', exact: true });
+  await pendingRow.click();
+  await expect(pendingRow).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open workspace', exact: true })).toHaveClass(/active/);
+  await expect.poll(() => requests).toBe(1);
+  await pendingRow.click();
+  await expect(pendingRow).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Hide sessions in Pending workspace' }).click();
+  await expect(pendingRow).toHaveAttribute('aria-expanded', 'false');
+  finish();
+  await expect(pendingRow).toHaveClass(/active/);
+  await expect(pendingRow).toHaveAttribute('aria-expanded', 'false');
+  expect(requests).toBe(1);
+
+  const fallbackRow = page.getByRole('button', { name: 'Fallback workspace', exact: true });
+  await fallbackRow.click();
+  await expect(fallbackRow).toHaveClass(/active/);
+  await expect(fallbackRow).toHaveAttribute('aria-expanded', 'false');
+  await nextRow.click();
+  await expect(nextRow).toHaveClass(/active/);
+  await expect(nextRow).toHaveAttribute('aria-expanded', 'true');
+
+  await fallbackRow.click();
+  await expect(fallbackRow).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => fallbacks).toBe(2);
+  await pendingRow.click();
+  await expect(pendingRow).toHaveClass(/active/);
+  await expect(pendingRow).toHaveAttribute('aria-expanded', 'true');
+  const failed = page.waitForResponse((response) => response.url().endsWith('/scopes/pending-3/orchestrator'));
+  finishFailure();
+  expect((await failed).status()).toBe(409);
+  await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
+  await expect(pendingRow).toHaveClass(/active/);
+  await expect(fallbackRow).toHaveAttribute('aria-expanded', 'true');
 }
 
 /** Shrinks the Workspaces rail to its minimum and shows the Copilot app import, so the header has to wrap. */

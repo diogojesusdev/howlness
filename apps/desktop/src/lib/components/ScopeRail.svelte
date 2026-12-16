@@ -57,12 +57,12 @@ let busyId = $state<string | null>(null);
 /** The session whose conversation is loading. */
 let openingId = $state<string | null>(null);
 /**
- * Which repos and folders show their sessions. Selecting one opens it, and it
- * stays open when another is selected. Clicking its header or caret folds it. Remembered on
- * this machine, so a reload keeps the rail as it was.
+ * Which repos and folders show their sessions. Clicking a row or its caret flips it.
+ * Other navigation opens the selected workspace. Remembered on this machine across reloads.
  */
 const EXPANDED_KEY = 'howlness.rail.expanded';
 let expanded = $state<Record<string, boolean>>(readExpanded());
+let openingWorkspace: { id: string } | null = null;
 
 function readExpanded(): Record<string, boolean> {
   try {
@@ -111,14 +111,18 @@ function toggleNoWorkspace() {
   }
 }
 
-// The selected repo or folder opens (it stays open after the selection moves on), and so does the section its
-// session belongs to when that is the app's own folder.
+// Navigation from elsewhere reveals the selected workspace; a rail click already set its expansion.
 $effect(() => {
   const id = store.scopeId;
   if (!id) return;
   untrack(() => {
-    if (internalScope?.id === id) { if (!noWorkspaceOpen) toggleNoWorkspace(); }
-    else if (expanded[id] !== true) setExpanded({ ...expanded, [id]: true });
+    if (internalScope?.id === id) {
+      if (!noWorkspaceOpen) toggleNoWorkspace();
+      return;
+    }
+    const selection = store.scopeRailSelection;
+    if (selection === 'keep' || (selection === 'restore' && expanded[id] !== undefined)) return;
+    if (expanded[id] !== true) setExpanded({ ...expanded, [id]: true });
   });
 });
 
@@ -453,19 +457,30 @@ function startIn(id: string) {
 /** A click on a workspace row always flips its list; a row that is not the open workspace is also opened. */
 function clickScope(scope: Scope) {
   toggleOpen(scope);
-  if (store.scopeId !== scope.id) void openWorkspace(scope.id);
+  void openWorkspace(scope.id);
 }
 
 /** A workspace row opens the workspace's orchestrator (the one its Orchestrator button opens); if that fails, the workspace itself. */
 async function openWorkspace(id: string) {
+  if (store.scopeId === id) {
+    if (openingWorkspace && busyId === openingWorkspace.id) busyId = null;
+    openingWorkspace = null;
+    await store.openWorkspaceFromRail(id);
+    return;
+  }
+  const request = { id };
+  openingWorkspace = request;
   stopSelecting();
   busyId = id;
   try {
-    await store.openOrchestrator(id);
-  } catch {
-    await store.selectScope(id);
+    await store.openWorkspaceFromRail(id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
-    if (busyId === id) busyId = null;
+    if (openingWorkspace === request) {
+      openingWorkspace = null;
+      if (busyId === id) busyId = null;
+    }
   }
 }
 

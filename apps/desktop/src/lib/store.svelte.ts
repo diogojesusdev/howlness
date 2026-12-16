@@ -121,6 +121,7 @@ interface ChatSnapshot {
 
 /** How many conversations stay cached: enough to go back and forth without a reload, small enough to forget. */
 const CHAT_CACHE_LIMIT = 8;
+type ScopeRailSelection = 'expand' | 'keep' | 'restore';
 
 class Store {
   app = $state<AppState | null>(null);
@@ -165,6 +166,9 @@ class Store {
   /** A file a message linked to: the Artifacts tab opens it, then clears this. */
   pendingFile = $state<{ path: string; from: number | null; to: number | null } | null>(null);
   scopeId = $state<string | null>(null);
+  /** How the current workspace selection treats its existing expansion in the rail. */
+  scopeRailSelection: ScopeRailSelection = 'expand';
+  #railWorkspaceRequest: { id: string } | null = null;
   sessionId = $state<string | null>(null);
   /** The folder whose project skills/agents the pickers and library show. */
   cwd = $state('');
@@ -346,7 +350,7 @@ class Store {
     const scope = this.app?.scopes.find((s) => s.id === lastScope)
       ?? this.app?.scopes.find((s) => !s.internal && !s.background)
       ?? null;
-    if (scope) await this.selectScope(scope.id);
+    if (scope) await this.selectScope(scope.id, scope.id === lastScope ? 'restore' : 'expand');
     else this.loading = false;
   }
 
@@ -1103,17 +1107,26 @@ class Store {
    * adds a second), selected in the Sessions tab. Returns the session, which `prefillComposer` can then fill.
    */
   async openOrchestrator(scopeId: string): Promise<SessionSummary> {
-    // A workspace row opens its orchestrator on every click. When the state already knows it, open it directly: the
-    // POST is only get-or-create, and as a write it would drop every cached read, so switching workspaces refetched all.
+    this.#railWorkspaceRequest = null;
+    return this.#openOrchestrator(scopeId);
+  }
+
+  async #openOrchestrator(scopeId: string, railRequest?: { id: string }): Promise<SessionSummary> {
+    const open = async (session: SessionSummary) => {
+      if (!railRequest || this.#railWorkspaceRequest === railRequest) {
+        await this.openSession(scopeId, session.id, railRequest ? 'keep' : 'expand');
+      }
+    };
+    // The POST is only get-or-create. A known orchestrator opens without invalidating cached reads.
     const known = (this.app?.sessions ?? []).find((session) =>
       session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'orchestrator');
     if (known) {
-      await this.openSession(scopeId, known.id);
+      await open(known);
       return known;
     }
     const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/orchestrator`, {});
     this.upsertSession(session);
-    await this.openSession(scopeId, session.id);
+    await open(session);
     void this.refreshState();
     return session;
   }
@@ -1167,8 +1180,33 @@ class Store {
 
   // ---------- navigation ----------
 
-  async selectScope(id: string): Promise<void> {
+  #selectScopeId(id: string | null, rail: ScopeRailSelection = 'expand'): void {
+    this.#railWorkspaceRequest = null;
+    if (this.scopeId === id) return;
+    this.scopeRailSelection = rail;
     this.scopeId = id;
+  }
+
+  /** The row already changed expansion. Only the newest pending row selection may open its workspace. */
+  async openWorkspaceFromRail(id: string): Promise<void> {
+    if (this.scopeId === id) {
+      this.#railWorkspaceRequest = null;
+      return;
+    }
+    if (this.#railWorkspaceRequest?.id === id) return;
+    const request = { id };
+    this.#railWorkspaceRequest = request;
+    try {
+      await this.#openOrchestrator(id, request);
+    } catch {
+      if (this.#railWorkspaceRequest === request) await this.selectScope(id, 'keep');
+    } finally {
+      if (this.#railWorkspaceRequest === request) this.#railWorkspaceRequest = null;
+    }
+  }
+
+  async selectScope(id: string, rail: ScopeRailSelection = 'expand'): Promise<void> {
+    this.#selectScopeId(id, rail);
     this.sessionId = null;
     this.draft = null;
     this.stageDraft = null;
@@ -1207,10 +1245,11 @@ class Store {
     }
   }
 
-  async openSession(scopeId: string, sessionId: string): Promise<void> {
+  async openSession(scopeId: string, sessionId: string, rail: ScopeRailSelection = 'expand'): Promise<void> {
     this.scopeView = 'sessions';
-    if (this.scopeId !== scopeId) {
-      this.scopeId = scopeId;
+    const changed = this.scopeId !== scopeId;
+    this.#selectScopeId(scopeId, rail);
+    if (changed) {
       this.draft = null;
       this.loading = false;
       localStorage.setItem('howlness.scope', scopeId);
@@ -1222,6 +1261,7 @@ class Store {
   }
 
   async selectSession(id: string | null): Promise<void> {
+    this.#railWorkspaceRequest = null;
     // A pending stage draft belongs to the draft composer: opening a session (or none) leaves it behind.
     this.stageDraft = null;
     if (!id) {
@@ -1391,8 +1431,9 @@ class Store {
    */
   newSessionIn(scopeId: string, belongsTo: { change: string; stage: string | null } | null = null): void {
     if (!this.app?.scopes.some((scope) => scope.id === scopeId)) return;
-    if (this.scopeId !== scopeId) {
-      this.scopeId = scopeId;
+    const changed = this.scopeId !== scopeId;
+    this.#selectScopeId(scopeId);
+    if (changed) {
       this.sessionId = null;
       localStorage.setItem('howlness.scope', scopeId);
       this.loading = false;
@@ -2148,7 +2189,7 @@ class Store {
       const next = this.app?.scopes.find((scope) => !scope.internal && !scope.background) ?? null;
       if (next) await this.selectScope(next.id);
       else {
-        this.scopeId = null;
+        this.#selectScopeId(null);
         this.sessionId = null;
         this.resetChat();
       }
@@ -2447,7 +2488,7 @@ class Store {
   /** Opens a review session in the Workspace tab like any other session, under the repository it belongs to. */
   openReviewSession(scopeId: string, sessionId: string): void {
     this.tab = 'workspace';
-    this.scopeId = scopeId;
+    this.#selectScopeId(scopeId);
     void this.selectSession(sessionId);
   }
 
