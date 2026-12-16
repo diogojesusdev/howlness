@@ -315,7 +315,7 @@ interface SessionMeta {
   attachmentNumbers: Record<string, number>;
 }
 
-type InboxMessage = QueuedMessage & { notifySessionId?: string };
+type InboxMessage = QueuedMessage & { notifySessionId?: string; parentQuestion?: true };
 
 const isSessionDelivery = (item: QueuedMessage): boolean => item.from === 'session' || item.from === 'orchestrator'
   || (item.from === 'app' && !!item.sender?.sessionId);
@@ -2221,12 +2221,12 @@ export class SessionHost {
     text: string,
     from: MessageOrigin,
     sender: MessageSender,
-    notifySessionId?: string,
+    options: Pick<InboxMessage, 'notifySessionId' | 'parentQuestion'> = {},
   ): Promise<MessageDelivery> {
     const { record, meta } = this.#metaOf(sessionId);
     if (record.archivedAt) throw fail('that session is archived', 409);
     if (record.cwd && !fs.existsSync(record.cwd)) throw fail('the folder of that session is gone', 409);
-    const item: InboxMessage = { id: shortId('qm'), text, createdAt: nowIso(), from, sender, notifySessionId };
+    const item: InboxMessage = { id: shortId('qm'), text, createdAt: nowIso(), from, sender, ...options };
     meta.inbox.push(item);
     try {
       this.#saveMeta(record, meta);
@@ -2290,6 +2290,9 @@ export class SessionHost {
 
   #inboxPrompt(record: SessionRecord, item: InboxMessage, text: string, duringTurn = false): string {
     if (item.from === 'app') {
+      if (item.parentQuestion) {
+        return duringTurn ? `${text}\n\nHandle this question from another session as part of your current turn; it does not replace the user's request.` : text;
+      }
       if (!isAppNotification(item.text)) return text;
       return duringTurn
         ? `<session_report>\n${text}\n</session_report>\n\nThis report arrived during your current turn. Take it into account as needed and continue the user's task. It does not replace their request or require a separate reply.`
@@ -4975,7 +4978,7 @@ export class SessionHost {
         choices: question.choices.map((choice) => choice.label),
       },
     });
-    void this.#receiveSessionMessage(parent.id, text, 'app', this.#senderOf(child.record)).catch((error: unknown) => {
+    void this.#receiveSessionMessage(parent.id, text, 'app', this.#senderOf(child.record), { parentQuestion: true }).catch((error: unknown) => {
       console.error(`[session] could not ask session ${parent.id}: ${messageOf(error)}`);
       this.#retargetQuestion(child, question);
     });
@@ -5811,7 +5814,7 @@ export class SessionHost {
       const subscribe = (notifyMe || record.kind === 'orchestrator')
         && !(leadRole(record) === 'change master' && leadRole(target) === 'orchestrator');
       const delivery = await this.#receiveSessionMessage(sessionId, text, record.kind === 'orchestrator' ? 'orchestrator' : 'session',
-        this.#senderOf(record), subscribe ? record.id : undefined);
+        this.#senderOf(record), { notifySessionId: subscribe ? record.id : undefined });
       if (subscribe) this.#watchFailures(record, sessionId);
       target.messagedBy = record.id;
       target.messagedAt = nowIso();
