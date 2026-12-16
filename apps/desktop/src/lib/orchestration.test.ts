@@ -343,10 +343,20 @@ describe('failure visibility', () => {
 });
 
 describe('inStageOrder', () => {
-  it('lists a change master\'s sessions in OpenSpec order, then by start', () => {
+  it('lists a change master\'s sessions in OpenSpec order, the newest run of a stage first', () => {
     const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
     const make = (id: string, stage: string | null, minute: number) => ({ id, createdAt: at(minute), openspec: stage ? { change: 'c', stage } : null }) as unknown as SessionSummary;
     const order = inStageOrder([make('apply', 'Apply', 1), make('none', null, 0), make('review', 'Review', 2), make('propose', 'Propose', 3), make('custom', 'Lint', 0)]);
     expect(order.map((session) => session.id)).toEqual(['propose', 'review', 'apply', 'custom', 'none']);
+  });
+
+  it('puts the newest run first inside a stage, and keeps each custom stage together', () => {
+    const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
+    const make = (id: string, stage: string | null, minute: number) => ({ id, createdAt: at(minute), openspec: stage ? { change: 'c', stage } : null }) as unknown as SessionSummary;
+    const order = inStageOrder([
+      make('review-old', 'Code review', 1), make('quality', 'Code quality', 2), make('review-new', 'Code review', 5),
+      make('sonar-1', 'SonarQube', 3), make('lint', 'Lint', 4), make('sonar-2', 'SonarQube', 6),
+    ]);
+    expect(order.map((session) => session.id)).toEqual(['review-new', 'review-old', 'quality', 'lint', 'sonar-2', 'sonar-1']);
   });
 });

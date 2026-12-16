@@ -53,6 +53,15 @@ the thing being read get emphasis.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
+- **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
+  next steps one line per step; what a line leaves out (the relation, the full hint, what will be sent) is in its
+  tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec
+  session, "linked").
+- **Suggested prompts are for an empty session.** Once the conversation has a message (or after a view the user
+  cleared, it is empty again), the replies' own next steps lead on.
+- **A stage's runs are newest first.** Sessions of one OpenSpec stage sit together in stage order, the newest on top;
+  finished older runs of a check are archived when a newer one starts.
+
 ## 4. Controls sit next to what they act on
 
 - **Locality.** An action lives on the row, header or message it changes: "go to" inside the tool row, link/unlink on

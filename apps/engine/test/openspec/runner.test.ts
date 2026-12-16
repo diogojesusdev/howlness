@@ -24,6 +24,7 @@ let stateDir = '';
 let scope: Scope;
 let sessions: SessionSummary[];
 let created: CreateInput[];
+let archived: string[];
 let state: OpenSpecState;
 let runner: StageRunner;
 
@@ -54,6 +55,7 @@ function makeRunner(options: { failCreate?: boolean; settings?: Record<string, u
     branch: async () => 'feature/harden-auth',
     envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
     reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
+    archive: (id) => { archived.push(id); },
   });
 }
 
@@ -66,6 +68,7 @@ beforeEach(() => {
   };
   sessions = [];
   created = [];
+  archived = [];
   state = new OpenSpecState({ dir: () => stateDir });
   runner = makeRunner();
 });
@@ -247,6 +250,28 @@ describe('StageRunner.newChange', () => {
     const failing = makeRunner({ failCreate: true });
     expect(await status(failing.newChange(scope, root, schema(), { description: 'x', id: 'never-started' }))).toBe(409);
     expect(fs.existsSync(path.join(root, 'openspec/changes/never-started'))).toBe(false);
+  });
+});
+
+describe('StageRunner.start: a check replaces the finished runs of the same check', () => {
+  it('archives the older finished Code review sessions of the change once the new one exists', async () => {
+    sessions.push(
+      tagged('old-idle', 'Code review', 'idle'),
+      tagged('old-error', 'Code review', 'error'),
+      tagged('quality', 'Code quality', 'idle'),
+      tagged('other-change', 'Code review', 'idle', 'another-change'),
+    );
+    await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
+    expect(archived.sort()).toEqual(['old-error', 'old-idle']);
+  });
+
+  it('leaves the older sessions alone when the new one cannot start, and archives nothing for other stages', async () => {
+    sessions.push(tagged('old-idle', 'Code review', 'idle'), tagged('applied', 'Apply', 'idle'));
+    const failing = makeRunner({ failCreate: true });
+    await failing.start(scope, root, schema(), 'harden-auth', 'Code review').catch(() => undefined);
+    expect(archived).toEqual([]);
+    await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
+    expect(archived).toEqual([]);
   });
 });
 

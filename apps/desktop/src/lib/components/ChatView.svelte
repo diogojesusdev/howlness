@@ -1881,7 +1881,9 @@ const kindLabel = $derived(session && !lead && !stage
     <!-- A waiting question takes the composer's place: it is the one thing to reply to, so the prompt box that would
          only tell the reader to answer elsewhere is not drawn. -->
     {#if !pendingAsk}
-      {#if !draft && session && beforeComposer}
+      <!-- Suggested prompts are for a session with nothing in it (no history, or a view the user cleared): once the
+           conversation has started, the replies' own next steps lead on. -->
+      {#if !draft && session && beforeComposer && visibleTimeline.length === 0 && !liveText}
         {@render beforeComposer(session, (text) => send(text, []))}
       {/if}
       {#if draft}<StageDraftMarker />{/if}

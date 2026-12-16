@@ -159,7 +159,6 @@
     "zIndex": 1
   },
   "lib/components/RelatedSessions.svelte": {
-    "colour": 1,
     "fontSize": 5
   },
   "lib/components/RepoArtifacts.svelte": {

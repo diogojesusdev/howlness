@@ -229,11 +229,13 @@ const stageRank = (session: SessionSummary): number => {
 };
 
 /**
- * A change master's sessions in OpenSpec order, so the list never reshuffles as they run: by stage, then the order
- * they started in. Custom stages come after the built-in ones, sessions of no stage last.
+ * A change master's sessions in OpenSpec order, so the list never reshuffles as they run: by stage, then the newest
+ * run of a stage first (an older run of the same stage is history under it). Custom stages come after the built-in
+ * ones, each stage together, sessions of no stage last. Ordered by when a session started, not by its activity.
  */
 export function inStageOrder(sessions: SessionSummary[]): SessionSummary[] {
-  return [...sessions].sort((a, b) => stageRank(a) - stageRank(b) || time(a.createdAt) - time(b.createdAt));
+  const stageName = (session: SessionSummary) => (session.openspec?.stage ?? '').toLowerCase();
+  return [...sessions].sort((a, b) => stageRank(a) - stageRank(b) || stageName(a).localeCompare(stageName(b)) || time(b.createdAt) - time(a.createdAt));
 }
 
 export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]): LeadBlockRow[] {

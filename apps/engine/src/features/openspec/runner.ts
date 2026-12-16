@@ -402,6 +402,11 @@ export class StageRunner {
     const env = this.envFolder(scope.id, plan.change);
     if (prompt.includes(env)) fs.mkdirSync(env, { recursive: true });
     const reviews = this.reviewFolder(scope.id, plan.change);
+    // A check run replaces the finished runs of the same check (a review, a quality pass, SonarQube …): they leave the
+    // rail once the new one exists. A run that is working or waits for the user is never touched.
+    const replaced = stage.check && this.#deps.archive
+      ? supersededSessions(this.#deps.sessions.summaries().filter((session) => session.scopeId === scope.id), plan.change, [stage.name])
+      : [];
     const writesReviews = prompt.includes(reviews);
     if (writesReviews) fs.mkdirSync(reviews, { recursive: true });
     const created = await this.#deps.sessions.create({
@@ -421,6 +426,7 @@ export class StageRunner {
       launchedBy: input.launchedBy ?? (stage.check ? this.changeMasterOf(scope.id, plan.change)?.id ?? null : null),
       ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),
     });
+    for (const id of replaced) this.#deps.archive?.(id, true);
     if (readings) writeRun(reviews, { sessionId: created.summary.id, stage: stage.name, startedAt: created.summary.createdAt, code: readings.map(toCodeState) });
     return created.summary;
   }

@@ -12,8 +12,8 @@ import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
 /**
- * "Next steps" under a reply: one row per step the agent proposed, with a hint saying what it does and a tag
- * saying where it runs. A step is a typed action (packages/protocol/src/next-actions.ts); a click only selects it,
+ * "Next steps" under a reply: one line per step the agent proposed (its name, a hint of what it does, and a tag saying
+ * where it runs). The hint is cut to the line; a picked step opens up to its whole hint and what will be sent. A step is a typed action (packages/protocol/src/next-actions.ts); a click only selects it,
  * "Run selected" runs the selection, and the repo-touching ones (commit, push, PR, checks) are sent to the agent as a
  * prompt, so its approvals apply.
  */
@@ -136,16 +136,15 @@ async function runSelected() {
 </script>
 
 <div class="hl-next" role="group" aria-label="Proposed next steps">
-  <div class="hl-next-head">
-    <span class="hl-next-label">{nextStepsTitle(steps)}</span>
-  </div>
+  <span class="hl-next-label">{nextStepsTitle(steps)}</span>
   <div class="hl-next-list">
     {#each plans as { step, plan, where, sent } (step.label)}
-      <div class="hl-next-step" class:on={selected.has(step.label)}>
-        <button type="button" class="hl-next-pick" aria-pressed={selected.has(step.label)} disabled={busy || !plan.effect}
-          title={plan.problem ?? step.prompt} onclick={() => toggle(step.label)}>
+      {@const on = selected.has(step.label)}
+      <div class="hl-next-step" class:on>
+        <button type="button" class="hl-next-pick" aria-pressed={on} disabled={busy || !plan.effect}
+          title={plan.problem ?? [step.hint, step.prompt].filter(Boolean).join('\n\n')} onclick={() => toggle(step.label)}>
           <span class="hl-next-icon">
-            {#if busy && selected.has(step.label)}<Spinner size={12} />{:else}<Icon name={selected.has(step.label) || ran.has(step.label) ? 'check' : plan.icon} size={12} />{/if}
+            {#if busy && on}<Spinner size={12} />{:else}<Icon name={on || ran.has(step.label) ? 'check' : plan.icon} size={12} />{/if}
           </span>
           <span class="hl-next-text">
             <span class="hl-next-title">{step.label}</span>
@@ -153,55 +152,61 @@ async function runSelected() {
           </span>
           {#if where}<span class="hl-next-where">{where}</span>{/if}
         </button>
-        {#if plan.effect?.type === 'capability'}
-          {@const place = CAPABILITY_SECTION[plan.effect.target]}
-          <div class="hl-next-place">
-            <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Customize</Button>
+        {#if on && (sent || plan.effect?.type === 'capability')}
+          <div class="hl-next-more">
+            {#if plan.effect?.type === 'capability'}
+              {@const place = CAPABILITY_SECTION[plan.effect.target]}
+              <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Customize</Button>
+            {/if}
+            {#if sent}
+              <details class="hl-next-sent">
+                <summary>{plan.effect?.type === 'capability' ? 'Why it was asked' : 'What will be sent'}</summary>
+                <div class="hl-next-prompt">{sent}</div>
+              </details>
+            {/if}
           </div>
-        {/if}
-        {#if sent}
-          <details class="hl-next-sent">
-            <summary>{plan.effect?.type === 'capability' ? 'Why it was asked' : 'What will be sent'}</summary>
-            <div class="hl-next-prompt">{sent}</div>
-          </details>
         {/if}
       </div>
     {/each}
   </div>
   {#if picked.length > 0}
     <div class="hl-next-run">
-      <Button variant="primary" icon="play" {busy} onclick={runSelected}>Run selected ({picked.length})</Button>
-      <Button variant="ghost" disabled={busy} onclick={() => (selected = new Set())}>Clear</Button>
+      <Button variant="primary" size="sm" icon="play" {busy} onclick={runSelected}>Run selected ({picked.length})</Button>
+      <Button variant="ghost" size="sm" disabled={busy} onclick={() => (selected = new Set())}>Clear</Button>
     </div>
   {/if}
 </div>
 
 <style>
-  .hl-next { border: 1px dashed var(--border-strong); padding: 3px 5px 4px; display: grid; gap: 3px; background: var(--surface-input); }
-  .hl-next-head { display: flex; align-items: center; gap: 8px; }
-  .hl-next-label { flex: 1; font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
-  /* Side by side when the thread is wide enough for two or more readable cards, one column when it is not. */
-  .hl-next-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 3px; align-items: start; }
-  .hl-next-step { min-width: 0; border: 1px solid var(--border); background: color-mix(in srgb, var(--text-bright) 2%, transparent); }
+  /* No frame: a small label and one line per step, so the block costs a few lines of the thread, not a panel. */
+  .hl-next { display: grid; gap: 2px; padding: 2px 0 0 7px; border-left: 2px solid var(--border-strong); }
+  .hl-next-label { font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .hl-next-list { display: grid; gap: 1px; }
+  .hl-next-step { min-width: 0; border: 1px solid transparent; }
   .hl-next-step.on { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); }
   .hl-next-pick {
-    display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: 2px 6px 1px;
+    display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 6px;
     border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
+  .hl-next-step.on .hl-next-pick { align-items: flex-start; }
   .hl-next-pick:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hl-next-pick:disabled { opacity: .55; cursor: default; }
   .hl-next-pick:focus-visible, .hl-next-sent > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-  .hl-next-icon { flex: none; display: grid; place-items: center; margin-top: 1px; color: var(--muted); }
-  .hl-next-step.on .hl-next-icon { color: var(--accent); }
-  .hl-next-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-  .hl-next-title { font-size: 11.5px; font-weight: 600; line-height: 1.35; }
-  .hl-next-hint { color: var(--muted); font-size: 10.5px; line-height: 1.3; }
+  .hl-next-icon { flex: none; display: grid; place-items: center; color: var(--muted); }
+  .hl-next-step.on .hl-next-icon { color: var(--accent); margin-top: 2px; }
+  /* Name and hint share the line; the hint gives way (and ends in an ellipsis) before the name does. */
+  .hl-next-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+  .hl-next-step.on .hl-next-text { flex-wrap: wrap; gap: 0 8px; }
+  .hl-next-title { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; line-height: 1.4; }
+  .hl-next-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+  .hl-next-step.on .hl-next-title { max-width: none; white-space: normal; }
+  .hl-next-step.on .hl-next-hint { flex: 1 1 100%; white-space: normal; }
   .hl-next-where {
-    flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    padding-top: 1px; color: var(--faint); font: 9.5px var(--mono);
+    flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--faint); font: 9.5px var(--mono);
   }
-  .hl-next-place { padding: 0 6px 1px 25px; }
-  .hl-next-sent { padding: 0 6px 2px 25px; }
+  .hl-next-more { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; padding: 0 6px 3px 24px; }
+  .hl-next-sent { min-width: 0; flex: 1 1 100%; }
   .hl-next-sent > summary {
     display: inline-flex; align-items: center; list-style: none; cursor: pointer;
     color: var(--faint); font: 9.5px var(--mono);
@@ -214,5 +219,5 @@ async function runSelected() {
     margin-top: 4px; padding: 6px 8px; border-left: 1px solid var(--border); max-height: 180px; overflow-y: auto;
     color: var(--muted); font-size: 11.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere;
   }
-  .hl-next-run { display: flex; align-items: center; gap: 8px; }
+  .hl-next-run { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
 </style>
