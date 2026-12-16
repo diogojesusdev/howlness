@@ -125,7 +125,7 @@ One JSON object at the end of its reply (a \`\`\`json block is fine). Fields out
 ${triggers.join('\n')}
 
 Every trigger also has ${HOOK_SESSION_VARIABLES.map((name) => `\`{{${name}}}\``).join(', ')}, and \`{{command.output}}\`
-when the hook runs a command. \`{{diff}}\` (the uncommitted diff) is read only when the prompt uses it.
+when the hook runs a command. \`{{diff}}\` (the uncommitted diff of the folder the command runs in: a leading \`cd\` or \`git -C\` counts) is read only when the prompt uses it.
 
 ## Actions
 

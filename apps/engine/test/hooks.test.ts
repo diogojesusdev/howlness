@@ -6,7 +6,7 @@ import { setScopeCapability } from '../src/capability-scope.js';
 import { tempDir } from './helpers/tmp.js';
 import { parseHook, serializeHook } from '../src/features/hooks/format.js';
 import { HookRunStore, HookStore, hooksDir, summaryOf } from '../src/features/hooks/store.js';
-import { gitActionOf, HookEngine, hookDenyText, hookNoteText, inScope, parseDecision, recentConversation, render, type HookEvent, type HookHost, type HookRow, type HookSession } from '../src/features/hooks/engine.js';
+import { commandDirOf, gitActionOf, HookEngine, hookDenyText, hookNoteText, inScope, parseDecision, recentConversation, render, type HookEvent, type HookHost, type HookRow, type HookSession } from '../src/features/hooks/engine.js';
 import { HookScheduler } from '../src/features/hooks/index.js';
 
 let root = '';
@@ -140,6 +140,42 @@ describe('hook catalog', () => {
     expect(gitActionOf('npm test && git -C repo commit -m x')).toBe('commit');
     expect(gitActionOf('git push origin HEAD')).toBe('push');
     expect(gitActionOf('git status')).toBeNull();
+  });
+
+  it('finds the folder a commit runs in from a cd or git -C', () => {
+    const repo = path.join(root, 'repo');
+    const worktree = path.join(repo, '.worktrees', 'my tree');
+    fs.mkdirSync(worktree, { recursive: true });
+    expect(commandDirOf('git commit -m x', repo)).toBe(repo);
+    expect(commandDirOf('cd ".worktrees/my tree" && git add -A && git commit -m x', repo)).toBe(worktree);
+    expect(commandDirOf(`git -C "${worktree}" commit -m x`, repo)).toBe(worktree);
+    expect(commandDirOf('cd .worktrees && git -C "my tree" commit -m x', repo)).toBe(worktree);
+    // A cd after the commit is not where it ran; a folder that does not exist is ignored.
+    expect(commandDirOf('git commit -m x && cd .worktrees', repo)).toBe(repo);
+    expect(commandDirOf('cd nowhere && git commit -m x', repo)).toBe(repo);
+  });
+
+  it('reads the diff of the folder the commit runs in', async () => {
+    const repo = path.join(root, 'repo');
+    const other = path.join(repo, 'other');
+    fs.mkdirSync(other, { recursive: true });
+    const folders: string[] = [];
+    const h = host();
+    h.diff = async (cwd) => { folders.push(cwd); return 'a diff'; };
+    const { engine } = engineWith([base({ triggers: [{ on: 'git-before-commit' }], prompt: 'Changes: {{diff}}' })], h);
+    const command = 'cd other && git add -A && git commit -m x';
+    await engine.fire({ trigger: 'git-before-commit', session: session(), tool: { name: 'bash', args: { command }, command, paths: [] } });
+    expect(folders).toEqual([other]);
+  });
+
+  it('tells a hook without tools that everything it needs is inline', async () => {
+    const seen: string[] = [];
+    const h = host();
+    h.runModel = async ({ system }) => { seen.push(system); return { text: '{"decision":"none"}', costUsd: 0, model: 'mock/x' }; };
+    const { engine } = engineWith([base({ prompt: 'Judge {{tool.command}}', tools: 'none' }), base({ name: 'Reader', prompt: 'Judge {{tool.command}}', tools: 'read-only' })], h);
+    await engine.fire(toolEvent('bash', { command: 'ls' }));
+    expect(seen).toHaveLength(2);
+    expect(seen.filter((system) => system.includes('You have no tools'))).toHaveLength(1);
   });
 });
 

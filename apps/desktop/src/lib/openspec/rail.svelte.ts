@@ -1,6 +1,6 @@
 import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
 import LeadCard from '../components/LeadCard.svelte';
-import { findChangeMaster, launchedSessions, leadRole } from '../orchestration';
+import { findChangeMaster, leadRole } from '../orchestration';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
@@ -9,6 +9,7 @@ import { needsByChange } from './needs';
 import { fetchOverview, liveState, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention } from './sessionList';
+import { sessionsByChange } from './sessionsByChange';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -75,19 +76,6 @@ const groupState = (sessions: SessionSummary[]): 'running' | 'needs' | null => {
   return states.includes('needs') ? 'needs' : states.includes('running') ? 'running' : null;
 };
 
-/** The session at the top of a sub-agent's parent chain, or null for a session that is no sub-agent (or whose parent is gone). */
-function spawnerOf(session: SessionSummary, byId: Map<string, SessionSummary>): SessionSummary | null {
-  let current = session;
-  const seen = new Set<string>();
-  while (current.parentId && !seen.has(current.id)) {
-    seen.add(current.id);
-    const parent = byId.get(current.parentId);
-    if (!parent) break;
-    current = parent;
-  }
-  return current === session ? null : current;
-}
-
 export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[] | null {
   if (!scope.openspec) return null;
   const changes = railChanges.changes(scope.id) ?? [];
@@ -101,27 +89,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   }
   for (const list of archivedByChange.values()) list.sort((a, b) => Date.parse(b.archivedAt ?? '') - Date.parse(a.archivedAt ?? ''));
 
-  const byChange = new Map<string, SessionSummary[]>();
-  const other: SessionSummary[] = [];
-  const byId = new Map(everySession.map((session) => [session.id, session]));
-  // A session a change master launched is drawn once, in that master's "Launched by the change master" block: an
-  // untagged one (a Developer session, say) must not show again under "Other".
-  const underMaster = new Set(ofScope
-    .filter((session) => leadRole(session) === 'change master' && !session.archivedAt)
-    .flatMap((master) => launchedSessions(master, everySession).map((session) => session.id)));
-  for (const session of sessions) {
-    // A lead is a card (the change master's, the orchestrator's), never a row.
-    if (leadRole(session)) continue;
-    // A sub-agent has no change tag of its own: it goes where the session that spawned it is, nested under it.
-    const owner = spawnerOf(session, byId);
-    if (owner && leadRole(owner)) continue;
-    const change = (owner ?? session).openspec?.change;
-    if (!change) {
-      if (!underMaster.has(session.id)) other.push(session);
-      continue;
-    }
-    byChange.set(change, [...(byChange.get(change) ?? []), session]);
-  }
+  const { byChange, other } = sessionsByChange(sessions, everySession, ofScope);
   const groups: RailGroup[] = [];
   const make = (name: string, summary: ChangeSummary | null): RailGroup => {
     const list = byAttention(byChange.get(name) ?? []);

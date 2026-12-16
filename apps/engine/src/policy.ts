@@ -284,6 +284,9 @@ export function refusedTurnMessage(denials: string[], lastText: string, cancelle
     + '\nFix what is named above, then press Retry.';
 }
 
+/** Whether a failed turn's message is the one `refusedTurnMessage` builds: the turn only ended because a tool call was refused. */
+export const isRefusedTurnError = (message: string): boolean => message.startsWith('howlness refused ');
+
 /** Fix for a refusal by `classify`: only the user's own deny list and protected paths refuse regardless of the mode. */
 export function policyFix(reason: string): string {
   return reason.includes('"Always denied"')

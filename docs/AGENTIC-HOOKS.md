@@ -136,7 +136,7 @@ If it contains a real credential (not a placeholder), deny it and say which line
 
 The body is the prompt. `{{…}}` variables are filled per trigger (the editor autocompletes them): `session.*` (title,
 kind, cwd, branch, repo, agent, model, costUsd, minutes), `tool.name`, `tool.args`, `tool.command`, `tool.paths`,
-`tool.result`, `prompt`, `reply`, `diff` (the session folder's uncommitted diff, read only when used), `plan`,
+`tool.result`, `prompt`, `reply`, `diff` (the uncommitted diff of the folder a git command runs in, following a `cd` or `git -C`; else the session folder; read only when used), `plan`,
 `context.percent`, `error`, `artifact.title`, `artifact.text`, `step`, `command.output`, `findings`.
 
 The hook model answers with one JSON object (anywhere in its reply, a fenced block is fine):

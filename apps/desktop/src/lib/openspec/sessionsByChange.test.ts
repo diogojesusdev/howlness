@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import type { SessionSummary } from '@howlness/protocol';
+import { sessionsByChange } from './sessionsByChange';
+
+const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
+  id, scopeId: 'scope', title: id, kind: 'work', state: 'idle', createdAt: '2026-12-09T10:00:00.000Z',
+  updatedAt: '2026-12-09T10:00:00.000Z', cwd: '/x', costUsd: 0, tokens: 0, plan: { goal: null, todos: [] },
+  ...over,
+} as SessionSummary);
+
+const hookRun = (id: string, hookOf: string) => session(id, { kind: 'temporary', title: 'Hook · review', hookOf });
+
+function split(all: SessionSummary[]) {
+  const { byChange, other } = sessionsByChange(all, all, all);
+  return { byChange: Object.fromEntries([...byChange].map(([change, list]) => [change, list.map((item) => item.id)])), other: other.map((item) => item.id) };
+}
+
+describe('sessionsByChange, hook runs', () => {
+  const master = session('master', { kind: 'orchestrator', openspec: { change: 'sprint-1', stage: null } });
+
+  it('draws the hook run of a change master in that change, not in Other', () => {
+    expect(split([master, hookRun('run', 'master')])).toEqual({ byChange: { 'sprint-1': ['run'] }, other: [] });
+  });
+
+  it('draws the hook run of a session a master launched in the master\'s change', () => {
+    const dev = session('dev', { launchedBy: 'master' });
+    expect(split([master, dev, hookRun('run', 'dev')])).toEqual({ byChange: { 'sprint-1': ['run'] }, other: [] });
+  });
+
+  it('draws the hook run of a tagged session in that session\'s change', () => {
+    const stage = session('stage', { openspec: { change: 'sprint-2', stage: 'apply' } });
+    expect(split([stage, hookRun('run', 'stage')]).byChange).toEqual({ 'sprint-2': ['stage', 'run'] });
+  });
+
+  it('keeps the hook run of an untagged session in Other', () => {
+    expect(split([master, session('plain'), hookRun('run', 'plain')])).toEqual({ byChange: {}, other: ['plain', 'run'] });
+  });
+});

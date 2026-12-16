@@ -139,7 +139,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, denialReason, describeTool, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
+import { APPROVAL_MODES, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -1169,13 +1169,19 @@ export class SessionHost {
     });
     const onAbort = () => void this.abort(child.record.id);
     signal.addEventListener('abort', onAbort, { once: true });
+    let refusedTool = false;
     try {
       await child.settled;
+    } catch (error) {
+      // A hook that is not given a session's tools may still reach for one: the Copilot CLI ends its turn on the refusal,
+      // which says nothing about the hook's judgement, so it is "no decision" and the session carries on.
+      if (hook.tools === 'session' || !isRefusedTurnError(error instanceof Error ? error.message : String(error))) throw error;
+      refusedTool = true;
     } finally {
       signal.removeEventListener('abort', onAbort);
     }
     const live = this.#live.get(child.record.id);
-    const text = live?.lastText ?? lastAssistantText(this.#timeline.list(child.record.id)) ?? '';
+    const text = refusedTool ? '' : live?.lastText ?? lastAssistantText(this.#timeline.list(child.record.id)) ?? '';
     this.#refreshCredits(child.record);
     // A hidden run keeps its transcript (the hook row opens it) but not its process.
     void this.#closeLive(child.record.id);
@@ -1354,6 +1360,7 @@ export class SessionHost {
       ...(record.approvals ? { approvals: record.approvals } : {}),
       ...(record.taintedBy?.length ? { taintedBy: record.taintedBy } : {}),
       parentId: record.parentId ?? null,
+      ...(record.hookRun?.sessionId ? { hookOf: record.hookRun.sessionId } : {}),
       launchedBy: record.launchedBy ?? null,
       continuedFrom: record.continuedFrom ?? null,
       reviewId: record.reviewId ?? null,

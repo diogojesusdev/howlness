@@ -1514,6 +1514,8 @@ export interface SessionSummary {
   /** Where untrusted content entered this session; the header shows a quiet marker while it is set. */
   taintedBy?: string[];
   parentId?: string | null;
+  /** For a hook's hidden run: the session the hook ran for. The rail draws the run where that session is. */
+  hookOf?: string | null;
   /** For orchestrator-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;
   /** "Continue on another backend/model": the session this one continues (its first prompt is the hand-off). */

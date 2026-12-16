@@ -1,0 +1,55 @@
+import type { SessionSummary } from '@howlness/protocol';
+import { launchedSessions, leadRole } from '../orchestration';
+
+/** The session at the top of a sub-agent's parent chain, or null for a session that is no sub-agent (or whose parent is gone). */
+export function spawnerOf(session: SessionSummary, byId: Map<string, SessionSummary>): SessionSummary | null {
+  let current = session;
+  const seen = new Set<string>();
+  while (current.parentId && !seen.has(current.id)) {
+    seen.add(current.id);
+    const parent = byId.get(current.parentId);
+    if (!parent) break;
+    current = parent;
+  }
+  return current === session ? null : current;
+}
+
+/**
+ * Splits the rail's sessions into the change each belongs to and "Other" (no change). `everySession` is every session
+ * of the app, `ofScope` those of the workspace being drawn.
+ */
+export function sessionsByChange(
+  sessions: SessionSummary[],
+  everySession: SessionSummary[],
+  ofScope: SessionSummary[],
+): { byChange: Map<string, SessionSummary[]>; other: SessionSummary[] } {
+  const byChange = new Map<string, SessionSummary[]>();
+  const other: SessionSummary[] = [];
+  const byId = new Map(everySession.map((session) => [session.id, session]));
+  // A session a change master launched is drawn once, in that master's "Launched by the change master" block: an
+  // untagged one (a Developer session, say) must not show again under "Other".
+  const underMaster = new Set<string>();
+  const masterChangeOf = new Map<string, string>();
+  for (const master of ofScope.filter((session) => leadRole(session) === 'change master' && !session.archivedAt)) {
+    for (const launched of launchedSessions(master, everySession)) {
+      underMaster.add(launched.id);
+      if (master.openspec?.change) masterChangeOf.set(launched.id, master.openspec.change);
+    }
+  }
+  for (const session of sessions) {
+    // A lead is a card (the change master's, the orchestrator's), never a row.
+    if (leadRole(session)) continue;
+    // A hook's hidden run belongs to the session the hook ran for, wherever that one is drawn (the master's change too).
+    const hooked = session.hookOf ? byId.get(session.hookOf) : undefined;
+    // A sub-agent has no change tag of its own: it goes where the session that spawned it is, nested under it.
+    const owner = hooked ? (spawnerOf(hooked, byId) ?? hooked) : spawnerOf(session, byId);
+    if (owner && leadRole(owner) && !hooked) continue;
+    const change = (owner ?? session).openspec?.change ?? (hooked ? masterChangeOf.get(owner!.id) : undefined);
+    if (!change) {
+      if (!underMaster.has(session.id)) other.push(session);
+      continue;
+    }
+    byChange.set(change, [...(byChange.get(change) ?? []), session]);
+  }
+  return { byChange, other };
+}

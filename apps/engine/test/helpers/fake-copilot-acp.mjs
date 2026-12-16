@@ -191,6 +191,25 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
+  if (text.includes('[hook-tool]')) {
+    // A hook told to judge from its input that reaches for a tool anyway: the CLI ends the turn on the refusal.
+    const callId = 'call_fake_hook_tool';
+    const rawInput = { command: 'git status', description: 'fake tool' };
+    notify(sessionId, { sessionUpdate: 'tool_call', toolCallId: callId, title: 'Run git status', kind: 'execute', status: 'pending', rawInput, locations: [] });
+    await requestClient('session/request_permission', {
+      sessionId,
+      toolCall: { toolCallId: callId, title: 'Run git status', kind: 'execute', status: 'pending', rawInput },
+      options: [
+        { optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
+        { optionId: 'reject_once', kind: 'reject_once', name: 'Deny' },
+      ],
+    });
+    notify(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: callId, status: 'failed', rawOutput: { content: 'refused' } });
+    await streamText(sessionId, 'Operation cancelled by user.');
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[tool]')) {
     const callId = 'call_fake_tool';
     const command = text.includes('[secret-test]') ? 'echo fake-secret-value' : 'echo fake-tool-output';
