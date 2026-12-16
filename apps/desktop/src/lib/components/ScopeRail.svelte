@@ -1461,14 +1461,15 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. */
   .hz-group { list-style: none; margin-top: 3px; }
-  .hz-group-head { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 3px 4px 2px 2px; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
+  .hz-group-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
   .hz-group-head:hover { color: var(--text); }
   .hz-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
-  /* Sessions of a change sit one step in from the change master card above them */
-  .hz-group-list > li:not(.hz-group-lead):not(.hz-group-empty) { margin-left: 3px; }
+  /* Everything under a group header (the change master card, its sessions, Archived, the empty note) takes the same one
+     step in, so the header, the card and the rows read as one column and none pokes out left of its parent. */
+  .hz-group-list > li { margin-left: 6px; }
   /* The workspace orchestrator's card sits right under the workspace row, tucked in left of the session rows below it. */
   .hz-lead { margin: 1px 0 2px 2px; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
@@ -1506,7 +1507,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-card .ws-card-title { font-size: 12.5px; }
   .hz-restore { flex: none; padding: 1px 8px; font-size: 11px; }
   .hz-tag-ico { margin-right: 3px; }
-  .hz-group-empty { margin: 0; padding: 2px 4px 4px; list-style: none; }
+  .hz-group-empty { padding: 2px 4px 4px 2px; list-style: none; }
 
   /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
   .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 2px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 3px; }
@@ -1577,7 +1578,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-head-row .hz-group-head { flex: 1 1 auto; min-width: 0; width: auto; }
   .hz-group-new { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
   .hz-group-new:hover, .hz-group-new:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
-  .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 3px 5px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
+  .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 3px 5px 3px 3px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
   .hz-archived-toggle:hover { color: var(--muted); }
   .hz-archived-toggle .hz-sess-count { margin-left: auto; }
   .hz-archived-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }

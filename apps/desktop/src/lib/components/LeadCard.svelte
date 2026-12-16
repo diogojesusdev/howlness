@@ -186,7 +186,7 @@ const activate = (item: SessionSummary) => {
   .ws-launched-stage { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ws-launched-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
   .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }
-  .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 8px; gap: 6px; align-items: center; }
+  .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 5px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
   /* A lead with no conversation (never asked, or its view cleared) reads as quiet: dashed edge, softer name, "empty". */
   .os-lead-empty { flex: none; font-size: 10px; letter-spacing: 0.04em; color: var(--faint); font-style: italic; }
