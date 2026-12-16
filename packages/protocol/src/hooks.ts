@@ -432,6 +432,8 @@ export interface HookRunSummary {
   waited?: boolean;
   /** A dry run (Try it): nothing it decided was applied. */
   dry?: boolean;
+  /** The hidden session this run used, once it has one: the chat row opens it (no rail row has it). */
+  childSessionId?: string | null;
 }
 
 /** The whole record of one hook run, for the inspect dialog. */

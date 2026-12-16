@@ -25,6 +25,7 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
 import { launchedSessions, leadRole, parentOf, recoveryLabel, stageSessionTitle, subagentsOf, workerTitle } from '../orchestration';
+import { hookReturnTarget, isHookSession } from '../railSessions';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
@@ -1279,10 +1280,13 @@ const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrat
 /** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it. */
 const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '', 'Double-click to rename'].filter(Boolean).join(' · '));
 
+const hookReturn = $derived(session && store.app ? hookReturnTarget(session, store.app.sessions) : null);
 const kindLabel = $derived(session && !lead
   ? session.parentId
     ? { icon: 'git-fork' as const, text: 'sub-agent', worker: true }
-    : session.kind === 'temporary'
+    : isHookSession(session)
+      ? { icon: 'play' as const, text: 'hook session' }
+      : session.kind === 'temporary'
       ? { icon: 'play' as const, text: 'run' }
       : session.kind === 'review'
         ? { icon: 'scan-search' as const, text: 'review' }
@@ -1326,7 +1330,7 @@ const kindLabel = $derived(session && !lead
             <IconButton icon="arrow-left" class="hl-launcher" label={`Go to ${launcher.title}, the session this sub-agent works for`} onclick={() => void store.selectSession(launcher!.id)} />
           {/if}
           {#if kindLabel}
-            <span class="ws-key hl-kind-tag" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
+            <span class="ws-key hl-kind-tag" class:hl-worker-key={'worker' in kindLabel} title={'worker' in kindLabel ? `A sub-agent${launcher ? ` of ${launcher.title}` : ''}: a read-only worker another session spawned` : kindLabel.text === 'hook session' ? 'The session an agentic hook ran in. It has no row in the workspace list; open it from the hook line of the session it ran for.' : undefined}><Icon name={kindLabel.icon} size={13} />{kindLabel.text}</span>
           {/if}
         </div>
         {#if lead}
@@ -1353,6 +1357,11 @@ const kindLabel = $derived(session && !lead
         {#if showsPlanStale(session)}<PlanStaleMark size={13} />{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
+          {#if hookReturn}
+            <Button class="hl-opt" size="sm" variant="ghost" title={`Back to ${hookReturn.title}, the session this hook ran for`} onclick={() => void store.openSession(hookReturn!.scopeId, hookReturn!.id)}>
+              <Icon name="arrow-left" size={12} />Back to {hookReturn.title}
+            </Button>
+          {/if}
           {#if reviewOf}
             <Button class="hl-opt" size="sm" variant="ghost" title={`Open ${reviewOf.repo}#${reviewOf.number} in PR Reviews: its diff, comments and findings`} onclick={() => store.openReview(reviewOf!.id)}>
               <Icon name="git-pull-request" size={12} />{reviewOf.repo.split('/').pop()} #{reviewOf.number}

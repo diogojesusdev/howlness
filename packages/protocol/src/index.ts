@@ -1606,6 +1606,8 @@ export interface SessionSummary {
   parentId?: string | null;
   /** For a hook's hidden run: the session the hook ran for. The rail draws the run where that session is. */
   hookOf?: string | null;
+  /** Set on the hidden session an agentic hook runs in (with or without a session it ran for): the rail never lists it. */
+  hookRun?: true;
   /** For orchestrator-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;
   /** "Continue on another backend/model": the session this one continues (its first prompt is the hand-off). */

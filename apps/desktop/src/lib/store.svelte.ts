@@ -1222,7 +1222,8 @@ class Store {
     }
     this.sessionId = id;
     this.draft = null;
-    if (this.scopeId) localStorage.setItem(`howlness.session.${this.scopeId}`, id);
+    // A hook's session has no row in the rail: it is not the one to come back to when the scope is opened again.
+    if (this.scopeId && !this.session(id)?.hookRun) localStorage.setItem(`howlness.session.${this.scopeId}`, id);
     const session = this.session(id);
     if (session) {
       this.picks = {

@@ -268,4 +268,5 @@ export const summaryOf = (run: HookRunRecord): HookRunSummary => ({
   ...(run.runAs ? { runAs: run.runAs } : {}),
   ...(run.waited != null ? { waited: run.waited } : {}),
   ...(run.dry ? { dry: true } : {}),
+  ...(run.childSessionId ? { childSessionId: run.childSessionId } : {}),
 });

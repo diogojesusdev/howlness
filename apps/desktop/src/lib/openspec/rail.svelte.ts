@@ -10,6 +10,7 @@ import { fetchOverview, liveState, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention } from './sessionList';
 import { sessionsByChange } from './sessionsByChange';
+import { railSessions } from '../railSessions';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -79,7 +80,7 @@ const groupState = (sessions: SessionSummary[]): 'running' | 'needs' | null => {
 export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[] | null {
   if (!scope.openspec) return null;
   const changes = railChanges.changes(scope.id) ?? [];
-  const everySession = store.app?.sessions ?? [];
+  const everySession = railSessions(store.app?.sessions ?? []);
   const ofScope = everySession.filter((session) => session.scopeId === scope.id && session.kind !== 'review');
   const archivedByChange = new Map<string, SessionSummary[]>();
   for (const session of ofScope) {

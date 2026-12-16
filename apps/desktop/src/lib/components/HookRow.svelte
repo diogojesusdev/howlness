@@ -6,6 +6,8 @@ import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 import HookRunDialog from './HookRunDialog.svelte';
 import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
+import { hookSessionLink } from '../railSessions';
 import { store } from '../store.svelte';
 
 let { item }: { item: Extract<TimelineItem, { kind: 'hook' }> } = $props();
@@ -64,6 +66,12 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
       {#if !running && run.detail && run.outcome !== 'nothing'}<span class="hk-run-detail">{run.detail}</span>{/if}
       <span class="hk-run-time">{fmtDuration(runMs(run))}</span>
     </button>
+    {@const link = hookSessionLink(run.childSessionId, store.app?.sessions ?? [])}
+    <!-- The hook's own session has no row in the rail: this is the way to it. -->
+    <span class="hk-open" title={'reason' in link ? link.reason : `Open the hook session of ${run.name}`}>
+      <IconButton bare icon="arrow-up-right" label={'reason' in link ? `Open hook session (unavailable: ${link.reason})` : 'Open hook session'}
+        disabled={running || 'reason' in link} onclick={() => { if ('session' in link) void store.openSession(link.session.scopeId, link.session.id); }} />
+    </span>
   {/each}
   {#if item.runs.length > 1 || item.waited !== undefined}
     <span class="hk-row-total" title={item.waited ? 'The session waited this long for its hooks' : 'Ran next to the session; it did not wait'}>
@@ -92,6 +100,8 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
   .hk-run { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; padding: 0 3px; border-radius: 3px; color: var(--muted); }
   .hk-run:hover { background: rgba(240, 228, 212, 0.06); color: var(--text); }
   .hk-run:focus-visible { outline: 1px solid var(--primary); }
+  .hk-open { flex: none; display: inline-flex; align-items: center; margin-left: -3px; }
+  .hk-open :global(button) { width: 16px; height: 16px; padding: 0; }
   .hk-run-name { color: var(--text); font-weight: 600; white-space: nowrap; }
   .hk-run-outcome { white-space: nowrap; }
   .hk-run.running { cursor: progress; }

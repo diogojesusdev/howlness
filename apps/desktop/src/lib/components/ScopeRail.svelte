@@ -10,6 +10,7 @@ import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
+import { isHookSession, railSessions } from '../railSessions';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
@@ -145,6 +146,9 @@ $effect(() => {
 let renamingSession = $state<string | null>(null);
 let renameSessionText = $state('');
 
+/** The sessions the rail draws, counts and searches: the hidden sessions of agentic hooks are left out of every view. */
+const railList = $derived(railSessions(store.app?.sessions ?? []));
+
 /**
  * The sessions under each scope, in the order the user put them in. A session the order does not know
  * yet (a new one, a restored one) goes above them, newest created first; `temporary` runs last. A
@@ -153,7 +157,7 @@ let renameSessionText = $state('');
  */
 const sessionsByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
-  for (const session of store.app?.sessions ?? []) {
+  for (const session of railList) {
     if (session.archivedAt || session.kind === 'review' || leadRole(session)) continue;
     const list = map.get(session.scopeId) ?? [];
     list.push(session);
@@ -170,7 +174,7 @@ $effect(() => {
   const scopeIds = store.app?.scopes.map((scope) => scope.id) ?? null;
   if (!scopeIds) return;
   untrack(() => {
-    const next = pruneSessionOrder(sessionOrder, scopeIds, (store.app?.sessions ?? []).map((session) => session.id));
+    const next = pruneSessionOrder(sessionOrder, scopeIds, railList.map((session) => session.id));
     if (next === sessionOrder) return;
     sessionOrder = next;
     writeSessionOrder(next);
@@ -179,7 +183,7 @@ $effect(() => {
 
 const reviewsByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
-  for (const session of store.app?.sessions ?? []) {
+  for (const session of railList) {
     if (session.kind !== 'review' || session.archivedAt) continue;
     const list = map.get(session.scopeId) ?? [];
     list.push(session);
@@ -216,7 +220,7 @@ function matches(text: string): boolean {
 
 /** The sessions that belong to no repo or folder, split the way the "No workspace" section shows them. */
 const noWorkspace = $derived(noWorkspaceSessions(
-  store.app?.sessions ?? [],
+  railList,
   internalScope?.id ?? null,
   internalScope ? sessionOrder[internalScope.id] : undefined,
   query,
@@ -227,7 +231,7 @@ const showNoWorkspace = $derived(!!internalScope && (noWorkspaceCount > 0 || sto
 
 const archivedByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
-  for (const session of store.app?.sessions ?? []) {
+  for (const session of railList) {
     if (!session.archivedAt || leadRole(session)) continue;
     const list = map.get(session.scopeId) ?? [];
     list.push(session);
@@ -248,7 +252,7 @@ const scopeTotals = $derived.by(() => {
     const entry = totals.get(session.scopeId) ?? { waiting: 0, approvals: 0, running: 0, agents: 0, spend: 0 };
     // The spend of a workspace covers every session it ever ran, archived and review sessions included.
     entry.spend += session.costUsd ?? 0;
-    if (!session.archivedAt) {
+    if (!session.archivedAt && !isHookSession(session)) {
       const state = launchedState(session);
       if (state === 'needs') entry.waiting += 1;
       // The row's own mark is a shield as soon as one of them asks for a tool permission.

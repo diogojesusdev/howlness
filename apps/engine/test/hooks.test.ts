@@ -420,6 +420,15 @@ describe('hook run modes', () => {
     expect(h.recorded).toEqual([]);
   });
 
+  it('carries the hidden session of a run in its summary, so the chat line can open it', async () => {
+    const { engine } = engineWith([]);
+    const hook = { ...base({ actions: ['inject-context'], reason: undefined, context: 'note', runAs: 'inline' }), id: 'note', path: '', errors: [] };
+    const run = await engine.dryRun(hook, toolEvent('bash', { command: 'ls' }));
+    expect(summaryOf(run)).not.toHaveProperty('childSessionId');
+    expect(summaryOf({ ...run, childSessionId: 'child-1' }).childSessionId).toBe('child-1');
+    expect(summaryOf({ ...run, childSessionId: null })).not.toHaveProperty('childSessionId');
+  });
+
   it('keeps full multiline outcome text in the run while keeping its summary short', async () => {
     const text = `Check the changed file.\n${'Run its relevant tests before finishing. '.repeat(12)}\nReport failures.`;
     const { engine } = engineWith([]);

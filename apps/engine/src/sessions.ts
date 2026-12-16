@@ -1363,6 +1363,7 @@ export class SessionHost {
       ...(record.taintedBy?.length ? { taintedBy: record.taintedBy } : {}),
       parentId: record.parentId ?? null,
       ...(record.hookRun?.sessionId ? { hookOf: record.hookRun.sessionId } : {}),
+      ...(record.hookRun ? { hookRun: true as const } : {}),
       launchedBy: record.launchedBy ?? null,
       continuedFrom: record.continuedFrom ?? null,
       reviewId: record.reviewId ?? null,
