@@ -854,7 +854,7 @@ function isInstant(hook: HookInfo): boolean {
 }
 
 /** On for this workspace: its override in Workspace settings → Capabilities, else its own switch. */
-function hookOn(hook: HookInfo, scopeId: string | null | undefined): boolean {
+export function hookOn(hook: HookInfo, scopeId: string | null | undefined): boolean {
   const override = scopeId ? scopeOverrideValue('hook', hook.origin ?? 'user', hook.id, scopeId) : undefined;
   if (override === 'on') return true;
   if (override === 'off') return false;

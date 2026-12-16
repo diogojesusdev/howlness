@@ -16,7 +16,7 @@ export const hooksDir = (): string => path.join(customizeDir(), 'agentic-hooks')
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
-/** Which shipped hooks the user switched on or off (an id not listed has the default: on). */
+/** Explicit app-wide on/off choices for shipped hooks. */
 const builtinStateFile = (): string => path.join(paths.root(), 'builtin-hooks.json');
 
 /**

@@ -10,7 +10,7 @@ import { listAgents } from '../../agents.js';
 import { listMcpServers } from '../../mcp.js';
 import { openTarget } from '../../open-target.js';
 import fs from 'node:fs';
-import { HookEngine, inScope, repoOfFolder, type HookEvent } from './engine.js';
+import { HookEngine, hookOn, inScope, repoOfFolder, type HookEvent } from './engine.js';
 import { provideHookCapabilities } from '../../capabilities.js';
 import { HookRunStore, HookStore, hooksDir } from './store.js';
 
@@ -84,10 +84,11 @@ export function registerHooks(server: ApiServer, deps: {
   const withLastRun = (hook: HookInfo): HookInfo => ({ ...hook, lastRun: runs.lastOf(hook.id) });
   const definitionOf = (input: unknown): HookDefinition => {
     const raw = (input ?? {}) as Partial<HookDefinition>;
+    if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') throw new HttpError(400, 'Say whether to switch the hook on or off.');
     const hook: HookDefinition = {
       name: String(raw.name ?? '').trim(),
       ...(raw.description ? { description: String(raw.description) } : {}),
-      enabled: raw.enabled !== false,
+      enabled: raw.enabled === true,
       triggers: Array.isArray(raw.triggers) ? raw.triggers : [],
       ...(raw.when ? { when: raw.when } : {}),
       actions: Array.isArray(raw.actions) ? raw.actions : [],
@@ -184,8 +185,9 @@ export function registerHooks(server: ApiServer, deps: {
     .post('/api/hooks/:id/restore', ({ params }) => withLastRun(store.restoreBuiltin(params.id)))
     .post('/api/hooks/:id/enabled', ({ params, body }) => {
       const input = jsonBody<{ enabled?: boolean; origin?: string }>(body);
+      if (typeof input.enabled !== 'boolean') throw new HttpError(400, 'Say whether to switch the hook on or off.');
       const origin = input.origin === 'builtin' || input.origin === 'user' ? input.origin : undefined;
-      return withLastRun(store.setEnabled(params.id, input.enabled !== false, origin));
+      return withLastRun(store.setEnabled(params.id, input.enabled, origin));
     })
     .post('/api/hooks/:id/run', async ({ params }) => {
       const hook = store.get(params.id);
@@ -250,21 +252,26 @@ export class HookScheduler {
 
   async tick(now = new Date()): Promise<void> {
     for (const hook of this.#engine.store.active()) {
-      if (!hook.enabled || hook.errors.length) continue;
+      if (hook.errors.length) continue;
       const spec = hook.triggers.find((item) => item.on === 'schedule');
       if (!spec?.schedule) continue;
       const last = this.#last.get(hook.id) ?? now.getTime();
       if (!this.#last.has(hook.id)) this.#last.set(hook.id, last);
       if (!HookScheduler.due(spec.schedule, last, now)) continue;
+      const targets = this.#targets(hook).filter((target) => hookOn(hook, target.scopeId));
+      if (targets.length === 0) continue;
       this.#last.set(hook.id, now.getTime());
-      await this.runNow(hook).catch(() => undefined);
+      await this.#run(hook, targets).catch(() => undefined);
     }
   }
 
   /** Runs a hook now, as its schedule would: once per included workspace, else once with no workspace. */
   async runNow(hook: HookInfo): Promise<HookRunSummary[]> {
     this.#last.set(hook.id, Date.now());
-    const targets = this.#targets(hook);
+    return this.#run(hook, this.#targets(hook));
+  }
+
+  async #run(hook: HookInfo, targets: Array<NonNullable<HookEvent['scope']>>): Promise<HookRunSummary[]> {
     const out: HookRunSummary[] = [];
     for (const target of targets) {
       const event: HookEvent = { trigger: 'schedule', session: null, scope: target, text: '' };

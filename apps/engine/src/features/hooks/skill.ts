@@ -55,8 +55,9 @@ One Markdown file per hook in \`${dir}\` (the user's \`~/.howlness/customize/age
 2. Prefer the cheapest hook that works: a filter (\`tools\`, \`command\`, \`paths\`, \`textMatches\`) so it runs only when it
    matters, no prompt when a fixed action is enough, \`tools: none\` unless the hook must read files.
 3. Show the whole file and wait for the user's yes before you write it. Write it with your normal file tools to the
-   folder above (create the folder if needed). Editing a hook is editing its file.
-4. Link the user to it, and say how to try it (what to do in a session to make it fire).
+   folder above (create the folder if needed). Leave a new hook off unless the user explicitly asks to enable it.
+   Editing a hook is editing its file; keep its existing on/off choice unless the user asks to change it.
+4. Link the user to it, and say how to turn it on and try it in a session.
 Never write a hook that weakens a protection (approvals, secret paths) unless the user asks
 for exactly that and understands it.
 
@@ -66,7 +67,7 @@ for exactly that and understands it.
 ---
 name: Secret guard
 description: Refuses writes that contain a key or token.
-enabled: true
+enabled: false             # opt in with true, or switch it on in settings
 triggers:
   - on: before-tool-call
     tools: [write, edit, bash]

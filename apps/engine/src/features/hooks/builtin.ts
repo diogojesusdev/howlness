@@ -152,11 +152,8 @@ const definitionOf = (item: Shipped): HookDefinition => {
   };
 };
 
-/**
- * Whether a shipped hook the user never switched is on: yes, unless `HOWLNESS_SHIPPED_HOOKS=off` (test engines set it,
- * so a shipped hook never joins a test that did not ask for it).
- */
-export const shippedHooksOnByDefault = (): boolean => process.env.HOWLNESS_SHIPPED_HOOKS?.trim().toLowerCase() !== 'off';
+/** Shipped hooks are opt-in. Developers can opt in to all unset shipped hooks for a test run. */
+const shippedHooksOnByDefault = (): boolean => process.env.HOWLNESS_SHIPPED_HOOKS?.trim().toLowerCase() === 'on';
 
 /** The shipped hooks as Configure lists them, with whether each is on (`enabled` by id; the default when unset). */
 export function builtinHooks(enabled: Record<string, boolean> = {}): HookInfo[] {

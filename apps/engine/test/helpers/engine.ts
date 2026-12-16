@@ -41,17 +41,17 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
   const engineArgs = entry
     ? [entry]
     : [path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(repoRoot, 'apps', 'engine', 'src', 'main.ts')];
+  const env = { ...process.env };
+  delete env.HOWLNESS_SHIPPED_HOOKS;
   const child = spawn(process.execPath, engineArgs, {
     cwd: repoRoot,
     windowsHide: true,
     env: {
-      ...process.env,
+      ...env,
       HOWLNESS_FAKE_MODEL: '1',
       HOWLNESS_PORT: String(port),
       HOWLNESS_TOKEN: TOKEN,
       HOWLNESS_DATA_DIR: dataDir,
-      // The hooks howlness ships start on; a test engine runs without them unless a test asks.
-      HOWLNESS_SHIPPED_HOOKS: 'off',
       ...options.env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],

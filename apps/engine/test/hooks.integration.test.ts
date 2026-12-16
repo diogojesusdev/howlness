@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { EngineEvent, HookDefinition, HookInfo, SessionSummary, TimelineItem } from '@howlness/protocol';
+import type { EngineEvent, HookDefinition, HookInfo, ScopeCapabilities, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 
 /** Agentic hooks against a real engine and the mock model: saved through the API, run at the triggers sessions fire. */
@@ -59,10 +59,47 @@ describe('agentic hooks', () => {
     await expect(save(hook({ name: 'Bad', triggers: [{ on: 'after-agent-output' }], actions: ['deny'] }))).rejects.toThrow(/not offered/);
     const listed = await harness.api<{ hooks: HookInfo[] }>('GET', '/api/hooks');
     expect(listed.hooks.filter((item) => item.origin !== 'builtin').map((item) => item.id)).toEqual(['no-shell']);
-    // The shipped hooks are listed next to the user's; a test engine runs with them off (HOWLNESS_SHIPPED_HOOKS).
     const shipped = listed.hooks.filter((item) => item.origin === 'builtin');
     expect(shipped.length).toBeGreaterThan(0);
     expect(shipped.every((item) => !item.enabled)).toBe(true);
+  }, 90_000);
+
+  it('keeps omitted activation off and uses the workspace choice at the next trigger', async () => {
+    const text = 'hook opt-in probe';
+    const { enabled: _enabled, ...definition } = hook({
+      name: 'Opt-in probe', triggers: [{ on: 'user-prompt', textMatches: text }],
+      actions: ['deny'], reason: 'opt-in hook ran',
+    });
+    const saved = await harness.api<HookInfo>('POST', '/api/hooks', { hook: definition });
+    const url = `/api/scopes/${scopeId}/capabilities`;
+    const setWorkspace = (value: 'on' | 'off' | null) => harness.api('POST', url, { kind: 'hook', ids: [saved.id], value });
+    const workspaceRow = async () => (await harness.api<ScopeCapabilities>('GET', url)).hooks.find((row) => row.id === saved.id);
+    const start = () => harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: text });
+
+    try {
+      expect(saved.enabled).toBe(false);
+      await expect(harness.api('POST', `/api/hooks/${saved.id}/enabled`, {})).rejects.toThrow(/400/);
+      expect(await workspaceRow()).toMatchObject({ inherited: 'off', override: null, effective: 'off' });
+      const inheritedOff = await start();
+      await waitForItem(harness, inheritedOff.id, (item) => item.kind === 'assistant', 45_000);
+
+      await setWorkspace('on');
+      expect(await workspaceRow()).toMatchObject({ inherited: 'off', override: 'on', effective: 'on' });
+      const optedIn = await start();
+      const denial = await waitForItem(harness, optedIn.id, (item) => item.kind === 'error', 45_000);
+      expect(denial.kind === 'error' && denial.text).toContain('opt-in hook ran');
+
+      await harness.api('POST', `/api/hooks/${saved.id}/enabled`, { enabled: true });
+      await setWorkspace('off');
+      expect(await workspaceRow()).toMatchObject({ inherited: 'on', override: 'off', effective: 'off' });
+      const optedOut = await start();
+      await waitForItem(harness, optedOut.id, (item) => item.kind === 'assistant', 45_000);
+
+      await setWorkspace(null);
+      expect(await workspaceRow()).toMatchObject({ inherited: 'on', override: null, effective: 'on' });
+    } finally {
+      await harness.api('DELETE', `/api/hooks/${saved.id}`);
+    }
   }, 90_000);
 
   it('refuses a tool call, tells the agent why, and names the hook in the chat', async () => {

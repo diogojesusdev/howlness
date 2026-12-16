@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actionsFor, describeHook, globMatch, hookVarsIn, hookWaits, lintHook, repoKeyOf, resolveRunAs, validateHook, wildcardMatch, type HookDefinition, type HookRunSummary } from '@howlness/protocol';
 import { setScopeCapability } from '../src/capability-scope.js';
 import { tempDir } from './helpers/tmp.js';
@@ -16,8 +16,7 @@ beforeEach(() => {
   root = tempDir('hooks-');
   process.env.HOWLNESS_DATA_DIR = path.join(root, 'data');
   delete process.env.HOWLNESS_HOME;
-  // The shipped hooks start on; tests about the user's own hooks keep them out of the way.
-  process.env.HOWLNESS_SHIPPED_HOOKS = 'off';
+  delete process.env.HOWLNESS_SHIPPED_HOOKS;
 });
 
 afterEach(() => {
@@ -195,6 +194,16 @@ describe('hook files', () => {
     expect(hook.triggers).toEqual([]);
   });
 
+  it.each([
+    ['', false],
+    ['enabled: true\n', true],
+    ['enabled: "true"\n', true],
+    ['enabled: false\n', false],
+  ] as const)('loads a hook file with %j as enabled=%s', (setting, enabled) => {
+    const loaded = new HookStore().saveRaw('guard', `---\nname: Guard\n${setting}triggers: [before-tool-call]\nactions: [deny]\n---\n`);
+    expect(loaded).toMatchObject({ enabled, errors: [] });
+  });
+
   it('stores files in ~/.howlness/customize/agentic-hooks with unique ids', () => {
     const store = new HookStore();
     const first = store.save(null, base());
@@ -333,6 +342,26 @@ describe('hook helpers', () => {
     expect(HookScheduler.due({ at: '09:00' }, new Date(2026, 11, 14, 9, 1).getTime(), now)).toBe(false);
     expect(HookScheduler.due({ at: '09:00', day: 2 }, 0, now)).toBe(false);
   });
+
+  it('only runs a due schedule in included workspaces that opted in', async () => {
+    const first = { id: 'sc1', kind: 'folder' as const, label: 'First', path: path.join(root, 'first'), addedAt: '' };
+    const second = { ...first, id: 'sc2', label: 'Second', path: path.join(root, 'second') };
+    const h = host();
+    const writeMemory = vi.fn();
+    h.writeMemory = writeMemory;
+    const { engine } = engineWith([base({
+      enabled: false, triggers: [{ on: 'schedule', schedule: { everyMinutes: 5 } }],
+      actions: ['write-memory'], memory: 'Schedule ran', scope: { mode: 'include', folders: [first.path, second.path] },
+    })], h);
+    const scheduler = new HookScheduler(engine, { list: () => [first, second] });
+    await scheduler.tick(new Date(0));
+    const due = new Date(5 * 60_000);
+    await scheduler.tick(due);
+    expect(writeMemory).not.toHaveBeenCalled();
+    setScopeCapability(first.id, 'hook', 'user', 'guard', 'on');
+    await scheduler.tick(due);
+    expect(writeMemory.mock.calls).toEqual([[first.id, 'Schedule ran', 'Guard']]);
+  });
 });
 
 describe('hook run modes', () => {
@@ -465,7 +494,7 @@ describe('hook run modes', () => {
     expect(result.runs[0]).toMatchObject({ outcome: 'nothing', detail: 'stopped' });
   });
 
-  it('lets a workspace switch a hook off, or a shipped one on', async () => {
+  it('lets a workspace switch an app-enabled hook off', async () => {
     const { engine } = engineWith([base()]);
     setScopeCapability('sc1', 'hook', 'user', 'guard', 'off');
     expect((await engine.fire(toolEvent('bash', { command: 'ls' }))).deny).toBeUndefined();
@@ -482,19 +511,25 @@ describe('hook run modes', () => {
 });
 
 describe('shipped hooks', () => {
-  it('lists them on, remembers one switched off, and a user copy replaces the shipped one', () => {
-    delete process.env.HOWLNESS_SHIPPED_HOOKS;
+  it('lists them off, remembers explicit choices, and lets a copy keep the chosen state', () => {
     const store = new HookStore();
     const shipped = store.list().filter((hook) => hook.origin === 'builtin');
     expect(shipped.length).toBe(10);
     expect(shipped.some((hook) => hook.id === 'notify-long-turn')).toBe(false);
-    expect(shipped.every((hook) => hook.enabled && hook.errors.length === 0 && hook.tag)).toBe(true);
+    expect(shipped.every((hook) => !hook.enabled && hook.errors.length === 0 && hook.tag)).toBe(true);
     const id = shipped[0]!.id;
     expect(store.setEnabled(id, false, 'builtin').enabled).toBe(false);
-    expect(new HookStore().list().find((hook) => hook.id === id && hook.origin === 'builtin')?.enabled).toBe(false);
-    expect(store.setEnabled(id, true, 'builtin').enabled).toBe(true);
-    const copy = store.copyBuiltin(id);
-    expect(copy).toMatchObject({ id, origin: 'user', overrides: true, enabled: true });
+    const enabledId = shipped[1]!.id;
+    store.setEnabled(enabledId, true, 'builtin');
+    process.env.HOWLNESS_SHIPPED_HOOKS = 'on';
+    const reloaded = new HookStore();
+    expect(reloaded.get(id, 'builtin')?.enabled).toBe(false);
+    expect(reloaded.get(enabledId, 'builtin')?.enabled).toBe(true);
+    expect(reloaded.get(shipped[2]!.id, 'builtin')?.enabled).toBe(true);
+    delete process.env.HOWLNESS_SHIPPED_HOOKS;
+    expect(new HookStore().get(enabledId, 'builtin')?.enabled).toBe(true);
+    expect(store.copyBuiltin(enabledId)).toMatchObject({ id: enabledId, origin: 'user', enabled: true });
+    expect(store.copyBuiltin(id)).toMatchObject({ id, origin: 'user', overrides: true, enabled: false });
     expect(store.list().find((hook) => hook.id === id && hook.origin === 'builtin')?.shadowed).toBe(true);
     expect(store.active().filter((hook) => hook.id === id)).toEqual([expect.objectContaining({ origin: 'user' })]);
     expect(() => store.copyBuiltin(id)).toThrow();
@@ -502,18 +537,20 @@ describe('shipped hooks', () => {
   });
 
   it('reviews agent commits without a shipped check on ordinary tool calls', () => {
-    delete process.env.HOWLNESS_SHIPPED_HOOKS;
     const engine = new HookEngine({ store: new HookStore(), runs: new HookRunStore(() => path.join(root, 'runs.json')), host: host() });
     const matches = (trigger: HookEvent['trigger'], command: string) => engine.matching({
       trigger, session: session(), tool: { name: 'bash', args: { command }, command, paths: [] },
     }).map((hook) => hook.id);
     expect(matches('before-tool-call', 'echo example')).toEqual([]);
+    expect(matches('git-before-commit', 'git commit -m example')).toEqual([]);
+    setScopeCapability('sc1', 'hook', 'builtin', 'review-diff-before-commit', 'on');
     expect(matches('git-before-commit', 'git commit -m example')).toContain('review-diff-before-commit');
   });
 
   it('runs an OpenSpec hook only in an OpenSpec workspace or for a session linked to a change', () => {
-    delete process.env.HOWLNESS_SHIPPED_HOOKS;
-    const engine = new HookEngine({ store: new HookStore(), runs: new HookRunStore(() => path.join(root, 'runs.json')), host: host() });
+    const store = new HookStore();
+    store.setEnabled('dont-archive-unverified', true, 'builtin');
+    const engine = new HookEngine({ store, runs: new HookRunStore(() => path.join(root, 'runs.json')), host: host() });
     const event = (patch: Partial<HookSession>): HookEvent => ({ trigger: 'openspec-before-step', session: session(patch), step: 'archive', change: 'c1' });
     const ids = (patch: Partial<HookSession>) => engine.matching(event(patch)).map((hook) => hook.id);
     expect(ids({})).not.toContain('dont-archive-unverified');

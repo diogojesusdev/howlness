@@ -202,7 +202,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <div class="muted small hk-loading"><Spinner size={11} /> Reading your hooks…</div>
     {:else if origin === 'builtin'}
       <p class="muted small hk-origin">
-        Hooks that ship with howlness. They start <strong>on</strong>; switch one off here, or per workspace in Workspace settings → Capabilities.
+        Hooks are experimental and start <strong>off</strong>. Turn one on here or only for a workspace in Workspace settings → Capabilities.
         Open one to read or change it: an edited hook is marked <strong>edited</strong>, and <strong>Revert to original</strong> brings back the shipped one.
       </p>
       {#if shippedGroups.length === 0 && shippedOpenSpec.length === 0}

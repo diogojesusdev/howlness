@@ -32,7 +32,8 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
 - **Per-session control** — model, reasoning effort, context size and skills, with USD cost per session and per workspace.
 - **Agentic hooks** — your own prompts or commands at moments of a session (a tool call, the final answer, a commit, a
   budget, a schedule…) that may allow, deny, rewrite, send the agent back or act; scoped to repos or folders, fail-open,
-  and visible in the chat as one row per trigger. In **Configure → Agentic hooks**, select **New hook** to brainstorm
+  and visible in the chat as one row per trigger. Hooks are experimental and off until you turn them on in Configure or
+  Workspace settings. In **Configure → Agentic hooks**, select **New hook** to brainstorm
   with an agent or build one manually ([design](docs/AGENTIC-HOOKS.md)). Your hooks, personas (in `agents/`), skills
   and MCP servers live in `~/.howlness/customize`.
 

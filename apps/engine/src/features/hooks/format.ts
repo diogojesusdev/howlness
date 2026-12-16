@@ -113,7 +113,7 @@ export function parseHook(raw: string): { hook: HookDefinition; errors: string[]
   const hook: HookDefinition = {
     name: text(data.name) ?? '',
     ...(text(data.description) ? { description: text(data.description) } : {}),
-    enabled: data.enabled !== false && data.enabled !== 'false',
+    enabled: data.enabled === true || data.enabled === 'true',
     triggers,
     ...(conditions ? { when: conditions } : {}),
     actions,
@@ -141,6 +141,9 @@ export function parseHook(raw: string): { hook: HookDefinition; errors: string[]
     ...(num(data.everyN) != null ? { everyN: Math.round(num(data.everyN)!) } : {}),
   };
   const errors = [...(front.error ? [`The frontmatter is not valid YAML: ${front.error}`] : []), ...validateHook(hook)];
+  if (data.enabled !== undefined && typeof data.enabled !== 'boolean' && data.enabled !== 'true' && data.enabled !== 'false') {
+    errors.push('Set enabled to true or false, or leave it out to keep the hook off.');
+  }
   // Keep only what the catalog knows, so a typo is reported but never run.
   hook.triggers = hook.triggers.filter((spec) => isHookTrigger(spec.on));
   hook.actions = hook.actions.filter(isHookAction);

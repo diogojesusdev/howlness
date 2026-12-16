@@ -110,7 +110,7 @@ hook with no prompt takes them as written (a static `deny` with a `reason`, a `r
 ---
 name: Secret guard
 description: Refuses writes that contain a key or token.
-enabled: true
+enabled: false             # off when omitted; set true to opt in app-wide
 triggers:
   - on: before-tool-call
     tools: [write, edit, bash]
@@ -392,15 +392,15 @@ Decided with the user while building, and different from §9.1–§9.8:
   | `session` | Full check | Unchanged |
 
   The lint rejects `wait: no` with a blocking action, and a `self-check` mode with a blocking action.
-- **Howlness ships hooks** (reverses AH1 and §9.6 step 1). Ten hooks in `apps/engine/src/features/hooks/builtin.ts`,
-  every one **on** until the user turns it off: `no-force-push`, `run-tests-after-edits`,
+- **Howlness ships hooks** (reverses AH1 and §9.6 step 1). Ten experimental hooks in `apps/engine/src/features/hooks/builtin.ts`,
+  every one **off** until the user turns it on: `no-force-push`, `run-tests-after-edits`,
   `keep-tasks-ticked`, `verify-before-done`, `answer-matches-the-spec`, `review-diff-before-commit`,
   `validate-the-change`, `dont-archive-unverified`, `context-almost-full`, `budget-warning`. Each carries a tag (any
   session, coding, OpenSpec). They are the `builtin` origin: read-only, listed under **Howlness** in Configure → Hooks,
   and switched on or off there (the switch is kept in the data folder, `builtin-hooks.json`). **Copy to my hooks** writes a user file with the
   same id, and the user's copy replaces the shipped one (the shipped row says "your copy runs").
-  `HOWLNESS_SHIPPED_HOOKS=off` makes them start off instead; the test harnesses set it so the shipped hooks never
-  fire in tests.
+  New hooks and hook files without `enabled` also start off. Existing explicit on/off choices are kept.
+  For development, `HOWLNESS_SHIPPED_HOOKS=on` opts in to shipped hooks without a saved choice.
 - **Secrets are checked at commit time.** `review-diff-before-commit` can refuse an agent's commit when it spots
   a secret. Howlness does not ship a per-tool Secret guard or install a native Git pre-commit hook for this check.
   Previously saved copies of Secret guard remain user hooks.
@@ -414,6 +414,7 @@ Decided with the user while building, and different from §9.1–§9.8:
   fill in a value in place.
 - **Per-workspace switch.** Workspace settings → Capabilities has an **Agentic hooks** tab, like skills, agents and MCP
   servers: On/Off per hook, "overrides global" and a reset arrow (scope capability kind `hook`, keyed by origin).
+  A workspace follows the app setting unless you save its own choice here.
 - **Configure → Hooks.** The card is called **Hooks**, with **Your library** and **Howlness** tabs. Rows show the
   triggers, mode, whether the session waits, the frequency and the tag. **Build a hook manually instead** opens an empty
   editor next to the brainstorm composer. Shipped hooks open read-only in the editor with **Copy to my hooks**. **Try

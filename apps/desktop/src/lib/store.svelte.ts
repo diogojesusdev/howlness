@@ -909,6 +909,7 @@ class Store {
       }
       case 'hooks.changed': {
         if (this.hooksLoaded) void this.loadHooks();
+        if (this.scopeCapabilitiesFor) void this.loadScopeCapabilities(this.scopeCapabilitiesFor, true);
         return;
       }
       case 'copilot.quota': {

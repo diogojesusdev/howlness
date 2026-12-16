@@ -362,7 +362,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           {#each split.openspec as row (row.id)}{@render capRow(row)}{/each}
         </div>
       {/if}
-      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Takes effect at the next trigger, in every session of this workspace. Shipped hooks start on.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
+      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Hooks start off. Turn one on here or follow Configure. Changes apply at the next trigger in this workspace.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
     {/if}
     {#if empty && cliLoading}
       <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
