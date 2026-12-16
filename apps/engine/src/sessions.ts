@@ -148,7 +148,7 @@ import { logUsage, usageOf } from './usage.js';
 import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
 import type { CopilotSession } from './copilot/session.js';
 import { emptyResult, gitActionOf, hookDenyText, hookNoteText, recentConversation, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookRow, type HookSession } from './features/hooks/engine.js';
-import type { HookInfo, HookRunSummary, HookTriggerId } from '@howlness/protocol';
+import type { HookInfo, HookRunSummary, HookTriggerId, SubagentOutcome } from '@howlness/protocol';
 import {
   effortFromThinking,
   thinkingFromEffort,
@@ -349,6 +349,8 @@ interface LiveSession {
   settleResolve: (() => void) | null;
   settleReject: ((error: unknown) => void) | null;
   lastText: string;
+  /** What a sub-agent said with report_outcome this turn; read and cleared when its spawner's card ends. */
+  outcome?: { status: SubagentOutcome; reason: string } | null;
   /** The reasoning of the message being streamed (Copilot reports it as chunks, not as a finished message). */
   thinkingText: string;
   /** Set when the provider failed the turn; the run is reported as an error when PI settles. */
@@ -485,10 +487,12 @@ const canPlanWith = (preset: Preset): boolean => !preset.tools?.length
  * session told to keep its plan current must be able to tick a step (todo_tick). User-facing sessions also need the
  * non-executing finish check.
  */
-function presetToolList(preset: Preset, finishCheck: boolean): string[] | undefined {
+function presetToolList(preset: Preset, finishCheck: boolean, subagent = false): string[] | undefined {
   if (!preset.tools?.length) return undefined;
   const tools = [...preset.tools];
   if (finishCheck && !tools.includes('suggest_next_steps')) tools.push('suggest_next_steps');
+  // A sub-agent says how its task went (the card of its spawner shows it): the preset cannot leave that out.
+  if (subagent && !tools.includes('report_outcome')) tools.push('report_outcome');
   if (tools.includes('publish_artifact') && !tools.includes('read_artifacts')) tools.push('read_artifacts');
   if (tools.includes('todo_write') && !tools.includes('todo_tick')) tools.push('todo_tick');
   return tools;
@@ -2011,7 +2015,7 @@ export class SessionHost {
       resourceLoader: loader,
       settingsManager: sessionSettings,
       customTools: customTools as never,
-      tools: presetToolList(preset, finishCheck),
+      tools: presetToolList(preset, finishCheck, !!record.parentId),
       excludeTools: excludedTools?.length ? excludedTools : undefined,
     });
 
@@ -5738,7 +5742,10 @@ export class SessionHost {
     // and its last message (an intermediate one) is labelled, not passed off as the answer.
     const ok = childRecord.state === 'idle';
     const last = childLive?.lastText ?? '';
-    const text = ok ? last
+    // Only for a turn that ended on its own: what the sub-agent said about how its task went.
+    const outcome = ok ? childLive?.outcome ?? null : null;
+    if (childLive) childLive.outcome = null;
+    const text = ok ? (outcome && outcome.status !== 'complete' ? `[${outcome.status}: ${outcome.reason}]\n${last}` : last)
       : childRecord.state === 'interrupted'
         ? `The sub-agent was stopped before it finished.${last ? ` Its last message was:\n${last}` : ''}`
         : `The sub-agent failed.${last ? ` Its last message was:\n${last}` : ''}`;
@@ -5748,12 +5755,14 @@ export class SessionHost {
     const subagent = parent.meta.subagents.find((item) => item.childId === childRecord.id);
     if (subagent) {
       subagent.state = ok ? 'done' : 'error';
+      subagent.outcome = outcome?.status ?? null;
+      subagent.reason = outcome?.reason;
       subagent.endedAt = nowIso();
       subagent.text = text;
       subagent.tokens = childRecord.tokens;
     }
     this.#saveMeta(parent.record, parent.meta);
-    this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: childRecord.id, ok, text });
+    this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: childRecord.id, ok, outcome: outcome?.status ?? null, reason: outcome?.reason, text });
     this.#timeline.replace(parent.record.id, {
       kind: 'subagent',
       id: `sa_${childRecord.id}`,
@@ -5762,11 +5771,13 @@ export class SessionHost {
       name,
       task: task,
       state: ok ? 'done' : 'error',
+      outcome: outcome?.status ?? null,
+      reason: outcome?.reason,
       text,
     });
     this.#publishSummary(parent.record);
     this.#fireHooksLater(parent.record, { trigger: 'subagent-end', subagent: { name, task, result: text }, text });
-    return { childId: childRecord.id, ok, text };
+    return { childId: childRecord.id, ok, text, outcome: outcome?.status ?? null, reason: outcome?.reason };
   }
 
   // ---------- other sessions ----------
@@ -5874,6 +5885,11 @@ export class SessionHost {
           return `The user was shown a card: "${result.step.label}". Nothing has changed yet. When they click you get a message saying what happened${result.live ? ' (it then applies to this session at once)' : ' (it then applies to new sessions, not this one)'}; if they do not, carry on without it and say what you could not do.`;
         },
       },
+      // Only a sub-agent reports an outcome: its spawner's card shows it.
+      ...(record.parentId ? { reportOutcome: (input: { status: SubagentOutcome; reason: string }) => {
+        const live = this.#live.get(record.id);
+        if (live) live.outcome = input;
+      } } : {}),
       suggestNextSteps: (steps: NextStep[]) => {
         const live = this.#live.get(record.id);
         if (live?.running) live.nextStepsChecked = true;

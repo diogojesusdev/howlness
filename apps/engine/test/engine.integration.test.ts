@@ -1438,6 +1438,22 @@ describe('engine and chat flows (mock provider)', () => {
     await harness.waitFor(async () => ((await chat(parent.id)).items.some((item) => item.kind === 'subagent' && (item as { state?: string }).state === 'done') ? true : null), 30_000);
   }, 150_000);
 
+  it('shows what a sub-agent says about its task, and never calls an unreported turn complete', async () => {
+    type SubagentRow = { kind: 'subagent'; state: string; outcome?: string | null; reason?: string };
+    const subagentRow = async (sessionId: string) => (await chat(sessionId)).items.find((item) => item.kind === 'subagent' && (item as SubagentRow).state !== 'running') as SubagentRow | undefined;
+    const blockedTask = `[call report_outcome ${JSON.stringify({ status: 'blocked', reason: 'no web_search tool' })}] Search the web for the news`;
+    const blocked = await createSession(`Delegate. [call task ${JSON.stringify({ task: blockedTask, name: 'Scout' })}]`, { title: 'Blocked parent' });
+    await harness.waitFor(async () => ((await subagentRow(blocked.id)) ? true : null), 90_000);
+    // The turn ended on its own, so the card is "done" for the engine; what the sub-agent reported is what it shows.
+    expect(await subagentRow(blocked.id)).toMatchObject({ state: 'done', outcome: 'blocked', reason: 'no web_search tool' });
+    const told = await waitForItem(harness, blocked.id, (item) => item.kind === 'tool' && item.name === 'task' && item.resultText !== undefined);
+    expect(told.resultText).toMatch(/^\[blocked: no web_search tool\]/);
+
+    const silent = await createSession(`Delegate. [call task ${JSON.stringify({ task: 'Explore the folder', name: 'Scout' })}]`, { title: 'Silent parent' });
+    await harness.waitFor(async () => ((await subagentRow(silent.id)) ? true : null), 90_000);
+    expect((await subagentRow(silent.id))?.outcome ?? null).toBeNull();
+  }, 240_000);
+
   it('holds an orchestrator to MAI\'s limits and tells it when the sessions it started or messaged finish', async () => {
     type Summary = { id: string; title: string; launchedBy?: string | null; messagedBy?: string | null; lastResult?: string | null; hasQuestions?: boolean; requestAt?: string | null };
     const sessions = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;

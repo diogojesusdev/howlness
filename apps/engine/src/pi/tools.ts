@@ -1,4 +1,4 @@
-import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepItem, type SessionPlan, type TodoStatus } from '@howlness/protocol';
+import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus } from '@howlness/protocol';
 import { normalizeNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import { WEB_TOOLS } from '../web.js';
@@ -44,6 +44,9 @@ export interface SubagentResult {
   childId: string;
   ok: boolean;
   text: string;
+  /** What the sub-agent reported with report_outcome; absent when it ended without. */
+  outcome?: SubagentOutcome | null;
+  reason?: string;
 }
 
 /** How text sent to another session reached it: steered into the running turn, queued for its next turn, or it was not
@@ -277,6 +280,8 @@ export interface ToolHost extends ToolHostExtensions {
   /** Answers a question a session this one started asked it; the text is this tool's result. */
   answerQuestion?(input: { sessionId: string; answer: string }): Promise<string> | string;
   suggestNextSteps(steps: NextStep[]): void;
+  /** Only a sub-agent has it: records how its task went, for the card its spawner shows. */
+  reportOutcome?(input: { status: SubagentOutcome; reason: string }): void;
   /** Whether a session of this scope exists (checks `open_session` / `send_message` proposals). */
   sessionExists?(id: string): boolean;
   /** Whether this session's folder uses OpenSpec, and the change it works on (for `openspec_*` proposals). */
@@ -547,6 +552,40 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       },
     },
   ];
+
+  if (host.reportOutcome) {
+    const report = host.reportOutcome;
+    tools.push({
+      name: 'report_outcome',
+      label: 'Report the outcome',
+      description:
+        'Say how your task went, so the session that gave it to you does not have to guess from your final text. '
+        + 'status "complete": you did what was asked and can stand behind it. '
+        + 'status "partial": you did part of it, or all of it with something unverified or missing. '
+        + 'status "blocked": you could not do the main part, for example a tool you needed is not available to you or an input is missing. '
+        + 'Finishing your turn is not the same as completing the task: a turn can end normally with nothing achieved. '
+        + 'Give a one-sentence reason for partial or blocked. Call it once, right before your final reply.',
+      promptSnippet: 'report_outcome: required before your final reply; says whether the task is complete, partial or blocked.',
+      promptGuidelines: [
+        'Call report_outcome once, right before your final reply, with the honest status of the task you were given.',
+        'Report "blocked" when a tool or input you needed was missing, even if you wrote something useful from memory.',
+      ],
+      parameters: schema({
+        status: { type: 'string', enum: ['complete', 'partial', 'blocked'], description: 'complete, partial or blocked.' },
+        reason: { type: 'string', description: 'One sentence: what is missing or could not be done (required for partial and blocked).' },
+      }, ['status']),
+      async execute(_callId: string, params: any) {
+        const status = params.status;
+        if (status !== 'complete' && status !== 'partial' && status !== 'blocked') {
+          return text('Not recorded: status must be "complete", "partial" or "blocked". Call report_outcome again.');
+        }
+        const reason = typeof params.reason === 'string' ? params.reason.trim().slice(0, 300) : '';
+        if (status !== 'complete' && !reason) return text(`Not recorded: say in one sentence why it is ${status}. Call report_outcome again with a reason.`);
+        report({ status, reason });
+        return text('Outcome recorded. Now give your final reply.');
+      },
+    });
+  }
 
   if (host.capabilities) {
     const capabilities = host.capabilities;

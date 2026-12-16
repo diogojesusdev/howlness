@@ -7,6 +7,7 @@
  */
 import type { TimelineItem } from '@howlness/protocol';
 import { fmtDuration } from '../format';
+import { subagentBadge } from '../subagentBadge';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -36,15 +37,11 @@ const elapsed = $derived.by(() => {
   return Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : 0;
 });
 
-const badge = $derived(
-  item.state === 'done' ? { text: 'done', tone: 'ok', title: 'The sub-agent finished: its report is in this thread and in its own session' }
-    : item.state === 'error' ? { text: 'failed', tone: 'err', title: 'The sub-agent stopped or failed: its last message is in its own session' }
-      : { text: 'running', tone: 'info', title: 'The sub-agent works on the task now' },
-);
+const badge = $derived(subagentBadge(item));
 const reply = $derived(item.text ? (item.text.length > 800 ? `${item.text.slice(0, 799)}…` : item.text) : '');
 </script>
 
-<div class="ws-sa-card" class:running class:done={item.state === 'done'} class:failed={item.state === 'error'}>
+<div class="ws-sa-card {badge.edge}">
   <div class="ws-sa-head">
     {#if running}<Spinner size={12} />{:else}<Icon name="git-fork" size={13} class="ws-sa-icon" />{/if}
     <span class="ws-sa-name" title={item.name}>{item.name}</span>

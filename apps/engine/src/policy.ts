@@ -58,6 +58,8 @@ const INTERNAL_TOOLS = new Set([
   'list_capabilities',
   'request_capability',
   'suggest_next_steps',
+  // A sub-agent saying how its task went: it only fills in the card its spawner shows.
+  'report_outcome',
   'link_sessions',
   'task',
   'start_session',

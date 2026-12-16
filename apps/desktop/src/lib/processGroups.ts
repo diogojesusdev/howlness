@@ -33,7 +33,7 @@ const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind 
  * answer, even when the model then adds a short line after it.
  */
 const BOOKKEEPING_TOOLS = new Set([
-  'suggest_next_steps', 'set_session_emoji', 'rename_session', 'todo_write', 'todo_tick', 'set_goal',
+  'suggest_next_steps', 'report_outcome', 'set_session_emoji', 'rename_session', 'todo_write', 'todo_tick', 'set_goal',
   'record_decision', 'record_correction', 'glossary_set',
   'memory_save', 'memory_update', 'memory_delete', 'user_memory_save', 'user_memory_update',
 ]);

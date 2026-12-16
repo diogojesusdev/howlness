@@ -2360,7 +2360,7 @@ export type TimelineItem =
   | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
   | { kind: 'question'; id: string; at: string; question: Question; }
   | { kind: 'approval'; id: string; at: string; approval: Approval; }
-  | { kind: 'subagent'; id: string; at: string; childId: string; name: string; task: string; state: 'running' | 'done' | 'error'; text?: string; }
+  | { kind: 'subagent'; id: string; at: string; childId: string; name: string; task: string; state: 'running' | 'done' | 'error'; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }
   | { kind: 'links'; id: string; at: string; sessionIds: string[]; note?: string; }
   | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
@@ -2413,6 +2413,13 @@ export interface ChatPayload {
   capabilities?: BackendCapabilities;
 }
 
+/**
+ * How a sub-agent says its task went, with `report_outcome`: it did what was asked (`complete`), did some of it
+ * (`partial`) or could not do the main part (`blocked`). The engine cannot tell this from a finished turn: a worker that
+ * lacked the tools for the job still ends its turn normally.
+ */
+export type SubagentOutcome = 'complete' | 'partial' | 'blocked';
+
 export interface SubagentInfo {
   childId: string;
   parentId: string;
@@ -2420,6 +2427,9 @@ export interface SubagentInfo {
   task: string;
   presetId?: string | null;
   state: 'running' | 'done' | 'error';
+  /** What it reported with `report_outcome`; absent when it ended without reporting. */
+  outcome?: SubagentOutcome | null;
+  reason?: string;
   startedAt: string;
   endedAt?: string | null;
   tokens: number;
@@ -2586,7 +2596,7 @@ export type EngineEvent =
   | { type: 'approval.asked'; sessionId: string; seq: number; at: string; approval: Approval; }
   | { type: 'approval.resolved'; sessionId: string; seq: number; at: string; approvalId: string; decision: ApprovalDecision; }
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }
-  | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; text?: string; }
+  | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }
   | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; }
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
