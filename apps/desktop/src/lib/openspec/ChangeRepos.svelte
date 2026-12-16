@@ -410,11 +410,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </div>
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
-          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="services" />{/if}
-        {/if}
-        {#if envShown}
-          {@const group = groups.byRepo.get(target.name)}
-          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} part="links" />{/if}
+          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices />{/if}
         {/if}
         <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
       </div>
@@ -430,8 +426,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               </span>
             {/if}
           </div>
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="services" />{/if}
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} part="links" />{/if}
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices />{/if}
           <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
         </div>
       {/if}

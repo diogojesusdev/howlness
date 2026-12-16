@@ -34,6 +34,10 @@ the thing being read get emphasis.
 - **A control already says it.** A Start / Stop button makes a "running" or "stopped" label beside it redundant: write
   only the states the control does not (starting, not healthy, unknown). A segmented choice (Local / Feature env) is
   an outlined track with the chosen side filled, never two loose words.
+  A link between two services is one button whose word is its state ("Linked" green / "Link"), a line from the
+  service it starts from (green on, amber when the target is down, dashed off) and a dimmed target name; "stopped",
+  "linked" and "detected" are not written beside it. Only what is wrong gets a mark (a red ? for a link env.json
+  does not declare).
 - **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
   permission must stand out clearly (red or accent). Everything else stays muted.
 

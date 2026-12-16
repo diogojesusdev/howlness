@@ -68,3 +68,24 @@
 .os-link-pick:hover, .os-link-pick[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--neutral) 10%, transparent); }
 .os-link-pick:disabled { cursor: default; }
 .os-code-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+/* A link hangs under the service it starts from, on a line that says "this one calls that one". The line is green while the
+   link is on, amber when it is on but the target is down, and dashed grey when it is off. */
+.os-env-svc > .os-env-tree { flex: 1 0 100%; list-style: none; margin: 0 0 0 3px; padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.os-env-tree > .os-env-link { --arm: var(--border-strong); --arm-style: dashed; position: relative; padding-left: 14px; }
+.os-env-tree > .os-env-link[data-arm='on'] { --arm: var(--ok); --arm-style: solid; }
+.os-env-tree > .os-env-link[data-arm='down'] { --arm: var(--warn); --arm-style: solid; }
+.os-env-tree > .os-env-link::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1.5px var(--arm-style) var(--arm); }
+.os-env-tree > .os-env-link:first-child::before { top: -13px; }
+.os-env-tree > .os-env-link:last-child::before { bottom: 50%; }
+.os-env-tree > .os-env-link::after { content: ''; position: absolute; left: 0; top: 50%; width: 9px; border-top: 1.5px var(--arm-style) var(--arm); }
+/* The target is the other end of the line, not another service: dimmer than the services. */
+.os-env-target { color: var(--muted); opacity: .85; }
+.os-env-linkname .os-env-port { opacity: .8; }
+/* "Not declared in env.json": a small red question mark; declared links carry nothing. */
+.os-env-undeclared { display: inline-flex; flex: none; color: var(--error); cursor: help; }
+/* The word on a link's button is its state: green when linked. */
+.os-env-link .os-env-linkbtn { flex: none; }
+.os-env-link .os-env-linkbtn.on { color: var(--ok); }
+.os-cluster-result { flex: 1 0 100%; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.os-cluster-result.warn { color: var(--warn); }
