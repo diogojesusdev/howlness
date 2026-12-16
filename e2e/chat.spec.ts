@@ -301,6 +301,34 @@ test('folds a question to its header, keeps the draft, and opens it again', asyn
   await expect(card).toContainText('The focused change');
 });
 
+test('long question choices scroll without leaving empty space below the answer actions', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 730 });
+  await openScope(page);
+  const question = {
+    question: 'Which maintenance window should we use to restart the service?',
+    choices: Array.from({ length: 10 }, (_, i) => `Restart during maintenance window ${i + 1}`),
+  };
+  await startSession(page, `[call ask_user ${JSON.stringify({ questions: [question] })}]`);
+  const card = page.locator('.hl-ask-pinned .hl-ask');
+  const choices = card.getByRole('radiogroup', { name: 'Choices' });
+  await expect(choices.getByRole('radio')).toHaveCount(10, { timeout: 30_000 });
+  const send = card.getByRole('button', { name: 'Send answer' });
+  await expect(send).toBeVisible();
+
+  for (const height of [730, 420]) {
+    await page.setViewportSize({ width: 1280, height });
+    const bottomGap = await card.evaluate((el) =>
+      el.getBoundingClientRect().bottom - el.querySelector('.hl-ask-actions')!.getBoundingClientRect().bottom);
+    expect(bottomGap).toBeGreaterThanOrEqual(0);
+    expect(bottomGap).toBeLessThanOrEqual(12);
+    await expect(send).toBeInViewport();
+    expect(await choices.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  }
+
+  await choices.getByRole('radio', { name: 'Restart during maintenance window 10' }).click();
+  await expect(send).toBeEnabled();
+});
+
 test('asks a question and continues after the answer', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[ask] Which approach should I take?');
