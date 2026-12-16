@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { RelatedPrState } from '@howlness/protocol';
-import { mergeRelatedPrs, parsePrNumber, relatedChips } from './relatedPrs';
+import type { PullRequest, RelatedPrState } from '@howlness/protocol';
+import { mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, untracked } from './relatedPrs';
 
 const pr = (patch: Partial<RelatedPrState> = {}): RelatedPrState => ({
   host: 'github.com', repo: 'acme/lib', number: 7, title: 'Add the pricing client', url: 'https://github.com/acme/lib/pull/7',
@@ -46,5 +46,32 @@ describe('parsePrNumber', () => {
     expect(parsePrNumber('')).toBeNull();
     expect(parsePrNumber('0')).toBeNull();
     expect(parsePrNumber('twelve')).toBeNull();
+  });
+});
+
+describe('the pick list of a repo', () => {
+  const open = (number: number): PullRequest => ({ number, title: `PR ${number}`, url: '', draft: false, state: 'OPEN' });
+  const tracked = [{ host: 'GHE.example', repo: 'PRICE/Api', number: 2 }];
+
+  it('puts the PRs that look related first, best reason first, and leaves out the tracked ones', () => {
+    const rows = openPrRows([open(1), open(2), open(3), open(4), open(5)], {
+      3: [{ kind: 'mention', label: 'mentioned in proposal' }],
+      4: [{ kind: 'branch', label: 'same branch' }, { kind: 'key', label: 'K-1 in branch' }],
+      2: [{ kind: 'branch', label: 'same branch' }],
+    }, 'ghe.example', 'price/api', tracked);
+    expect(rows.map((row) => row.pr.number)).toEqual([4, 3, 1, 5]);
+    expect(rows[0]!.reasons).toHaveLength(2);
+  });
+
+  it('drops tracked suggestions whatever the case of host and repo', () => {
+    const candidates = [{ host: 'ghe.example', repo: 'price/api', number: 2 }, { host: 'ghe.example', repo: 'price/api', number: 3 }];
+    expect(untracked(candidates, tracked).map((item) => item.number)).toEqual([3]);
+  });
+
+  it('tones the strong reasons and explains a bare "not found" as an engine that is older than the window', () => {
+    expect(reasonTone({ kind: 'branch', label: '' })).toBe('info');
+    expect(reasonTone({ kind: 'mention', label: '' })).toBe('');
+    expect(openListHint('not found')).toMatch(/restart howlness/);
+    expect(openListHint('gh: HTTP 404: Not Found')).toBe('gh: HTTP 404: Not Found');
   });
 });

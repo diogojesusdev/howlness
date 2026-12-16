@@ -647,6 +647,30 @@ export interface RelatedPrs {
   prs: RelatedPrState[];
 }
 
+/** Why an open pull request looks related to a change: its branch, a Jira key, a mention in the change's files, or an own repo's branch. */
+export interface RelatedPrReason {
+  kind: 'branch' | 'key' | 'mention' | 'own';
+  /** The chip text, e.g. "same branch", "SPRINT-129304 in branch", "mentioned in proposal". */
+  label: string;
+}
+
+/** An open pull request the user may want to track, with the reasons it was suggested. Never added without a click. */
+export interface RelatedPrCandidate extends RelatedPr {
+  title: string;
+  url: string;
+  draft: boolean;
+  headRef: string | null;
+  reasons: RelatedPrReason[];
+}
+
+/** GET …/openspec/changes/:change/related-prs/candidates: open PRs likely related to the change, best first, tracked ones left out. */
+export interface RelatedPrCandidates {
+  change: string;
+  candidates: RelatedPrCandidate[];
+  /** Why the list may be incomplete (a repo that could not be read); null when every repo was read. */
+  note: string | null;
+}
+
 export type ReportTone = 'bad' | 'warn' | 'info' | 'ok';
 
 /** One thing worth the user's attention in a change report: a short sentence, no data the user did not ask for. */

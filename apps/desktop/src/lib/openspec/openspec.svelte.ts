@@ -22,6 +22,8 @@ import type {
   PrepareReposResult,
   PullRequest,
   RelatedPr,
+  RelatedPrCandidates,
+  RelatedPrReason,
   RelatedPrs,
   RepoCandidates,
   RepoTarget,
@@ -338,10 +340,16 @@ export async function removeRelatedPr(scopeId: string, change: string, pr: Relat
   return api.post<RelatedPrs>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs/remove`, { host: pr.host, repo: pr.repo, number: pr.number });
 }
 
-/** The open pull requests of a repo, to pick one from. */
-export async function fetchOpenPrs(scopeId: string, host: string, repo: string): Promise<PullRequest[]> {
-  const query = new URLSearchParams({ host, repo });
-  return (await api.get<{ prs: PullRequest[] }>(`${base(scopeId)}/related-prs/open?${query}`)).prs;
+/** The open pull requests of a repo, to pick one from; with a change, `hints` says which ones look related to it and why. */
+export async function fetchOpenPrs(scopeId: string, host: string, repo: string, change?: string): Promise<{ prs: PullRequest[]; hints: Record<number, RelatedPrReason[]> }> {
+  const query = new URLSearchParams({ host, repo, ...(change ? { change } : {}) });
+  const answer = await api.get<{ prs: PullRequest[]; hints?: Record<number, RelatedPrReason[]> }>(`${base(scopeId)}/related-prs/open?${query}`);
+  return { prs: answer.prs, hints: answer.hints ?? {} };
+}
+
+/** Open pull requests that look related to the change (same branch, a key, a mention), best first; `fresh` skips the engine's cache. */
+export async function fetchRelatedCandidates(scopeId: string, change: string, fresh = false): Promise<RelatedPrCandidates> {
+  return api.get<RelatedPrCandidates>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs/candidates${fresh ? '?fresh=1' : ''}`);
 }
 
 /** Creates the change's missing worktrees on its branch. */

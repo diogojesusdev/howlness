@@ -1,5 +1,5 @@
 import type { IconName } from '../icons';
-import type { RelatedPr, RelatedPrState, ReportTone } from '@howlness/protocol';
+import type { PullRequest, RelatedPr, RelatedPrReason, RelatedPrState, ReportTone } from '@howlness/protocol';
 
 /** One tracked PR's identity, the same way the engine writes it: host and repo are case-insensitive. */
 export const relatedKey = (pr: Pick<RelatedPr, 'host' | 'repo' | 'number'>): string => `${pr.host.toLowerCase()}/${pr.repo.toLowerCase()}#${pr.number}`;
@@ -53,4 +53,34 @@ export function parsePrNumber(text: string): number | null {
   const match = /^#?(\d{1,8})$/.exec(value) ?? /\/pull\/(\d{1,8})(?:[/?#]|$)/.exec(value);
   const number = match ? Number(match[1]) : NaN;
   return Number.isInteger(number) && number > 0 ? number : null;
+}
+
+const REASON_RANK: Record<RelatedPrReason['kind'], number> = { branch: 4, key: 3, mention: 2, own: 1 };
+
+/** The chip tone of a suggestion reason: the strong signals (same branch, a key) stand out. */
+export const reasonTone = (reason: RelatedPrReason): 'info' | '' => (reason.kind === 'branch' || reason.kind === 'key' ? 'info' : '');
+
+/** Suggested PRs the user has not tracked yet, so one that was just tracked leaves the list while the panel stays open. */
+export function untracked<T extends Pick<RelatedPr, 'host' | 'repo' | 'number'>>(items: T[], tracked: RelatedPr[]): T[] {
+  const taken = new Set(tracked.map(relatedKey));
+  return items.filter((item) => !taken.has(relatedKey(item)));
+}
+
+export interface OpenPrRow { pr: PullRequest; reasons: RelatedPrReason[] }
+
+/** A repo's open PRs for the pick list: the ones that look related to the change first (best reason first), then the rest in the order GitHub gave. */
+export function openPrRows(prs: PullRequest[], hints: Record<number, RelatedPrReason[]>, host: string, repo: string, tracked: RelatedPr[]): OpenPrRow[] {
+  const rows = untracked(prs.map((pr) => ({ host, repo, number: pr.number, pr, reasons: hints[pr.number] ?? [] })), tracked);
+  const score = (row: OpenPrRow) => Math.max(0, ...row.reasons.map((reason) => REASON_RANK[reason.kind]));
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => score(b.row) - score(a.row) || a.index - b.index)
+    .map(({ row }) => ({ pr: row.pr, reasons: row.reasons }));
+}
+
+/** What to tell the user when the open-PR list could not be read; the engine's router answers a path it does not know with a bare "not found". */
+export function openListHint(message: string): string {
+  return /^not found$/i.test(message.trim())
+    ? 'This engine does not know that list yet: restart howlness to load the new version'
+    : message;
 }

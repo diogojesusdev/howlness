@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { PullRequest, RelatedPr, RelatedPrState, RelatedPrs } from '@howlness/protocol';
+import type { PullRequest, RelatedPr, RelatedPrCandidates, RelatedPrReason, RelatedPrState, RelatedPrs } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
 import RepoPicker from '../components/RepoPicker.svelte';
@@ -9,9 +9,9 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Input from '../ui/Input.svelte';
 import { openExternal } from '../shell';
-import { addRelatedPr, fetchOpenPrs, fetchRelatedPrs, onOpenSpecChanged, removeRelatedPr } from './openspec.svelte';
+import { addRelatedPr, fetchOpenPrs, fetchRelatedCandidates, fetchRelatedPrs, onOpenSpecChanged, removeRelatedPr } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
-import { mergeRelatedPrs, parsePrNumber, relatedChips, relatedKey } from './relatedPrs';
+import { mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, relatedKey, untracked } from './relatedPrs';
 
 /**
  * The Related PRs section of the OpenSpec progress column, under Code: the other pull requests this change depends on
@@ -55,6 +55,7 @@ $effect(() => {
   const id = scopeId;
   shown = name;
   data = lastSeen<RelatedPrs>(cacheKey(id, name));
+  candidates = lastSeen<RelatedPrCandidates>(candidatesKey(id, name));
   error = null;
   void load(name);
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) void load(name); }, 300);
@@ -66,19 +67,55 @@ $effect(() => {
 
 const prs = $derived(data?.prs ?? []);
 
+// Suggestions: open PRs that look related to the change (engine ranks them), never added without a click.
+const candidatesKey = (id: string, name: string) => `related-prs-candidates\n${id}\n${name}`;
+// svelte-ignore state_referenced_locally
+let candidates = $state<RelatedPrCandidates | null>(lastSeen<RelatedPrCandidates>(candidatesKey(scopeId, change)));
+let candidatesLoading = $state(false);
+let candidatesError = $state<string | null>(null);
+let candSeq = 0;
+const suggested = $derived(untracked(candidates?.candidates ?? [], prs));
+
+async function loadCandidates(): Promise<void> {
+  const seq = ++candSeq;
+  const name = change;
+  candidatesLoading = true;
+  try {
+    const next = await fetchRelatedCandidates(scopeId, name);
+    if (seq === candSeq && name === shown) {
+      candidates = remember(candidatesKey(scopeId, name), next);
+      candidatesError = null;
+    }
+  } catch (failure) {
+    if (seq === candSeq && name === shown) candidatesError = openListHint(failure instanceof Error ? failure.message : String(failure));
+  } finally {
+    if (seq === candSeq) candidatesLoading = false;
+  }
+}
+
 // Adding: the repo first (the same picker as Code's +), then one of its open PRs or a number.
 let step = $state<'closed' | 'repo' | 'pr'>('closed');
 let picked = $state<{ host: string; repo: string } | null>(null);
 let openPrs = $state<PullRequest[] | null>(null);
+let hints = $state<Record<number, RelatedPrReason[]>>({});
 let openError = $state<string | null>(null);
 let numberText = $state('');
 let formError = $state<string | null>(null);
 let openSeq = 0;
+const openRows = $derived(picked && openPrs ? openPrRows(openPrs, hints, picked.host, picked.repo, prs) : []);
+
+function openPanel(): void {
+  step = 'repo';
+  candidates = lastSeen<RelatedPrCandidates>(candidatesKey(scopeId, change));
+  candidatesError = null;
+  void loadCandidates();
+}
 
 function close(): void {
   step = 'closed';
   picked = null;
   openPrs = null;
+  hints = {};
   openError = null;
   numberText = '';
   formError = null;
@@ -89,35 +126,46 @@ async function pickRepo(target: { kind: string; host?: string; repo?: string }):
   picked = { host: target.host, repo: target.repo };
   step = 'pr';
   openPrs = null;
+  hints = {};
   openError = null;
   formError = null;
   const seq = ++openSeq;
   try {
-    const list = await fetchOpenPrs(scopeId, target.host, target.repo);
-    if (seq === openSeq) openPrs = list;
+    const list = await fetchOpenPrs(scopeId, target.host, target.repo, change);
+    if (seq === openSeq) {
+      openPrs = list.prs;
+      hints = list.hints;
+    }
   } catch (failure) {
-    if (seq === openSeq) openError = failure instanceof Error ? failure.message : String(failure);
+    if (seq === openSeq) openError = openListHint(failure instanceof Error ? failure.message : String(failure));
   }
 }
 
-/** Tracks one PR; the engine reads it first, so a number that is not a PR of that repo says so here. */
-async function track(number: number | null): Promise<void> {
-  if (!picked || busy) return;
-  if (number === null) {
+/** Tracks one PR and keeps the panel open, so several can be tracked in a row; the engine reads it first, so a number that is not a PR of that repo says so here. */
+async function track(ref: RelatedPr | null): Promise<boolean> {
+  if (busy) return false;
+  if (!ref) {
     formError = 'Type a pull request number, or pick one from the list.';
-    return;
+    return false;
   }
-  busy = 'add';
+  busy = `add:${relatedKey(ref)}`;
   formError = null;
   try {
-    const next = await addRelatedPr(scopeId, change, { host: picked.host, repo: picked.repo, number });
+    const next = await addRelatedPr(scopeId, change, ref);
     if (change === shown) data = remember(cacheKey(scopeId, change), next);
-    close();
+    return true;
   } catch (failure) {
     formError = failure instanceof Error ? failure.message : String(failure);
+    return false;
   } finally {
     busy = null;
   }
+}
+
+async function trackTyped(): Promise<void> {
+  const number = parsePrNumber(numberText);
+  if (!picked) return;
+  if (await track(number === null ? null : { host: picked.host, repo: picked.repo, number })) numberText = '';
 }
 
 async function remove(pr: RelatedPr): Promise<void> {
@@ -151,40 +199,68 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
       <IconButton quiet icon="rotate-cw" size="sm" label="Read these pull requests again" busy={loading} onclick={() => void refresh()} />
     {/if}
     <IconButton quiet icon="plus" size="sm" label="Track a pull request this change depends on" expanded={step !== 'closed'} disabled={!!busy}
-      onclick={() => (step === 'closed' ? (step = 'repo') : close())} />
+      onclick={() => (step === 'closed' ? openPanel() : close())} />
   </div>
+
+  {#if step !== 'closed' && (suggested.length || candidatesLoading || candidatesError)}
+    <div class="os-rpr-suggest" role="group" aria-label="Suggested pull requests">
+      <span class="ws-faint small os-rpr-suggest-head">Suggested for this change{#if candidatesLoading && !suggested.length} <Spinner size={9} />{/if}</span>
+      {#each suggested as item (relatedKey(item))}
+        <div class="os-rpr-cand">
+          <div class="os-rpr-cand-main">
+            <span class="os-rpr-ref" title={`${item.host}/${item.repo}#${item.number}`}>{shortRef(item)}</span>
+            <span class="os-rpr-open-title" title={item.title}>{item.title}</span>
+            {#if item.draft}<span class="ws-faint small">draft</span>{/if}
+            <Button variant="ghost" size="sm" icon="plus" class="os-rpr-cand-track" busy={busy === `add:${relatedKey(item)}`} disabled={!!busy}
+              title={`Track ${item.repo}#${item.number}`} onclick={() => void track(item)}>Track</Button>
+          </div>
+          <div class="os-rpr-chips">
+            {#each item.reasons as reason (reason.label)}
+              <Chip tone={reasonTone(reason)}>{reason.label}</Chip>
+            {/each}
+          </div>
+        </div>
+      {/each}
+      {#if candidatesError && !suggested.length}
+        <span class="ws-faint small" role="status" title={candidatesError}>Could not look for suggestions ({candidatesError}).</span>
+      {:else if candidates?.note && suggested.length}
+        <span class="ws-faint small" title={candidates.note}>{candidates.note}</span>
+      {/if}
+    </div>
+  {/if}
 
   {#if step === 'repo'}
     <RepoPicker repoOnly submitLabel="Next" repoHint="The repo of the pull request this change depends on." onCancel={close} onAdd={pickRepo} />
   {:else if step === 'pr' && picked}
-    <form class="os-rpr-form" aria-label="Pick a pull request" onsubmit={(event) => { event.preventDefault(); void track(parsePrNumber(numberText)); }}>
+    <form class="os-rpr-form" aria-label="Pick a pull request" onsubmit={(event) => { event.preventDefault(); void trackTyped(); }}>
       <div class="os-rpr-form-head">
         <span class="os-rpr-picked" title={`${picked.host}/${picked.repo}`}>{picked.repo}</span>
         <span class="grow"></span>
         <Button variant="ghost" size="sm" onclick={() => (step = 'repo')} title="Pick another repo">Change repo</Button>
-        <IconButton quiet size="sm" icon="x" label="Cancel: close without tracking" onclick={close} />
+        <IconButton quiet size="sm" icon="x" label="Done: close the panel" onclick={close} />
       </div>
       {#if openPrs === null && !openError}
         <p class="ws-faint small"><Spinner size={10} /> Reading its open pull requests…</p>
       {:else if openError}
         <p class="ws-faint small" role="status" title={openError}>Could not list its open pull requests ({openError}). Type the number instead.</p>
-      {:else if openPrs && openPrs.length}
+      {:else if openRows.length}
         <ul class="os-rpr-open" aria-label="Open pull requests">
-          {#each openPrs.slice(0, 30) as item (item.number)}
+          {#each openRows.slice(0, 30) as row (row.pr.number)}
             <li>
-              <Button variant="ghost" size="sm" class="os-rpr-open-row" disabled={!!busy} title={item.title} onclick={() => void track(item.number)}>
-                <span class="os-rpr-num">#{item.number}</span><span class="os-rpr-open-title">{item.title}</span>{#if item.draft}<span class="ws-faint">draft</span>{/if}
+              <Button variant="ghost" size="sm" class="os-rpr-open-row" disabled={!!busy} title={row.pr.title} onclick={() => void track({ host: picked!.host, repo: picked!.repo, number: row.pr.number })}>
+                <span class="os-rpr-num">#{row.pr.number}</span><span class="os-rpr-open-title">{row.pr.title}</span>{#if row.pr.draft}<span class="ws-faint">draft</span>{/if}
+                {#each row.reasons.slice(0, 1) as reason (reason.label)}<Chip tone={reasonTone(reason)}>{reason.label}</Chip>{/each}
               </Button>
             </li>
           {/each}
         </ul>
       {:else}
-        <p class="ws-faint small">No open pull request in this repo. Type a number to track a merged or closed one.</p>
+        <p class="ws-faint small">{openPrs?.length ? 'Every open pull request of this repo is tracked.' : 'No open pull request in this repo.'} Type a number to track a merged or closed one.</p>
       {/if}
       <div class="os-rpr-number">
         <Input class="os-rpr-input" value={numberText} placeholder="Number or link, for example 123" aria-label="Pull request number" spellcheck="false"
           oninput={(event) => { numberText = event.currentTarget.value; formError = null; }} />
-        <Button type="submit" variant="primary" size="sm" icon="plus" busy={busy === 'add'} disabled={!!busy || !numberText.trim()}>Track</Button>
+        <Button type="submit" variant="primary" size="sm" icon="plus" busy={busy?.startsWith('add:') ?? false} disabled={!!busy || !numberText.trim()}>Track</Button>
       </div>
       {#if formError}<p class="os-rpr-error small" role="alert" title={formError}><Icon name="circle-alert" size={11} />{formError}</p>{/if}
     </form>
@@ -254,5 +330,12 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   .os-rpr-num { flex: none; color: var(--muted); }
   .os-rpr-open-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .os-rpr-number { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .os-rpr-suggest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; padding: 6px; border: 1px solid var(--border); }
+  .os-rpr-suggest-head { display: inline-flex; align-items: center; gap: 4px; }
+  .os-rpr-cand { display: grid; gap: 3px; min-width: 0; }
+  .os-rpr-cand-main { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+  .os-rpr-cand-main :global(.os-rpr-cand-track) { flex: none; margin-left: auto; }
+  .os-rpr-cand .os-rpr-chips { padding-left: 0; }
+  .os-rpr-open :global(.hl-chip) { flex: none; margin-left: auto; }
   .os-rpr-number :global(.os-rpr-input) { flex: 1 1 auto; min-width: 0; }
 </style>

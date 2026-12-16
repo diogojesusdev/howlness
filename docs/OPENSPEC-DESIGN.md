@@ -718,6 +718,13 @@ back. There is no workspace-level list and no **Code repos** tab; a change start
   picker (then a pick of the repo's open PRs or a number) and removes any; agents use **`openspec_related_pr_add`**
   and **`openspec_related_pr_remove`** (a PR URL, `host/owner/repo#N` or `owner/repo#N`; an agent cannot remove
   the user's entries), and `openspec_status` lists the tracked PRs. At most 20 per change.
+  **Suggestions:** opening the + panel asks `GET .../related-prs/candidates` for open PRs that look related, in this
+  order: the change's branch is the PR's head (`same branch`), a Jira-style key of the change (name, branch, then
+  clarify.md and proposal.md) is in the head, the change's files mention the PR (a URL or `owner/repo#N`), the head is
+  the branch an own repo is on. They are searched in the change's own repos, the repos its files mention and the repos
+  of tracked PRs; the change's own PR (shown in Code) and tracked PRs are left out. Each is one click on Track and the
+  panel stays open for the next; nothing is added without a click. The repo's own pick list (`related-prs/open?change=`)
+  marks the same PRs and lists them first.
 
 **Which branch:** `clarify.md`'s `Branch:` line (also `**Branch:**`, or a `## Branch` heading), validated
 (MAI's `validBranchName`), else `feat/<change>`.

@@ -52,7 +52,7 @@ export function scopeOf(file) {
  */
 const SMOKE = 'engine.integration.test.ts';
 const INTEGRATION_AREAS = [
-  [/^apps\/engine\/src\/features\/openspec\//, ['openspec.integration.test.ts', 'openspec-env.integration.test.ts', 'openspec-extras.integration.test.ts', 'openspec-orchestrator.integration.test.ts', 'openspec-parity.integration.test.ts', 'openspec-repos.integration.test.ts']],
+  [/^apps\/engine\/src\/features\/openspec\//, ['openspec.integration.test.ts', 'openspec-env.integration.test.ts', 'openspec-extras.integration.test.ts', 'openspec-orchestrator.integration.test.ts', 'openspec-parity.integration.test.ts', 'openspec-related.integration.test.ts', 'openspec-repos.integration.test.ts']],
   [/^apps\/engine\/src\/features\/hooks\//, ['hooks.integration.test.ts']],
   [/^apps\/engine\/src\/(source-control|git)\.ts$/, ['source-control.integration.test.ts']],
   [/^apps\/engine\/src\/reviews\.ts$/, ['reviews.integration.test.ts']],

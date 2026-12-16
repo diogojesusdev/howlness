@@ -327,6 +327,7 @@ export function registerOpenSpec(
     scopes: deps.scopes,
     detector,
     tracker: related,
+    repos,
     openPrs: deps.openPrs ?? (() => Promise.reject(new Error('GitHub is not available'))),
     notify: publish,
   });
