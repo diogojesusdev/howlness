@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { McpPresetInfo, McpPresetInstallResult, McpServerConfig } from '@howlness/protocol';
 import { AssetError } from './assets.js';
 import { exec } from './exec.js';
@@ -50,6 +51,34 @@ export function serverBinary(dir: string, platform: string = process.platform, a
   if (!system || !cpu) return null;
   const pkg = `kubernetes-mcp-server-${system}-${cpu}`;
   return path.join(dir, 'node_modules', pkg, 'bin', `${pkg}${platform === 'win32' ? '.exe' : ''}`);
+}
+
+/**
+ * The program the app ships with itself: `kubernetes-mcp-server` is a dependency of the engine, so the payload install
+ * (and a source checkout) already holds this machine's build in a `node_modules` on the way up from this file. Returns
+ * the binary, or null when nothing ships it (an edition or a checkout without it, an unsupported platform).
+ *
+ * That is what makes the preset work with no install click and no network: the data folder only gets a copy when the
+ * app was built without it (see `ensureKubernetesMcp`).
+ */
+export function bundledServerBinary(options: {
+  from?: string;
+  platform?: string;
+  arch?: string;
+  exists?: (file: string) => boolean;
+} = {}): string | null {
+  const exists = options.exists ?? fs.existsSync;
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  if (!PLATFORMS[platform] || !ARCHS[arch]) return null;
+  let dir = options.from ?? path.dirname(fileURLToPath(import.meta.url));
+  while (true) {
+    const binary = serverBinary(dir, platform, arch);
+    if (binary && exists(binary)) return binary;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
 }
 
 /**
@@ -139,6 +168,8 @@ export async function ensureKubernetesMcp(options: {
   log?: (text: string) => void;
   platform?: string;
   arch?: string;
+  /** The binary the app ships (`bundledServerBinary`); `null` forces the install path (tests, a build without it). */
+  bundle?: string | null;
 } = {}): Promise<string | null> {
   const dir = options.dir ?? kubernetesToolsDir();
   const exists = options.exists ?? fs.existsSync;
@@ -146,6 +177,9 @@ export async function ensureKubernetesMcp(options: {
   const binary = serverBinary(dir, options.platform, options.arch);
   if (!binary) return null;
   if (exists(binary)) return binary;
+  // Shipped with the app: no install, no network.
+  const bundled = options.bundle !== undefined ? options.bundle : bundledServerBinary({ platform: options.platform, arch: options.arch, exists: options.exists });
+  if (bundled) return bundled;
   try {
     fs.mkdirSync(dir, { recursive: true });
     const npm = npmCommand();
@@ -185,11 +219,17 @@ export function kubernetesPresetInfo(options: {
   exists?: (file: string) => boolean;
   platform?: string;
   arch?: string;
+  /** The binary the app ships (`bundledServerBinary`); `null` ignores it (tests). */
+  bundle?: string | null;
 } = {}): McpPresetInfo {
   const exists = options.exists ?? fs.existsSync;
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;
-  const binary = options.binary ?? serverBinary(options.dir ?? kubernetesToolsDir(), platform, arch);
+  const dir = options.dir ?? kubernetesToolsDir();
+  const bundle = options.bundle !== undefined ? options.bundle : bundledServerBinary({ platform, arch, exists: options.exists });
+  // The copy the user already has in the data folder wins; else the one the app ships; else the place an install would go.
+  const installed = serverBinary(dir, platform, arch);
+  const binary = options.binary ?? (installed && exists(installed) ? installed : bundle ?? installed);
   const unavailable = options.binary ? null : unavailableReason(platform, arch);
   let configured = false;
   try {

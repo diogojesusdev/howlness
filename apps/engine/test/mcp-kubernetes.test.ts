@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
 import {
+  bundledServerBinary,
   ensureKubernetesMcp,
   findNpmCli,
   NPM_MISSING,
@@ -69,32 +70,51 @@ describe('Kubernetes MCP preset', () => {
       fs.writeFileSync(binary, '');
       return { code: 0, stdout: '', stderr: '' };
     });
-    expect(await ensureKubernetesMcp({ dir, run, platform: 'linux', arch: 'x64' })).toBe(binary);
+    expect(await ensureKubernetesMcp({ dir, run, bundle: null, platform: 'linux', arch: 'x64' })).toBe(binary);
     expect(run).toHaveBeenCalledTimes(1);
     const args = run.mock.calls[0]![1].join(' ');
     expect(args).toContain(`install kubernetes-mcp-server@0.2.0 --prefix ${dir}`);
 
     // Already installed: nothing runs.
-    expect(await ensureKubernetesMcp({ dir, run, platform: 'linux', arch: 'x64' })).toBe(binary);
+    expect(await ensureKubernetesMcp({ dir, run, bundle: null, platform: 'linux', arch: 'x64' })).toBe(binary);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the program the app ships, without starting npm at all', async () => {
+    const dir = path.join(root, 'tools');
+    const shipped = path.join(root, 'app', 'node_modules', 'kubernetes-mcp-server-linux-amd64', 'bin', 'kubernetes-mcp-server-linux-amd64');
+    fs.mkdirSync(path.dirname(shipped), { recursive: true });
+    fs.writeFileSync(shipped, '');
+    const never = vi.fn<Runner>();
+    expect(await ensureKubernetesMcp({ dir, run: never, bundle: shipped, platform: 'linux', arch: 'x64' })).toBe(shipped);
+    expect(never).not.toHaveBeenCalled();
+    // And the nearest node_modules on the way up from the engine holds it: this is how the payload finds its own copy.
+    expect(bundledServerBinary({ from: path.join(root, 'app', 'engine'), platform: 'linux', arch: 'x64', exists: (file) => file === shipped })).toBe(shipped);
+    expect(bundledServerBinary({ from: root, platform: 'aix', arch: 'x64' })).toBeNull();
   });
 
   it('returns null when the install fails or leaves no program', async () => {
     const dir = path.join(root, 'tools');
     const logs: string[] = [];
     const failing: Runner = async () => ({ code: 1, stdout: '', stderr: 'npm ERR! offline\nmore' });
-    expect(await ensureKubernetesMcp({ dir, run: failing, log: (text) => logs.push(text), platform: 'linux', arch: 'x64' })).toBeNull();
+    expect(await ensureKubernetesMcp({ dir, run: failing, bundle: null, log: (text) => logs.push(text), platform: 'linux', arch: 'x64' })).toBeNull();
     expect(logs.at(-1)).toContain('npm ERR! offline');
     const silent: Runner = async () => ({ code: 0, stdout: '', stderr: '' });
-    expect(await ensureKubernetesMcp({ dir, run: silent, platform: 'linux', arch: 'x64' })).toBeNull();
+    expect(await ensureKubernetesMcp({ dir, run: silent, bundle: null, platform: 'linux', arch: 'x64' })).toBeNull();
     const never = vi.fn<Runner>();
-    expect(await ensureKubernetesMcp({ dir, run: never, platform: 'aix', arch: 'x64' })).toBeNull();
+    expect(await ensureKubernetesMcp({ dir, run: never, bundle: null, platform: 'aix', arch: 'x64' })).toBeNull();
     expect(never).not.toHaveBeenCalled();
   });
 
   it('reports install state and refuses an unsupported platform', () => {
-    const info = kubernetesPresetInfo({ dir: path.join(root, 'tools'), platform: 'linux', arch: 'x64', env: {}, home: root });
+    const info = kubernetesPresetInfo({ dir: path.join(root, 'tools'), platform: 'linux', arch: 'x64', bundle: null, env: {}, home: root });
     expect(info).toMatchObject({ id: 'kubernetes', version: '0.2.0', installed: false, configured: false, unavailable: null, kubeconfig: null });
+    // The build shipped with the app counts as installed: nothing has to be fetched before the first session.
+    const shipped = path.join(root, 'app', 'node_modules', 'kubernetes-mcp-server-linux-amd64', 'bin', 'kubernetes-mcp-server-linux-amd64');
+    fs.mkdirSync(path.dirname(shipped), { recursive: true });
+    fs.writeFileSync(shipped, '');
+    expect(kubernetesPresetInfo({ dir: path.join(root, 'tools'), platform: 'linux', arch: 'x64', bundle: shipped, env: {}, home: root }))
+      .toMatchObject({ installed: true, binary: shipped });
     expect(kubernetesPresetInfo({ platform: 'aix', arch: 'x64' }).unavailable).toMatch(/aix/);
   });
 
