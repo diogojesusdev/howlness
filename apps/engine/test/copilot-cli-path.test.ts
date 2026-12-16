@@ -1,5 +1,82 @@
-import { describe, expect, it } from 'vitest';
-import { copilotVersion, explainCopilotFailure, pickWhichResult } from '../src/copilot/host.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { SettingsStore } from '../src/config.js';
+import {
+  CopilotHost,
+  cleanCliPath,
+  configuredPathProblem,
+  copilotVersion,
+  explainCopilotFailure,
+  pickWhichResult,
+} from '../src/copilot/host.js';
+
+describe('manual CLI path', () => {
+  const existing = (...files: string[]) => (candidate: string) => files.includes(candidate);
+
+  it('removes quotes pasted with the path', () => {
+    expect(cleanCliPath('  "C:\\Program Files\\copilot.exe" ')).toBe('C:\\Program Files\\copilot.exe');
+    expect(cleanCliPath("'/usr/bin/copilot'")).toBe('/usr/bin/copilot');
+    expect(cleanCliPath(null)).toBe('');
+  });
+
+  it('says when the path is missing, or has nothing runnable next to it', () => {
+    expect(configuredPathProblem('C:\\gone\\copilot.exe', 'win32', existing())).toContain('does not exist');
+    expect(configuredPathProblem('C:\\npm\\copilot', 'win32', existing('C:\\npm\\copilot'))).toContain('copilot.exe or copilot.cmd');
+    expect(configuredPathProblem('C:\\npm\\copilot', 'win32', existing('C:\\npm\\copilot', 'C:\\npm\\copilot.cmd'))).toBeNull();
+    expect(configuredPathProblem('/usr/bin/copilot', 'linux', existing('/usr/bin/copilot'))).toBeNull();
+  });
+});
+
+describe('CopilotHost with a manual CLI path', () => {
+  let dir: string;
+  let configured: string | null;
+  const saved = { ...process.env };
+  const host = () => new CopilotHost({ settings: { get: () => ({ copilot: { path: configured } }) } as unknown as SettingsStore });
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-copilot-path-'));
+    configured = null;
+    delete process.env.HOWLNESS_COPILOT_ACP_ENTRY;
+    delete process.env.HOWLNESS_COPILOT_PATH;
+    process.env.HOWLNESS_DATA_DIR = path.join(dir, 'data');
+  });
+
+  afterEach(async () => {
+    process.env = { ...saved };
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('reports a missing path instead of using another binary', async () => {
+    configured = path.join(dir, 'nope', 'copilot.exe');
+    const status = await host().status(true);
+    expect(status.installed).toBe(false);
+    expect(status.pathProblem).toContain('does not exist');
+    expect(status.error).toBe(status.pathProblem);
+  });
+
+  it.skipIf(process.platform !== 'win32')('follows a changed path without a restart, and resolves the npm shim and quotes', async () => {
+    const first = path.join(dir, 'first.cmd');
+    const second = path.join(dir, 'second.cmd');
+    fs.writeFileSync(first, '@echo 1.2.3\r\n');
+    fs.writeFileSync(second, '@echo 4.5.6\r\n');
+    fs.writeFileSync(path.join(dir, 'second'), '#!/bin/sh\n');
+    const target = host();
+
+    configured = first;
+    const one = await target.status(true);
+    expect(one).toMatchObject({ installed: true, path: first, version: '1.2.3', pathProblem: null });
+
+    configured = `"${path.join(dir, 'second')}"`;
+    const two = await target.status(true);
+    expect(two).toMatchObject({ path: second, version: '4.5.6' });
+
+    configured = path.join(dir, 'missing.cmd');
+    expect((await target.status(true)).pathProblem).toContain('does not exist');
+    expect((await target.runCli(['--version']))).toBeNull();
+  });
+});
 
 describe('copilotVersion', () => {
   it('reads the version of a successful run', () => {

@@ -309,13 +309,16 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
           {#if copilot.installed && !copilot.questions}
             <small class="ws-faint">This CLI version asks questions as chat text (structured question cards need Copilot CLI 1.0.115+).</small>
           {/if}
-          {#if copilot.error}
+          {#if copilot.error && copilot.error !== copilot.pathProblem}
             <div class="copilot-error" role="alert"><Icon name="circle-alert" size={13} /><span>{copilot.error}</span></div>
           {/if}
         {/if}
         <Field label="CLI path">
           <Input value={settings?.copilot?.path ?? ''} placeholder={copilot?.path ?? 'copilot (found on PATH)'} autocomplete="off" spellcheck="false" onchange={(event) => patch({ copilot: { ...(settings?.copilot ?? {}), path: event.currentTarget.value.trim() || null } }, 'copilot')} />
-          <small class="ws-faint">Only needed when the desktop app cannot find <code>copilot</code> on PATH.</small>
+          <small class="ws-faint">Only needed when the desktop app cannot find <code>copilot</code> on PATH. Quotes are removed; a <code>…\npm\copilot</code> path uses its <code>.cmd</code>.</small>
+          {#if copilot?.pathProblem}
+            <div class="copilot-error" role="alert"><Icon name="circle-alert" size={13} /><span>{copilot.pathProblem}</span></div>
+          {/if}
         </Field>
       </div>
     {:else if copilot}

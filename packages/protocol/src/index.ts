@@ -54,6 +54,8 @@ export interface CopilotStatus {
   questions: boolean;
   /** Why the backend cannot be used, when it cannot. */
   error: string | null;
+  /** The CLI path set in Settings is missing or cannot be started (nothing else is used instead); null when fine or unset. */
+  pathProblem?: string | null;
 }
 
 /**

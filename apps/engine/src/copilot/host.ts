@@ -73,12 +73,28 @@ interface ResolvedCommand {
 
 const PROBE_TIMEOUT_MS = 120_000;
 
-/** The shared CLI process was restarted on purpose (to load MCP servers switched on), not a crash. */
+/** The shared CLI process was restarted on purpose (MCP servers switched on, another CLI path), not a crash. */
 export class CopilotRestartError extends Error {
-  constructor() {
-    super('the Copilot CLI restarted to load the MCP servers switched on');
+  constructor(reason = 'to load the MCP servers switched on') {
+    super(`the Copilot CLI restarted ${reason}`);
     this.name = 'CopilotRestartError';
   }
+}
+
+/** A path as typed or pasted into a field: trimmed, without the quotes Explorer's "Copy as path" adds. */
+export function cleanCliPath(value: string | null | undefined): string {
+  return (value ?? '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+}
+
+/** Why a path the user set cannot be used, or null when it can. */
+export function configuredPathProblem(
+  configured: string,
+  platform: NodeJS.Platform = process.platform,
+  exists: (candidate: string) => boolean = fs.existsSync,
+): string | null {
+  if (resolveExecutable(configured, platform, exists)) return null;
+  if (!exists(configured)) return `The CLI path you set does not exist: ${configured}. Fix it, or clear the field to find Copilot automatically.`;
+  return `The CLI path you set cannot be started: ${configured} has no copilot.exe or copilot.cmd next to it. Point it at copilot.exe or copilot.cmd.`;
 }
 
 /**
@@ -129,9 +145,14 @@ export class CopilotHost {
   #status: CopilotStatus | null = null;
   #statusAt = 0;
   #probing: Promise<CopilotStatus> | null = null;
+  #probingKey = '';
   #models: ModelInfo[] = [];
   #defaultModelId: string | null = null;
   #resolved: ResolvedCommand | null = null;
+  /** What `#resolved` and the running process were chosen for (the configured path and the env override). */
+  #resolvedKey = '';
+  #clientKey = '';
+  #pathProblem: string | null = null;
   #commands: Array<{ name: string; description?: string }> = [];
   /** The override file the running process was started with ('' for none). */
   #clientOverride = '';
@@ -160,11 +181,14 @@ export class CopilotHost {
 
   async status(force = false): Promise<CopilotStatus> {
     if (!force && this.#status && Date.now() - this.#statusAt < 60_000) return this.#status;
-    if (this.#probing) return this.#probing;
-    this.#probing = this.#probe().finally(() => {
-      this.#probing = null;
+    // A probe started for another CLI path would answer for the wrong binary.
+    if (this.#probing && this.#probingKey === this.#pathKey()) return this.#probing;
+    this.#probingKey = this.#pathKey();
+    const probing = this.#probe().finally(() => {
+      if (this.#probing === probing) this.#probing = null;
     });
-    return this.#probing;
+    this.#probing = probing;
+    return probing;
   }
 
   async listModels(): Promise<ModelInfo[]> {
@@ -270,11 +294,19 @@ export class CopilotHost {
   // ---------- process ----------
 
   async #ensureClient(): Promise<AcpClient> {
-    if (this.#client && !this.#client.closed) return this.#client;
+    const running = this.#client && !this.#client.closed ? this.#client : null;
+    if (running) {
+      // The CLI path changed in Settings: start the new one, unless a turn is still running on this one.
+      if (this.#clientKey === this.#pathKey() || [...this.#sessions.values()].some((session) => session.running)) return running;
+      this.#client = null;
+      this.#onServerExit(new CopilotRestartError('because the CLI path changed'));
+      await running.close();
+    }
     if (this.#starting) return this.#starting;
     this.#starting = (async () => {
       const resolved = await this.#resolve();
       if (!resolved) throw new Error('GitHub Copilot CLI not found');
+      this.#clientKey = this.#pathKey();
       if (resolved.fake) {
         // tests spawn a script through stdin/stdout; the prompt text decides the scripted turn
       }
@@ -429,11 +461,13 @@ export class CopilotHost {
       host: account?.host ?? null,
       questions: false,
       error: null,
+      pathProblem: this.#pathProblem,
     };
     if (!resolved) {
       return this.#remember({
         ...base,
-        error: 'Copilot CLI not found. Install it (`winget install GitHub.Copilot`), or enter the path to copilot.exe below.',
+        error: this.#pathProblem
+          ?? 'Copilot CLI not found. Install it (`winget install GitHub.Copilot`), or enter the path to copilot.exe below.',
       });
     }
     const version = await this.#version(resolved);
@@ -496,36 +530,48 @@ export class CopilotHost {
     return copilotVersion(result);
   }
 
+  /** The inputs that decide which binary runs: a change to either needs a new resolution and a new process. */
+  #pathKey(): string {
+    return JSON.stringify([cleanCliPath(this.#settings.get().copilot?.path), cleanCliPath(process.env.HOWLNESS_COPILOT_PATH)]);
+  }
+
   async #resolve(): Promise<ResolvedCommand | null> {
-    if (this.#resolved) return this.#resolved;
+    const key = this.#pathKey();
+    if (this.#resolved && this.#resolvedKey === key && (this.#resolved.fake || fs.existsSync(this.#resolved.command))) return this.#resolved;
+    this.#resolved = null;
+    this.#pathProblem = null;
     const fakeEntry = process.env.HOWLNESS_COPILOT_ACP_ENTRY?.trim();
     if (fakeEntry) {
-      this.#resolved = {
+      return this.#keepResolved(key, {
         command: process.execPath,
         args: [fakeEntry],
         display: `${process.execPath} ${fakeEntry}`,
         fake: true,
-      };
-      return this.#resolved;
+      });
     }
-    const candidates = [
-      this.#settings.get().copilot?.path?.trim(),
-      process.env.HOWLNESS_COPILOT_PATH?.trim(),
-      ...candidatePaths(),
-    ];
+    // A path the user set is never replaced silently by another binary: if it is unusable, say so.
+    const configured = cleanCliPath(this.#settings.get().copilot?.path);
+    if (configured) {
+      const executable = resolveExecutable(configured);
+      if (!executable) {
+        this.#pathProblem = configuredPathProblem(configured);
+        return null;
+      }
+      return this.#keepResolved(key, commandFor(executable));
+    }
+    const candidates = [cleanCliPath(process.env.HOWLNESS_COPILOT_PATH), ...candidatePaths()];
     for (const candidate of candidates) {
       const executable = candidate ? resolveExecutable(candidate) : null;
-      if (executable) {
-        this.#resolved = commandFor(executable);
-        return this.#resolved;
-      }
+      if (executable) return this.#keepResolved(key, commandFor(executable));
     }
     const onPath = await whichCopilot();
-    if (onPath) {
-      this.#resolved = commandFor(onPath);
-      return this.#resolved;
-    }
-    return null;
+    return onPath ? this.#keepResolved(key, commandFor(onPath)) : null;
+  }
+
+  #keepResolved(key: string, resolved: ResolvedCommand): ResolvedCommand {
+    this.#resolved = resolved;
+    this.#resolvedKey = key;
+    return resolved;
   }
 }
 
