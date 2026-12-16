@@ -134,7 +134,7 @@ import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, typ
 import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources, type SuggestOptions } from './references.js';
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
-import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
+import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -3269,6 +3269,10 @@ export class SessionHost {
     // Only the user's own message starts a new request with fresh limits; the app's reports do not.
     const byUser = !inbox && (!from || from === 'resend');
     this.#limits.begin(record.id, byUser);
+    // A request from the user while the header still draws the previous request's finished plan: the mark is set now, and
+    // the agent hears it before its first tool call (the end-of-turn nudge is too late, and skipped once the turn wrote any plan).
+    const planNote = byUser && !retry && !live.silentPlanTurn && live.canPlan !== false ? planBeforeRequestNote(live.meta.plan) : null;
+    if (planNote) prompt = `<internal_plan_note>${planNote}\nDo not acknowledge this note.</internal_plan_note>\n\n${prompt}`;
     if (byUser && record.kind === 'orchestrator') record.requestAt = nowIso();
     if (record.kind === 'orchestrator') {
       const digest = await this.#digest(record);
@@ -3295,6 +3299,7 @@ export class SessionHost {
       this.#publishSummary(record);
       return { settled: Promise.resolve() };
     }
+    if (planNote) this.#setPlanStale(record, true);
     const settled = new Promise<void>((resolve, reject) => {
       live.settleResolve = resolve;
       live.settleReject = reject;

@@ -167,7 +167,10 @@ async function quiet(r: Rig, id: string): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 400));
 }
 
-const nudges = (prompts: string[]): string[] => prompts.filter((text) => text.includes('set_goal') && text.includes('todo_write'));
+const NOTE = '<internal_plan_note>';
+const notes = (prompts: string[]): string[] => prompts.filter((text) => text.includes(NOTE));
+// The start-of-request note names the same tools, but it is not the end-of-turn nudge.
+const nudges = (prompts: string[]): string[] => prompts.filter((text) => text.includes('set_goal') && text.includes('todo_write') && !text.includes(NOTE));
 
 const planState = async (host: Rig['host'], id: string): Promise<{ goalStatus: string | null; planStale?: boolean }> => {
   const summary = host.summary(host.records().find((record) => record.id === id)!);
@@ -488,5 +491,98 @@ describe('the mid-turn plan reminder', () => {
     expect(heard).toHaveLength(1);
     expect(heard[0]).toContain('you ran 3 tools since then');
     expect(heard[0]).toContain('2 steps are still open');
+  }, 30_000);
+});
+
+describe('the start-of-request plan note', () => {
+  it('marks a finished plan stale and tells the agent before its first tool call, once per user turn', async () => {
+    const r = await rig();
+    const { record: { id } } = await r.created();
+    r.host.setGoal(id, { objective: 'The previous request', status: 'done' });
+    expect((await planState(r.host, id)).planStale).toBeUndefined();
+
+    const seen: Array<{ noted: boolean; stale: boolean | undefined; before: number }> = [];
+    r.during(async () => {
+      // The turn is running and has not made a tool call yet: the prompt it got already carries the note, and the mark is set.
+      seen.push({ noted: notes(r.prompts).length === 1, stale: (await planState(r.host, id)).planStale, before: notes(r.prompts).length });
+      r.toolCall();
+    });
+    await r.host.message(id, 'Now do something else.');
+    await quiet(r, id);
+
+    expect(seen).toEqual([{ noted: true, stale: true, before: 1 }]);
+    const note = notes(r.prompts)[0]!;
+    expect(note).toContain('from the previous request');
+    expect(note).toContain('The previous request');
+    expect(note).toContain('set_goal');
+    expect(note).toContain('todo_write');
+    expect(note).toContain('only a question');
+    // The note rides on the user's prompt, ahead of it.
+    expect(note.indexOf(NOTE)).toBeLessThan(note.indexOf('Now do something else.'));
+    // A second request from the user is a second turn: one more note, not two.
+    r.during(async () => r.toolCall());
+    await r.host.message(id, 'And another thing.');
+    await quiet(r, id);
+    expect(notes(r.prompts)).toHaveLength(2);
+  }, 30_000);
+
+  it('is cleared by set_goal, and a plan written last stops the end-of-turn nudge', async () => {
+    const r = await rig();
+    const { record: { id } } = await r.created();
+    r.host.setGoal(id, { objective: 'Done before', status: 'done' });
+    let staleAtStart: boolean | undefined;
+    r.during(async () => {
+      staleAtStart = (await planState(r.host, id)).planStale;
+      r.toolCall();
+      r.toolCall();
+      r.toolCall();
+      await r.host.copilotMcpTools(id).call('set_goal', { objective: 'The new request' });
+    });
+    await r.host.message(id, 'A new request.');
+    await quiet(r, id);
+    expect(staleAtStart).toBe(true);
+    expect((await planState(r.host, id)).planStale).toBeUndefined();
+    expect(notes(r.prompts)).toHaveLength(1);
+    expect(nudges(r.prompts).filter((text) => text.includes('you show the user no plan'))).toHaveLength(0);
+  }, 30_000);
+
+  it('says nothing to a session that never wrote a plan, and nothing while the plan is current', async () => {
+    const none = await rig();
+    const fresh = await none.created();
+    await none.host.message(fresh.record.id, 'First request.');
+    await quiet(none, fresh.record.id);
+    expect(notes(none.prompts)).toHaveLength(0);
+    expect((await planState(none.host, fresh.record.id)).planStale).toBeUndefined();
+
+    const current = await rig();
+    const working = await current.created();
+    current.host.setGoal(working.record.id, { objective: 'Still going', status: 'active' });
+    await current.host.message(working.record.id, 'Carry on.');
+    await quiet(current, working.record.id);
+    expect(notes(current.prompts)).toHaveLength(0);
+  }, 30_000);
+
+  it('says nothing for an app report or an internal turn, and does not mark the plan stale for them', async () => {
+    const r = await rig();
+    const { record: { id } } = await r.created();
+    r.host.setGoal(id, { objective: 'Finished earlier', status: 'done' });
+    await r.host.message(id, 'howlness: A session finished its turn.', [], { from: 'app', sender: { sessionId: 'child', title: 'Child' } });
+    await quiet(r, id);
+    expect(notes(r.prompts)).toHaveLength(0);
+    expect((await planState(r.host, id)).planStale).toBeUndefined();
+
+    await r.host.message(id, 'Steering note.', [], { from: 'internal' });
+    await quiet(r, id);
+    expect(notes(r.prompts)).toHaveLength(0);
+    expect((await planState(r.host, id)).planStale).toBeUndefined();
+  }, 30_000);
+
+  it('says nothing to a preset without the plan tools', async () => {
+    const r = await rig('read-only');
+    const { record: { id } } = await r.created();
+    r.host.setGoal(id, { objective: 'Finished earlier', status: 'done' });
+    await r.host.message(id, 'Another request.');
+    await quiet(r, id);
+    expect(notes(r.prompts)).toHaveLength(0);
   }, 30_000);
 });

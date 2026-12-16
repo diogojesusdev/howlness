@@ -208,6 +208,21 @@ export function planNotCurrent(plan: SessionPlan): boolean {
   return !plan.goal || plan.goal.status === 'done' || plan.goal.status === 'blocked';
 }
 
+/**
+ * What the agent is told at the start of a request from the user when the plan the header draws is the previous
+ * request's: finished (goal done or blocked) or a list with no goal. The end-of-turn nudge comes too late for that — it
+ * is skipped once the turn wrote any plan, and an orchestrator that explored for several calls before rewriting it left
+ * a finished plan on screen as if it were current. Nothing for a session that never wrote a plan.
+ */
+export function planBeforeRequestNote(plan: SessionPlan): string | null {
+  if (!plan.goal && plan.todos.length === 0) return null;
+  if (!planNotCurrent(plan)) return null;
+  const shown = plan.goal ? `the goal "${plan.goal.objective}" (marked ${plan.goal.status})` : 'a todo list with no goal';
+  return `The plan shown in the session header is from the previous request: ${shown}. `
+    + 'If this request is work to do, call set_goal and then todo_write for it before you start, so the header is true from the first step. '
+    + 'If it is only a question, answer it in one line and leave the plan alone.';
+}
+
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function didWhat(work: PlanWork): string {

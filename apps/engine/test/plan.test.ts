@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionGoal, TodoItem } from '@howlness/protocol';
-import { MAX_TODOS, PLAN_REMINDER_TOOL_CALLS, PLAN_STALE_TOOL_CALLS, PLAN_TOOLS, PlanWatch, describePlan, emptyPlan, nextOpenStep, planProgress, planReminder, planResult, sanitizePlan, setGoal, setTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo, SHORT_TITLE_MAX, type PlanWork } from '../src/plan.js';
+import { MAX_TODOS, PLAN_REMINDER_TOOL_CALLS, PLAN_STALE_TOOL_CALLS, PLAN_TOOLS, PlanWatch, describePlan, planBeforeRequestNote, emptyPlan, nextOpenStep, planProgress, planReminder, planResult, sanitizePlan, setGoal, setTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo, SHORT_TITLE_MAX, type PlanWork } from '../src/plan.js';
 
 const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
   objective: 'Ship the queue',
@@ -225,6 +225,16 @@ describe('the stale-plan nudge: work done while the visible plan is empty or fin
   const planWith = (status: SessionGoal['status'], todos = 0) => ({
     goal: goal({ status, ...soon }),
     todos: Array.from({ length: todos }, (unused, index): TodoItem => ({ id: `td${index}`, content: `step ${index}`, status: 'completed' })),
+  });
+
+  it('tells the agent at the start of a request when the plan it shows is the previous one', () => {
+    expect(planBeforeRequestNote(planWith('done', 2))).toMatch(/previous request.*marked done/);
+    expect(planBeforeRequestNote(planWith('blocked'))).toMatch(/marked blocked/);
+    expect(planBeforeRequestNote({ goal: null, todos: [{ id: 'td', content: 'orphan', status: 'pending' }] })).toMatch(/no goal/);
+    expect(planBeforeRequestNote(planWith('done'))).toMatch(/only a question/);
+    // Nothing for a session that never wrote a plan, or whose plan is current.
+    expect(planBeforeRequestNote(emptyPlan())).toBeNull();
+    expect(planBeforeRequestNote(planWith('active', 2))).toBeNull();
   });
 
   it('nudges when a turn delegated while showing no plan at all', () => {
