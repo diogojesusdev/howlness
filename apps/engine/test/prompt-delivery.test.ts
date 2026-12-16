@@ -71,7 +71,9 @@ describe('Copilot prompt delivery', () => {
     await created.settled;
     expect(prompts[0]).toContain('<harness_instructions>');
     expect(prompts[0]).toContain('How to work:');
-    expect(prompts[0]).not.toContain('ask_user');
+    // Normal mode's asking block reaches the Copilot backend through the same prompt, once per turn.
+    expect(prompts[0]).toContain('Session mode: NORMAL');
+    expect(prompts[0].slice(0, prompts[0].indexOf('Session mode: NORMAL'))).not.toContain('ask_user');
 
     await host.message(created.record.id, 'Two.');
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -86,6 +88,13 @@ describe('Copilot prompt delivery', () => {
     await host.message(created.record.id, 'Four.');
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(prompts[3]).not.toContain('<harness_instructions>');
+
+    // A run nobody watches (a hook's, a runbook's) never gets the asking block.
+    const before = prompts.length;
+    const quiet = await host.create({ scope, title: 'quiet', prompt: 'Run.', cwd: dataDir, backend: 'copilot', presetId: 'default', kind: 'temporary', wait: true });
+    await quiet.settled;
+    expect(prompts.length).toBeGreaterThan(before);
+    expect(prompts[before]).not.toContain('Session mode');
 
     // The same session reaches howlness's session tools (not the blocking or UI-bound ones) over MCP.
     const mcp = host.copilotMcpTools(created.record.id);

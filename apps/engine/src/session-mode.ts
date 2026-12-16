@@ -26,10 +26,37 @@ const GRILL = 'Session mode: GRILL. Be adversarial and careful. Before acting, t
 const NORMAL_RESET = 'Session mode: NORMAL. Earlier mode instructions no longer apply: work as usual, asking the user only for decisions '
   + 'that are genuinely theirs.';
 
-/** The text added to a turn so the agent follows the session's mode; normal adds nothing. */
-export function modeGuidance(mode: SessionMode, announced: SessionMode | undefined): string {
+const NORMAL = 'Session mode: NORMAL. Ask before acting only when a choice is costly to undo or changes the outcome, the code, docs and '
+  + 'repo instructions cannot settle it, and no default is obviously right: a design or behaviour choice, scope that reads two ways, '
+  + 'which of several targets, a destructive or externally visible step. Then call ask_user once: batch related questions, give '
+  + 'concrete options, put your recommended one first. Never ask what you can look up or decide yourself: names, formatting, the '
+  + 'repo\'s own style, or the user\'s own words repeated back. When you go on with a small assumption, state it in one line.';
+
+/** What decides whether a session may stop to ask the user: it runs unattended when nobody is there to answer. */
+export interface ModeSubject {
+  kind?: string;
+  parentId?: string | null;
+  hookRun?: unknown;
+  openspec?: { stage?: string | null } | null;
+}
+
+/**
+ * A session that runs without the user at the keyboard: a lead (orchestrator), a hook's session, a review, a runbook
+ * generator (all `kind` other than `work`), a sub-agent, and an OpenSpec stage run. They never get normal mode's
+ * "ask first" block, so they keep running as they did.
+ */
+export function unattendedSession(session: ModeSubject): boolean {
+  return (session.kind ?? 'work') !== 'work' || !!session.parentId || !!session.hookRun || !!session.openspec?.stage;
+}
+
+/**
+ * The text added to a turn so the agent follows the session's mode. `asks` is false when the session cannot or must not
+ * stop to ask (unattended, or its agent has no ask_user tool): normal then adds nothing, as before.
+ */
+export function modeGuidance(mode: SessionMode, announced: SessionMode | undefined, asks = true): string {
   if (mode === 'autopilot') return AUTOPILOT;
   if (mode === 'grill') return GRILL;
+  if (asks) return announced && announced !== 'normal' ? `Earlier mode instructions no longer apply. ${NORMAL}` : NORMAL;
   // Back to normal after another mode: the model still has that mode's text in its context.
   return announced && announced !== 'normal' ? NORMAL_RESET : '';
 }

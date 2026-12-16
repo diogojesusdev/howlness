@@ -73,7 +73,7 @@ import { notesForSession } from './notes.js';
 import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type HandoffSource } from './handoff.js';
 import type { SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
-import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES } from './session-mode.js';
+import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
@@ -3798,7 +3798,11 @@ export class SessionHost {
     if (forced) parts.push(forced);
     // Composed per turn, so a mode picked mid-session applies from the next message.
     const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
-    const guidance = modeGuidance(mode, record.modeAnnounced);
+    // Normal mode's "ask when a choice matters" text names ask_user: only for a session a person is working with and
+    // whose agent has the tool.
+    const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
+    const asks = !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
+    const guidance = modeGuidance(mode, record.modeAnnounced, asks);
     if (guidance) parts.push(guidance);
     if (record.modeAnnounced !== mode) {
       record.modeAnnounced = mode;
