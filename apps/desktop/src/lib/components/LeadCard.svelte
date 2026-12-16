@@ -4,7 +4,7 @@ import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
 import { sessionAge } from '../sessionAge.svelte';
 import { supersededStageSessions } from '../openspec/stageSupersede';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, subagentActivityBySpawner, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { clearedAt } from '../clearedView.svelte';
@@ -13,6 +13,7 @@ import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
 import { cardLine } from '../openspec/sessionList';
 import { stageClass, stageIcon } from '../openspec/stageStyle';
 import Icon from './Icon.svelte';
+import SubagentMark from './SubagentMark.svelte';
 import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
 
@@ -54,6 +55,8 @@ const dot = $derived(session
   : '');
 const line = $derived(session ? cardLine(session, everySession) : { text: '', tone: '' as const });
 const launched = $derived(session ? launchedSessions(session, everySession) : []);
+/** Sub-agents working or waiting for the user, by spawner: the mark on the lead's card and on each launched row. */
+const subagentActivity = $derived(subagentActivityBySpawner(everySession));
 /** The block's rows: each session the lead launched. */
 const block = $derived(session ? leadBlockRows(session, everySession) : []);
 const label = $derived(master ? 'Change master' : 'Orchestrator');
@@ -103,6 +106,7 @@ const activate = (item: SessionSummary) => {
   {#if empty}
     <span class="os-lead-empty">empty</span>
   {/if}
+  {#if session}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
   {#if session && session.costUsd > 0}<span class="ws-credits" title="What this conversation has cost so far">{fmtUsd(session.costUsd)}</span>{/if}
   {#if session}
     <!-- The new tag and the ⋯ share one slot, so the card keeps its height. The menu is a control of its own:
@@ -161,6 +165,7 @@ const activate = (item: SessionSummary) => {
             {/if}
             <span class="ws-launched-title">{name}</span>
           {/if}
+          <SubagentMark activity={subagentActivity.get(item.id)} />
         </button>
         {#if rowMenu}{@render rowMenu(item)}{/if}
       </div>

@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, nestLaunched, stateMark, subagentActivityBySpawner, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
@@ -16,6 +16,7 @@ import { supersededStageSessions } from '../openspec/stageSupersede';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
+import SubagentMark from './SubagentMark.svelte';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import LeadCard from './LeadCard.svelte';
@@ -153,6 +154,8 @@ let renamingSession = $state<string | null>(null);
 let renameSessionText = $state('');
 
 /** The sessions the rail draws, counts and searches: the hidden sessions of agentic hooks are left out of every view. */
+/** Sub-agents working or waiting for the user, by the session that spawned them: the mark on that session's row. */
+const subagentActivity = $derived(subagentActivityBySpawner(store.app?.sessions ?? []));
 const railList = $derived(railSessions(store.app?.sessions ?? []));
 
 /**
@@ -879,6 +882,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             {/if}
             {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
+            {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
             {#if (session.queued ?? 0) > 0}
               <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
             {/if}
@@ -930,16 +934,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">
-          {#if tag || info.cost || (session.subagentsRunning ?? 0) > 0 || (session.queued ?? 0) > 0 || (!archived && showsPlanStale(session))}
+          {#if tag || info.cost || (!archived && subagentActivity.has(session.id)) || (session.queued ?? 0) > 0 || (!archived && showsPlanStale(session))}
             <div class="ws-card-meta">
               {#if tag}
                 <span class={`ws-stage-tag ${tag.className ?? ''}`} title={`OpenSpec stage: ${tag.text}`}>{#if tag.icon}<span class="hz-tag-ico" aria-hidden="true">{tag.icon}</span>{/if}{tag.text}</span>
               {/if}
               {#if info.cost}<span class="ws-credits" title="What this session has cost so far">{info.cost}</span>{/if}
               {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
-              {#if (session.subagentsRunning ?? 0) > 0}
-                <span class="ws-sa-badge" title={`${session.subagentsRunning} sub-agent${session.subagentsRunning === 1 ? '' : 's'} working`}><span aria-hidden="true">⑂</span> {session.subagentsRunning}</span>
-              {/if}
+              {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
               {#if (session.queued ?? 0) > 0}<span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>{/if}
             </div>
           {/if}

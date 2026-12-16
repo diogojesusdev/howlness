@@ -1434,6 +1434,9 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
 /* ---- Sub-agents (Copilot's task tool): a card per sub-agent in the chat, a live strip, and ⑂ counts on cards and title bars ---- */
 .ws-sa-icon { color: var(--subagent); font-weight: 700; }
 .ws-sa-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--subagent) 55%, transparent); background: color-mix(in srgb, var(--subagent) 12%, transparent); color: var(--subagent-text); font-size: 11px; font-weight: 700; white-space: nowrap; animation: ws-sa-pulse 1.6s ease-in-out infinite; }
+/* The sub-agent mark on a rail row: the same badge, one line tall; amber and still while one waits for the user. */
+.ws-sa-mark { padding: 0 5px; font-size: 10px; line-height: 14px; }
+.ws-sa-mark.needs { animation: none; border-color: color-mix(in srgb, var(--warn) 65%, transparent); background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
 .ws-sa-tag { border-color: color-mix(in srgb, var(--subagent) 55%, transparent); color: var(--subagent-text); }
 .ws-sa-metric.live { color: var(--subagent-text); }
 /* Skills loaded in the session, in load order */

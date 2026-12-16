@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -233,6 +233,27 @@ describe('subagentsOf (what the thread and Delete history count)', () => {
 
   it('has nothing for a session that spawned none', () => {
     expect(subagentsOf('parent', [session('parent'), session('a')])).toEqual([]);
+  });
+});
+
+describe('subagentActivityBySpawner (the mark on the spawner\'s row)', () => {
+  const child = (id: string, over: Partial<SessionSummary> = {}) => session(id, { parentId: 'parent', ...over });
+
+  it('counts the sub-agents that work, and the ones that wait for the user, per spawner', () => {
+    const map = subagentActivityBySpawner([
+      session('parent'), child('a', { state: 'running' }), child('b', { state: 'running' }), child('c', { state: 'needs' }),
+      child('asks', { state: 'running', hasQuestions: true }), session('other'), session('o-child', { parentId: 'other', state: 'running' }),
+    ]);
+    expect(map.get('parent')).toEqual({ running: 2, needs: 2 });
+    expect(map.get('other')).toEqual({ running: 1, needs: 0 });
+  });
+
+  it('has no entry once every sub-agent is done, failed or archived, so the row shows nothing', () => {
+    const map = subagentActivityBySpawner([
+      session('parent'), child('done', { state: 'idle' }), child('failed', { state: 'error' }), child('stopped', { state: 'interrupted' }),
+      child('gone', { state: 'running', archivedAt: at(20) }), session('launched', { launchedBy: 'parent', state: 'running' }),
+    ]);
+    expect(map.has('parent')).toBe(false);
   });
 });
 

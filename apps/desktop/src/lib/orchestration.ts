@@ -188,6 +188,27 @@ export function subagentsOf(id: string, sessions: SessionSummary[]): SessionSumm
     .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }
 
+/** What a session's sub-agents are doing right now: how many work, and how many wait for the user. */
+export interface SubagentActivity { running: number; needs: number }
+
+/**
+ * The live sub-agents of every session, by spawner, for the rail's mark: only the ones working or waiting for the
+ * user count, so a session whose sub-agents are all done (or failed) has no entry and its row shows nothing. Built
+ * once per list, not once per row. A sub-agent that asks the user something counts under `needs`, not `running`.
+ */
+export function subagentActivityBySpawner(sessions: readonly SessionSummary[]): Map<string, SubagentActivity> {
+  const out = new Map<string, SubagentActivity>();
+  for (const session of sessions) {
+    if (!session.parentId || session.parentId === session.id || session.archivedAt) continue;
+    const state = launchedState(session);
+    if (state !== 'running' && state !== 'needs') continue;
+    const entry = out.get(session.parentId) ?? { running: 0, needs: 0 };
+    if (state === 'needs') entry.needs += 1; else entry.running += 1;
+    out.set(session.parentId, entry);
+  }
+  return out;
+}
+
 /** The OpenSpec stages in the order a change goes through them (the engine's STAGES): Propose first, Archive last. */
 const STAGE_ORDER = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive'];
 /** The stage each follow-up stage is drawn under (lower case). */
