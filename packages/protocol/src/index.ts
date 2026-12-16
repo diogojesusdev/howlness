@@ -1549,6 +1549,10 @@ export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
  */
 export type MessageOrigin = 'orchestrator' | 'session' | 'app' | 'internal' | 'review' | 'resend' | 'hook';
 
+/** A reply that acknowledges an app notification without anything to tell the user. */
+export const QUIET_REPLY = 'NO_REPLY';
+export const isQuietReply = (text: string): boolean => /^[\s`*_"'.-]*NO_REPLY[\s`*_"'.]*$/i.test(text);
+
 /**
  * The session behind a message another session wrote (or, for an app report, the session it is about). Structured, so
  * the transcript can name and link it instead of parsing the text.
@@ -2528,7 +2532,12 @@ export type EngineEvent =
   | { type: 'session.state'; sessionId: string; seq: number; at: string; state: SessionState; }
   | { type: 'session.updated'; sessionId: string; seq: number; at: string; session: SessionSummary; }
   | { type: 'run.start'; sessionId: string; seq: number; at: string; runId: string; model?: string | null; thinking?: string | null; }
-  | { type: 'run.end'; sessionId: string; seq: number; at: string; runId: string; reason: 'done' | 'aborted' | 'error'; error?: string; }
+  | {
+      type: 'run.end'; sessionId: string; seq: number; at: string; runId: string;
+      reason: 'done' | 'aborted' | 'error'; error?: string;
+      /** Ends the run lifecycle without announcing completion or consuming a pending result subscription. */
+      quiet?: true;
+    }
   | { type: 'text.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'thinking.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; itemId?: string; settings?: RequestSettings; usage?: RequestUsage; }

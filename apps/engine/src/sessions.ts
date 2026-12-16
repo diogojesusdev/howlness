@@ -50,7 +50,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { findLeakedToolCalls, mapRefs, settingsHref } from '@howlness/protocol';
+import { findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { openRouterKey, type SettingsStore } from './config.js';
 import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
@@ -110,7 +110,6 @@ import {
   leadRole,
   messageRefusal,
   notificationRule,
-  QUIET_REPLY,
   stopRefusal,
   oneLine,
   parentQuestion,
@@ -400,6 +399,8 @@ interface LiveSession {
   /** Copilot steering and end-of-turn plan nudges wait here, outside the user's editable queue. */
   planReminders?: string[];
   silentPlanTurn?: boolean;
+  /** This run was started by a report, not by a report steered into an already-running turn. */
+  notificationReply?: boolean;
   /**
    * The app already asked for a plan rewrite during this prompt's turn: once per prompt, so a session that ignores the
    * nudge is not nudged again for the same work. Cleared when the next prompt (not an app one) starts.
@@ -463,6 +464,7 @@ interface TurnWork {
   planReminded?: boolean;
   /** PI's next response may be a quiet acknowledgement; do not stream it before we know. */
   planReplyPending?: boolean;
+  offeredNextSteps?: boolean;
 }
 
 /**
@@ -705,10 +707,6 @@ export class SessionHost {
         await this.#receiveSessionMessage(id, text, 'app', child ? this.#senderOf(child) : { sessionId: childId, title: 'Removed session' });
       },
       failureWatchers: (id) => (this.#records.get(id)?.watchedBy ?? []).filter((lead) => !!this.#records.get(lead)),
-      failureKey: (id) => {
-        const record = this.#records.get(id);
-        return record ? record.lastTurnEndedAt ?? record.updatedAt : '';
-      },
       failureExtra: (id, leadId, reason) => {
         const record = this.#records.get(id);
         if (!record) return '';
@@ -722,7 +720,7 @@ export class SessionHost {
       if (event.type === 'run.end') {
         this.#recovering.delete(event.sessionId);
         if (event.reason !== 'error') this.#failureLead.delete(event.sessionId);
-        this.#reports.ended(event.sessionId, event.reason, event.error ?? null);
+        this.#reports.ended(event);
         this.#refreshContacts();
       }
     });
@@ -3187,6 +3185,7 @@ export class SessionHost {
     live.hookNotes = [];
     if (pendingNotes.length) prompt = `${hookNoteText(pendingNotes, 'Notes from the user\'s agentic hooks:')}\n\n${prompt}`;
     const notification = from === 'app' && !!sender && isAppNotification(text);
+    live.notificationReply = notification && !inbox?.parentQuestion;
     if (inbox) prompt = this.#inboxPrompt(record, inbox, prompt);
     else {
       if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
@@ -3513,6 +3512,9 @@ export class SessionHost {
     const runId = live.runId ?? '';
     live.runId = null;
     const turn = this.#endTurn(live, aborted ? 'aborted' : 'done');
+    const quiet = live.silentPlanTurn || (!aborted && (live.notificationReply || turn?.from === 'internal')
+      && (!live.lastText.trim() || isQuietReply(live.lastText))
+      && !live.questions.size && !live.approvals.size && !live.turnWork?.offeredNextSteps);
     // A turn that is over cannot receive an answer: never leave its cards (and the locked composer) open.
     if (live.questions.size || live.approvals.size) {
       live.questions.clear();
@@ -3526,14 +3528,15 @@ export class SessionHost {
     live.stopBy = undefined;
     live.record.updatedAt = nowIso();
     live.record.lastTurnEndedAt = live.record.updatedAt;
-    // The answer to howlness's own steering is not a result: the session card keeps the last real one.
-    if (!aborted && turn?.from !== 'internal') live.record.lastResult = oneLine(live.lastText, 240) || null;
+    // The session card keeps the last result, not an acknowledgement of a reminder or report.
+    if (!aborted && !quiet && turn?.from !== 'internal') live.record.lastResult = oneLine(live.lastText, 240) || null;
     this.#save();
     this.#hub.publish({
       type: 'run.end',
       sessionId: live.record.id,
       runId,
       reason: aborted ? 'aborted' : 'done',
+      ...(quiet ? { quiet: true } : {}),
     });
     this.#publishSummary(live.record);
     live.settleResolve?.();
@@ -3769,7 +3772,10 @@ export class SessionHost {
       at: nowIso(),
       text: message,
     });
-    this.#hub.publish({ type: 'run.end', sessionId: live.record.id, runId, reason: 'error', error: message });
+    this.#hub.publish({
+      type: 'run.end', sessionId: live.record.id, runId, reason: 'error', error: message,
+      ...(live.silentPlanTurn ? { quiet: true } : {}),
+    });
     this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'error', text: message });
     this.#publishSummary(live.record);
     const reject = live.settleReject;
@@ -5794,6 +5800,8 @@ export class SessionHost {
 
   /** The buttons under the agent's reply (suggest_next_steps, and the card of request_capability). */
   #showNextSteps(sessionId: string, steps: NextStep[]): void {
+    const work = this.#live.get(sessionId)?.turnWork;
+    if (work) work.offeredNextSteps = true;
     this.#timeline.append(sessionId, { kind: 'next', id: timelineItemId('n'), at: nowIso(), steps });
     this.#hub.publish({ type: 'next_steps', sessionId, steps });
   }

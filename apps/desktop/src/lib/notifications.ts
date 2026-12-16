@@ -1,10 +1,8 @@
-import type { MessageSender, TimelineItem } from '@howlness/protocol';
+import { isQuietReply, type MessageSender, type TimelineItem } from '@howlness/protocol';
 
 type UserItem = Extract<TimelineItem, { kind: 'user' }>;
 
-/** What a coordinator answers to a notification that needs nothing from the user (the engine's QUIET_REPLY). */
-const QUIET = /^[\s`*_"'.-]*NO_REPLY[\s`*_"'.]*$/i;
-export const isQuietReply = (text: string): boolean => QUIET.test(text);
+export { isQuietReply };
 
 /** Kinds that always make a notification's turn worth the user's attention, wherever they sit in it. */
 const LOUD_KINDS = new Set<TimelineItem['kind']>(['question', 'approval', 'next', 'error']);

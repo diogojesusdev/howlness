@@ -17,7 +17,6 @@ function setup(opts: { watchers?: Record<string, string[]> } = {}) {
     ['watched', { id: 'watched', scopeId: 'scope', kind: 'work' }],
   ]);
   const sent: Array<{ to: string; text: string }> = [];
-  let key = 'turn-1';
   const reports = new CoordinatorReports({
     record: (id) => records.get(id) ?? null,
     summary: (id) => (records.has(id) ? summary({ id, title: `T ${id}` }) : null),
@@ -25,10 +24,9 @@ function setup(opts: { watchers?: Record<string, string[]> } = {}) {
     send: async (to, text) => { sent.push({ to, text }); },
     delayMs: 5,
     failureWatchers: (id) => opts.watchers?.[id] ?? [],
-    failureKey: () => key,
     failureExtra: (_id, lead, reason) => `OPTIONS for ${lead} after ${reason}`,
   });
-  return { reports, sent, nextTurn: () => { key = `turn-${Date.now()}-${Math.random()}`; } };
+  return { reports, sent };
 }
 
 describe('failure reports', () => {
@@ -38,7 +36,7 @@ describe('failure reports', () => {
 
   it('tells the launching lead about a failure, with the error and the options', async () => {
     const { reports, sent } = setup();
-    reports.ended('child', 'error', 'ECONNRESET after 3 retries');
+    reports.ended({ sessionId: 'child', runId: 'first', reason: 'error', error: 'ECONNRESET after 3 retries' });
     await flush();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toBe('orch');
@@ -47,13 +45,13 @@ describe('failure reports', () => {
   });
 
   it('reports one failure once, however often it is signalled, and the next failure again', async () => {
-    const { reports, sent, nextTurn } = setup();
-    reports.ended('child', 'error', 'boom');
-    reports.ended('child', 'error', 'boom');
+    const { reports, sent } = setup();
+    const first = { sessionId: 'child', runId: 'first', reason: 'error', error: 'boom' } as const;
+    reports.ended(first);
+    reports.ended(first);
     await flush();
     expect(sent).toHaveLength(1);
-    nextTurn();
-    reports.ended('child', 'error', 'boom again');
+    reports.ended({ ...first, runId: 'second' });
     await flush();
     expect(sent).toHaveLength(2);
   });
@@ -61,27 +59,39 @@ describe('failure reports', () => {
   it('also tells a lead that watches a session it did not launch, once even with a one-off ask', async () => {
     const { reports, sent } = setup({ watchers: { watched: ['master'] } });
     reports.asked('watched', 'master');
-    reports.ended('watched', 'error', 'boom');
+    const end = { sessionId: 'watched', runId: 'first', reason: 'error', error: 'boom' } as const;
+    reports.ended(end);
     await flush();
     expect(sent.map((item) => item.to)).toEqual(['master']);
-    reports.ended('watched', 'error', 'boom');
+    reports.ended(end);
     await flush();
     expect(sent).toHaveLength(1);
   });
 
   it('keeps a watcher for failures only: a finished turn is not reported to it', async () => {
     const { reports, sent } = setup({ watchers: { watched: ['master'] } });
-    reports.ended('watched', 'done', null);
+    reports.ended({ sessionId: 'watched', runId: 'first', reason: 'done' });
     await flush();
     expect(sent).toEqual([]);
   });
 
   it('does not tell a lead about a turn the user stopped as a failure', async () => {
     const { reports, sent } = setup({ watchers: { child: ['master'] } });
-    reports.ended('child', 'aborted', null);
+    reports.ended({ sessionId: 'child', runId: 'first', reason: 'aborted' });
     await flush();
     expect(sent.every((item) => !item.text.includes('OPTIONS'))).toBe(true);
     expect(sent.every((item) => item.to === 'orch')).toBe(true);
+  });
+
+  it('surfaces a failed reminder without using up the next result subscription', async () => {
+    const { reports, sent } = setup();
+    reports.asked('child', 'master');
+    const reminder = { sessionId: 'child', runId: 'reminder', reason: 'error', quiet: true, error: 'boom' } as const;
+    reports.ended(reminder);
+    reports.ended(reminder);
+    await flush();
+    expect(sent.map(({ to }) => to)).toEqual(['orch', 'master']);
+    expect(reports.isAsked('child', 'master')).toBe(true);
   });
 
   it('tells the launching lead and the watchers that a session was interrupted at boot, once', async () => {

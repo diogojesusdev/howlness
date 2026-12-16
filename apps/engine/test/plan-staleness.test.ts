@@ -43,7 +43,7 @@ interface Rig {
   toolCall: (name?: string) => void;
   /** Holds the next turn open until `cancel` arrives, then answers as a cancelled turn. */
   holdNextTurn: () => void;
-  created: () => Promise<{ record: { id: string } }>;
+  created: (launchedBy?: string) => Promise<{ record: { id: string } }>;
 }
 
 async function rig(presetId = 'default'): Promise<Rig> {
@@ -74,6 +74,7 @@ async function rig(presetId = 'default'): Promise<Rig> {
       const run = during;
       during = null;
       if (run) await run();
+      else if (text.includes('<notification_rule>')) emit({ type: 'assistant.end', text: '`NO_REPLY`.', final: true });
       if (hold) {
         hold = false;
         await new Promise<void>((resolve) => { release = resolve; });
@@ -106,8 +107,13 @@ async function rig(presetId = 'default'): Promise<Rig> {
       findModel: () => model,
       defaultModelReference: () => 'copilot/fake-model',
       reopenSession: async (options: { onEvent: (event: unknown) => void }) => {
-        emit = options.onEvent;
-        return fakeSession;
+        return {
+          ...fakeSession,
+          prompt: (text: string) => {
+            emit = options.onEvent;
+            return fakeSession.prompt(text);
+          },
+        };
       },
       closeSession: async () => undefined,
       deleteSession: async () => undefined,
@@ -115,13 +121,14 @@ async function rig(presetId = 'default'): Promise<Rig> {
     attachments: { textOf: async () => null } as never,
     secrets: { names: () => [] } as never,
   });
-  const created = async (): Promise<{ record: { id: string } }> => host.create({
+  const created = async (launchedBy?: string): Promise<{ record: { id: string } }> => host.create({
     scope,
     title: 'stale',
-    prompt: 'Start.',
+    prompt: launchedBy ? undefined : 'Start.',
     cwd: dataDir,
     backend: 'copilot',
     presetId,
+    launchedBy,
     wait: true,
   });
   return {
@@ -314,7 +321,14 @@ describe('the mid-turn plan reminder', () => {
 
   it('records a hidden boundary before a reminder reads status and updates the checklist', async () => {
     const r = await rig();
-    const { record: { id } } = await r.created();
+    const lead = (title: string, launchedBy?: string) => r.host.create({
+      scope: r.scope, title, kind: 'orchestrator', cwd: dataDir, backend: 'copilot', launchedBy,
+    });
+    const upstream = (await lead('Upstream')).record.id;
+    const coordinator = (await lead('Coordinator', upstream)).record.id;
+    const { record: { id } } = await r.created(coordinator);
+    const reports = (recipient: string, sender: string) => r.host.chat(recipient).items
+      .filter((item) => item.kind === 'user' && item.from === 'app' && item.sender?.sessionId === sender);
     const statusTool = 'mcp__howlness__openspec_status';
     const tickTool = 'mcp__howlness__todo_tick';
     r.host.writeTodos(id, seed(id));
@@ -332,7 +346,7 @@ describe('the mid-turn plan reminder', () => {
     await r.host.message(id, 'Finish the change.');
     await waitFor(() => r.host.planOf(id).todos[1]?.status === 'completed' && stateOf(r, id) === 'idle');
 
-    const events = r.published.mock.calls.map(([event]) => event);
+    const events = r.published.mock.calls.map(([event]) => event).filter((event) => event.sessionId === id);
     const answer = events.findIndex((event) => event.type === 'message.end' && event.text === 'The requested work is complete.');
     const boundary = events.findIndex((event) => event.type === 'message.user' && event.from === 'internal');
     const reminderRun = events.findIndex((event, index) => index > answer && event.type === 'run.start');
@@ -341,6 +355,10 @@ describe('the mid-turn plan reminder', () => {
     expect(reminderRun).toBeGreaterThan(boundary);
     expect(events.filter((event) => event.type === 'tool.start' && event.name === statusTool)).toHaveLength(2);
     expect(events.some((event) => event.type === 'message.end' && event.text === 'Acknowledged the reminder.')).toBe(false);
+    expect(events.slice(answer).filter((event) => event.type === 'run.end').map(({ reason, quiet }) => ({ reason, quiet }))).toEqual([
+      { reason: 'done', quiet: undefined },
+      { reason: 'done', quiet: true },
+    ]);
 
     r.timeline.flush(id);
     const saved = new TimelineStore().list(id);
@@ -354,6 +372,7 @@ describe('the mid-turn plan reminder', () => {
       { kind: 'tool', name: tickTool },
     ]);
     expect(r.host.chat(id).lastPrompt).toBe('Finish the change.');
+    await waitFor(() => reports(coordinator, id).length > 0 && stateOf(r, coordinator) === 'idle');
     r.during(async () => r.reply('The retry finished.'));
     await r.host.retry(id);
     await waitFor(() => stateOf(r, id) === 'idle');
@@ -361,7 +380,35 @@ describe('the mid-turn plan reminder', () => {
       { kind: 'user', text: 'Finish the change.' },
       { kind: 'assistant', text: 'The retry finished.' },
     ]);
+    await waitFor(() => reports(coordinator, id).some((item) => item.kind === 'user' && item.text.includes('The retry finished.')));
+    expect(reports(coordinator, id)).toMatchObject([
+      { text: expect.stringContaining('The requested work is complete.') },
+      { text: expect.stringContaining('The retry finished.') },
+    ]);
+    await waitFor(() => r.published.mock.calls.filter(([event]) => event.type === 'run.end' && event.sessionId === coordinator).length >= 2);
+    expect(r.published.mock.calls.map(([event]) => event)
+      .filter((event) => event.type === 'run.end' && event.sessionId === coordinator)).toMatchObject([
+      { reason: 'done', quiet: true },
+      { reason: 'done', quiet: true },
+    ]);
+    expect(reports(upstream, coordinator)).toEqual([]);
   }, 30_000);
+
+  it('still announces a meaningful briefing in reply to an automatic report', async () => {
+    const r = await rig();
+    const { record: { id } } = await r.created();
+    r.published.mockClear();
+    r.during(async () => r.reply('SonarQube found a regression that needs a decision.'));
+    await r.host.message(id, 'howlness: A session finished its turn.', [], {
+      from: 'app', sender: { sessionId: 'child', title: 'SonarQube' },
+    });
+    await waitFor(() => stateOf(r, id) === 'idle');
+    const ends = r.published.mock.calls.map(([event]) => event)
+      .filter((event) => event.type === 'run.end').filter((event) => event.sessionId === id);
+    expect(ends).toHaveLength(1);
+    expect(ends[0]?.quiet).toBeUndefined();
+    expect(r.host.record(id)?.lastResult).toBe('SonarQube found a regression that needs a decision.');
+  });
 
   it('reminds once, naming the next step, when four tools ran since the plan — and the turn-end nudge still follows', async () => {
     const r = await rig();

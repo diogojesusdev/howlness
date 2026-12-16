@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SessionSummary, TimelineItem } from '@howlness/protocol';
+import { QUIET_REPLY, type SessionSummary, type TimelineItem } from '@howlness/protocol';
 import {
   archiveRefusal,
   childReport,
@@ -7,7 +7,6 @@ import {
   isAppNotification,
   lastAssistantText,
   notificationRule,
-  QUIET_REPLY,
   configureRefusal,
   LeadLocks,
   leadRole,
@@ -280,7 +279,7 @@ describe('child-finished reports', () => {
       { kind: 'user', id: 'u1', at: NOW, text: 'Do it', from: 'orchestrator' },
       { kind: 'assistant', id: 'a1', at: NOW, text: 'It is done.' },
     ]);
-    reports.ended('launched', 'done', null);
+    reports.ended({ sessionId: 'launched', runId: 'first', reason: 'done' });
     // A queued message starts the next turn before the report is written: its text is not the result.
     items.get('launched')!.push({ kind: 'user', id: 'u2', at: NOW, text: 'next' }, { kind: 'assistant', id: 'a2', at: NOW, text: 'Other turn' });
     await vi.advanceTimersByTimeAsync(20);
@@ -289,9 +288,35 @@ describe('child-finished reports', () => {
       text: 'howlness: The session "Title launched" (`launched`) for orch finished its turn.\n\nIts last message:\n> It is done.\n\nEXTRA launched',
       about: 'launched',
     }]);
-    reports.ended('plain', 'done', null);
+    reports.ended({ sessionId: 'plain', runId: 'first', reason: 'done' });
     await vi.advanceTimersByTimeAsync(20);
     expect(sent).toHaveLength(1);
+  });
+
+  it('reports each real run once and leaves new subscriptions for the next real result', async () => {
+    vi.useFakeTimers();
+    const { reports, sent, items } = setup();
+    items.set('launched', [{ kind: 'assistant', id: 'a1', at: NOW, text: 'Same result.' }]);
+    const first = { sessionId: 'launched', runId: 'first', reason: 'done' } as const;
+    reports.ended(first);
+    await vi.advanceTimersByTimeAsync(20);
+
+    reports.asked('launched', 'work');
+    reports.ended({ ...first, runId: 'reminder', quiet: true });
+    reports.ended(first);
+    expect(reports.isAsked('launched', 'work')).toBe(true);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(sent.map(({ to }) => to)).toEqual(['orch']);
+
+    items.set('launched', [{ kind: 'assistant', id: 'a2', at: NOW, text: 'Same result.' }]);
+    const second = { ...first, runId: 'second' };
+    reports.ended(second);
+    reports.ended(second);
+    reports.ended(first);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(sent.map(({ to }) => to)).toEqual(['orch', 'orch', 'work']);
+    expect(sent[1]?.text).toBe(sent[0]?.text);
+    expect(reports.isAsked('launched', 'work')).toBe(false);
   });
 });
 

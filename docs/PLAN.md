@@ -520,6 +520,9 @@ boundary. A running Copilot ACP prompt cannot receive it in flight: the engine k
 interrupting. A session message never replaces an answer to a question or approval. Delivered messages and reports
 keep their sender in the chat; the user queue keeps its own count and order.
 
+Completion notices are sent once per run. Silent plan reminders and no-op replies to automatic reports still update
+the session when they end, but do not send a completion notice or use up a pending subscription to its next result.
+
 Capabilities per workspace (Phase 5, after the capability tools):
 
 | # | Question | Decision |

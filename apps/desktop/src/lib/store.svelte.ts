@@ -276,6 +276,7 @@ class Store {
   #toastId = 0;
   #booted = false;
   #bootId: string | null = null;
+  #endedRuns = new Set<string>();
   /** Prompts on screen before the engine confirmed them: clientId → the row the page drew for it. */
   #pending = new Map<string, 'history' | 'queue'>();
   /** Files carried by a queued prompt whose turn is starting, kept until the `message.user` row that shows it arrives. */
@@ -867,6 +868,11 @@ class Store {
         return;
       }
       case 'run.end': {
+        if (event.runId) {
+          const key = `${event.sessionId}:${event.runId}`;
+          if (this.#endedRuns.has(key)) return;
+          this.#endedRuns.add(key);
+        }
         if (isSelected) {
           this.streaming = { text: '', thinking: '' };
           // Every queued prompt that starts its own turn has had its `message.user` row by now (a turn that is over
@@ -882,7 +888,7 @@ class Store {
             session.awaitsApproval = false;
           }
         }
-        if (event.reason === 'done' && event.sessionId !== this.sessionId) {
+        if (event.reason === 'done' && !event.quiet && event.sessionId !== this.sessionId) {
           const name = session?.title ?? 'A session';
           this.#notify(event.sessionId, notifyTitle('finished', session), name);
         }

@@ -395,6 +395,8 @@ test('keeps the completed answer visible during a silent checklist reminder and 
   await waitForAssistant(page, 'mock provider');
   const answer = page.locator('[data-answer]', { hasText: 'mock provider' });
   await expect(answer).toBeVisible();
+  const processHeads = page.locator('.hl-process-head');
+  const originalProcessCount = await processHeads.count();
   expect(sockets).toHaveLength(1);
 
   const at = new Date().toISOString();
@@ -428,6 +430,7 @@ test('keeps the completed answer visible during a silent checklist reminder and 
   await staleRead.promise;
   send({ type: 'message.user', text: '', from: 'internal' });
   send({ type: 'run.start' });
+  send({ type: 'run.end', runId: 'original', reason: 'done' });
   for (const tool of tools) send({ type: 'tool.start', ...tool });
   send({ type: 'plan', plan });
   releaseRead.resolve();
@@ -436,15 +439,58 @@ test('keeps the completed answer visible during a silent checklist reminder and 
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
   await expect(page.getByTitle('1 of 1 steps done')).toBeVisible();
   await expect(answer).toBeVisible();
-  await expect(page.locator('.hl-process-head')).toHaveCount(0);
+  await expect(processHeads).toHaveCount(originalProcessCount);
   await page.screenshot({ path: testInfo.outputPath('answer-during-reminder.png') });
-  send({ type: 'run.end', reason: 'done' });
+  send({ type: 'run.end', reason: 'done', quiet: true });
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await expect(answer).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(answer).toBeVisible();
   await expect(page.getByTitle('1 of 1 steps done')).toBeVisible();
-  await expect(page.locator('.hl-process-head')).toHaveCount(0);
+  await expect(processHeads).toHaveCount(originalProcessCount);
+  expect(pageErrors).toEqual([]);
+});
+
+test('notifies the desktop bridge once for each real background run', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const scope = await ensureScope();
+  const created = await fetch(`${ENGINE}/api/scopes/${scope.id}/orchestrator`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  expect(created.ok).toBe(true);
+  const { session: { id: sessionId, title } } = await created.json() as { session: { id: string; title: string } };
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(`${ENGINE.replace('http:', 'ws:')}/events?*`, (socket) => {
+    socket.connectToServer();
+    sockets.push(socket);
+  });
+  await openScope(page);
+  await expect.poll(() => sockets.length).toBe(1);
+  const notices = await page.evaluateHandle(() => {
+    const received: Array<{ title: string; body: string }> = [];
+    Object.assign(window, { howlness: { notify: (title: string, body: string) => received.push({ title, body }), setCounts: () => undefined } });
+    return received;
+  });
+
+  const at = new Date().toISOString();
+  let seq = 10_000;
+  const send = (event: object) => sockets[0].send(JSON.stringify({ sessionId, seq: seq++, at, ...event }));
+  const end = { type: 'run.end', reason: 'done' };
+  send({ ...end, runId: 'first' });
+  send({ ...end, runId: 'first' });
+  send({ type: 'run.start', runId: 'reminder' });
+  send({ ...end, runId: 'reminder', quiet: true });
+  send({ type: 'run.start', runId: 'second' });
+  send({ ...end, runId: 'first' });
+  send({ ...end, runId: 'second' });
+  send({ ...end, runId: 'second' });
+  send({ type: 'notice', level: 'info', text: 'All synthetic events delivered' });
+
+  await expect(page.getByText('All synthetic events delivered')).toBeVisible();
+  const real = { title: 'howlness — Orchestrator finished', body: title };
+  expect(await notices.jsonValue()).toEqual([real, real]);
   expect(pageErrors).toEqual([]);
 });
 

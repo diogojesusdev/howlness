@@ -1,4 +1,4 @@
-import type { SessionKind, SessionSummary, TimelineItem } from '@howlness/protocol';
+import { isQuietReply, QUIET_REPLY, type EngineEvent, type SessionKind, type SessionSummary, type TimelineItem } from '@howlness/protocol';
 
 /**
  * How sessions coordinate other sessions (the orchestrator tools in
@@ -10,8 +10,6 @@ import type { SessionKind, SessionSummary, TimelineItem } from '@howlness/protoc
 
 /** The first word of a message the app sends a coordinator, so it can tell them from the user's. */
 export const APP_MESSAGE_PREFIX = 'howlness:';
-/** What a coordinator answers to a notification that needs nothing from the user; the chat folds that turn away. */
-export const QUIET_REPLY = 'NO_REPLY';
 
 /** True for an app message that only tells a coordinator something happened (a report or a question), not a handoff. */
 export const isAppNotification = (text: string): boolean => text.trimStart().startsWith(APP_MESSAGE_PREFIX);
@@ -329,7 +327,7 @@ export function renameRefusal(by: { id: string; scopeId: string }, target: Coord
 export function lastAssistantText(items: TimelineItem[]): string {
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index]!;
-    if (item.kind === 'assistant' && item.text.trim() && item.text.trim() !== QUIET_REPLY) return item.text.trim();
+    if (item.kind === 'assistant' && item.text.trim() && !isQuietReply(item.text)) return item.text.trim();
   }
   return '';
 }
@@ -419,15 +417,13 @@ export interface ReporterDeps {
   delayMs?: number;
   /** Leads that hear every failure of this session, whatever turn it is (watch_session, notify_me, message_session by a lead). */
   failureWatchers?(childId: string): string[];
-  /** Identifies one failure of a session (the end of the turn that failed), so it is reported once however many ways lead to it. */
-  failureKey?(childId: string): string;
   /** Appended to a failure report for a lead: what it can do about it (retry_session, resume_session, the cap). */
   failureExtra?(childId: string, leadId: string, reason: 'error' | 'interrupted'): string;
 }
 
 /**
  * Tells coordinators when a session they started or messaged ends a turn. An
- * orchestrator hears every turn of the sessions it launched. Any session (an
+ * orchestrator hears every reportable turn of the sessions it launched. Any session (an
  * orchestrator by default, others when they ask with notify_me or
  * watch_session) hears the one next turn it subscribed to, in any scope.
  */
@@ -436,8 +432,8 @@ export class CoordinatorReports {
   /** child id → the sessions that hear its next turn end. */
   #asked = new Map<string, Set<string>>();
   #contributors: ReportContributor[] = [];
-  /** `child|lead|failure` already reported, so one failure is one message. */
-  #reported = new Set<string>();
+  #endedRuns = new Set<string>();
+  #reportedInterruptions = new Set<string>();
 
   constructor(deps: ReporterDeps) {
     this.#deps = deps;
@@ -470,11 +466,11 @@ export class CoordinatorReports {
     return this.#asked.get(targetId)?.has(byId) ?? false;
   }
 
-  /** Who hears about the turn of `childId` that just ended (and forgets the one-off ask). */
-  coordinatorsOf(childId: string): string[] {
+  /** Who hears about the turn of `childId` that just ended (normally consuming the one-off ask). */
+  coordinatorsOf(childId: string, consumeAsk = true): string[] {
     const child = this.#deps.record(childId);
     const asked = [...(this.#asked.get(childId) ?? [])];
-    this.#asked.delete(childId);
+    if (consumeAsk) this.#asked.delete(childId);
     if (!child) return [];
     const out: string[] = [];
     const launcher = child.launchedBy ? this.#deps.record(child.launchedBy) : null;
@@ -492,10 +488,18 @@ export class CoordinatorReports {
    * now, before a queued message starts the next turn; the final text is read
    * a moment later, once the last assistant item has landed.
    */
-  ended(childId: string, reason: TurnEndReason, error: string | null): void {
-    const targets = this.coordinatorsOf(childId);
+  ended(event: Omit<Extract<EngineEvent, { type: 'run.end' }>, 'type' | 'seq' | 'at'>): void {
+    const { sessionId: childId, runId, reason, quiet, error } = event;
+    // Check before taking one-off subscriptions: a repeated end must not take a new turn's listener.
+    if (runId) {
+      const key = `${childId}:${runId}`;
+      if (this.#endedRuns.has(key)) return;
+      this.#endedRuns.add(key);
+    }
+    if (quiet && reason !== 'error') return;
+    const targets = this.coordinatorsOf(childId, !quiet);
     if (reason === 'error') this.#addWatchers(childId, targets);
-    this.#notify(childId, targets, reason, error);
+    this.#notify(childId, targets, reason, error ?? null);
   }
 
   /**
@@ -503,6 +507,8 @@ export class CoordinatorReports {
    * launched or watch it hear it, as for any failure. No lead is told of a turn the user stopped.
    */
   interrupted(childId: string): void {
+    if (this.#reportedInterruptions.has(childId)) return;
+    this.#reportedInterruptions.add(childId);
     const targets: string[] = [];
     const child = this.#deps.record(childId);
     const launcher = child?.launchedBy ? this.#deps.record(child.launchedBy) : null;
@@ -520,16 +526,6 @@ export class CoordinatorReports {
   }
 
   #notify(childId: string, targets: string[], reason: TurnEndReason, error: string | null): void {
-    const failed = reason === 'error' || reason === 'interrupted';
-    if (failed) {
-      const key = this.#deps.failureKey?.(childId) ?? '';
-      targets = targets.filter((id) => {
-        const mark = `${childId}|${id}|${reason}|${key}`;
-        if (this.#reported.has(mark)) return false;
-        this.#reported.add(mark);
-        return true;
-      });
-    }
     if (!targets.length) return;
     const child = this.#deps.summary(childId);
     if (!child) return;
