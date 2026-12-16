@@ -1629,10 +1629,15 @@ class Store {
     full: boolean;
     enabled: boolean;
     waitText: string | null;
+    /** The skill the stage runs with (the engine resolved it), pre-selected for the session; null = none. */
+    skill: string | null;
   } | null>(null);
 
-  /** Opens the draft composer with a stage's composed prompt in it, ready to edit and send. */
-  openStageDraft(input: { scopeId: string; change: string; stage: string; prompt: string; fullPrompt: string; followUp: string | null; enabled: boolean; waitText: string | null }): void {
+  /**
+   * Opens the draft composer with a stage's composed prompt in it, ready to edit and send. The stage's skill comes
+   * pre-selected: a stage session runs with the skill the stage needs, so the picker shows it instead of "auto".
+   */
+  openStageDraft(input: { scopeId: string; change: string; stage: string; prompt: string; fullPrompt: string; followUp: string | null; enabled: boolean; waitText: string | null; skill: string | null }): void {
     this.navEpoch++;
     this.stageDraft = { ...input, full: false };
     this.draftChange = null;
@@ -1640,6 +1645,7 @@ class Store {
     this.sessionId = null;
     this.tab = 'workspace';
     this.scopeView = 'sessions';
+    this.picks = { ...this.picks, skills: input.skill ? [input.skill] : [] };
     this.composerPrefill = { sessionId: null, text: input.prompt };
   }
 
@@ -1669,6 +1675,8 @@ class Store {
       {
         prompt,
         ...(pending.followUp && !pending.full ? { followUp: true } : {}),
+        // A stage runs one skill: the one picked in the composer, else the stage's own (the engine resolves it).
+        ...(this.picks.skills.length === 1 ? { skill: this.picks.skills[0] } : {}),
         presetId: this.picks.presetId,
         model: this.picks.model,
         thinking: this.picks.thinking,

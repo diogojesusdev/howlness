@@ -10,6 +10,7 @@ import QuickArchive from './QuickArchive.svelte';
 import StepMenu, { type StepMenuItem } from './StepMenu.svelte';
 import { checkNames, ChangeWatch, openStageDraft, setReviewOverride, startNext } from './openspec.svelte';
 import { actionHint, menuActions, STEPS, stepState, stepSub } from './steps';
+import { stageActionLabel, stageIconName } from './stageStyle';
 
 /**
  * Where a change stands and what can run next, after MAI Workstation's step
@@ -86,14 +87,15 @@ function pick(action: StageAction) {
 function menuItems(step: OpenSpecStep): StepMenuItem[] {
   if (!detail) return [];
   const items: StepMenuItem[] = menuActions(detail.actions, step, detail.next?.name, checkNames.names(scopeId, detail.id)).map((action) => ({
-    label: action.name,
+    label: stageActionLabel(action.name),
     icon: action.icon,
+    iconName: stageIconName(action.name),
     hint: actionHint(action),
     disabled: !action.enabled && !action.running,
     title: action.running
-      ? `${action.name} is ${action.running.state === 'needs' ? 'waiting for you' : 'running'}: open its session`
+      ? `${stageActionLabel(action.name)} is ${action.running.state === 'needs' ? 'waiting for you' : 'running'}: open its session`
       : action.enabled
-        ? action.followUp ? `${action.followUp.reason}: starts a follow-up session` : `Start ${action.name}`
+        ? action.followUp ? `${action.followUp.reason}: starts a follow-up session` : `Start ${stageActionLabel(action.name)}`
         : action.waitText ?? 'not available yet',
     run: () => pick(action),
   }));

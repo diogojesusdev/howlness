@@ -396,6 +396,8 @@ export async function openStageDraft(scopeId: string, change: string, stage: str
     followUp: preview.followUp?.reason ?? null,
     enabled: preview.enabled,
     waitText: preview.waitText,
+    // The stage's skill, so the composer shows the session will run with it rather than with "auto".
+    skill: preview.skill,
   });
 }
 

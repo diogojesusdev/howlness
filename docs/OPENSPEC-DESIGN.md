@@ -640,8 +640,12 @@ pieces for deeper browsing (a `log` tab, the version tag, the custom-stage edito
 
 **4.6 Human summary.** A `Summary` stage (`summary.ts`, step Propose, extra, 📝, needs the proposal) runs the new
 builtin skill `openspec-human-summary` (MAI's, Figma removed; text in `builtin.ts`, since core cannot import the
-feature). **Deviation:** MAI wrote it with a one-shot model call into its own state folder; howlness starts a normal
-tagged session (so it is visible, steerable and costed) that writes `openspec/changes/<id>/summary.md`, next to the
+feature). The action reads **Generate Human Summary** (`stageActionLabel` in the desktop's `stageStyle.ts`) and is
+drawn with the app's `sparkles` icon instead of the emoji, while the stored stage name stays `Summary` for the tags,
+saved skill/template choices and settings; opening it puts its prompt in the draft composer with the skill its preview
+resolved pre-selected (the picker then shows what the session runs with, not `auto`, and the send passes it on).
+**Deviation:** MAI wrote it with a one-shot model call into its own state folder; howlness starts a normal tagged
+session (so it is visible, steerable and costed) that writes `openspec/changes/<id>/summary.md`, next to the
 artifacts and in git (reviewers see it in the PR). Staleness is MAI's source hash: the prompt carries
 `{summary sources}` (sha1 of the change's .md/.yaml files except the summary, plus the main specs its deltas change,
 line endings ignored) and asks the agent to end the file with `<!-- sources: <hash> -->`; `ChangeDetail.humanSummary`

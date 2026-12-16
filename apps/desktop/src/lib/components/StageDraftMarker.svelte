@@ -2,6 +2,7 @@
 import Button from '../ui/Button.svelte';
 import Icon from '../components/Icon.svelte';
 import { store } from '../store.svelte';
+import { stageActionLabel } from '../openspec/stageStyle';
 
 /**
  * What is about to start, over the composer that holds its prompt: the stage and the change, whether it will send a
@@ -15,7 +16,7 @@ const pending = $derived(store.stageDraft);
   <div class="hl-stage-draft" role="status">
     <Icon name="play" size={12} />
     <span class="hl-stage-draft-text">
-      This starts <strong>{pending.stage}</strong> <span class="hl-stage-draft-change">{pending.change}</span>
+      This starts <strong>{stageActionLabel(pending.stage)}</strong> <span class="hl-stage-draft-change">{pending.change}</span>
       {#if pending.followUp}
         · as a <strong>follow-up</strong>: {pending.followUp}
       {:else}
@@ -30,7 +31,7 @@ const pending = $derived(store.stageDraft);
     {#if !pending.enabled && pending.waitText}
       <span class="hl-stage-draft-wait" title={pending.waitText}>{pending.waitText}</span>
     {/if}
-    <button type="button" class="hl-stage-draft-cancel" aria-label={`Do not start ${pending.stage}`} title="Close this draft: nothing was created"
+    <button type="button" class="hl-stage-draft-cancel" aria-label={`Do not start ${stageActionLabel(pending.stage)}`} title="Close this draft: nothing was created"
       onclick={() => store.cancelDraft()}>×</button>
   </div>
 {/if}

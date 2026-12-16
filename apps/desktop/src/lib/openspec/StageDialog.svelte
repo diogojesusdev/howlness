@@ -12,6 +12,7 @@ import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { previewStage, startStage } from './openspec.svelte';
 import { contextSelectFields, contextSelectName, contextSelectValue, contextSelectValues } from './stageContext';
+import { stageActionLabel, stageIconName } from './stageStyle';
 
 /**
  * Start a stage of a change: the composed prompt (editable), notes, and the
@@ -101,10 +102,10 @@ function resetPrompt() {
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') onClose(); }} />
 
 <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-  <div class="hl-modal os-dialog" role="dialog" aria-modal="true" aria-label={`Start ${stage} for ${change}`}>
+  <div class="hl-modal os-dialog" role="dialog" aria-modal="true" aria-label={`Start ${stageActionLabel(stage)} for ${change}`}>
     <header class="hl-modal-head">
-      <Icon name="play" size={14} />
-      <h2>{stage} <span class="os-id">{change}</span></h2>
+      <Icon name={stageIconName(stage) ?? 'play'} size={14} />
+      <h2>{stageActionLabel(stage)} <span class="os-id">{change}</span></h2>
       <IconButton icon="x" label="Close" onclick={onClose} />
     </header>
     <div class="hl-modal-body">
@@ -162,7 +163,7 @@ function resetPrompt() {
         <div class="os-dialog-foot">
           <Button onclick={onClose}>Cancel</Button>
           <Button variant="save" disabled={starting || !preview.enabled || !prompt.trim()} onclick={() => void start()}>
-            {#if starting}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}Start {stage}
+            {#if starting}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}Start {stageActionLabel(stage)}
           </Button>
         </div>
       {/if}

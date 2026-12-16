@@ -2,6 +2,7 @@
 import Button from '../ui/Button.svelte';
 import type { ChangeDetail } from '@howlness/protocol';
 import { reviewedFiles, reviewTitle } from './reviewed.svelte';
+import { stageActionLabel } from './stageStyle';
 
 /**
  * The files of the change as one folded row, MAI Workstation's FilesRow:
@@ -33,7 +34,7 @@ const chips = $derived.by((): Chip[] => {
     covered.add(detail.humanSummary.path);
     out.push({
       id: 'summary', label: 'summary', dir: false, stale: detail.humanSummary.stale,
-      title: detail.humanSummary.stale ? `${detail.humanSummary.path} (out of date: the artifacts changed after it was written; run Summary again)` : detail.humanSummary.path,
+      title: detail.humanSummary.stale ? `${detail.humanSummary.path} (out of date: the artifacts changed after it was written; run ${stageActionLabel('Summary')} again)` : detail.humanSummary.path,
     });
   }
   for (const doc of detail.documents) {

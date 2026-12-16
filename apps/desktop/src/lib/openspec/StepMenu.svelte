@@ -2,10 +2,14 @@
 import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import Icon from '../components/Icon.svelte';
+import type { IconName } from '../icons';
   export interface StepMenuItem {
     label: string;
     /** The little icon before the label (an emoji or a symbol). */
     icon?: string | null;
+    /** The app's own icon instead of the emoji, for a stage the rest of the app already draws with one. */
+    iconName?: IconName | null;
     hint?: string | null;
     disabled?: boolean;
     /** The tooltip, e.g. the reason the item cannot be used. */
@@ -48,7 +52,7 @@ function pick(item: StepMenuItem) {
       <Menu class="os-step-pop">
         {#each items as item (item.label)}
           <MenuItem disabled={item.disabled} title={item.title} onclick={() => pick(item)}>
-            <span class="os-step-ico" aria-hidden="true">{item.icon ?? '▶'}</span>
+            <span class="os-step-ico" aria-hidden="true">{#if item.iconName}<Icon name={item.iconName} size={12} />{:else}{item.icon ?? '▶'}{/if}</span>
             <span>{item.label}</span>
             {#if item.hint}<span class="grow ws-faint small os-step-hint">{item.hint}</span>{/if}
           </MenuItem>
