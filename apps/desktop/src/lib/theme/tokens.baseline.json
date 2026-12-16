@@ -258,7 +258,7 @@
   },
   "lib/openspec/CheckResultReader.svelte": {
     "colour": 1,
-    "fontSize": 5,
+    "fontSize": 3,
     "zIndex": 1
   },
   "lib/openspec/FilesRow.svelte": {
@@ -322,7 +322,7 @@
   },
   "lib/theme/workspace.css": {
     "colour": 100,
-    "fontSize": 272,
+    "fontSize": 271,
     "zIndex": 17
   },
   "lib/ui/CollapseToggle.svelte": {

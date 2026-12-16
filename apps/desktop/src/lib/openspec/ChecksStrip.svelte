@@ -21,7 +21,7 @@ import { lastSeen, remember } from './lastSeen';
  * the checks never run side by side, as one can change the code another one
  * reads. The running check shows only a spinner (plus "waiting for you" when it asks), the ones waiting
  * show ⏳ and "queued #n". A running check opens its session, ✕ stops and
- * deletes it, ↩ opens the latest finished one.
+ * deletes it, and the document button opens what the finished run produced (the reader, which also leads to its session).
  */
 let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
 
@@ -215,9 +215,6 @@ async function run() {
                 label={`Open what ${check.name} produced`}
                 title={`Read what ${check.name} produced: its review file, or its session's answer when it wrote none. Quote a line range or the whole thing into your next message.`}
                 onclick={() => (reading = check.name)} />
-              <IconButton quiet icon="rotate-cw" size="sm" class="ws-check-last"
-                label={`Open the latest ${check.name} session`} title={`Open the latest ${check.name} session`}
-                onclick={() => void store.openSession(scopeId, lastSession(check)!)} />
             {/if}
             {#if check.running}
               {#if cancel?.name === check.name}

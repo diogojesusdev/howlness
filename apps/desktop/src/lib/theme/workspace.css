@@ -275,7 +275,6 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-check-move { display: inline-flex; gap: 2px; }
 .ws-check-cancel { display: inline-flex; align-items: center; gap: 4px; }
 .ws-check-cancel-btn { padding: 0 6px; }
-.ws-check-last { padding: 0 6px; }
 .ws-check-cancel-btn:hover:not(:disabled) { color: #ff8a80; border-color: #ff8a80; }
 .ws-check-move .ws-btn-tiny { padding: 0 5px; font-size: 9px; }
 .ws-checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

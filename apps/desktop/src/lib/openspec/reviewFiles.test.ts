@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeReviewDoc } from '@howlness/protocol';
-import { describeReview, orderReviews, parseReviewName, reviewWhen, splitReviews, stepReview } from './reviewFiles';
+import type { ChangeReviewDoc, SessionSummary } from '@howlness/protocol';
+import { describeReview, groupReviews, orderReviews, parseReviewName, reviewSession, reviewWhen, splitReviews, stepReview } from './reviewFiles';
 
 const NOW = new Date(2026, 11, 7, 18, 0);
 const doc = (name: string, at: string | Date, extra: Partial<ChangeReviewDoc> = {}): ChangeReviewDoc => ({
@@ -98,5 +98,38 @@ describe('stepReview', () => {
     expect(stepReview(entries, 'a-20261207-1000-code-review.md', -1)?.doc.name).toBe('a-20261207-1000-code-review.md');
     expect(stepReview(entries, null, 1)?.doc.name).toBe('a-20261207-1000-code-review.md');
     expect(stepReview([], null, 1)).toBeNull();
+  });
+});
+
+describe('groupReviews', () => {
+  it('separates repos, newest review first inside each, and puts the repo reviewed last on top', () => {
+    const list = orderReviews([
+      doc('frontend-20261207-1000-full.md', local(12, 7, 10, 0)),
+      doc('backend-20261207-1100-full.md', local(12, 7, 11, 0)),
+      doc('frontend-20261207-1200-full.md', local(12, 7, 12, 0)),
+      doc('delta-20261207-0900-delta.md', local(12, 7, 9, 0)),
+    ], NOW);
+    const groups = groupReviews(list);
+    expect(groups.map((group) => group.title)).toEqual(['frontend', 'backend', 'Delta review']);
+    expect(groups[0]!.entries.map((entry) => entry.doc.name)).toEqual(['frontend-20261207-1200-full.md', 'frontend-20261207-1000-full.md']);
+  });
+});
+
+describe('reviewSession', () => {
+  const session = (id: string, createdAt: string, extra: Record<string, unknown> = {}) =>
+    ({ id, scopeId: 'ws', createdAt, updatedAt: createdAt, state: 'idle', openspec: { change: 'c', stage: 'Code review' }, ...extra }) as unknown as SessionSummary;
+  const review = doc('x.md', '2026-12-07T10:30:00Z');
+
+  it('finds the review session that was alive when the file was written, newest first', () => {
+    const early = session('early', '2026-12-07T09:00:00Z', { updatedAt: '2026-12-07T09:30:00Z' });
+    const mine = session('mine', '2026-12-07T10:00:00Z', { lastTurnEndedAt: '2026-12-07T10:31:00Z', updatedAt: '2026-12-07T10:31:00Z' });
+    expect(reviewSession([early, mine], review, 'ws', 'c')?.id).toBe('mine');
+  });
+
+  it('says nothing when the session is gone, belongs to another change or is not a review', () => {
+    const other = session('other', '2026-12-07T10:00:00Z', { openspec: { change: 'd', stage: 'Code review' }, updatedAt: '2026-12-07T10:31:00Z' });
+    const apply = session('apply', '2026-12-07T10:00:00Z', { openspec: { change: 'c', stage: 'Apply' }, updatedAt: '2026-12-07T10:31:00Z' });
+    expect(reviewSession([other, apply], review, 'ws', 'c')).toBeNull();
+    expect(reviewSession([], review, 'ws', 'c')).toBeNull();
   });
 });

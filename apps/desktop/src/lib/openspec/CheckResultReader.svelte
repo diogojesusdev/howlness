@@ -6,11 +6,9 @@ import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import Select from '../ui/Select.svelte';
-import Tab from '../ui/Tab.svelte';
-import { tick } from 'svelte';
+import { tick, untrack } from 'svelte';
 import { fetchChangeReviews, fetchReviewText } from './envApi';
-import { orderReviews, splitReviews, stepReview, type ReviewEntry } from './reviewFiles';
+import { groupReviews, orderReviews, reviewSession, stepReview, type ReviewEntry, type ReviewGroup } from './reviewFiles';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -60,72 +58,112 @@ function copyName(): void {
   void navigator.clipboard?.writeText(picked.name).then(() => store.toast('info', 'File name copied'), () => store.toast('error', 'Could not copy the file name'));
 }
 
-const source = $derived(picked ? picked.name : answer || files.length ? '' : 'check');
-const label = $derived(picked?.repo || picked?.name || '');
 /** The review files, newest first, with the labels the reader shows instead of file names. */
 const entries = $derived(orderReviews(files));
-const split = $derived(splitReviews(entries));
+/** One group per code repo, newest first inside it: the first review of a group is the current one, the rest were replaced. */
+const groups = $derived(groupReviews(entries));
+/** The order the list is drawn in, which `[` and `]` and the arrow keys follow. */
+const shownOrder = $derived(groups.flatMap((group) => group.entries));
 const current = $derived(entries.find((entry) => entry.doc.name === picked?.name) ?? null);
-const olderValue = $derived(split.older.some((entry) => entry.doc.name === picked?.name) ? picked!.name : '');
+const currentGroup = $derived(groups.find((group) => group.entries.some((entry) => entry.doc.name === picked?.name)) ?? null);
+/** The sessions, to find the one that wrote the newest review of each repo (null once it is deleted). */
+const sessions = $derived(store.app?.sessions ?? []);
+/** Older reviews of a repo fold away after this many, unless the picked one is among them. */
+const SHOWN_PER_REPO = 3;
+let unfolded = $state<Record<string, boolean>>({});
 
-async function load(): Promise<void> {
-  loading = true;
-  failure = null;
-  if (!usesReviewFiles) {
-    await readAnswer();
-    loading = false;
-    return;
+/**
+ * The props as values: the window coming back into view refreshes the app's state, which hands this component a new
+ * `check` object (and a new `detail` behind `change`). An effect reading those would start over each time and put up
+ * "Reading…" over a document that did not change. Only what the reader is about restarts it.
+ */
+const readKey = $derived(`${scopeId}\n${change}\n${check.name}`);
+let seq = 0;
+
+/**
+ * Reads the reviews. The first read shows "Reading…". A background read (the window coming back) shows nothing: it
+ * swaps in the new list, or the new text of the open review, only when it differs from what is on screen.
+ */
+async function load(background = false): Promise<void> {
+  // A quiet read never cancels the first one (it would leave "Reading…" up); a first read or a pick cancels a quiet one.
+  if (background && loading) return;
+  const mine = background ? seq : ++seq;
+  if (!background) {
+    loading = true;
+    failure = null;
   }
   try {
+    if (!usesReviewFiles) {
+      const next = await fetchAnswer();
+      if (mine !== seq) return;
+      if (next !== answer) answer = next;
+      return;
+    }
     const listing = await fetchChangeReviews(scopeId, change);
-    files = listing.reviews;
+    if (mine !== seq) return;
+    if (JSON.stringify(listing.reviews) !== JSON.stringify(files)) files = listing.reviews;
+    if (background) {
+      const open = picked ? files.find((file) => file.name === picked!.name) : null;
+      if (open) await read(open, true);
+      return;
+    }
     const newest = orderReviews(files)[0];
     if (newest) await read(newest.doc);
-    else await readAnswer();
+    else {
+      const next = await fetchAnswer();
+      if (mine === seq) answer = next;
+    }
   } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
+    if (!background && mine === seq) failure = error instanceof Error ? error.message : String(error);
   } finally {
-    loading = false;
+    if (!background && mine === seq) loading = false;
   }
 }
 
-async function read(file: ChangeReviewDoc): Promise<void> {
-  picked = file;
-  selection = '';
-  text = '';
-  loading = true;
+async function read(file: ChangeReviewDoc, background = false): Promise<void> {
+  if (!background) {
+    picked = file;
+    selection = '';
+    text = '';
+    loading = true;
+  }
   try {
-    const read = await fetchReviewText(scopeId, change, file.name);
-    if (picked?.name === file.name) text = read.text;
+    const result = await fetchReviewText(scopeId, change, file.name);
+    if (picked?.name !== file.name) return;
+    if (result.text !== text) text = result.text;
+    // The listing may say it went out of date (or no longer): keep the open file's facts in step without redrawing the text.
+    if (background && JSON.stringify(picked) !== JSON.stringify(file)) picked = file;
   } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
+    if (!background) failure = error instanceof Error ? error.message : String(error);
   } finally {
-    loading = false;
+    if (!background) loading = false;
   }
 }
 
-/** No file: the finished check session's own answer is what it produced. */
-async function readAnswer(): Promise<void> {
-  picked = null;
-  text = '';
-  selection = '';
+/** A check that wrote no file: its finished session's own answer is what it produced. */
+async function fetchAnswer(): Promise<string> {
   const sessionId = check.run.kind === 'never' ? null : check.run.sessionId;
-  if (!sessionId) return;
-  loading = true;
-  try {
-    const chat = await api.get<ChatPayload>(`/api/sessions/${encodeURIComponent(sessionId)}/chat`);
-    const last = [...chat.items].reverse().find((item) => item.kind === 'assistant');
-    answer = last && last.kind === 'assistant' ? last.text : '';
-  } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
-  } finally {
-    loading = false;
-  }
+  if (!sessionId) return '';
+  const chat = await api.get<ChatPayload>(`/api/sessions/${encodeURIComponent(sessionId)}/chat`);
+  const last = [...chat.items].reverse().find((item) => item.kind === 'assistant');
+  return last && last.kind === 'assistant' ? last.text : '';
 }
 
 $effect(() => {
-  void load();
+  void readKey;
+  untrack(() => void load());
 });
+
+// Coming back to the window: look again, quietly. It rarely changes while the reader is open.
+function refreshInBackground(): void {
+  if (!document.hidden) void load(true);
+}
+
+/** Opens the session that wrote a review and leaves the reader, which sits over the chat. */
+function goToSession(sessionId: string): void {
+  void store.openSession(scopeId, sessionId);
+  onClose();
+}
 
 /** The selection inside the document, for "Quote selection". */
 function readSelection(): void {
@@ -162,7 +200,7 @@ function quoteSelection(): void {
 
 /** Moves to a newer (-1) or older (+1) review; `focus` keeps the keyboard on the chip it lands on. */
 function step(by: number, focus = false): void {
-  const next = stepReview(entries, picked?.name ?? null, by);
+  const next = stepReview(shownOrder, picked?.name ?? null, by);
   if (!next || next.doc.name === picked?.name) return;
   void read(next.doc);
   if (focus) void tick().then(() => navEl?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
@@ -193,18 +231,26 @@ function onKeydown(event: KeyboardEvent): void {
 }
 </script>
 
-{#snippet fileTab(entry: ReviewEntry)}
+{#snippet reviewRow(group: ReviewGroup, entry: ReviewEntry, index: number)}
   {@const on = entry.doc.name === picked?.name}
-  <Tab variant="sub" role="tab" selected={on} aria-selected={on} tabindex={on ? 0 : -1} class="crr-tab"
-    title={`${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''}\n${entry.whenFull}\n${entry.doc.name}${entry.doc.stale ? '\nOut of date: the code changed after it was written' : ''}`}
-    onclick={() => void read(entry.doc)}>
-    <span class="crr-t">{entry.title}</span>
-    {#if entry.when}<span class="crr-w">{entry.when}</span>{/if}
-    {#if entry.doc.stale}<span class="crr-dot" role="img" aria-label="out of date"></span>{/if}
-  </Tab>
+  {@const newest = index === 0}
+  {@const writer = newest ? reviewSession(sessions, entry.doc, scopeId, change) : null}
+  <div class="crr-rowline">
+    <button type="button" role="tab" class="crr-row" class:on class:old={!newest} aria-selected={on} tabindex={on ? 0 : -1}
+      title={`${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''}\n${entry.whenFull}\n${entry.doc.name}${newest ? '' : `\nReplaced by a newer review of ${group.title}`}${newest && entry.doc.stale ? '\nOut of date: the code changed after it was written' : ''}`}
+      onclick={() => void read(entry.doc)}>
+      <span class="crr-w">{entry.when || entry.doc.name}</span>
+      {#if newest && group.entries.length > 1}<span class="crr-latest">latest</span>{/if}
+      {#if newest && entry.doc.stale}<span class="crr-dot" role="img" aria-label="out of date"></span>{/if}
+    </button>
+    {#if writer}
+      <IconButton quiet size="sm" icon="arrow-up-right" label={`Go to the session that wrote this ${group.title} review`} onclick={() => goToSession(writer.id)} />
+    {/if}
+  </div>
 {/snippet}
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onfocus={refreshInBackground} />
+<svelte:document onvisibilitychange={refreshInBackground} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -217,8 +263,12 @@ function onKeydown(event: KeyboardEvent): void {
         <span class="crr-meta" title={`${picked.name} · ${current.whenFull}`}>
           <strong>{current.title}</strong>{#if current.subtitle}<span class="ws-faint">&nbsp;·&nbsp;{current.subtitle}</span>{/if}{#if current.when}<span class="ws-faint">&nbsp;·&nbsp;{current.when}</span>{/if}
         </span>
-        {#if entries.length > 1 && current === entries[0]}<Chip tone="ok" title="The most recent review">latest</Chip>{/if}
-        {#if picked.stale}<Chip tone="warn" title={`The code changed after this was written${picked.changedAt ? ` (${new Date(picked.changedAt).toLocaleString()})` : ''}: it may not describe the current code.`}>out of date</Chip>{/if}
+        {#if currentGroup && current === currentGroup.entries[0]}
+          {#if currentGroup.entries.length > 1}<Chip tone="ok" title={`The most recent review of ${currentGroup.title}`}>latest</Chip>{/if}
+          {#if picked.stale}<Chip tone="warn" title={`The code changed after this was written${picked.changedAt ? ` (${new Date(picked.changedAt).toLocaleString()})` : ''}: it may not describe the current code.`}>out of date</Chip>{/if}
+        {:else if currentGroup}
+          <Chip title={`A newer review of ${currentGroup.title} replaced this one`}>replaced</Chip>
+        {/if}
         <IconButton quiet size="sm" icon="copy" label={`Copy the file name (${picked.name})`} onclick={copyName} />
       {:else}
         <span class="ws-faint small">its session's answer: this check wrote no file</span>
@@ -226,40 +276,44 @@ function onKeydown(event: KeyboardEvent): void {
       <span class="grow"></span>
       <IconButton quiet icon="x" label="Close the result" onclick={onClose} />
     </header>
-    {#if entries.length > 1}
-      <div class="crr-nav" bind:this={navEl}>
-        <div class="crr-files" role="tablist" aria-label="Reviews this check wrote, newest first. [ and ] move between them." onkeydown={onNavKeydown}>
-          {#each split.recent as entry (entry.doc.name)}
-            {@render fileTab(entry)}
-          {/each}
-        </div>
-        {#if split.older.length}
-          <div class="crr-older">
-            <Select ariaLabel={`Older reviews (${split.older.length})`} placeholder={`Older (${split.older.length})`} searchPlaceholder="Filter older reviews…"
-              value={olderValue} options={split.older.map((entry) => ({
-                value: entry.doc.name,
-                label: `${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''}${entry.doc.stale ? ' · out of date' : ''}`,
-                hint: entry.when,
-                keywords: entry.doc.name,
-              }))} onchange={(name) => { const next = entries.find((entry) => entry.doc.name === name); if (next) void read(next.doc); }} />
+    <div class="crr-main">
+      {#if entries.length > 1}
+        <!-- One block per code repo, its reviews newest first: only the first is current, the older ones are struck through. -->
+        <nav class="crr-rail" bind:this={navEl}>
+          <div role="tablist" aria-orientation="vertical" aria-label="Reviews this check wrote, by repo, newest first. [ and ] move between them." onkeydown={onNavKeydown}>
+            {#each groups as group (group.key)}
+              {@const folded = group.entries.length > SHOWN_PER_REPO + 1 && !unfolded[group.key] && !group.entries.slice(SHOWN_PER_REPO).some((entry) => entry.doc.name === picked?.name)}
+              {@const listed = folded ? group.entries.slice(0, SHOWN_PER_REPO) : group.entries}
+              <section class="crr-group" aria-label={group.title}>
+                <h4 class="crr-repo" title={group.subtitle ? `${group.title} · ${group.subtitle}` : group.title}>
+                  <span class="crr-repo-name">{group.title}</span>{#if group.subtitle}<span class="crr-repo-sub">{group.subtitle}</span>{/if}
+                </h4>
+                {#each listed as entry, index (entry.doc.name)}
+                  {@render reviewRow(group, entry, index)}
+                {/each}
+                {#if folded}
+                  <button type="button" class="crr-more" onclick={() => (unfolded = { ...unfolded, [group.key]: true })}>{group.entries.length - SHOWN_PER_REPO} older</button>
+                {/if}
+              </section>
+            {/each}
           </div>
+        </nav>
+      {/if}
+      <!-- Selecting text with the mouse is what offering "Quote selection" listens to; the body is read, not operated. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="crr-body" bind:this={body} onmouseup={readSelection} aria-label={`${check.name} result`}>
+        {#if loading}
+          <p class="ws-faint small"><Spinner size={11} />Reading…</p>
+        {:else if failure}
+          <p class="banner banner-error">{failure}</p>
+        {:else if picked}
+          <Markdown text={text} />
+        {:else if answer}
+          <pre class="crr-answer">{answer}</pre>
+        {:else}
+          <p class="ws-faint small">Nothing to show: this run wrote no file and its session left no answer.</p>
         {/if}
       </div>
-    {/if}
-    <!-- Selecting text with the mouse is what offering "Quote selection" listens to; the body is read, not operated. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="crr-body" bind:this={body} onmouseup={readSelection} aria-label={`${check.name} result`}>
-      {#if loading}
-        <p class="ws-faint small"><Spinner size={11} />Reading…</p>
-      {:else if failure}
-        <p class="banner banner-error">{failure}</p>
-      {:else if picked}
-        <Markdown text={text} />
-      {:else if answer}
-        <pre class="crr-answer">{answer}</pre>
-      {:else}
-        <p class="ws-faint small">Nothing to show: this run wrote no file and its session left no answer.</p>
-      {/if}
     </div>
     <footer class="crr-foot">
       {#if selection}
@@ -280,14 +334,27 @@ function onKeydown(event: KeyboardEvent): void {
   .crr-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
   .crr-head h3 { margin: 0; font-size: 13px; font-weight: 700; flex: none; }
   .crr-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); padding-left: 10px; border-left: 1px solid var(--border-strong); }
-  .crr-nav { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px 10px; flex: none; border-bottom: 1px solid var(--border-strong); }
-  .crr-files { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; flex: 1 1 420px; }
-  .crr-files :global(.crr-tab) { min-width: 0; max-width: 240px; gap: 6px; padding: 5px 10px; font-size: 12px; }
-  .crr-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .crr-w { flex: none; font: 11px var(--mono); color: var(--faint); }
-  .crr-files :global(.crr-tab.active .crr-w) { color: var(--muted); }
-  .crr-dot { flex: none; width: 6px; height: 6px; background: var(--warn); }
-  .crr-older { flex: 0 1 220px; min-width: 150px; padding-bottom: 4px; }
+  .crr-main { display: flex; gap: 8px; flex: 1 1 auto; min-height: 0; }
+  .crr-main .crr-body { flex: 1 1 0; min-width: 0; }
+  /* The list of reviews: a block per repo, so which review belongs to which repo is never a guess. */
+  .crr-rail { flex: none; width: 210px; overflow-y: auto; padding-right: 2px; }
+  .crr-group { display: grid; gap: 1px; padding: 0 0 8px; }
+  .crr-repo { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin: 0; padding: 4px 6px; border-bottom: 1px solid var(--border-strong); font-size: 1em; font-weight: 700; color: var(--text); }
+  .crr-repo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crr-repo-sub { flex: none; font-size: .8em; font-weight: 400; color: var(--faint); }
+  .crr-rowline { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .crr-row { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 6px; border: 0; border-left: 2px solid transparent; background: transparent; color: var(--text); font: inherit; font-size: .95em; text-align: left; cursor: pointer; }
+  .crr-row:hover { background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
+  .crr-row:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+  .crr-row.on { border-left-color: var(--primary); background: var(--surface-highlight); }
+  /* A newer review of the same repo replaced it: struck through and quieter, still readable. */
+  .crr-row.old .crr-w { text-decoration: line-through; color: var(--faint); }
+  .crr-row.old.on .crr-w { color: var(--muted); }
+  .crr-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .9em; }
+  .crr-latest { flex: none; font-size: .8em; letter-spacing: .03em; color: var(--ok); }
+  .crr-dot { flex: none; width: 6px; height: 6px; margin-left: auto; background: var(--warn); }
+  .crr-more { justify-self: start; margin-left: 8px; padding: 2px 6px; border: 0; background: transparent; color: var(--faint); font: inherit; font-size: .9em; cursor: pointer; }
+  .crr-more:hover { color: var(--text); }
   .crr-body { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface-panel); user-select: text; }
   .crr-body:focus-visible { outline: 1px solid var(--info); outline-offset: 1px; }
   .crr-answer { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }

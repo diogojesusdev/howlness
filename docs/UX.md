@@ -84,6 +84,11 @@ the thing being read get emphasis.
   arrived late or a turn finished. Keep scroll position per thread and fold state as the user left it.
 - **Never blank on refresh.** A panel keeps its old content while it reloads; an empty response that looks like
   "everything is gone" is ignored until confirmed. A remounted card keeps its last state.
+- **A refresh is quiet.** Coming back to the window (alt+tab) reloads what an open reader or modal shows in the
+  background: no "Reading…", and the view is touched only when the content really differs. Key effects on the
+  identity of what is shown (scope, change, check), never on an object the app re-creates on every refresh.
+- **A list of versions is grouped by what they version.** Reviews, runs and the like are one block per repo, newest
+  first; a newer one replaces the older, which stay readable but struck through and dimmed.
 - **Show the work honestly.** The final reply stays visible; folding is for steps, never for the answer. When
   something failed, say why in one sentence, in the row where it failed.
 - **Optimistic and immediate.** A sent prompt appears at once, before the engine confirms it. A click reacts in the

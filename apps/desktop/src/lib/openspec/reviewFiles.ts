@@ -1,4 +1,4 @@
-import type { ChangeReviewDoc } from '@howlness/protocol';
+import type { ChangeReviewDoc, SessionSummary } from '@howlness/protocol';
 
 /**
  * What the review reader shows for a review file, instead of its raw name. A Code review run writes
@@ -90,4 +90,50 @@ export function stepReview(entries: ReviewEntry[], from: string | null, by: numb
   const index = entries.findIndex((entry) => entry.doc.name === from);
   if (index < 0) return entries[0]!;
   return entries[Math.max(0, Math.min(entries.length - 1, index + by))]!;
+}
+
+/** The reviews of one code repo (or the delta review over all of them), newest first: only the first is current. */
+export interface ReviewGroup {
+  key: string;
+  title: string;
+  subtitle: string;
+  entries: ReviewEntry[];
+}
+
+/**
+ * One group per code repo, in the order of their newest review (what was reviewed last is on top), each group newest
+ * first. A review that is not the first of its group has been replaced by a newer one of the same repo. The delta
+ * review (one file over every repo) is a group of its own.
+ */
+export function groupReviews(entries: ReviewEntry[]): ReviewGroup[] {
+  const groups = new Map<string, ReviewGroup>();
+  for (const entry of entries) {
+    const key = entry.kind === 'delta' ? '\0delta' : entry.title.toLowerCase();
+    const group = groups.get(key);
+    if (group) group.entries.push(entry);
+    else groups.set(key, { key, title: entry.title, subtitle: entry.subtitle, entries: [entry] });
+  }
+  return [...groups.values()];
+}
+
+/** A finished review file lands a little after its session's last turn; this is how late still counts as that session's. */
+const WRITE_SLACK_MS = 60_000;
+
+/**
+ * The session that wrote a review: the review stage's session of this change whose time on the clock (start to its last
+ * activity) holds the moment the file was written. The newest such session wins; null when that session is gone (deleted)
+ * or no session matches. Matching by time is all there is: the file does not name its session.
+ */
+export function reviewSession(sessions: readonly SessionSummary[], doc: ChangeReviewDoc, scopeId: string, change: string): SessionSummary | null {
+  const written = Date.parse(doc.at);
+  if (!Number.isFinite(written)) return null;
+  const candidates = sessions.filter((session) => {
+    if (session.scopeId !== scopeId || session.openspec?.change !== change || !/review/i.test(session.openspec?.stage ?? '')) return false;
+    const started = Date.parse(session.createdAt);
+    if (!Number.isFinite(started) || started > written + 5000) return false;
+    if (session.state === 'running' || session.state === 'needs') return true;
+    const ended = Math.max(Date.parse(session.lastTurnEndedAt ?? '') || 0, Date.parse(session.updatedAt) || 0);
+    return written <= ended + WRITE_SLACK_MS;
+  });
+  return candidates.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null;
 }
