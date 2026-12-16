@@ -1385,7 +1385,7 @@ class Store {
   /**
    * Changes the model/thinking/mode/preset/skills/tool-approval mode, on the live session when there is one.
    * A model picked while the turn is running does not touch the live session yet: the user
-   * is asked whether to interrupt, defer it or apply it now (`resolveModelSwitch`).
+   * is asked whether to interrupt it or defer the model to the next prompt (`resolveModelSwitch`).
    */
   async setPick(
     kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals',
@@ -1493,10 +1493,9 @@ class Store {
 
   /**
    * Answers the mid-turn model switch. `interrupt` stops the turn, switches and asks the
-   * agent to continue where it stopped; `defer` applies the model to the next prompt; `now`
-   * is the old behaviour, applying it to the live session immediately.
+   * agent to continue where it stopped; `defer` applies the model to the next prompt.
    */
-  async resolveModelSwitch(choice: 'interrupt' | 'defer' | 'now'): Promise<void> {
+  async resolveModelSwitch(choice: 'interrupt' | 'defer'): Promise<void> {
     const pending = this.modelSwitch;
     if (!pending) return;
     this.modelSwitch = null;
@@ -1504,11 +1503,6 @@ class Store {
     if (!id) return;
     if (choice === 'defer') {
       await this.setPick('model', pending.to, { modelTiming: 'defer', from: pending.from });
-      return;
-    }
-    if (choice === 'now') {
-      // The timing flag is also what stops `setPick` from asking the question again.
-      await this.setPick('model', pending.to, { modelTiming: 'now', from: pending.from });
       return;
     }
     // Abort, configure and retry, in that order: `configure` applies the model eagerly, and

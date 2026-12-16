@@ -748,26 +748,6 @@ test('asks what a mid-turn model switch should do, and defers it to the next pro
   expect((await liveModel()).pending).toBeNull();
 });
 
-test('applying the switch now closes the dialog and leaves the turn to the new model', async ({ page }) => {
-  await openScope(page);
-  await startSession(page, 'Say hello first.');
-  await waitForAssistant(page, 'mock provider');
-
-  await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming while I pick a model');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible({ timeout: 20_000 });
-
-  await pickModelWhileRunning(page, 'Mock Alt');
-  const dialog = page.getByRole('dialog', { name: 'Switch model mid-turn' });
-  await expect(dialog).toBeVisible();
-  // The regression this covers: answering the dialog reopened it, because the answer
-  // went through the same `setPick` that had armed it.
-  await dialog.getByRole('button', { name: /Apply now/ }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(modelPicker(page)).toContainText('mock-alt');
-  expect((await liveModel()).model).toContain('mock-alt');
-});
-
 test('drops and pastes attachments into the composer', async ({ page }) => {
   await openScope(page);
   await startSession(page, 'Say hello first.');

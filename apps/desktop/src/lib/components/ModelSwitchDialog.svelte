@@ -6,8 +6,8 @@ import Icon from './Icon.svelte';
 
 /**
  * Appears when the model is swapped while a turn is running. The swap is not applied
- * yet: the user says whether the running turn should be interrupted, whether the new
- * model should wait for the next prompt, or whether it should apply straight away.
+ * yet: the user says whether the running turn should be interrupted, or whether the new
+ * model should wait for the next prompt.
  */
 const pending = $derived(store.modelSwitch);
 const target = $derived(pending ? shortModel(pending.to) : '');
@@ -37,10 +37,6 @@ const previous = $derived(pending?.from ? shortModel(pending.from) : null);
         <button type="button" class="ms-choice" onclick={() => void store.resolveModelSwitch('defer')}>
           <span class="ms-choice-head"><Icon name="clock" size={13} /> Use it on the next prompt</span>
           <small>This turn finishes as it started. Your next message uses {target}.</small>
-        </button>
-        <button type="button" class="ms-choice" onclick={() => void store.resolveModelSwitch('now')}>
-          <span class="ms-choice-head"><Icon name="play" size={13} /> Apply now</span>
-          <small>Hands the running turn to {target} immediately, at whatever point it has reached.</small>
         </button>
       </div>
     </div>
