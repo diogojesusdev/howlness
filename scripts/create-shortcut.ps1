@@ -165,7 +165,7 @@ function Update-PinnedShortcuts() {
 }
 
 New-HowlnessShortcut 'howlness (dev)' '' 'howlness — development harness (OpenRouter)'
-New-HowlnessShortcut 'howlness (dev, mock)' '-Fake' 'howlness — development harness with the mock provider'
+New-HowlnessShortcut 'howlness (dev, mock)' '--fake' 'howlness — development harness with the mock provider'
 Update-PinnedShortcuts
 foreach ($stale in @($oldLauncher, $oldLog)) {
   if (Test-Path -LiteralPath $stale) {

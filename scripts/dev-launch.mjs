@@ -2,8 +2,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDevLoopOf } from './lib/dev-running.mjs';
 import { ensureDependencies } from './lib/installed-deps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -16,20 +18,40 @@ const readyFile = path.join(os.tmpdir(), `howlness-dev-${rootId}-${process.pid}.
 const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
 function isAlreadyRunning() {
-  const escapedRoot = root.replaceAll("'", "''");
-  const query = `$ErrorActionPreference = 'Stop'; try { $root = '${escapedRoot}'; `
-    + `$running = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" `
-    + `| Where-Object { $_.CommandLine -like '*dev-electron.mjs*' -and `
-    + `$_.CommandLine.IndexOf($root, [StringComparison]::OrdinalIgnoreCase) -ge 0 }; `
-    + `if ($running) { exit 2 } else { exit 0 } } catch { [Console]::Error.WriteLine($_); exit 3 }`;
+  // PowerShell only lists candidates; whether one is *this* checkout's loop is decided in JS (lib/dev-running.mjs).
+  const query = `$ErrorActionPreference = 'Stop'; try { `
+    + `Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" `
+    + `| Where-Object { $_.CommandLine -like '*dev-electron.mjs*' } `
+    + `| ForEach-Object { $_.CommandLine } } catch { [Console]::Error.WriteLine($_); exit 3 }`;
   const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', query], {
     encoding: 'utf8',
     windowsHide: true,
   });
   if (result.error) throw result.error;
-  if (result.status === 2) return true;
   if (result.status !== 0) throw new Error(result.stderr.trim() || `Process check exited with ${result.status}`);
-  return false;
+  return result.stdout.split(/\r?\n/).some((line) => isDevLoopOf(root, line));
+}
+
+// The app keeps running in the tray when its window is closed, so "already running" must still show the window.
+// Electron's single-instance lock does that: a second copy asks the running one to show its window, then quits.
+function showRunningWindow() {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE; // would start Electron as plain Node and show nothing
+  try {
+    const electronPath = createRequire(import.meta.url)('electron');
+    const child = spawn(electronPath, ['.'], {
+      cwd: path.join(root, 'apps', 'desktop'),
+      env,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.on('error', () => {});
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function wait(milliseconds) {
@@ -59,7 +81,9 @@ async function showFailure(error) {
 async function main() {
   fs.mkdirSync(logDir, { recursive: true });
   if (isAlreadyRunning()) {
-    console.log('howlness is already running. Use its tray icon to show or restart it.');
+    console.log(showRunningWindow()
+      ? 'howlness is already running; asking it to show its window.'
+      : 'howlness is already running. Use its tray icon to show or restart it.');
     return;
   }
 
