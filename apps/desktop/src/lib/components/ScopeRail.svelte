@@ -804,7 +804,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     ondragend={() => endSessionDrag()}>
     {#if selecting}
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} aria-label={stage ? session.title : undefined}
-        aria-description={stageTime} title={hoverTitle(session, session.title, stageTime ?? '')}
+        title={hoverTitle(session, session.title, stageTime ?? '')}
         onclick={() => toggleSelected(session.id)}>
         <span class="hz-sess-check" class:on={checked}>{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
         <span class="hz-sess-body">
@@ -836,7 +836,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         </button>
       {/if}
       <button type="button" class="hz-sess-open" aria-label={stage ? session.title : undefined}
-        aria-description={stageTime} title={hoverTitle(session, session.title, stageTime ?? '')}
+        title={hoverTitle(session, session.title, stageTime ?? '')}
         onclick={() => void openSession(scopeId, session)}>
         {#if worker}<Icon name="nested-under" size={12} class="hz-sess-arm" />{/if}
         <span class="hz-sess-mark">
