@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
-import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
+import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
 
 describe('binding repo instructions', () => {
   const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
@@ -33,6 +33,17 @@ describe('harnessSections', () => {
       const sections = harnessSections({ backend, presetPrompt: ' Do the thing. ' });
       expect(sections[0]).toBe(WORKING_PRINCIPLES);
       expect(sections[1]).toBe('Do the thing.');
+    }
+  });
+
+  it('tells a regular session on either backend to do the work itself, and leaves the lead sessions out', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const regular = harnessSections({ backend, solo: true }).join('\n');
+      expect(regular).toContain(SOLO_GUIDANCE);
+      expect(regular).toContain('do the work yourself');
+      expect(regular).toContain('new, developer or worktree session');
+      expect(harnessSections({ backend, lead: true }).join('\n')).not.toContain(SOLO_GUIDANCE);
+      expect(harnessSections({ backend }).join('\n')).not.toContain(SOLO_GUIDANCE);
     }
   });
 

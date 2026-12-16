@@ -11,6 +11,11 @@ export const NEXT_STEPS_GUIDANCE = 'When your reply ends by pointing the user at
   + 'Do not use it when you will simply carry out the next step yourself, or when there is nothing for the user to decide. '
   + 'Write your full answer as usual, question included: the call does not replace it.';
 
+/** Regular sessions do the work; handing it to a new session is the job of the orchestrator and the change master. */
+export const SOLO_GUIDANCE = 'In this session you do the work yourself: implement, fix and verify here (in this session\'s own worktree when the repo\'s rules ask for one). '
+  + 'Never end a turn by offering to start a new, developer or worktree session for work you could do yourself, and do not start or delegate to another session unless the user asks you to. '
+  + 'Offer next steps that run in this session ("Implement it", "Run the tests", "Leave it").';
+
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
   'Rich blocks are fenced code blocks whose info string is howl-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
@@ -152,6 +157,8 @@ export interface HarnessOptions {
   artifacts?: boolean;
   /** The session is the orchestrator or a change master: it can recover failed sessions. */
   lead?: boolean;
+  /** The session does its own work (every session but an orchestrator or change master): it is told not to hand it to a new session. */
+  solo?: boolean;
   /** Tool results arrive in the untrusted-data envelope (PI sessions only: the Copilot CLI's results cannot be wrapped). */
   untrusted?: boolean;
   /** The one-line state of skills, MCP servers, agents and CLI tools when the session starts (`capabilitySummary`). */
@@ -176,6 +183,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     options.rename ? NAME_GUIDANCE : '',
     pi && (options.ask ?? true) ? ASK_GUIDANCE : '',
     options.nextSteps ?? pi ? NEXT_STEPS_GUIDANCE : '',
+    options.solo ? SOLO_GUIDANCE : '',
     OUTPUT_GUIDANCE,
     RICH_GUIDANCE,
     options.plan ?? pi ? PLAN_GUIDANCE : '',

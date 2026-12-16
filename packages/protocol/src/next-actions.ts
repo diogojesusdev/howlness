@@ -330,11 +330,17 @@ export const defaultNextLabel = (action: NextAction): string => {
   return NEXT_ACTION_SPECS[action.kind].label;
 };
 
+/**
+ * Next-step kinds only a lead (orchestrator, change master) is told about: a regular session does the work itself, so
+ * it is not offered a way to hand it to a new session. The engine still accepts such a step if one arrives.
+ */
+export const LEAD_ONLY_NEXT_ACTIONS: readonly string[] = ['start_session'];
+
 /** The JSON-schema `action` property of `suggest_next_steps`, generated from the registry so the two never drift. */
-export function nextActionJsonSchema(): Record<string, unknown> {
-  const properties: Record<string, unknown> = { kind: { type: 'string', enum: OFFERED_ACTION_KINDS } };
-  for (const spec of Object.values(NEXT_ACTION_SPECS) as NextActionSpec[]) {
-    if (spec.internal) continue;
+export function nextActionJsonSchema(omit: readonly string[] = []): Record<string, unknown> {
+  const properties: Record<string, unknown> = { kind: { type: 'string', enum: OFFERED_ACTION_KINDS.filter((kind) => !omit.includes(kind)) } };
+  for (const [kind, spec] of Object.entries(NEXT_ACTION_SPECS) as Array<[string, NextActionSpec]>) {
+    if (spec.internal || omit.includes(kind)) continue;
     for (const [name, param] of Object.entries(spec.params)) {
       if (properties[name]) continue;
       properties[name] = param.type === 'boolean'
@@ -346,8 +352,8 @@ export function nextActionJsonSchema(): Record<string, unknown> {
 }
 
 /** One line per kind, for the tool description: `kind (param, param?)  summary`. */
-export function describeNextActions(): string {
-  return (Object.entries(NEXT_ACTION_SPECS) as Array<[string, NextActionSpec]>).filter(([, spec]) => !spec.internal).map(([kind, spec]) => {
+export function describeNextActions(omit: readonly string[] = []): string {
+  return (Object.entries(NEXT_ACTION_SPECS) as Array<[string, NextActionSpec]>).filter(([kind, spec]) => !spec.internal && !omit.includes(kind)).map(([kind, spec]) => {
     const params = Object.entries(spec.params).map(([name, param]) => (param.required ? name : `${name}?`)).join(', ');
     return `- ${kind} (${params}): ${spec.summary}`;
   }).join('\n');
