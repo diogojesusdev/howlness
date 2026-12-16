@@ -243,9 +243,7 @@ function stored(name: string) {
 </div>
 
 <style>
-  /* The left edge is only text, so it needs less room than the right, where Send and the pickers end: 4px in,
-     8px out, and 2px of bottom gutter. */
-  .ws-composer { padding: 8px 8px 2px 4px; gap: 4px; }
+  .ws-composer { padding: 4px 8px 2px 4px; gap: 4px; }
 
   /* The writing area takes the full row. Under it the pickers sit on the left and the column of buttons ends the line.
      The column, top to bottom: the meta line, then the paperclip/keys/Send row — the meta is read before the send,
@@ -253,9 +251,9 @@ function stored(name: string) {
   .hl-composer-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: 'editor editor' 'pickers end';
-    gap: 6px 8px; align-items: end;
+    gap: 4px 8px; align-items: end;
   }
-  .hl-composer-editor { grid-area: editor; min-width: 0; }
+  .hl-composer-editor { grid-area: editor; min-width: 0; --prompt-editor-padding: 1px; }
   .hl-composer-pickers { grid-area: pickers; min-width: 0; display: flex; }
   .hl-composer-end { grid-area: end; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
   .hl-composer-tools-row { display: flex; align-items: center; gap: 6px; }

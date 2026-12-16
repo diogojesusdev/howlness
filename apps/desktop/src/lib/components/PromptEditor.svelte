@@ -613,14 +613,14 @@ $effect(() => {
   .hl-editor-wrap { position: relative; }
   .hl-editor {
     min-height: 1.5em; /* Scrolls inside itself past ~40% of the window (less in a short one: the window minus what sits above and below the box), so the controls and footer stay on screen. */
-    max-height: clamp(56px, calc(100dvh - 430px), 40dvh); overflow-y: auto; padding: 4px 0;
+    max-height: clamp(56px, calc(100dvh - 430px), 40dvh); overflow-y: auto; padding: var(--prompt-editor-padding, 4px) 0;
     white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text;
     color: var(--text); font: var(--chat-prompt-size)/1.5 var(--chat);
   }
   /* A narrow window stacks the header above the chat and the pickers under the box: leave them more room. */
   @media (max-width: 700px) { .hl-editor { max-height: clamp(64px, calc(100dvh - 640px), 30dvh); } }
   .hl-editor[data-empty='true']::before {
-    content: attr(data-placeholder); position: absolute; left: 0; top: 4px; pointer-events: none; color: var(--faint, var(--muted));
+    content: attr(data-placeholder); position: absolute; left: 0; top: var(--prompt-editor-padding, 4px); pointer-events: none; color: var(--faint, var(--muted));
   }
   .hl-editor :global(.hl-pref-host) { display: inline; }
   .hl-editor :global(.hl-spot) {

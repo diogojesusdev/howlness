@@ -1254,7 +1254,7 @@ const contextPct = $derived.by(() => {
 /** The account's monthly Copilot quota, only for a session that runs on Copilot (a new one runs on the app's backend). */
 const quota = $derived(((draft ? store.app?.backend : session?.backend ?? store.app?.backend) === 'copilot') ? quotaMeter(store.app?.copilotQuota) : null);
 
-/** Where the header's Back goes: the session that started this one, or the lead that messaged it. */
+/** Where Back goes: the session that started this one, or the lead that messaged it. */
 const parent = $derived(session && store.app ? parentOf(session, store.app.sessions) : null);
 /**
  * The session that spawned this one as a sub-agent (`parentId`, which the engine sets for a `task` call and no
@@ -1346,16 +1346,6 @@ const kindLabel = $derived(session && !lead
             <Button quiet size="sm" icon="arrow-left" class="hl-return" aria-label={`Back to ${hookReturn.title}`}
               title={`Back to ${hookReturn.title}, the session this hook ran for`} onclick={() => void returnTo(hookReturn, true)}>
               <span class="hl-return-context"><span>{hookReturn.title}</span></span>
-            </Button>
-          {/if}
-          {#if parent && parent.session.id !== launcher?.id && parent.session.id !== hookReturn?.id}
-            <Button quiet size="sm" icon="arrow-left" class={`hl-return ${parentLead === 'orchestrator' ? 'orch' : parentLead === 'change master' ? 'master' : ''}`}
-              aria-label={parentLabel} title={`Back to ${parent.session.title}`}
-              onclick={() => void returnTo(parent.session)}>
-              <span class="hl-return-context">
-                {#if parentLead}<Icon name={parentLead === 'change master' ? 'target' : 'workflow'} size={12} />{/if}
-                <span>{parentLead === 'orchestrator' ? 'Orchestrator' : parentLead === 'change master' ? 'Change master' : parent.session.title}</span>
-              </span>
             </Button>
           {/if}
           {#if kindLabel}
@@ -1860,6 +1850,15 @@ const kindLabel = $derived(session && !lead
         <div class="hl-sr" role="status" aria-live="polite">{queueMoved}</div>
       </div>
     {/if}
+    {#if !draft && parent && parent.session.id !== launcher?.id && parent.session.id !== hookReturn?.id}
+      <div class="hl-return-row">
+        <Button size="sm" icon="arrow-left" class={`hl-return ${parentLead === 'orchestrator' ? 'orch' : parentLead === 'change master' ? 'master' : ''}`}
+          aria-label={parentLabel} title={`Back to ${parent.session.title}`} onclick={() => void returnTo(parent.session)}>
+          {#if parentLead}<Icon name={parentLead === 'change master' ? 'target' : 'workflow'} size={12} />{/if}
+          <span>{parentLabel}</span>
+        </Button>
+      </div>
+    {/if}
     <ModelSwitchDialog />
     <RewindDialog />
     {#if session}
@@ -1946,13 +1945,11 @@ const kindLabel = $derived(session && !lead
     padding: 2px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
     color: var(--bg); background: var(--lead); border: 1px solid var(--lead);
   }
-  /* Return navigation belongs beside the title, rather than with the toolbar actions. */
+  /* Sub-agent and hook context belongs beside the title, rather than with the toolbar actions. */
   .hl-kind-stack { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; }
   :global(.hl-launcher) { flex: none; color: var(--muted); }
   :global(.hl-launcher):hover { color: var(--text); }
   .hl-kind-stack :global(.hl-return) { flex: none; min-width: var(--ctl-sm); padding-inline: 4px; }
-  .hl-kind-stack :global(.hl-return.orch) { color: var(--lead-orchestrator-text); }
-  .hl-kind-stack :global(.hl-return.master) { color: var(--lead-master-text); }
   .hl-return-context { display: inline-flex; align-items: center; gap: 4px; }
   .hl-return-context > span { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
   /* The kind of session is a quiet tag: its glyph and name in a colour, no filled block. */
@@ -2023,6 +2020,11 @@ const kindLabel = $derived(session && !lead
   .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-fold-preview:hover { color: var(--text); }
   .hl-composer-wrap { display: grid; gap: 0; }
+  .hl-return-row { display: flex; min-width: 0; padding: 2px 4px; }
+  .hl-return-row :global(.hl-return) { min-width: 0; max-width: 100%; padding-inline: 8px; }
+  .hl-return-row :global(.hl-return.orch) { color: var(--lead-orchestrator-text); border-color: var(--lead-orchestrator); }
+  .hl-return-row :global(.hl-return.master) { color: var(--lead-master-text); border-color: var(--lead-master); }
+  .hl-return-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* A waiting question sits just under the live strip, where the reader is looking. It scrolls inside itself when the
      answer form is tall, so it never takes the whole window. */
   .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; }
