@@ -1171,7 +1171,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         promptGuidelines: [
           'Delegate work that is independent and does not fit in this conversation; keep decisions and verification here.',
           'Never invent preset, skill, model, effort or mode names: list_sessions returns the ones this scope offers.',
-          'Pick a preset that can do the job: list_sessions and your state say what each one cannot do (an explorer cannot change files or run commands). '
+          'Pick a preset that can do the job: list_sessions and your state say what each one cannot do. '
             + 'Never give a session work its preset refuses; start one that can.',
         ],
         parameters: schema({

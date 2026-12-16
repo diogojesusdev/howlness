@@ -106,7 +106,7 @@ describe('Copilot browser tools', () => {
 
   it('gives a read-only preset, or a host without a browser, no ui_* tools', async () => {
     const withBrowser = await makeHost(true);
-    const explorer = withBrowser.host.copilotMcpTools(await withBrowser.create('explorer')).tools().map((tool) => tool.name);
+    const explorer = withBrowser.host.copilotMcpTools(await withBrowser.create('read-only')).tools().map((tool) => tool.name);
     expect(explorer.some((name) => name.startsWith('ui_'))).toBe(false);
     const without = await makeHost(false);
     const plain = without.host.copilotMcpTools(await without.create('default')).tools().map((tool) => tool.name);

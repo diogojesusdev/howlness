@@ -255,7 +255,7 @@ describe('the stale-plan nudge', () => {
   }, 30_000);
 
   it('stays quiet for a preset without the plan tools', async () => {
-    const r = await rig('explorer');
+    const r = await rig('read-only');
     const session = await r.created();
     r.during(async () => {
       r.toolCall();
@@ -456,7 +456,7 @@ describe('the mid-turn plan reminder', () => {
   }, 30_000);
 
   it('never reminds a preset that cannot plan', async () => {
-    const r = await rig('explorer');
+    const r = await rig('read-only');
     const session = await r.created();
     r.host.writeTodos(session.record.id, seed(session.record.id));
     r.during(async () => {

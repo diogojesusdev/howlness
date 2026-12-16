@@ -1193,13 +1193,13 @@ export class SessionHost {
       title: `Hook · ${hook.name}`,
       kind: 'temporary',
       cwd,
-      presetId: hook.agent || (hook.tools === 'session' ? undefined : 'explorer'),
+      presetId: hook.agent || (hook.tools === 'session' ? undefined : 'read-only'),
       model: target.ref,
       thinking: hook.effort,
       ...(target.backend === 'openrouter' ? { contextLimit: hook.contextLimit } : {}),
       backend: target.backend,
       prompt: `${system}\n\n${prompt}`,
-      // `none` and `read-only` run the explorer preset, which has no tool that writes; `session` works like the session.
+      // `none` and `read-only` run the read-only preset, which has no tool that writes; `session` works like the session.
       approvals: hook.tools === 'session' ? parent?.approvals ?? null : 'safe',
       wait: true,
       from: 'hook',
@@ -5651,7 +5651,7 @@ export class SessionHost {
     const scope = this.#scopes.get(parent.record.scopeId);
     if (!scope) return { childId: '', ok: false, text: 'The scope of this session is gone.' };
     const name = request.name?.trim() || 'sub-agent';
-    const presetId = request.readOnly ? 'explorer' : (request.preset ?? 'explorer');
+    const presetId = request.readOnly ? 'read-only' : (request.preset ?? 'explorer');
     const backend: BackendId = parent.record.backend ?? 'openrouter';
     let choices: ReturnType<SessionHost['validChoices']>;
     try {

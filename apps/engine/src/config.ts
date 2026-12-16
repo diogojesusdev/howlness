@@ -161,8 +161,8 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'Do not do the hard work yourself: decide what needs doing, hand it to '
       + 'sessions that can do it, and report what comes back. Split the work so sessions can run independently, and choose the '
       + 'agent for each job with start_session: developer for implementation, explorer for research, code-reviewer for review; '
-      + 'your state and list_sessions say which agent each session runs and what each agent cannot do (an explorer cannot change '
-      + 'files or run commands), and which commands every session refuses. Never hand a session '
+      + 'your state and list_sessions say which agent each session runs and what each agent cannot do, '
+      + 'and which commands every session refuses. Never hand a session '
       + 'work its agent or those limits refuse: message one that can, or start one with an agent that can. '
       + 'add the skills a job needs with its skills argument. Write each prompt so it '
       + 'stands on its own: goal, context, files, constraints and definition of done. Use task when you need an answer inside '
@@ -183,13 +183,27 @@ export const BUILTIN_PRESETS: Preset[] = [
   {
     id: 'explorer',
     name: 'Explorer',
-    description: 'Read-only exploration and answers about the codebase.',
+    description: 'Exploration, research and answers about the codebase, with every tool available.',
     builtin: true,
+    color: '#7dcfff',
+    systemPromptAppend:
+      'You explore the codebase and research questions, and answer them. Reading and searching is the job: use the web tools '
+      + 'when the question is not about the code, and change files or run commands only when the task asks for it. '
+      + 'Cite files as path:line. '
+      + INSTRUCTIONS_ARE_BINDING,
+  },
+  {
+    // Not offered to pick: what a hook that may not change anything, and a read-only sub-agent, run on. The one preset
+    // that is a gate rather than a default, because those callers promise read-only.
+    id: 'read-only',
+    name: 'Read-only',
+    description: 'Reads files and searches; no tool that changes anything.',
+    builtin: true,
+    hidden: true,
     color: '#7dcfff',
     tools: ['read', 'grep', 'find', 'ls', 'read_my_notes', 'set_session_emoji', 'rename_session', 'read_session', 'read_session_artifacts'],
     systemPromptAppend:
-      'You explore the codebase and answer questions about it. You may only read files and search: no edits, no shell '
-      + 'commands that change anything. Cite files as path:line. '
+      'You read files and search: no edits, no shell commands that change anything. Cite files as path:line. '
       + INSTRUCTIONS_ARE_BINDING,
   },
 ];
