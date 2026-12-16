@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { ContextTier, CopilotStatus, ModelInfo } from '@howlness/protocol';
-import { exec, type ExecResult } from '../exec.js';
+import { buildCommand, pickBinary, resolveExecutable } from '../command.js';
+import { exec, type ExecOptions, type ExecResult } from '../exec.js';
 import { ensureDir } from '../store.js';
 import { paths } from '../paths.js';
 import type { SettingsStore } from '../config.js';
@@ -191,7 +192,7 @@ export class CopilotHost {
   async runCli(args: string[], cwd?: string, timeoutMs = 30_000): Promise<ExecResult | null> {
     const resolved = await this.#resolve();
     if (!resolved) return null;
-    return exec(resolved.command, [...resolved.args, ...args], { cwd, timeoutMs });
+    return runResolved(resolved, args, { cwd, timeoutMs });
   }
 
   async openSession(request: CopilotOpenRequest): Promise<CopilotSession> {
@@ -491,10 +492,8 @@ export class CopilotHost {
 
   async #version(resolved: ResolvedCommand): Promise<string | null> {
     if (resolved.fake) return process.env.HOWLNESS_COPILOT_VERSION?.trim() || '1.0.115-fake';
-    const result = await exec(resolved.command, [...resolved.args, '--version'], { timeoutMs: 15_000 });
-    const text = `${result.stdout}\n${result.stderr}`.trim();
-    const match = text.match(/(\d+\.\d+\.\d+(?:-[\w.]+)?)/);
-    return match ? match[1] : (text.split('\n')[0]?.trim().slice(0, 80) || null);
+    const result = await runResolved(resolved, ['--version'], { timeoutMs: 15_000 });
+    return copilotVersion(result);
   }
 
   async #resolve(): Promise<ResolvedCommand | null> {
@@ -509,19 +508,15 @@ export class CopilotHost {
       };
       return this.#resolved;
     }
-    const configured = this.#settings.get().copilot?.path?.trim();
-    if (configured && fs.existsSync(configured)) {
-      this.#resolved = commandFor(configured);
-      return this.#resolved;
-    }
-    const fromEnv = process.env.HOWLNESS_COPILOT_PATH?.trim();
-    if (fromEnv && fs.existsSync(fromEnv)) {
-      this.#resolved = commandFor(fromEnv);
-      return this.#resolved;
-    }
-    for (const candidate of candidatePaths()) {
-      if (candidate && fs.existsSync(candidate)) {
-        this.#resolved = commandFor(candidate);
+    const candidates = [
+      this.#settings.get().copilot?.path?.trim(),
+      process.env.HOWLNESS_COPILOT_PATH?.trim(),
+      ...candidatePaths(),
+    ];
+    for (const candidate of candidates) {
+      const executable = candidate ? resolveExecutable(candidate) : null;
+      if (executable) {
+        this.#resolved = commandFor(executable);
         return this.#resolved;
       }
     }
@@ -532,6 +527,18 @@ export class CopilotHost {
     }
     return null;
   }
+}
+
+/** The version a `copilot --version` run printed; null when it failed (its error text is not a version). */
+export function copilotVersion(result: ExecResult): string | null {
+  if (result.code !== 0 || result.killed) return null;
+  return /(\d+\.\d+\.\d+(?:-\w+(?:\.\w+)*)?)/.exec(`${result.stdout}\n${result.stderr}`)?.[1] ?? null;
+}
+
+/** Runs the resolved CLI with `args`; a `.cmd` shim goes through cmd.exe. */
+function runResolved(resolved: ResolvedCommand, args: string[], options: ExecOptions): Promise<ExecResult> {
+  const built = buildCommand(resolved.command, [...resolved.args, ...args]);
+  return exec(built.command, built.args, { ...options, windowsVerbatimArguments: built.verbatim || undefined });
 }
 
 function commandFor(executable: string): ResolvedCommand {
@@ -612,12 +619,26 @@ function wingetCopilotPaths(localAppData: string): string[] {
   return out;
 }
 
+/** The runnable path `where`/`which copilot` lists: an .exe, then a .cmd shim; the extensionless npm shim becomes its sibling. */
+export function pickWhichResult(
+  stdout: string,
+  platform: NodeJS.Platform = process.platform,
+  exists: (candidate: string) => boolean = fs.existsSync,
+): string | null {
+  const lines = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const picked = pickBinary(lines, platform);
+  if (picked && exists(picked)) return picked;
+  for (const line of lines) {
+    const executable = resolveExecutable(line, platform, exists);
+    if (executable) return executable;
+  }
+  return null;
+}
+
 async function whichCopilot(): Promise<string | null> {
   const command = process.platform === 'win32' ? 'where' : 'which';
   const result = await exec(command, ['copilot'], { timeoutMs: 10_000 });
-  if (result.code !== 0) return null;
-  const first = result.stdout.split(/\r?\n/).map((line) => line.trim()).find((line) => line.length > 0);
-  return first && fs.existsSync(first) ? first : null;
+  return result.code === 0 ? pickWhichResult(result.stdout) : null;
 }
 
 /** Read the last approval preview the ACP permission request showed (for tests/diagnostics). */

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { OpenSpecCliInfo, OpenSpecDoctorReport, ValidationIssue, ValidationItem, ValidationReport } from '@howlness/protocol';
+import { buildCommand, pickBinary } from '../../command.js';
 import { exec, type ExecOptions, type ExecResult } from '../../exec.js';
 
 /**
@@ -17,30 +18,6 @@ export const INSTALL_COMMAND = 'npm install -g @fission-ai/openspec@latest';
 const LOCATE_TIMEOUT = 10_000;
 const VERSION_TIMEOUT = 30_000;
 const RUN_TIMEOUT = 90_000;
-
-const isWindowsShim = (file: string) => /\.(cmd|bat)$/i.test(file);
-
-/** The binary to run among the lines of `where openspec`: on Windows an .exe, then a .cmd/.bat shim. */
-export function pickBinary(candidates: string[], platform: NodeJS.Platform = process.platform): string | null {
-  const lines = candidates.map((line) => line.trim()).filter(Boolean);
-  if (platform !== 'win32') return lines[0] ?? null;
-  return lines.find((line) => /\.exe$/i.test(line)) ?? lines.find(isWindowsShim) ?? null;
-}
-
-/** Quotes one argument for a cmd.exe command line; refuses anything cmd would interpret. */
-export function quoteCmdArg(arg: string): string {
-  if (/["%^&|<>!\r\n]/.test(arg)) throw new Error(`Refusing to pass ${JSON.stringify(arg)} to cmd.exe`);
-  return /[\s()]/.test(arg) || arg === '' ? `"${arg}"` : arg;
-}
-
-/** How to start `bin args…` without a shell. */
-export function buildCommand(bin: string, args: string[], platform: NodeJS.Platform = process.platform): { command: string; args: string[]; verbatim: boolean } {
-  if (platform === 'win32' && isWindowsShim(bin)) {
-    const line = [bin, ...args].map(quoteCmdArg).join(' ');
-    return { command: 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], verbatim: true };
-  }
-  return { command: bin, args: [...args], verbatim: false };
-}
 
 /** `2.3.0` from `openspec --version` or `openspec version --json`. */
 export function parseVersion(text: string): string | null {

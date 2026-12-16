@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecOptions, ExecResult } from '../../src/exec.js';
 import {
-  buildCommand,
   extractJson,
   OpenSpecCli,
   parseDoctor,
   parseValidation,
   parseVersion,
-  pickBinary,
-  quoteCmdArg,
   type Runner,
 } from '../../src/features/openspec/cli.js';
 import { capture } from './fixtures.js';
@@ -28,34 +25,6 @@ function fakeRunner(answers: Record<string, Partial<ExecResult>>, calls: Call[] 
     return { code: 0, stdout: '', stderr: '', ...(match ? answers[match] : { code: 1, stderr: `unknown: ${key}` }) };
   };
 }
-
-describe('command building', () => {
-  it('runs an .exe directly and a .cmd shim through cmd.exe with a quoted line', () => {
-    expect(buildCommand('C:\\tools\\openspec.exe', ['validate', '--all', '--json'], 'win32')).toEqual({
-      command: 'C:\\tools\\openspec.exe', args: ['validate', '--all', '--json'], verbatim: false,
-    });
-    expect(buildCommand('C:\\Program Files\\nodejs\\openspec.cmd', ['validate', 'harden-auth', '--json'], 'win32')).toEqual({
-      command: 'cmd.exe',
-      args: ['/d', '/s', '/c', '""C:\\Program Files\\nodejs\\openspec.cmd" validate harden-auth --json"'],
-      verbatim: true,
-    });
-    expect(buildCommand('/usr/local/bin/openspec', ['--version'], 'linux')).toEqual({ command: '/usr/local/bin/openspec', args: ['--version'], verbatim: false });
-  });
-
-  it('refuses arguments cmd.exe would interpret', () => {
-    for (const bad of ['a&b', 'x|y', '%PATH%', 'q"uote', 'a^b', 'line\nbreak']) expect(() => quoteCmdArg(bad)).toThrow(/Refusing/);
-    expect(quoteCmdArg('plain')).toBe('plain');
-    expect(quoteCmdArg('with space')).toBe('"with space"');
-  });
-
-  it('prefers the .exe, then a .cmd shim, from `where` (never the extensionless sh shim)', () => {
-    const where = ['C:\\npm\\openspec', 'C:\\npm\\openspec.cmd', 'C:\\bin\\openspec.exe', ''];
-    expect(pickBinary(where, 'win32')).toBe('C:\\bin\\openspec.exe');
-    expect(pickBinary(where.filter((line) => !line.endsWith('.exe')), 'win32')).toBe('C:\\npm\\openspec.cmd');
-    expect(pickBinary(['C:\\npm\\openspec'], 'win32')).toBeNull();
-    expect(pickBinary(['/usr/bin/openspec'], 'linux')).toBe('/usr/bin/openspec');
-  });
-});
 
 describe('parsing the captured CLI 2.3 output', () => {
   it('reads versions from --version and version --json', () => {

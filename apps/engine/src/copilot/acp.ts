@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { buildCommand } from '../command.js';
 import { withNodeMode } from '../runtime.js';
 
 /**
@@ -233,32 +234,17 @@ export class AcpClient {
 
 /**
  * Spawn the CLI. On Windows an npm shim (`copilot.cmd`) cannot be spawned
- * directly, so a shell command is used for those; the winget install is an
- * `.exe` and is the common case.
+ * directly, so it runs through cmd.exe; the winget install is an `.exe`.
  */
 export function spawnAcp(options: AcpClientOptions): ReturnType<typeof spawn> {
-  const extraArgs = options.args ?? [];
-  const env = withNodeMode(options.command, { ...process.env, ...options.env });
-  const cwd = options.cwd;
-  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(options.command)) {
-    const parts = [options.command, ...extraArgs, '--acp', '--stdio'];
-    return spawn('cmd.exe', ['/d', '/s', '/c', parts.map(quoteWindows).join(' ')], {
-      cwd,
-      env,
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  }
-  return spawn(options.command, [...extraArgs, '--acp', '--stdio'], {
-    cwd,
-    env,
+  const built = buildCommand(options.command, [...(options.args ?? []), '--acp', '--stdio']);
+  return spawn(built.command, built.args, {
+    cwd: options.cwd,
+    env: withNodeMode(options.command, { ...process.env, ...options.env }),
     windowsHide: true,
+    windowsVerbatimArguments: built.verbatim || undefined,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-}
-
-function quoteWindows(value: string): string {
-  return /[\s"]/g.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value;
 }
 
 /** Full command line used for logging/status, e.g. `copilot --acp --stdio`. */
