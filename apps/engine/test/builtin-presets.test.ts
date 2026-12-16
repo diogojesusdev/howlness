@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_PRESETS } from '../src/config.js';
+import { BUILTIN_PRESETS, ORCHESTRATOR_PROMPT } from '../src/config.js';
 
 describe('built-in presets', () => {
   it('limit no tool: only the hidden read-only preset, which hooks and read-only sub-agents run on, has a tool list', () => {
@@ -7,5 +7,29 @@ describe('built-in presets', () => {
     expect(limited).toEqual(['read-only']);
     expect(BUILTIN_PRESETS.find((preset) => preset.id === 'read-only')?.hidden).toBe(true);
     expect(BUILTIN_PRESETS.find((preset) => preset.id === 'explorer')?.tools).toBeUndefined();
+  });
+
+  it('tells the Orchestrator to delegate the work: read-only exploration for itself, every change to a session, with a brief', () => {
+    const prompt = BUILTIN_PRESETS.find((preset) => preset.id === 'orchestrator')?.systemPromptAppend ?? '';
+    expect(prompt).toBe(ORCHESTRATOR_PROMPT);
+    // Its own work.
+    expect(prompt).toContain('You do not do the work');
+    expect(prompt).toContain('fast and read-only');
+    // What belongs to a session.
+    for (const change of ['editing or writing files', 'committing', 'pushing', 'opening a pull request', 'landing']) expect(prompt).toContain(change);
+    expect(prompt).toContain('belongs to a session, never to you');
+    // The procedure: reuse a session, else start one, chosen for the job, with a brief that stands alone.
+    expect(prompt).toContain('message_session');
+    expect(prompt).toContain('start_session');
+    for (const choice of ['developer for implementation', 'skills', 'model and effort', 'mode', 'approvals', 'worktree']) expect(prompt).toContain(choice);
+    expect(prompt).toContain('stands on its own');
+    expect(prompt).toContain('definition of done');
+    expect(prompt).toContain('End your turn');
+    // The rules it already had.
+    for (const rule of ['at most 3 sessions', 'Rename'.toLowerCase(), 'link_sessions', 'howlness:', 'NO_REPLY']) expect(prompt.toLowerCase()).toContain(rule.toLowerCase());
+    // It never tells the session to make the change itself.
+    expect(prompt).not.toContain('smallest correct');
+    expect(prompt).not.toMatch(/\b(implement and verify|verify it here)\b/);
+    expect(prompt.split('\n').length).toBeGreaterThan(8);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
-import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
+import { contextHeader, harnessBlock, harnessSections, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
 
 describe('binding repo instructions', () => {
   const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
@@ -45,6 +45,26 @@ describe('harnessSections', () => {
       expect(harnessSections({ backend, lead: true }).join('\n')).not.toContain(SOLO_GUIDANCE);
       expect(harnessSections({ backend }).join('\n')).not.toContain(SOLO_GUIDANCE);
     }
+  });
+
+  it('gives a lead session working principles that delegate the change, and keeps the rest of them', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const lead = harnessSections({ backend, lead: true });
+      const regular = harnessSections({ backend });
+      expect(lead[0]).toBe(LEAD_WORKING_PRINCIPLES);
+      expect(regular[0]).toBe(WORKING_PRINCIPLES);
+      expect(lead[0]).not.toBe(regular[0]);
+      expect(lead[0]).toContain('Delegate the change, do not make it');
+      expect(lead[0]).toContain('Start the session or send the message now');
+      expect(lead[0]).not.toContain('Make the smallest correct change');
+      expect(lead[0]).not.toContain('I\'ll run the tests');
+      expect(regular[0]).toContain('Make the smallest correct change');
+      expect(regular[0]).not.toContain('Delegate the change');
+    }
+    // Everything else a lead is told is shared, in particular checking a fact before stating it.
+    const strip = (text: string) => text.split('\n').filter((line) => !line.startsWith('- Make the smallest') && !line.startsWith('- Delegate the change') && !line.startsWith('- Act, do not announce'));
+    expect(strip(LEAD_WORKING_PRINCIPLES)).toEqual(strip(WORKING_PRINCIPLES));
+    expect(LEAD_WORKING_PRINCIPLES).toContain('Investigate before you assert');
   });
 
   it('keeps PI-only tool guidance away from Copilot', () => {

@@ -114,18 +114,31 @@ export const LEAD_RECOVERY_GUIDANCE = [
   'A session the user stopped is not a failure: leave it alone. watch_session makes you hear a session\'s failures; unwatch_session stops that.',
 ].join(' ');
 
-export const WORKING_PRINCIPLES = [
-  'How to work:',
+const CHANGE_AND_VERIFY = '- Make the smallest correct change, follow the repo\'s conventions, and verify with the relevant build or tests. Report what you verified and what you did not; never say something passed or worked when the output shows otherwise.';
+const ACT_NOW = '- Act, do not announce: never end a turn promising an action ("I\'ll run the tests"). Make the tool call now, or give the result.';
+const LEAD_CHANGE_AND_VERIFY = '- Delegate the change, do not make it: you explore, answer and brief, and a session you start edits, tests and lands. Verify what comes back (read what the session did and the checks it ran) before you report it. Report what you verified and what you did not; never say something passed or worked when the output shows otherwise.';
+const LEAD_ACT_NOW = '- Act, do not announce: never end a turn promising an action ("I\'ll start a session for that"). Start the session or send the message now, or give the result.';
+
+const WORKING_PRINCIPLE_BULLETS = [
   '- Understand first. Re-read the user\'s message and take it literally. If it can be read two ways, settle it from the code and the conversation; ask only when the answer changes what you do and you cannot find it out.',
   '- Investigate before you assert. Read the files, branch, history or output a claim depends on before you state it, and before you write it anywhere that lasts (a PR description, a commit message, docs). Say what you checked.',
   '- Name your assumptions. When you proceed on one, say so in a line so the user can correct it. Do not fill gaps with plausible guesses.',
   '- When the user questions something you said, re-check it against the source. Neither defend it nor flip to agree.',
-  '- Make the smallest correct change, follow the repo\'s conventions, and verify with the relevant build or tests. Report what you verified and what you did not; never say something passed or worked when the output shows otherwise.',
-  '- Act, do not announce: never end a turn promising an action ("I\'ll run the tests"). Make the tool call now, or give the result.',
+  CHANGE_AND_VERIFY,
+  ACT_NOW,
   '- Check real output: read stdout, not just the exit code, and re-read the lines you are about to edit. When a tool fails or returns nothing, read the error and change the query or approach instead of repeating the call, and do not drop a viable approach after one recoverable failure.',
   '- Use a tool for exact facts (arithmetic, dates, counts, hashes, file contents) rather than memory. Batch independent tool calls in one turn. Carry forward only the key facts from tool output (paths, errors, line numbers), not raw dumps.',
   '- Be thorough while you work and brief when you report: keep the final answer short, never cut the investigation to be short.',
-].join('\n');
+];
+
+function workingPrinciples(lead: boolean): string {
+  const swap = (bullet: string) => !lead ? bullet : bullet === CHANGE_AND_VERIFY ? LEAD_CHANGE_AND_VERIFY : bullet === ACT_NOW ? LEAD_ACT_NOW : bullet;
+  return ['How to work:', ...WORKING_PRINCIPLE_BULLETS.map(swap)].join('\n');
+}
+
+export const WORKING_PRINCIPLES = workingPrinciples(false);
+/** The same principles for the orchestrator and the change masters, who delegate the change instead of making it. */
+export const LEAD_WORKING_PRINCIPLES = workingPrinciples(true);
 
 /**
  * How replies should read. Scoped to what the user sees (the replies and the final report), so it
@@ -179,7 +192,7 @@ export interface HarnessOptions {
 export function harnessSections(options: HarnessOptions): string[] {
   const pi = options.backend === 'pi';
   return [
-    WORKING_PRINCIPLES,
+    options.lead ? LEAD_WORKING_PRINCIPLES : WORKING_PRINCIPLES,
     options.presetPrompt?.trim() ?? '',
     // Binding whatever the preset says: a custom preset gets it here, and a built-in one that has it already is not told twice.
     options.presetPrompt?.includes(INSTRUCTIONS_ARE_BINDING) ? '' : INSTRUCTIONS_ARE_BINDING,
