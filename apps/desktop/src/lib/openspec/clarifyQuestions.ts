@@ -3,7 +3,7 @@ export interface ClarifyQuestion {
   answer: string;
 }
 
-const sectionName = /^(?:Clarifying )?(?:Q\s*&\s*A|Questions (?:and|&) Answers)$|^Clarifying Questions$/i;
+const sectionName = /^(?:[\w-]+ )?(?:Clarifying )?(?:Q\s*&\s*A|Questions (?:and|&) Answers)$|^Clarifying Questions$/i;
 const label = /^\s*(?:[-*] |\d+[.)] )?(?:(\*\*|__)(Q(?:uestion)?|A(?:nswer)?)\s*(\d*)(?::\1|\1:)|(Q(?:uestion)?|A(?:nswer)?)\s*(\d*):)[ \t]*(.*)$/i;
 
 /** Read only explicit, complete pairs in the Clarifying Q&A section of the artifact. */

@@ -52,4 +52,12 @@ describe('clarifyQuestions', () => {
       { question: 'What should ship?', answer: 'Only the selected packages.' },
     ]);
   });
+
+  it('reads a section headed by the interview tool, such as "grill-me Q&A"', () => {
+    const md = '## grill-me Q&A\n\nQ1: Frontend only?\nA1: Yes.\nNo backend tasks.\n\nQ2: Design link?\nA2: None.\n\n## Resolved Scope\n\nQ3: not here\nA3: no\n';
+    expect(clarifyQuestions(md)).toEqual([
+      { question: 'Frontend only?', answer: 'Yes.\nNo backend tasks.' },
+      { question: 'Design link?', answer: 'None.' },
+    ]);
+  });
 });
