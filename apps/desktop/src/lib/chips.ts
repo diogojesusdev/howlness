@@ -95,9 +95,13 @@ export function isChipTarget(target: InternalTarget | null): target is ChipTarge
   return !!target && (target.kind === 'pr' || target.kind === 'jira' || target.kind === 'task');
 }
 
-/** A target found in an external link: a pull request URL or a Jira `/browse/` URL. */
+/**
+ * A target found in an external link: a plain pull request URL or a Jira `/browse/` URL. A pull request link with a
+ * fragment or sub-page (`/pull/146#discussion_r1`, `/pull/146/files`) is a link to that comment or view, not to the
+ * pull request, so it stays an ordinary link instead of becoming a chip that names the wrong thing.
+ */
 export function targetOfUrl(url: string): ChipTarget | null {
-  const pr = /^https?:\/\/[^/]+\/[^/]+\/[^/]+\/pull\/\d+/i.test(url.trim()) ? parsePrRef(url) : null;
+  const pr = /^https?:\/\/[^/]+\/[^/]+\/[^/]+\/pull\/\d+\/?(\?[^#]*)?$/i.test(url.trim()) ? parsePrRef(url) : null;
   if (pr) return pr;
   const jira = parseJiraUrl(url);
   return jira ? { kind: 'jira', key: jira.key } : null;

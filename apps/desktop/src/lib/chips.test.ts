@@ -10,6 +10,8 @@ describe('reference chips', () => {
     expect(targetOfUrl('https://github.com/acme/app/pull/21')).toMatchObject({ kind: 'pr', repo: 'acme/app', number: 21 });
     expect(targetOfUrl('https://jira.example.com/browse/SPRINT-7')).toMatchObject({ kind: 'jira', key: 'SPRINT-7' });
     expect(targetOfUrl('https://example.com/page')).toBeNull();
+    expect(targetOfUrl('https://github.example.com/acme/app/pull/21#discussion_r123')).toBeNull();
+    expect(targetOfUrl('https://github.com/acme/app/pull/21/files')).toBeNull();
   });
 
   it('chips bare owner/repo#n, task numbers and known Jira keys in prose', () => {
