@@ -505,15 +505,9 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row .ws-card-time { flex: none; line-height: 16px; }
 .ws-launched-row .ws-result-link { line-height: 14px; }
 .ws-launched-row:last-child { border-bottom-width: 1px; }
-/* A sub-agent inside the block: a worker of the row above it (one indent step deeper, `--ws-depth`), quieter than a
-   launched session and with a fork instead of a stage tag, so it never reads as another launch of the lead. */
-.ws-launched-row.worker { padding-left: calc(6px + var(--ws-depth, 0) * 9px); }
 /* A follow-up stage (Review after Propose, Code review after Apply) is one step in under the stage it follows. */
-.ws-launched-row.nested:not(.worker) { padding-left: calc(6px + var(--ws-depth, 0) * 10px); }
-.ws-launched-row.nested:not(.worker) .ws-launched-pick { left: calc(5px + var(--ws-depth, 0) * 10px); }
-.ws-launched-row.worker:hover { background: var(--surface-panel); }
-.ws-launched-row.worker .ws-launched-title { color: var(--muted); font-size: 11.5px; font-weight: 500; }
-.ws-launched-row.worker.selected .ws-launched-title { color: var(--accent); }
+.ws-launched-row.nested { padding-left: calc(6px + var(--ws-depth, 0) * 10px); }
+.ws-launched-row.nested .ws-launched-pick { left: calc(5px + var(--ws-depth, 0) * 10px); }
 /* A launched row ticks like the session rows below it — same 12px box, same place over its state mark — on hover, on
    keyboard focus, or while the workspace selects. The rail owns the selection; these rules only draw it. */
 .ws-launched-row .ws-launched-pick { position: absolute; left: calc(5px + var(--ws-depth, 0) * 9px); top: 3px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
@@ -528,8 +522,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row .ws-launched-check.on { background: var(--primary); border-color: var(--primary); }
 .ws-launched-row.checked { border-color: var(--primary); background: var(--surface-chosen); }
 .ws-launched-row.checked .ws-launched-title { color: var(--text); }
-.ws-launched-fork { flex: none; color: var(--info); }
-.ws-launched-worker { flex: none; color: var(--info); font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
 /* Setup panels (Prepare repos, Specs branch…) float next to their button instead of pushing the stage card down */
 .ws-toolpop { position: fixed; z-index: 40; box-sizing: border-box; width: max-content; min-width: 320px; max-width: calc(100vw - 20px); max-height: calc(100vh - 20px); overflow: auto; padding: 10px 28px 10px 12px; border: 1px solid var(--primary); border-radius: 0; background: var(--surface-raised); box-shadow: var(--shadow-pop); }
 .ws-toolpop .ws-setup { margin: 0; padding: 0; border: 0; background: transparent; }

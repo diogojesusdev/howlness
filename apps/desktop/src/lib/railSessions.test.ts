@@ -20,8 +20,10 @@ describe('railSessions', () => {
     expect(isHookSession(plain)).toBe(false);
   });
 
-  it('drops the sub-agents of a hook session too', () => {
+  it('drops every sub-agent: it lives in its spawner\'s thread, not in the rail beside launched sessions', () => {
     expect(railSessions([plain, hooked, subagent]).map((item) => item.id)).toEqual(['plain']);
+    const list = [plain, session('worker-of-plain', { parentId: 'plain' }), session('launched', { launchedBy: 'plain' })];
+    expect(railSessions(list).map((item) => item.id)).toEqual(['plain', 'launched']);
   });
 
   it('leaves no hook session in any group, nor in the counts', () => {

@@ -6,10 +6,14 @@ import type { SessionSummary } from '@howlness/protocol';
  */
 export const isHookSession = (session: Pick<SessionSummary, 'hookRun' | 'hookOf'>): boolean => !!session.hookRun || !!session.hookOf;
 
-/** The sessions the rail may draw, count or search: every session but the hooks' own (and the sub-agents of those). The one filter each rail view reads. */
+/**
+ * The sessions the rail may draw, count or search: the ones a person started or a lead launched. Not the hooks' own,
+ * and not sub-agents (`parentId`, spawned with `task`): a sub-agent is a worker of one tool call, so it lives in its
+ * spawner's thread as a card (whose Open button reaches its own page), never in the rail beside launched sessions.
+ * The one filter each rail view reads.
+ */
 export function railSessions(sessions: readonly SessionSummary[]): SessionSummary[] {
-  const hooks = new Set(sessions.filter(isHookSession).map((session) => session.id));
-  return sessions.filter((session) => !isHookSession(session) && !(session.parentId && hooks.has(session.parentId)));
+  return sessions.filter((session) => !isHookSession(session) && !session.parentId);
 }
 
 /**

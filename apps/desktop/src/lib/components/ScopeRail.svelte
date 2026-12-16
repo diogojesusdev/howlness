@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, leadWorkerIds, nestLaunched, stateMark, waitingText, workerTitle } from '../orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
@@ -666,14 +666,14 @@ function dropSessionOn(scopeId: string, blocks: RailBlock[]) {
 }
 
 /** What a row needs to be a drag handle: its block, the drop line it shows, and the drop it belongs to. */
-function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { session: SessionSummary; nested: boolean; worker: boolean }) {
+function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { session: SessionSummary; nested: boolean }) {
   if (!reorderable(scopeId)) return null;
   const side = sessionDrop?.scopeId === scopeId && sessionDrop.rootId === block.rootId ? sessionDrop.side : null;
   let mark: 'before' | 'after' | null = null;
   if (side === 'before' && row.session.id === block.rootId) mark = 'before';
   else if (side === 'after' && row.session.id === block.lastId) mark = 'after';
-  // A sub-agent follows its spawner: it is never dragged out from under it, nor dropped elsewhere as its own block.
-  return { rootId: block.rootId, mark, movable: !row.nested && !row.worker, drop: () => dropSessionOn(scopeId, blocks) };
+  // A launched session follows its launcher: it is never dragged out from under it, nor dropped elsewhere as its own block.
+  return { rootId: block.rootId, mark, movable: !row.nested, drop: () => dropSessionOn(scopeId, blocks) };
 }
 </script>
 
@@ -807,7 +807,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   </li>
 {/snippet}
 
-{#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false, worker = false,
+{#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false,
   drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
   {@const selecting = !archived && session.kind !== 'review' && selectingFor === scopeId}
@@ -815,9 +815,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const mark = archived ? '' : stateMark(session)}
   {@const stage = session.openspec?.stage}
   {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}\nLast active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : undefined}
-  {@const spawner = worker && session.parentId ? (store.app?.sessions ?? []).find((item) => item.id === session.parentId) ?? null : null}
   <li class="hz-sess" class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
-    class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested} class:hz-sess-worker={worker}
+    class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}
     class:menu-open={menu?.kind !== 'scope' && menu?.id === session.id}
     class:dragging={!!drag && dragSession?.id === session.id} class:drop-before={drag?.mark === 'before'} class:drop-after={drag?.mark === 'after'}
     draggable={!!drag?.movable && renamingSession !== session.id}
@@ -863,7 +862,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       <button type="button" class="hz-sess-open" aria-label={stage ? session.title : undefined}
         title={hoverTitle(session, session.title, stageTime ?? '')}
         onclick={() => void openSession(scopeId, session)}>
-        {#if worker}<Icon name="nested-under" size={12} class="hz-sess-arm" />{/if}
         <span class="hz-sess-mark">
           {#if openingId === session.id}
             <Spinner size={10} />
@@ -876,8 +874,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         <span class="hz-sess-body">
           <span class="hz-sess-line">
             {#if stage}{@render stageTag(session)}{@render stageAge(session)}{:else}
-              {#if session.emoji && !worker}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-              <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
+              {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+              <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
             {/if}
             {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
@@ -885,13 +883,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
             {/if}
           </span>
-          {#if worker}
-            <!-- A sub-agent is one of its spawner's workers, never a session the user started: the fork says so. -->
-            <span class="hz-sess-agent">
-              <span class="hz-worker-cue" title={`Sub-agent${spawner ? ` of ${spawner.title}` : ''}`}><Icon name="git-fork" size={9} />worker</span>
-              {#if session.openspec && !stage}{@render stageTag(session)}{/if}
-            </span>
-          {:else if session.openspec && !stage}
+          {#if session.openspec && !stage}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
             <span class="hz-sess-agent">
               {@render stageTag(session)}
@@ -1050,10 +1042,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const spend = totals.spend}
       {@const busyRow = busyId === scope.id}
       {@const all = sessionsByScope.get(scope.id) ?? []}
-      <!-- A sub-agent of a lead (the orchestrator, a change master) is drawn inside its spawner's card, in whatever
-           group the spawner sits, so it is never a row of a list here: not of a change's group, and not of "Other". -->
-      {@const inLeadBlock = new Set(leadWorkerIds(store.app?.sessions ?? [], scope.id))}
-      {@const sessions = (query.trim() ? all.filter((session) => matches(session.title)) : all).filter((session) => !inLeadBlock.has(session.id))}
+      {@const sessions = query.trim() ? all.filter((session) => matches(session.title)) : all}
       {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
       {@const underOrchestrator = new Set(orchestrator ? launchedSessions(orchestrator, store.app?.sessions ?? []).map((session) => session.id) : [])}
       <!-- A session the orchestrator launched is drawn once, in its launched block: not again in a
@@ -1197,8 +1186,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const groupKey = `${scope.id}\n${group.key}`}
                   {@const groupOpen = !groupClosed[groupKey]}
                   {@const Lead = group.lead}
-                  <!-- The change master's own card draws its block (what it launched, and its sub-agents), so the group's
-                       list leaves those rows out: a worker or a launch is listed once, inside its spawner's subtree. -->
+                  <!-- The change master's own card draws its block (what it launched), so the group's
+                       list leaves those rows out: a launch is listed once, inside its launcher's block. -->
                   {@const groupLead = Lead ? findChangeMaster(store.app?.sessions ?? [], scope.id, group.key) : null}
                   {@const inGroupBlock = new Set(groupLead ? leadBlockRows(groupLead, store.app?.sessions ?? []).map((row) => row.session.id) : [])}
                   {@const describe = selectingFor === scope.id ? undefined : group.describe}
@@ -1238,17 +1227,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                               onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
                           </li>
                         {/if}
-                        <!-- A sub-agent is a worker of a session, so it is a nested row even here, never a card of its own.
-                             The ones the group's lead draws in its own block are left out: they are listed once, there. -->
                         {#each nestLaunched(groupRows) as row (row.session.id)}
-                          {#if describe && !row.worker}
+                          {#if describe}
                             {@render sessionCard(scope.id, row.session, describe(row.session))}
                           {:else}
-                            {@render sessionRow(scope.id, row.session, false, row.nested, row.worker)}
+                            {@render sessionRow(scope.id, row.session, false, row.nested)}
                           {/if}
                         {/each}
-                        <!-- Only with nothing of its own to list: what the lead's card draws (a worker of a change master
-                             with no session of the change yet) is already on screen above this line. -->
+                        <!-- Only with nothing of its own to list: what the lead's card draws is already on screen above this line. -->
                         {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && groupDone.length === 0 && !query.trim()}
                           <li class="ws-faint small hz-group-empty">No session yet. Ask the change master, or start a stage.</li>
                         {/if}
@@ -1264,7 +1250,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {@const blocks = railBlocks(nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id))))}
               {#each blocks as block (block.rootId)}
                 {#each block.rows as row (row.session.id)}
-                  {@render sessionRow(scope.id, row.session, false, row.nested, row.worker, rowDrag(scope.id, blocks, block, row))}
+                  {@render sessionRow(scope.id, row.session, false, row.nested, rowDrag(scope.id, blocks, block, row))}
                 {/each}
               {/each}
             {/if}
@@ -1553,13 +1539,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-stage.superseded, .hz-sess-age.superseded { text-decoration: line-through; opacity: .55; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
   .hz-sess-nested { margin-left: 4px; border-left: 1px solid var(--border-strong); }
-  /* A sub-agent under the session it works for: one more step in, with the tree arm that says it hangs off the row
-     above, a quieter name, and a fork cue where an agent line would be, so it never reads as a session of the user's. */
-  .hz-sess.hz-sess-worker { margin-left: 2px; }
-  .hz-sess-worker .hz-sess-name { color: var(--muted); font-size: 11.5px; font-weight: 500; }
-  .hz-sess-worker.on .hz-sess-name { color: var(--accent); }
-  .hz-sess-arm { flex: none; color: var(--faint); }
-  .hz-worker-cue { display: inline-flex; align-items: center; gap: 3px; color: var(--info); }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
   .hz-sess-menu { flex: none; display: flex; align-self: stretch; }

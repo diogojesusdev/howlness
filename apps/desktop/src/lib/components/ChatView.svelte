@@ -39,7 +39,6 @@ import StageDraftMarker from './StageDraftMarker.svelte';
 import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
-import SessionSubagents from './SessionSubagents.svelte';
 import Markdown from './Markdown.svelte';
 import { inInternalTurn, withoutInternalTurns } from '../internalTurns';
 import { groupNotifications, inNotificationTurn, isNotification, isQuietReply } from '../notifications';
@@ -1099,10 +1098,9 @@ function showCleared() {
 const lead = $derived(session ? leadRole(session) : null);
 /** Whether a lead's launched sessions are unfolded: its toggle is on the role line, its rows in the strip below. */
 let launchedOpen = $state(false);
-/** What the header's strip would hold: the sessions this one launched (a lead only) and the sub-agents it spawned. */
+/** What the header's strip would hold: the sessions this one launched (a lead only). Sub-agents are not here: they live in the thread's cards. */
 const headSessions = $derived(session ? {
   launched: session.kind === 'orchestrator' ? launchedSessions(session, store.app?.sessions ?? []).length : 0,
-  subagents: subagentsOf(session.id, store.app?.sessions ?? []).length,
 } : null);
 /** What "Delete history" can take with the session: the sessions it launched (a lead only) and its sub-agents. */
 const launchedAlive = $derived(session && lead ? launchedSessions(session, store.app?.sessions ?? []) : []);
@@ -1433,12 +1431,10 @@ const kindLabel = $derived(session && !lead && !stage
         </div>
       </div>
       {#if head}{@render head(session)}{/if}
-      <!-- The header's two groups of sessions, one strip: what a lead launched (for a lead), and the sub-agents this
-           session spawned (for every kind of session, a lead included). A session with neither adds no row. -->
-      {#if headSessions && ((lead ? launchedOpen && headSessions.launched > 0 : headSessions.launched > 0) || headSessions.subagents > 0)}
+      <!-- What a lead launched, in a strip under the header. A session that launched nothing adds no row. -->
+      {#if headSessions && (lead ? launchedOpen && headSessions.launched > 0 : headSessions.launched > 0)}
         <div class="hl-head-sessions">
           {#if lead}<LaunchedSessions orchestrator={session} part="list" bind:open={launchedOpen} />{:else if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
-          <SessionSubagents {session} />
         </div>
       {/if}
       <PlanPanel />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadBlockWorkerIds, leadRole, leadWorkerIds, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -203,35 +203,14 @@ it('nests the sessions a preset orchestrator started under it', () => {
   expect(rows.map((row) => [row.session.id, row.nested])).toEqual([['lead', false], ['child', true], ['a', false]]);
 });
 
-describe('nestLaunched: sub-agents (workers)', () => {
-  const shape = (rows: Array<{ session: SessionSummary; nested: boolean; worker: boolean }>) =>
-    rows.map((row) => `${row.session.id}${row.nested ? '>' : ''}${row.worker ? 'w' : ''}`);
-
-  it('nests a session\'s sub-agents under it, after what it started, in creation order', () => {
-    const parent = session('parent', { createdAt: at(1) });
-    const started = session('started', { launchedBy: 'parent', createdAt: at(3) });
-    const rows = nestLaunched([
-      session('worker-b', { parentId: 'parent', createdAt: at(9) }),
-      started,
-      parent,
-      session('worker-a', { parentId: 'parent', createdAt: at(6) }),
-      session('other'),
-    ]);
-    expect(shape(rows)).toEqual(['parent', 'started>', 'worker-a>w', 'worker-b>w', 'other']);
-  });
-
-  it('keeps a worker whose spawner is gone, at the end and still marked', () => {
-    expect(shape(nestLaunched([session('orphan', { parentId: 'gone' }), session('real')]))).toEqual(['real', 'orphanw']);
-    expect(shape(nestLaunched([session('orphan', { parentId: 'gone' }), session('real')]))).not.toContain('orphan>w');
-  });
-
-  it('nests the workers of a worker under it', () => {
-    expect(shape(nestLaunched([session('p'), session('c', { parentId: 'p' }), session('g', { parentId: 'c' })])))
-      .toEqual(['p', 'c>w', 'g>w']);
+describe('nestLaunched: sub-agents', () => {
+  it('knows nothing of sub-agents: only `launchedBy` nests, and a `parentId` alone leaves a session where it is', () => {
+    const rows = nestLaunched([session('parent'), session('started', { launchedBy: 'parent' }), session('worker', { parentId: 'parent' })]);
+    expect(rows.map((row) => `${row.session.id}${row.nested ? '>' : ''}`)).toEqual(['parent', 'started>', 'worker']);
   });
 });
 
-describe('subagentsOf (the header\'s sub-agents group)', () => {
+describe('subagentsOf (what the thread and Delete history count)', () => {
   it('lists the sessions it spawned, in creation order, and nothing else', () => {
     const list = [
       session('late', { parentId: 'parent', createdAt: at(9) }),
@@ -266,55 +245,15 @@ describe('leadBlockRows (the block under a lead\'s card)', () => {
     expect(depths([tagged('prop', 'Propose', 1), tagged('rev', 'Review', 2)])).toEqual(['prop:0', 'rev:1']);
   });
 
-  it('draws the sub-agents of an archived stage of the change in the change master\'s block', () => {
-    const master = session('m', { kind: 'orchestrator', openspec: { change: 'c', stage: null } });
-    const apply = session('apply', { archivedAt: at(20), openspec: { change: 'c', stage: 'Apply' } });
-    const worker = (id: string, minute: number) => session(id, { parentId: 'apply', createdAt: at(minute) });
-    const other = session('o-apply', { archivedAt: at(20), openspec: { change: 'other', stage: 'Apply' } });
-    const rows = leadBlockRows(master, [master, apply, other, worker('w2', 2), worker('w1', 1), session('o-w', { parentId: 'o-apply' })]);
-    expect(rows.map((row) => `${row.session.id}:${row.depth}:${row.worker}`)).toEqual(['w1:0:true', 'w2:0:true']);
-    expect(leadWorkerIds([master, apply, worker('w1', 1)], master.scopeId)).toEqual(['w1']);
-  });
-
   const lead = session('orch', { kind: 'orchestrator', requestAt: at(30) });
   const stage = session('stage', { launchedBy: 'orch', createdAt: at(10) });
   const ownWorker = session('own', { parentId: 'orch', createdAt: at(12) });
   const stageWorker = session('stage-worker', { parentId: 'stage', createdAt: at(13) });
-  const rows = leadBlockRows(lead, [lead, stage, ownWorker, stageWorker, session('mine')]);
 
-  it('puts the orchestrator\'s own sub-agents first, above what it launched', () => {
-    expect(rows.map((row) => row.session.id)).toEqual(['own', 'stage', 'stage-worker']);
-    expect(rows[0]).toEqual({ session: ownWorker, depth: 0, worker: true });
-  });
-
-  it('puts a launched session\'s sub-agent under it, one indent deeper, as a worker', () => {
-    expect(rows[1]).toEqual({ session: stage, depth: 0, worker: false });
-    expect(rows[2]).toEqual({ session: stageWorker, depth: 1, worker: true });
-  });
-
-  it('keeps sub-agents out of the launched count, and names the ones the rail must leave out', () => {
+  it('lists what the lead launched, and never its sub-agents', () => {
+    const rows = leadBlockRows(lead, [lead, stage, ownWorker, stageWorker, session('mine')]);
+    expect(rows).toEqual([{ session: stage, depth: 0 }]);
     expect(launchedSessions(lead, [lead, stage, ownWorker, stageWorker]).map((item) => item.id)).toEqual(['stage']);
-    expect(leadBlockWorkerIds(lead, [lead, stage, ownWorker, stageWorker])).toEqual(['own', 'stage-worker']);
-  });
-
-  it('leaves an orphan worker to the list, and an archived one out of the block', () => {
-    expect(leadBlockWorkerIds(lead, [lead, session('orphan', { parentId: 'gone' })])).toEqual([]);
-    expect(leadBlockWorkerIds(lead, [lead, session('gone-worker', { parentId: 'orch', archivedAt: at(20) })])).toEqual([]);
-  });
-});
-
-describe('leadWorkerIds (the workers every lead draws, in any list)', () => {
-  const orch = session('orch', { kind: 'orchestrator' });
-  const master = session('master', { kind: 'orchestrator', openspec: { change: 'demo', stage: null } });
-  it('collects the workers of the orchestrator and of a change master alike', () => {
-    const list = [orch, master, session('w-orch', { parentId: 'orch' }), session('w-master', { parentId: 'master' }), session('mine')];
-    expect(leadWorkerIds(list, 'scope').sort()).toEqual(['w-master', 'w-orch']);
-  });
-  it('leaves an ordinary session\'s worker, a stage session\'s worker and another scope\'s lead out', () => {
-    const stage = session('stage', { openspec: { change: 'demo', stage: 'apply' } });
-    const otherLead = session('other-orch', { kind: 'orchestrator', scopeId: 'other' });
-    const list = [master, stage, otherLead, session('plain'), session('w-plain', { parentId: 'plain' }), session('w-stage', { parentId: 'stage' }), session('w-other', { parentId: 'other-orch', scopeId: 'other' })];
-    expect(leadWorkerIds(list, 'scope')).toEqual([]);
   });
 });
 

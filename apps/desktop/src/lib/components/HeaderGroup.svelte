@@ -5,9 +5,8 @@ import Icon from './Icon.svelte';
 import '../theme/header-sessions.css';
 
 /**
- * One group of sessions in a session's chat header — what a lead launched, the sub-agents a session spawned: a quiet
- * toggle with the name, the live count and a chevron, and the rows under it while it is open. Both groups of the header
- * are this component, so they look and fold the same way; each brings its own rows (`.hl-sess-row`).
+ * One group of sessions in a session's chat header — what a lead launched: a quiet toggle with the name, the live
+ * count and a chevron, and the rows under it while it is open. The group brings its own rows (`.hl-sess-row`).
  */
 let {
   icon,

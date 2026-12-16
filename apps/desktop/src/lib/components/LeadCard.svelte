@@ -4,7 +4,7 @@ import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
 import { sessionAge } from '../sessionAge.svelte';
 import { supersededStageSessions } from '../openspec/stageSupersede';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, waitingFor, workerTitle, type LeadRole } from '../orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { clearedAt } from '../clearedView.svelte';
@@ -54,7 +54,7 @@ const dot = $derived(session
   : '');
 const line = $derived(session ? cardLine(session, everySession) : { text: '', tone: '' as const });
 const launched = $derived(session ? launchedSessions(session, everySession) : []);
-/** The block's rows: the lead's own sub-agents first, then each session it launched with its sub-agents under it. */
+/** The block's rows: each session the lead launched. */
 const block = $derived(session ? leadBlockRows(session, everySession) : []);
 const label = $derived(master ? 'Change master' : 'Orchestrator');
 /** It finished a turn the user has not read: the card is louder, as an ordinary session row is. */
@@ -115,18 +115,18 @@ const activate = (item: SessionSummary) => {
 </div>
 
 {#if block.length > 0}
-  <div class={`ws-launched ${master ? 'lead-master' : 'lead-orchestrator'}`} role="group" aria-label={`Sessions launched by the ${label.toLowerCase()}, and their sub-agents`}>
+  <div class={`ws-launched ${master ? 'lead-master' : 'lead-orchestrator'}`} role="group" aria-label={`Sessions launched by the ${label.toLowerCase()}`}>
     {#each block as row (row.session.id)}
       {@const item = row.session}
       {@const stage = item.openspec?.stage ?? null}
       {@const itemRole = leadRole(item)}
-      {@const name = row.worker ? workerTitle(item.title) : itemRole ? item.openspec?.change ?? '' : item.title}
+      {@const name = itemRole ? item.openspec?.change ?? '' : item.title}
       {@const state = launchedState(item)}
       {@const checked = selecting && selectedIds.includes(item.id)}
       <!-- The row is a container, not a button: its checkbox and its ⋯ menu are real buttons of their own, and a
            button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
            opens the session and Enter/Space work from the keyboard. -->
-      <div class="ws-launched-row" class:worker={row.worker} class:nested={row.depth > 0} class:selecting class:checked={checked}
+      <div class="ws-launched-row" class:nested={row.depth > 0} class:selecting class:checked={checked}
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
         style={`--ws-depth: ${row.depth}`}>
         {#if selecting}
@@ -143,15 +143,12 @@ const activate = (item: SessionSummary) => {
             draggable="false" onclick={() => onPick(item.id)}><span class="ws-launched-check"></span></button>
         {/if}
         <button type="button" class="ws-launched-open"
-          title={row.worker
-            ? `${item.title} · sub-agent${stage ? ` · ${stage}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
-            : [item.title, cardLine(item, everySession).text, `Last active ${fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}`].join('\n')}
-          aria-label={row.worker && !stage ? `Open the sub-agent ${workerTitle(item.title)}` : `Open ${item.title || 'Untitled session'}`}
+          title={[item.title, cardLine(item, everySession).text, `Last active ${fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}`].join('\n')}
+          aria-label={`Open ${item.title || 'Untitled session'}`}
           aria-pressed={selecting ? checked : undefined}
           aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
           onclick={() => activate(item)}>
           <span class="hz-sess-mark">
-            {#if row.worker}<Icon name="git-fork" size={10} class="ws-launched-fork" />{/if}
             <StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} />
           </span>
           {#if stage}
@@ -159,7 +156,7 @@ const activate = (item: SessionSummary) => {
             <!-- No title on a stage session: when it last did something stands in its place. -->
             <span class="ws-launched-age" class:superseded={superseded.has(item.id)}>{sessionAge(item)}</span>
           {:else}
-            {#if !row.worker && itemRole}
+            {#if itemRole}
               <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
             {/if}
             <span class="ws-launched-title">{name}</span>
@@ -181,7 +178,7 @@ const activate = (item: SessionSummary) => {
   .ws-launched-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .ws-launched-open:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
-  /* A block row's leading slot holds the fork (workers) and the state mark; it is hidden under the tick on hover. */
+  /* A block row's leading slot holds the state mark; it is hidden under the tick on hover. */
   .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
   .ws-launched-stage { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ws-launched-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
