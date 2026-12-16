@@ -36,6 +36,50 @@ async function routeFakeOrchestrators(page: Page): Promise<void> {
   });
 }
 
+export async function checkOrchestratorPulse(page: Page): Promise<void> {
+  const stamp = '2026-12-01T09:00:00.000Z';
+  const scope: Scope = {
+    id: 'delegation-workspace', label: 'Release workspace', kind: 'folder',
+    path: process.env.E2E_WORKSPACE!, addedAt: stamp,
+  };
+  const lead: SessionSummary = {
+    ...fakeOrchestrators([scope])[0], requestAt: stamp, lastTurnEndedAt: stamp,
+  };
+  const child: SessionSummary = {
+    id: 'release-notes', scopeId: scope.id, title: 'Write release notes', kind: 'work', state: 'running',
+    createdAt: stamp, updatedAt: stamp, cwd: scope.path, costUsd: 0, tokens: 0, launchedBy: lead.id,
+  };
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript((id) => {
+    localStorage.setItem('howlness.scope', id);
+    localStorage.setItem('howlness.rail.expanded', JSON.stringify({ [id]: true }));
+  }, scope.id);
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    const state: AppState = await response.json();
+    await route.fulfill({ json: { ...state, scopes: [scope], sessions: [lead, child] } });
+  });
+  await routeFakeOrchestrators(page);
+  await page.route(`**/api/scopes/${scope.id}/git`, (route) => route.fulfill({ json: { repos: [] } }));
+  await page.goto('/');
+
+  const card = page.getByRole('button', { name: `Open the orchestrator of ${scope.label}` });
+  const delegated = page.getByRole('button', { name: `Open ${child.title}`, exact: true });
+  await expect(delegated.locator('.ws-status')).toHaveCSS('animation-name', 'run-pulse');
+  await expect(card).toHaveAttribute('title', /Orchestrating… Write release notes/);
+  await expect(card.locator('.ws-status.running')).toHaveCount(0);
+
+  lead.state = 'running';
+  await page.reload();
+  await expect(card.locator('.ws-status')).toHaveCSS('animation-name', 'run-pulse');
+
+  lead.hasQuestions = true;
+  lead.awaitsApproval = true;
+  await page.reload();
+  await expect(card.getByRole('img', { name: 'Waiting for you to allow a tool' })).toBeVisible();
+  await expect(card.locator('.ws-status.running')).toHaveCount(0);
+}
+
 export async function checkReviewSessions(page: Page, screenshotPath?: string): Promise<void> {
   const scope: Scope = {
     id: 'review-workspace', label: 'Review workspace', kind: 'folder',

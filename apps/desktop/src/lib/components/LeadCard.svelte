@@ -45,8 +45,9 @@ const master = $derived(role === 'change master');
 const session = $derived(group ? findChangeMaster(everySession, scope.id, group.key) : findOrchestrator(everySession, scope.id));
 const runState = $derived(session ? liveState(session) : null);
 const active = $derived(!!session && store.sessionId === session.id && !store.draft);
-const driving = $derived(session ? waitingFor(session, everySession) : []);
-const dot = $derived(session ? runState ?? (driving.length > 0 ? 'running' : stateMark(session)) : '');
+const dot = $derived(session
+  ? runState ?? (master && waitingFor(session, everySession).length > 0 ? 'running' : stateMark(session))
+  : '');
 const line = $derived(session ? cardLine(session, everySession) : { text: '', tone: '' as const });
 const launched = $derived(session ? launchedSessions(session, everySession) : []);
 /** The block's rows: the lead's own sub-agents first, then each session it launched with its sub-agents under it. */
