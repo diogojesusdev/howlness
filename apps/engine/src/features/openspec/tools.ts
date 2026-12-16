@@ -169,7 +169,9 @@ export function openspecBridge(deps: {
           throw error;
         }
         started = true;
+        const warning = stage.check ? deps.runner.runWarning(scope.id, change, session.id) : null;
         return `Started ${stage.name} for ${change} as session ${session.id}. It works on its own and asks the user its own questions. `
+          + (warning ? `Heads-up: ${warning} Tell the user in your next message. ` : '')
           + 'End your turn now: when it finishes, its last message arrives as the next message.';
       } catch (error) {
         return `Not started: ${error instanceof Error ? error.message : String(error)}`;

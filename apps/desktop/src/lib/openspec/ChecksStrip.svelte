@@ -95,6 +95,9 @@ $effect(() => {
   ticked = Object.fromEntries(outdated.map((name) => [name, true]));
 });
 const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? null);
+/** Repos with changes that are in no commit: a review of them cannot be tied to a commit, and quality fixes mix in with them. */
+const uncommitted = $derived((report?.code ?? []).filter((place) => (place.dirty ?? 0) > 0));
+const uncommittedNote = $derived(uncommitted.map((place) => `${place.name}: ${place.dirty} uncommitted file${place.dirty === 1 ? '' : 's'}`).join(', '));
 const applyAction = $derived(detail.actions.find((action) => action.name === 'Apply') ?? null);
 /** Checks are hidden until Apply has completed at least one run, or the tasks are all done (Apply may have run outside howlness). */
 const applyRan = $derived(
@@ -256,6 +259,14 @@ async function run() {
           <span class="ws-faint small">Select the checks to run again</span>
         {/if}
       </div>
+      {#if picked.length > 0 && uncommitted.length}
+        <!-- Never a block: Code quality leaves its fixes uncommitted on purpose, and the review after it reads them. -->
+        <div class="os-banner warn small" role="status"
+          title={uncommitted.map((place) => `${place.name}: ${(place.dirtyFiles ?? []).join(', ')}${(place.dirty ?? 0) > (place.dirtyFiles ?? []).length ? ', …' : ''}`).join('\n')}>
+          <Icon name="triangle-alert" size={12} />
+          <span><strong>{uncommittedNote}.</strong> A review of them is tied to no commit, and quality fixes will mix with them in git. Commit first to keep them apart.</span>
+        </div>
+      {/if}
       {#if codeNote}<span class="ws-faint small" title={codeNote}>{codeNote}</span>{/if}
     </div>
   </div>

@@ -1,0 +1,134 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ChangeReviewRun, CodeChange, ReviewCodeState } from '@howlness/protocol';
+import { sameRepo } from '../../env/localenv.js';
+
+/**
+ * Which code a check run was started on. A review's own text says what it found; this says what it found it in: the
+ * commit each repo was on, and whether uncommitted work sat on top of it (a commit alone does not describe that).
+ *
+ * The app reads it when the run starts, writes it beside the review documents (`{review folder}/.runs/<session>.json`,
+ * a folder `listReviews` never lists) and tells the agent in its prompt. It never blocks a run: the app's own Code
+ * quality leaves its fixes uncommitted on purpose, and the review that follows it is meant to read them.
+ */
+
+const RUNS_DIR = '.runs';
+const MAX_RUNS = 200;
+const SHORT = 7;
+const LISTED_IN_PROMPT = 5;
+
+export const shortCommit = (commit: string | null | undefined): string => (commit ? commit.slice(0, SHORT) : 'no commit');
+
+/** The part of a reading that is the code state (a reading also carries when the code changed and what). */
+export function toCodeState(reading: CodeChange): ReviewCodeState {
+  return {
+    name: reading.name,
+    branch: reading.branch ?? null,
+    commit: reading.commit ?? null,
+    dirty: reading.dirty ?? 0,
+    dirtyFiles: reading.dirtyFiles ?? [],
+  };
+}
+
+const plural = (count: number) => `${count} uncommitted file${count === 1 ? '' : 's'}`;
+
+/** "a1b2c3d", or "a1b2c3d + 3 uncommitted files". */
+export function describeCommit(state: Pick<ReviewCodeState, 'commit' | 'dirty'>): string {
+  return state.dirty > 0 ? `${shortCommit(state.commit)} + ${plural(state.dirty)}` : shortCommit(state.commit);
+}
+
+const filesOf = (state: ReviewCodeState): string => {
+  const shown = state.dirtyFiles.slice(0, LISTED_IN_PROMPT).join(', ');
+  const more = state.dirty - Math.min(state.dirtyFiles.length, LISTED_IN_PROMPT);
+  return more > 0 ? `${shown}, and ${more} more` : shown;
+};
+
+/**
+ * What the prompt of a check says about the code it starts on, so the agent knows what it reads and says so in
+ * its answer. A review is also asked to open each file with the commit it reviewed.
+ */
+export function codeStateNote(stageName: string, states: ReviewCodeState[]): string {
+  if (!states.length) return '';
+  const lines = states.map((state) => {
+    const where = `${state.branch ? `branch ${state.branch}` : 'a detached HEAD'} at ${shortCommit(state.commit)}`;
+    return `- ${state.name}: ${where}, ${state.dirty > 0 ? `${plural(state.dirty)} (${filesOf(state)})` : 'nothing uncommitted'}.`;
+  });
+  const dirty = states.some((state) => state.dirty > 0);
+  const out = ['Code state when this run started (read by the app, not by you):', ...lines];
+  if (/review/i.test(stageName)) {
+    out.push(
+      'Start each review file with one line, `Reviewed: <repo> @ <commit>` (add ` + uncommitted changes` for a repo that has any), so the review says which code it describes.'
+      + (dirty ? ' The uncommitted files are part of the code to review; say in the review that they are in no commit yet, so it cannot be tied to a commit alone.' : ''),
+    );
+  } else if (dirty) {
+    out.push('The uncommitted files above were there before you started: they may be the user\'s own work in progress. Git cannot tell your edits from theirs, so name in your answer each fix you made in one of those files.');
+  }
+  return out.join('\n');
+}
+
+/** What an agent that started a check, or the user, is told when a repo has uncommitted work; null when none has. */
+export function dirtyWarning(stageName: string, states: ReviewCodeState[]): string | null {
+  const dirty = states.filter((state) => state.dirty > 0);
+  if (!dirty.length) return null;
+  const where = dirty.map((state) => `${state.name} (${plural(state.dirty)}, on ${shortCommit(state.commit)})`).join('; ');
+  return /review/i.test(stageName)
+    ? `Uncommitted changes in ${where}: the review covers them, but they are in no commit, so it cannot be tied to one. Commit first when the review should match a commit.`
+    : `Uncommitted changes in ${where}: ${stageName} leaves its fixes uncommitted too, so they will mix with that work in git. Commit first to keep them apart.`;
+}
+
+/** What `listReviews` needs of the run records, read from `{review folder}/.runs`. */
+export function readRuns(folder: string): ChangeReviewRun[] {
+  const dir = path.join(folder, RUNS_DIR);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir).filter((name) => name.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  const runs: ChangeReviewRun[] = [];
+  for (const name of names.slice(-MAX_RUNS)) {
+    try {
+      const value = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Partial<ChangeReviewRun>;
+      if (typeof value.sessionId === 'string' && typeof value.startedAt === 'string' && Array.isArray(value.code)) {
+        runs.push({ sessionId: value.sessionId, stage: String(value.stage ?? ''), startedAt: value.startedAt, code: value.code });
+      }
+    } catch {
+      // A record that does not read is no record: its review just shows no commit.
+    }
+  }
+  return runs;
+}
+
+/** Keeps the run of a session: best effort, because a review without a commit is still a review. */
+export function writeRun(folder: string, run: ChangeReviewRun): void {
+  try {
+    const dir = path.join(folder, RUNS_DIR);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${run.sessionId.replace(/[^\w-]/g, '_')}.json`), JSON.stringify(run, null, 2));
+  } catch {
+    // Same: never fail a start over its record.
+  }
+}
+
+/** A review file's name without its `-YYYYMMDD-HHMM[-kind]` stamp: the repo it is about (the whole name when it has none). */
+export const repoOfReview = (repo: string): string => repo.replace(/-\d{8}-\d{4}(?:-[\w-]+)?$/, '');
+
+/**
+ * The run that wrote a review: the newest review run of this change that had started when the file was written. The
+ * file does not name its session, so the time is all there is; `slackMs` absorbs a clock a moment apart.
+ */
+export function runOfReview(runs: ChangeReviewRun[], writtenMs: number, slackMs = 5000): ChangeReviewRun | null {
+  const candidates = runs
+    .filter((run) => /review/i.test(run.stage) && Date.parse(run.startedAt) <= writtenMs + slackMs)
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  return candidates[0] ?? null;
+}
+
+/** The run narrowed to the repo a review is about (a delta review covers every repo, so it keeps them all). */
+export function runForRepo(run: ChangeReviewRun, repo: string): ChangeReviewRun {
+  const name = repoOfReview(repo);
+  if (/^delta$/i.test(name)) return run;
+  const own = run.code.filter((state) => sameRepo(name, state.name) || sameRepo(state.name, name));
+  // A single-repo run names its one repo whatever the file is called; otherwise a review of an unknown repo shows no commit.
+  return { ...run, code: own.length ? own : run.code.length === 1 ? run.code : [] };
+}

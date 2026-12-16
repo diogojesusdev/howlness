@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { ChangeReviewDoc, ChangeReviewText, ChatPayload, CheckState } from '@howlness/protocol';
+import type { ChangeReviewDoc, ChangeReviewText, ChatPayload, CheckState, ReviewCodeState } from '@howlness/protocol';
 import { api } from '../api';
 import { checkAnswerQuote, checkSelectionQuote, checkWholeQuote } from '../checkQuote';
 import { store } from '../store.svelte';
@@ -8,7 +8,7 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack } from 'svelte';
 import { fetchChangeReviews, fetchReviewText } from './envApi';
-import { groupReviews, orderReviews, reviewSession, stepReview, type ReviewEntry, type ReviewGroup } from './reviewFiles';
+import { groupReviews, orderReviews, provenance, reviewSession, shortSha, stepReview, type Provenance, type ReviewEntry, type ReviewGroup } from './reviewFiles';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -37,6 +37,8 @@ let {
 
 /** The review documents of the change, newest first; empty for a check that writes no file. */
 let files = $state<ChangeReviewDoc[]>([]);
+/** Where each repo of the change stands now, to set beside the commit a review was written on. */
+let codeNow = $state<ReviewCodeState[]>([]);
 /** The file being read, and its text. */
 let picked = $state<ChangeReviewDoc | null>(null);
 let text = $state('');
@@ -65,6 +67,8 @@ const groups = $derived(groupReviews(entries));
 /** The order the list is drawn in, which `[` and `]` and the arrow keys follow. */
 const shownOrder = $derived(groups.flatMap((group) => group.entries));
 const current = $derived(entries.find((entry) => entry.doc.name === picked?.name) ?? null);
+/** The code the open review was written on, per repo, against where those repos are now. */
+const prov = $derived(picked ? provenance(picked, codeNow) : []);
 const currentGroup = $derived(groups.find((group) => group.entries.some((entry) => entry.doc.name === picked?.name)) ?? null);
 /** The sessions, to find the one that wrote the newest review of each repo (null once it is deleted). */
 const sessions = $derived(store.app?.sessions ?? []);
@@ -102,6 +106,8 @@ async function load(background = false): Promise<void> {
     const listing = await fetchChangeReviews(scopeId, change);
     if (mine !== seq) return;
     if (JSON.stringify(listing.reviews) !== JSON.stringify(files)) files = listing.reviews;
+    const now = listing.code ?? [];
+    if (JSON.stringify(now) !== JSON.stringify(codeNow)) codeNow = now;
     if (background) {
       const open = picked ? files.find((file) => file.name === picked!.name) : null;
       if (open) await read(open, true);
@@ -157,6 +163,18 @@ $effect(() => {
 // Coming back to the window: look again, quietly. It rarely changes while the reader is open.
 function refreshInBackground(): void {
   if (!document.hidden) void load(true);
+}
+
+/** The commit a review of one repo was written on, for its row: "a1b2c3d", with a "+" when uncommitted work was on it. */
+function rowSha(entry: ReviewEntry): { text: string; title: string } | null {
+  const code = entry.doc.run?.code ?? [];
+  if (code.length !== 1) return null;
+  const state = code[0]!;
+  if (!state.commit) return null;
+  return {
+    text: `${shortSha(state.commit)}${state.dirty ? '+' : ''}`,
+    title: state.dirty ? `Written on commit ${shortSha(state.commit)} with ${state.dirty} uncommitted file${state.dirty === 1 ? '' : 's'}` : `Written on commit ${shortSha(state.commit)}`,
+  };
 }
 
 /** Opens the session that wrote a review and leaves the reader, which sits over the chat. */
@@ -231,15 +249,27 @@ function onKeydown(event: KeyboardEvent): void {
 }
 </script>
 
+{#snippet commitStatus(item: Provenance)}
+  {#if item.movedTo}
+    <Chip tone="warn" title="The repo has new commits since this review: it may not describe the current code.">now at {shortSha(item.movedTo)}{item.dirtyNow ? ` + ${item.dirtyNow} uncommitted` : ''}</Chip>
+  {:else if item.dirtyNow}
+    <Chip tone="warn" title="The repo has uncommitted changes now.">{item.dirtyNow} uncommitted now</Chip>
+  {:else}
+    <Chip tone="ok" title="The repo is still on this commit, with nothing uncommitted.">same as the repo now</Chip>
+  {/if}
+{/snippet}
+
 {#snippet reviewRow(group: ReviewGroup, entry: ReviewEntry, index: number)}
   {@const on = entry.doc.name === picked?.name}
   {@const newest = index === 0}
   {@const writer = newest ? reviewSession(sessions, entry.doc, scopeId, change) : null}
+  {@const sha = rowSha(entry)}
   <div class="crr-rowline">
     <button type="button" role="tab" class="crr-row" class:on class:old={!newest} aria-selected={on} tabindex={on ? 0 : -1}
       title={`${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''}\n${entry.whenFull}\n${entry.doc.name}${newest ? '' : `\nReplaced by a newer review of ${group.title}`}${newest && entry.doc.stale ? '\nOut of date: the code changed after it was written' : ''}`}
       onclick={() => void read(entry.doc)}>
       <span class="crr-w">{entry.when || entry.doc.name}</span>
+      {#if sha}<span class="crr-sha" title={sha.title}>{sha.text}</span>{/if}
       {#if newest && group.entries.length > 1}<span class="crr-latest">latest</span>{/if}
       {#if newest && entry.doc.stale}<span class="crr-dot" role="img" aria-label="out of date"></span>{/if}
     </button>
@@ -276,6 +306,23 @@ function onKeydown(event: KeyboardEvent): void {
       <span class="grow"></span>
       <IconButton quiet icon="x" label="Close the result" onclick={onClose} />
     </header>
+    {#if prov.length}
+      <!-- Which code this review describes: the commit (and what was uncommitted on it), against where the repo is now. -->
+      <div class="crr-prov" role="note" aria-label="The code this review was written on">
+        <Icon name="git-commit" size={12} />
+        {#each prov as item (item.name)}
+          <span class="crr-prov-item">
+            {#if prov.length > 1}<strong>{item.name}</strong>{:else}<span class="ws-faint">Written on</span>{/if}
+            <code title={item.commit ?? 'The repo had no commit yet'}>{item.commit ? shortSha(item.commit) : 'no commit'}</code>
+            {#if item.branch}<span class="ws-faint">on {item.branch}</span>{/if}
+            {#if item.dirty}
+              <Chip tone="warn" title={`In no commit when it was written: ${item.dirtyFiles.join(', ')}${item.dirty > item.dirtyFiles.length ? `, and ${item.dirty - item.dirtyFiles.length} more` : ''}`}>+ {item.dirty} uncommitted</Chip>
+            {/if}
+            {@render commitStatus(item)}
+          </span>
+        {/each}
+      </div>
+    {/if}
     <div class="crr-main">
       {#if entries.length > 1}
         <!-- One block per code repo, its reviews newest first: only the first is current, the older ones are struck through. -->
@@ -334,6 +381,11 @@ function onKeydown(event: KeyboardEvent): void {
   .crr-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
   .crr-head h3 { margin: 0; font-size: 13px; font-weight: 700; flex: none; }
   .crr-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); padding-left: 10px; border-left: 1px solid var(--border-strong); }
+  .crr-prov { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; flex: none; padding: 4px 8px; border-left: 2px solid var(--border-strong); font-size: .95em; color: var(--text); }
+  .crr-prov-item { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .crr-prov code { font-family: var(--mono); font-size: .95em; color: var(--text-bright); }
+  .crr-sha { flex: none; margin-left: auto; font-family: var(--mono); font-size: .8em; color: var(--faint); }
+  .crr-row.on .crr-sha { color: var(--muted); }
   .crr-main { display: flex; gap: 8px; flex: 1 1 auto; min-height: 0; }
   .crr-main .crr-body { flex: 1 1 0; min-width: 0; }
   /* The list of reviews: a block per repo, so which review belongs to which repo is never a guess. */

@@ -496,6 +496,12 @@ export interface CodeChange {
   /** What changed last: `commit <sha>` or a file path. */
   what: string | null;
   error: string | null;
+  /** Where the checkout stands: its branch (null when detached) and HEAD. Absent from older engines. */
+  branch?: string | null;
+  commit?: string | null;
+  /** Files with changes that are not committed (outside `openspec/`), and the first few of them. */
+  dirty?: number;
+  dirtyFiles?: string[];
 }
 
 /**
@@ -980,6 +986,27 @@ export interface ChangeReviewDoc {
   changedAt: string | null;
   /** Where the code changed, when stale. */
   sources: string[];
+  /** The run that wrote it and the code it was started on; null for a review the app did not see start. */
+  run?: ChangeReviewRun | null;
+}
+
+/** Where one repo's checkout stood when a check run started. */
+export interface ReviewCodeState {
+  name: string;
+  branch: string | null;
+  /** HEAD; null when the repo has no commit yet or could not be read. */
+  commit: string | null;
+  /** Files with uncommitted changes (outside `openspec/`): the commit alone does not describe the code then. */
+  dirty: number;
+  dirtyFiles: string[];
+}
+
+/** One check run (a session): when it started and the code it started on, per repo. */
+export interface ChangeReviewRun {
+  sessionId: string;
+  stage: string;
+  startedAt: string;
+  code: ReviewCodeState[];
 }
 
 /** `GET …/changes/:change/reviews`: the review folder and its documents, newest first. */
@@ -987,6 +1014,8 @@ export interface ChangeReviews {
   change: string;
   folder: string;
   reviews: ChangeReviewDoc[];
+  /** Where each repo of the change stands now, to set beside the commit a review was written on. */
+  code?: ReviewCodeState[];
 }
 
 export interface ChangeReviewText {

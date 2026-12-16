@@ -25,6 +25,7 @@ import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmptyChange } from './changes.js';
 import { pairRenames } from './rename.js';
 import { canonicalCheckName, checkNames, checkStates, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
+import { codeStateNote, dirtyWarning, readRuns, toCodeState, writeRun } from './codeState.js';
 import { changeCostSessions, creditsByStep, type RemovedCosts } from './cost.js';
 import { describeTargets, OPEN_PR, openPrGate, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
@@ -283,7 +284,7 @@ export class StageRunner {
     return needs ? `${stage.name} cannot start yet: ${needs}` : null;
   }
 
-  async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles, repos: ChangeRepos | null = null, root = scope.path): Promise<StagePreview> {
+  async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles, repos: ChangeRepos | null = null, root = scope.path, readings: CodeReading[] | null = null): Promise<StagePreview> {
     const saved = this.#deps.state.get(scope.id);
     const skills = this.#skills(scope.path);
     const choice = typeof input.skill === 'string' ? input.skill : saved.skills[stage.name];
@@ -307,8 +308,12 @@ export class StageRunner {
     const picked = !!resolved.skill;
     const earlier = sessions.filter((session) => !session.archivedAt && session.openspec?.stage === stage.name).length;
     const followUp = stageFollowUp(stage.name, change, earlier);
-    const fullPrompt = composeStagePrompt(stage, { template, skill: resolved.skill, vars, picked });
-    const prompt = followUp && input.followUp !== false ? composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked }) : fullPrompt;
+    // A check says which code it starts on: the commit and what is not committed (and a review is asked to write it down).
+    const state = stage.check ? (readings ?? await this.codeReadings(scope, root, files).catch(() => [])).map(toCodeState) : [];
+    const stateNote = codeStateNote(stage.name, state);
+    const withState = (text: string) => (stateNote ? `${text}\n\n${stateNote}` : text);
+    const fullPrompt = withState(composeStagePrompt(stage, { template, skill: resolved.skill, vars, picked }));
+    const prompt = followUp && input.followUp !== false ? withState(composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked })) : fullPrompt;
     const settings = this.#deps.settings.get();
     const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults), [stage]);
     const picks = stageChoice(stage.name, settings.openspec?.stageSettings, saved.stageSettings);
@@ -388,7 +393,9 @@ export class StageRunner {
     if (repos?.missing && PREPARES_REPOS.has(stage.name) && this.#deps.repos) {
       repos = (await this.#deps.repos.prepare(scope, root, changeRef(root, files)).catch(() => null))?.repos ?? repos;
     }
-    const plan = await this.#compose(scope, stage, change, sessions, input, files, repos, root);
+    // Read once: what the prompt says and what is kept with the run are the same state.
+    const readings = stage.check ? await this.codeReadings(scope, root, files).catch(() => []) : null;
+    const plan = await this.#compose(scope, stage, change, sessions, input, files, repos, root, readings);
     const notes = typeof input.notes === 'string' ? input.notes.trim().slice(0, MAX_NOTES) : '';
     const base = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim() : plan.prompt;
     const prompt = notes ? `${base}\n\n${notes}` : base;
@@ -414,7 +421,14 @@ export class StageRunner {
       launchedBy: input.launchedBy ?? (stage.check ? this.changeMasterOf(scope.id, plan.change)?.id ?? null : null),
       ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),
     });
+    if (readings) writeRun(reviews, { sessionId: created.summary.id, stage: stage.name, startedAt: created.summary.createdAt, code: readings.map(toCodeState) });
     return created.summary;
+  }
+
+  /** What the user or an agent should know about the code a check run started on (uncommitted work), or null. */
+  runWarning(scopeId: string, change: string, sessionId: string): string | null {
+    const run = readRuns(this.reviewFolder(scopeId, change)).find((item) => item.sessionId === sessionId);
+    return run ? dirtyWarning(run.stage, run.code) : null;
   }
 
   // ---------- the change master ----------
@@ -560,7 +574,10 @@ export class StageRunner {
       change: files.name,
       checks: checkStates(change, sessions, changes, saved.checkOrder, names, stages, queued, this.operationsOf(scope.id, files.name)),
       order: orderChecks(saved.checkOrder, names),
-      code: code.map((place) => ({ name: place.name, changedAt: place.changedAt, what: place.what, error: place.error })),
+      code: code.map((place) => ({
+        name: place.name, changedAt: place.changedAt, what: place.what, error: place.error,
+        branch: place.branch ?? null, commit: place.commit ?? null, dirty: place.dirty ?? 0, dirtyFiles: place.dirtyFiles ?? [],
+      })),
       queued,
     };
   }

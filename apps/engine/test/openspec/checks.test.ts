@@ -13,6 +13,7 @@ import {
   checksToRun,
   checkStates,
   lastFinishedRuns,
+  branchOfStatus,
   moveCheck,
   orderChecks,
   readCodeChange,
@@ -242,6 +243,28 @@ describe('readCodeChange', () => {
     expect(reading.what).toBe('src/new.ts');
   });
 
+  it('reports the branch, HEAD and the uncommitted files (not those under openspec/)', async () => {
+    const dir = repo();
+    write(dir, 'src/app.ts', 'one\n');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'code'], '2026-12-08T10:00:00Z');
+    const head = git(dir, ['rev-parse', 'HEAD']).toString().trim();
+    expect(await readCodeChange(dir)).toMatchObject({ branch: 'main', commit: head, dirty: 0, dirtyFiles: [] });
+    write(dir, 'src/app.ts', 'two\n');
+    write(dir, 'src/new.ts', 'new\n');
+    write(dir, 'openspec/changes/c/design.md', 'edited\n');
+    const dirty = await readCodeChange(dir);
+    expect(dirty.dirty).toBe(2);
+    expect([...dirty.dirtyFiles].sort()).toEqual(['src/app.ts', 'src/new.ts']);
+    git(dir, ['checkout', '-q', '--detach']);
+    expect((await readCodeChange(dir)).branch).toBeNull();
+  });
+
+  it('reads the branch of a repo with no commit yet', async () => {
+    const dir = repo();
+    expect(await readCodeChange(dir)).toMatchObject({ branch: 'main', commit: null, dirty: 0 });
+  });
+
   it('dates a deleted file by its folder, and says when the folder is not a git repo', async () => {
     const dir = repo();
     write(dir, 'src/gone.ts', 'x\n');
@@ -264,5 +287,14 @@ describe('readCodeChange', () => {
       if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
       else process.env.GIT_CEILING_DIRECTORIES = ceiling;
     }
+  });
+});
+
+describe('branchOfStatus', () => {
+  it('reads the branch out of the status header', () => {
+    expect(branchOfStatus('main...origin/main [ahead 1]')).toBe('main');
+    expect(branchOfStatus('feat/x')).toBe('feat/x');
+    expect(branchOfStatus('No commits yet on main')).toBe('main');
+    expect(branchOfStatus('HEAD (no branch)')).toBeNull();
   });
 });

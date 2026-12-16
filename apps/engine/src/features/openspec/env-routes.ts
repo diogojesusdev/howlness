@@ -31,6 +31,7 @@ import { linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remo
 import type { ClusterLinkSource, ClusterLinks } from './cluster-links.js';
 import { KubeRefusal } from './feature-kube.js';
 import type { TargetRepos } from './repos.js';
+import { readRuns, toCodeState } from './codeState.js';
 import { listReviews, readReview } from './reviews.js';
 import { changeRef, type StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
@@ -284,7 +285,8 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       const readings = files.archived ? [] : await deps.runner.codeReadings(scope, root, files).catch(() => []);
-      return listReviews(files.name, deps.runner.reviewFolder(scope.id, files.name), readings);
+      const folder = deps.runner.reviewFolder(scope.id, files.name);
+      return listReviews(files.name, folder, readings, readRuns(folder), readings.map(toCodeState));
     })
     .get(`${BASE}/changes/:change/reviews/:name`, async ({ params }): Promise<ChangeReviewText> => {
       const { scope, root } = rootOf(params.id!);

@@ -87,6 +87,9 @@ the thing being read get emphasis.
 - **A refresh is quiet.** Coming back to the window (alt+tab) reloads what an open reader or modal shows in the
   background: no "Reading…", and the view is touched only when the content really differs. Key effects on the
   identity of what is shown (scope, change, check), never on an object the app re-creates on every refresh.
+- **A guard warns, it does not block.** When a run is risky but legitimate (a check on uncommitted code), say so next to the
+  button that starts it, with what to do about it; never refuse, because the app's own flows rely on it. Tell the agent
+  the same thing in its prompt and the tool result.
 - **A list of versions is grouped by what they version.** Reviews, runs and the like are one block per repo, newest
   first; a newer one replaces the older, which stay readable but struck through and dimmed.
 - **Show the work honestly.** The final reply stays visible; folding is for steps, never for the answer. When

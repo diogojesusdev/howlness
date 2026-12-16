@@ -245,6 +245,16 @@ function mtimeOf(file: string, stop: string): number {
   return 0;
 }
 
+const DIRTY_LISTED = 8;
+
+/** The branch in the `## ` header of `git status -b`; null for a detached HEAD, and for a branch with no commit yet. */
+export function branchOfStatus(header: string): string | null {
+  if (header.startsWith('HEAD (no branch)')) return null;
+  const fresh = /^(?:No commits yet on|Initial commit on) (.+)$/.exec(header);
+  const name = fresh ? fresh[1]! : header.split('...')[0]!.split(' [')[0]!;
+  return name.trim() || null;
+}
+
 const inExcluded = (relative: string) => relative === EXCLUDED_DIR || relative.startsWith(`${EXCLUDED_DIR}/`);
 
 /**
@@ -274,14 +284,22 @@ export async function readCodeChange(dir: string, name = dir): Promise<CodeChang
     }
   }
 
-  const status = await exec('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all', ...pathspec], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
+  const head = await exec('git', ['rev-parse', 'HEAD'], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
+  const commit = head.code === 0 ? head.stdout.trim() || null : null;
+  const status = await exec('git', ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=all', ...pathspec], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
   if (status.code !== 0) {
-    return { name, changedAt: newest ? new Date(newest).toISOString() : null, what, error: status.stderr.trim() || 'git status failed', ms: newest || null };
+    return { name, changedAt: newest ? new Date(newest).toISOString() : null, what, error: status.stderr.trim() || 'git status failed', ms: newest || null, branch: null, commit, dirty: 0, dirtyFiles: [] };
   }
   const entries = status.stdout.split('\0');
   let seen = 0;
+  let branch: string | null = null;
+  const dirtyFiles: string[] = [];
   for (let index = 0; index < entries.length && seen < MAX_FILES; index += 1) {
     const entry = entries[index]!;
+    if (entry.startsWith('## ')) {
+      branch = branchOfStatus(entry.slice(3));
+      continue;
+    }
     if (entry.length < 4) continue;
     const code = entry.slice(0, 2);
     const file = entry.slice(3);
@@ -291,11 +309,12 @@ export async function readCodeChange(dir: string, name = dir): Promise<CodeChang
     const relative = path.relative(base, absolute).split(path.sep).join('/');
     if (relative.startsWith('..') || inExcluded(relative)) continue;
     seen += 1;
+    if (dirtyFiles.length < DIRTY_LISTED) dirtyFiles.push(relative);
     const at = mtimeOf(absolute, base);
     if (at > newest) {
       newest = at;
       what = relative;
     }
   }
-  return { name, changedAt: newest ? new Date(newest).toISOString() : null, what, error: null, ms: newest || null };
+  return { name, changedAt: newest ? new Date(newest).toISOString() : null, what, error: null, ms: newest || null, branch, commit, dirty: seen, dirtyFiles };
 }

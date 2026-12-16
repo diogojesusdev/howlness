@@ -1,4 +1,4 @@
-import type { ChangeReviewDoc, SessionSummary } from '@howlness/protocol';
+import type { ChangeReviewDoc, ReviewCodeState, SessionSummary } from '@howlness/protocol';
 
 /**
  * What the review reader shows for a review file, instead of its raw name. A Code review run writes
@@ -120,11 +120,12 @@ export function groupReviews(entries: ReviewEntry[]): ReviewGroup[] {
 const WRITE_SLACK_MS = 60_000;
 
 /**
- * The session that wrote a review: the review stage's session of this change whose time on the clock (start to its last
- * activity) holds the moment the file was written. The newest such session wins; null when that session is gone (deleted)
- * or no session matches. Matching by time is all there is: the file does not name its session.
+ * The session that wrote a review; null when that session is gone (deleted). The engine names it when it saw the run
+ * start (`doc.run`). An older review has no record: then it is the review stage's session of this change whose time on
+ * the clock (start to its last activity) holds the moment the file was written, the newest such one.
  */
 export function reviewSession(sessions: readonly SessionSummary[], doc: ChangeReviewDoc, scopeId: string, change: string): SessionSummary | null {
+  if (doc.run) return sessions.find((session) => session.id === doc.run!.sessionId) ?? null;
   const written = Date.parse(doc.at);
   if (!Number.isFinite(written)) return null;
   const candidates = sessions.filter((session) => {
@@ -136,4 +137,35 @@ export function reviewSession(sessions: readonly SessionSummary[], doc: ChangeRe
     return written <= ended + WRITE_SLACK_MS;
   });
   return candidates.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0] ?? null;
+}
+
+export const shortSha = (commit: string | null | undefined): string => (commit ? commit.slice(0, 7) : '');
+
+/** The code one review was written on, set beside where that repo stands now. */
+export interface Provenance {
+  name: string;
+  branch: string | null;
+  commit: string | null;
+  dirty: number;
+  dirtyFiles: string[];
+  /** HEAD of the repo now, when it is known and differs from the reviewed commit. */
+  movedTo: string | null;
+  /** The repo has uncommitted changes now, on top of wherever it is. */
+  dirtyNow: number;
+}
+
+/** What a review says about its code, per repo; empty for a review the app did not see start. */
+export function provenance(doc: ChangeReviewDoc, now: readonly ReviewCodeState[] = []): Provenance[] {
+  return (doc.run?.code ?? []).map((state) => {
+    const current = now.find((item) => item.name === state.name) ?? null;
+    return {
+      name: state.name,
+      branch: state.branch,
+      commit: state.commit,
+      dirty: state.dirty,
+      dirtyFiles: state.dirtyFiles,
+      movedTo: current?.commit && state.commit && current.commit !== state.commit ? current.commit : null,
+      dirtyNow: current?.dirty ?? 0,
+    };
+  });
 }

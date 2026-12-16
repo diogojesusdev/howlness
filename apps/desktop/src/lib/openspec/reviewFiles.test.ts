@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeReviewDoc, SessionSummary } from '@howlness/protocol';
-import { describeReview, groupReviews, orderReviews, parseReviewName, reviewSession, reviewWhen, splitReviews, stepReview } from './reviewFiles';
+import { describeReview, groupReviews, orderReviews, parseReviewName, provenance, reviewSession, reviewWhen, splitReviews, stepReview } from './reviewFiles';
 
 const NOW = new Date(2026, 11, 7, 18, 0);
 const doc = (name: string, at: string | Date, extra: Partial<ChangeReviewDoc> = {}): ChangeReviewDoc => ({
@@ -131,5 +131,30 @@ describe('reviewSession', () => {
     const apply = session('apply', '2026-12-07T10:00:00Z', { openspec: { change: 'c', stage: 'Apply' }, updatedAt: '2026-12-07T10:31:00Z' });
     expect(reviewSession([other, apply], review, 'ws', 'c')).toBeNull();
     expect(reviewSession([], review, 'ws', 'c')).toBeNull();
+  });
+});
+
+describe('reviewSession with a run record', () => {
+  const found = { id: 'wrote-it', scopeId: 'ws', createdAt: '2026-12-07T10:00:00Z', updatedAt: '2026-12-07T10:31:00Z', state: 'idle', openspec: { change: 'c', stage: 'Code review' } } as unknown as SessionSummary;
+  const withRun = (sessionId: string) => doc('x.md', '2026-12-07T10:30:00Z', { run: { sessionId, stage: 'Code review', startedAt: '2026-12-07T10:00:00Z', code: [] } });
+
+  it('names the session the engine recorded, and none once it was deleted', () => {
+    expect(reviewSession([found], withRun('wrote-it'), 'ws', 'c')?.id).toBe('wrote-it');
+    expect(reviewSession([found], withRun('deleted'), 'ws', 'c')).toBeNull();
+  });
+});
+
+describe('provenance', () => {
+  const state = (commit: string | null, dirty = 0) => ({ name: 'widgets', branch: 'feat/x', commit, dirty, dirtyFiles: [] });
+  const reviewed = doc('widgets.md', '2026-12-07T10:30:00Z', { run: { sessionId: 's', stage: 'Code review', startedAt: '2026-12-07T10:00:00Z', code: [state('aaaaaaa1', 2)] } });
+
+  it('says where the repo is now against the commit that was reviewed', () => {
+    expect(provenance(reviewed, [state('bbbbbbb2', 1)])).toMatchObject([{ commit: 'aaaaaaa1', dirty: 2, movedTo: 'bbbbbbb2', dirtyNow: 1 }]);
+    expect(provenance(reviewed, [state('aaaaaaa1')])).toMatchObject([{ movedTo: null, dirtyNow: 0 }]);
+    expect(provenance(reviewed)).toMatchObject([{ movedTo: null }]);
+  });
+
+  it('is empty for a review the app did not see start', () => {
+    expect(provenance(doc('old.md', '2026-12-07T10:30:00Z'))).toEqual([]);
   });
 });

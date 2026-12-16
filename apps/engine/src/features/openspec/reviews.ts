@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ChangeReviewDoc, ChangeReviews, ChangeReviewText } from '@howlness/protocol';
+import type { ChangeReviewDoc, ChangeReviewRun, ChangeReviews, ChangeReviewText, ReviewCodeState } from '@howlness/protocol';
+import { runForRepo, runOfReview } from './codeState.js';
 import { CHANGE_SLACK_MS } from './checks.js';
 import { sameRepo } from '../../env/localenv.js';
 
@@ -44,13 +45,16 @@ export function reviewStaleness(repo: string, writtenMs: number, readings: CodeR
   return { stale: later.length > 0, changedAt, sources: later.map((reading) => reading.name) };
 }
 
-/** The reviews in a folder, newest first, with their staleness. */
-export async function listReviews(change: string, folder: string, readings: CodeReadingLike[]): Promise<ChangeReviews> {
+/**
+ * The reviews in a folder, newest first, with their staleness and, when the app saw the run start, the code it
+ * started on (`runs`, from `readRuns`). `code` is where each repo stands now.
+ */
+export async function listReviews(change: string, folder: string, readings: CodeReadingLike[], runs: ChangeReviewRun[] = [], code: ReviewCodeState[] = []): Promise<ChangeReviews> {
   let names: string[];
   try {
     names = (await fs.readdir(folder)).filter((name) => NAME.test(name));
   } catch {
-    return { change, folder, reviews: [] };
+    return { change, folder, reviews: [], code };
   }
   const stats = await Promise.all(names.map((name) => fs.stat(path.join(folder, name)).then((stat) => (stat.isFile() ? { name, stat } : null), () => null)));
   const reviews: ChangeReviewDoc[] = stats
@@ -58,6 +62,7 @@ export async function listReviews(change: string, folder: string, readings: Code
     .map(({ name, stat }) => {
       const repo = reviewRepo(name);
       const state = reviewStaleness(repo, stat.mtimeMs, readings);
+      const run = runOfReview(runs, stat.mtimeMs);
       return {
         name,
         repo,
@@ -66,11 +71,12 @@ export async function listReviews(change: string, folder: string, readings: Code
         stale: state.stale,
         changedAt: state.changedAt === null ? null : new Date(state.changedAt).toISOString(),
         sources: state.sources,
+        run: run ? runForRepo(run, repo) : null,
       };
     })
     .sort((a, b) => b.at.localeCompare(a.at) || a.name.localeCompare(b.name))
     .slice(0, MAX_LISTED);
-  return { change, folder, reviews };
+  return { change, folder, reviews, code };
 }
 
 /** One review's text; 400 for a bad name, 404 when missing, 413 when too large. */
