@@ -124,7 +124,6 @@ const defaultOperationsFile = (scopeId: string, change: string) =>
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_NOTES = 20_000;
 const MAX_DESCRIPTION = 8_000;
-const MAX_TITLE = 60;
 export const ORCHESTRATOR_PRESET = 'orchestrator';
 
 /** The change as the stage rules see it, from what its files say. */
@@ -361,7 +360,6 @@ export class StageRunner {
     stageName: string,
     input: StageStartInput & {
       launchedBy?: string | null;
-      title?: string | null;
       coordinated?: boolean;
       /**
        * Start on the user's own defaults from Settings: the stage tier, the saved stage choices and the
@@ -374,7 +372,7 @@ export class StageRunner {
     stageName = canonicalCheckName(stageName);
     if (stageName === MERGED_CHECK && mergedPair(this.#deps.state.stages(scope.id))) {
       // Not a stage: it starts as the strip starts it (quality, then the review queued), with the edited first prompt.
-      const { launchedBy, title, coordinated, userDefaults, ...first } = input;
+      const { launchedBy, coordinated, userDefaults, ...first } = input;
       const result = await this.runChecks(scope, root, schema, id, { names: [MERGED_CHECK] }, first);
       if (!result.started[0]) throw fail(result.refused[0]?.reason ?? `${MERGED_CHECK} could not start`, 409);
       return result.started[0];
@@ -399,10 +397,8 @@ export class StageRunner {
     const reviews = this.reviewFolder(scope.id, plan.change);
     const writesReviews = prompt.includes(reviews);
     if (writesReviews) fs.mkdirSync(reviews, { recursive: true });
-    const title = typeof input.title === 'string' ? input.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) : '';
     const created = await this.#deps.sessions.create({
       scope,
-      title: title || `${stage.name} · ${plan.change}`,
       kind: 'work',
       prompt,
       presetId: plan.presetId,

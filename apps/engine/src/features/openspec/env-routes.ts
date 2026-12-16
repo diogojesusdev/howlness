@@ -130,7 +130,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     const envFolder = deps.runner.envFolder(scope.id, files.name);
     const context = { change: files.name, branch: repos.branch, envFolder };
     // Link services uses Settings defaults, not the Feature env stage's saved model, effort or context.
-    const start = (step: RemoteEnvStep | null, userDefaults = false) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, title: step.title, followUp: false, ...(userDefaults ? { userDefaults } : {}) } : {})
+    const start = (step: RemoteEnvStep | null, userDefaults = false) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, followUp: false, ...(userDefaults ? { userDefaults } : {}) } : {})
       .catch((error: unknown) => {
         if ((error as { status?: number }).status === 404) {
           throw new HttpError(409, `The ${FEATURE_ENV_STAGE} stage is off for this folder: turn it on in the OpenSpec settings first.`);

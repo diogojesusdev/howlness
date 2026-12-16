@@ -185,7 +185,7 @@ export interface OpenSpecBridge {
   /** One change in detail, or every active change in a line each. */
   status(input: { change?: string }): Promise<string>;
   /** Starts the stage, or says why not; the text is the tool result either way. */
-  runStage(input: { change?: string; stage: string; name: string; notes?: string }): Promise<string>;
+  runStage(input: { change?: string; stage: string; notes?: string; name?: string }): Promise<string>;
   /** Reads, or replaces, the code repos a change works in (`openspec_repos`); the text is the tool result. */
   repos?(input: { change?: string; action?: 'list' | 'set' | 'add' | 'remove'; repos?: string[] }): Promise<string>;
   /** Tracks, or stops tracking, another pull request the change depends on (`openspec_related_pr_add/remove`); the text is the tool result. */
@@ -790,14 +790,12 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         promptSnippet: 'openspec_run_stage: start an OpenSpec stage of a change as its own session (one per turn).',
         promptGuidelines: [
           'Only run stages the user asked for (or that their request clearly implies); never rerun a finished stage unless asked.',
-          'Always pass a short `name` that says what the session is for, e.g. "Apply: fix review findings N1-N3".',
         ],
         parameters: schema({
           stage: { type: 'string', enum: openspec.stages, description: 'The stage to start.' },
           change: { type: 'string', description: `The change id${own}.` },
-          name: { type: 'string', description: 'A short session name (up to 60 characters) that says what it is for.' },
           notes: { type: 'string', description: 'Extra instructions for that session, such as what the previous stage found.' },
-        }, ['stage', 'name']),
+        }, ['stage']),
         async execute(_callId: string, params: any) {
           // MAI's per-request cap covers stages too; the bridge already allows one stage per turn.
           const refused = host.sessions?.claim?.('stage') ?? null;
@@ -805,7 +803,6 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           const result = await openspec.runStage({
             stage: String(params.stage ?? ''),
             change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
-            name: typeof params.name === 'string' ? params.name : '',
             notes: typeof params.notes === 'string' ? params.notes : undefined,
           });
           // Every refusal of runStage starts otherwise ("Not started: …", "A stage was already started …").

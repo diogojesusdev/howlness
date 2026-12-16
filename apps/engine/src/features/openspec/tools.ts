@@ -19,7 +19,6 @@ import { visibleStages, type StageDef } from './stages.js';
  * reason, and the agent gets that reason as the tool result.
  */
 
-const NAME_MAX = 60;
 const NOTES_MAX = 4000;
 const JIRA_KEY = /^[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}$/;
 
@@ -151,8 +150,6 @@ export function openspecBridge(deps: {
       const stages = stageList();
       const stage = stages.find((item) => item.name.toLowerCase() === input.stage.trim().toLowerCase());
       if (!stage) return `Not started: "${input.stage}" is not a stage. Stages: ${stages.map((item) => item.name).join(', ')}.`;
-      const name = oneLine(input.name, NAME_MAX);
-      if (!name) return 'Not started: pass a short `name` (up to 60 characters) that says what the session is for, then call openspec_run_stage again.';
       const change = input.change ?? deps.change;
       if (!change) return 'Not started: say which change with `change` (openspec_status with change "*" lists them).';
       if (!deps.turns.claim(deps.sessionId)) return SECOND_STAGE;
@@ -164,7 +161,6 @@ export function openspecBridge(deps: {
         try {
           session = await deps.runner.start(scope, root, schema, change, stage.name, {
             notes: notes ? `Notes from the change master:\n${notes}` : undefined,
-            title: name,
             launchedBy: deps.sessionId,
             coordinated: true,
           });
@@ -173,7 +169,7 @@ export function openspecBridge(deps: {
           throw error;
         }
         started = true;
-        return `Started ${stage.name} for ${change} as session ${session.id} ("${session.title}"). It works on its own and asks the user its own questions. `
+        return `Started ${stage.name} for ${change} as session ${session.id}. It works on its own and asks the user its own questions. `
           + 'End your turn now: when it finishes, its last message arrives as the next message.';
       } catch (error) {
         return `Not started: ${error instanceof Error ? error.message : String(error)}`;

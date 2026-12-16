@@ -188,14 +188,15 @@ describe('openspec_new_change', () => {
 });
 
 describe('openspec_run_stage', () => {
-  it('starts the stage tagged with the change, launched by the caller, named as asked, with the notes', async () => {
+  it('starts the stage tagged with the change, launched by the caller, with notes but no title', async () => {
     const { bridge: tools } = bridge();
     const text = await tools.runStage({ stage: 'code review', name: 'Code review: after the fix', notes: 'Look at the reset flow.' });
-    expect(text).toMatch(/^Started Code review for harden-auth as session s1 \("Code review: after the fix"\)\..*End your turn now/s);
+    expect(text).toMatch(/^Started Code review for harden-auth as session s1\..*End your turn now/s);
     expect(created[0]).toMatchObject({
-      title: 'Code review: after the fix', launchedBy: 'orch', presetId: 'code-reviewer',
+      launchedBy: 'orch', presetId: 'code-reviewer',
       openspec: { change: 'harden-auth', stage: 'Code review' },
     });
+    expect(created[0]).not.toHaveProperty('title');
     expect(created[0]!.prompt).toMatch(/Notes from the change master:\nLook at the reset flow\.$/);
   });
 
@@ -216,9 +217,8 @@ describe('openspec_run_stage', () => {
     expect(await tools.runStage({ stage: 'Update change', name: 'Fix the design' })).toMatch(/^Started Update change for add-dark-mode/);
   });
 
-  it('starts one stage per turn, and asks for a name, a known stage and a known change', async () => {
+  it('starts one stage per turn and requires a known stage and change', async () => {
     const { bridge: tools, turns } = bridge();
-    expect(await tools.runStage({ stage: 'Code review', name: '' })).toMatch(/pass a short `name`/);
     expect(await tools.runStage({ stage: 'Deploy', name: 'x' })).toMatch(/^Not started: "Deploy" is not a stage\. Stages: Propose, Review, Open PR, Apply/);
     expect(await tools.runStage({ stage: 'Code review', name: 'x', change: 'nope' })).toMatch(/^Not started: No change named "nope"/);
     expect(await tools.runStage({ stage: 'Code review', name: 'Review the code' })).toMatch(/^Started/);
@@ -265,7 +265,7 @@ describe('openspec_run_stage', () => {
     const result = await run.execute('c1', { stage: 'Apply', name: 'Apply: N1', notes: 'n' }, undefined, undefined, undefined as never);
     expect(result.content[0]).toEqual({ type: 'text', text: 'started' });
     await tools.find((tool) => tool.name === 'openspec_status')!.execute('c2', {}, undefined, undefined, undefined as never);
-    expect(calls).toEqual([['run', { stage: 'Apply', name: 'Apply: N1', notes: 'n', change: undefined }], ['status', { change: undefined }]]);
+    expect(calls).toEqual([['run', { stage: 'Apply', notes: 'n', change: undefined }], ['status', { change: undefined }]]);
     const plain = createCustomTools({ ...host, openspec: undefined });
     expect(plain.map((tool) => tool.name)).not.toContain('openspec_status');
   });

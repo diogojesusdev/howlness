@@ -6,7 +6,7 @@ import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
 import { HttpError, jsonBody, type ApiServer } from './server.js';
-import type { SessionHost } from './sessions.js';
+import { sessionLabel, type SessionHost } from './sessions.js';
 
 /**
  * The Source control tab: the checkouts of a scope (its clone or folder and the
@@ -481,7 +481,7 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       const busy = deps.sessions.records().find((record) => !record.archivedAt
         && [record.cwd, record.worktree].some((dir) => dir && path.resolve(dir) === target)
         && deps.sessions.summary(record).state === 'running');
-      if (busy) throw new HttpError(409, `The session "${busy.title}" is working in this checkout: wait until it is done, then switch.`);
+      if (busy) throw new HttpError(409, `The session "${sessionLabel(busy)}" is working in this checkout: wait until it is done, then switch.`);
       const before = await repoStatus(checkout.path, { fresh: true }).catch(() => null);
       const result = await switchBranch(checkout.path, branch);
       if (result.ok) {

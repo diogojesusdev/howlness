@@ -163,7 +163,7 @@ describe('the bridge with custom stages', () => {
   it('starts a custom stage of the folder, creating its env folder', async () => {
     state.setCustomStages(scope.id, [sonar]);
     const tools = openspecBridge({ runner, turns: new TurnTracker(), scope: () => scope, sessionId: 'orch', change: 'harden-auth', stages: () => state.stages(scope.id) });
-    expect(await tools.runStage({ stage: 'sonarqube', name: 'Sonar scan' })).toMatch(/^Started SonarQube for harden-auth as session s1 \("Sonar scan"\)/);
+    expect(await tools.runStage({ stage: 'sonarqube' })).toMatch(/^Started SonarQube for harden-auth as session s1\./);
     const env = path.join(data, 'env', scope.id, 'harden-auth');
     expect(created[0]).toMatchObject({ openspec: { change: 'harden-auth', stage: 'SonarQube' } });
     expect(created[0]!.prompt).toContain(`Scan harden-auth and keep the settings in ${env}.`);

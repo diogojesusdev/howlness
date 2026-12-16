@@ -2,7 +2,7 @@
 import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, stageSessionTitle, waitingFor, workerTitle, type LeadRole } from '../orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, waitingFor, workerTitle, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { clearedAt } from '../clearedView.svelte';
@@ -122,14 +122,13 @@ const activate = (item: SessionSummary) => {
       {@const item = row.session}
       {@const stage = item.openspec?.stage ?? null}
       {@const itemRole = leadRole(item)}
-      {@const name = row.worker ? workerTitle(item.title) : itemRole ? item.openspec?.change ?? ''
-        : stage ? stageSessionTitle(item.title, item.openspec?.change, stage) || item.title : item.title}
+      {@const name = row.worker ? workerTitle(item.title) : itemRole ? item.openspec?.change ?? '' : item.title}
       {@const state = launchedState(item)}
       {@const checked = selecting && selectedIds.includes(item.id)}
       <!-- The row is a container, not a button: its checkbox and its ⋯ menu are real buttons of their own, and a
            button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
            opens the session and Enter/Space work from the keyboard. -->
-      <div class="ws-launched-row" class:worker={row.worker} class:nested={row.depth > 0} class:staged={!!stage} class:selecting class:checked={checked}
+      <div class="ws-launched-row" class:worker={row.worker} class:nested={row.depth > 0} class:selecting class:checked={checked}
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
         style={`--ws-depth: ${row.depth}`}>
         {#if selecting}
@@ -149,7 +148,7 @@ const activate = (item: SessionSummary) => {
           title={row.worker
             ? `${item.title} · sub-agent${stage ? ` · ${stage}` : ''}${cardLine(item, everySession).text ? ` · ${cardLine(item, everySession).text}` : ''}`
             : [item.title, cardLine(item, everySession).text, `Last active ${fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}`].join('\n')}
-          aria-label={row.worker ? `Open the sub-agent ${workerTitle(item.title)}` : `Open ${item.title || 'Untitled session'}`}
+          aria-label={row.worker && !stage ? `Open the sub-agent ${workerTitle(item.title)}` : `Open ${item.title || 'Untitled session'}`}
           aria-pressed={selecting ? checked : undefined}
           aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
           onclick={() => activate(item)}>
@@ -158,10 +157,7 @@ const activate = (item: SessionSummary) => {
             <StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} />
           </span>
           {#if stage}
-            <span class="ws-launched-label">
-              <span class="ws-launched-title">{name || 'Untitled session'}</span>
-              <span class={`ws-stage-tag ws-launched-stage ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
-            </span>
+            <span class={`ws-stage-tag ws-launched-stage ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
           {:else}
             {#if !row.worker && itemRole}
               <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
@@ -187,13 +183,7 @@ const activate = (item: SessionSummary) => {
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   /* A block row's leading slot holds the fork (workers) and the state mark; it is hidden under the tick on hover. */
   .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
-  .ws-launched-row.staged { padding-bottom: 2px; }
-  .ws-launched-row.staged::after { top: 9px; }
-  .ws-launched-row.staged:last-child::before { bottom: calc(100% - 9px); }
-  .ws-launched-row.staged .hz-sess-mark { min-width: 8px; }
-  .ws-launched-row.staged .ws-launched-open, .ws-launched-row.staged .ws-launched-check-btn { align-self: start; align-items: flex-start; }
-  .ws-launched-label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .ws-launched-stage { align-self: flex-start; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-launched-stage { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 8px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
   /* A lead with no conversation (never asked, or its view cleared) reads as quiet: dashed edge, softer name, "empty". */

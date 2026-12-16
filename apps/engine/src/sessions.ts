@@ -164,12 +164,17 @@ import {
 } from './copilot/types.js';
 
 
+export function sessionLabel({ openspec, title }: { openspec?: OpenSpecSessionTag | null; title?: string }): string {
+  return openspec?.stage ? `${openspec.stage} · ${openspec.change}` : title || 'Session';
+}
+
 export interface SessionRecord {
   id: string;
   /** Where untrusted content entered this session (web pages, files, tool output): see taint.ts. Absent when none did. */
   taintedBy?: string[];
   scopeId: string;
-  title: string;
+  /** OpenSpec stage sessions have no stored title. */
+  title?: string;
   /** The user typed this name: the goal of the plan no longer renames the session. */
   titleEdited?: boolean;
   kind: SessionKind;
@@ -760,6 +765,11 @@ export class SessionHost {
     const wasLive = new Set<string>();
     for (const record of list) {
       if (!record?.id) continue;
+      if (record.openspec?.stage && ('title' in record || 'titleEdited' in record)) {
+        delete record.title;
+        delete record.titleEdited;
+        changed = true;
+      }
       if (record.state === 'running' || record.state === 'needs') wasLive.add(record.id);
       if (record.state === 'running') {
         record.state = 'interrupted';
@@ -970,7 +980,7 @@ export class SessionHost {
     const repo = scope?.kind === 'repo' && scope.host && scope.repo ? `${scope.host}/${scope.repo}`.toLowerCase() : repoOfFolder(scopePath) ?? repoOfFolder(record.cwd);
     return {
       id: record.id,
-      title: record.title,
+      title: sessionLabel(record),
       kind: record.kind,
       subagent: !!record.parentId,
       scopeId: record.scopeId,
@@ -1357,7 +1367,7 @@ export class SessionHost {
     return {
       id: record.id,
       scopeId: record.scopeId,
-      title: record.title,
+      title: sessionLabel(record),
       kind: record.kind,
       state: live?.running ? 'running' : record.state,
       createdAt: record.createdAt,
@@ -1559,7 +1569,7 @@ export class SessionHost {
 
   async create(input: {
     scope: Scope;
-    title: string;
+    title?: string;
     kind?: SessionKind;
     prompt?: string;
     presetId?: string | null;
@@ -1620,7 +1630,7 @@ export class SessionHost {
     if (!cwd) {
       try {
         if (input.worktree) {
-          const prepared = await this.#scopes.ensureWorktree(scope, input.title);
+          const prepared = await this.#scopes.ensureWorktree(scope, sessionLabel(input));
           cwd = prepared.cwd;
           branch = prepared.branch;
           worktree = prepared.worktree;
@@ -1679,7 +1689,7 @@ export class SessionHost {
     const record: SessionRecord = {
       id: uuid(),
       scopeId: scope.id,
-      title: cleanTitle(input.title).slice(0, 120) || 'Session',
+      ...(!input.openspec?.stage ? { title: cleanTitle(input.title ?? '').slice(0, 120) || 'Session' } : {}),
       kind,
       state: 'idle',
       emoji: leadRole({ kind, openspec: input.openspec }) ? undefined : defaultEmoji(kind, preset.id),
@@ -1905,7 +1915,7 @@ export class SessionHost {
     // A lead (orchestrator, change master) has no emoji at all, so it neither gets the tool nor the guidance.
     const emojiAllowed = !leadRole(record) && (!preset.tools?.length || preset.tools.includes('set_session_emoji'));
     // Any session may name itself, so the guidance follows the tool rather than the preset's job.
-    const renameAllowed = !preset.tools?.length || preset.tools.includes('rename_session');
+    const renameAllowed = !record.openspec?.stage && (!preset.tools?.length || preset.tools.includes('rename_session'));
     const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
     // Guidance that names a tool is only given when the preset has the tool.
     const askAllowed = !preset.tools?.length || preset.tools.includes('ask_user');
@@ -2362,7 +2372,7 @@ export class SessionHost {
     const { meta } = this.#metaOf(old.id);
     const source: HandoffSource = {
       id: old.id,
-      title: old.title,
+      title: sessionLabel(old),
       backend: oldBackend,
       model: old.model ?? null,
       cwd: old.cwd ?? null,
@@ -2375,7 +2385,7 @@ export class SessionHost {
 
     const { record } = await this.create({
       scope,
-      title: old.title,
+      title: sessionLabel(old),
       presetId: old.presetId,
       backend,
       model: model ?? null,
@@ -2408,7 +2418,7 @@ export class SessionHost {
     }
 
     const prompt = handoffPrompt({
-      from: { id: old.id, title: old.title, backend: oldBackend, model: old.model ?? null },
+      from: { id: old.id, title: sessionLabel(old), backend: oldBackend, model: old.model ?? null },
       to: { backend, model: record.model ?? null },
       summary: written.summary,
       summarisedBy: written.by,
@@ -2664,7 +2674,7 @@ export class SessionHost {
     this.#saveMeta(record, meta);
     // The session is named after what it is doing, unless the user chose its name themselves.
     const name = goal ? shortTitle(input.title?.trim() || goal.objective) : '';
-    if (name && !record.titleEdited && !leadRole(record) && record.title !== name) {
+    if (name && !record.openspec?.stage && !record.titleEdited && !leadRole(record) && record.title !== name) {
       record.title = name;
       record.updatedAt = nowIso();
       this.#save();
@@ -2807,7 +2817,7 @@ export class SessionHost {
         this.#artifacts.publish(
           record.scopeId,
           { title: legacy.title, summary: legacy.summary ?? undefined, sourceFile: file, filename: path.basename(file) },
-          { by: 'ai', sessionId: record.id, sessionTitle: record.title },
+          { by: 'ai', sessionId: record.id, sessionTitle: sessionLabel(record) },
         );
       } catch (error) {
         console.error(`[session] could not migrate artifact ${legacy.id} of ${record.id}: ${String(error)}`);
@@ -2939,7 +2949,7 @@ export class SessionHost {
       const { artifact, created } = this.#artifacts.publish(
         record.scopeId,
         { id: input.id, title: input.title, summary: input.summary, filename: input.filename, etag: input.etag, open: input.open, ...(hasPath ? { sourceFile } : { content: input.content }) },
-        { by: 'ai', sessionId: record.id, sessionTitle: record.title },
+        { by: 'ai', sessionId: record.id, sessionTitle: sessionLabel(record) },
       );
       const total = this.#artifacts.list(record.scopeId).artifacts.length;
       if (!record.hookRun) {
@@ -2983,7 +2993,7 @@ export class SessionHost {
     return this.#artifacts.publish(
       record.scopeId,
       { title, summary: `Linked by the session as ${relative}`, sourceFile: file, filename },
-      { by: 'ai', sessionId: record.id, sessionTitle: record.title },
+      { by: 'ai', sessionId: record.id, sessionTitle: sessionLabel(record) },
     ).artifact;
   }
 
@@ -3044,7 +3054,7 @@ export class SessionHost {
       this.#publishSummary(record);
       throw error;
     }
-    return `Recovering "${record.title}" (${record.id}): it continues from where it stopped (recovery ${record.recoveries} of ${cap}). `
+    return `Recovering "${sessionLabel(record)}" (${record.id}): it continues from where it stopped (recovery ${record.recoveries} of ${cap}). `
       + 'Its result arrives as your next message; if it fails again you hear that too. Do not retry again before then.';
   }
 
@@ -4088,12 +4098,12 @@ export class SessionHost {
       sessions: () => [...this.#records.values()]
         .filter((item) => item.scopeId === scopeId && !item.archivedAt && !item.parentId)
         .sort((x, y) => (y.updatedAt ?? '').localeCompare(x.updatedAt ?? ''))
-        .map((item) => ({ id: item.id, title: item.title, state: this.#live.get(item.id)?.running ? 'running' : item.state, scope: scope?.label ?? scopeId })),
+        .map((item) => ({ id: item.id, title: sessionLabel(item), state: this.#live.get(item.id)?.running ? 'running' : item.state, scope: scope?.label ?? scopeId })),
       session: (id) => {
         const item = this.#records.get(id);
         if (!item) return null;
         const own = this.#scopes.get(item.scopeId);
-        return { id: item.id, title: item.title, state: item.archivedAt ? 'archived' : this.#live.get(item.id)?.running ? 'running' : item.state, scope: own?.label ?? item.scopeId };
+        return { id: item.id, title: sessionLabel(item), state: item.archivedAt ? 'archived' : this.#live.get(item.id)?.running ? 'running' : item.state, scope: own?.label ?? item.scopeId };
       },
       workspaces: () => this.#scopes.list().map((item) => ({ id: item.id, label: item.label, path: item.path })),
       artifacts: () => this.#artifacts.list(scopeId).artifacts.map((item) => ({ id: item.id, title: item.title, kind: item.kind, size: item.size })),
@@ -4369,7 +4379,7 @@ export class SessionHost {
         return;
       }
       case 'session_info_changed': {
-        if (event.name && !leadRole(record)) {
+        if (event.name && !record.openspec?.stage && !leadRole(record)) {
           record.title = event.name;
           record.updatedAt = nowIso();
           this.#save();
@@ -4976,7 +4986,7 @@ export class SessionHost {
   /** Hand a question to the session it was asked of; a failure leaves the user as the one to answer it. */
   #askParent(child: LiveSession, question: Question, parent: SessionRecord): void {
     const text = parentQuestion({
-      child: child.record,
+      child: { id: child.record.id, title: sessionLabel(child.record) },
       question: {
         ref: question.ref,
         question: question.question,
@@ -5096,11 +5106,11 @@ export class SessionHost {
     const pending = live
       ? [...live.questions.values()].find((item) => item.question.askedOf?.sessionId === answeringId)
       : undefined;
-    if (!live || !pending) throw fail(`"${oneLine(asking.title, 80)}" is not waiting for an answer from this session`, 409);
+    if (!live || !pending) throw fail(`"${oneLine(sessionLabel(asking), 80)}" is not waiting for an answer from this session`, 409);
     const text = input.answer.trim();
     if (!text) throw fail('the answer is empty', 400);
-    this.#settleQuestion(live, pending, text, { text: sessionAnswer(answering, text), images: [] }, this.#senderOf(answering));
-    return `Answered "${oneLine(asking.title, 80)}" (${asking.id}): ${oneLine(text, 200)}. It carries on with that answer as its tool result.`;
+    this.#settleQuestion(live, pending, text, { text: sessionAnswer({ id: answering.id, title: sessionLabel(answering) }, text), images: [] }, this.#senderOf(answering));
+    return `Answered "${oneLine(sessionLabel(asking), 80)}" (${asking.id}): ${oneLine(text, 200)}. It carries on with that answer as its tool result.`;
   }
 
   /** Marks a waiting question answered and hands its reply to the tool call that is waiting. */
@@ -5506,6 +5516,7 @@ export class SessionHost {
   async rename(sessionId: string, title: string, options: { byUser?: boolean } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
+    if (record.openspec?.stage) throw fail('An OpenSpec stage session has no name to change.', 409);
     // The orchestrator is known by its role; a change master carries the title of the feature it drives.
     if (leadRole(record) === 'orchestrator') throw fail('The orchestrator has no name to change: its role is its label.', 409);
     record.title = title.trim().slice(0, 120) || record.title;
@@ -5564,7 +5575,7 @@ export class SessionHost {
     for (const record of this.#records.values()) {
       if (record.scopeId !== scopeId || record.openspec?.change !== from) continue;
       record.openspec = { ...record.openspec, change: to };
-      if (record.title.includes(from)) record.title = record.title.split(from).join(to);
+      if (record.title?.includes(from)) record.title = record.title.split(from).join(to);
       record.updatedAt = nowIso();
       moved.push(record);
     }
@@ -5774,7 +5785,7 @@ export class SessionHost {
       if (!this.#live.get(session.id)?.running && summary.state === 'running') state = 'idle';
       const limits = this.#limitsOf(session);
       lines.push(
-        `- ${session.id} · ${JSON.stringify(session.title)} · ${state} · ${session.branch ?? 'clone'} · ${session.presetId ?? 'default'}`
+        `- ${session.id} · ${JSON.stringify(sessionLabel(session))} · ${state} · ${session.branch ?? 'clone'} · ${session.presetId ?? 'default'}`
         + `${limits.length ? ` (${limits.join(', ')})` : ''}`
         + `${summary.costUsd ? ` · $${summary.costUsd.toFixed(2)}` : ''}`,
       );
@@ -5838,7 +5849,7 @@ export class SessionHost {
       askParent: (() => {
         const parentId = record.parentId ?? record.launchedBy;
         const parent = parentId && parentId !== record.id ? this.#records.get(parentId) : null;
-        return parent ? { id: parent.id, title: parent.title } : null;
+        return parent ? { id: parent.id, title: sessionLabel(parent) } : null;
       })(),
       answerQuestion: (input: { sessionId: string; answer: string }) => this.answerQuestion(record.id, input),
       askUser: (input, signal) => {
@@ -5950,7 +5961,7 @@ export class SessionHost {
           const refused = stopRefusal(record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);
           const target = this.#records.get(sessionId)!;
-          const title = target.title;
+          const title = sessionLabel(target);
           await this.abort(sessionId);
           return { id: target.id, title };
         },
@@ -5996,7 +6007,7 @@ export class SessionHost {
               ? (coordinated.waitingOnSession ? `waiting for ${oneLine(coordinated.waitingOnSession.title, 60)}` : 'waiting for the user')
               : coordinated?.running ? 'running' : item.state;
             const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
-            return { id: item.id, title: item.title, state, branch: item.branch, model: item.model ?? null, scope: other, preset: item.presetId ?? 'default', limits: this.#limitsOf(item) };
+            return { id: item.id, title: sessionLabel(item), state, branch: item.branch, model: item.model ?? null, scope: other, preset: item.presetId ?? 'default', limits: this.#limitsOf(item) };
           }),
         sessionCatalog: () => this.#catalog(record),
         readSession: ({ sessionId, part, limit, before }) => this.#readSession(sessionId, part, { limit, before }),
@@ -6010,7 +6021,7 @@ export class SessionHost {
           this.#reports.asked(target.id, record.id);
           this.#watchFailures(record, target.id);
           const running = this.#live.get(target.id)?.running;
-          return `Watching "${target.title}" (${target.id}): when it ${running ? 'ends the turn it is working on' : 'ends its next turn'}, its last message `
+          return `Watching "${sessionLabel(target)}" (${target.id}): when it ${running ? 'ends the turn it is working on' : 'ends its next turn'}, its last message `
             + 'arrives as your next message (after you end your turn).'
             + (leadRole(record) ? ' You also hear whenever it fails or is interrupted, until you call unwatch_session.' : '');
         },
@@ -6022,7 +6033,7 @@ export class SessionHost {
               target.watchedBy = (target.watchedBy ?? []).filter((id) => id !== record.id);
               this.#reports.unask(target.id, record.id);
               this.#save();
-              return `Stopped watching "${target.title}" (${target.id}).`;
+              return `Stopped watching "${sessionLabel(target)}" (${target.id}).`;
             },
             retrySession: ({ sessionId }: { sessionId: string }) => this.#recover(record, sessionId, 'retry'),
             resumeSession: ({ sessionId }: { sessionId: string }) => this.#recover(record, sessionId, 'resume'),
@@ -6059,7 +6070,7 @@ export class SessionHost {
             approvals ? `approvals ${approvals}` : '',
             skills ? `skills ${skills.join(', ') || 'none'}` : '',
           ].filter(Boolean).join(', ');
-          return `Changed "${target.title}" (${target.id}): ${changed}.`;
+          return `Changed "${sessionLabel(target)}" (${target.id}): ${changed}.`;
         },
       },
     };
@@ -6090,7 +6101,7 @@ export class SessionHost {
   }
 
   #senderOf(record: SessionRecord): MessageSender {
-    return { sessionId: record.id, title: record.title, emoji: record.emoji ?? null, kind: record.kind };
+    return { sessionId: record.id, title: sessionLabel(record), emoji: record.emoji ?? null, kind: record.kind };
   }
 
   /** The models a session can be started or configured with, by backend: `provider/id` (PI) and `copilot/id`. */
@@ -6182,7 +6193,7 @@ export class SessionHost {
           : coordinated?.running ? 'running' : record.state;
         const last = lastAssistantText(this.#timeline.list(sessionId));
         const lines = [
-          `Session "${record.title}" (${record.id})`,
+          `Session "${sessionLabel(record)}" (${record.id})`,
           `Scope: ${scopeLabel} · folder ${record.cwd}${record.branch ? ` · branch ${record.branch}` : ''}`,
           `Kind: ${record.kind} · state: ${state}${record.archivedAt ? ' · archived' : ''}`,
           `Backend: ${record.backend ?? 'openrouter'} · model ${record.model ?? 'default'} · effort ${record.thinking} · mode ${record.mode ?? DEFAULT_SESSION_MODE} · preset ${record.presetId ?? 'default'}`,
@@ -6272,7 +6283,7 @@ export class SessionHost {
       const state = coordinated?.waitingOn ? `waiting for ${this.#waitingFor(coordinated)}` : coordinated?.running ? 'running' : target.state;
       const last = lastAssistantText(items.slice(since)) || lastAssistantText(items);
       const text = last ? (last.length > 2500 ? `${last.slice(0, 2500)}…` : last) : '(no message yet)';
-      return `Session "${target.title}" (${target.id}) ${outcome} after ${Math.round((Date.now() - startedAt) / 1000)} s. State: ${state}.\n`
+      return `Session "${sessionLabel(target)}" (${target.id}) ${outcome} after ${Math.round((Date.now() - startedAt) / 1000)} s. State: ${state}.\n`
         + `Its last message:\n${text.split('\n').map((line) => `> ${line}`).join('\n')}`;
     };
     if (input.until === 'idle' && idle()) return report('is idle');
@@ -6331,7 +6342,7 @@ export class SessionHost {
   /** How the app names who a session that stopped is waiting for: the user, or the session it asked. */
   #waitingFor(coordinated: CoordinatedSession | null): string {
     const asked = coordinated?.waitingOnSession;
-    return asked ? `the session "${oneLine(asked.title, 80)}" (${asked.id})` : 'the user';
+    return asked ? `the session "${oneLine(sessionLabel(asked), 80)}" (${asked.id})` : 'the user';
   }
 
   /** A session as the coordination rules see it (coordination.ts), or null when there is none. */
@@ -6387,7 +6398,7 @@ export class SessionHost {
       sessionId: record.id,
       scopeId: record.scopeId,
       cwd: record.cwd,
-      scopeLabel: scope?.label ?? record.title,
+      scopeLabel: scope?.label ?? sessionLabel(record),
     });
   }
 

@@ -107,18 +107,33 @@ describe('OpenSpec orchestration (engine)', () => {
       text: `Run a code review. ${call('openspec_run_stage', { stage: 'Code review', name: 'Code review: first pass', notes: 'Focus on the reset flow.' })}`,
     });
     const result = await waitForItem(harness, orchestrator, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
-    expect(result.resultText).toMatch(/^Started Code review for harden-auth as session \S+ \("Code review: first pass"\)/);
+    expect(result.resultText).toMatch(/^Started Code review for harden-auth as session \S+\./);
 
     const child = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((session) => session.openspec?.stage === 'Code review') ?? null);
-    expect(child).toMatchObject({ title: 'Code review: first pass', launchedBy: orchestrator, presetId: 'code-reviewer' });
+    expect(child).toMatchObject({ title: 'Code review · harden-auth', launchedBy: orchestrator, presetId: 'code-reviewer' });
     const prompt = await waitForItem(harness, child.id, (item) => item.kind === 'user');
     expect(prompt.text).toMatch(/Notes from the change master:\nFocus on the reset flow\.$/);
 
     // The child finishes its turn: the orchestrator gets its last message and the change's state.
     const report = await waitForItem(harness, orchestrator, (item) => item.kind === 'user' && /^howlness: The Code review session/.test(item.text ?? ''), 60_000);
-    expect(report.text).toContain(`"Code review: first pass" (\`${child.id}\`) of change harden-auth finished its turn.`);
+    expect(report.text).toContain(`"Code review · harden-auth" (\`${child.id}\`) of change harden-auth finished its turn.`);
+    expect(report.sender).toMatchObject({ sessionId: child.id, title: 'Code review · harden-auth' });
     expect(report.text).toContain('## OpenSpec change `harden-auth`');
     expect((report as TimelineLike & { from?: string }).from).toBe('app');
+
+    await expect(harness.api('POST', `/api/sessions/${child.id}/rename`, { title: 'Custom title' })).rejects.toThrow(/409.*no name to change/);
+    await harness.api('POST', `/api/sessions/${child.id}/message`, {
+      text: call('set_goal', { objective: 'Check the reset flow', title: 'Automatic title' }),
+    });
+    await waitForItem(harness, child.id, (item) => item.kind === 'tool' && item.name === 'set_goal' && item.resultText !== undefined);
+    const index = path.join(harness.dataDir, 'sessions', 'index.json');
+    const saved = await harness.waitFor(async () => {
+      const records = JSON.parse(fs.readFileSync(index, 'utf8')) as Array<{ id: string; title?: string }>;
+      return records.some((record) => record.id === child.id) ? records : null;
+    });
+    expect(saved.find((item) => item.id === child.id)).not.toHaveProperty('title');
+    expect(saved.find((item) => item.id === orchestrator)).toHaveProperty('title', 'Change master · harden-auth');
+    expect((await sessionsOf('harden-auth')).find((item) => item.id === child.id)?.title).toBe('Code review · harden-auth');
   }, 120_000);
 
   it('returns the gate text as the tool result when Apply cannot start', async () => {
@@ -221,4 +236,33 @@ describe('OpenSpec orchestration (engine)', () => {
     for (const name of ['aa-one', 'bb-two']) expect((await sessionsOf(name)).every((item) => item.archivedAt)).toBe(true);
     expect(await sessionsOf('cc-three')).toEqual([]);
   }, 90_000);
+
+  it('removes legacy titles when loading the index without changing stored chat', async () => {
+    const stage = (await sessionsOf('harden-auth')).find((item) => item.openspec?.stage === 'Code review')!;
+    const ordinary = await harness.api<SessionSummary>('POST', `/api/scopes/${storeScope.id}/sessions`, { prompt: 'Keep this chat.', title: 'Ordinary title' });
+    const chat = async () => (await harness.api<{ items: TimelineLike[] }>('GET', `/api/sessions/${stage.id}/chat`)).items;
+    await waitForItem(harness, stage.id, (item) => item.kind === 'assistant');
+    const before = (await chat()).filter((item) => item.kind === 'user').map((item) => item.text);
+    const { workspace, dataDir } = harness;
+    const file = path.join(dataDir, 'sessions', 'index.json');
+    await harness.waitFor(async () => {
+      const records = JSON.parse(fs.readFileSync(file, 'utf8')) as Array<{ id: string; state: string }>;
+      return records.some((item) => item.id === ordinary.id && item.state === 'idle') ? true : null;
+    });
+    await harness.stop({ keep: true });
+    const records = JSON.parse(fs.readFileSync(file, 'utf8')) as Array<{ id: string; title?: string; titleEdited?: boolean }>;
+    Object.assign(records.find((item) => item.id === stage.id)!, { title: 'Legacy named review', titleEdited: true });
+    fs.writeFileSync(file, JSON.stringify(records));
+    harness = await startEngine(await freePort(), { workspace, dataDir });
+
+    expect((await sessionsOf('harden-auth')).find((item) => item.id === stage.id)?.title).toBe('Code review · harden-auth');
+    const migrated = await harness.waitFor(async () => {
+      const written = JSON.parse(fs.readFileSync(file, 'utf8')) as typeof records;
+      return written.find((item) => item.id === stage.id)?.title === undefined ? written : null;
+    });
+    expect(migrated.find((item) => item.id === stage.id)).not.toHaveProperty('titleEdited');
+    expect(migrated.find((item) => item.id === ordinary.id)?.title).toBe('Ordinary title');
+    expect((await chat()).filter((item) => item.kind === 'user').map((item) => item.text)).toEqual(before);
+    await expect(harness.api('POST', `/api/sessions/${ordinary.id}/rename`, { title: 'Renamed ordinary session' })).resolves.toEqual({ ok: true });
+  }, 120_000);
 });

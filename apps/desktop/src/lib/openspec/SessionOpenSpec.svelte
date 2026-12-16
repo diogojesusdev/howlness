@@ -9,7 +9,7 @@ import { liveState } from './openspec.svelte';
  * The OpenSpec line of a tagged session's chat header. A change's
  * change master shows the other stage sessions of its change at work (what
  * it waits for is in the generic launched list under it,
- * LaunchedSessions.svelte); a stage session shows its change and stage, and
+ * LaunchedSessions.svelte); a stage session shows its change (the title row carries the stage), and
  * the lead that started it.
  */
 let { session }: { session: SessionSummary } = $props();
@@ -37,7 +37,7 @@ const leadName = (item: SessionSummary) => leadRole(item) ?? item.title;
         <button type="button" class="os-link" title={`Open ${item.title}`} onclick={() => open(item.id)}>{label(item)}</button>
       {/each}
     {:else}
-      <span>OpenSpec <strong>{tag.change}</strong>{#if tag.stage} · {tag.stage}{/if}</span>
+      <span>OpenSpec <strong>{tag.change}</strong></span>
       {#if launcher}
         <span class="os-chat-sep">·</span>
         <button type="button" class="os-link" title={`Open ${launcher.title}`} onclick={() => open(launcher.id)}>

@@ -78,7 +78,7 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await lint.click();
   await expect(lint).toHaveAttribute('aria-pressed', 'true');
   await checks.getByRole('button', { name: /Start 1 session/ }).click();
-  await expect(page.locator('.hl-session-title')).toHaveText('Lint check · harden-auth', { timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Lint check', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('textbox', { name: 'Message' }).fill('[ask] Which linter?');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const card = page.locator('.hl-ask');

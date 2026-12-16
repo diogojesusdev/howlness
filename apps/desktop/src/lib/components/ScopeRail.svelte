@@ -359,7 +359,7 @@ async function copySessionId(session: SessionSummary) {
 
 function startSessionRename(session: SessionSummary, shown: string) {
   menu = null;
-  if (leadRole(session)) return;
+  if (session.openspec?.stage || leadRole(session)) return;
   renamingSession = session.id;
   renameSessionText = shown;
 }
@@ -682,7 +682,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
   <span class="ws-head-menu hz-sess-menu">
     <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title}`}
-      title={kind === 'archived' ? 'Restore, copy id or delete' : leadRole(session) ? 'Open, copy id or mark as read' : 'Open, copy id, rename, archive or delete'}
+      title={kind === 'archived' ? 'Restore, copy id or delete' : leadRole(session) ? 'Open, copy id or mark as read' : session.openspec?.stage ? 'Open, copy id, archive or delete' : 'Open, copy id, rename, archive or delete'}
       aria-expanded={menu?.kind === kind && menu.id === session.id}
       onclick={() => toggleMenu(kind, session.id)}>
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
@@ -705,7 +705,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <Icon name="copy" size={14} />Copy session ID
           </MenuItem>
           {@render unreadMenuItem(session)}
-          {#if rename !== null && !leadRole(session)}
+          {#if rename !== null && !session.openspec?.stage && !leadRole(session)}
             <MenuItem onclick={() => startSessionRename(session, rename)}>
               <Icon name="pencil" size={14} />Rename…
             </MenuItem>
@@ -731,7 +731,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 {#snippet sessionMenuFor(session: SessionSummary)}
-  {@render sessionMenu(session, 'session', session.title || 'Untitled session')}
+  {@render sessionMenu(session, 'session', session.openspec?.stage ? null : session.title || 'Untitled session')}
 {/snippet}
 
 {#snippet archivedOfGroup(scope: Scope, group: RailGroup)}
@@ -788,6 +788,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const selecting = !archived && session.kind !== 'review' && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   {@const mark = archived ? '' : stateMark(session)}
+  {@const stage = session.openspec?.stage}
+  {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}` : undefined}
   {@const spawner = worker && session.parentId ? (store.app?.sessions ?? []).find((item) => item.id === session.parentId) ?? null : null}
   <li class="hz-sess" class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested} class:hz-sess-worker={worker}
@@ -801,18 +803,21 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     ondrop={(event) => { if (!drag) return; event.preventDefault(); drag.drop(); }}
     ondragend={() => endSessionDrag()}>
     {#if selecting}
-      <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} title={hoverTitle(session, session.title)}
+      <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} aria-label={stage ? session.title : undefined}
+        aria-description={stageTime} title={hoverTitle(session, session.title, stageTime ?? '')}
         onclick={() => toggleSelected(session.id)}>
         <span class="hz-sess-check" class:on={checked}>{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-            <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+            {#if stage}{@render stageTag(session)}{:else}
+              {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+              <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+            {/if}
           </span>
-          {#if session.openspec}<span class="hz-sess-agent">{@render stageTag(session)}</span>{/if}
+          {#if session.openspec && !stage}<span class="hz-sess-agent">{@render stageTag(session)}</span>{/if}
         </span>
       </button>
-    {:else if renamingSession === session.id && !archived}
+    {:else if renamingSession === session.id && !archived && !stage}
       <input class="ws-card-rename hz-sess-rename" value={renameSessionText} maxlength="120" aria-label="Session name"
         use:focusOnMount
         oninput={(event) => (renameSessionText = event.currentTarget.value)}
@@ -830,7 +835,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <span class="hz-sess-check"></span>
         </button>
       {/if}
-      <button type="button" class="hz-sess-open" title={hoverTitle(session, session.title)}
+      <button type="button" class="hz-sess-open" aria-label={stage ? session.title : undefined}
+        aria-description={stageTime} title={hoverTitle(session, session.title, stageTime ?? '')}
         onclick={() => void openSession(scopeId, session)}>
         {#if worker}<Icon name="nested-under" size={12} class="hz-sess-arm" />{/if}
         <span class="hz-sess-mark">
@@ -844,8 +850,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         </span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if session.emoji && !worker}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-            <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
+            {#if stage}{@render stageTag(session)}{:else}
+              {#if session.emoji && !worker}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+              <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
+            {/if}
             {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if (session.queued ?? 0) > 0}
@@ -856,9 +864,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <!-- A sub-agent is one of its spawner's workers, never a session the user started: the fork says so. -->
             <span class="hz-sess-agent">
               <span class="hz-worker-cue" title={`Sub-agent${spawner ? ` of ${spawner.title}` : ''}`}><Icon name="git-fork" size={9} />worker</span>
-              {#if session.openspec}{@render stageTag(session)}{/if}
+              {#if session.openspec && !stage}{@render stageTag(session)}{/if}
             </span>
-          {:else if session.openspec}
+          {:else if session.openspec && !stage}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
             <span class="hz-sess-agent">
               {@render stageTag(session)}
@@ -870,12 +878,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {#if !archived && sessionUnread(session)}
         <span class="hz-new-tag" title={`New answer, finished ${fmtTime(session.lastTurnEndedAt ?? session.updatedAt)}`}>new</span>
       {/if}
-      {#if !archived && !leadRole(session)}
+      {#if !archived && !stage && !leadRole(session)}
         <span class="hz-sess-pencil">
           <IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, session.title || 'Untitled session')} />
         </span>
       {/if}
-      {@render sessionMenu(session, archived ? 'archived' : 'session', archived ? null : session.title || 'Untitled session')}
+      {@render sessionMenu(session, archived ? 'archived' : 'session', archived || stage ? null : session.title || 'Untitled session')}
     {/if}
   </li>
 {/snippet}
@@ -886,11 +894,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const shown = info.title ?? (session.title || 'Untitled session')}
   {@const dot = archived ? '' : info.dot ?? ''}
   {@const tag = info.tag}
+  {@const stage = session.openspec?.stage}
   {@const quiet = !!info.compact && !archived && dot !== 'needs' && dot !== 'failed'}
   <li class="hz-card-item">
     <div class="ws-card hz-card" class:unread={!archived && sessionUnread(session)} class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
       class:no-stage={!tag} class:dim={archived} class:menu-open={menu?.id === session.id && menu.kind !== 'scope'}
-      role="button" tabindex="0" aria-current={active ? 'true' : undefined}
+      role="button" tabindex="0" aria-label={stage ? session.title : undefined} aria-current={active ? 'true' : undefined}
       title={hoverTitle(session, shown, tag ? `OpenSpec stage: ${tag.text}` : '', archived ? 'Archived' : info.line?.text ?? '')}
       onclick={() => void openSession(scopeId, session)}
       onkeydown={(event) => {
@@ -917,7 +926,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {#if (session.queued ?? 0) > 0}<span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>{/if}
             </div>
           {/if}
-          {#if renamingSession === session.id}
+          {#if !stage && renamingSession === session.id}
             <input class="ws-card-rename" value={renameSessionText} maxlength="120" aria-label="Session name"
               use:focusOnMount
               onclick={(event) => event.stopPropagation()}
@@ -928,7 +937,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 if (event.key === 'Enter') event.currentTarget.blur();
                 if (event.key === 'Escape') cancelSessionRename(shown);
               }} />
-          {:else}
+          {:else if !stage}
             <span class="ws-card-title" title="Double-click to rename" role="presentation"
               ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, shown); }}>
               {#if session.emoji}<span aria-hidden="true">{session.emoji} </span>{/if}{shown}
@@ -948,8 +957,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <span class="hz-swap">
             {#if !archived && sessionUnread(session)}<span class="hz-new-tag" title="New answer you have not read">new</span>{/if}
             <div class="ws-card-actions">
-              {#if !leadRole(session)}<IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
-              {@render sessionMenu(session, 'session', shown)}
+              {#if !stage && !leadRole(session)}<IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
+              {@render sessionMenu(session, 'session', stage ? null : shown)}
             </div>
           </span>
         {/if}
@@ -1503,7 +1512,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The agent driving the session, one line under its name: quieter than the title */
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
-  .hz-sess-stage { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; }
+  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
   .hz-sess-nested { margin-left: 8px; border-left: 1px solid var(--border-strong); }
   /* A sub-agent under the session it works for: one more step in, with the tree arm that says it hangs off the row

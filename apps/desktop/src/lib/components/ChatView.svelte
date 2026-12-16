@@ -24,7 +24,7 @@ import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte'
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
-import { launchedSessions, leadRole, parentOf, recoveryLabel, stageSessionTitle, subagentsOf, workerTitle } from '../orchestration';
+import { launchedSessions, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
@@ -1278,7 +1278,8 @@ const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
 /** The title without the lead's prefix, which its badge already says. */
-const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.parentId ? workerTitle(session.title) : session.openspec?.stage ? stageSessionTitle(session.title, session.openspec.change, session.openspec.stage) || session.title : session.title) : '');
+const stage = $derived(session?.openspec?.stage);
+const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.parentId && !stage ? workerTitle(session.title) : session.title) : '');
 /** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it. */
 const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '', 'Double-click to rename'].filter(Boolean).join(' · '));
 
@@ -1293,7 +1294,7 @@ async function returnTo(target: SessionSummary, fromHook = false) {
   if (store.sessionId === target.id) sessionHeader?.focus({ preventScroll: true });
 }
 
-const kindLabel = $derived(session && !lead
+const kindLabel = $derived(session && !lead && !stage
   ? session.parentId
     ? { icon: 'git-fork' as const, text: 'sub-agent', worker: true }
     : isHookSession(session)
@@ -1362,7 +1363,9 @@ const kindLabel = $derived(session && !lead
                that is not a lead keeps its groups in the strip. -->
           <LaunchedSessions orchestrator={session} part="toggle" bind:open={launchedOpen} />
         {/if}
-        {#if lead === 'orchestrator'}
+        {#if stage}
+          <h2 class="hl-stage-heading"><Chip variant="tag" title={session.title}><Icon name="layers" size={12} />{stage}</Chip></h2>
+        {:else if lead === 'orchestrator'}
           <!-- The orchestrator is known by its role, not by a name: nothing to show and nothing to rename. A change master shows the feature it drives, which it names itself and the user may edit. -->
         {:else if renaming}
           <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Session name" class="hz-scope-input" />
@@ -1394,10 +1397,10 @@ const kindLabel = $derived(session && !lead
         <div class="hz-head-actions">
           <IconButton quiet icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <span class="ws-head-menu">
-            <IconButton quiet icon="more" label={lead ? 'Clear' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
+            <IconButton quiet icon="more" label={lead ? 'Clear' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
-                {#if lead !== 'orchestrator'}
+                {#if lead !== 'orchestrator' && !stage}
                   <MenuItem onclick={() => { menu = false; renaming = true; renameText = lead ? headTitle : session.title; }}>
                     <Icon name="pencil" size={14} />Rename…
                   </MenuItem>
@@ -1992,6 +1995,7 @@ const kindLabel = $derived(session && !lead
   @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
   .hl-session-title { font-size: 11.5px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-stage-heading { min-width: 0; }
   :global(.hl-title-edit) { flex: none; }
   .hl-title-emoji { flex: none; font-size: 14px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */

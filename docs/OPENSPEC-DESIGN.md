@@ -344,7 +344,7 @@ howlness already ported MAI's *Harness* orchestrator (`orchestrator` preset; `st
 
 - **`openspec_status`** (read-only): a digest of one change or all changes. It covers step, label, tasks done/total,
   review verdict and gate, stage sessions with state, and the next action. It replaces MAI's `state.md`.
-- **`openspec_run_stage`** `{ change, stage, name, notes }`: refuses with `coordinationGate` text, creates the tagged
+- **`openspec_run_stage`** `{ change, stage, notes }`: refuses with `coordinationGate` text, creates the tagged
   session with `launchedBy`, one per turn.
 - **Per-change orchestrator:** a button in the change detail starts an `orchestrator` session tagged
   `{ change, stage: null }`. Its prompt is MAI's `orchestratorInstruction`, adapted to the howlness tool names.
@@ -358,7 +358,7 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   `ToolHostContributor = ({ record, scope }) => ToolHostExtensions | null` (`ToolHostExtensions = { openspec?:
   OpenSpecBridge }`, in `pi/tools.ts`; `ToolHost extends ToolHostExtensions`). It runs when a session opens and is
   spread into `#toolHost`; it returns an unregister function like `addPromptContributor`. `OpenSpecBridge` is
-  `{ change, stages, status({ change? }), runStage({ change?, stage, name, notes? }) }`: both methods return the
+  `{ change, stages, status({ change? }), runStage({ change?, stage, notes? }) }`: both methods return the
   tool-result text, so a refusal reaches the agent as text, never as a thrown error. **Two core edits beyond the
   plan's list:** both tool names joined `INTERNAL_TOOLS` in `policy.ts` (otherwise every call waits on an approval
   card, like `start_session` would), and the mock provider (`pi/mock.ts`) learned a generic
@@ -366,13 +366,13 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
 - **Every session in an OpenSpec root gets the tools**, not only orchestrators: a stage session may read the state,
   and the gates make starting a stage safe from anywhere. Without `change` they default to the session's tag;
   `openspec_status` with `"*"` (or untagged) lists every active change.
-- **Gate.** `openspec_run_stage` calls `StageRunner.start(..., { coordinated: true, launchedBy, title })`, which uses
+- **Gate.** `openspec_run_stage` calls `StageRunner.start(..., { coordinated: true, launchedBy })`, which uses
   `coordinationGate` (Update change may follow the design, which the button does not allow) plus the same clash rule
   as the buttons; the 409 text comes back as `Not started: …`. One stage per turn is tracked from the hub's
   `run.start`/`run.end` (a `TurnTracker`), claimed before the start is awaited because PI runs the tool calls of
   one message in parallel (a refused call frees the turn again); MAI's "3 sessions per coordination" limit was not
-  ported: one per turn already makes the orchestrator report between stages. The session gets the agent's `name`
-  as its title (max 60).
+  ported: one per turn already makes the orchestrator report between stages. The session is identified by its
+  stage, change and session ID, not an individual title.
 - **Digest** (`digest.ts`): computed on each call (no `state.md`): step and label, tasks, review line and gate,
   "Apply anyway", artifacts present, Next, stages running / startable / waiting with reasons, the code checks with
   fresh/out-of-date times, open tasks, and the change's sessions (stage, name, state, "this is you", "started by
@@ -386,7 +386,7 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
 - **Child-finished messages (3.5).** howlness had none: the Harness orchestrator only saw the roster on its next
   turn. The feature now listens to `run.end` and, when the session is tagged and was started by the change's
   orchestrator (`launchedBy`) or its last turn was asked by an orchestrator (`from: 'orchestrator'`), sends the
-  orchestrator `howlness: The <stage> session "<name>" (<id>) of change <c> finished its turn | waits for the
+  orchestrator `howlness: The <stage> session "<stage> · <change>" (<id>) of change <c> finished its turn | waits for the
   user's answer | failed: …`, the child's last message quoted, and the change digest, as a message `from: 'app'`
   (queued if the orchestrator is mid-turn). Who asked for a turn is read at `run.start` and the child's state at
   `run.end`, both synchronously, because a queued message starts the next turn right after `run.end`; only the
@@ -1043,8 +1043,8 @@ and visuals. MAI's `ws-*` styles were already in `theme/workspace.css`, so the S
 
 | Gap found | Before | Now |
 |---|---|---|
-| Session rows | A plain row: emoji, title, a `stage` chip, the agent's name ("Default") under it | MAI's card: status dot, coloured stage tag (+ the icon of Code review / Code quality / Open PR / SonarQube / Local env), the cost, a ⑂ badge while sub-agents work, the name, then **what it does now** ("Waiting for your answer", "Working…", "Failed · see the session", the last message, "Idle · branch"), its age and a ⋯ menu with Rename |
-| Names | Every Apply session was "Apply · change" | A stage session with its default title is **"1st Iteration", "2nd Iteration"…**, counted per change and stage from the oldest, archived ones included (`iterationLabels`); a name of its own (rename: double-click, or the menu) replaces it and drops out of the count |
+| Session rows | A plain row with both a title and a stage chip | The stage tag is the only name shown on stage rows; status, age and the session menu still apply. Ordinary sessions keep their names and Rename action. |
+| Identity | Every Apply session had a stored title | Stage sessions keep their ID and structured stage/change, with no stored or editable title. The rail and chat show the stage tag; search, links and notifications use a derived `Stage · change` label. Separate runs keep their own history, status and timestamps. |
 | Order | Newest first | Needs you, running, failed, idle; newest first inside each (`byAttention`) |
 | Job stages | A full row | One line for Open PR, Code review, Code quality, SonarQube and Local env; the line under the name only while one needs you or failed |
 | Orchestrator | A small dashed button ("Start orchestrator") per change, and a second one in the panel | MAI's **Orchestrator** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the orchestrator** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |

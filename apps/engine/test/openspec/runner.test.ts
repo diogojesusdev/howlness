@@ -84,9 +84,10 @@ describe('StageRunner.start', () => {
     expect(summary.openspec).toEqual({ change: 'harden-auth', stage: 'Apply' });
     const input = created[0]!;
     expect(input).toMatchObject({
-      title: 'Apply · harden-auth', kind: 'work', presetId: 'default', model: null, thinking: 'medium',
+      kind: 'work', presetId: 'default', model: null, thinking: 'medium',
       skills: ['openspec-apply-change'], openspec: { change: 'harden-auth', stage: 'Apply' }, launchedBy: null,
     });
+    expect(input).not.toHaveProperty('title');
     expect(input.prompt).toMatch(/^Work on change harden-auth \("Harden authentication"\)\.\nApply the 4 remaining tasks in tasks\.md of harden-auth/);
     expect(input.prompt).toMatch(/`developer` agent with the task tool/);
     expect(input.prompt).toMatch(/on branch feature\/harden-auth/);
@@ -229,7 +230,8 @@ describe('StageRunner.newChange', () => {
     expect(result.change).toBe('add-an-audit-log-for-admin-actions');
     const folder = path.join(root, 'openspec/changes', result.change);
     expect(fs.readFileSync(path.join(folder, '.openspec.yaml'), 'utf8')).toMatch(/^schema: tdd-workflow\ncreated: \d{4}-\d{2}-\d{2}\n$/);
-    expect(created[0]).toMatchObject({ openspec: { change: result.change, stage: 'Propose' }, title: `Propose · ${result.change}` });
+    expect(created[0]).toMatchObject({ openspec: { change: result.change, stage: 'Propose' } });
+    expect(created[0]).not.toHaveProperty('title');
     expect(created[0]!.prompt).toMatch(/^Work on change add-an-audit-log-for-admin-actions\.\n/);
     expect(created[0]!.prompt).toMatch(/What the change is about, in my words:\nAdd an audit log for admin actions$/);
     // The same description again gets the next free id.

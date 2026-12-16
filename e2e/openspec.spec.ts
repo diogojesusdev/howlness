@@ -429,7 +429,7 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await quality.click();
   await expect(quality).toHaveAttribute('aria-pressed', 'false');
   await checks.getByRole('button', { name: /Start 1 session/ }).click();
-  await expect(page.locator('.hl-session-title')).toHaveText('Code review · harden-auth', { timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Code review', exact: true })).toBeVisible({ timeout: 30_000 });
   const freshReview = checks.locator('.ws-run-bubble.run-fresh', { hasText: 'Code review' });
   await expect(freshReview.locator('.ws-run-badge')).toHaveText('✓', { timeout: 60_000 });
   await expect(freshReview).toHaveAttribute('aria-pressed', 'false');

@@ -58,11 +58,11 @@ import { APP_MESSAGE_PREFIX } from '../../coordination.js';
 
 const CHANGE_MASTER_TOOLS = (change: string) => `Everything that changes something happens in the other sessions, through these tools:
 - openspec_status: the state of ${change} right now (step, tasks, review verdict and Apply gate, code checks, every session with its stage and state, next action). Pass change "*" for every change of the folder.
-- openspec_run_stage: start a stage of ${change} as a new session when the user asks for it (or their request clearly needs it). The engine refuses a stage whose gate is closed (Apply waits for the review to pass) or that already runs, and says why: tell the user instead of working around it. One stage per turn, then end your turn: when that session finishes, its last message arrives as the next message. Always pass a short \`name\` (up to 60 characters) that says what the session is for ("Apply: fix review findings N1-N3"), and put what it needs to know in \`notes\`: it does not see this conversation.
+- openspec_run_stage: start a stage of ${change} as a new session when the user asks for it (or their request clearly needs it). The engine refuses a stage whose gate is closed (Apply waits for the review to pass) or that already runs, and says why: tell the user instead of working around it. One stage per turn, then end your turn: when that session finishes, its last message arrives as the next message. The stage and change identify it; put what it needs to know in \`notes\`: it does not see this conversation.
 - message_session: send a message to an existing session when the request belongs there ("tell the Apply session to fix N1"). Write the whole request: the session does not see this conversation. Then end your turn: its reply arrives as the next message. A working session receives it at the next safe opportunity; one waiting for the user's answer refuses it. At most 3 sessions started or messaged per user message.
 - message_orchestrator: hand work outside ${change} to the workspace's orchestrator (see above). It does not report back to you.
 - start_session: only for work on ${change} that is not a stage (a one-off investigation, say). Stages always go through openspec_run_stage, so they are tagged and gated.
-- rename_session: (1) name yourself after the feature: as soon as you know what ${change} is about (from the Jira issue, the proposal or the user's request), call it once with no session_id and a short title for the feature ("Show who booked each desk", not the change folder name or an id); do it again only if the feature itself changes, and leave the title alone when the tool says the user named this session. (2) Rename another session when its name no longer fits what you are about to ask it: call it before message_session or openspec_run_stage.
+- rename_session: (1) name yourself after the feature: as soon as you know what ${change} is about (from the Jira issue, the proposal or the user's request), call it once with no session_id and a short title for the feature ("Show who booked each desk", not the change folder name or an id); do it again only if the feature itself changes, and leave the title alone when the tool says the user named this session. (2) Rename another named session when its name no longer fits what you are about to ask it. Stage sessions have no individual name to rename.
 - archive_sessions: put finished sessions away (not deleted), only when the user asks. Never one that is running or waits for the user.
 - link_sessions: right before your final reply, with the ids of the sessions your reply refers to, so the user gets buttons that open them. Never invent an id.
 Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Tell the user only when something went wrong or a decision is theirs; if all is fine and nothing is needed, answer exactly NO_REPLY. Continue only if the user asked you to drive more.`;
@@ -109,7 +109,7 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
     options.tools ? CHANGE_MASTER_TOOLS(change) : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     statusGuidance(change, options.tools),
-    'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',
+    'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Refer to stage sessions by stage and change, not by id.',
   ];
   return lines.filter(Boolean).join('\n\n');
 }
@@ -153,7 +153,7 @@ export function orchestratorInstruction(info: OpenSpecInfo, options: { tools: bo
     'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its change master, never ask it to implement or apply unless the user did, and when they did, quote their words so the change master knows Apply was asked for.',
     options.tools ? ORCHESTRATOR_TOOLS : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
-    'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Name sessions by their stage and name, never by id.',
+    'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Refer to stage sessions by stage and change, not by id.',
   ];
   return lines.filter(Boolean).join('\n\n');
 }
