@@ -202,20 +202,16 @@ function stored(name: string) {
     </div>
   {/if}
 
-  <!-- The writing area and the column of things that go with it share one grid, so a typed line wraps where that
-       column starts instead of running over and under its buttons; the pickers keep a row of their own under the
-       writing area, and the column ends with the meta line above the buttons. -->
+  <!-- The writing area and the buttons share one grid, so a typed line wraps where the buttons start instead of running
+       over and under them; the pickers and the meta share the row below. -->
   <div class="hl-composer-row">
     <div class="hl-composer-editor">
       <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued… type / to reference something' : placeholder} label="Message" onsubmit={() => void submit()} />
     </div>
 
-    {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
-
-    <!-- The meta line (verbose, the context and compaction readout) closes the column above the buttons: it is read
-         before the message goes, and under them it sat past the edge of what the eye takes in. -->
+    <!-- The buttons end the writing line, so a typed line wraps where they start; the meta (verbose, the context and
+         compaction readout) shares the row under it with the pickers, where it is read before the message goes. -->
     <div class="hl-composer-end">
-      {#if meta}<div class="hl-composer-meta">{@render meta()}</div>{/if}
       <div class="hl-composer-tools-row">
         <div class="hl-composer-tools">
           <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
@@ -234,6 +230,8 @@ function stored(name: string) {
         </Button>
       </div>
     </div>
+    {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
+    {#if meta}<div class="hl-composer-meta">{@render meta()}</div>{/if}
   </div>
   {#if leak}
     {#key leak.value}
@@ -245,26 +243,23 @@ function stored(name: string) {
 <style>
   .ws-composer { padding: 4px 8px 2px 4px; gap: 4px; }
 
-  /* The writing area takes the full row. Under it the pickers sit on the left and the column of buttons ends the line.
-     The column, top to bottom: the meta line, then the paperclip/keys/Send row — the meta is read before the send,
-     so it sits above it. */
+  /* Two rows: the writing area with the buttons ending its line (a typed line stops where the paperclip starts), then
+     the pickers on the left with the meta (verbose, context readout) at the right end. */
   .hl-composer-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'editor editor' 'pickers end';
+    grid-template-areas: 'editor end' 'pickers meta';
     gap: 4px 8px; align-items: end;
   }
-  .hl-composer-editor { grid-area: editor; min-width: 0; --prompt-editor-padding: 1px; }
+  .hl-composer-editor { grid-area: editor; min-width: 0; align-self: stretch; --prompt-editor-padding: 1px; }
   .hl-composer-pickers { grid-area: pickers; min-width: 0; display: flex; }
-  .hl-composer-end { grid-area: end; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+  .hl-composer-end { grid-area: end; justify-self: end; display: flex; align-items: flex-end; flex: none; }
   .hl-composer-tools-row { display: flex; align-items: center; gap: 6px; }
-  /* `min-width: 0` so a long readout truncates in the column instead of widthening it; `.hl-meta` itself sizes by its
-     content (ChatView), which is what keeps the column at the buttons' width. */
-  .hl-composer-meta { min-width: 0; max-width: 100%; }
+  /* `min-width: 0` so a long readout truncates instead of widening the column; `.hl-meta` itself sizes by its content (ChatView). */
+  .hl-composer-meta { grid-area: meta; justify-self: end; min-width: 0; max-width: 100%; }
   .hl-composer-tools { display: flex; align-items: center; gap: 6px; flex: none; }
-  /* A composer too narrow for a column beside the text: the column (meta, then buttons) drops to its own right-aligned
-     line and the pickers take the full width (what the old one-band wrap did). */
+  /* A composer too narrow for a meta beside the pickers: the pickers take the full width and the meta drops under them. */
   @container (max-width: 560px) {
-    .hl-composer-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'editor' 'end' 'pickers'; }
+    .hl-composer-row { grid-template-areas: 'editor end' 'pickers pickers' 'meta meta'; }
   }
   /* A container so a picker's own width cap can read the composer's width (.hl-pickers.compact caps at 100cqw), and the
      box the hairline below is placed in. */
