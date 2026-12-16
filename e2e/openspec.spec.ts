@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
+import type { PrepareReposResult } from '../packages/protocol/src/index';
 import { expandWorkspaceTabs } from './tabs';
 import { changeRow, pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
@@ -443,11 +444,12 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await expect(checks.getByRole('button', { name: 'Select outdated (2)' })).toBeVisible();
 });
 
-test('the OpenSpec progress column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }) => {
+test('the OpenSpec progress column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   // A store in its own git repo with a GitHub remote, and the code repo the change names, as a folder scope.
-  const reposDir = path.join(path.dirname(workspace), 'openspec-repos-store');
-  const appDir = path.join(path.dirname(workspace), 'openspec-repos-app');
+  const root = path.join(path.dirname(workspace), `repo-status-${testInfo.retry}`);
+  const reposDir = path.join(root, 'openspec-repos-store');
+  const appDir = path.join(root, 'openspec-repos-app');
   const git = (dir: string, args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
   if (!fs.existsSync(appDir)) {
     fs.mkdirSync(path.join(appDir, 'src'), { recursive: true });
@@ -468,10 +470,14 @@ test('the OpenSpec progress column shows a change\'s target repos: branch, Prepa
   // The change's code repos are picked, no longer read from REPOS.local.md alone (5024747).
   await pickCodeRepo(await addScope(reposDir), 'harden-auth', reposDir, appDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await openScope(page, 'openspec-repos-store');
+  const pickRepoChange = async () => {
+    await openScope(page, 'openspec-repos-store');
+    const scope = page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') });
+    await scope.getByRole('button', { name: /^harden-auth\b/ }).click();
+  };
+  await pickRepoChange();
 
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
-  await pickChange(page, 'harden-auth');
+  const panel = page.getByRole('tabpanel', { name: 'OpenSpec progress', exact: true });
   const repos = panel.getByRole('region', { name: 'Repos' });
   // The branch and the pull request chips are in the top bar and Source control, not here.
   await expect(repos.locator('.os-repos-branch')).toHaveCount(0);
@@ -481,10 +487,19 @@ test('the OpenSpec progress column shows a change\'s target repos: branch, Prepa
   await expect(row.getByRole('button', { name: 'Open openspec-repos-app in VS Code' })).toBeDisabled();
   await expect(row.locator('.os-repo-state')).toHaveText('no worktree yet');
 
+  const preparing = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/changes/harden-auth/repos/prepare'));
   await repos.getByRole('button', { name: /Prepare 1 repo/ }).click();
-  await expect(row.locator('.os-repo-state')).toHaveText('on the branch', { timeout: 30_000 });
+  const prepared = await preparing;
+  expect(prepared.ok()).toBe(true);
+  const { repos: result } = await prepared.json() as PrepareReposResult;
+  const checkout = result.repos.find((target) => target.name === 'openspec-repos-app');
+  expect(checkout).toMatchObject({ state: 'ready', current: 'feat/harden-auth', changed: 0, dir: expect.any(String) });
+  if (!checkout?.dir) throw new Error('Prepare did not return a checkout directory');
+  const dir = checkout.dir;
+  expect(git(dir, ['branch', '--show-current']).toString().trim()).toBe('feat/harden-auth');
+  await expect(row.locator('.os-repo-state')).toHaveCount(0);
+  await expect(row.getByRole('img', { name: /uncommitted/ })).toHaveCount(0);
   await expect(repos.getByRole('button', { name: /Prepare/ })).toHaveCount(0);
-  expect(execFileSync('git', ['-C', appDir, 'branch', '--list', 'feat/harden-auth']).toString()).toContain('feat/harden-auth');
 
   await expect(row.getByRole('button', { name: 'Open openspec-repos-app in VS Code' })).toBeEnabled();
 
@@ -494,4 +509,14 @@ test('the OpenSpec progress column shows a change\'s target repos: branch, Prepa
   await expect(openPr).toBeVisible();
   await expect(openPr).toBeEnabled();
   await page.keyboard.press('Escape');
+
+  fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const a = 2;\n');
+  await page.reload();
+  await pickRepoChange();
+  const dirty = row.getByRole('img', { name: '1 uncommitted file', exact: true });
+  await expect(dirty).toBeVisible();
+  await dirty.hover();
+  await expect(page.locator('.hl-tooltip')).toHaveText('1 uncommitted file');
+  await expect(row.locator('.os-repo-state')).toHaveCount(0);
+  await expect(row).not.toContainText('uncommitted');
 });

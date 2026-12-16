@@ -27,9 +27,8 @@ import { lastSeen, remember } from './lastSeen';
 /**
  * The Code row of the OpenSpec progress column, per repo: the change's branch,
  * then per repo its short name with VS Code and folder buttons (its checkout
- * for the change) and its pull request, a line saying where that checkout
- * stands (on the branch, no worktree yet, not a howlness repo or folder), its
- * environment services (local and feature, `EnvLines`) and, only when there
+ * for the change), any branch or checkout warning, an icon for uncommitted files,
+ * its environment services (local and feature, `EnvLines`) and, only when there
  * is something to do, one line about its pull request (`PrLine`).
  *
  * The rows are the repos the change was given: the user picks them here (a
@@ -265,16 +264,14 @@ async function addTarget(target: RepoTarget): Promise<void> {
   await save([...selection(), target], 'add');
 }
 
-function status(target: TargetRepo, branch: string): { text: string; cls: string } {
+function status(target: TargetRepo, branch: string): { text: string; cls: string } | null {
   switch (target.state) {
     case 'missing': return { text: 'no worktree yet', cls: 'warn' };
     case 'no-scope': return { text: 'not in howlness', cls: 'warn' };
     case 'error': return { text: target.note ?? 'not usable', cls: 'err' };
-    default: {
-      const dirty = target.changed ? ` · ${target.changed} uncommitted` : '';
-      if (target.current === branch) return { text: `on the branch${dirty}`, cls: 'ok' };
-      return { text: `${target.current ? `on ${target.current}` : 'no branch'}${dirty}`, cls: target.self ? '' : 'warn' };
-    }
+    default:
+      if (target.current === branch) return null;
+      return { text: target.current ? `on ${target.current}` : 'no branch', cls: target.self ? '' : 'warn' };
   }
 }
 
@@ -386,7 +383,11 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
              a repo with two of them no longer turns this line into a strip of glyphs. -->
         <div class="os-repo-head" title={tooltip(target, repos.branch)}>
           <span class="ws-env-repo-name">{nameOf(target)}</span>{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
-          <span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>
+          {#if mark}<span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>{/if}
+          {#if target.changed > 0}
+            {@const uncommitted = `${target.changed} uncommitted file${target.changed === 1 ? '' : 's'}`}
+            <span class="os-repo-dirty" data-tip={uncommitted}><Icon name="circle-dot" size={11} label={uncommitted} /></span>
+          {/if}
           {#if target.state === 'no-scope' && target.suggest}
             <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
               {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
@@ -526,7 +527,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   /* Remove is destructive and its neighbours are used all the time: a wider gap keeps a slip of the hand harmless. */
   .os-repo-head :global(.os-repo-remove) { margin-left: 8px; }
   .os-repo-state { min-width: 0; overflow-wrap: anywhere; color: var(--faint); }
-  .os-repo-state.ok { color: var(--ok); }
+  .os-repo-dirty { display: inline-flex; flex: none; color: var(--info); }
   /* Services and links sit one step in from the repo's own line, so they read as its parts, not as more repos. */
   .os-repo :global(.os-repo-env) { padding-left: 10px; }
   .os-repo-state.warn { color: var(--warn); }

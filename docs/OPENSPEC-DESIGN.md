@@ -784,8 +784,10 @@ the scope id (`untrack`).
 
 **UI:** the Repos row sits in the Sessions-tab OpenSpec panel (and the tab's change detail) right after the
 orchestrator button, before the Checks strip: the change's branch, the store's PR chip (when the store is not a
-target itself), one line per repo ("this folder" for the store) with its state ("on the branch · N uncommitted",
-"no worktree yet", "not in howlness"), its PR chip and Add, and **Prepare N worktrees**. It polls every 15 s.
+target itself), one line per repo ("this folder" for the store) with branch or checkout warnings such as
+"no branch", "no worktree yet", or "not in howlness", its PR chip and Add, and **Prepare N worktrees**.
+The expected branch has no status text. Uncommitted files show a dot icon with the count in its tooltip and
+accessible name. It polls every 15 s.
 Verified with Playwright on `dev:fake` and the e2e suite; the Tauri window was not checked (other howlness
 processes were running).
 
