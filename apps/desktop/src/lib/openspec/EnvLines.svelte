@@ -159,8 +159,9 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         </span>
       {/if}
       {#if link.auto}
-        <span class="os-env-undeclared" title="Not declared in env.json: read from the code, so it is only a hint. Set it up to make it switchable.">
-          <Icon name="circle-help" size={13} label="Not declared in env.json" />
+        <span class="os-env-undeclared" role="img" aria-label="Not declared in env.json"
+          data-tip="Not declared in env.json: read from the code, so it is only a hint. Set it up to make it switchable.">
+          <Icon name="circle-help" size={13} />
         </span>
       {/if}
       {#if link.hasCheck}

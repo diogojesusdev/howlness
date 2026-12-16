@@ -85,7 +85,9 @@ the thing being read get emphasis.
 - **Things that look like links are links.** A PR URL, a file in inline code, a session id: clickable, and they go to
   what they name. A hover card may preview it.
 - **Every icon has a label.** `IconButton`'s `label` is its tooltip and aria-label. Use the app's own tooltip, never a
-  native `title` on top of it.
+  native `title` on top of it. On a plain element (an icon, a mark, a tag) the hover text is `data-tip="…"`, never
+  `title="…"`: the browser's own tooltip can show beside the app's. `lib/ui/nativeTitle.test.ts` fails when a file
+  gains a native `title=`.
 
 ## 6. The user stays in control of the view
 
