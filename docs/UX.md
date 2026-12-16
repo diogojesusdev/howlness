@@ -54,7 +54,7 @@ the thing being read get emphasis.
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
-  next steps one line per step; what a line leaves out (the relation, the full hint, what will be sent) is in its
+  next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec
   session, "linked").
 - **Suggested prompts are for an empty session.** Once the conversation has a message (or after a view the user

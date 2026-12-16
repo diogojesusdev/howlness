@@ -46,7 +46,7 @@ How it stays safe:
   session names a change. `openspec_sonarqube` fails at click time with the runner's reason when the folder has not turned
   that check on. They only start stages; the stage prompts and gates are the OpenSpec feature's own.
 - **Readable before clicking.** A row shows the bold label, the muted hint and where it runs (this session, a new session and
-  its preset, a change, a link). A folded "What will be sent" shows the prompt, and Dismiss hides the block for that turn only.
+  its preset, a change, a link). Dismiss hides the block for that turn only.
 - Steps in the older shape (`prompt` + `kind: here|session|open`) are converted to actions, and old timeline items still render.
 
 ## Selecting and running

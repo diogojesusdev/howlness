@@ -58,13 +58,6 @@ export function stepScope(effect: NextEffect, sessionChange?: string): string {
   }
 }
 
-/** The text a step sends, for its "What will be sent" disclosure. */
-export function stepPreview(step: NextStepItem, effect: NextEffect | null): string {
-  if (effect?.type === 'message') return effect.text;
-  if (effect?.type === 'session') return effect.prompt;
-  return step.prompt;
-}
-
 /**
  * The selection after a click on `label`: a click toggles the step, and picking one step clears the other selected
  * steps of its group, because steps that share a group are options of one decision, never a set.

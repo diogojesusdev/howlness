@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NextStepItem } from '@howlness/protocol';
-import { nextStepsHint, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from './nextSteps';
+import { nextStepsHint, planSelection, planStep, stepScope, toggleStepSelection } from './nextSteps';
 
 describe('toggleStepSelection', () => {
   const steps: NextStepItem[] = [
@@ -83,14 +83,6 @@ describe('stepScope', () => {
   });
 });
 
-describe('stepPreview', () => {
-  it('shows the text the step sends, or its description when it sends none', () => {
-    expect(stepPreview({ label: 'x', prompt: 'description', action: { kind: 'send_prompt', prompt: 'go' } }, { type: 'message', text: 'go' })).toBe('go');
-    expect(stepPreview({ label: 'x', prompt: 'description' }, { type: 'session', prompt: 'review it' })).toBe('review it');
-    expect(stepPreview({ label: 'x', prompt: 'Start the Apply stage' }, { type: 'stage', stage: 'Apply' })).toBe('Start the Apply stage');
-    expect(stepPreview({ label: 'x', prompt: 'broken' }, null)).toBe('broken');
-  });
-});
 
 describe('planSelection', () => {
   const step = (label: string, action: NextStepItem['action']): NextStepItem => ({ label, prompt: '', action });

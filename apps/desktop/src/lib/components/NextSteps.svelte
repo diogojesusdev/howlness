@@ -3,7 +3,7 @@ import Button from '../ui/Button.svelte';
 import { CAPABILITY_SECTION, type NextEffect, type NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
 import { applyCapability } from '../capabilityApply';
-import { nextStepsTitle, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from '../nextSteps';
+import { nextStepsTitle, planSelection, planStep, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
 import { fetchChange, openStageDraft, startNext } from '../openspec/openspec.svelte';
 import { openExternal } from '../shell';
@@ -13,7 +13,7 @@ import Spinner from './Spinner.svelte';
 
 /**
  * "Next steps" under a reply: one line per step the agent proposed (its name, a hint of what it does, and a tag saying
- * where it runs). The hint is cut to the line; a picked step opens up to its whole hint and what will be sent. A step is a typed action (packages/protocol/src/next-actions.ts); a click only selects it,
+ * where it runs). The hint is cut to the line; a picked step opens up to its whole hint. A step is a typed action (packages/protocol/src/next-actions.ts); a click only selects it,
  * "Run selected" runs the selection, and the repo-touching ones (commit, push, PR, checks) are sent to the agent as a
  * prompt, so its approvals apply.
  */
@@ -31,7 +31,6 @@ const plans = $derived(steps.map((step) => {
     step,
     plan,
     where: plan.effect ? stepScope(plan.effect, sessionChange) : '',
-    sent: stepPreview(step, plan.effect),
   };
 }));
 const picked = $derived(steps.filter((step) => selected.has(step.label)));
@@ -138,7 +137,7 @@ async function runSelected() {
 <div class="hl-next" role="group" aria-label="Proposed next steps">
   <span class="hl-next-label">{nextStepsTitle(steps)}</span>
   <div class="hl-next-list">
-    {#each plans as { step, plan, where, sent } (step.label)}
+    {#each plans as { step, plan, where } (step.label)}
       {@const on = selected.has(step.label)}
       <div class="hl-next-step" class:on>
         <button type="button" class="hl-next-pick" aria-pressed={on} disabled={busy || !plan.effect}
@@ -152,18 +151,10 @@ async function runSelected() {
           </span>
           {#if where}<span class="hl-next-where">{where}</span>{/if}
         </button>
-        {#if on && (sent || plan.effect?.type === 'capability')}
+        {#if on && plan.effect?.type === 'capability'}
+          {@const place = CAPABILITY_SECTION[plan.effect.target]}
           <div class="hl-next-more">
-            {#if plan.effect?.type === 'capability'}
-              {@const place = CAPABILITY_SECTION[plan.effect.target]}
-              <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Customize</Button>
-            {/if}
-            {#if sent}
-              <details class="hl-next-sent">
-                <summary>{plan.effect?.type === 'capability' ? 'Why it was asked' : 'What will be sent'}</summary>
-                <div class="hl-next-prompt">{sent}</div>
-              </details>
-            {/if}
+            <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Customize</Button>
           </div>
         {/if}
       </div>
@@ -191,7 +182,7 @@ async function runSelected() {
   .hl-next-step.on .hl-next-pick { align-items: flex-start; }
   .hl-next-pick:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hl-next-pick:disabled { opacity: .55; cursor: default; }
-  .hl-next-pick:focus-visible, .hl-next-sent > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+  .hl-next-pick:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   .hl-next-icon { flex: none; display: grid; place-items: center; color: var(--muted); }
   .hl-next-step.on .hl-next-icon { color: var(--accent); margin-top: 2px; }
   /* Name and hint share the line; the hint gives way (and ends in an ellipsis) before the name does. */
@@ -206,18 +197,5 @@ async function runSelected() {
     color: var(--faint); font: 9.5px var(--mono);
   }
   .hl-next-more { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; padding: 0 6px 3px 24px; }
-  .hl-next-sent { min-width: 0; flex: 1 1 100%; }
-  .hl-next-sent > summary {
-    display: inline-flex; align-items: center; list-style: none; cursor: pointer;
-    color: var(--faint); font: 9.5px var(--mono);
-  }
-  .hl-next-sent > summary::-webkit-details-marker { display: none; }
-  .hl-next-sent > summary::before { content: '▸'; margin-right: 5px; font-size: 10px; }
-  .hl-next-sent[open] > summary::before { content: '▾'; }
-  .hl-next-sent > summary:hover { color: var(--muted); }
-  .hl-next-prompt {
-    margin-top: 4px; padding: 6px 8px; border-left: 1px solid var(--border); max-height: 180px; overflow-y: auto;
-    color: var(--muted); font-size: 11.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere;
-  }
   .hl-next-run { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
 </style>
