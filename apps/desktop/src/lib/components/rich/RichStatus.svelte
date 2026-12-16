@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
 import Button from '../../ui/Button.svelte';
   import type { ChangeReport, ReportFlag, ReportRepo, ReportTone } from '@howlness/protocol';
   import { api } from '../../api';
+  import { cachedChangeReport, rememberChangeReport } from '../../changeReportCache';
   import { chipHtml } from '../../chips';
   import { parseInternalHref } from '../../internalLinks';
   import { openInternal } from '../../openInternal';
@@ -17,7 +19,8 @@ import Button from '../../ui/Button.svelte';
   const scopeId = $derived(session?.scopeId ?? store.scopeId);
   const change = $derived(block.meta.change ?? store.changeOfSession(sessionId));
 
-  let report = $state<ChangeReport | null>(null);
+  // Starts from the last report for this change so a remount shows it at once; the load below refreshes it in place.
+  let report = $state<ChangeReport | null>(untrack(() => cachedChangeReport(scopeId, change)));
   let loading = $state(false);
   let failed = $state<string | null>(null);
 
@@ -28,14 +31,18 @@ import Button from '../../ui/Button.svelte';
       failed = 'No change to report on: name one with "change: <id>".';
       return;
     }
+    const [forScope, forChange] = [scopeId, change];
+    report = cachedChangeReport(forScope, forChange);
     loading = true;
     failed = null;
     try {
-      report = await api.get<ChangeReport>(`/api/scopes/${encodeURIComponent(scopeId)}/openspec/changes/${encodeURIComponent(change)}/report`);
+      const fresh = await api.get<ChangeReport>(`/api/scopes/${encodeURIComponent(forScope)}/openspec/changes/${encodeURIComponent(forChange)}/report`);
+      rememberChangeReport(forScope, forChange, fresh);
+      if (forScope === scopeId && forChange === change) report = fresh;
     } catch (error) {
-      failed = error instanceof Error ? error.message : String(error);
+      if (forScope === scopeId && forChange === change) failed = error instanceof Error ? error.message : String(error);
     } finally {
-      loading = false;
+      if (forScope === scopeId && forChange === change) loading = false;
     }
   }
 
@@ -77,7 +84,7 @@ import Button from '../../ui/Button.svelte';
     </Button>
   </div>
 
-  {#if failed}
+  {#if failed && !report}
     <div class="rich-error">{failed}</div>
   {:else if !report}
     <div class="st-note"><Spinner size={11} /> Reading the status…</div>
