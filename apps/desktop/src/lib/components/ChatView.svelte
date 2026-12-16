@@ -376,7 +376,12 @@ let distanceFromEnd = $state(0);
 function pinThread() {
   const box = scroller;
   if (!box) return;
-  if (shouldRepin(follow, selectionInThread, endDistance(box))) box.scrollTop = box.scrollHeight;
+  if (shouldRepin(follow, selectionInThread, endDistance(box))) {
+    box.scrollTop = box.scrollHeight;
+    // Our own scroll lands where we put it: without this the next scroll event compares against a stale `lastTop` and
+    // one that clamps (a thread that folded above the view) reads as the reader scrolling up.
+    lastTop = box.scrollTop;
+  }
   distanceFromEnd = endDistance(box);
 }
 
@@ -427,7 +432,13 @@ $effect(() => {
   if (!box) return;
   const update = () => {
     const selection = window.getSelection();
-    selectionInThread = !!selection && !selection.isCollapsed && selection.rangeCount > 0 && box.contains(selection.anchorNode);
+    const holding = !!selection && !selection.isCollapsed && selection.rangeCount > 0 && box.contains(selection.anchorNode);
+    const released = selectionInThread && !holding;
+    selectionInThread = holding;
+    // The selection was the only thing holding the pin back (see `shouldRepin`). Nothing else re-runs it — the effects
+    // that do watch content and size — so a reader who clicks away would sit behind the end with "Latest" up until the
+    // next streamed line, and on a finished turn forever.
+    if (released) requestAnimationFrame(() => pinThread());
   };
   update();
   document.addEventListener('selectionchange', update);

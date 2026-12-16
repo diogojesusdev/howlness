@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { BOTTOM_SLACK, JUMP_SLACK, endDistance, shouldRepin, showJumpToLatest, followAfterScroll, followFor, isHistoryPress, mayStick, withFollow } from './chatScroll';
 
+describe('releasing a selection pins again', () => {
+  // A selection in the thread holds the pin back without touching `follow`; the moment it is gone the view must go
+  // back to the end, or a following thread sits behind with "Latest" up until something else happens to move it.
+  it('repins as soon as nothing is selected', () => {
+    expect(shouldRepin(true, true, 400)).toBe(false);
+    expect(shouldRepin(true, false, 400)).toBe(true);
+  });
+
+  it('leaves a reader who is not following alone', () => {
+    expect(shouldRepin(false, false, 400)).toBe(false);
+  });
+});
+
 describe('followAfterScroll', () => {
   it('stops following as soon as the reader scrolls up', () => {
     expect(followAfterScroll(true, { top: 400, lastTop: 900, distance: 500 })).toBe(false);
