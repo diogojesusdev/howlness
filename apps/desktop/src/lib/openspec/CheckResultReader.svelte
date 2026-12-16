@@ -4,8 +4,13 @@ import { api } from '../api';
 import { checkAnswerQuote, checkSelectionQuote, checkWholeQuote } from '../checkQuote';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
+import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import Select from '../ui/Select.svelte';
+import Tab from '../ui/Tab.svelte';
+import { tick } from 'svelte';
 import { fetchChangeReviews, fetchReviewText } from './envApi';
+import { orderReviews, splitReviews, stepReview, type ReviewEntry } from './reviewFiles';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
 import Spinner from '../components/Spinner.svelte';
@@ -48,9 +53,20 @@ let answer = $state('');
 const usesReviewFiles = $derived(/review/i.test(check.name));
 let selection = $state('');
 let body = $state<HTMLElement | null>(null);
+let navEl = $state<HTMLElement | null>(null);
+
+function copyName(): void {
+  if (!picked) return;
+  void navigator.clipboard?.writeText(picked.name).then(() => store.toast('info', 'File name copied'), () => store.toast('error', 'Could not copy the file name'));
+}
 
 const source = $derived(picked ? picked.name : answer || files.length ? '' : 'check');
 const label = $derived(picked?.repo || picked?.name || '');
+/** The review files, newest first, with the labels the reader shows instead of file names. */
+const entries = $derived(orderReviews(files));
+const split = $derived(splitReviews(entries));
+const current = $derived(entries.find((entry) => entry.doc.name === picked?.name) ?? null);
+const olderValue = $derived(split.older.some((entry) => entry.doc.name === picked?.name) ? picked!.name : '');
 
 async function load(): Promise<void> {
   loading = true;
@@ -63,7 +79,8 @@ async function load(): Promise<void> {
   try {
     const listing = await fetchChangeReviews(scopeId, change);
     files = listing.reviews;
-    if (files[0]) await read(files[0]);
+    const newest = orderReviews(files)[0];
+    if (newest) await read(newest.doc);
     else await readAnswer();
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
@@ -143,7 +160,29 @@ function quoteSelection(): void {
   quote(checkSelectionQuote(check.name, picked?.name ?? '', selection));
 }
 
+/** Moves to a newer (-1) or older (+1) review; `focus` keeps the keyboard on the chip it lands on. */
+function step(by: number, focus = false): void {
+  const next = stepReview(entries, picked?.name ?? null, by);
+  if (!next || next.doc.name === picked?.name) return;
+  void read(next.doc);
+  if (focus) void tick().then(() => navEl?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus());
+}
+
+function onNavKeydown(event: KeyboardEvent): void {
+  const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+  if (by === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  step(by, true);
+}
+
 function onKeydown(event: KeyboardEvent): void {
+  const target = event.target as HTMLElement | null;
+  const typing = !!target?.closest('input, textarea, [contenteditable="true"]');
+  if (!typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === '[' || event.key === ']')) {
+    event.preventDefault();
+    step(event.key === '[' ? -1 : 1);
+    return;
+  }
   if (event.key !== 'Escape') return;
   if (selection) {
     selection = '';
@@ -154,6 +193,17 @@ function onKeydown(event: KeyboardEvent): void {
 }
 </script>
 
+{#snippet fileTab(entry: ReviewEntry)}
+  {@const on = entry.doc.name === picked?.name}
+  <Tab variant="sub" role="tab" selected={on} aria-selected={on} tabindex={on ? 0 : -1} class="crr-tab"
+    title={`${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''}\n${entry.whenFull}\n${entry.doc.name}${entry.doc.stale ? '\nOut of date: the code changed after it was written' : ''}`}
+    onclick={() => void read(entry.doc)}>
+    <span class="crr-t">{entry.title}</span>
+    {#if entry.when}<span class="crr-w">{entry.when}</span>{/if}
+    {#if entry.doc.stale}<span class="crr-dot" role="img" aria-label="out of date"></span>{/if}
+  </Tab>
+{/snippet}
+
 <svelte:window onkeydown={onKeydown} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -163,21 +213,37 @@ function onKeydown(event: KeyboardEvent): void {
     <header class="crr-head">
       <Icon name="file-text" size={13} />
       <h3>{check.name}</h3>
-      {#if picked}
-        <span class="ws-faint small">{picked.repo || picked.name} · {new Date(picked.at).toLocaleString()}</span>
-        {#if picked.stale}<span class="crr-stale" title={`The code changed after this was written${picked.changedAt ? ` (${new Date(picked.changedAt).toLocaleString()})` : ''}: it may not describe the current code.`}>out of date</span>{/if}
+      {#if picked && current}
+        <span class="crr-meta" title={`${picked.name} · ${current.whenFull}`}>
+          <strong>{current.title}</strong>{#if current.subtitle}<span class="ws-faint">&nbsp;·&nbsp;{current.subtitle}</span>{/if}{#if current.when}<span class="ws-faint">&nbsp;·&nbsp;{current.when}</span>{/if}
+        </span>
+        {#if entries.length > 1 && current === entries[0]}<Chip tone="ok" title="The most recent review">latest</Chip>{/if}
+        {#if picked.stale}<Chip tone="warn" title={`The code changed after this was written${picked.changedAt ? ` (${new Date(picked.changedAt).toLocaleString()})` : ''}: it may not describe the current code.`}>out of date</Chip>{/if}
+        <IconButton quiet size="sm" icon="copy" label={`Copy the file name (${picked.name})`} onclick={copyName} />
       {:else}
         <span class="ws-faint small">its session's answer: this check wrote no file</span>
       {/if}
       <span class="grow"></span>
       <IconButton quiet icon="x" label="Close the result" onclick={onClose} />
     </header>
-    {#if files.length > 1}
-      <div class="ws-seg crr-files" role="group" aria-label="Files this check wrote">
-        {#each files as file (file.name)}
-          <button type="button" aria-pressed={picked?.name === file.name} title={file.stale ? `${file.name}: written before the code changed` : file.name}
-            onclick={() => void read(file)}>{file.repo || file.name}{#if file.stale} <span aria-hidden="true">↻</span>{/if}</button>
-        {/each}
+    {#if entries.length > 1}
+      <div class="crr-nav" bind:this={navEl}>
+        <div class="crr-files" role="tablist" aria-label="Reviews this check wrote, newest first. [ and ] move between them." onkeydown={onNavKeydown}>
+          {#each split.recent as entry (entry.doc.name)}
+            {@render fileTab(entry)}
+          {/each}
+        </div>
+        {#if split.older.length}
+          <div class="crr-older">
+            <Select ariaLabel={`Older reviews (${split.older.length})`} placeholder={`Older (${split.older.length})`} searchPlaceholder="Filter older reviews…"
+              value={olderValue} options={split.older.map((entry) => ({
+                value: entry.doc.name,
+                label: `${entry.title}${entry.subtitle ? ` · ${entry.subtitle}` : ''}${entry.doc.stale ? ' · out of date' : ''}`,
+                hint: entry.when,
+                keywords: entry.doc.name,
+              }))} onchange={(name) => { const next = entries.find((entry) => entry.doc.name === name); if (next) void read(next.doc); }} />
+          </div>
+        {/if}
       </div>
     {/if}
     <!-- Selecting text with the mouse is what offering "Quote selection" listens to; the body is read, not operated. -->
@@ -210,16 +276,22 @@ function onKeydown(event: KeyboardEvent): void {
 
 <style>
   .crr-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(12, 10, 9, .62); display: flex; align-items: center; justify-content: center; padding: 24px; }
-  .crr-panel { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; width: min(980px, 100%); max-height: 100%; padding: 10px 12px 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow-pop); }
-  .crr-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .crr-head h3 { margin: 0; font-size: 13px; font-weight: 700; }
-  .crr-stale { font: 10.5px var(--mono); color: var(--warn); border: 1px solid var(--warn); padding: 0 5px; }
-  .crr-files { justify-self: start; }
-  .crr-files button { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; font: 11.5px var(--mono); color: var(--muted); border: 0; background: transparent; cursor: pointer; }
-  .crr-files button[aria-pressed="true"] { color: var(--text); background: rgba(217, 164, 65, 0.2); }
-  .crr-body { overflow: auto; min-height: 0; padding: 8px 10px; border: 1px solid var(--border); background: #201c19; user-select: text; }
+  .crr-panel { display: flex; flex-direction: column; gap: 8px; width: min(980px, 100%); max-height: 100%; padding: 10px 12px 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow-pop); }
+  .crr-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
+  .crr-head h3 { margin: 0; font-size: 13px; font-weight: 700; flex: none; }
+  .crr-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); padding-left: 10px; border-left: 1px solid var(--border-strong); }
+  .crr-nav { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 6px 10px; flex: none; border-bottom: 1px solid var(--border-strong); }
+  .crr-files { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; flex: 1 1 420px; }
+  .crr-files :global(.crr-tab) { min-width: 0; max-width: 240px; gap: 6px; padding: 5px 10px; font-size: 12px; }
+  .crr-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .crr-w { flex: none; font: 11px var(--mono); color: var(--faint); }
+  .crr-files :global(.crr-tab.active .crr-w) { color: var(--muted); }
+  .crr-dot { flex: none; width: 6px; height: 6px; background: var(--warn); }
+  .crr-older { flex: 0 1 220px; min-width: 150px; padding-bottom: 4px; }
+  .crr-body { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 8px 10px; border: 1px solid var(--border); background: #201c19; user-select: text; }
   .crr-body:focus-visible { outline: 1px solid var(--info); outline-offset: 1px; }
   .crr-answer { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
-  .crr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .crr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
   .crr-foot .grow { flex: 1; }
+  .crr-head .grow { flex: 1; }
 </style>

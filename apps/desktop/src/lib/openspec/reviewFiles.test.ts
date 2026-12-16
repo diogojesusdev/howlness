@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import type { ChangeReviewDoc } from '@howlness/protocol';
+import { describeReview, orderReviews, parseReviewName, reviewWhen, splitReviews, stepReview } from './reviewFiles';
+
+const NOW = new Date(2026, 11, 7, 18, 0);
+const doc = (name: string, at: string | Date, extra: Partial<ChangeReviewDoc> = {}): ChangeReviewDoc => ({
+  name,
+  repo: name.replace(/\.md$/, ''),
+  at: at instanceof Date ? at.toISOString() : at,
+  size: 10,
+  stale: false,
+  changedAt: null,
+  sources: [],
+  ...extra,
+});
+const local = (month: number, day: number, hour: number, minute: number, year = 2026) => new Date(year, month - 1, day, hour, minute);
+
+describe('parseReviewName', () => {
+  it('reads the repo, the local time stamp and the kind', () => {
+    const parsed = parseReviewName('equipment-planning-ui-20261204-1053-code-review.md')!;
+    expect(parsed.repo).toBe('equipment-planning-ui');
+    expect(parsed.kind).toBe('code-review');
+    expect(parsed.stamp.getTime()).toBe(local(12, 4, 10, 53).getTime());
+  });
+
+  it('accepts a name without a kind and rejects what is not a stamp', () => {
+    expect(parseReviewName('widgets-20261204-1053.md')?.repo).toBe('widgets');
+    expect(parseReviewName('widgets.md')).toBeNull();
+    expect(parseReviewName('widgets-20261340-2561-code-review.md')).toBeNull();
+  });
+});
+
+describe('reviewWhen', () => {
+  it('says today and yesterday, then the date', () => {
+    expect(reviewWhen(local(12, 7, 17, 30), NOW)).toBe('Today 17:30');
+    expect(reviewWhen(local(12, 6, 14, 5), NOW)).toBe('Yesterday 14:05');
+    expect(reviewWhen(local(12, 4, 10, 53), NOW)).toBe('4 Dec 10:53');
+    expect(reviewWhen(local(11, 30, 9, 0, 2025), NOW)).toBe('30 Nov 2025 09:00');
+  });
+});
+
+describe('describeReview', () => {
+  it('names a delta review and a repo review, never by the raw file name', () => {
+    const delta = describeReview(doc('delta-20261207-1730-code-review.md', local(12, 7, 17, 27)), NOW);
+    expect(delta).toMatchObject({ kind: 'delta', title: 'Delta review', subtitle: 'All repos', when: 'Today 17:27' });
+    const full = describeReview(doc('equipment_aggregator-20261207-1430-code-review.md', local(12, 7, 14, 31)), NOW);
+    expect(full).toMatchObject({ kind: 'full', title: 'equipment_aggregator', subtitle: 'Full review', when: 'Today 14:31' });
+  });
+
+  it('falls back to the file name when it does not follow the pattern', () => {
+    const other = describeReview(doc('notes.md', local(12, 6, 9, 0)), NOW);
+    expect(other).toMatchObject({ kind: 'other', title: 'notes', subtitle: '', when: 'Yesterday 09:00' });
+  });
+
+  it('uses the name\'s stamp when the file time is missing, and shows no time when neither is known', () => {
+    expect(describeReview(doc('widgets-20261204-1053-code-review.md', ''), NOW)).toMatchObject({ when: '4 Dec 10:53' });
+    expect(describeReview(doc('notes.md', ''), NOW)).toMatchObject({ when: '', ms: null });
+  });
+});
+
+describe('orderReviews and splitReviews', () => {
+  const docs = [
+    doc('a-20261204-1053-code-review.md', local(12, 4, 10, 53)),
+    doc('notes.md', ''),
+    doc('delta-20261207-1730-code-review.md', local(12, 7, 17, 27)),
+    doc('b-20261207-1430-code-review.md', local(12, 7, 14, 31)),
+  ];
+
+  it('puts the newest first and a file with no time last', () => {
+    expect(orderReviews(docs, NOW).map((entry) => entry.doc.name)).toEqual([
+      'delta-20261207-1730-code-review.md',
+      'b-20261207-1430-code-review.md',
+      'a-20261204-1053-code-review.md',
+      'notes.md',
+    ]);
+  });
+
+  it('keeps a short list whole and folds the rest of a long one behind Older', () => {
+    const entries = orderReviews(docs, NOW);
+    expect(splitReviews(entries, 3)).toEqual({ recent: entries, older: [] });
+    const many = orderReviews(Array.from({ length: 25 }, (_, index) => doc(`r${index}-20261201-1000-code-review.md`, local(12, 1, 10, index))), NOW);
+    const split = splitReviews(many);
+    expect(split.recent).toHaveLength(4);
+    expect(split.older).toHaveLength(21);
+    expect(split.recent[0]!.doc.name).toBe('r24-20261201-1000-code-review.md');
+  });
+});
+
+describe('stepReview', () => {
+  const entries = orderReviews([
+    doc('a-20261207-1000-code-review.md', local(12, 7, 10, 0)),
+    doc('b-20261206-1000-code-review.md', local(12, 6, 10, 0)),
+  ], NOW);
+
+  it('moves along the list and stops at its ends', () => {
+    expect(stepReview(entries, 'a-20261207-1000-code-review.md', 1)?.doc.name).toBe('b-20261206-1000-code-review.md');
+    expect(stepReview(entries, 'b-20261206-1000-code-review.md', 1)?.doc.name).toBe('b-20261206-1000-code-review.md');
+    expect(stepReview(entries, 'a-20261207-1000-code-review.md', -1)?.doc.name).toBe('a-20261207-1000-code-review.md');
+    expect(stepReview(entries, null, 1)?.doc.name).toBe('a-20261207-1000-code-review.md');
+    expect(stepReview([], null, 1)).toBeNull();
+  });
+});
