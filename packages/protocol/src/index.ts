@@ -1462,6 +1462,8 @@ export interface PullRequest {
 
 export interface ChangeGitColumn {
   name: string;
+  /** The target's owner/repo, even when the change has no local checkout. */
+  remoteRepo: string | null;
   self: boolean;
   scopeId: string | null;
   dir: string | null;

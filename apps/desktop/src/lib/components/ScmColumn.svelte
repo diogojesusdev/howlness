@@ -16,6 +16,8 @@ import UncommittedChanges from './UncommittedChanges.svelte';
 /** One repo of the Source control tab: its branch, status, rewrite-the-PR-description button and pull request comments. */
 let {
   name,
+  displayName,
+  remoteRepo,
   scopeId,
   checkout,
   repo,
@@ -25,6 +27,8 @@ let {
   onOpenSession,
 }: {
   name: string;
+  displayName: string;
+  remoteRepo?: string | null;
   /** The scope the repo belongs to (PR comment routes and new sessions go there). */
   scopeId: string;
   /** The checkout key of the PR comment routes: `clone`, a session id or `dir:<folder>`. */
@@ -57,6 +61,7 @@ const requestTitle = $derived(request?.why
     ...(request?.warnings.length ? [`Not on the PR yet: ${request.warnings.join(', ')}.`] : [])].join('\n'));
 const showComments = $derived(!!repo && !repo.error && !!repo.pr && repo.pr.state.toUpperCase() === 'OPEN');
 const next = $derived(repo ? nextAction(repo) : null);
+const headingTitle = $derived([...new Set([name, remoteRepo, repo?.path].filter(Boolean))].join('\n'));
 
 async function rewrite() {
   if (!repo || !request?.enabled) return;
@@ -80,7 +85,7 @@ async function rewrite() {
 
 <section class="scm-col">
   <header class="scm-col-head">
-    <h2 title={repo ? `${name}\n${repo.path}` : name}><Icon name="git-branch" size={13} /><span class="scm-name">{name}</span></h2>
+    <h2 title={headingTitle}><Icon name="git-branch" size={13} /><span class="scm-name">{displayName}</span></h2>
     {#if repo}
       <IconButton size="md" icon="open-explorer" label={`Open ${repo.path} in the file explorer`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
       <IconButton size="md" icon="open-vscode" label={`Open ${repo.path} in VS Code`} busy={opening === 'vscode'} disabled={opening !== null} onclick={() => openIn('vscode')} />
@@ -163,7 +168,7 @@ async function rewrite() {
 </section>
 
 <style>
-  .scm-name { overflow: hidden; text-overflow: ellipsis; }
+  .scm-name { overflow: hidden; text-overflow: ellipsis; text-transform: none; }
   .scm-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
   .scm-approval-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; }
   .scm-approval-count.approved { color: var(--text); }

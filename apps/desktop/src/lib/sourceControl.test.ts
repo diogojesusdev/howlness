@@ -10,6 +10,26 @@ const pr = (over: Partial<PullRequest> = {}): PullRequest => ({
   number: 4, title: 'T', url: 'u', draft: false, state: 'OPEN', checks: { passing: 3, failing: 0, pending: 0 }, review: null, ...over,
 });
 
+describe('source control header names', () => {
+  it('shortens the change targets together without replacing their checkout names or keys', () => {
+    const checkout = repo({ path: 'C:/wt/feature', repo: null });
+    const folders = sourceColumns('store', [repo({ repo: 'owner/spec-store', sessionId: null })], [
+      { name: 'Remote alias', remoteRepo: 'owner/equipment-planning-ui', self: false, scopeId: 'ui', dir: null, note: null, repo: null, pr: pr() },
+      { name: 'C:\\repos\\equipment-planning-api\\', remoteRepo: null, self: false, scopeId: null, dir: checkout.path, note: null, repo: checkout, pr: null },
+    ]);
+    expect(folders.map(({ displayName }) => displayName)).toEqual(['spec-store · specs', 'ui', 'api']);
+    expect(folders[1]).toMatchObject({ key: 'change:Remote alias', name: 'Remote alias', scopeId: 'ui', remoteRepo: 'owner/equipment-planning-ui', pr: pr() });
+    expect(folders[2]).toMatchObject({ scopeId: 'store', checkout: 'dir:C:/wt/feature', repo: checkout });
+  });
+
+  it('keeps branch qualifiers when showing multiple checkouts outside a change', () => {
+    const first = repo({ repo: 'owner/equipment-planning-ui', branch: 'main' });
+    const second = repo({ repo: null, path: 'C:\\wt\\local-project\\', branch: 'feat/scm' });
+    expect(sourceColumns('scope', [first, second], null).map(({ displayName }) => displayName))
+      .toEqual(['equipment-planning-ui · main', 'local-project · feat/scm']);
+  });
+});
+
 describe('workspace source control warnings', () => {
   it('shows each kind once across checkouts and ignores closed PRs and unreadable checkouts', () => {
     const blocked = pr({ hasOpenComments: true, checks: { passing: 0, failing: 1, pending: 0 } });
@@ -25,7 +45,7 @@ describe('workspace source control warnings', () => {
   it('includes an associated PR that has no local checkout and a specs checkout with local changes', () => {
     const changePr = pr({ hasOpenComments: true, approvers: [{ login: 'alex' }] });
     const columns = sourceColumns('scope', [repo({ sessionId: null, changed: 1 })], [{
-      name: 'code repo', self: false, scopeId: null, dir: null, repo: null, note: 'No worktree', pr: changePr,
+      name: 'code repo', remoteRepo: null, self: false, scopeId: null, dir: null, repo: null, note: 'No worktree', pr: changePr,
     }]);
     expect(columns.map((column) => column.pr)).toEqual([null, changePr]);
     expect(sourceWarnings(columns).map((item) => item.icon)).toEqual(['message-square', 'circle-dot', 'git-pull-request']);

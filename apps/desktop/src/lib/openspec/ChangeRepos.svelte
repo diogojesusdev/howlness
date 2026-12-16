@@ -20,7 +20,7 @@ import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
 import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
-import { groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
+import { codeRepoName, groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import './parity-env.css';
 import { lastSeen, remember } from './lastSeen';
 
@@ -295,11 +295,7 @@ function tooltip(target: TargetRepo, branch: string): string {
 
 /** MAI's short names: the prefix every repo name shares is dropped (`equipment-planning-ui` → `planning-ui`). */
 const shortNames = $derived(shortRepoNames(repos?.repos ?? []));
-const nameOf = (target: TargetRepo) => {
-  if (target.self) return 'this folder';
-  const last = (target.repo ?? target.name).split('/').pop() ?? target.name;
-  return shortNames.get(last) ?? last;
-};
+const nameOf = (target: TargetRepo) => codeRepoName(target, shortNames);
 
 async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   try {

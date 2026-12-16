@@ -2,6 +2,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  ChangeGitColumn,
   ChangePrComments,
   ChangePrCommentsEntry,
   ChangeRepos,
@@ -250,7 +251,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     .get(`${BASE}/changes/:change/git`, async ({ params }) => {
       // One entry per repo of the change: the git state of its checkout on the change's branch, for the Source control columns.
       const { repos } = await load(params.id!, params.change, true);
-      const columns = await Promise.all(repos.repos.map(async (target) => {
+      const columns = await Promise.all(repos.repos.map(async (target): Promise<ChangeGitColumn> => {
         const dir = target.dir && fsSync.existsSync(target.dir) ? target.dir : null;
         const [status, pr] = await Promise.all([
           dir ? repoStatus(dir).catch(() => null) : null,
@@ -258,6 +259,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
         ]);
         return {
           name: target.name,
+          remoteRepo: target.repo,
           self: target.self,
           scopeId: target.scopeId,
           dir,

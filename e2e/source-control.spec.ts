@@ -1,6 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import type { PrCommentItem, PrComments, ScopeGitRepo } from '../packages/protocol/src/index';
+import type { ChangeRepos, ChangeReposPayload, PrCommentItem, PrComments, ScopeGitRepo } from '../packages/protocol/src/index';
 
 const token = 'e2e-token';
 const engine = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -206,4 +209,85 @@ test('source control combines warnings across checkouts and updates them on refr
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(source.locator('.scm-warning')).toHaveCount(0);
   await expect(approved).toContainText('@jules');
+});
+
+test('change source control uses the Code repo names and keeps checkout and PR destinations', async ({ page }, testInfo) => {
+  const problems: string[] = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error' && !/favicon/.test(message.location().url)) problems.push(message.text()); });
+  const root = path.join(path.dirname(process.env.E2E_WORKSPACE!), `source-change-${testInfo.retry}`);
+  const fixture = fileURLToPath(new URL('../apps/engine/test/fixtures/openspec/tdd-store', import.meta.url));
+  fs.cpSync(fixture, root, { recursive: true });
+  const ui = path.join(root, 'Planning frontend checkout');
+  const aggregator = path.join(root, 'equipment-planning-aggregator');
+  const remote = 'example-company/equipment-planning-ui';
+  for (const dir of [ui, aggregator]) {
+    fs.mkdirSync(dir);
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
+    git('init', '-q', '-b', 'main');
+    git('commit', '--allow-empty', '-qm', 'Initial commit');
+    git('switch', '-qc', 'feat/harden-auth');
+    if (dir === ui) git('remote', 'add', 'origin', `https://github.com/${remote}.git`);
+  }
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const response = await fetch(`${engine}/api/scopes`, { method: 'POST', headers, body: JSON.stringify({ kind: 'folder', path: root }) });
+  expect(response.ok).toBeTruthy();
+  const { id } = await response.json() as { id: string };
+  const targets: ChangeReposPayload = { repos: [
+    { kind: 'folder', path: ui }, { kind: 'folder', path: aggregator },
+    { kind: 'repo', host: 'github.com', repo: 'example-company/equipment-planning-pricing-service' },
+  ] };
+  const picked = await fetch(`${engine}/api/scopes/${id}/openspec/changes/harden-auth/repos`, {
+    method: 'PUT', headers, body: JSON.stringify(targets),
+  });
+  if (!picked.ok) throw new Error(`Could not seed the change repos: ${picked.status} ${await picked.text()}`);
+  const { repos } = await picked.json() as ChangeRepos;
+  const uiScope = repos.find((repo) => repo.dir === ui)?.scopeId;
+  expect(uiScope).toBeTruthy();
+  await page.addInitScript(({ id, port, token }) => {
+    localStorage.setItem('howlness.scope', id);
+    (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
+    window.open = (url) => { document.documentElement.dataset.openedPr = String(url); return null; };
+  }, { id, port: Number(process.env.E2E_ENGINE_PORT ?? 8796), token });
+  await page.route('**/api/scopes/*/open', (route) => route.fulfill({ json: { ok: true } }));
+  await page.goto('/');
+  await page.locator('.hz-scope', { hasText: path.basename(root) }).click();
+  const code = page.getByRole('region', { name: 'Code', exact: true });
+  const codeNames = code.locator('.os-repo .ws-env-repo-name');
+  await expect(codeNames).toHaveText(['ui', 'aggregator', 'pricing-service']);
+  const names = await codeNames.allInnerTexts();
+  await code.screenshot({ path: testInfo.outputPath('code-names.png') });
+  const views = page.getByRole('navigation', { name: 'Scope views' });
+  await views.getByRole('button', { name: 'Source control', exact: true }).click();
+  await expect(page.getByText('3 repos of change harden-auth')).toBeVisible();
+  const headings = page.locator('.scm-col-head').getByRole('heading', { level: 2 });
+  await expect(headings).toHaveText(names, { useInnerText: true });
+  await expect(headings.first()).toHaveAttribute('title', `Planning frontend checkout\n${remote}\n${ui}`);
+  await expect(headings.last()).toHaveAttribute('title', /example-company\/equipment-planning-pricing-service/);
+  const first = page.locator('.scm-col').filter({ has: page.getByRole('heading', { name: 'ui', exact: true }) });
+  const openFolder = first.getByRole('button', { name: `Open ${ui} in the file explorer`, exact: true });
+  const openRequest = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/scopes/${uiScope}/open`);
+  await openFolder.focus();
+  await expect(openFolder).toBeFocused();
+  await page.keyboard.press('Enter');
+  const request = await openRequest;
+  expect(request.postDataJSON()).toEqual({ target: 'folder', path: ui });
+  await first.getByRole('button', { name: 'PR #5', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-opened-pr', 'https://h.example/acme/widgets/pull/5');
+  await expect(first.getByRole('button', { name: 'Rewrite PR with AI' })).toBeEnabled();
+  await capture(page, 'change-source-wide');
+  if (process.env.HOWLNESS_UI_AUDIT) {
+    await first.locator('.scm-col-head').screenshot({ path: testInfo.outputPath('change-source-detail.png') });
+    await page.evaluate(() => { document.documentElement.style.filter = 'blur(6px)'; });
+    await page.screenshot({ path: testInfo.outputPath('change-source-hierarchy.png') });
+    await page.evaluate(() => { document.documentElement.style.filter = ''; });
+  }
+  await page.setViewportSize({ width: 900, height: 800 });
+  await capture(page, 'change-source-narrow');
+  expect(await headings.locator('.scm-name').evaluateAll((names) => names.every((name) => name.scrollWidth <= name.clientWidth))).toBe(true);
+  await headings.last().scrollIntoViewIfNeeded();
+  await expect(headings.last()).toBeInViewport();
+  await views.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await expect(codeNames).toHaveText(names);
+  expect(problems).toEqual([]);
 });

@@ -1,5 +1,6 @@
 import type { ChangeGitColumn, PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
 import type { IconName } from './icons';
+import { codeRepoName, repoBaseName, shortRepoNames } from './openspec/repoGroups';
 
 /**
  * The pure rules of the Source control tab, ported from MAI Workstation
@@ -19,6 +20,8 @@ const prOpen = (repo: ScopeGitRepo) => !!repo.pr && repo.pr.state.toUpperCase() 
 export interface SourceColumn {
   key: string;
   name: string;
+  displayName: string;
+  remoteRepo?: string | null;
   scopeId: string;
   checkout: string;
   repo: ScopeGitRepo | null;
@@ -28,21 +31,31 @@ export interface SourceColumn {
 
 export function sourceColumns(scopeId: string, repos: ScopeGitRepo[] | null, change: ChangeGitColumn[] | null): SourceColumn[] {
   const own = (repos ?? []).filter((repo) => !(repo.error && /not a git/i.test(repo.error)));
-  const nameOf = (repo: ScopeGitRepo) => repo.repo ?? repo.path.split(/[\\/]/).filter(Boolean).pop() ?? 'repo';
+  const nameOf = (repo: ScopeGitRepo) => repo.repo ?? (repoBaseName(repo.path) || 'repo');
   if (!change?.length) {
-    return own.map((repo) => ({
-      key: repo.sessionId ?? 'clone',
-      name: own.length > 1 && repo.branch ? `${nameOf(repo)} · ${repo.branch}` : nameOf(repo),
-      scopeId, checkout: repo.sessionId ?? 'clone', repo, pr: repo.pr, note: null,
-    }));
+    return own.map((repo) => {
+      const suffix = own.length > 1 && repo.branch ? ` · ${repo.branch}` : '';
+      const name = nameOf(repo);
+      return {
+        key: repo.sessionId ?? 'clone', name: `${name}${suffix}`, displayName: `${repoBaseName(name)}${suffix}`,
+        scopeId, checkout: repo.sessionId ?? 'clone', repo, pr: repo.pr, note: null,
+      };
+    });
   }
-  const columns = change.map((col): SourceColumn => ({
-    key: `change:${col.name}`, name: col.name, scopeId: col.scopeId ?? scopeId,
+  const entries = change.map((col) => ({ col, target: { name: col.name, self: col.self, repo: col.remoteRepo ?? col.repo?.repo ?? null } }));
+  const shortNames = shortRepoNames(entries.map(({ target }) => target));
+  const columns = entries.map(({ col, target }): SourceColumn => ({
+    key: `change:${col.name}`, name: col.name, displayName: codeRepoName(target, shortNames), remoteRepo: target.repo,
+    scopeId: col.scopeId ?? scopeId,
     checkout: col.self ? 'clone' : `dir:${col.dir ?? ''}`, repo: col.repo, pr: col.pr ?? col.repo?.pr ?? null, note: col.note,
   }));
   const specs = own.find((item) => !item.sessionId);
   if (specs && !change.some((col) => col.self)) {
-    columns.unshift({ key: 'specs', name: `${nameOf(specs)} · specs`, scopeId, checkout: 'clone', repo: specs, pr: specs.pr, note: null });
+    const name = nameOf(specs);
+    columns.unshift({
+      key: 'specs', name: `${name} · specs`, displayName: `${repoBaseName(name)} · specs`,
+      scopeId, checkout: 'clone', repo: specs, pr: specs.pr, note: null,
+    });
   }
   return columns;
 }

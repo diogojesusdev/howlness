@@ -9,15 +9,26 @@ import type { ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, PullRequest,
 const clean = (value: string | null | undefined) => String(value ?? '').toLowerCase().replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/, '');
 const last = (value: string | null | undefined) => clean(value).split('/').pop() ?? '';
 
+type RepoLabel = Pick<TargetRepo, 'name' | 'repo' | 'self'>;
+
+export const repoBaseName = (name: string): string => name.split(/[\\/]/).filter(Boolean).pop() ?? name;
+const baseNameOf = (target: RepoLabel): string => repoBaseName(target.repo ?? target.name);
+
 /** Drop only the hyphen-separated prefix shared by the code repos. */
-export function shortRepoNames(targets: TargetRepo[]): Map<string, string> {
-  const names = targets.filter((target) => !target.self).map((target) => (target.repo ?? target.name).split('/').pop() ?? target.name);
+export function shortRepoNames(targets: RepoLabel[]): Map<string, string> {
+  const names = targets.filter((target) => !target.self).map(baseNameOf);
   const words = names.map((name) => name.split('-'));
   let shared = 0;
   if (words.length > 1) {
     while (words.every((parts) => parts.length > shared + 1 && parts[shared] === words[0]![shared])) shared += 1;
   }
   return new Map(names.map((name, index) => [name, words[index]!.slice(shared).join('-')]));
+}
+
+export function codeRepoName(target: RepoLabel, names: ReadonlyMap<string, string>): string {
+  if (target.self) return 'this folder';
+  const name = baseNameOf(target);
+  return names.get(name) ?? name;
 }
 
 /** Shorten a known repo prefix, preserving the deployment suffix and unknown names. */
