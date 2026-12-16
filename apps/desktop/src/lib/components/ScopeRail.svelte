@@ -1604,10 +1604,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; }
   .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 11px; cursor: pointer; }
   .hz-bulk-link:hover, .hz-bulk-cancel:hover { color: var(--text); }
-  .hz-bulk-archive { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .hz-bulk-archive, .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .hz-bulk-archive { border-color: var(--border-strong); color: var(--text); }
   .hz-bulk-archive:hover:not(:disabled) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
   .hz-bulk-archive:disabled { opacity: .45; cursor: default; }
-  .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: 11px; cursor: pointer; }
   .hz-bulk-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 20%, transparent); }
   .hz-bulk-delete:disabled { opacity: .45; cursor: default; }
 

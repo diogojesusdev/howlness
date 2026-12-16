@@ -89,7 +89,7 @@ $effect(() => { if (open) withLaunched = false; });
   .cs-danger-group:hover, .cs-danger-group:focus-within { border-color: var(--error); }
   .cs-danger-group .cs-choice { border: 0; }
   .cs-extras { display: grid; gap: 6px; padding: 8px 12px 10px 54px; border-top: 1px solid var(--border); }
-  .cs-extra { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
+  .cs-extra { display: flex; align-items: center; gap: 8px; font-size: .86em; color: var(--text); cursor: pointer; }
   .cs-extra.locked { color: var(--muted); cursor: default; }
   .cs-extra strong { font-weight: 700; }
   .cs-choice {
