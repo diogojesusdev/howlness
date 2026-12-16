@@ -158,9 +158,8 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
-  if (text.includes('[inspect-hook]') || text.includes('You are "Secret guard", an agentic hook')) {
-    const decision = text.includes('fake-secret-value') ? 'deny' : 'none';
-    await streamText(sessionId, JSON.stringify({ decision, reason: 'test decision', prompt: text, mcpServers: session.mcpServers }));
+  if (text.includes('[inspect-hook]')) {
+    await streamText(sessionId, JSON.stringify({ decision: 'none', prompt: text, mcpServers: session.mcpServers }));
     finish('end_turn');
     return;
   }
@@ -212,7 +211,7 @@ async function runPrompt(session, promptId, text) {
 
   if (text.includes('[tool]')) {
     const callId = 'call_fake_tool';
-    const command = text.includes('[secret-test]') ? 'echo fake-secret-value' : 'echo fake-tool-output';
+    const command = 'echo fake-tool-output';
     notify(sessionId, {
       sessionUpdate: 'tool_call',
       toolCallId: callId,

@@ -77,11 +77,14 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
   const when = brainstorm.getByRole('textbox', { name: 'When should it run?' });
   await expect(brainstorm).toBeHidden();
 
+  const commitReview = list.getByRole('button', { name: /^Review the diff before commit/ });
+  await expect(commitReview).toBeVisible();
+  await expect(list.getByRole('button', { name: /^Secret guard/ })).toHaveCount(0);
   const filter = list.getByPlaceholder('Filter hooks');
-  await filter.fill('Secret');
-  await list.getByRole('button', { name: /^Secret guard/ }).click();
-  const inlineEditor = list.getByRole('form', { name: 'Edit Secret guard' });
-  await inlineEditor.getByRole('textbox', { name: 'Name', exact: true }).fill('Unsaved guard name');
+  await filter.fill('before commit');
+  await commitReview.click();
+  const inlineEditor = list.getByRole('form', { name: 'Edit Review the diff before commit' });
+  await inlineEditor.getByRole('textbox', { name: 'Name', exact: true }).fill('Unsaved review name');
 
   await newHook.press('Enter');
   await expect(list).toBeHidden();
@@ -90,8 +93,8 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
   await when.fill('Before a final answer');
   await back.click();
   await expect(newHook).toBeFocused();
-  await expect(filter).toHaveValue('Secret');
-  await expect(inlineEditor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Unsaved guard name');
+  await expect(filter).toHaveValue('before commit');
+  await expect(inlineEditor.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Unsaved review name');
 
   await newHook.click();
   await expect(when).toHaveValue('Before a final answer');

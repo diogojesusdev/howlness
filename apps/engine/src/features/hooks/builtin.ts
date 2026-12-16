@@ -16,32 +16,6 @@ interface Shipped extends Partial<HookDefinition> {
  */
 const SHIPPED: Shipped[] = [
   {
-    id: 'secret-guard',
-    name: 'Secret guard',
-    tag: 'any session',
-    description: 'Refuses write, edit or shell calls that put a real key or token in a file or command. Local testing (localhost, dev servers, mock keys) is allowed.',
-    triggers: [{ on: 'before-tool-call', tools: ['write', 'edit', 'bash', 'powershell', 'create'] }],
-    actions: ['deny'],
-    runAs: 'oneshot',
-    prompt: [
-      'A tool call is about to run. Refuse it only when it writes, prints or sends a real secret: an API key, a token,',
-      'a password or a private key, in a file, a command or a request. Placeholders, examples, test fixtures and',
-      'environment variable names are fine.',
-      '',
-      'Credentials that only exist for local testing are fine too, even when they look random: a request to a service on',
-      'this machine (localhost, 127.0.0.1, [::1], *.localhost, *.test), the throwaway token a dev server prints when it',
-      'starts, a mock or fake provider key, a token in a local dev or test data folder. A random-looking string is not',
-      'proof of a real secret by itself. Refuse when it is meant for a real remote service (a cloud or SaaS API, a',
-      'production host, a real account), or is a private key or a personal password.',
-      '',
-      `Tool: ${v('tool.name')}`,
-      `Arguments: ${v('tool.args')}`,
-      '',
-      'When it leaks a secret, answer "deny" with a one-line reason that names the kind of secret (never repeat any part of it).',
-      'Otherwise answer "none".',
-    ].join('\n'),
-  },
-  {
     id: 'no-force-push',
     name: 'No force push',
     tag: 'coding',

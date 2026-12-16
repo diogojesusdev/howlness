@@ -246,9 +246,7 @@ to.
   - On `before-agent-output` it works as a *redo without a judge*: the reminder sends the agent back once ("before you
     finish, check that …"). It counts against `maxRedo` and fires at most once per turn.
   - On `after-agent-output` it is a `send-message`.
-- **The `oneshot` path on Copilot.** A Copilot model still needs a hidden session. The built-in Secret guard omits
-  session MCP servers, agent guidance and repository status, but still receives its instructions and trigger values
-  and waits for the model's decision. Other hooks retain their session setup.
+- **The `oneshot` path on Copilot.** A Copilot model still needs a hidden session and retains its session setup.
 - **Fixed texts in `inline` hooks are filled in.** Today `reason`, `context`, `message`, `notify`, `memory` and
   `command` are sent as written. From now on, references are filled in (§9.4), so an `inline` hook can say "you just
   edited ⟦hookvar:tool.paths⟧; run the tests for it".
@@ -394,8 +392,8 @@ Decided with the user while building, and different from §9.1–§9.8:
   | `session` | Full check | Unchanged |
 
   The lint rejects `wait: no` with a blocking action, and a `self-check` mode with a blocking action.
-- **Howlness ships hooks** (reverses AH1 and §9.6 step 1). Eleven hooks in `apps/engine/src/features/hooks/builtin.ts`,
-  every one **on** until the user turns it off: `secret-guard`, `no-force-push`, `run-tests-after-edits`,
+- **Howlness ships hooks** (reverses AH1 and §9.6 step 1). Ten hooks in `apps/engine/src/features/hooks/builtin.ts`,
+  every one **on** until the user turns it off: `no-force-push`, `run-tests-after-edits`,
   `keep-tasks-ticked`, `verify-before-done`, `answer-matches-the-spec`, `review-diff-before-commit`,
   `validate-the-change`, `dont-archive-unverified`, `context-almost-full`, `budget-warning`. Each carries a tag (any
   session, coding, OpenSpec). They are the `builtin` origin: read-only, listed under **Howlness** in Configure → Hooks,
@@ -403,6 +401,9 @@ Decided with the user while building, and different from §9.1–§9.8:
   same id, and the user's copy replaces the shipped one (the shipped row says "your copy runs").
   `HOWLNESS_SHIPPED_HOOKS=off` makes them start off instead; the test harnesses set it so the shipped hooks never
   fire in tests.
+- **Secrets are checked at commit time.** `review-diff-before-commit` can refuse an agent's commit when it spots
+  a secret. Howlness does not ship a per-tool Secret guard or install a native Git pre-commit hook for this check.
+  Previously saved copies of Secret guard remain user hooks.
 - **A refusal says where to switch the hook off.** The agent's copy of a hook's refusal (the tool result on PI and
   Copilot, a refused sub-agent, a refused OpenSpec step) ends with two links: `howlness:settings/app/hooks/<id>`
   (Configure, everywhere) and `howlness:settings/workspace/hooks/<id>` (Workspace settings → Capabilities, this

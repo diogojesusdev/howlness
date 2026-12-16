@@ -279,7 +279,7 @@ export interface SessionRecord {
   contextTokens?: number;
   compactions?: number;
   /** A hidden run of an agentic hook: never listed, opened only from the hook's row. */
-  hookRun?: { hookId: string; hookName: string; sessionId: string | null; quick?: boolean } | null;
+  hookRun?: { hookId: string; hookName: string; sessionId: string | null } | null;
 }
 
 /** The stored attachment numbers: attachment id to a positive whole number; anything else is dropped. */
@@ -1172,7 +1172,6 @@ export class SessionHost {
         hookId: hook.id,
         hookName: hook.name,
         sessionId: parent?.id ?? null,
-        quick: mode === 'oneshot' && hook.origin === 'builtin' && hook.id === 'secret-guard',
       },
     });
     const onAbort = () => void this.abort(child.record.id);
@@ -2040,7 +2039,7 @@ export class SessionHost {
       model: model?.id ?? null,
       thinking: record.thinking,
       contextTier: record.contextTier,
-      mcpServers: record.hookRun?.quick ? [] : [...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId), ...this.#howlnessMcp(record)],
+      mcpServers: [...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId), ...this.#howlnessMcp(record)],
       onEvent: (event) => {
         const live = liveRef.current;
         if (live) this.#onCopilotEvent(live, event);
@@ -3045,21 +3044,19 @@ export class SessionHost {
         if (hooked.prompt) sentText = hooked.prompt;
       }
     }
-    let prompt = record.backend === 'copilot' && record.hookRun?.quick
-      ? sentText
-      : await this.#composePrompt(live, sentText, attachments, quotes, note);
+    let prompt = await this.#composePrompt(live, sentText, attachments, quotes, note);
     const pendingNotes = [...hookNotes, ...(live.hookNotes ?? [])];
     live.hookNotes = [];
     if (pendingNotes.length) prompt = `${hookNoteText(pendingNotes, 'Notes from the user\'s agentic hooks:')}\n\n${prompt}`;
     if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
     const notification = from === 'app' && !!sender && isAppNotification(text);
     if (notification) prompt = `${prompt}\n\n${notificationRule(leadRole(record))}`;
-    const context = record.hookRun?.quick ? '' : contextHeader(await this.#repoContext(record));
+    const context = contextHeader(await this.#repoContext(record));
     if (context && context !== live.lastContext) {
       prompt = `${context}\n\n${prompt}`;
       live.lastContext = context;
     }
-    if (record.backend === 'copilot' && !record.copilotGreeted && !record.hookRun?.quick) {
+    if (record.backend === 'copilot' && !record.copilotGreeted) {
       // The CLI takes no system prompt from us: the instructions travel with the first prompt, and again after a compaction.
       // The engine's MCP endpoint serves howlness's own tools (see copilotMcpTools); without it the CLI has none of them.
       const mcp = this.#engineUrl() !== null;
@@ -3104,7 +3101,7 @@ export class SessionHost {
       record.copilotGreeted = true;
       live.promptsSinceGuidance = 0;
       this.#save();
-    } else if (!notification && record.backend === 'copilot' && !record.hookRun?.quick && live.canSuggest !== false && this.#engineUrl() !== null) {
+    } else if (!notification && record.backend === 'copilot' && live.canSuggest !== false && this.#engineUrl() !== null) {
       live.promptsSinceGuidance = (live.promptsSinceGuidance ?? 0) + 1;
       if (live.promptsSinceGuidance >= NEXT_STEPS_REMINDER_EVERY) {
         prompt = `<reminder>${NEXT_STEPS_GUIDANCE}</reminder>\n\n${prompt}`;

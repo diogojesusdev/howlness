@@ -119,31 +119,6 @@ describe('agentic hooks', () => {
     }
   }, 90_000);
 
-  it('runs the built-in Secret guard without session setup and still blocks its denial', async () => {
-    await harness.api('POST', '/api/settings', { backend: 'copilot' });
-    await harness.api('POST', '/api/hooks/secret-guard/enabled', { enabled: true });
-    try {
-      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: '[tool] [secret-test]' });
-      const row = await waitForItem(harness, session.id, (item) => item.kind === 'hook', 45_000) as Extract<TimelineItem, { kind: 'hook' }>;
-      const run = await harness.waitFor(async () => {
-        const run = await harness.api<{ state: string; answer: string; decision: { decision: string } }>('GET', `/api/hooks/runs/${row.runs[0]!.runId}`);
-        return run.state === 'done' ? run : null;
-      }, 45_000);
-      const answer = JSON.parse(run.answer) as { prompt: string; mcpServers: unknown[] };
-      expect(answer.prompt).toContain('fake-secret-value');
-      expect(answer.prompt).toContain('<hook_input>');
-      expect(answer.prompt).toContain('agentic hook in howlness');
-      expect(answer.prompt).not.toContain('<harness_instructions>');
-      expect(answer.mcpServers).toEqual([]);
-      expect(run.decision.decision).toBe('deny');
-      const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.ok === false, 45_000);
-      expect(tool.kind === 'tool' && tool.ok).toBe(false);
-    } finally {
-      await harness.api('POST', '/api/hooks/secret-guard/enabled', { enabled: false });
-      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
-    }
-  }, 90_000);
-
   it('does not call a refused tool call of a no-tool hook a failure', async () => {
     await harness.api('POST', '/api/settings', { backend: 'copilot' });
     try {
@@ -164,7 +139,7 @@ describe('agentic hooks', () => {
     }
   }, 90_000);
 
-  it('keeps session setup for other Copilot hooks', async () => {
+  it('keeps session setup for Copilot hooks', async () => {
     await harness.api('POST', '/api/settings', { backend: 'copilot' });
     try {
       const definition = hook({

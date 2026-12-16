@@ -486,7 +486,7 @@ describe('shipped hooks', () => {
     delete process.env.HOWLNESS_SHIPPED_HOOKS;
     const store = new HookStore();
     const shipped = store.list().filter((hook) => hook.origin === 'builtin');
-    expect(shipped.length).toBe(11);
+    expect(shipped.length).toBe(10);
     expect(shipped.some((hook) => hook.id === 'notify-long-turn')).toBe(false);
     expect(shipped.every((hook) => hook.enabled && hook.errors.length === 0 && hook.tag)).toBe(true);
     const id = shipped[0]!.id;
@@ -499,6 +499,16 @@ describe('shipped hooks', () => {
     expect(store.active().filter((hook) => hook.id === id)).toEqual([expect.objectContaining({ origin: 'user' })]);
     expect(() => store.copyBuiltin(id)).toThrow();
     expect(store.save(null, { ...base(), name: shipped[1]!.name }).id).not.toBe(shipped[1]!.id);
+  });
+
+  it('reviews agent commits without a shipped check on ordinary tool calls', () => {
+    delete process.env.HOWLNESS_SHIPPED_HOOKS;
+    const engine = new HookEngine({ store: new HookStore(), runs: new HookRunStore(() => path.join(root, 'runs.json')), host: host() });
+    const matches = (trigger: HookEvent['trigger'], command: string) => engine.matching({
+      trigger, session: session(), tool: { name: 'bash', args: { command }, command, paths: [] },
+    }).map((hook) => hook.id);
+    expect(matches('before-tool-call', 'echo example')).toEqual([]);
+    expect(matches('git-before-commit', 'git commit -m example')).toContain('review-diff-before-commit');
   });
 
   it('runs an OpenSpec hook only in an OpenSpec workspace or for a session linked to a change', () => {
