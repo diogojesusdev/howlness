@@ -491,10 +491,10 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-result-link { padding: 0 6px; border: 1px solid var(--border-strong); background: transparent; color: var(--primary); font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; text-decoration: none; white-space: nowrap; }
 .ws-result-link:hover { border-color: var(--primary); }
 .ws-earlier-head { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.ws-launched { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0 0 2px 12px; padding-left: 14px; --launched-line: rgba(240, 169, 59, 0.6); }
+.ws-launched { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0 0 2px 4px; padding-left: 10px; --launched-line: rgba(240, 169, 59, 0.6); }
 .ws-launched-row { position: relative; min-width: 0; }
-.ws-launched-row::before { content: ""; position: absolute; left: -14px; top: -1px; bottom: -1px; width: 2px; background: var(--launched-line); }
-.ws-launched-row::after { content: ""; position: absolute; left: -14px; top: 50%; width: 10px; height: 2px; background: var(--launched-line); }
+.ws-launched-row::before { content: ""; position: absolute; left: -10px; top: -1px; bottom: -1px; width: 2px; background: var(--launched-line); }
+.ws-launched-row::after { content: ""; position: absolute; left: -10px; top: 50%; width: 8px; height: 2px; background: var(--launched-line); }
 .ws-launched-row:last-child::before { bottom: 50%; }
 /* The launched block is the guide line, with the rows plain: no filled box under them and no heading. */
 .ws-launched-row { display: flex; align-items: center; gap: 6px; padding: 0 6px; line-height: 16px; border: 1px solid transparent; border-width: 1px 1px 0; cursor: pointer; }
@@ -508,16 +508,16 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row:last-child { border-bottom-width: 1px; }
 /* A sub-agent inside the block: a worker of the row above it (one indent step deeper, `--ws-depth`), quieter than a
    launched session and with a fork instead of a stage tag, so it never reads as another launch of the lead. */
-.ws-launched-row.worker { padding-left: calc(6px + var(--ws-depth, 0) * 12px); }
+.ws-launched-row.worker { padding-left: calc(6px + var(--ws-depth, 0) * 9px); }
 /* A follow-up stage (Review after Propose, Code review after Apply) is one step in under the stage it follows. */
-.ws-launched-row.nested:not(.worker) { padding-left: calc(6px + var(--ws-depth, 0) * 14px); }
-.ws-launched-row.nested:not(.worker) .ws-launched-pick { left: calc(5px + var(--ws-depth, 0) * 14px); }
+.ws-launched-row.nested:not(.worker) { padding-left: calc(6px + var(--ws-depth, 0) * 10px); }
+.ws-launched-row.nested:not(.worker) .ws-launched-pick { left: calc(5px + var(--ws-depth, 0) * 10px); }
 .ws-launched-row.worker:hover { background: var(--surface-panel); }
 .ws-launched-row.worker .ws-launched-title { color: var(--muted); font-size: 11.5px; font-weight: 500; }
 .ws-launched-row.worker.selected .ws-launched-title { color: var(--accent); }
 /* A launched row ticks like the session rows below it — same 12px box, same place over its state mark — on hover, on
    keyboard focus, or while the workspace selects. The rail owns the selection; these rules only draw it. */
-.ws-launched-row .ws-launched-pick { position: absolute; left: calc(5px + var(--ws-depth, 0) * 12px); top: 3px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
+.ws-launched-row .ws-launched-pick { position: absolute; left: calc(5px + var(--ws-depth, 0) * 9px); top: 3px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
 .ws-launched-row:hover > .ws-launched-pick, .ws-launched-row > .ws-launched-pick:focus-visible { opacity: 1; }
 .ws-launched-row:has(> .ws-launched-pick):hover .hz-sess-mark { visibility: hidden; }
 .ws-launched-row .ws-launched-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: var(--surface-panel); }

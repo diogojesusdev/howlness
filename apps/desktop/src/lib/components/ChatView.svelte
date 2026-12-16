@@ -1104,6 +1104,9 @@ const headSessions = $derived(session ? {
   launched: session.kind === 'orchestrator' ? launchedSessions(session, store.app?.sessions ?? []).length : 0,
   subagents: subagentsOf(session.id, store.app?.sessions ?? []).length,
 } : null);
+/** What "Delete history" can take with the session: the sessions it launched (a lead only) and its sub-agents. */
+const launchedAlive = $derived(session && lead ? launchedSessions(session, store.app?.sessions ?? []) : []);
+const subagentsAlive = $derived(session ? subagentsOf(session.id, store.app?.sessions ?? []) : []);
 const forgetNote = $derived(lead
   ? `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${lead} opens from the current state of ${lead === 'change master' ? `the change${session?.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${lead} stays.`
   : `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
@@ -1113,15 +1116,18 @@ const forgetNote = $derived(lead
  * lead is made again from the up-to-date state of its change or workspace; any other session reopens as a new draft
  * in its folder. Its cost stays in its change's total. The "Clear…" dialog is the confirmation.
  */
-async function clearAndForget() {
+async function clearAndForget(options: { launched: boolean } = { launched: false }) {
   menu = false;
   clearOpen = false;
   if (!session) return;
   const role = lead;
+  const launchedIds = options.launched ? launchedAlive.map((item) => item.id) : [];
   const change = session.openspec?.change ?? null;
   actionBusy = 'delete';
   const scopeId = session.scopeId;
   try {
+    // The sessions it launched first: they are deleted on their own (their sub-agents go with each), then the lead.
+    if (launchedIds.length) await store.deleteSessions(launchedIds);
     if (role) {
       await store.forgetSession(session.id);
       if (role === 'change master' && change) await openChangeMaster(scopeId, change);
@@ -1866,7 +1872,8 @@ const kindLabel = $derived(session && !lead && !stage
     <RewindDialog />
     {#if session}
       <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
-        onClearView={clearVisually} onForget={() => void clearAndForget()} onCancel={() => (clearOpen = false)} />
+        launchedCount={launchedAlive.length} subagentCount={subagentsAlive.length}
+        onClearView={clearVisually} onForget={(options) => void clearAndForget(options)} onCancel={() => (clearOpen = false)} />
     {/if}
     {#snippet composerControls()}
       <Pickers compact inline />

@@ -330,6 +330,21 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
   }
 }
 
+async function archiveSelected(scope: Scope, sessions: SessionSummary[]) {
+  const ids = selected.filter((id) => sessions.some((session) => session.id === id));
+  if (ids.length === 0) return;
+  bulkBusy = scope.id;
+  try {
+    const done = await store.archiveSessions(ids);
+    if (done < ids.length) store.toast('warn', `${done} of ${ids.length} sessions archived; the others cannot be archived.`);
+    stopSelecting();
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    bulkBusy = null;
+  }
+}
+
 async function deleteArchived(scope: Scope, sessions: SessionSummary[], key = scope.id, where = scope.label) {
   if (sessions.length === 0) return;
   const count = `${sessions.length} archived session${sessions.length === 1 ? '' : 's'}`;
@@ -1293,10 +1308,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         {/if}
 
         {#if selectingFor === scope.id}
-          <div class="hz-bulk" role="group" aria-label={`Delete sessions in ${scope.label}`}>
+          <div class="hz-bulk" role="group" aria-label={`Archive or delete sessions in ${scope.label}`}>
             <span class="hz-bulk-count">{selected.length} selected</span>
             <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, sessions)}>
               {selected.length === sessions.length && sessions.length > 0 ? 'None' : 'All'}
+            </button>
+            <button type="button" class="hz-bulk-archive" disabled={selected.length === 0 || bulkBusy === scope.id}
+              onclick={() => void archiveSelected(scope, sessions)}>
+              <Icon name="archive" size={11} />Archive
             </button>
             <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === scope.id}
               onclick={() => void deleteSelected(scope, sessions)}>
@@ -1373,10 +1392,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <!-- The section's rows select like a workspace's, so it needs the same bar: selecting here without Delete
                would strand the user in checkbox mode with no way out but Escape. -->
           {#if selectingFor === id}
-            <div class="hz-bulk" role="group" aria-label="Delete sessions with no workspace">
+            <div class="hz-bulk" role="group" aria-label="Archive or delete sessions with no workspace">
               <span class="hz-bulk-count">{selected.length} selected</span>
               <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, noWorkspace.live)}>
                 {selected.length === noWorkspace.live.length && noWorkspace.live.length > 0 ? 'None' : 'All'}
+              </button>
+              <button type="button" class="hz-bulk-archive" disabled={selected.length === 0 || bulkBusy === id}
+                onclick={() => void archiveSelected(internalScope, noWorkspace.live)}>
+                <Icon name="archive" size={11} />Archive
               </button>
               <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === id}
                 onclick={() => void deleteSelected(internalScope, noWorkspace.live)}>
@@ -1445,9 +1468,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
   /* Sessions of a change sit one step in from the change master card above them */
-  .hz-group-list > li:not(.hz-group-lead):not(.hz-group-empty) { margin-left: 8px; }
+  .hz-group-list > li:not(.hz-group-lead):not(.hz-group-empty) { margin-left: 3px; }
   /* The workspace orchestrator's card sits right under the workspace row, tucked in left of the session rows below it. */
-  .hz-lead { margin: 1px 0 2px 4px; min-width: 0; }
+  .hz-lead { margin: 1px 0 2px 2px; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
   .hz-lead:has(:global(.ws-menu)), .hz-group-lead:has(:global(.ws-menu)) { position: relative; z-index: 25; }
   /* Sessions of an OpenSpec change as MAI Workstation's cards (theme/workspace.css has the card itself) */
@@ -1486,7 +1509,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-empty { margin: 0; padding: 2px 4px 4px; list-style: none; }
 
   /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
-  .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 3px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 8px; }
+  .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 2px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 3px; }
   .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; }
   .hz-sess:hover { background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
   .hz-sess.dragging { opacity: .45; }
@@ -1528,10 +1551,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* A newer run of the same stage replaced it: still listed, struck through, quieter. */
   .hz-sess-stage.superseded, .hz-sess-age.superseded { text-decoration: line-through; opacity: .55; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
-  .hz-sess-nested { margin-left: 8px; border-left: 1px solid var(--border-strong); }
+  .hz-sess-nested { margin-left: 4px; border-left: 1px solid var(--border-strong); }
   /* A sub-agent under the session it works for: one more step in, with the tree arm that says it hangs off the row
      above, a quieter name, and a fork cue where an agent line would be, so it never reads as a session of the user's. */
-  .hz-sess.hz-sess-worker { margin-left: 4px; }
+  .hz-sess.hz-sess-worker { margin-left: 2px; }
   .hz-sess-worker .hz-sess-name { color: var(--muted); font-size: 11.5px; font-weight: 500; }
   .hz-sess-worker.on .hz-sess-name { color: var(--accent); }
   .hz-sess-arm { flex: none; color: var(--faint); }
@@ -1577,10 +1600,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-check.on { background: var(--primary); border-color: var(--primary); }
   .hz-sess.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
-  .hz-bulk { display: flex; align-items: center; gap: 6px; margin: 3px 0 2px 15px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+  .hz-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0 2px 3px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
   .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; }
   .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 11px; cursor: pointer; }
   .hz-bulk-link:hover, .hz-bulk-cancel:hover { color: var(--text); }
+  .hz-bulk-archive { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .hz-bulk-archive:hover:not(:disabled) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+  .hz-bulk-archive:disabled { opacity: .45; cursor: default; }
   .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: 11px; cursor: pointer; }
   .hz-bulk-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 20%, transparent); }
   .hz-bulk-delete:disabled { opacity: .45; cursor: default; }

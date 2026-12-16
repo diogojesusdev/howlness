@@ -2123,6 +2123,32 @@ class Store {
     }
   }
 
+  /**
+   * Archives several sessions in one go (the rail's multi-select): each is put away, then the UI reloads once. Unlike
+   * `archiveSession` it does not offer to remove each worktree (one prompt per row would bury the action); the
+   * worktrees stay until a session is removed on its own. A session the engine refuses (a lead) is skipped.
+   * Resolves with how many were archived.
+   */
+  async archiveSessions(ids: string[]): Promise<number> {
+    const unique = [...new Set(ids.filter(Boolean))];
+    let archived = 0;
+    for (const id of unique) {
+      try {
+        await api.post(`/api/sessions/${id}/archive`, { archived: true });
+        archived += 1;
+        this.dropFocus(id);
+      } catch {
+        // A lead is kept: the rest still go.
+      }
+    }
+    await this.refreshState();
+    if (this.sessionId && unique.includes(this.sessionId)) {
+      const next = this.workSessions[0] ?? this.orchestrator ?? null;
+      await this.selectSession(next?.id ?? null);
+    }
+    return archived;
+  }
+
   /** Removes a session's worktree; the engine refuses (and says why) when work would be lost. */
   async removeWorktree(sessionId: string): Promise<boolean> {
     try {
