@@ -50,8 +50,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { findLeakedToolCalls, leakedNextSteps, mapRefs, settingsHref } from '@howlness/protocol';
-import { normalizeNextSteps } from './next-steps.js';
+import { findLeakedToolCalls, mapRefs, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { openRouterKey, type SettingsStore } from './config.js';
 import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
@@ -59,7 +58,7 @@ import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
 import { headBranchSync, repoStatus } from './git.js';
-import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, type RepoContext } from './prompts.js';
+import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
@@ -371,8 +370,10 @@ interface LiveSession {
   lastContext?: string;
   /** False when the preset leaves out the plan tools (set_goal, todo_write, todo_tick), so there is no plan to keep in step. */
   canPlan?: boolean;
-  /** False when the preset leaves out suggest_next_steps: a leaked block of it is then hidden, never made into buttons. */
-  canSuggest?: boolean;
+  /** Copilot needs the engine's MCP endpoint to call the finish check; PI supplies it as a local tool. */
+  canSuggest: boolean;
+  nextStepsChecked?: boolean;
+  nextStepsRetried?: boolean;
   /** Copilot prompts since the next-steps guidance last travelled with one: the CLI forgets it in a long chat. */
   promptsSinceGuidance?: number;
   /**
@@ -411,9 +412,9 @@ interface LiveSession {
   hookNotes?: string[];
   /** A hook's follow-up for the Copilot agent after a refused call, sent once the CLI has ended the turn. */
   hookFollowUp?: string[];
-  /** Agentic hooks are deciding whether the turn's answer is final (before-agent-output). */
+  /** A finalization check or before-agent-output hook is trying to settle the turn. */
   hookSettling?: boolean;
-  /** The final answer stays private until output hooks accept it. Tool-call commentary is still published live. */
+  /** The final answer stays private until the finish checks pass. Tool-call commentary is still published live. */
   pendingReply?: Extract<TimelineItem, { kind: 'assistant' }>;
 }
 
@@ -445,6 +446,8 @@ interface TurnWork {
   messaged: number;
   /** Tool calls since the last plan write: 0 means the plan was the last thing the turn did (see stalePlanNudge). */
   sincePlan: number;
+  /** The required finish check is bookkeeping, not work that makes a plan stale. */
+  nextStepCalls?: number;
   /** The turn wrote the plan at all: with nothing since, the plan is what the turn last did, so it is current. */
   wrotePlan: boolean;
   /** The turn already heard the mid-turn plan reminder: at most one per turn (see #remindStalePlan). */
@@ -463,11 +466,13 @@ const canPlanWith = (preset: Preset): boolean => !preset.tools?.length
 
 /**
  * A preset's tool list with the siblings that cannot be left out: read_artifacts came after publish_artifact, and a
- * session told to keep its plan current must be able to tick a step (todo_tick), not only rewrite the whole list.
+ * session told to keep its plan current must be able to tick a step (todo_tick). User-facing sessions also need the
+ * non-executing finish check.
  */
-function presetToolList(preset: Preset): string[] | undefined {
+function presetToolList(preset: Preset, finishCheck: boolean): string[] | undefined {
   if (!preset.tools?.length) return undefined;
   const tools = [...preset.tools];
+  if (finishCheck && !tools.includes('suggest_next_steps')) tools.push('suggest_next_steps');
   if (tools.includes('publish_artifact') && !tools.includes('read_artifacts')) tools.push('read_artifacts');
   if (tools.includes('todo_write') && !tools.includes('todo_tick')) tools.push('todo_tick');
   return tools;
@@ -1885,7 +1890,8 @@ export class SessionHost {
     // Guidance that names a tool is only given when the preset has the tool.
     const askAllowed = !preset.tools?.length || preset.tools.includes('ask_user');
     const planAllowed = canPlanWith(preset);
-    const nextStepsAllowed = !preset.tools?.length || preset.tools.includes('suggest_next_steps');
+    const finishCheck = !record.hookRun;
+    const excludedTools = finishCheck ? preset.excludeTools?.filter((name) => name !== 'suggest_next_steps') : preset.excludeTools;
     // HOWLNESS_RETRY_BASE_MS shortens the waits of PI's own provider retries as well as ours (tests of failure handling).
     const retryBase = Number(process.env.HOWLNESS_RETRY_BASE_MS);
     const sessionSettings = SettingsManager.inMemory({
@@ -1911,7 +1917,7 @@ export class SessionHost {
         rename: renameAllowed && !leadRole(record),
         ask: askAllowed,
         plan: planAllowed,
-        nextSteps: nextStepsAllowed,
+        nextSteps: finishCheck,
         ui: uiTools.length > 0,
         notes: notesAllowed,
         artifacts: artifactsAllowed,
@@ -1975,8 +1981,8 @@ export class SessionHost {
       resourceLoader: loader,
       settingsManager: sessionSettings,
       customTools: customTools as never,
-      tools: presetToolList(preset),
-      excludeTools: preset.excludeTools?.length ? preset.excludeTools : undefined,
+      tools: presetToolList(preset, finishCheck),
+      excludeTools: excludedTools?.length ? excludedTools : undefined,
     });
 
     record.piFile = manager.getSessionFile() ?? record.piFile ?? null;
@@ -2007,7 +2013,7 @@ export class SessionHost {
       holdQueue: false,
       starting: false,
       canPlan: planAllowed,
-      canSuggest: nextStepsAllowed,
+      canSuggest: finishCheck,
     };
     liveRef.current = live;
 
@@ -2080,7 +2086,7 @@ export class SessionHost {
       holdQueue: false,
       starting: false,
       canPlan: canPlanWith(preset),
-      canSuggest: !preset.tools?.length || preset.tools.includes('suggest_next_steps'),
+      canSuggest: !record.hookRun && this.#engineUrl() !== null,
     };
     liveRef.current = live;
     if (previousId && session.id !== previousId) {
@@ -3068,7 +3074,7 @@ export class SessionHost {
         emoji: mcp && !leadRole(record),
         notes: mcp,
         plan: mcp,
-        nextSteps: mcp,
+        nextSteps: live.canSuggest,
         ui: mcp && this.#copilotUiTools(record).length > 0,
         lead: !!leadRole(record),
         solo: record.kind !== 'orchestrator',
@@ -3101,7 +3107,7 @@ export class SessionHost {
       record.copilotGreeted = true;
       live.promptsSinceGuidance = 0;
       this.#save();
-    } else if (!notification && record.backend === 'copilot' && live.canSuggest !== false && this.#engineUrl() !== null) {
+    } else if (!notification && record.backend === 'copilot' && live.canSuggest) {
       live.promptsSinceGuidance = (live.promptsSinceGuidance ?? 0) + 1;
       if (live.promptsSinceGuidance >= NEXT_STEPS_REMINDER_EVERY) {
         prompt = `<reminder>${NEXT_STEPS_GUIDANCE}</reminder>\n\n${prompt}`;
@@ -3161,6 +3167,8 @@ export class SessionHost {
     live.thinkingText = '';
     live.pendingReply = undefined;
     live.hookSettling = false;
+    live.nextStepsChecked = false;
+    live.nextStepsRetried = false;
     live.providerError = null;
     live.transientAttempts = 0;
     this.#beginTurn(live);
@@ -3265,8 +3273,19 @@ export class SessionHost {
   #settle(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
     if (!aborted && live.hookSettling) return;
+    if (!aborted && this.#requiresNextSteps(live) && !live.nextStepsChecked) {
+      if (live.nextStepsRetried) {
+        // Preserve a useful draft, but don't bypass the user's before-output hooks or report a completed turn.
+        if (live.pendingReply && !this.#hasOutputHooks(live)) this.#publishReply(live, live.pendingReply);
+        this.#failRun(live, new Error('The agent did not complete the required next-step check (suggest_next_steps). The turn did not finish; work may already have run.'));
+        return;
+      }
+      live.nextStepsRetried = true;
+      this.#continueFinalization(live, NEXT_STEPS_RETRY);
+      return;
+    }
     // The agent says it is done: the before-agent-output hooks decide whether that answer is final.
-    if (!aborted && !live.silentPlanTurn && !live.hookSettling && this.#hooks?.any('before-agent-output', live.record.scopeId) && !live.record.hookRun && !live.stopBy) {
+    if (!aborted && this.#hasOutputHooks(live)) {
       live.hookSettling = true;
       const runId = live.runId;
       void this.#hooksBeforeOutput(live).catch((error: unknown) => {
@@ -3275,6 +3294,31 @@ export class SessionHost {
       return;
     }
     this.#settleNow(live, aborted);
+  }
+
+  #requiresNextSteps(live: LiveSession): boolean {
+    return live.canSuggest && !live.silentPlanTurn && !live.record.hookRun && !live.stopBy;
+  }
+
+  #hasOutputHooks(live: LiveSession): boolean {
+    return !live.silentPlanTurn && !live.record.hookRun && !live.stopBy
+      && this.#hooks?.any('before-agent-output', live.record.scopeId) === true;
+  }
+
+  /** Continue the original turn, not the editable queue or a new user prompt. */
+  #continueFinalization(live: LiveSession, feedback: string): void {
+    const runId = live.runId;
+    live.hookSettling = true;
+    const resume = async () => {
+      if (live.session) await live.session.waitForIdle();
+      if (!live.running || live.runId !== runId || live.stopBy) return;
+      live.hookSettling = false;
+      if (live.session) await live.session.prompt(feedback, { expandPromptTemplates: false, source: 'interactive' });
+      else await this.#copilotPrompt(live, feedback, []);
+    };
+    void resume().catch((error: unknown) => {
+      if (live.running && live.runId === runId) this.#failRun(live, error);
+    });
   }
 
   async #hooksBeforeOutput(live: LiveSession): Promise<void> {
@@ -3292,22 +3336,10 @@ export class SessionHost {
       this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
       live.lastText = '';
       live.pendingReply = undefined;
-      try {
-        // The same turn goes on: the session stays running and its clock keeps counting.
-        if (live.session) {
-          await live.session.waitForIdle();
-          if (!live.running || live.runId !== runId) return;
-          live.hookSettling = false;
-          live.session.prompt(feedback, { expandPromptTemplates: false, source: 'interactive' }).catch((error: unknown) => this.#failRun(live, error));
-        } else {
-          live.hookSettling = false;
-          void this.#copilotPrompt(live, feedback, []);
-        }
-        return;
-      } catch (error) {
-        this.#failRun(live, error);
-        return;
-      }
+      live.nextStepsChecked = false;
+      live.nextStepsRetried = false;
+      this.#continueFinalization(live, feedback);
+      return;
     }
     live.hookSettling = false;
     this.#settleNow(live, false);
@@ -3398,30 +3430,11 @@ export class SessionHost {
   }
 
   /**
-   * Tool calls the model wrote into its last reply as text instead of calling them (some models emit their own
-   * tool-call markup now and then). Nothing ran, so: a `suggest_next_steps` block that reads cleanly becomes the buttons
-   * it meant, through the same checks as a real call; anything else gets one follow-up asking for the real call, at
-   * most once per prompt. The chat hides the markup itself (`stripLeakedToolCalls`).
+   * Tool calls the model wrote into its last reply as text instead of calling them. Next steps are checked before
+   * settlement, so a written-out call cannot count or create buttons. Other leaked calls get one follow-up.
    */
   #recoverLeakedCalls(live: LiveSession): void {
-    const calls = findLeakedToolCalls(live.lastText);
-    if (!calls.length) return;
-    const missed: string[] = [];
-    for (const call of calls) {
-      if (call.name === 'suggest_next_steps') {
-        if (live.canSuggest === false) continue;
-        const { steps } = normalizeNextSteps(leakedNextSteps(call), {
-          sessionExists: (id) => this.#records.get(id)?.scopeId === live.record.scopeId,
-          openspec: () => ({ enabled: !!live.record.openspec || !!this.#scopes.get(live.record.scopeId)?.openspec, change: live.record.openspec?.change ?? null }),
-          refuseNewSession: live.record.kind !== 'orchestrator',
-        });
-        if (steps.length) {
-          this.#showNextSteps(live.record.id, steps);
-          continue;
-        }
-      }
-      missed.push(call.name);
-    }
+    const missed = findLeakedToolCalls(live.lastText).map((call) => call.name).filter((name) => name !== 'suggest_next_steps');
     if (!missed.length || live.leakNudged) return;
     live.leakNudged = true;
     const names = [...new Set(missed)].map((name) => `\`${name}\``).join(', ');
@@ -3451,7 +3464,7 @@ export class SessionHost {
     const stale = live.planNudged
       ? null
       : stalePlanNudge(live.meta.plan, {
-        toolCalls: turn?.toolCalls ?? 0,
+        toolCalls: Math.max(0, (turn?.toolCalls ?? 0) - (work.nextStepCalls ?? 0)),
         started: work.started,
         messaged: work.messaged,
         sincePlan: work.sincePlan,
@@ -3512,6 +3525,10 @@ export class SessionHost {
     live.turn?.toolStart();
     const work = live.turnWork;
     if (!work || PLAN_TOOLS.has(name)) return;
+    if (name === 'suggest_next_steps' || ownMcpToolName(name) === 'suggest_next_steps') {
+      work.nextStepCalls = (work.nextStepCalls ?? 0) + 1;
+      return;
+    }
     work.sincePlan += 1;
     this.#remindStalePlan(live);
   }
@@ -4040,8 +4057,11 @@ export class SessionHost {
       kind: 'assistant', id: timelineItemId('a'), at: nowIso(), text,
       model: live.record.model ?? undefined, settings, usage,
     };
-    if (final && text.trim() && this.#hooks?.any('before-agent-output', live.record.scopeId) && !live.record.hookRun && !live.stopBy) {
-      live.pendingReply = item;
+    const finishAck = final && live.nextStepsRetried && text.trim() === QUIET_REPLY;
+    const hold = this.#hasOutputHooks(live) || (this.#requiresNextSteps(live) && (!live.nextStepsChecked || live.nextStepsRetried));
+    if (finishAck || (final && text.trim() && hold)) {
+      if (finishAck) live.lastText = live.pendingReply?.text ?? '';
+      else live.pendingReply = item;
       // Clear the provisional stream while the session remains running; only the accepted answer becomes a row.
       this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage });
       return;
@@ -4063,7 +4083,7 @@ export class SessionHost {
     switch (event.type) {
       case 'message_update': {
         live.turn?.activity();
-        if (live.silentPlanTurn || live.turnWork?.planReplyPending) return;
+        if (live.silentPlanTurn || live.nextStepsRetried || live.turnWork?.planReplyPending) return;
         const update = event.assistantMessageEvent as unknown as { type: string; delta?: string };
         if (update.type === 'text_delta' && typeof update.delta === 'string') {
           this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: update.delta });
@@ -4248,7 +4268,7 @@ export class SessionHost {
       }
       case 'text': {
         live.turn?.activity();
-        if (live.silentPlanTurn) return;
+        if (live.silentPlanTurn || live.nextStepsRetried) return;
         this.#hub.publish({ type: 'text.delta', sessionId, runId: live.runId ?? '', text: event.text });
         return;
       }
@@ -5696,7 +5716,11 @@ export class SessionHost {
           return `The user was shown a card: "${result.step.label}". Nothing has changed yet. When they click you get a message saying what happened${result.live ? ' (it then applies to this session at once)' : ' (it then applies to new sessions, not this one)'}; if they do not, carry on without it and say what you could not do.`;
         },
       },
-      suggestNextSteps: (steps: NextStep[]) => this.#showNextSteps(record.id, steps),
+      suggestNextSteps: (steps: NextStep[]) => {
+        const live = this.#live.get(record.id);
+        if (live?.running) live.nextStepsChecked = true;
+        if (steps.length) this.#showNextSteps(record.id, steps);
+      },
       linkSessions: (sessionIds: string[], note?: string) => {
         this.#timeline.append(record.id, {
           kind: 'links',

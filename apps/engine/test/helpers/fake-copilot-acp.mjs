@@ -127,12 +127,40 @@ async function streamText(sessionId, text) {
   }
 }
 
+async function nextStepCheck(session, promptId, steps) {
+  const server = session.mcpServers.find(({ name, url }) => name === 'howlness' && url);
+  if (!server) return;
+  const callId = `call_fake_next_steps_${promptId}`;
+  const rawInput = { steps };
+  notify(session.id, { sessionUpdate: 'tool_call', toolCallId: callId, title: 'howlness-suggest_next_steps', kind: 'other', status: 'in_progress', rawInput });
+  const response = await fetch(server.url, {
+    method: 'POST',
+    headers: { ...Object.fromEntries((server.headers ?? []).map(({ name, value }) => [name, value])), 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'suggest_next_steps', arguments: rawInput } }),
+  });
+  const payload = await response.json();
+  const result = payload.result?.content?.[0]?.text ?? '';
+  notify(session.id, { sessionUpdate: 'tool_call_update', toolCallId: callId,
+    status: response.ok && payload.result && !payload.result.isError ? 'completed' : 'failed', rawOutput: { content: result } });
+}
+
 async function runPrompt(session, promptId, text) {
   const sessionId = session.id;
   session.current = promptId;
   session.cancelled = false;
   notify(sessionId, { sessionUpdate: 'usage_update', used: 1500, size: session.contextTier === 'long_context' ? 1_000_000 : 128_000 });
   notify(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Fake Copilot is thinking.' } });
+
+  const finalization = text.includes('<required_next_steps>');
+  if (!finalization) session.skipFinalization = /\[(skip|refuse)-next-step-check\]/.exec(text)?.[1];
+  const answer = async (reply) => {
+    if ((!finalization && !session.skipFinalization && !/<(?:internal_plan_reminder|hook_input)>/.test(text))
+      || (finalization && session.skipFinalization !== 'refuse')) {
+      const steps = finalization ? [{ label: 'Verify the result', action: { kind: 'send_prompt', prompt: 'Verify the result' } }] : [];
+      await nextStepCheck(session, promptId, steps);
+    }
+    if (!session.cancelled && session.current === promptId) await streamText(sessionId, reply);
+  };
 
   const finish = (stopReason, extra = {}) => {
     if (session.current !== promptId) return;
@@ -144,8 +172,14 @@ async function runPrompt(session, promptId, text) {
     });
   };
 
+  if (finalization) {
+    await answer('NO_REPLY');
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[rewrite-output]')) {
-    await streamText(sessionId, JSON.stringify({ decision: 'rewrite-reply', text: 'Checked and rewritten answer.' }));
+    await answer(JSON.stringify({ decision: 'rewrite-reply', text: 'Checked and rewritten answer.' }));
     finish('end_turn');
     return;
   }
@@ -153,13 +187,13 @@ async function runPrompt(session, promptId, text) {
   if (text.includes('[output-check]')) {
     const redo = text.includes('Continue the task with this feedback');
     if (redo) await new Promise((resolve) => setTimeout(resolve, 1200));
-    await streamText(sessionId, redo ? 'Checked final answer.' : 'Provisional answer.');
+    await answer(redo ? 'Checked final answer.' : 'Provisional answer.');
     finish('end_turn');
     return;
   }
 
   if (text.includes('[inspect-hook]')) {
-    await streamText(sessionId, JSON.stringify({ decision: 'none', prompt: text, mcpServers: session.mcpServers }));
+    await answer(JSON.stringify({ decision: 'none', prompt: text, mcpServers: session.mcpServers }));
     finish('end_turn');
     return;
   }
@@ -168,7 +202,7 @@ async function runPrompt(session, promptId, text) {
     session.slowFinish = finish;
     setTimeout(() => {
       if (session.cancelled || session.current !== promptId) return;
-      void streamText(sessionId, 'Slow turn finished.').then(() => finish('end_turn'));
+      void answer('Slow turn finished.').then(() => finish('end_turn'));
     }, 6000).unref?.();
     return;
   }
@@ -185,7 +219,7 @@ async function runPrompt(session, promptId, text) {
         { type: 'content', content: { type: 'image', mimeType: 'image/png', data: PNG_1X1 } },
       ],
     });
-    await streamText(sessionId, 'Here is the screenshot.');
+    await answer('Here is the screenshot.');
     finish('end_turn');
     return;
   }
@@ -245,7 +279,7 @@ async function runPrompt(session, promptId, text) {
       content: [{ type: 'content', content: { type: 'text', text: allowed ? 'fake tool output' : 'the user denied this command' } }],
       rawOutput: { content: allowed ? 'fake tool output' : 'the user denied this command' },
     });
-    await streamText(sessionId, allowed ? 'Tool finished.' : 'Tool denied.');
+    await answer(allowed ? 'Tool finished.' : 'Tool denied.');
     finish('end_turn');
     return;
   }
@@ -265,14 +299,14 @@ async function runPrompt(session, promptId, text) {
     });
     const allowed = decision?.outcome?.outcome === 'selected' && decision.outcome.optionId === 'allow_once';
     notify(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: callId, status: allowed ? 'completed' : 'failed', rawOutput: { content: allowed ? 'renamed' : 'refused' } });
-    await streamText(sessionId, allowed ? 'Own tool allowed.' : 'Own tool refused.');
+    await answer(allowed ? 'Own tool allowed.' : 'Own tool refused.');
     finish('end_turn');
     return;
   }
 
   if (text.includes('[ask]') || text.includes('[ask-multi]')) {
     const multi = text.includes('[ask-multi]');
-    const answer = await requestClient('elicitation/create', {
+    const elicited = await requestClient('elicitation/create', {
       sessionId,
       toolCallId: 'call_fake_question',
       mode: 'form',
@@ -299,36 +333,36 @@ async function runPrompt(session, promptId, text) {
         required: [multi ? 'platforms' : 'colour'],
       },
     });
-    const picked = answer?.action === 'accept'
-      ? (multi ? answer.content?.platforms : answer.content?.colour)
+    const picked = elicited?.action === 'accept'
+      ? (multi ? elicited.content?.platforms : elicited.content?.colour)
       : null;
-    await streamText(sessionId, Array.isArray(picked)
-      ? `Picked ${picked.join(', ')}${answer.content?.note ? ` — ${answer.content.note}` : ''}`
+    await answer(Array.isArray(picked)
+      ? `Picked ${picked.join(', ')}${elicited.content?.note ? ` — ${elicited.content.note}` : ''}`
       : picked ? `Picked ${picked}` : 'No answer arrived.');
     finish('end_turn');
     return;
   }
 
   if (text.includes('[model]')) {
-    await streamText(sessionId, `model=${session.model} effort=${session.effort} context=${session.contextTier}`);
+    await answer(`model=${session.model} effort=${session.effort} context=${session.contextTier}`);
     finish('end_turn');
     return;
   }
 
   if (text.includes('[caps]')) {
-    await streamText(sessionId, `interactive=${initializeInteractive}`);
+    await answer(`interactive=${initializeInteractive}`);
     finish('end_turn');
     return;
   }
 
   if (text.includes('[recap]')) {
     const recap = text.includes('<previous_conversation>');
-    await streamText(sessionId, `session=${sessionId} recap=${recap} rewound=${text.includes('rewound this conversation')} kept=${text.includes('Kept prompt')} dropped=${text.includes('Dropped prompt')}`);
+    await answer(`session=${sessionId} recap=${recap} rewound=${text.includes('rewound this conversation')} kept=${text.includes('Kept prompt')} dropped=${text.includes('Dropped prompt')}`);
     finish('end_turn');
     return;
   }
 
-  await streamText(sessionId, 'Hello from the fake Copilot backend.');
+  await answer('Hello from the fake Copilot backend.');
   finish('end_turn');
 }
 

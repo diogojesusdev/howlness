@@ -170,6 +170,15 @@ describe('session tools', () => {
   });
 
   describe('suggest_next_steps', () => {
+    it('accepts an explicit empty decision but not missing or invalid steps', async () => {
+      const decisions: unknown[][] = [];
+      const tool = findTool(createCustomTools({ ...makeHost(), suggestNextSteps: (steps) => void decisions.push(steps) }), 'suggest_next_steps');
+      expect(outputOf(await tool.execute('empty', { steps: [] }))).toContain('Next-step check complete');
+      expect(outputOf(await tool.execute('missing', {}))).toContain('Fix and call again');
+      expect(outputOf(await tool.execute('invalid', { steps: [{ label: 'Bad', action: { kind: 'bad' } }] }))).toContain('Fix and call again');
+      expect(decisions).toEqual([[]]);
+    });
+
     it('drops a "start a session" step from a regular session and keeps it for an orchestrator', async () => {
       const steps = [
         { label: 'Fix it in a new session', action: { kind: 'start_session', prompt: 'Implement the fix', worktree: true } },

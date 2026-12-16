@@ -441,7 +441,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       name: 'suggest_next_steps',
       label: 'Suggest next steps',
       description:
-        `Offer the user up to ${MAX_NEXT_STEPS} next steps as buttons under your reply. Use it before your final reply when your answer ends with a question for the user or points at actions they could take next (each answer or action becomes a button); not for a step you will carry out yourself or when there is nothing for the user to decide. `
+        `Required before your final reply. Offer up to ${MAX_NEXT_STEPS} next steps as buttons when the user has a useful follow-up or choice. Pass {"steps":[]} when there is nothing to offer, or when you will carry out the next step yourself. `
         + 'Nothing runs until the user clicks. Each step has a short button label, an optional `hint`, and an `action` of one of these kinds '
         + '(pick the most specific one; send_prompt is the generic fallback):\n'
         + describeNextActions()
@@ -451,7 +451,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         + 'Give steps that are options of the same decision the same `group`: selecting one clears its siblings, so the user picks exactly one of them. '
         + 'Offer a block only when the reply genuinely leaves a choice; 1 to 3 steps is usually enough, and alternative branches are separate steps the user picks one of, not things to pick together. '
         + '\nThe openspec_* kinds only work in a folder that uses OpenSpec; offer the stage that fits where the change stands (e.g. code review and code quality after Apply, open PR once checks are green).',
-      promptSnippet: 'suggest_next_steps: offer typed action buttons for what the user could do next.',
+      promptSnippet: 'suggest_next_steps: call before finishing, with action buttons or an empty list.',
       parameters: schema({
         steps: {
           type: 'array',
@@ -473,9 +473,13 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
       }, ['steps']),
       async execute(_callId: string, params: any) {
-        const { steps, errors } = normalizeNextSteps(params.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true });
+        if (Array.isArray(params?.steps) && params.steps.length === 0) {
+          host.suggestNextSteps([]);
+          return text('Next-step check complete. No buttons were shown.');
+        }
+        const { steps, errors } = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true });
         if (steps.length) host.suggestNextSteps(steps);
-        if (!steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'give at least one step'}.`);
+        if (!steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'pass a steps array (it can be empty)'}.`);
         return text(`${steps.length} next step${steps.length === 1 ? '' : 's'} shown as buttons under your reply.${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}`);
       },
     },

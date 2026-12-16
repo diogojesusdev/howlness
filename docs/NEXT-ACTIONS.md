@@ -6,8 +6,13 @@ Two things shown under an agent reply. Both are buttons; nothing runs until the 
 
 The block shows at every view level, focus included, like the related-sessions card below.
 
-The agent calls `suggest_next_steps` with up to 4 steps, each `{ label, hint?, action }`. A label has to make sense on its
-own; `hint` is one plain sentence (140 characters at most) saying what the step does and where it runs. howlness decides
+Before its final reply, the agent calls `suggest_next_steps` with up to 4 steps, each `{ label, hint?, action }`.
+`{"steps":[]}` records that no follow-up is useful without showing an empty card. Both agent backends check for a real
+tool call before completing the turn. If the agent skips it, the engine asks once before accepting that reply. A second omission
+reports a failed turn rather than silently delivering an unchecked answer. Aborted turns and silent internal helpers
+are exempt. Writing a tool call in the reply is not a call.
+
+A label has to make sense on its own; `hint` is one plain sentence (140 characters at most) saying what the step does and where it runs. howlness decides
 what an action can be: the registry in [`packages/protocol/src/next-actions.ts`](../packages/protocol/src/next-actions.ts).
 
 | Kind | Params | One click does |

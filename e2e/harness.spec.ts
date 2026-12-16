@@ -107,7 +107,6 @@ test('shows an image a tool returned in its card, full screen on click', async (
 test('next-step buttons are picked, then run in this session', async ({ page }) => {
   await openScope(page, workspace);
   await startSession(page, '[next] what now?');
-  await verbose(page);
   const steps = page.locator('.hl-next');
   await expect(steps).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');
@@ -118,6 +117,18 @@ test('next-step buttons are picked, then run in this session', async ({ page }) 
   await steps.getByRole('button', { name: /Run selected \(1\)/ }).click();
   await expect(page.locator('.ws-bubble').last()).toContainText('Run the tests and report the failures');
   await waitForAssistant(page, 'Run the tests and report the failures');
+});
+
+test('a missed next-step check recovers without a new prompt or a duplicate answer', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openScope(page, workspace);
+  await startSession(page, '[skip-next-step-check] Report the result');
+  await waitForAssistant(page, 'Report the result');
+  await expect(page.locator('.hl-msg-copilot')).toHaveCount(1);
+  await expect(page.locator('.ws-bubble')).toHaveCount(1);
+  await expect(page.locator('.hl-next').getByRole('button', { name: 'Verify the result' })).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('a session link opens the linked session, and the metrics line counts tokens, cost and context', async ({ page }) => {

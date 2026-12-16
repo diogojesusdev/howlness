@@ -27,7 +27,7 @@ export function notificationRule(role: LeadRole | null): string {
     + 'whenever the session was asked to investigate, review, diagnose or answer something, or it found something, changed something the user did not expect, failed, or needs a decision. '
     + asked
     + `Reply with exactly ${QUIET_REPLY} and nothing else only when the notification is a plain confirmation of routine work (it finished as expected and there is nothing to report or decide). `
-    + 'Do not call suggest_next_steps unless your reply is for the user and needs a choice from them.\n</notification_rule>';
+    + 'Call suggest_next_steps before finishing; use an empty list unless your reply is for the user and offers them a useful action.\n</notification_rule>';
 }
 /** Sessions started or messaged per user message; the user's next message starts over. */
 export const MAX_COORDINATED_SESSIONS = 3;

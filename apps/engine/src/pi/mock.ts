@@ -24,7 +24,8 @@ export const MOCK_MODEL_IDS = ['mock-coder', 'mock-alt'] as const;
 interface ChatMessage {
   role: string;
   content?: unknown;
-  tool_calls?: unknown[];
+  tool_calls?: Array<{ function?: { name?: string } }>;
+  tool_call_id?: string;
 }
 
 const RICH_REPLY = [
@@ -120,13 +121,14 @@ export async function startMockProvider(): Promise<MockProvider> {
       let body = '';
       req.on('data', (chunk) => (body += chunk));
       req.on('end', () => {
-        let payload: { messages?: ChatMessage[]; model?: string } = {};
+        let payload: { messages?: ChatMessage[]; model?: string; tools?: Array<{ function?: { name?: string } }> } = {};
         try {
           payload = JSON.parse(body || '{}');
         } catch {
           payload = {};
         }
-        void streamReply(res, payload.messages ?? [], payload.model ?? MOCK_MODEL_IDS[0]);
+        void streamReply(res, payload.messages ?? [], payload.model ?? MOCK_MODEL_IDS[0],
+          payload.tools?.some((tool) => tool.function?.name === 'suggest_next_steps') === true);
       });
       return;
     }
@@ -164,7 +166,7 @@ function handoffReply(messages: ChatMessage[]): string | null {
   ].join('\n');
 }
 
-async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model = MOCK_MODEL_IDS[0] as string): Promise<void> {
+async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model: string, canSuggest: boolean): Promise<void> {
   const handoff = handoffReply(messages);
   if (handoff !== null) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
@@ -191,7 +193,9 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     .replace(/^\s*Session mode: [A-Z]+\.[^\n]*\n\n/, '');
   const lastMessage = messages[messages.length - 1];
   const hasToolResult = lastMessage?.role === 'tool';
-  const toolResults = messages.filter((message) => message.role === 'tool').length;
+  const implicitCheck = (message?: ChatMessage) => message?.tool_call_id?.startsWith('mock_next_steps_') === true;
+  const afterWork = hasToolResult && (!implicitCheck(lastMessage) || messages.at(-3)?.role === 'tool');
+  const toolResults = messages.filter((message) => message.role === 'tool' && !implicitCheck(message)).length;
   const wantsAsk = /\[ask\]|ask me/i.test(text);
   // [ask-batch]: three questions in one call, answered one by one in the wizard.
   const wantsAskBatch = /\[ask-batch\]/i.test(text) && !hasToolResult;
@@ -225,7 +229,11 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   // [call <tool> <json args>] …: call the tools one after another (one per step), then answer (scripted tool calls in tests).
   const scriptedCalls = scriptedCallsIn(text);
   const lastUserAt = messages.map((message) => message.role).lastIndexOf('user');
-  const callsDone = messages.slice(lastUserAt + 1).filter((message) => message.role === 'tool').length;
+  const turnMessages = messages.slice(lastUserAt + 1);
+  const callsDone = turnMessages.filter((message) => message.role === 'tool').length;
+  const nextStepsCalled = turnMessages.some((message) => message.tool_calls?.some((call) => call.function?.name === 'suggest_next_steps'));
+  const finalization = text.includes('<required_next_steps>');
+  const original = textOf(messages.slice(0, lastUserAt).reverse().find((message) => message.role === 'user')?.content) ?? '';
   const scripted = scriptedCalls[callsDone] ?? null;
   // [system <text>]: say whether the system prompt contains <text>, quoting the lines that do (tests of prompt contributors).
   const systemProbe = /\[system\s+([^\]]+)\]/i.exec(text)?.[1]?.trim() ?? '';
@@ -265,11 +273,15 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
       choices: [{ index: 0, delta, finish_reason: finish }],
     })}\n\n`);
   };
+  const sendUsage = (completion: number) => res.write(`data: ${JSON.stringify({
+    id: 'chatcmpl-mock', object: 'chat.completion.chunk', created: Math.floor(Date.now() / 1000), model,
+    choices: [], usage: { prompt_tokens: 420, completion_tokens: completion, total_tokens: 420 + completion },
+  })}\n\n`);
 
   send({ role: 'assistant', content: '' });
 
   // [think]: stream reasoning first, as a reasoning model does. It is not part of the answer.
-  if (/\[think\]/i.test(text)) {
+  if (/\[think\]/i.test(text) && !implicitCheck(lastMessage)) {
     for (const piece of chunkText(THINK_REPLY, 20)) {
       if (res.destroyed) return;
       send({ reasoning_content: piece });
@@ -309,7 +321,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
 
   // [plan]: set a goal, then write the todo list, then answer — the shape of a
   // session that keeps its plan visible while it works.
-  if (wantsPlan) {
+  if (wantsPlan && !implicitCheck(lastMessage)) {
     if (!hasToolResult) {
       const objective = `Ship it: ${text.replace(/\[plan\]\s*/i, '').trim().slice(0, 60)}`;
       sendToolCall(send, 'set_goal', { objective, done_when: 'the todo list is done and the tests pass' });
@@ -496,20 +508,33 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     return;
   }
 
+  // Ordinarily the fake model also makes a real finish check. Opt-outs exercise host recovery and bounded failure.
+  const skipCheck = finalization ? original.includes('[refuse-next-step-check]')
+    : /\[(?:skip|refuse)-next-step-check\]|<(?:internal_plan_reminder|hook_input)>/.test(text);
+  if (canSuggest && !skipCheck && !nextStepsCalled) {
+    const steps = finalization && original.includes('[skip-next-step-check]')
+      ? [{ label: 'Verify the result', action: { kind: 'send_prompt', prompt: 'Verify the result' } }] : [];
+    sendToolCall(send, 'suggest_next_steps', { steps }, `mock_next_steps_${Date.now()}`);
+    sendUsage(12);
+    res.write('data: [DONE]\n\n');
+    res.end();
+    return;
+  }
+
   const wantsRich = /\[rich\]/i.test(text);
   const wantsSlow = /\[slow\]/i.test(text);
   const systemText = messages.filter((message) => (message.role as string) === 'system' || (message.role as string) === 'developer').map((message) => textOf(message.content)).join('\n');
   const systemLines = systemProbe ? systemText.split('\n').filter((line) => line.toLowerCase().includes(systemProbe.toLowerCase())).slice(0, 10) : [];
 
   // [echo]: answer with the whole prompt as the model received it (the reference table included).
-  const wantsEcho = /\[echo\]/i.test(text) && !hasToolResult;
-  const reply = text.includes('<internal_plan_reminder>')
+  const wantsEcho = /\[echo\]/i.test(text) && !afterWork;
+  const reply = finalization || text.includes('<internal_plan_reminder>')
     ? 'NO_REPLY'
     : wantsEcho
     ? `PROMPT-START\n${text}\nPROMPT-END`
-    : systemProbe && !hasToolResult
+    : systemProbe && !afterWork
     ? (systemLines.length ? `System prompt has "${systemProbe}":\n${systemLines.join('\n')}` : `System prompt has no "${systemProbe}".`)
-    : hasToolResult
+    : afterWork
     ? 'The tool call finished, so I can continue. Nothing else is needed here.\n\nThe mock provider is doing its job: tool calls, results and the follow-up turn all flow through the same session.'
     : wantsSlow
       ? SLOW_REPLY
@@ -529,14 +554,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     await sleep(delay);
   }
   send({ content: '' }, 'stop');
-  res.write(`data: ${JSON.stringify({
-    id: 'chatcmpl-mock',
-    object: 'chat.completion.chunk',
-    created: Math.floor(Date.now() / 1000),
-    model,
-    choices: [],
-    usage: { prompt_tokens: 420, completion_tokens: 260, total_tokens: 680 },
-  })}\n\n`);
+  sendUsage(260);
   res.write('data: [DONE]\n\n');
   res.end();
 }
@@ -545,11 +563,12 @@ function sendToolCall(
   send: (delta: Record<string, unknown>, finish?: string | null) => void,
   name: string,
   args: Record<string, unknown>,
+  id = `call_${Date.now()}`,
 ): void {
   send({
     tool_calls: [{
       index: 0,
-      id: `call_${Date.now()}`,
+      id,
       type: 'function',
       function: { name, arguments: JSON.stringify(args) },
     }],

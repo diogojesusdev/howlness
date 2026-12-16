@@ -6,10 +6,15 @@ export const ASK_GUIDANCE = 'When a decision is genuinely the user\'s, call the 
   + 'carry out that work goes to it instead, with ask: "parent" (it can answer; if it cannot, the user is asked). '
   + 'Never end a turn by saying you are blocked or need clarification.';
 
-export const NEXT_STEPS_GUIDANCE = 'When your reply ends by pointing the user at something they could do next, offer it with suggest_next_steps before your final reply, so they click instead of typing the request: '
+export const NEXT_STEPS_GUIDANCE = 'Before your final reply, always call suggest_next_steps. Offer useful actions the user could take next, so they click instead of typing the request: '
   + 'a question you ask them (offer the answers as buttons, e.g. "Resume Apply" or "Leave it"), or follow-up actions you only mention ("Next: run code review and code quality" becomes one button each). '
-  + 'Do not use it when you will simply carry out the next step yourself, or when there is nothing for the user to decide. '
+  + 'Call with {"steps":[]} when you will carry out the next step yourself or there is nothing useful to offer. '
   + 'Write your full answer as usual, question included: the call does not replace it.';
+
+export const NEXT_STEPS_RETRY = '<required_next_steps>Your answer is ready, but you have not completed the next-step check. '
+  + 'Make a real suggest_next_steps tool call now based on the answer and what actually happened. '
+  + 'Use {"steps":[]} if the user has no useful follow-up. If you wrote a tool call as text, call the tool instead. '
+  + 'Do not repeat the work. After the call, answer exactly NO_REPLY to keep your existing answer.</required_next_steps>';
 
 /** Regular sessions do the work; handing it to a new session is the job of the orchestrator and the change master. */
 export const SOLO_GUIDANCE = 'Do the work in this session: implement and verify it here, in its own worktree if the repo\'s rules ask for one. '

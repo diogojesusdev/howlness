@@ -584,6 +584,42 @@ describe('engine and chat flows (mock provider)', () => {
     await waitForAssistant(session.id);
   }, 60_000);
 
+  it.each(['openrouter', 'copilot'])('%s requires a fresh next-step check before each finish, even when no buttons are needed', async (backend) => {
+    const session = await createSession('A reply with no useful follow-up', { backend });
+    await waitForAssistant(session.id);
+    const isCheck = (item: TimelineLike) => item.kind === 'tool' && item.name?.endsWith('suggest_next_steps');
+    const before = (await chat(session.id)).items;
+    expect(before.filter(isCheck)).toHaveLength(1);
+    expect(before.find(isCheck)?.resultText).toContain('No buttons were shown');
+    expect(before.some((item) => item.kind === 'next')).toBe(false);
+
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[skip-next-step-check] Report the result and offer a follow-up' });
+    await harness.waitFor(async () => {
+      const { items } = await chat(session.id);
+      return items.filter((item) => item.kind === 'assistant').length === 2 ? items : null;
+    });
+    const after = (await chat(session.id)).items;
+    expect(after.filter(isCheck)).toHaveLength(2);
+    expect(after.filter((item) => item.kind === 'user')).toHaveLength(2);
+    expect(after.filter((item) => item.kind === 'assistant').map((item) => item.text)).not.toContain('NO_REPLY');
+    expect(after.filter((item) => item.kind === 'next')).toEqual([expect.objectContaining({
+      steps: [expect.objectContaining({ label: 'Verify the result' })],
+    })]);
+    expect(after.findLastIndex(isCheck)).toBeLessThan(after.findLastIndex((item) => item.kind === 'assistant'));
+  }, 60_000);
+
+  it.each(['openrouter', 'copilot'])('%s reports an unchecked reply as a failure after one correction', async (backend) => {
+    const session = await createSession('[refuse-next-step-check] Finish without a tool call', { backend });
+    const error = await waitForItem(harness, session.id, (item) => item.kind === 'error');
+    expect(error.text).toContain('did not complete the required next-step check');
+    const { items } = await chat(session.id);
+    expect(items.filter((item) => item.kind === 'assistant')).toHaveLength(1);
+    expect(items.filter((item) => item.kind === 'user')).toHaveLength(1);
+    expect(items.some((item) => item.kind === 'next')).toBe(false);
+    const { sessions } = await harness.api<{ sessions: Array<{ id: string; state: string }> }>('GET', '/api/state');
+    expect(sessions.find((item) => item.id === session.id)?.state).toBe('error');
+  }, 60_000);
+
   it('turns session ids into buttons that open them', async () => {
     const other = await createSession('A session to link to.');
     const session = await createSession(`[links] ${other.id}`);
@@ -1078,8 +1114,8 @@ describe('engine and chat flows (mock provider)', () => {
     const read = await waitForItem(harness, reader.id, (item) => item.kind === 'tool' && item.name === 'read_session' && item.resultText !== undefined, 60_000);
     const text = read.resultText ?? '';
     expect(text).toMatch(/Turns \(last 3/);
-    // The tool turn: one call, its running time counted.
-    expect(text).toMatch(/#1 [^\n]*1 tool call \(\S+ running/);
+    // The tool turn: the wait and the finish check, with their running time counted.
+    expect(text).toMatch(/#1 [^\n]*2 tool calls \(\S+ running/);
     // The queued message waited behind the slow turn before it ran.
     expect(text).toMatch(/#3 [^\n]*queued [\d.]+(ms|s)/);
     // The refused turn ended as an error and says why.
@@ -1322,9 +1358,9 @@ describe('engine and chat flows (mock provider)', () => {
 
     const tools = await harness.waitFor(async () => {
       const found = (await chat(asker.id)).items.filter((item) => item.kind === 'tool' && item.resultText !== undefined);
-      return found.length >= 4 ? found : null;
+      return found.length >= 5 ? found.slice(0, 5) : null;
     }, 90_000);
-    expect(tools.map((item) => item.name)).toEqual(['message_session', 'configure_session', 'wait_for_session', 'read_session']);
+    expect(tools.map((item) => item.name)).toEqual(['message_session', 'configure_session', 'wait_for_session', 'read_session', 'suggest_next_steps']);
     expect(tools[0]!.resultText).toMatch(/^Message sent\. When that session ends its turn/);
     // Other sessions' text arrives in the untrusted-data envelope.
     const unwrap = (text: string | undefined) => (text ?? '').replace(/^<<<UNTRUSTED-DATA[^\n]*\n/, '').replace(/\n<<<END-UNTRUSTED-DATA[^\n]*$/, '');
