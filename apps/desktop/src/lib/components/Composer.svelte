@@ -247,12 +247,12 @@ function stored(name: string) {
      8px out, and 2px of bottom gutter. */
   .ws-composer { padding: 8px 8px 2px 4px; gap: 4px; }
 
-  /* The writing area takes the row and the column of buttons ends it, so a typed line never runs over or under
-     them. The pickers keep their own row (as wide as the box). The column, top to bottom: the meta line, then the
-     paperclip/keys/Send row — the meta is read before the send, so it sits above it. */
+  /* The writing area takes the full row. Under it the pickers sit on the left and the column of buttons ends the line.
+     The column, top to bottom: the meta line, then the paperclip/keys/Send row — the meta is read before the send,
+     so it sits above it. */
   .hl-composer-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'editor end' 'pickers pickers';
+    grid-template-areas: 'editor editor' 'pickers end';
     gap: 6px 8px; align-items: end;
   }
   .hl-composer-editor { grid-area: editor; min-width: 0; }
