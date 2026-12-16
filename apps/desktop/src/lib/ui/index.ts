@@ -18,3 +18,5 @@ export { default as Field } from './Field.svelte';
 export { default as Card } from './Card.svelte';
 export { default as Select } from './Select.svelte';
 export { default as Icon } from '../components/Icon.svelte';
+export { default as LineList } from './LineList.svelte';
+export { default as LineRow } from './LineRow.svelte';

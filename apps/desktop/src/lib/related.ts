@@ -16,6 +16,11 @@ export interface RelatedRef {
 }
 
 const RELATION_RANK: Record<Relation, number> = { launched: 0, messaged: 1, linked: 2, followed: 3, mentioned: 4 };
+/** The relation in one word, for the tag at the end of a related row; the tooltip has the whole sentence. */
+export const RELATION_TAG: Record<Relation, string> = {
+  launched: 'launched', messaged: 'messaged', linked: 'linked', followed: 'followed', mentioned: 'mentioned',
+};
+
 export const RELATION_LABEL: Record<Relation, string> = {
   launched: 'started by this session', messaged: 'messaged by this session', linked: 'linked', followed: 'followed by this session',
   mentioned: 'mentioned',

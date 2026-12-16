@@ -1,5 +1,7 @@
 <script lang="ts">
 import Button from '../ui/Button.svelte';
+import LineList from '../ui/LineList.svelte';
+import LineRow from '../ui/LineRow.svelte';
 import { CAPABILITY_SECTION, type NextEffect, type NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
 import { applyCapability } from '../capabilityApply';
@@ -134,68 +136,35 @@ async function runSelected() {
 }
 </script>
 
-<div class="hl-next" role="group" aria-label="Proposed next steps">
-  <span class="hl-next-label">{nextStepsTitle(steps)}</span>
-  <div class="hl-next-list">
-    {#each plans as { step, plan, where } (step.label)}
-      {@const on = selected.has(step.label)}
-      <div class="hl-next-step" class:on>
-        <button type="button" class="hl-next-pick" aria-pressed={on} disabled={busy || !plan.effect}
-          title={plan.problem ?? [step.hint, step.prompt].filter(Boolean).join('\n\n')} onclick={() => toggle(step.label)}>
-          <span class="hl-next-icon">
-            {#if busy && on}<Spinner size={12} />{:else}<Icon name={on || ran.has(step.label) ? 'check' : plan.icon} size={12} />{/if}
-          </span>
-          <span class="hl-next-text">
-            <span class="hl-next-title">{step.label}</span>
-            {#if step.hint}<span class="hl-next-hint">{step.hint}</span>{/if}
-          </span>
-          {#if where}<span class="hl-next-where">{where}</span>{/if}
-        </button>
-        {#if on && plan.effect?.type === 'capability'}
+<LineList class="hl-next" label={nextStepsTitle(steps)} ariaLabel="Proposed next steps">
+  {#each plans as { step, plan, where } (step.label)}
+    {@const on = selected.has(step.label)}
+    <LineRow title={step.label} hint={step.hint ?? ''} tag={where} pressed={on} disabled={busy || !plan.effect}
+      tip={plan.problem ?? [step.hint, step.prompt].filter(Boolean).join('\n\n')} onclick={() => toggle(step.label)}>
+      {#snippet lead()}
+        {#if busy && on}<Spinner size={12} />{:else}<Icon name={on || ran.has(step.label) ? 'check' : plan.icon} size={12} />{/if}
+      {/snippet}
+      {#snippet extra()}
+        {#if plan.effect?.type === 'capability'}
           {@const place = CAPABILITY_SECTION[plan.effect.target]}
           <div class="hl-next-more">
             <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Customize</Button>
           </div>
         {/if}
+      {/snippet}
+    </LineRow>
+  {/each}
+  {#snippet foot()}
+    {#if picked.length > 0}
+      <div class="hl-next-run">
+        <Button variant="primary" size="sm" icon="play" {busy} onclick={runSelected}>Run selected ({picked.length})</Button>
+        <Button variant="ghost" size="sm" disabled={busy} onclick={() => (selected = new Set())}>Clear</Button>
       </div>
-    {/each}
-  </div>
-  {#if picked.length > 0}
-    <div class="hl-next-run">
-      <Button variant="primary" size="sm" icon="play" {busy} onclick={runSelected}>Run selected ({picked.length})</Button>
-      <Button variant="ghost" size="sm" disabled={busy} onclick={() => (selected = new Set())}>Clear</Button>
-    </div>
-  {/if}
-</div>
+    {/if}
+  {/snippet}
+</LineList>
 
 <style>
-  /* No frame: a small label and one line per step, so the block costs a few lines of the thread, not a panel. */
-  .hl-next { display: grid; gap: 2px; padding: 2px 0 0 7px; border-left: 2px solid var(--border-strong); }
-  .hl-next-label { font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
-  .hl-next-list { display: grid; gap: 1px; }
-  .hl-next-step { min-width: 0; border: 1px solid transparent; }
-  .hl-next-step.on { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); }
-  .hl-next-pick {
-    display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 6px;
-    border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
-  }
-  .hl-next-step.on .hl-next-pick { align-items: flex-start; }
-  .hl-next-pick:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
-  .hl-next-pick:disabled { opacity: .55; cursor: default; }
-  .hl-next-pick:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-  .hl-next-icon { flex: none; display: grid; place-items: center; color: var(--muted); }
-  .hl-next-step.on .hl-next-icon { color: var(--accent); margin-top: 2px; }
-  /* Name and hint share the line; the hint gives way (and ends in an ellipsis) before the name does. */
-  .hl-next-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-  .hl-next-step.on .hl-next-text { flex-wrap: wrap; gap: 0 8px; }
-  .hl-next-title { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; line-height: 1.4; }
-  .hl-next-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
-  .hl-next-step.on .hl-next-title { max-width: none; white-space: normal; }
-  .hl-next-step.on .hl-next-hint { flex: 1 1 100%; white-space: normal; }
-  .hl-next-where {
-    flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--faint); font: 9.5px var(--mono);
-  }
   .hl-next-more { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; padding: 0 6px 3px 24px; }
   .hl-next-run { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
 </style>

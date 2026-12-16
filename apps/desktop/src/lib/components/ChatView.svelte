@@ -120,20 +120,6 @@ function measureReply(node: HTMLElement, id: string) {
   return { destroy: () => observer.disconnect() };
 }
 
-/**
- * Replies to a message another session or the app sent: relays of a report, folded to one line until opened. A
- * dedicated session (one another session started or messaged) is the work itself, so its replies always show whole.
- */
-const relayReplyIds = $derived.by(() => {
-  const ids = new Set<string>();
-  if (parent) return ids;
-  let relayed = false;
-  for (const item of store.timeline) {
-    if (item.kind === 'user') relayed = (item.from === 'app' && !isNotification(item)) || item.from === 'session' || item.from === 'orchestrator';
-    else if (item.kind === 'assistant' && relayed) ids.add(item.id);
-  }
-  return ids;
-});
 /** The queued message being edited inline, and the one the engine is acting on. */
 let editingId = $state<string | null>(null);
 let editingText = $state('');
@@ -1584,20 +1570,8 @@ const kindLabel = $derived(session && !lead && !stage
             {/snippet}
             {#if isQuietReply(item.text)}
               <div class="ws-faint small hl-quiet-reply">Nothing to tell you.</div>
-            {:else if relayReplyIds.has(item.id) && !openedMsgs[item.id]}
-              <div class="hl-fold-head hl-relay-fold">
-                <button type="button" class="hl-fold-toggle" aria-expanded="false" title="Show the whole reply" onclick={() => toggleMsg(item.id)}>
-                  <Icon name="chevron-right" size={12} />
-                </button>
-                <button type="button" class="hl-fold-preview" title="Show the whole reply" onclick={() => toggleMsg(item.id)}>{preview(stripLeakedToolCalls(item.text))}</button>
-              </div>
             {:else}
             <div class="hl-msg hl-msg-copilot hl-has-actions" use:measureReply={item.id}>
-              {#if relayReplyIds.has(item.id)}
-                <button type="button" class="hl-fold-toggle" aria-expanded="true" title="Fold the reply" onclick={() => toggleMsg(item.id)}>
-                  <Icon name="chevron-down" size={12} />
-                </button>
-              {/if}
               <!-- A tool call the model wrote out as text is not part of the answer: the engine recovers or re-asks it. -->
               {#if item.original && originalsOpen[item.id]}
                 <div class="ws-faint small hl-original-label"><Icon name="eye" size={11} /> What the agent wrote, before {(item.rewrittenBy ?? ['a hook']).join(', ')} rewrote it</div>

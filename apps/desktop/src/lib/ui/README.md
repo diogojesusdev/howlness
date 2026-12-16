@@ -17,6 +17,7 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `Chip` | status labels: `variant` `chip` \| `count` \| `tag`, `tone` `ok` \| `warn` \| `err` \| `info` \| `accent`, `quiet` (no box, plain muted text for header information) | `hl-chip`, `ws-count`, `ws-tag` spans |
 | `Input` / `Textarea` | single- and multi-line text fields (`bind:value`, `bind:el` for the element) | raw `<input>` / `<textarea>` (checkbox, radio, file, range stay native) |
 | `Field` | a caption above any control, plus optional hint | `<label class="hl-field">` |
+| `LineList` / `LineRow` | a block of one-line items under a reply: a label, then per item a mark, a bold title, a muted hint and a faint tag (Next steps, Related sessions) | a chip row or a card per item, a hand-made list with its own rule and label |
 | `Select` | any dropdown; gets a filter input once it is long (wraps `components/SearchSelect.svelte`) | native `<select>` |
 
 ## Button
@@ -118,6 +119,16 @@ token (named for its purpose, not its hue) or an existing one. After you remove 
 `$env:UPDATE_TOKEN_BASELINE='1'; npx vitest run --config vitest.config.ts src/lib/theme/tokens.test.ts` (from
 `apps/desktop`). That command can only lower counts. Type and layer tokens are planned next. Until they exist, those
 counts only stop growing.
+
+## LineList, LineRow
+`LineList` props: `label` (the small caps line above), `ariaLabel`, `compact` (no label and no rule, for a list under a tool call), `class`, children = the rows, snippet `foot` (what the block needs under its rows, e.g. a run bar). `LineRow` props: `title`, `hint` (gives way to an ellipsis before the title does), `tag` (faint, at the end), `tone` (`running` | `needs` | `error`, colours the hint), `pressed` (set it and the row is a toggle: a picked row gets the amber frame and opens to its whole hint; leave it unset for a row that just opens something), `disabled`, `tip` (hover text, the app's tooltip), `onclick`, snippets `lead` (the mark) and `extra` (drawn under a picked row).
+```svelte
+<LineList label="Related sessions">
+  <LineRow title={name} hint="Working · 3/5 todos" tone="running" tag="launched" onclick={open}>
+    {#snippet lead()}<StateMark state={mark} />{/snippet}
+  </LineRow>
+</LineList>
+```
 
 ## Select
 Props: `options` (`{ value, label, hint?, keywords?, disabled? }[]`), `value`, `onchange(value)`, `placeholder`, `searchThreshold`, `disabled`, `ariaLabel`.

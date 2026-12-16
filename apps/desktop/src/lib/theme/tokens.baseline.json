@@ -118,9 +118,6 @@
     "colour": 1,
     "fontSize": 3
   },
-  "lib/components/NextSteps.svelte": {
-    "fontSize": 7
-  },
   "lib/components/Notes.svelte": {
     "fontSize": 2
   },
@@ -158,9 +155,6 @@
     "fontSize": 6,
     "zIndex": 1
   },
-  "lib/components/RelatedSessions.svelte": {
-    "fontSize": 5
-  },
   "lib/components/RepoArtifacts.svelte": {
     "fontSize": 3
   },
@@ -196,7 +190,7 @@
   },
   "lib/components/ScopeRail.svelte": {
     "colour": 1,
-    "fontSize": 17,
+    "fontSize": 16,
     "zIndex": 5
   },
   "lib/components/SearchSelect.svelte": {
@@ -321,11 +315,17 @@
   },
   "lib/theme/workspace.css": {
     "colour": 100,
-    "fontSize": 271,
+    "fontSize": 270,
     "zIndex": 17
   },
   "lib/ui/CollapseToggle.svelte": {
     "fontSize": 2
+  },
+  "lib/ui/LineList.svelte": {
+    "fontSize": 1
+  },
+  "lib/ui/LineRow.svelte": {
+    "fontSize": 3
   },
   "lib/ui/Popover.svelte": {
     "zIndex": 1
