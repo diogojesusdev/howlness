@@ -122,7 +122,7 @@ const INTERNAL_TOOLS = new Set([
  * UI-testing tools: they drive a sandboxed browser tab, not the machine, so they
  * never need an approval card (agents would otherwise stall on every click).
  */
-const UI_TOOLS = new Set([
+export const UI_TOOLS = new Set([
   'ui_open',
   'ui_snapshot',
   'ui_act',

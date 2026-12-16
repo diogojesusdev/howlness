@@ -1,4 +1,5 @@
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from './artifact-tools.js';
+import type { ToolImageBlock } from './tool-images.js';
 import { VERSION } from './paths.js';
 
 /**
@@ -8,11 +9,18 @@ import { VERSION } from './paths.js';
  */
 export const MCP_SERVER_NAME = 'howlness';
 
+/** What a tool run over MCP answers: the text, and any pictures it made (a screenshot), as MCP image blocks. */
+export interface McpToolResult {
+  text: string;
+  images?: ToolImageBlock[];
+  isError?: boolean;
+}
+
 /** What the endpoint serves for one session: a list of tools and a way to run one. */
 export interface McpToolHost {
   tools(): Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
-  /** The text the agent sees; a failure is a sentence, or a throw (reported as an error result). */
-  call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string>;
+  /** The text the agent sees (a bare string, or a result with images); a failure is a sentence, or a throw (reported as an error result). */
+  call(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<string | McpToolResult>;
 }
 
 /** The artifact tools as an MCP tool host. */
@@ -87,8 +95,12 @@ async function answer(request: JsonRpcRequest, host: McpToolHost): Promise<JsonR
       if (!host.tools().some((tool) => tool.name === name)) return failure(request.id, -32602, `Unknown tool: ${name}`);
       const args = request.params?.arguments && typeof request.params.arguments === 'object' ? request.params.arguments as Record<string, unknown> : {};
       try {
-        const text = await host.call(name, args);
-        return reply(request.id, { content: [{ type: 'text', text }], isError: /^That did not work:/.test(text) });
+        const result = await host.call(name, args);
+        const { text, images = [], isError = false } = typeof result === 'string' ? { text: result } : result;
+        return reply(request.id, {
+          content: [...images.map((image) => ({ type: 'image', data: image.data, mimeType: image.mimeType })), { type: 'text', text }],
+          isError: isError || /^That did not work:/.test(text),
+        });
       } catch (error) {
         return reply(request.id, { content: [{ type: 'text', text: `That did not work: ${error instanceof Error ? error.message : String(error)}` }], isError: true });
       }

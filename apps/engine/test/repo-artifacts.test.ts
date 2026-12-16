@@ -138,6 +138,17 @@ describe('handleMcp', () => {
     expect(started.result.content[0]!.text).toBe('ran start_session');
   });
 
+  it('carries screenshots as MCP image blocks ahead of the text', async () => {
+    const shots = combineMcpTools({
+      tools: () => [{ name: 'ui_screenshot', description: 'Shot.', inputSchema: { type: 'object' } }],
+      call: async () => ({ text: 'Screenshot taken.', images: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] }),
+    });
+    const reply = await handleMcp({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'ui_screenshot', arguments: {} } }, shots);
+    expect(reply).toMatchObject({
+      result: { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }, { type: 'text', text: 'Screenshot taken.' }] },
+    });
+  });
+
   it('reports a failing tool as an error result', async () => {
     const failed = await handleMcp({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'start_session', arguments: { fail: true } } }, tools);
     expect(failed).toMatchObject({ result: { isError: true, content: [{ text: 'That did not work: nope' }] } });

@@ -178,7 +178,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     OUTPUT_GUIDANCE,
     RICH_GUIDANCE,
     options.plan ?? pi ? PLAN_GUIDANCE : '',
-    pi && options.ui ? UI_GUIDANCE : '',
+    options.ui ? UI_GUIDANCE : '',
     options.notes ? NOTES_GUIDANCE : '',
     options.artifacts ? ARTIFACT_GUIDANCE : '',
     pi && options.lead ? LEAD_RECOVERY_GUIDANCE : '',

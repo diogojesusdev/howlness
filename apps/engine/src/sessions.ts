@@ -141,7 +141,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
+import { APPROVAL_MODES, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -487,7 +487,7 @@ const COPILOT_MCP_TOOLS = new Set([
  */
 const bareOwnMcpTool = (name: string | undefined): string | null => {
   const bare = (name ?? '').trim().toLowerCase();
-  return bare !== 'web_search' && bare !== 'web_fetch' && COPILOT_MCP_TOOLS.has(bare) ? bare : null;
+  return bare !== 'web_search' && bare !== 'web_fetch' && (COPILOT_MCP_TOOLS.has(bare) || UI_TOOLS.has(bare)) ? bare : null;
 };
 
 /** The engine's own MCP tool a Copilot tool call is, by any name or title the CLI gives it. */
@@ -2687,16 +2687,22 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('there is no session with this id', 404);
     const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name));
+    const ui = this.#copilotUiTools(record);
     const coordination: McpToolHost = {
-      tools: () => own.map((tool) => ({
+      tools: () => [...own, ...ui].map((tool) => ({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.parameters as unknown as Record<string, unknown>,
       })),
       call: async (name, args, signal) => {
-        const tool = own.find((item) => item.name === name);
+        const tool = [...own, ...ui].find((item) => item.name === name);
         if (!tool) throw new Error(`Unknown tool: ${name}`);
         const result = await tool.execute(shortId('mcp'), args as never, signal, undefined, undefined as never);
+        if (UI_TOOLS.has(name)) {
+          // The browser's own results: no envelope (as for PI), and the screenshots travel as image blocks.
+          const text = result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
+          return { text, images: imageBlocks(result.content), isError: (result as { isError?: boolean }).isError === true };
+        }
         const text = result.content.map((block) => (block.type === 'text' ? block.text : '')).filter(Boolean).join('\n');
         // Outside text (a page, another session's words) arrives in the same envelope PI sessions get.
         const live = this.#live.get(sessionId);
@@ -3041,6 +3047,7 @@ export class SessionHost {
         notes: mcp,
         plan: mcp,
         nextSteps: mcp,
+        ui: mcp && this.#copilotUiTools(record).length > 0,
         lead: !!leadRole(record),
         untrusted: true,
         capabilities: mcp ? capabilitySummary(await this.#capabilitySnapshot(record)) : undefined,
@@ -6134,6 +6141,25 @@ export class SessionHost {
   /** Read-only presets list their tools explicitly; those sessions get no browser. */
   #uiAllowed(preset: Preset): boolean {
     return !preset.tools?.length || preset.tools.includes('ui_open');
+  }
+
+  /**
+   * The browser tools a Copilot session reaches over the engine's MCP endpoint: the set PI sessions get, for the same
+   * presets (a preset with a tool list but no ui_open gets none). `cdp` is left out of ui_open: it attaches to a window
+   * that is already open, which could be the user's running app.
+   */
+  #copilotUiTools(record: SessionRecord): ReturnType<typeof createUiTools> {
+    if (!this.#ui || !this.#uiAllowed(this.preset(record.presetId, record.cwd, record.scopeId))) return [];
+    return this.#uiTools(record).map((tool) => {
+      if (tool.name !== 'ui_open') return tool;
+      const { cdp: _cdp, ...properties } = ((tool.parameters as { properties?: Record<string, unknown> }).properties ?? {});
+      return {
+        ...tool,
+        parameters: { ...(tool.parameters as object), properties } as never,
+        execute: (callId: string, params: Record<string, unknown>, ...rest: unknown[]) =>
+          (tool.execute as (...args: unknown[]) => unknown)(callId, { ...params, cdp: undefined }, ...rest),
+      } as typeof tool;
+    });
   }
 
   #uiTools(record: SessionRecord): ReturnType<typeof createUiTools> {

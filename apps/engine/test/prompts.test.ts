@@ -42,7 +42,10 @@ describe('harnessSections', () => {
     for (const tool of ['ask_user', 'set_goal', 'ui_open', 'read_my_notes', 'set_session_emoji', 'suggest_next_steps']) {
       expect(pi).toContain(tool);
     }
-    for (const tool of ['ask_user', 'ui_open', 'set_goal', 'suggest_next_steps']) expect(copilot).not.toContain(tool);
+    for (const tool of ['ask_user', 'set_goal', 'suggest_next_steps']) expect(copilot).not.toContain(tool);
+    // The browser tools reach Copilot over the MCP bridge, so its prompt names them when the session has them.
+    expect(copilot).toContain('ui_open');
+    expect(harnessSections({ backend: 'copilot', emoji: true }).join('\n')).not.toContain('ui_open');
     expect(copilot).toContain('howl-code');
   });
 
