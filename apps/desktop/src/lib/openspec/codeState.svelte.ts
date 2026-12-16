@@ -1,8 +1,11 @@
 import type { ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
-import { runbookSlug } from '@howlness/protocol';
+import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { clusterLink, envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
-import { regenerateRunbookPrompt } from './repoRunbook';
+import { ENV_LABEL, regenerateRunbookPrompt } from './repoRunbook';
+
+/** The on-request MCP server the K8S env sessions need. */
+export const KUBERNETES_MCP = 'kubernetes';
 import { onOpenSpecChanged } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 import { contextFitting, contextSelectFields, contextSelectValue } from './stageContext';
@@ -24,8 +27,8 @@ const ENV_POLL_MS = 10_000;
 
 export type EnvDoc = {
   title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null; etag?: string; runbook?: boolean;
-  /** A repo's runbook: which repo, its checkout, and where the text came from (its own file, the shared RUNBOOK.md, or not written yet). */
-  repo?: string; worktree?: string | null; source?: 'repo' | 'shared' | 'new';
+  /** A repo's runbook of one environment: which repo, its checkout, and where the text came from (its own file, or not written yet). */
+  repo?: string; worktree?: string | null; runbookEnv?: RunbookEnv; source?: 'repo' | 'new';
 };
 
 export class ChangeEnv {
@@ -191,33 +194,36 @@ export class ChangeEnv {
     }
   }
 
-  /**
-   * One repo's runbook. Its own file when it has one; else the change's shared RUNBOOK.md (the older single
-   * runbook, still read until per-repo ones exist); else an empty template whose first save creates the file.
-   */
-  openRepoRunbook(repo: string, worktree: string | null): void {
-    const change = this.#change;
-    if (!change) return;
-    const title = `Runbook · ${repo}`;
-    const own = !!this.env?.runbooks?.includes(runbookSlug(repo));
-    const shared = !own && !!this.env?.runbook;
-    const meta = { runbook: true, repo, worktree };
-    if (!own && !shared) {
-      this.doc = { title, subtitle: change, text: `# ${repo}\n\n## Start\n\n## Stop\n\n## Link\n`, markdown: true, loading: false, error: null, etag: '', source: 'new', ...meta };
-      return;
-    }
-    const read = () => (own ? fetchRepoRunbook(this.#scopeId, change, repo) : fetchRunbook(this.#scopeId, change));
-    void this.#openDoc(title, change, true, read).then(() => { if (this.doc?.title === title) this.doc = { ...this.doc, source: own ? 'repo' : 'shared', ...meta }; });
+  /** Whether this repo already has a runbook for this environment. */
+  hasRunbook(repo: string, env: RunbookEnv): boolean {
+    const list = env === 'k8s' ? this.env?.k8sRunbooks : this.env?.runbooks;
+    return !!list?.includes(runbookSlug(repo));
   }
 
-  /** Saves the runbook the overlay is editing (the repo's own file, or the shared one it was opened from). */
+  /**
+   * One repo's runbook of one environment: its own file, or an empty template whose first save creates it.
+   * The same for Local Env and K8S Env.
+   */
+  openRepoRunbook(repo: string, worktree: string | null, env: RunbookEnv): void {
+    const change = this.#change;
+    if (!change) return;
+    const title = `${ENV_LABEL[env]} runbook · ${repo}`;
+    const meta = { runbook: true, repo, worktree, runbookEnv: env };
+    if (!this.hasRunbook(repo, env)) {
+      this.doc = { title, subtitle: change, text: `# ${repo}\n\n${env === 'k8s' ? '## Deployment\n\n## Check\n\n## Link\n' : '## Start\n\n## Stop\n\n## Link\n'}`, markdown: true, loading: false, error: null, etag: '', source: 'new', ...meta };
+      return;
+    }
+    void this.#openDoc(title, change, true, () => fetchRepoRunbook(this.#scopeId, change, repo, env)).then(() => { if (this.doc?.title === title) this.doc = { ...this.doc, source: 'repo', ...meta }; });
+  }
+
+  /** Saves the runbook the overlay is editing. */
   saveRunbook = async (text: string, etag: string, force: boolean): Promise<{ etag: string }> => {
     const change = this.#change;
     const doc = this.doc;
     if (!change) throw new Error('No change is open');
-    if (doc?.repo && doc.source !== 'shared') {
-      const result = await saveRepoRunbook(this.#scopeId, change, doc.repo, text, etag, force);
-      if (this.doc?.repo === doc.repo) this.doc = { ...this.doc!, source: 'repo' };
+    if (doc?.repo && doc.runbookEnv) {
+      const result = await saveRepoRunbook(this.#scopeId, change, doc.repo, doc.runbookEnv, text, etag, force);
+      if (this.doc?.repo === doc.repo && this.doc.runbookEnv === doc.runbookEnv) this.doc = { ...this.doc, source: 'repo' };
       void this.load();
       return result;
     }
@@ -229,27 +235,36 @@ export class ChangeEnv {
     const change = this.#change;
     const doc = this.doc;
     if (!change || !doc?.runbook) return;
-    const result = doc.repo && doc.source !== 'shared' ? await fetchRepoRunbook(this.#scopeId, change, doc.repo) : await fetchRunbook(this.#scopeId, change);
+    const result = doc.repo && doc.runbookEnv ? await fetchRepoRunbook(this.#scopeId, change, doc.repo, doc.runbookEnv) : await fetchRunbook(this.#scopeId, change);
     if (this.doc?.runbook) this.doc = { ...this.doc, text: result.text, etag: result.etag, source: doc.source === 'new' ? 'repo' : doc.source };
   };
 
-  /**
-   * "Regenerate with AI": a new session's composer gets a prompt to write this repo's runbook, for the user to
-   * edit and send (nothing starts by itself). The prompt carries what is on disk now.
-   */
+  /** "Regenerate with AI" in the overlay: the same draft as the sparkle, with what is on disk in the prompt. */
   regenerateRunbook(): void {
     const doc = this.doc;
-    const status = this.env;
-    if (!doc?.repo || !status) return;
-    const prompt = regenerateRunbookPrompt({
-      repo: doc.repo,
-      worktree: doc.worktree ?? null,
-      envDir: status.dir,
-      services: status.services.filter((service) => service.repo === doc.repo).map((service) => service.name),
-      current: doc.source === 'new' ? '' : doc.text,
-    });
+    if (!doc?.repo || !doc.runbookEnv) return;
+    const current = doc.source === 'new' ? '' : doc.text;
     this.doc = null;
-    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook' } : null);
+    this.draftRunbook(doc.repo, doc.worktree ?? null, doc.runbookEnv, current);
+  }
+
+  /**
+   * "Generate with AI": a new session's composer gets a prompt to write this repo's runbook of one environment, for
+   * the user to edit and send (nothing starts by itself). The K8S one asks for the Kubernetes MCP, which only a
+   * session that asks for it gets.
+   */
+  draftRunbook(repo: string, worktree: string | null, env: RunbookEnv, current = ''): void {
+    const status = this.env;
+    if (!status) return;
+    const prompt = regenerateRunbookPrompt({
+      env,
+      repo,
+      worktree,
+      envDir: status.dir,
+      services: status.services.filter((service) => service.repo === repo && !!service.remote === (env === 'k8s')).map((service) => service.name),
+      current,
+    });
+    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook' } : null, env === 'k8s' ? [KUBERNETES_MCP] : null);
     // The runbook generator setting picks the model, effort and context size of this draft.
     const generator = store.app?.settings.runbookGenerator;
     if (generator) {

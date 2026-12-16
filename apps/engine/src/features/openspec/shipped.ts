@@ -38,8 +38,8 @@ export const SHIPPED_STAGES: ShippedStage[] = [
   },
   {
     stage: example('Local env'),
-    description: 'Start the services the change touches on this machine, from its worktrees, and describe them in env.json and one runbook per repo (runbooks/<repo>.md) in the change\'s env folder; '
-      + 'the panel\'s Local env section then starts, stops and links them. Changes no tracked file; secrets stay out of the repos.',
+    description: 'Start the services the change touches on this machine, from its worktrees, and describe them in env.json and one Local Env runbook per repo (runbooks/<repo>.local.md) in the change\'s env folder; '
+      + 'the panel\'s Local Env tab then starts, stops and links them. Changes no tracked file; secrets stay out of the repos.',
     needs: null,
     defaultOn: false,
   },

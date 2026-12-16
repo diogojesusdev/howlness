@@ -1413,12 +1413,15 @@ class Store {
 
   /** The OpenSpec change the draft session will belong to, when a button of that change opened it. */
   draftChange: { change: string; stage: string | null } | null = null;
+  /** On-request MCP servers the draft session asks for (the K8S runbook draft needs `kubernetes`); cleared with the draft. */
+  draftMcp: string[] | null = null;
 
   newSessionDraft(): void {
     if (!this.scopeId) return;
     this.navEpoch++;
     this.stageDraft = null;
     this.draftChange = null;
+    this.draftMcp = null;
     this.sessionId = null;
     this.resetChat();
     const settings = this.app?.settings;
@@ -1443,7 +1446,7 @@ class Store {
    * the scope first, then open the draft. Nothing is cloned or fetched yet; the
    * engine does that when the first message starts the session.
    */
-  newSessionIn(scopeId: string, belongsTo: { change: string; stage: string | null } | null = null): void {
+  newSessionIn(scopeId: string, belongsTo: { change: string; stage: string | null } | null = null, mcp: string[] | null = null): void {
     if (!this.app?.scopes.some((scope) => scope.id === scopeId)) return;
     this.navEpoch++;
     const changed = this.scopeId !== scopeId;
@@ -1456,6 +1459,7 @@ class Store {
     this.scopeView = 'sessions';
     this.newSessionDraft();
     this.draftChange = belongsTo;
+    this.draftMcp = mcp;
   }
 
   /**
@@ -1730,11 +1734,13 @@ class Store {
       skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
       approvals: this.picks.approvals,
       ...(this.draftChange ? { openspec: this.draftChange } : {}),
+      ...(this.draftMcp?.length ? { mcp: this.draftMcp } : {}),
     });
     await this.refreshState();
     // The draft the message was typed in is done with either way; the new session is only opened if the user stayed put.
     if (since === this.navEpoch) {
       this.draftChange = null;
+      this.draftMcp = null;
       this.draft = null;
       await this.selectSession(session.id, since);
     }

@@ -91,7 +91,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   ].join('\n'));
   fs.writeFileSync(path.join(envDir, 'stop.cjs'), "process.kill(Number(require('node:fs').readFileSync('server.pid', 'utf8')));\n");
   fs.mkdirSync(path.join(envDir, 'runbooks'), { recursive: true });
-  fs.writeFileSync(path.join(envDir, 'runbooks', 'acme-specs.md'), '# Runbook\n\nStart the api with `node server.cjs`.\n');
+  fs.writeFileSync(path.join(envDir, 'runbooks', 'acme-specs.local.md'), '# Runbook\n\nStart the api with `node server.cjs`.\n');
   const node = `"${process.execPath}"`;
   fs.writeFileSync(path.join(envDir, 'check-ft-ui.cjs'), "require('node:fs').writeFileSync('legacy-check-ran', 'yes');\n");
   fs.writeFileSync(path.join(envDir, 'env.json'), JSON.stringify({
@@ -174,8 +174,8 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(repos).toContainText('No code repo is picked');
   await expect(other).toHaveCount(0);
   await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-no-code-repos.png') });
-  await repos.getByRole('button', { name: 'Runbook of this folder' }).click();
-  const runbook = page.getByRole('dialog', { name: 'Runbook · acme/specs' });
+  await repos.getByRole('button', { name: 'Local Env runbook of this folder' }).click();
+  const runbook = page.getByRole('dialog', { name: 'Local Env runbook · acme/specs' });
   await expect(runbook.getByRole('textbox')).toContainText('Start the api with');
   await runbook.getByRole('button', { name: 'Close' }).click();
   await stop.click();

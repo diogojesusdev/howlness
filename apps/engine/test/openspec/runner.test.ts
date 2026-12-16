@@ -290,7 +290,7 @@ describe('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3
     state.setCustomStages(scope.id, examples.filter((stage) => stage.name === 'Local env' || stage.name === 'Feature env'));
     await runner.start(scope, root, schema(), 'harden-auth', 'Local env');
     const env = path.join(stateDir, 'env', scope.id, 'harden-auth');
-    expect(created[0]!.prompt).toContain(`${env}/runbooks/<repo>.md`);
+    expect(created[0]!.prompt).toContain(`${env}/runbooks/<repo>.local.md`);
     expect(created[0]!.prompt).toMatch(/The code is in .+: run the services from there/);
     expect(created[0]!.mcp).toBeUndefined();
     await runner.start(scope, root, schema(), 'harden-auth', 'Feature env');

@@ -49,9 +49,11 @@ const FEATURE_ENV_TASK = 'Find the feature-branch deployment of {change} (branch
   + `A link whose caller runs in the cluster is a cluster setting: ${CLUSTER_LINK}, with "state" and "current" read now. Verify that the deployment consumes the named key. If the context, deployment, or two endpoint values are not known, say so rather than guessing. `
   + 'A link from a service that runs on this machine to a feature service is a file link as the Local env stage writes them ("file" is git-ignored or in {env folder}, '
   + '"value" is the feature service address, "unlinkValue" the shared test or development address it uses now).\n'
-  + 'Do not write check scripts or attempt to grant approval. To switch a cluster link, the user approves the exact target in the Feature env panel, then clicks Link or Unlink there.\n'
+  + 'Do not write check scripts or attempt to grant approval. To switch a cluster link, the user approves the exact target in the K8S Env panel, then clicks Link or Unlink there.\n'
   + 'Finish with a short table: each remote service with its address and whether it answers, and each link with the setting it changes and its current value. '
-  + 'Add what applies to each repo under a "Feature deployment" heading in that repo\'s runbook, {env folder}/runbooks/<repo>.md (the repo\'s name with every character other than letters, digits, ".", "_" and "-" replaced by "-"); create it when it does not exist yet.';
+  + 'Write one K8S env runbook per repo that has a feature deployment, as {env folder}/runbooks/<repo>.k8s.md (the repo\'s name with every character other than letters, digits, ".", "_" and "-" replaced by "-"; create the folder when needed): '
+  + 'its services and addresses in the cluster, how to check they are up, the ConfigMap settings that link it to other services and how to switch them (the user approves and clicks Link in the K8S Env tab). '
+  + 'Never put a secret in it. Do not touch the repo\'s Local env runbook (<repo>.local.md).';
 
 export const FEATURE_ENV_EXAMPLE: CustomStage = {
   name: FEATURE_ENV_STAGE,

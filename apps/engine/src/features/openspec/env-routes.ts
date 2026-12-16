@@ -93,10 +93,11 @@ export function registerEnvRoutes(server: ApiServer, deps: {
   const snapshotKey = (scopeId: string, change: string) => `${scopeId}/${change}`;
 
   /** The runbook file of one repo of a change: a repo name that leaves no safe file name is refused. */
-  const repoRunbookOf = async (id: string, change: unknown, repo: unknown): Promise<string> => {
+  const repoRunbookOf = async (id: string, change: unknown, repo: unknown, env: unknown): Promise<string> => {
+    if (env !== 'local' && env !== 'k8s') throw new HttpError(400, 'env must be local or k8s.');
     const { scope, root } = rootOf(id);
     const files = await changeDetail(root, readSchema(root), change);
-    const file = repoRunbookFile(deps.runner.envFolder(scope.id, files.name), repo);
+    const file = repoRunbookFile(deps.runner.envFolder(scope.id, files.name), repo, env);
     if (!file) throw new HttpError(400, 'That is not a valid repo name.');
     return file;
   };
@@ -238,23 +239,24 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       await fs.writeFile(file, input.text, 'utf8');
       return { etag: etagOf(input.text) };
     })
-    // One runbook per code repo: `{env folder}/runbooks/<repo>.md`. Same etag, conflict and size rules as the shared one.
-    .get(`${BASE}/changes/:change/env/runbooks/:repo`, async ({ params }): Promise<{ text: string; at: string; path: string; etag: string }> => {
-      const file = await repoRunbookOf(params.id!, params.change, params.repo);
+    // One runbook per code repo and environment: `{env folder}/runbooks/<repo>.<env>.md`, `?env=local|k8s` (default local).
+    // Same etag, conflict and size rules as the shared one.
+    .get(`${BASE}/changes/:change/env/runbooks/:repo`, async ({ params, url }): Promise<{ text: string; at: string; path: string; etag: string }> => {
+      const file = await repoRunbookOf(params.id!, params.change, params.repo, url.searchParams.get('env') ?? 'local');
       const stat = await fs.stat(file).catch(() => null);
-      if (!stat?.isFile()) throw new HttpError(404, 'This repo has no runbook yet: the Local env stage writes one per repo, or use Regenerate with AI.');
+      if (!stat?.isFile()) throw new HttpError(404, 'This repo has no runbook for this environment yet: generate it with AI.');
       if (stat.size > MAX_RUNBOOK) throw new HttpError(413, 'The runbook is too large to show');
       const text = await fs.readFile(file, 'utf8');
       return { text, at: stat.mtime.toISOString(), path: file, etag: etagOf(text) };
     })
     // `etag` is the version the editor started from; without one (a runbook that does not exist yet) the file is created.
-    .put(`${BASE}/changes/:change/env/runbooks/:repo`, async ({ params, body }): Promise<{ etag: string }> => {
+    .put(`${BASE}/changes/:change/env/runbooks/:repo`, async ({ params, body, url }): Promise<{ etag: string }> => {
       const input = jsonBody<{ text?: unknown; etag?: unknown; force?: unknown }>(body);
       if (typeof input.text !== 'string') throw new HttpError(400, 'text is required');
       if (input.text.length > MAX_RUNBOOK) throw new HttpError(413, 'The runbook is too large');
       const { files } = await load(params.id!, params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
-      const file = await repoRunbookOf(params.id!, params.change, params.repo);
+      const file = await repoRunbookOf(params.id!, params.change, params.repo, url.searchParams.get('env') ?? 'local');
       const current = await fs.readFile(file, 'utf8').catch(() => null);
       if (current === null) {
         if (input.etag) throw new HttpError(404, 'This runbook is gone: reload to see what is on disk.');

@@ -514,7 +514,14 @@ export type RepoTarget = { kind: 'folder'; path: string } | { kind: 'repo'; host
 export const MAX_CHANGE_REPOS = 30;
 
 /**
- * The file name (without `.md`) of a repo's runbook in a change's env folder, `runbooks/<slug>.md`. A repo name is
+ * The environments a repo has a runbook for: its services on this machine (`local`) and its feature deployment in the
+ * cluster (`k8s`). A repo's runbook of one environment is `runbooks/<slug>.<env>.md` in the change's env folder.
+ */
+export type RunbookEnv = 'local' | 'k8s';
+export const RUNBOOK_ENVS: readonly RunbookEnv[] = ['local', 'k8s'];
+
+/**
+ * The file name (without `.<env>.md`) of a repo's runbook in a change's env folder, `runbooks/<slug>.<env>.md`. A repo name is
  * reduced to letters, digits, `.`, `_` and `-` (anything else becomes `-`), never starts with a dot and stays short, so
  * it can never name a path outside `runbooks/`. Empty when nothing usable is left: the caller refuses it.
  * The engine and the app use this one function, so the file the app asks for is the file the engine reads.
@@ -899,11 +906,12 @@ export interface LocalEnvStatus {
   error: string | null;
   runbook: boolean;
   /**
-   * The repos that have a runbook of their own (`{env folder}/runbooks/<repo>.md`, named by `runbookSlug`). The single
-   * `runbook` above stays: a change-level RUNBOOK.md is the shared fallback until a repo has its own, and the workspace
-   * environment (no change) keeps using it alone.
+   * The repos that have a Local env runbook (`{env folder}/runbooks/<repo>.local.md`, named by `runbookSlug`). The single
+   * `runbook` above is only the workspace environment's (no change): a change's repos never fall back to it.
    */
   runbooks: string[];
+  /** The repos that have a K8S env runbook (`{env folder}/runbooks/<repo>.k8s.md`). */
+  k8sRunbooks: string[];
   canStartAll: boolean;
   /** env.json's top-level start command, shown before Start all runs it. */
   startAllCommand: string | null;

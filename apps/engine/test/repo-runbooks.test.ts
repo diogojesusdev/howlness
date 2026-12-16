@@ -34,47 +34,53 @@ describe('runbookSlug', () => {
 });
 
 describe('repoRunbookFile', () => {
-  it('is runbooks/<slug>.md inside the env folder', () => {
-    expect(repoRunbookFile(dir, 'acme/api')).toBe(path.join(path.resolve(dir), RUNBOOKS, 'acme-api.md'));
+  it('is runbooks/<slug>.<env>.md inside the env folder, one per environment', () => {
+    expect(repoRunbookFile(dir, 'acme/api', 'local')).toBe(path.join(path.resolve(dir), RUNBOOKS, 'acme-api.local.md'));
+    expect(repoRunbookFile(dir, 'acme/api', 'k8s')).toBe(path.join(path.resolve(dir), RUNBOOKS, 'acme-api.k8s.md'));
   });
 
   it('refuses a name that leaves no safe file name', () => {
-    expect(repoRunbookFile(dir, '..')).toBeNull();
-    expect(repoRunbookFile(dir, '')).toBeNull();
-    expect(repoRunbookFile(dir, undefined)).toBeNull();
-    expect(repoRunbookFile(dir, 42)).toBeNull();
+    expect(repoRunbookFile(dir, '..', 'local')).toBeNull();
+    expect(repoRunbookFile(dir, '', 'local')).toBeNull();
+    expect(repoRunbookFile(dir, undefined, 'k8s')).toBeNull();
+    expect(repoRunbookFile(dir, 42, 'k8s')).toBeNull();
+    expect(repoRunbookFile(dir, 'api', 'prod' as 'local')).toBeNull();
   });
 });
 
 describe('readManifest and the per-repo runbooks', () => {
-  it('lists the repos that have a runbook, next to the shared one', async () => {
-    expect(await listRepoRunbooks(dir)).toEqual([]);
-    expect(await readManifest(dir)).toMatchObject({ manifest: null, runbook: false, runbooks: [] });
+  it('lists the repos that have a runbook, per environment, and ignores the older <repo>.md files', async () => {
+    expect(await listRepoRunbooks(dir, 'local')).toEqual([]);
+    expect(await readManifest(dir)).toMatchObject({ manifest: null, runbook: false, runbooks: [], k8sRunbooks: [] });
     fs.mkdirSync(path.join(dir, RUNBOOKS));
-    fs.writeFileSync(path.join(dir, RUNBOOKS, 'web.md'), '# web');
-    fs.writeFileSync(path.join(dir, RUNBOOKS, 'api.md'), '# api');
+    fs.writeFileSync(path.join(dir, RUNBOOKS, 'web.local.md'), '# web');
+    fs.writeFileSync(path.join(dir, RUNBOOKS, 'api.local.md'), '# api');
+    fs.writeFileSync(path.join(dir, RUNBOOKS, 'api.k8s.md'), '# api in the cluster');
+    fs.writeFileSync(path.join(dir, RUNBOOKS, 'old.md'), '# written before there were two environments');
     fs.writeFileSync(path.join(dir, RUNBOOKS, 'notes.txt'), 'not a runbook');
-    fs.mkdirSync(path.join(dir, RUNBOOKS, 'folder.md'));
+    fs.mkdirSync(path.join(dir, RUNBOOKS, 'folder.local.md'));
     fs.writeFileSync(path.join(dir, 'RUNBOOK.md'), '# shared');
-    expect(await readManifest(dir)).toMatchObject({ runbook: true, runbooks: ['api', 'web'] });
+    expect(await readManifest(dir)).toMatchObject({ runbook: true, runbooks: ['api', 'web'], k8sRunbooks: ['api'] });
   });
 });
 
 describe('localEnvText', () => {
   const status = (extra: Partial<LocalEnvStatus>): LocalEnvStatus => ({
-    change: 'c', dir, manifest: true, error: null, runbook: false, runbooks: [], canStartAll: false, startAllCommand: null, services: [], links: [], ...extra,
+    change: 'c', dir, manifest: true, error: null, runbook: false, runbooks: [], k8sRunbooks: [], canStartAll: false, startAllCommand: null, services: [], links: [], ...extra,
   });
 
-  it('points agents at the per-repo runbooks and still names the shared fallback', () => {
-    const text = localEnvText(status({ runbooks: ['api', 'web'], runbook: true }));
+  it('tells agents where the runbooks of both environments are and which exist', () => {
+    const text = localEnvText(status({ runbooks: ['api', 'web'], k8sRunbooks: ['api'] }));
     expect(text).toContain(path.join(dir, RUNBOOKS));
-    expect(text).toContain('api.md, web.md');
-    expect(text).toContain(path.join(dir, 'RUNBOOK.md'));
+    expect(text).toContain('<repo>.local.md');
+    expect(text).toContain('<repo>.k8s.md');
+    expect(text).toContain('api.local.md, web.local.md, api.k8s.md');
+    expect(text).toContain('the one of the environment tab they have open');
   });
 
-  it('names no runbook when there is none', () => {
-    const text = localEnvText(status({}));
-    expect(text).not.toContain(path.join(dir, RUNBOOKS));
+  it('still says where they go when none is written, and never mentions the shared RUNBOOK.md', () => {
+    const text = localEnvText(status({ runbook: true }));
+    expect(text).toContain('None are written yet');
     expect(text).not.toContain('RUNBOOK.md');
   });
 });

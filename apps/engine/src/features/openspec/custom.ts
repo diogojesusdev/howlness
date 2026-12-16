@@ -233,7 +233,7 @@ const LOCAL_ENV_TASK = 'Set up a local environment where I, or another agent, ca
   + 'Check that each is healthy (health endpoint, a request, or the page loading), then smoke-test the main flow of the feature from the specs.\n'
   + 'Do not change the code, and do not commit, push, stash, reset, pull, switch branch or open a pull request: other sessions may be changing these folders at the same time, '
   + 'so only read files and run the build the repo already has. Config or helper files you need stay out of git.\n'
-  + 'Save one runbook per repo of the change, as {env folder}/runbooks/<repo>.md (create the runbooks folder; <repo> is the repo\'s name with every character other than letters, digits, ".", "_" and "-" replaced by "-"), and finish by showing them. '
+  + 'Save one Local env runbook per repo of the change, as {env folder}/runbooks/<repo>.local.md (create the runbooks folder; <repo> is the repo\'s name with every character other than letters, digits, ".", "_" and "-" replaced by "-"), and finish by showing them. '
   + 'Each repo\'s runbook has three parts. 1) A table of that repo\'s services: name, port and URL, how it was started, log file, process id. '
   + '2) Connections: what each service talks to (another local service with its port, or a shared resource with its URL) and which setting carries that link. '
   + '3) Secrets: for each one, only its name, where the value came from and where it is stored now (file or environment variable), never its value. '
@@ -269,8 +269,8 @@ export const EXAMPLE_STAGES: CustomStage[] = [
     own: null,
     preset: null,
     task: LOCAL_ENV_TASK,
-    context: 'The code is in {target repos}. Its per-repo runbooks ({env folder}/runbooks/<repo>.md), start script, secrets file and env.json are in {env folder}: to bring the services back up (after a restart of the PC, say), '
-      + 'run the start script there, check the health of each service and update the repo\'s runbook and env.json (an older shared RUNBOOK.md there is only a fallback). Do not change, commit, push, stash, reset or switch branch in the repos, '
+    context: 'The code is in {target repos}. Its per-repo runbooks ({env folder}/runbooks/<repo>.local.md), start script, secrets file and env.json are in {env folder}: to bring the services back up (after a restart of the PC, say), '
+      + 'run the start script there, check the health of each service and update the repo\'s runbook and env.json. Do not change, commit, push, stash, reset or switch branch in the repos, '
       + 'and keep every secret out of files git tracks.',
     check: false,
     icon: '🧪',

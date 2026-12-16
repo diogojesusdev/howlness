@@ -896,11 +896,19 @@ detail): Code reviews, PR comments, then Local env.
   now ported.)*
 - **Routes** (`env-routes.ts`): `GET/POST …/changes/:change/env` (`LocalEnvStatus`, `LocalEnvActionInput` →
   `LocalEnvActionResult` with the new status and the service to restart after a link), `GET …/env/runbook`,
+  `GET/PUT …/env/runbooks/:repo?env=local|k8s` (one runbook per repo and environment, same etag rules),
   `GET …/env/log?service=` (last 16 KB).
 - **UI** (`LocalEnvSection`): hidden until env.json, its error or RUNBOOK.md exists; services with a status dot, port,
-  open link, log, Start/Stop; **Start all** when env.json has `start`; Runbook in an overlay; a "Feature deployment"
-  list (read-only) and Links with Link/Unlink for file links ("cluster" for ConfigMap links). Polls every 10 s.
-  Unmatched services and links appear under **Other services** only when the change has a code repo.
+  open link, log, Start/Stop; **Start all** when env.json has `start`; the selected env's runbook of the repo in an
+  overlay; K8S services (read-only) and Links with Link/Unlink for file links ("cluster" for ConfigMap links). Polls
+  every 10 s. Unmatched services and links appear under **Other services** only when the change has a code repo.
+- **Runbooks, one per repo and environment** (`runbooks/<repo>.local.md`, `runbooks/<repo>.k8s.md`): the Local env
+  stage writes the local one, the Feature env stage the K8S one (no migration: a `<repo>.md` from before is
+  ignored). The Code row shows the icon of the tab's environment: the file when it is written, a sparkle with a dot
+  when it is not. The sparkle opens a session with a prefilled prompt for the user to edit (K8S asks for the
+  `kubernetes` MCP); on the K8S tab when the Feature env stage or that MCP is missing, a dialog says so with a button
+  to each setting. Once env.json exists, `localEnvText` tells every session of the workspace where the runbooks are
+  and which of them exist.
 
 **5.3 Kubernetes MCP, opt-in** (port of MAI's `src/copilot/kubernetesMcp.js`).
 - **Generic per-session MCP allowlist (core hook):** an MCP server entry may say `onRequest: true`; it is then attached

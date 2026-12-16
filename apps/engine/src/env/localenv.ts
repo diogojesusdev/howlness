@@ -9,7 +9,7 @@ import type {
   LocalEnvStatus,
   LocalServiceStatus,
 } from '@howlness/protocol';
-import { runbookSlug } from '@howlness/protocol';
+import { RUNBOOK_ENVS, runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { exec } from '../exec.js';
 
 /**
@@ -44,7 +44,7 @@ import { exec } from '../exec.js';
 
 export const MANIFEST = 'env.json';
 export const RUNBOOK = 'RUNBOOK.md';
-/** The folder of the per-repo runbooks inside an env folder: `runbooks/<repo>.md`. */
+/** The folder of the per-repo runbooks inside an env folder: `runbooks/<repo>.<env>.md`, one per environment. */
 export const RUNBOOKS = 'runbooks';
 const MAX_BYTES = 256 * 1024;
 const START_GRACE_MS = 120_000;
@@ -183,40 +183,41 @@ export function cleanManifest(data: unknown): EnvManifest {
 }
 
 /** env.json and the runbooks of an env folder: the cleaned manifest, or why there is none. `runbooks` are the repos with their own file. */
-export async function readManifest(dir: string): Promise<{ manifest: EnvManifest | null; error: string | null; runbook: boolean; runbooks: string[] }> {
+export async function readManifest(dir: string): Promise<{ manifest: EnvManifest | null; error: string | null; runbook: boolean; runbooks: string[]; k8sRunbooks: string[] }> {
   const runbook = await fs.stat(path.join(dir, RUNBOOK)).then((stat) => stat.isFile(), () => false);
-  const runbooks = await listRepoRunbooks(dir);
+  const [runbooks, k8sRunbooks] = await Promise.all([listRepoRunbooks(dir, 'local'), listRepoRunbooks(dir, 'k8s')]);
   let raw: string;
   try {
     const stat = await fs.stat(path.join(dir, MANIFEST));
-    if (stat.size > MAX_BYTES) return { manifest: null, error: `${MANIFEST} is too large`, runbook, runbooks };
+    if (stat.size > MAX_BYTES) return { manifest: null, error: `${MANIFEST} is too large`, runbook, runbooks, k8sRunbooks };
     raw = await fs.readFile(path.join(dir, MANIFEST), 'utf8');
   } catch {
-    return { manifest: null, error: null, runbook, runbooks };
+    return { manifest: null, error: null, runbook, runbooks, k8sRunbooks };
   }
   try {
-    return { manifest: cleanManifest(JSON.parse(raw.replace(/^\uFEFF/, ''))), error: null, runbook, runbooks };
+    return { manifest: cleanManifest(JSON.parse(raw.replace(/^\uFEFF/, ''))), error: null, runbook, runbooks, k8sRunbooks };
   } catch (error) {
-    return { manifest: null, error: `${MANIFEST} is not valid: ${error instanceof Error ? error.message : String(error)}`, runbook, runbooks };
+    return { manifest: null, error: `${MANIFEST} is not valid: ${error instanceof Error ? error.message : String(error)}`, runbook, runbooks, k8sRunbooks };
   }
 }
 
-/** `{env folder}/runbooks/<repo>.md`, or null when the repo name leaves no safe file name. */
-export function repoRunbookFile(dir: string, repo: unknown): string | null {
+/** `{env folder}/runbooks/<repo>.<env>.md`, or null when the repo name leaves no safe file name. */
+export function repoRunbookFile(dir: string, repo: unknown, env: RunbookEnv): string | null {
   const slug = runbookSlug(typeof repo === 'string' ? repo : '');
-  if (!slug) return null;
+  if (!slug || !RUNBOOK_ENVS.includes(env)) return null;
   const folder = path.resolve(dir, RUNBOOKS);
-  const file = path.resolve(folder, `${slug}.md`);
+  const file = path.resolve(folder, `${slug}.${env}.md`);
   // The slug has no separators, but the result is checked anyway: a runbook never lies outside its folder.
   return path.dirname(file) === folder ? file : null;
 }
 
-/** The repos that have a runbook file (names without `.md`), sorted; nothing when the folder is missing. */
-export async function listRepoRunbooks(dir: string): Promise<string[]> {
+/** The repos that have a runbook of this environment (names without `.<env>.md`), sorted; nothing when the folder is missing. */
+export async function listRepoRunbooks(dir: string, env: RunbookEnv): Promise<string[]> {
   const entries = await fs.readdir(path.join(dir, RUNBOOKS), { withFileTypes: true }).catch(() => []);
+  const suffix = new RegExp(`\\.${env}\\.md$`, 'i');
   return entries
-    .filter((entry) => entry.isFile() && /\.md$/i.test(entry.name))
-    .map((entry) => entry.name.replace(/\.md$/i, ''))
+    .filter((entry) => entry.isFile() && suffix.test(entry.name))
+    .map((entry) => entry.name.replace(suffix, ''))
     .sort((a, b) => a.localeCompare(b));
 }
 
@@ -605,11 +606,20 @@ export function localEnvText(status: LocalEnvStatus | null): string {
     'Local environment (the services of this change\'s repos that run on this machine; a snapshot, so it may have changed since):',
     services.length ? services.join('\n') : '- no services described',
     links.length ? `Links between services:\n${links.join('\n')}` : null,
-    `Files: ${path.join(status.dir, MANIFEST)}${status.runbooks.length ? `, one runbook per repo in ${path.join(status.dir, RUNBOOKS)}${path.sep} (${status.runbooks.map((name) => `${name}.md`).join(', ')}: how to start, stop and link that repo's services)` : ''}`
-      + `${status.runbook ? `, ${path.join(status.dir, RUNBOOK)} (the shared runbook: how to start, stop and link them)` : ''}. `
-      + 'The user starts, stops and links services in the OpenSpec panel\'s Local env section.',
+    `Files: ${path.join(status.dir, MANIFEST)}. `
+      + `Runbooks, one per repo and environment, are in ${path.join(status.dir, RUNBOOKS)}${path.sep}: <repo>.local.md (Local Env: how to start, stop and link that repo's services) and `
+      + '<repo>.k8s.md (K8S Env: its feature deployment in the cluster, and how to link it). '
+      + `${runbookList(status) || 'None are written yet'}. When the user means "the runbook" of a repo, they mean the one of the environment tab they have open: ask only if that is unclear. `
+      + 'Read the runbook before changing how a repo runs, and keep it right when you change that; the user can also edit them. '
+      + 'The user starts, stops and links services in the OpenSpec panel\'s Local Env and K8S Env tabs.',
   ].filter(Boolean).join('\n');
 }
+
+/** The runbook files that exist, as `api.local.md, api.k8s.md`; empty when there are none. */
+const runbookList = (status: LocalEnvStatus): string => {
+  const names = [...status.runbooks.map((name) => `${name}.local.md`), ...status.k8sRunbooks.map((name) => `${name}.k8s.md`)];
+  return names.length ? `Written so far: ${names.join(', ')}` : '';
+};
 
 /** Probes and acts on the environments of changes. One instance per engine: it remembers what it started. */
 export class LocalEnvs {
@@ -740,8 +750,8 @@ export class LocalEnvs {
    * env folder, `checkouts` its target repos' folders on the change's branch.
    */
   async status(key: string, change: string, dir: string, checkouts: EnvCheckout[], options: { links?: boolean; clusterChecks?: boolean; description?: Awaited<ReturnType<typeof readManifest>> } = {}): Promise<LocalEnvStatus> {
-    const { manifest, error, runbook, runbooks } = options.description ?? await readManifest(dir);
-    const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, runbooks, canStartAll: false, startAllCommand: null, services: [], links: [] };
+    const { manifest, error, runbook, runbooks, k8sRunbooks } = options.description ?? await readManifest(dir);
+    const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, runbooks, k8sRunbooks, canStartAll: false, startAllCommand: null, services: [], links: [] };
     if (!manifest) return base;
     base.canStartAll = !!manifest.start;
     base.startAllCommand = manifest.start?.command ?? null;

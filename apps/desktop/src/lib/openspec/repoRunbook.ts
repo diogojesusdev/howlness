@@ -1,9 +1,14 @@
-import { runbookSlug } from '@howlness/protocol';
+import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 
 /** The most of the current runbook that goes into the regenerate prompt (the engine caps the workspace runbook the same way). */
 export const MAX_RUNBOOK_IN_PROMPT = 8000;
 
+/** What each environment's runbook is called in the UI. */
+export const ENV_LABEL: Record<RunbookEnv, string> = { local: 'Local Env', k8s: 'K8S Env' };
+
 export type RunbookPromptInput = {
+  /** Which environment's runbook this is. */
+  env: RunbookEnv;
   /** Repo as the Code row names it. */
   repo: string;
   /** The change's checkout of the repo, when there is one. */
@@ -16,8 +21,8 @@ export type RunbookPromptInput = {
   current: string;
 };
 
-/** Where a repo's runbook lives, relative to the env folder. */
-export const repoRunbookPath = (repo: string): string => `runbooks/${runbookSlug(repo)}.md`;
+/** Where a repo's runbook of one environment lives, relative to the env folder. */
+export const repoRunbookPath = (repo: string, env: RunbookEnv): string => `runbooks/${runbookSlug(repo)}.${env}.md`;
 
 /**
  * What env.json looks like, for the prompt: the Code row's Start, Stop and links come from it, not from the runbook.
@@ -32,13 +37,41 @@ export const ENV_JSON_FORMAT = '{"start":{"command":"<one command that starts ev
 /**
  * The prompt of "Regenerate with AI": it goes into a new session's composer for the user to edit and send, so
  * it is plain text that names the repo, its checkout, the env folder, the file to write and what is there now.
+ * The Local Env one also writes env.json (the Code row's Start, Stop and links); the K8S Env one reads the cluster.
  */
 export function regenerateRunbookPrompt(input: RunbookPromptInput): string {
-  const file = `${input.envDir.replace(/[\\/]+$/, '')}/${repoRunbookPath(input.repo)}`;
+  return input.env === 'k8s' ? k8sPrompt(input) : localPrompt(input);
+}
+
+function k8sPrompt(input: RunbookPromptInput): string {
+  const dir = input.envDir.replace(/[\\/]+$/, '');
   const current = input.current.slice(0, MAX_RUNBOOK_IN_PROMPT);
   const cut = input.current.length > MAX_RUNBOOK_IN_PROMPT ? '\n(cut: the runbook continues in the file)' : '';
   return [
-    `Write the runbook of the repo "${input.repo}" for this change: how to start, stop and link its services on this computer.`,
+    `Write the K8S Env runbook of the repo "${input.repo}" for this change: where its feature-branch deployment runs in the Kubernetes cluster, how to check it, and how it is linked to other services.`,
+    '',
+    `- Repo: ${input.repo}`,
+    `- Checkout (worktree): ${input.worktree ?? 'none yet'}`,
+    `- Env folder: ${input.envDir}`,
+    `- Services in env.json: ${input.services.length ? input.services.join(', ') : 'none listed'}`,
+    `- Write the runbook to: ${dir}/${repoRunbookPath(input.repo, 'k8s')}`,
+    '',
+    'Use the Kubernetes MCP tools, read-only: change nothing in the cluster. Find the deployment of this change by the change name or the end of the branch name; if nothing matches, ask me for its name instead of guessing. '
+      + 'Never touch production or a namespace that looks like it, and never print or save a secret: plain settings only. '
+      + 'Read env.json first and keep what it says about other repos. Cover: the services and their public addresses, a URL that answers when each is up, '
+      + 'and the ConfigMap keys that point it at other services (context, namespace, ConfigMap, key, current value). '
+      + 'Only this runbook changes (and, if env.json lacks this deployment, its remote services and links as the Feature env stage records them). The Local Env runbook stays as it is.',
+    '',
+    input.current.trim() ? `Current runbook:\n\n${current}${cut}` : 'There is no K8S Env runbook for this repo yet.',
+  ].join('\n');
+}
+
+function localPrompt(input: RunbookPromptInput): string {
+  const file = `${input.envDir.replace(/[\\/]+$/, '')}/${repoRunbookPath(input.repo, 'local')}`;
+  const current = input.current.slice(0, MAX_RUNBOOK_IN_PROMPT);
+  const cut = input.current.length > MAX_RUNBOOK_IN_PROMPT ? '\n(cut: the runbook continues in the file)' : '';
+  return [
+    `Write the Local Env runbook of the repo "${input.repo}" for this change: how to start, stop and link its services on this computer.`,
     '',
     `- Repo: ${input.repo}`,
     `- Checkout (worktree): ${input.worktree ?? 'none yet'}`,

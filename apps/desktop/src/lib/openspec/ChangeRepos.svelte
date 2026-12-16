@@ -15,6 +15,9 @@ import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
 import TextOverlay from './TextOverlay.svelte';
+import K8sRunbookGate from './K8sRunbookGate.svelte';
+import { ENV_LABEL } from './repoRunbook';
+import { KUBERNETES_MCP } from './codeState.svelte';
 import Popover from '../ui/Popover.svelte';
 import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
@@ -104,6 +107,20 @@ $effect(() => { mode = localStorage.getItem(modeKey(change)) === 'feature' ? 'fe
 function pickMode(next: 'local' | 'feature') {
   mode = next;
   localStorage.setItem(modeKey(change), next);
+}
+/** The environment the Code section shows, as a runbook names it. */
+const runbookEnv = $derived(mode === 'feature' ? 'k8s' : 'local');
+/** What stops a K8S runbook draft from starting: shown in a dialog instead of the draft. */
+let gate = $state<{ repo: string; stageOn: boolean; mcpReady: boolean } | null>(null);
+/** The sparkle: a runbook of this environment that is not written yet is drafted with AI (K8S needs its stage and MCP first). */
+async function generateRunbook(repo: string, worktree: string | null): Promise<void> {
+  if (runbookEnv === 'local') { env.draftRunbook(repo, worktree, 'local'); return; }
+  await store.loadMcpPresets();
+  const preset = store.mcpPresets.find((item) => item.id === KUBERNETES_MCP);
+  const stageOn = !!featureEnv;
+  const mcpReady = !!preset?.installed && !!preset.configured;
+  if (stageOn && mcpReady) env.draftRunbook(repo, worktree, 'k8s');
+  else gate = { repo, stageOn, mcpReady };
 }
 const prs = new ChangePrs();
 $effect(() => env.attach(scopeId, change));
@@ -400,7 +417,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               <IconButton quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
             {/if}
             {#if env.env}
-              <IconButton quiet icon="file-text" label={`Runbook of ${nameOf(target)}`} onclick={() => env.openRepoRunbook(target.repo ?? target.name, target.dir ?? target.worktree)} />
+              {@render runbookButton(target.repo ?? target.name, nameOf(target), target.dir ?? target.worktree)}
             {/if}
             <!-- Destructive, so it sits apart from the actions above (see .os-repo-remove). -->
             {#if !target.self && !repos?.single}
@@ -422,7 +439,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             <span class="ws-env-repo-name">this folder</span>
             {#if env.env}
               <span class="ws-env-repo-actions">
-                <IconButton quiet icon="file-text" label="Runbook of this folder" onclick={() => env.openRepoRunbook(repos!.store.repo ?? 'this folder', null)} />
+                {@render runbookButton(repos!.store.repo ?? 'this folder', 'this folder', null)}
               </span>
             {/if}
           </div>
@@ -480,6 +497,24 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/if}
 </section>
 
+<!-- One runbook per repo and environment. Not written yet: a sparkle (with a dot) that drafts it with AI; written: the file. -->
+{#snippet runbookButton(repo: string, shown: string, worktree: string | null)}
+  {#if env.hasRunbook(repo, runbookEnv)}
+    <IconButton quiet icon="file-text" label={`${ENV_LABEL[runbookEnv]} runbook of ${shown}`} onclick={() => env.openRepoRunbook(repo, worktree, runbookEnv)} />
+  {:else}
+    <IconButton quiet class="os-runbook-missing" icon="sparkles" label={`No ${ENV_LABEL[runbookEnv]} runbook of ${shown} yet: draft it with AI`} onclick={() => void generateRunbook(repo, worktree)}>
+      <span class="os-runbook-dot" aria-hidden="true"></span>
+    </IconButton>
+  {/if}
+{/snippet}
+
+{#if gate}
+  <K8sRunbookGate repo={gate.repo} stageOn={gate.stageOn} mcpReady={gate.mcpReady}
+    onWorkspace={() => { gate = null; store.tab = 'workspace'; store.scopeView = 'settings'; store.scopeSettingsSub = 'stages'; }}
+    onApp={() => { gate = null; store.openSettings('app', 'mcp', KUBERNETES_MCP); }}
+    onClose={() => (gate = null)} />
+{/if}
+
 {#if env.doc}
   <TextOverlay title={env.doc.title} subtitle={env.doc.subtitle} text={env.doc.text} markdown={env.doc.markdown} loading={env.doc.loading} error={env.doc.error}
     edit={env.doc.runbook && env.doc.etag !== undefined ? { etag: env.doc.etag, save: env.saveRunbook, reload: env.reloadRunbook } : null} onClose={() => (env.doc = null)}>
@@ -496,6 +531,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/if}
 
 <style>
+  /* "Not written yet": the sparkle carries a small accent dot, enough to notice without competing with the row. */
+  :global(.os-runbook-missing) { position: relative; color: var(--accent); }
+  .os-runbook-dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
   .os-code-lock { display: inline-flex; align-items: center; color: var(--faint); }
   .os-code-locked { margin: 4px 0 0; }
   /* The suggestion card follows the width of the panel: long paths wrap, and the buttons share a line or stack. */
