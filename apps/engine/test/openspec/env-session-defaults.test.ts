@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { EXAMPLE_STAGES } from '../../src/features/openspec/custom.js';
+import { ClusterLinks } from '../../src/features/openspec/cluster-links.js';
 import { registerEnvRoutes } from '../../src/features/openspec/env-routes.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
 import { StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
@@ -85,6 +86,7 @@ beforeEach(() => {
     repos: { resolve: async () => ({ change: 'harden-auth', branch: 'feature/harden-auth', repos: [], store: { current: 'main' } }) } as never,
     runner,
     envs: { status: async () => ({ services }) } as never,
+    clusterLinks: new ClusterLinks({ settings: () => undefined, dir: () => stateDir }),
     notify: () => undefined,
   });
   const handler = handlers.get('post /api/scopes/:id/openspec/changes/:change/env/session')!;
@@ -101,14 +103,9 @@ afterEach(() => {
 
 describe('linking sessions use the Settings defaults', () => {
   for (const kind of ['link', 'unlink'] as const) {
-    it(`${kind}: saved Feature env model, effort and context do not reach the session, so the host falls back to the user defaults`, async () => {
-      await post({ kind, link: 0, from: 'web', to: 'api' });
-      const input = created[0]!;
-      for (const key of ['model', 'thinking', 'contextLimit', 'contextTier'] as const) expect(input).not.toHaveProperty(key);
-      // The rest of the Feature env job is unchanged.
-      expect(input).toMatchObject({ kind: 'work', mcp: ['kubernetes'], openspec: { change: 'harden-auth', stage: 'Feature env' } });
-      expect(input.prompt).toContain('API_URL');
-      expect(input.title).toBeTruthy();
+    it(`${kind}: the old endpoint cannot fall back to a session`, async () => {
+      await expect(post({ kind, link: 0, from: 'web', to: 'api' })).rejects.toThrow('Unknown kind');
+      expect(created).toHaveLength(0);
     });
   }
 

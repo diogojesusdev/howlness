@@ -135,18 +135,12 @@ const storeGroup = $derived(groups.byRepo.get(STORE) ?? null);
 const envStatus = $derived(env.env);
 const remoteServices = $derived((envStatus?.services ?? []).filter((service) => service.remote).length > 0);
 const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.type === 'configmap'));
-const unchecked = $derived(clusterLinks.filter((link) => !link.hasCheck));
+const readable = $derived(clusterLinks.filter((link) => link.cluster?.approval && !link.cluster.blocked));
 const featureWorking = $derived(!!featureEnv?.running);
 const startAllShown = $derived(!!repos && !locked && !!envStatus?.canStartAll && mode !== 'feature');
 const codeMenuShown = $derived(!!repos && !locked && (
   (!!featureEnv && mode === 'feature')
   || (clusterLinks.length > 0 && mode === 'feature')));
-
-/** Read the cluster settings: the app runs the check scripts itself; the links without one are read by a session. */
-function readCluster() {
-  if (unchecked.length > 0) void env.session('refresh', { kind: 'refresh' });
-  else void env.act('check', { action: 'check' });
-}
 
 function openPair() {
   const services = envStatus?.services ?? [];
@@ -346,15 +340,14 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         {/snippet}
         <Menu>
           {#if featureEnv && envStatus?.manifest && envStatus.services.length >= 2}
-            <MenuItem disabled={!!env.busy || featureWorking} title="A Feature env session makes one service call another (local or in the cluster) and records the link in env.json" onclick={() => { codeMenu = false; openPair(); }}><Icon name="link-2" size={14} />Link services…</MenuItem>
+            <MenuItem disabled={!!env.busy || featureWorking} title="Find and set up the link. Cluster targets need approval before switching." onclick={() => { codeMenu = false; openPair(); }}><Icon name="link-2" size={14} />Link services…</MenuItem>
           {/if}
           {#if featureEnv && mode === 'feature'}
             <MenuItem disabled={!!env.busy || featureWorking} title="A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json" onclick={() => { codeMenu = false; void env.session('find', { kind: 'find' }); }}><Icon name="search" size={14} />{remoteServices ? 'Find again' : 'Find deployment'}</MenuItem>
           {/if}
           {#if clusterLinks.length > 0 && mode === 'feature'}
-            <MenuItem disabled={!!env.busy || (unchecked.length > 0 && (featureWorking || !featureEnv))} title={unchecked.length === 0
-                ? 'Read the cluster links now (read-only, without a session): the ConfigMap and the value the running pods have'
-                : 'A Feature env session reads the cluster settings that have no check script, and writes a check script for each'} onclick={() => { codeMenu = false; readCluster(); }}><Icon name="rotate-cw" size={14} />Read cluster</MenuItem>
+            <MenuItem disabled={!!env.busy || featureWorking || readable.length === 0} title="Check ConfigMap values for approved links without changing the cluster"
+              onclick={() => { codeMenu = false; void env.actCluster(readable, 'read'); }}><Icon name="rotate-cw" size={14} />Read cluster</MenuItem>
           {/if}
         </Menu>
       </Popover>

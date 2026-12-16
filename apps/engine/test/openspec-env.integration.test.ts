@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeReviews, ChangeReviewText, LocalEnvActionResult, LocalEnvStatus, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeReviews, ChangeReviewText, FeatureLinkResult, LocalEnvActionResult, LocalEnvStatus, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
 
@@ -176,4 +176,19 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     const asking = sessions.filter((item) => item.scopeId === scope.id && item.mcp?.includes('kubernetes')).map((item) => item.openspec?.stage);
     expect(asking).toEqual(['Feature env']);
   }, 120_000);
+
+  it('requires app authentication and operator approval, not a manifest flag or an agent fallback', async () => {
+    const url = `${base()}/changes/harden-auth/env/cluster-link`;
+    const ref = { link: 0, from: 'ui', to: 'api' };
+    fs.writeFileSync(path.join(envDir, 'env.json'), JSON.stringify({
+      services: [],
+      links: [{ type: 'configmap', from: 'ui', to: 'api', context: 'feature-test', namespace: 'feature-test', configmap: 'ui-harden-auth',
+        restart: 'deployment/ui-harden-auth', key: 'API', value: 'https://feature.test', unlinkValue: 'https://shared.test', approved: true }],
+    }));
+    expect((await fetch(`${harness.base}${url}`, { method: 'POST' })).status).toBe(401);
+    expect((await env()).links[0]?.cluster).toMatchObject({ approval: null, blocked: expect.stringContaining('read/write') });
+    expect(await harness.api<FeatureLinkResult>('POST', url, { ...ref, action: 'link', approval: 'true' })).toMatchObject({ outcome: 'refused' });
+    await expect(harness.api('POST', url, { ...ref, action: 'contexts' })).rejects.toThrow(/409: .*read\/write/);
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/env/session`, { ...ref, kind: 'link' })).rejects.toThrow(/400: .*Unknown kind/);
+  });
 });

@@ -29,9 +29,8 @@ import { exec } from '../exec.js';
  *   checkout, so no tracked file of a repo ever changes.
  *
  * Feature-branch deployments in a cluster are `remote: true` services and
- * `type: "configmap"` links: the app only probes their URL and shows the state
- * an agent session recorded. Cluster changes happen only inside agent
- * sessions (the Feature env stage, with the Kubernetes MCP).
+ * `type: "configmap"` links. OpenSpec handles its approved cluster links
+ * separately; this service still supports the standalone environment reads.
  *
  * A cluster link may name a `check` script: a read-only .ps1, .sh or .js file
  * the Feature env session wrote in the env folder. It prints the key's current
@@ -102,6 +101,7 @@ export interface ManifestLink {
   key: string;
   value: string;
   unlinkValue: string;
+  context: string;
   namespace: string;
   configmap: string;
   restart: string;
@@ -153,12 +153,15 @@ export function cleanManifest(data: unknown): EnvManifest {
     const state = text(l.state);
     const common = {
       from: text(l.from), to: text(l.to), setting: line(l.setting), key: line(l.key), value: line(l.value), unlinkValue: line(l.unlinkValue),
-      namespace: '', configmap: '', restart: '', state: '' as const, current: '', checkedAt: '', check: '', file: '',
+      context: '', namespace: '', configmap: '', restart: '', state: '' as const, current: '', checkedAt: '', check: '', file: '',
     };
     if (text(l.type) === 'configmap') {
       const link: ManifestLink = {
         ...common,
         type: 'configmap',
+        context: text(l.context),
+        value: typeof l.value === 'string' ? l.value : '',
+        unlinkValue: typeof l.unlinkValue === 'string' ? l.unlinkValue : '',
         namespace: line(l.namespace),
         configmap: line(l.configmap),
         restart: line(l.restart),
@@ -681,7 +684,7 @@ export class LocalEnvs {
     };
   }
 
-  async #link(key: string, dir: string, checkouts: EnvCheckout[], link: ManifestLink, id: number, services: LocalEnvService[]): Promise<LocalEnvLink> {
+  async #link(key: string, dir: string, checkouts: EnvCheckout[], link: ManifestLink, id: number, services: LocalEnvService[], clusterChecks: boolean): Promise<LocalEnvLink> {
     const from = services.find((service) => service.name.toLowerCase() === link.from.toLowerCase());
     const to = services.find((service) => service.name.toLowerCase() === link.to.toLowerCase());
     const item = {
@@ -704,7 +707,7 @@ export class LocalEnvs {
       checkFailed: false,
     };
     if (link.type === 'configmap') {
-      const live = await this.#checkLink(key, dir, id, link);
+      const live = clusterChecks ? await this.#checkLink(key, dir, id, link) : null;
       const recordedAge = link.checkedAt && Date.parse(link.checkedAt) ? this.#deps.now() - Date.parse(link.checkedAt) : Infinity;
       const recorded = link.state && recordedAge <= RECORDED_FRESH_MS ? { state: link.state, current: link.current, at: link.checkedAt } : null;
       const read = live?.current !== undefined
@@ -718,9 +721,9 @@ export class LocalEnvs {
       } else if (live?.error) {
         detail = `cannot read the cluster now (${live.error}): the state is unknown, it may have changed since.${CHECK_HINTS[checkIssueOf(live.error)]}${lastRecorded}`;
       } else {
-        detail = `reading the cluster…${lastRecorded}`;
+        detail = clusterChecks ? `reading the cluster…${lastRecorded}` : `not verified by the app.${lastRecorded}`;
       }
-      return { ...item, checkedAt: known?.at || null, file: null, status: known?.state || 'unknown', detail, canToggle: false, hasCheck: true, checkFailed: !!live?.error, checkIssue: live?.error ? checkIssueOf(live.error) : null };
+      return { ...item, checkedAt: known?.at || null, file: null, status: known?.state || 'unknown', detail, canToggle: false, hasCheck: clusterChecks, checkFailed: !!live?.error, checkIssue: live?.error ? checkIssueOf(live.error) : null };
     }
     try {
       const { full } = resolveInside(dir, checkouts, link.file);
@@ -736,15 +739,15 @@ export class LocalEnvs {
    * from their files). `key` names the change (scope and change), `dir` is its
    * env folder, `checkouts` its target repos' folders on the change's branch.
    */
-  async status(key: string, change: string, dir: string, checkouts: EnvCheckout[], options: { links?: boolean } = {}): Promise<LocalEnvStatus> {
-    const { manifest, error, runbook, runbooks } = await readManifest(dir);
+  async status(key: string, change: string, dir: string, checkouts: EnvCheckout[], options: { links?: boolean; clusterChecks?: boolean; description?: Awaited<ReturnType<typeof readManifest>> } = {}): Promise<LocalEnvStatus> {
+    const { manifest, error, runbook, runbooks } = options.description ?? await readManifest(dir);
     const base: LocalEnvStatus = { change, dir, manifest: !!manifest, error, runbook, runbooks, canStartAll: false, startAllCommand: null, services: [], links: [] };
     if (!manifest) return base;
     base.canStartAll = !!manifest.start;
     base.startAllCommand = manifest.start?.command ?? null;
     base.services = await Promise.all(manifest.services.map((service) => this.#service(key, dir, manifest, service, checkouts)));
     if (options.links === false) return base;
-    base.links = await Promise.all(manifest.links.map((link, id) => this.#link(key, dir, checkouts, link, id, base.services)));
+    base.links = await Promise.all(manifest.links.map((link, id) => this.#link(key, dir, checkouts, link, id, base.services, options.clusterChecks !== false)));
     base.links.push(...(await this.#detectedLinks(key, dir, checkouts, manifest, base.services, base.links)));
     return base;
   }
@@ -876,7 +879,7 @@ export class LocalEnvs {
     if (!link || link.from.toLowerCase() !== String(body.from ?? '').toLowerCase() || link.to.toLowerCase() !== String(body.to ?? '').toLowerCase()) {
       throw fail('That link changed: reload the environment', 409);
     }
-    if (link.type === 'configmap') throw fail('This link is a setting in the cluster: only an agent session (the Feature env stage) changes it');
+    if (link.type === 'configmap') throw fail('Use its approved Feature env cluster action to change this setting.');
     if (action === 'unlink' && !link.unlinkValue) throw fail('This link has no value to go back to');
     const { full } = resolveInside(dir, checkouts, link.file);
     if (path.resolve(full) === path.resolve(dir, MANIFEST)) throw fail(`A link cannot write ${MANIFEST} itself`);

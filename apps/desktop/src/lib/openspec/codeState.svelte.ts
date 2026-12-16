@@ -1,7 +1,7 @@
-import type { ChangePrComments, ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
+import type { ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
 import { runbookSlug } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
+import { clusterLink, envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
 import { regenerateRunbookPrompt } from './repoRunbook';
 import { onOpenSpecChanged } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
@@ -17,6 +17,7 @@ import { contextFitting, contextSelectFields, contextSelectValue } from './stage
  */
 
 const message = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
+export const clusterKey = (link: LocalEnvLink): string => JSON.stringify([link.id, link.from, link.to, link.namespace, link.configmap, link.key, link.value, link.unlinkValue]);
 
 /** Services start and stop outside the app: probe again now and then. */
 const ENV_POLL_MS = 10_000;
@@ -31,6 +32,7 @@ export class ChangeEnv {
   env = $state<LocalEnvStatus | null>(null);
   error = $state<string | null>(null);
   busy = $state<string | null>(null);
+  clusterResults = $state<Record<string, FeatureLinkResult>>({});
   pair = $state<{ from: string; to: string; note: string } | null>(null);
   doc = $state<EnvDoc | null>(null);
   #scopeId = '';
@@ -42,6 +44,7 @@ export class ChangeEnv {
     this.#change = change;
     this.env = lastSeen<LocalEnvStatus>(`env\n${scopeId}\n${change}`);
     this.error = null;
+    this.clusterResults = {};
     this.pair = null;
     void this.load();
     const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void this.load(); }, ENV_POLL_MS);
@@ -121,10 +124,52 @@ export class ChangeEnv {
     });
   }
 
-  /** A cluster setting changes only inside a session. */
-  toggleCluster(link: LocalEnvLink): void {
-    if (typeof link.id !== 'number') return;
-    void this.session(`cluster:${link.id}`, { kind: link.status === 'linked' ? 'unlink' : 'link', link: link.id, from: link.from, to: link.to });
+  clusterContexts(link: LocalEnvLink) {
+    return clusterLink(this.#scopeId, this.#clusterChange(), link, { action: 'contexts' });
+  }
+
+  reviewCluster(link: LocalEnvLink, context: string) {
+    return clusterLink(this.#scopeId, this.#clusterChange(), link, { action: 'review', context });
+  }
+
+  async approveCluster(link: LocalEnvLink, confirmation: string): Promise<void> {
+    const change = this.#clusterChange();
+    const scope = this.#scopeId;
+    await clusterLink(scope, change, link, { action: 'approve', confirmation });
+    if (change === this.#change && scope === this.#scopeId) {
+      delete this.clusterResults[clusterKey(link)];
+      await this.load();
+    }
+  }
+
+  #clusterChange(): string {
+    if (!this.#change) throw new Error('Reload the environment before changing a cluster link.');
+    return this.#change;
+  }
+
+  async actCluster(links: LocalEnvLink[], action: 'link' | 'unlink' | 'read'): Promise<void> {
+    const change = this.#change;
+    const scope = this.#scopeId;
+    if (!change || this.busy) return;
+    try {
+      for (const link of links) {
+        const approval = link.cluster?.approval;
+        if (!approval || link.cluster?.blocked || change !== this.#change || scope !== this.#scopeId) continue;
+        this.busy = `cluster:${link.id}`;
+        try {
+          const result = await clusterLink(scope, change, link, { action, approval });
+          if (change === this.#change && scope === this.#scopeId) this.clusterResults[clusterKey(link)] = result;
+        } catch (failure) {
+          if (change === this.#change && scope === this.#scopeId) this.clusterResults[clusterKey(link)] = {
+            outcome: 'unresolved', config: 'unknown', rollout: 'unknown', at: new Date().toISOString(),
+            message: `No result was received. Read the cluster before trying again. ${message(failure)}`,
+          };
+        }
+      }
+      if (change === this.#change && scope === this.#scopeId) await this.load();
+    } finally {
+      this.busy = null;
+    }
   }
 
   async #openDoc(title: string, subtitle: string | null, markdown: boolean, read: () => Promise<{ text: string; etag?: string }>): Promise<void> {
@@ -135,6 +180,7 @@ export class ChangeEnv {
     } catch (failure) {
       if (this.doc?.title === title) this.doc = { ...this.doc, loading: false, error: message(failure) };
     }
+
   }
 
   openRunbook(): void {

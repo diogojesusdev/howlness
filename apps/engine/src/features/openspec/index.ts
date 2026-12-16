@@ -10,6 +10,7 @@ import { OpenSpecDetector } from './detect.js';
 import { openspecScopeHooks, warmDetection } from './scopeHooks.js';
 import { changeDetail } from './changes.js';
 import { registerEnvRoutes, type EnvSummaries } from './env-routes.js';
+import { ClusterLinks } from './cluster-links.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { LocalEnvs, MANIFEST, readManifest } from '../../env/localenv.js';
@@ -335,7 +336,8 @@ export function registerOpenSpec(
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
   // The engine's one store: a workspace's environment is a second caller of the same code.
   const envs = deps.envs ?? new LocalEnvs();
-  envSummaries = registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, prComments: deps.prComments, notify: publish });
+  const clusterLinks = new ClusterLinks({ settings: () => deps.settings.get().cliTools });
+  envSummaries = registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, clusterLinks, prComments: deps.prComments, notify: publish });
 
   const dispose = () => {
     if (timer) clearTimeout(timer);

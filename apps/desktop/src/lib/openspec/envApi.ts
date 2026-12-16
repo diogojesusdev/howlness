@@ -2,8 +2,11 @@ import type {
   ChangePrComments,
   ChangeReviewText,
   ChangeReviews,
+  FeatureLinkResult,
+  FeatureLinkReview,
   LocalEnvActionInput,
   LocalEnvActionResult,
+  LocalEnvLink,
   LocalEnvSessionInput,
   LocalEnvStatus,
   PrCodeWindow,
@@ -24,9 +27,22 @@ export async function envAction(scopeId: string, change: string, input: LocalEnv
   return api.post<LocalEnvActionResult>(`${changeBase(scopeId, change)}/env`, input);
 }
 
-/** Starts one Feature env session for one job (find the deployment, link, unlink, read the cluster settings, link two services). */
+/** Starts a Feature env session to discover or set up the environment. */
 export async function envSession(scopeId: string, change: string, input: LocalEnvSessionInput): Promise<SessionSummary> {
   return (await api.post<{ session: SessionSummary }>(`${changeBase(scopeId, change)}/env/session`, input)).session;
+}
+
+type ClusterRequest =
+  | { action: 'contexts' }
+  | { action: 'review'; context: string }
+  | { action: 'approve'; confirmation: string }
+  | { action: 'link' | 'unlink' | 'read'; approval: string };
+
+export function clusterLink(scopeId: string, change: string, link: LocalEnvLink, input: Extract<ClusterRequest, { action: 'contexts' }>): Promise<string[]>;
+export function clusterLink(scopeId: string, change: string, link: LocalEnvLink, input: Extract<ClusterRequest, { action: 'review' }>): Promise<FeatureLinkReview>;
+export function clusterLink(scopeId: string, change: string, link: LocalEnvLink, input: Exclude<ClusterRequest, { action: 'contexts' | 'review' }>): Promise<FeatureLinkResult>;
+export function clusterLink(scopeId: string, change: string, link: LocalEnvLink, input: ClusterRequest): Promise<string[] | FeatureLinkReview | FeatureLinkResult> {
+  return api.post(`${changeBase(scopeId, change)}/env/cluster-link`, { ...input, link: link.id, from: link.from, to: link.to });
 }
 
 export async function fetchRunbook(scopeId: string, change: string): Promise<{ text: string; at: string; path: string; etag: string }> {

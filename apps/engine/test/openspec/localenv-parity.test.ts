@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { changeDigest } from '../../src/features/openspec/digest.js';
 import { checkIssueOf, cleanManifest, LocalEnvs, runCheckScript, scanReferences, scriptRunner, type LocalEnvDeps } from '../../src/env/localenv.js';
 import { envGuidance, openspecGuidance, changeMasterInstruction } from '../../src/features/openspec/prompt.js';
-import { clusterLinkStep, linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
+import { linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
 import { tempDir } from '../helpers/tmp.js';
 
 /** MAI's links guessed from the code, the cluster-link check scripts and the Feature env session prompts. */
@@ -297,21 +297,6 @@ describe('Feature env session prompts (MAI remoteEnv.js)', () => {
   const context = { change: 'add-x', branch: 'feature/add-x', envFolder: '/env/add-x' };
   const link = { from: 'ft-ui', to: 'ft-api', type: 'configmap' as const, namespace: 'ns', configmap: 'ui-config', key: 'API', value: 'https://ft/api', unlinkValue: 'https://dev/api', restart: 'deployment/ft-ui' };
 
-  it('names the exact change of a link and of an unlink, the rules and where to record the result', () => {
-    const linking = clusterLinkStep(context, link, 'link');
-    expect(linking.title).toBe('Feature env: link ft-ui to ft-api');
-    expect(linking.prompt).toMatch(/set the key "API" of the ConfigMap "ui-config" in the namespace "ns" to "https:\/\/ft\/api" \(the other value is "https:\/\/dev\/api"\), then restart deployment\/ft-ui/);
-    expect(linking.prompt).toMatch(/Never touch production/);
-    expect(linking.prompt).toMatch(/\/env\/add-x\/env\.json/);
-    const unlinking = clusterLinkStep(context, link, 'unlink');
-    expect(unlinking.title).toBe('Feature env: unlink ft-ui from ft-api');
-    expect(unlinking.prompt).toMatch(/to "https:\/\/dev\/api" \(the other value is "https:\/\/ft\/api"\)/);
-  });
-
-  it('asks to save the current value first when a link has none to go back to', () => {
-    expect(clusterLinkStep(context, { ...link, unlinkValue: '' }, 'link').prompt).toMatch(/Save the current value as "unlinkValue"/);
-  });
-
   it('links two services by where they run: files for a local caller, a cluster setting for two feature services, nothing for a cluster caller of localhost', () => {
     const localUi = { name: 'ui', remote: false, namespace: null, deployment: null, url: 'http://localhost:4200', port: 4200 };
     const feature = { name: 'ft-api', remote: true, namespace: 'ns', deployment: 'api', url: 'https://ft/api', port: null };
@@ -319,7 +304,7 @@ describe('Feature env session prompts (MAI remoteEnv.js)', () => {
     const local = linkServicesStep(context, localUi, feature, [], 'look in environment.ts').prompt;
     expect(local).toMatch(/runs on this machine, so the link is a file setting[\s\S]*"value":"https:\/\/ft\/api"/);
     expect(local).toMatch(/My hint: look in environment\.ts/);
-    expect(linkServicesStep(context, ftUi, feature, [link]).prompt).toMatch(/Both run in the cluster, so the link is a cluster setting[\s\S]*check-<from>-<to>\.ps1/);
+    expect(linkServicesStep(context, ftUi, feature, [link]).prompt).toMatch(/Both run in the cluster, so only read the cluster[\s\S]*"context":"<exact kubectl context>"[\s\S]*Do not change the ConfigMap/);
     expect(linkServicesStep(context, ftUi, localUi).prompt).toMatch(/the cluster cannot reach localhost[\s\S]*Change nothing/);
     expect(linkServicesStep(context, ftUi, feature, [link]).prompt).toMatch(/env\.json already has a link for this pair \(cluster setting: key "API" of ConfigMap "ui-config"\)/);
     expect(linkServicesStep(context, localUi, feature).prompt).toMatch(/env\.json has no link for this pair yet/);

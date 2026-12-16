@@ -8,6 +8,9 @@ import type {
   ChangeRepos,
   ChangeReviews,
   ChangeReviewText,
+  FeatureLinkResult,
+  FeatureLinkReview,
+  LocalEnvActionInput,
   LocalEnvActionResult,
   LocalEnvSessionInput,
   LocalEnvStatus,
@@ -24,7 +27,9 @@ import { readCodeWindow } from './code-window.js';
 import type { OpenSpecDetector } from './detect.js';
 import { FEATURE_ENV_STAGE } from './feature-env.js';
 import { localEnvText, readManifest, repoRunbookFile, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
-import { clusterLinkStep, linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remote-env.js';
+import { linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remote-env.js';
+import type { ClusterLinkSource, ClusterLinks } from './cluster-links.js';
+import { KubeRefusal } from './feature-kube.js';
 import type { TargetRepos } from './repos.js';
 import { listReviews, readReview } from './reviews.js';
 import { changeRef, type StageRunner } from './runner.js';
@@ -59,6 +64,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
   repos: TargetRepos;
   runner: StageRunner;
   envs: LocalEnvs;
+  clusterLinks: ClusterLinks;
   prComments?: PrCommentsService;
   notify: (scopeId: string, change: string | null) => void;
 }): EnvSummaries {
@@ -97,7 +103,9 @@ export function registerEnvRoutes(server: ApiServer, deps: {
   const status = async (id: string, change: unknown): Promise<LocalEnvStatus> => {
     const { scope, files, repos } = await load(id, change);
     const dir = deps.runner.envFolder(scope.id, files.name);
-    const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos));
+    const description = await readManifest(dir);
+    const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos), { clusterChecks: false, description });
+    deps.clusterLinks.attach(scope.id, files.name, repos.branch, current.links, description.manifest?.links ?? [], files.archived);
     // Nothing is kept until an environment has been set up: sessions of a change without one hear nothing about it.
     if (current.manifest) snapshots.set(snapshotKey(scope.id, files.name), localEnvText(current));
     else snapshots.delete(snapshotKey(scope.id, files.name));
@@ -121,7 +129,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     if (files.archived) throw new HttpError(409, 'The change is archived.');
     const envFolder = deps.runner.envFolder(scope.id, files.name);
     const context = { change: files.name, branch: repos.branch, envFolder };
-    // `userDefaults`: Link/Unlink and Link services sessions use Settings defaults, not the Feature env stage's saved model, effort or context.
+    // Link services uses Settings defaults, not the Feature env stage's saved model, effort or context.
     const start = (step: RemoteEnvStep | null, userDefaults = false) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, title: step.title, followUp: false, ...(userDefaults ? { userDefaults } : {}) } : {})
       .catch((error: unknown) => {
         if ((error as { status?: number }).status === 404) {
@@ -133,20 +141,13 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     const { manifest } = await readManifest(envFolder);
     if (!manifest) throw new HttpError(409, 'There is no environment description (env.json) yet: run the Local env or Feature env stage first.');
     const named = (name: unknown) => String(name ?? '').toLowerCase();
-    if (input.kind === 'link' || input.kind === 'unlink') {
-      const link = manifest.links[Number(input.link)];
-      if (!link || named(link.from) !== named(input.from) || named(link.to) !== named(input.to)) throw new HttpError(409, 'That link changed: reload the environment');
-      if (link.type !== 'configmap') throw new HttpError(409, 'Only a cluster setting is changed by a session: file links have their own Link and Unlink buttons.');
-      if (input.kind === 'unlink' && !link.unlinkValue) throw new HttpError(409, 'This link has no value to go back to.');
-      return start(clusterLinkStep(context, link, input.kind), true);
-    }
     if (input.kind === 'refresh') {
       const links = manifest.links.filter((link) => link.type === 'configmap' && (input.link === undefined || manifest.links.indexOf(link) === Number(input.link)));
       if (links.length === 0) throw new HttpError(409, 'There is no cluster setting to read.');
       return start(refreshClusterStep(context, links));
     }
     if (input.kind === 'link-services') {
-      const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, envFolder, checkoutsOf(repos));
+      const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, envFolder, checkoutsOf(repos), { links: false });
       const from = current.services.find((service) => named(service.name) === named(input.from));
       const to = current.services.find((service) => named(service.name) === named(input.to));
       if (!from || !to || from.name === to.name) throw new HttpError(409, 'Pick two different services of this environment.');
@@ -155,8 +156,48 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     throw new HttpError(400, 'Unknown kind');
   };
 
+  /** App-token routes only: neither the agent's MCP nor env.json can approve a target. */
+  const clusterAction = async (id: string, change: unknown, body: unknown): Promise<string[] | FeatureLinkReview | FeatureLinkResult> => {
+    const input = jsonBody<{ action?: unknown; link?: unknown; from?: unknown; to?: unknown; context?: unknown; confirmation?: unknown; approval?: unknown }>(body);
+    const { scope, files, repos } = await load(id, change);
+    if (files.archived) throw new HttpError(409, 'The change is archived.');
+    const { link, from, to } = input;
+    if (typeof link !== 'number' || !Number.isSafeInteger(link) || link < 0 || typeof from !== 'string' || typeof to !== 'string') {
+      throw new HttpError(400, 'A link index and its two services are required.');
+    }
+    const dir = deps.runner.envFolder(scope.id, files.name);
+    const source: ClusterLinkSource = {
+      scopeId: scope.id, change: files.name, branch: repos.branch,
+      read: async () => {
+        const current = (await readManifest(dir)).manifest?.links[link];
+        return current?.from === from && current.to === to ? current : null;
+      },
+    };
+    try {
+      const { action } = input;
+      if (action === 'contexts') return await deps.clusterLinks.contexts(source);
+      if (action === 'review' && typeof input.context === 'string') return await deps.clusterLinks.review(source, input.context);
+      if (action === 'approve' && typeof input.confirmation === 'string') {
+        const result = await deps.clusterLinks.approve(source, input.confirmation);
+        deps.notify(scope.id, files.name);
+        return result;
+      }
+      if ((action === 'link' || action === 'unlink' || action === 'read') && typeof input.approval === 'string') {
+        const result = await deps.clusterLinks.act(source, input.approval, action);
+        deps.notify(scope.id, files.name);
+        return result;
+      }
+      throw new HttpError(400, 'That is not a valid cluster link action.');
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      if (error instanceof KubeRefusal) throw new HttpError(409, error.message);
+      throw new HttpError(502, 'The app could not check the cluster target or save its approval.');
+    }
+  };
+
   server
     .get(`${BASE}/changes/:change/env`, async ({ params }): Promise<LocalEnvStatus> => status(params.id!, params.change))
+    .post(`${BASE}/changes/:change/env/cluster-link`, ({ params, body }) => clusterAction(params.id!, params.change, body))
     .post(`${BASE}/changes/:change/env/session`, async ({ params, body }): Promise<{ session: SessionSummary }> => {
       const session = await startSession(params.id!, params.change, jsonBody<LocalEnvSessionInput>(body));
       deps.notify(params.id!, session.openspec?.change ?? null);
@@ -166,8 +207,10 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const { scope, files, repos } = await load(params.id!, params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const dir = deps.runner.envFolder(scope.id, files.name);
-      const result = await deps.envs.act(`${scope.id}/${files.name}`, dir, checkoutsOf(repos), jsonBody(body));
-      return { ok: true, restart: result.restart, status: await deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos)) };
+      const input = jsonBody<LocalEnvActionInput>(body);
+      if (input.action === 'check') throw new HttpError(409, 'Use Read on a confirmed cluster link or Find deployment to discover it again.');
+      const result = await deps.envs.act(`${scope.id}/${files.name}`, dir, checkoutsOf(repos), input);
+      return { ok: true, restart: result.restart, status: await status(scope.id, files.name) };
     })
     .get(`${BASE}/changes/:change/env/runbook`, async ({ params }): Promise<{ text: string; at: string; path: string; etag: string }> => {
       const { scope, root } = rootOf(params.id!);

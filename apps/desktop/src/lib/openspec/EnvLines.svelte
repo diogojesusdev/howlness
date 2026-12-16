@@ -5,7 +5,8 @@ import IconButton from '../ui/IconButton.svelte';
 import Spinner from '../components/Spinner.svelte';
 import Popover from '../ui/Popover.svelte';
 import Tab from '../ui/Tab.svelte';
-import type { ChangeEnv } from './codeState.svelte';
+import { clusterKey, type ChangeEnv } from './codeState.svelte';
+import ClusterLinkControl from './ClusterLinkControl.svelte';
 import { linkRows, type LinkRow, type LinkTarget } from './linkChoices';
 import type { EnvGroup } from './repoGroups';
 import { shortEnvName } from './repoGroups';
@@ -74,12 +75,13 @@ const linkTip = (link: LocalEnvLink) => [
   link.auto ? 'Nobody declared this link: it was read from the code, so it is a hint.' : null,
   link.file ? `File: ${link.file}` : null,
   link.type === 'configmap'
-    ? `ConfigMap ${link.namespace}/${link.configmap}, key ${link.key}. ${link.hasCheck ? 'The app reads it from the cluster (read-only), including the value the running pods have.' : 'It was read by a Feature env session.'} Only a Feature env session changes it.`
+    ? `ConfigMap ${link.namespace}/${link.configmap}, key ${link.key}. This state describes the setting, not the running service’s routing.`
     : null,
 ].filter(Boolean).join('\n');
 
 /** Links that write one setting become one row with a target per link; the services of every repo, so a target in another repo is found. */
 const rows = $derived(linkRows(group.links, env.env?.services ?? all.services));
+const clusterText = { approved: 'Approved', verified: 'Rollout verified', 'no-op': 'No change', refused: 'Refused', 'rolled-back': 'Rolled back', unresolved: 'Unresolved' } as const;
 const down = (service: LocalEnvService | null) => !!service && service.status !== 'running' && service.status !== 'unhealthy' && service.status !== 'starting';
 const targetTip = (target: LinkTarget) => [
   `${target.local ? `${target.local.name}, on this computer: ${statusText[target.local.status]}` : `${target.link.to}, a remote service`}`,
@@ -174,12 +176,13 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         </li>
       {:else}
       {@const link = row.link}
+      {@const clusterResult = link.cluster ? env.clusterResults[clusterKey(link)] ?? link.cluster.result : null}
       <li class="os-env-link" data-link={`${link.from} → ${link.to}`} title={row.target ? `${linkTip(link)}\n${targetTip(row.target)}` : linkTip(link)}>
         <Icon name={link.type === 'configmap' ? 'globe' : 'link-2'} size={11} />
         <span class="os-env-name">{named ? `${shortEnvName(link.from, shortNames)} → ${shortEnvName(link.to, shortNames)}` : `→ ${shortEnvName(link.to, shortNames)}`}</span>
         {#if row.target}<span class="os-env-port">{row.target.local ? row.target.label.toLowerCase() : 'remote'}</span>{/if}
         <span class={`os-env-state ${link.status === 'linked' ? 'running' : link.status === 'unlinked' ? 'stopped' : 'unknown'}`}>
-          {link.status === 'linked' ? 'linked' : link.status === 'unlinked' ? 'not linked' : 'unknown'}
+          {link.status === 'linked' ? link.cluster ? 'config linked' : 'linked' : link.status === 'unlinked' ? link.cluster ? 'config unlinked' : 'not linked' : 'unknown'}
         </span>
         {#if link.status === 'linked' && down(row.target?.local ?? null)}
           <span class="os-env-state warn" title={`${row.target!.local!.name} is ${statusText[row.target!.local!.status]}: calls to it fail until it runs`}>· {statusText[row.target!.local!.status]}</span>
@@ -189,17 +192,14 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
           <span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? checkTip[link.checkIssue ?? 'other'] : 'The app reads this from the cluster itself'}>{link.checkFailed ? checkText[link.checkIssue ?? 'other'] : 'live'}</span>
           <IconButton icon="rotate-cw" bare class="os-env-retry" label={link.checkFailed ? 'Try reading the cluster again' : 'Read the cluster again'} disabled={!!env.busy && env.busy !== 'check'} busy={env.busy === 'check'} onclick={() => void env.act('check', { action: 'check' })} />
         {/if}
-        {#if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
+        {#if link.type === 'configmap' && link.cluster}
+          <ClusterLinkControl {env} {link} working={featureWorking} />
+        {:else if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
           <!-- One icon says what pressing it does: the unlink glyph while it is linked, the link glyph while it is not. -->
           <IconButton quiet icon={link.status === 'linked' ? 'unlink-2' : 'link-2'} disabled={!!env.busy} busy={env.busy === `link:${link.id}`}
             label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to}`}
             title={link.status === 'linked' ? `Set ${link.key} back to ${link.unlinkValue}` : `Set ${link.key} to ${link.value}`}
             onclick={() => env.toggle(link)} />
-        {:else if link.type === 'configmap' && featureEnv && (link.status !== 'linked' || link.canUnlink)}
-          <IconButton quiet icon={link.status === 'linked' ? 'unlink-2' : 'link-2'} disabled={!!env.busy || featureWorking} busy={env.busy === `cluster:${link.id}`}
-            label={`${link.status === 'linked' ? 'Unlink' : 'Link'} ${link.from} to ${link.to} in the cluster`}
-            title={`A Feature env session sets ${link.key} of ${link.namespace}/${link.configmap} to ${link.status === 'linked' ? link.unlinkValue : link.value} and restarts what reads it. Starting it is your confirmation of exactly that change.`}
-            onclick={() => env.toggleCluster(link)} />
         {:else if link.canToggle && link.status === 'linked'}
           <!-- Linked, but env.json holds no value to go back to: the icon stays, disabled, and says why. -->
           <IconButton quiet icon="unlink-2" disabled
@@ -215,11 +215,23 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
           {:else}
             <span class="ws-faint small" title="There is no environment description (env.json) yet: run the Local env or Feature env stage first, and this row can then record the link so it can be switched.">no env.json</span>
           {/if}
-        {:else if link.type === 'configmap'}
-          <span class="ws-faint small" title="A cluster setting: only a Feature env session changes it (the stage is off for this folder)">cluster</span>
+        {/if}
+        {#if env.busy === `cluster:${link.id}`}
+          <span class="os-cluster-result" role="status">Checking cluster and waiting for any rollout…</span>
+        {:else if clusterResult && clusterResult.outcome !== 'approved'}
+          <span class="os-cluster-result" class:warn={clusterResult.outcome !== 'verified' && clusterResult.outcome !== 'no-op'} role="status">
+            <strong>{clusterText[clusterResult.outcome]}:</strong> {clusterResult.message}
+          </span>
+        {:else if link.cluster?.blocked}
+          <span class="os-cluster-result warn" role="status">{link.cluster.blocked}</span>
         {/if}
       </li>
       {/if}
+
+      <style>
+        .os-cluster-result { flex: 1 0 100%; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+        .os-cluster-result.warn { color: var(--warn); }
+      </style>
     {/each}
     {/if}
   </ul>

@@ -983,29 +983,28 @@ behaviours of the Sessions tab (the Local env / Feature env features 4.13 left o
   of the env folder (never env.json, secrets, logs), names `localhost:<B's port>`. Bounded (4000 files, 200 kB each, build
   folders skipped) and cached 30 s. They show as `auto` links (a "detected" chip, a tooltip saying where) with no buttons,
   and never when env.json already declares the pair.
-- **Check scripts** (`check` on a configmap link, `runCheckScript`): a read-only `.ps1`/`.sh`/`.js` the Feature env
-  session writes next to env.json; it prints the key's current value. The app runs it itself (only a file inside the env
-  folder, no shell, 30 s limit, `LocalEnvDeps.runScript` injected in tests), compares the value with `value`, and shows
-  the link live ("live" chip; "check failed" falls back to the recorded reading and says so). A run is cached 60 s and
-  starts in the background, so the status never waits for the cluster; `{action: 'check'}` forces all of them. This is
-  the one place the app itself reaches a cluster, through a script the user's agent wrote and tested: the Feature env
-  template (`checkRules`) requires it to be deterministic and read-only (one `kubectl get configmap … -o jsonpath`,
-  explicit kubeconfig and context, no Secrets).
-- **One-click Feature env sessions** (`remote-env.ts`, `POST …/changes/:change/env/session`, `LocalEnvSessionInput`):
-  `find` (the stage's own prompt), `link` / `unlink` of one cluster link (the prompt names the exact ConfigMap key and
-  value, so the click is the confirmation), `refresh` (read the cluster settings that have no check script) and
-  `link-services` (make any one service call any other, with an optional hint). They run as the Feature env stage
-  (`prompt` and `title` override, Kubernetes MCP attached), so the stage must be on for the folder (409 says so).
-  `link`, `unlink` and `link-services` use the current model, effort and context defaults from Settings; `find` and
-  `refresh` keep the stage's saved choices. For a local link, the agent records its file, key and target values in
-  env.json; the file Link/Unlink buttons apply those saved values directly, without starting another agent session.
+- **Feature env setup** (`remote-env.ts`, `POST …/changes/:change/env/session`): Find deployment and Link services
+  use an agent to discover the setting, exact kubectl context, namespace, ConfigMap/key, consuming deployment and
+  two endpoint values. Cluster setup only reads. Local file setup and toggles work as before, including a local
+  service pointing at a remote one.
+- **Approved cluster links** (`cluster-links.ts`, `POST …/changes/:change/env/cluster-link`): review the exact
+  target and both values in the Progress panel, then approve once. A legacy link with no context can use an expressly
+  selected allowed context. Approval is kept in the app's OpenSpec settings, separate from agent-written env.json.
+  It is bound to the proposal, kubeconfig identity and both resource UIDs. Changing the target requires a new review.
+  Workspace kubectl read/write, an allowed non-production context, and Kubernetes permissions are all required.
+  The app does not run agent check scripts for these links or use the current context as a fallback.
+- **Link and Unlink** apply one conditional JSON patch to the key and only restart the deployment that consumes it.
+  The engine validates the existing value, the deployment's reference and the current approval revision. It waits
+  for the matching rollout, not just any ready deployment. On a confirmed rollout failure it restores the prior
+  value only if that config revision and rollout are still its own. A timeout or unknown result is not a reason to
+  roll back. The panel reports config and rollout separately; readiness does not verify runtime requests.
 - **The environment for agents** (`localEnvText`): `env-routes.ts` keeps the last text per change; a tagged session gets
   it with its prompt (a snapshot, `envGuidance`), `openspec_status` and the orchestrator's child-finished reports carry a
   fresh one in the digest (probe given up after 4 s, 1200 characters). Nothing is told until an env.json exists.
 - **Next steps:** tagged sessions and the orchestrator are told to offer "Local env" once runnable code exists and before
   any commit, push or pull request.
 - **UI:** the section has MAI's two tabs, **Local** and **Feature env** (a dot per tab, a spinner while a Feature env
-  session works), the Find deployment / Cluster settings / Link services buttons, Link and Unlink on cluster links, and
+  session works), the Find deployment / Read cluster / Link services buttons, target review and one-click Link/Unlink, and
   stays visible when only the Feature env stage is on. Not ported: grouping services by repo, copy buttons and VS Code
   / folder shortcuts (howlness has its own Source control and Artifacts surfaces).
 

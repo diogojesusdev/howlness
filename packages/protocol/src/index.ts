@@ -832,7 +832,7 @@ export interface LocalEnvLink {
   repo: string | null;
   status: 'linked' | 'unlinked' | 'unknown';
   detail: string;
-  /** The app can flip it (a file link); a cluster link only changes inside an agent session. */
+  /** The local file action can flip this link. OpenSpec cluster actions use `cluster`. */
   canToggle: boolean;
   canUnlink: boolean;
   toRemote: boolean;
@@ -847,6 +847,36 @@ export interface LocalEnvLink {
   checkFailed: boolean;
   /** Why the last reading failed, when it did: an expired cluster login, no kubectl, no connection, or something else. */
   checkIssue?: 'login' | 'tool' | 'network' | 'other' | null;
+  cluster?: {
+    /** Current revision of the saved operator approval, or null when the target needs review. */
+    approval: string | null;
+    blocked: string | null;
+    result: FeatureLinkResult | null;
+  };
+}
+
+export interface FeatureLinkTarget {
+  context: string;
+  namespace: string;
+  configmap: string;
+  key: string;
+  deployment: string;
+  value: string;
+  unlinkValue: string;
+}
+
+export interface FeatureLinkReview {
+  confirmation: string;
+  target: FeatureLinkTarget;
+  apiServer: string;
+}
+
+export interface FeatureLinkResult {
+  outcome: 'approved' | 'verified' | 'no-op' | 'refused' | 'rolled-back' | 'unresolved';
+  config: 'linked' | 'unlinked' | 'unknown';
+  rollout: 'ready' | 'failed' | 'unknown' | 'not-started';
+  message: string;
+  at: string;
 }
 
 /**
@@ -927,12 +957,11 @@ export interface WorkspaceRunInput {
  * `POST …/changes/:change/env/session`: starts a Feature env session for one
  * clear job (the click is the confirmation of exactly that change).
  * - `find`: find the change's feature-branch deployment and describe it;
- * - `link` / `unlink`: set a cluster link (`link` = its index in env.json) or set it back;
- * - `refresh`: read the cluster settings of the links without a check script;
- * - `link-services`: make `from` call `to`, whatever the two are, with an optional `note`.
+ * - `refresh`: read cluster settings for discovery;
+ * - `link-services`: discover a cluster setting, or set up the local file so `from` can call `to`.
  */
 export interface LocalEnvSessionInput {
-  kind: 'find' | 'link' | 'unlink' | 'refresh' | 'link-services';
+  kind: 'find' | 'refresh' | 'link-services';
   link?: number;
   from?: string;
   to?: string;

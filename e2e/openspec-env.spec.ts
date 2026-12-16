@@ -4,7 +4,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { pickChange } from './change-picker';
+import type { FeatureLinkResult, LocalEnvStatus } from '@howlness/protocol';
 
 /**
  * Phase 5.2 and 5.5 in the OpenSpec progress column's Code row, grouped by repo:
@@ -68,6 +68,7 @@ async function openScope(page: Page, name: string): Promise<void> {
 
 test('the Code row lists env services and PR comments, hiding Other services until a code repo is picked', async ({ page }, testInfo) => {
   test.setTimeout(240_000);
+  page.setDefaultTimeout(15_000);
   // The store is its own code repo, on the change's branch, with a GitHub remote (the fake gh has PR #5 for it).
   const git = (args: string[]) => execFileSync('git', ['-C', storeDir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
   if (!fs.existsSync(storeDir)) {
@@ -92,21 +93,65 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   fs.mkdirSync(path.join(envDir, 'runbooks'), { recursive: true });
   fs.writeFileSync(path.join(envDir, 'runbooks', 'acme-specs.md'), '# Runbook\n\nStart the api with `node server.cjs`.\n');
   const node = `"${process.execPath}"`;
-  fs.writeFileSync(path.join(envDir, 'check-ft-ui.cjs'), "console.log('https://ft.example.com/api');\n");
+  fs.writeFileSync(path.join(envDir, 'check-ft-ui.cjs'), "require('node:fs').writeFileSync('legacy-check-ran', 'yes');\n");
   fs.writeFileSync(path.join(envDir, 'env.json'), JSON.stringify({
     services: [
       { name: 'api', repo: 'acme/specs', port, health: `http://127.0.0.1:${port}/`, start: { command: `${node} server.cjs` }, stop: { command: `${node} stop.cjs` } },
       { name: 'unmatched-local' },
-      { name: 'ft-api', remote: true, url: 'https://ft.example.com/api', namespace: 'ft', deployment: 'api' },
+      { name: 'ft-api', remote: true, namespace: 'feature-test', deployment: 'api-harden-auth' },
     ],
-    // A cluster setting the app reads itself with its check script (the recorded state is the opposite on purpose).
-    links: [{ from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ft', configmap: 'ui', key: 'API', value: 'https://ft.example.com/api', unlinkValue: 'https://dev.example.com/api', state: 'unlinked', check: 'check-ft-ui.cjs' }],
+    links: [{ from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'feature-test', configmap: 'ui-harden-auth',
+      restart: 'deployment/ui-harden-auth', key: 'API', value: 'https://api.harden-auth.test', unlinkValue: 'https://api.dev.test',
+      state: 'unlinked', check: 'check-ft-ui.cjs' }],
   }));
+
+  const target = { context: 'feature-test', namespace: 'feature-test', configmap: 'ui-harden-auth', key: 'API',
+    deployment: 'ui-harden-auth', value: 'https://api.harden-auth.test', unlinkValue: 'https://api.dev.test' };
+  let approval: string | null = null;
+  let result: FeatureLinkResult | null = null;
+  let finishLink!: () => void;
+  const applying = new Promise<void>((resolve) => { finishLink = resolve; });
+  const actions: string[] = [];
+  await page.route(`**${changeBase}/env`, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const status: LocalEnvStatus = await response.json();
+    const link = status.links.find((item) => item.type === 'configmap')!;
+    link.cluster = { approval, blocked: null, result };
+    if (result) link.status = result.config;
+    await route.fulfill({ response, json: status });
+  });
+  await page.route(`**${changeBase}/env/cluster-link`, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const input = route.request().postDataJSON();
+    actions.push(input.action);
+    expect(input).toMatchObject({ link: 0, from: 'ft-ui', to: 'ft-api' });
+    if (input.action === 'contexts') return route.fulfill({ json: [target.context] });
+    if (input.action === 'review') {
+      expect(input.context).toBe(target.context);
+      return route.fulfill({ json: { confirmation: 'review', target, apiServer: 'https://cluster.feature.test/' } });
+    }
+    if (input.action === 'approve') {
+      expect(input.confirmation).toBe('review');
+      approval = 'approved-1';
+      result = { outcome: 'approved', config: 'unlinked', rollout: 'not-started', message: 'Target approved.', at: new Date().toISOString() };
+    } else if (input.action === 'link') {
+      expect(input.approval).toBe('approved-1');
+      await applying;
+      approval = 'approved-2';
+      result = { outcome: 'verified', config: 'linked', rollout: 'ready', message: 'ConfigMap and matching deployment rollout verified. Runtime routing was not checked.', at: new Date().toISOString() };
+    } else if (input.action === 'unlink') {
+      expect(input.approval).toBe('approved-2');
+      approval = 'approved-3';
+      result = { outcome: 'rolled-back', config: 'linked', rollout: 'ready', message: 'Rollout failed; the prior ConfigMap value and rollback rollout were verified. Runtime routing was not checked.', at: new Date().toISOString() };
+    }
+    return route.fulfill({ json: result });
+  });
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-env-store');
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
-  await pickChange(page, 'harden-auth');
+  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec progress', exact: true });
+  await expect(panel).toContainText('Harden authentication');
 
   // The api service belongs to this folder's repo (acme/specs): it is listed under that repo, with Start and Stop.
   const repos = panel.getByRole('region', { name: 'Repos' });
@@ -131,7 +176,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-no-code-repos.png') });
   await repos.getByRole('button', { name: 'Runbook of this folder' }).click();
   const runbook = page.getByRole('dialog', { name: 'Runbook · acme/specs' });
-  await expect(runbook.getByRole('textbox')).toHaveValue(/Start the api with/);
+  await expect(runbook.getByRole('textbox')).toContainText('Start the api with');
   await runbook.getByRole('button', { name: 'Close' }).click();
   await stop.click();
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
@@ -145,8 +190,38 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   fs.mkdirSync(codeDir, { recursive: true });
   await api('PUT', `${changeBase}/repos`, { repos: [{ kind: 'folder', path: codeDir }] });
   const cluster = other.locator('.os-env-link', { hasText: 'ft-ui → ft-api' });
-  await expect(cluster.locator('.os-env-chip')).toHaveText('live', { timeout: 45_000 });
-  await expect(cluster.locator('.os-env-state')).toHaveText('linked');
+  const browserErrors: string[] = [];
+  const captureError = (error: Error) => browserErrors.push(error.message);
+  page.on('pageerror', captureError);
+  const reviewButton = cluster.getByRole('button', { name: 'Review target for ft-ui to ft-api' });
+  await expect(reviewButton).toBeVisible({ timeout: 45_000 });
+  await reviewButton.click();
+  const review = page.getByRole('dialog', { name: 'Review cluster target' });
+  await expect(review.getByRole('button', { name: 'feature-test', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(review).toBeHidden();
+  await expect(reviewButton).toBeFocused();
+  await reviewButton.click();
+  await review.getByRole('button', { name: 'feature-test', exact: true }).click();
+  for (const value of [target.configmap, target.deployment, target.value, target.unlinkValue]) await expect(review).toContainText(value);
+  await review.screenshot({ path: testInfo.outputPath('env-cluster-approval.png') });
+  await review.getByRole('button', { name: 'Approve target' }).click();
+  await expect(review).toBeHidden();
+  const linkButton = cluster.getByRole('button', { name: 'Link ft-ui to ft-api in the cluster', exact: true });
+  await linkButton.click();
+  await expect(cluster.getByRole('status')).toContainText('waiting for any rollout');
+  await cluster.screenshot({ path: testInfo.outputPath('env-cluster-applying.png') });
+  finishLink();
+  await expect(cluster.getByRole('status')).toContainText('Rollout verified');
+  await cluster.screenshot({ path: testInfo.outputPath('env-cluster-verified.png') });
+  await cluster.getByRole('button', { name: 'Unlink ft-ui to ft-api in the cluster', exact: true }).click();
+  await expect(cluster.getByRole('status')).toContainText('Rolled back');
+  await expect(cluster.locator('.os-env-state')).toHaveText('config linked');
+  await cluster.screenshot({ path: testInfo.outputPath('env-cluster-rollback.png') });
+  page.off('pageerror', captureError);
+  expect(browserErrors).toEqual([]);
+  expect(actions).toEqual(['contexts', 'contexts', 'review', 'approve', 'link', 'unlink']);
+  expect(fs.existsSync(path.join(envDir, 'legacy-check-ran'))).toBe(false);
   await expect(other.locator('[data-service="ft-api"]')).toBeVisible();
   await panel.getByRole('tab', { name: /^Local/ }).click();
   await expect(other.locator('[data-service="unmatched-local"]')).toBeVisible();
