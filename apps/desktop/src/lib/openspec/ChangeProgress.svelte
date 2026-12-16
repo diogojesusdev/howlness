@@ -6,9 +6,9 @@ import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol
 import { store } from '../store.svelte';
 import Spinner from '../components/Spinner.svelte';
 import QuickArchive from './QuickArchive.svelte';
-import StageDialog from './StageDialog.svelte';
+
 import StepMenu, { type StepMenuItem } from './StepMenu.svelte';
-import { checkNames, ChangeWatch, setReviewOverride, startNext } from './openspec.svelte';
+import { checkNames, ChangeWatch, openStageDraft, setReviewOverride, startNext } from './openspec.svelte';
 import { actionHint, menuActions, STEPS, stepState, stepSub } from './steps';
 
 /**
@@ -56,17 +56,15 @@ $effect(() => {
 });
 
 const detail = $derived(given !== undefined ? given : watch.detail);
-let dialog = $state<string | null>(null);
 let startingNext = $state(false);
 /** The Quick archive confirmation, asked from the Archive step's menu. */
 let quickArchive = $state(false);
 
-// A question or a dialog belongs to the change it was asked for: another change starts without them.
+// The Quick archive question belongs to the change it was asked for: another change starts without it.
 $effect(() => {
   void scopeKey;
   void changeKey;
   quickArchive = false;
-  dialog = null;
 });
 
 const nextAction = $derived(detail?.next ? detail.actions.find((action) => action.name === detail.next!.name) ?? null : null);
@@ -76,10 +74,13 @@ function openSession(sessionId: string) {
   void store.openSession(scopeId, sessionId);
 }
 
-/** A stage of a step's menu: open its session while it runs, else the dialog that starts it. */
+/**
+ * A stage of a step's menu: open its session while it runs, else put its composed prompt in the draft composer (the
+ * engine builds it; nothing is created until the user sends it).
+ */
 function pick(action: StageAction) {
   if (action.running) openSession(action.running.sessionId);
-  else if (action.enabled) dialog = action.name;
+  else if (action.enabled) void openStageDraft(scopeId, detail!.id, action.name).catch((error) => store.toast('error', error instanceof Error ? error.message : String(error)));
 }
 
 function menuItems(step: OpenSpecStep): StepMenuItem[] {
@@ -111,14 +112,9 @@ function menuItems(step: OpenSpecStep): StepMenuItem[] {
   return items;
 }
 
-/** Next starts the stage straight away, unless it would repeat work: then the dialog asks first. */
+/** Next, like every stage button: a stage opens its prompt in the composer (a repeat run says so on the marker). */
 async function runNext() {
   if (!detail?.next?.enabled || startingNext || nextAction?.running) return;
-  // The checks are a run of their own; a stage that would repeat earlier work asks first.
-  if (nextAction?.followUp && !detail.next.checks) {
-    dialog = detail.next.name;
-    return;
-  }
   startingNext = true;
   try {
     await startNext(scopeId, detail);
@@ -208,7 +204,4 @@ async function setOverride(on: boolean) {
     {/if}
     {#if after}{@render after(detail)}{/if}
   </div>
-  {#if dialog}
-    <StageDialog {scopeId} change={detail.id} stage={dialog} onClose={() => (dialog = null)} />
-  {/if}
 {/if}

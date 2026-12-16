@@ -5,7 +5,7 @@ import { api } from '../api';
 import { applyCapability } from '../capabilityApply';
 import { nextStepsTitle, planSelection, planStep, stepPreview, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
-import { fetchChange, startNext, startStage } from '../openspec/openspec.svelte';
+import { fetchChange, openStageDraft, startNext } from '../openspec/openspec.svelte';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -62,7 +62,8 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       });
       return;
     case 'stage':
-      await startStage(store.scopeId ?? '', changeOf(effect), effect.stage);
+      // A stage prompt is edited before it starts: the composer holds it, nothing is created yet.
+      await openStageDraft(store.scopeId ?? '', changeOf(effect), effect.stage);
       return;
     case 'stage_next': {
       const change = changeOf(effect);

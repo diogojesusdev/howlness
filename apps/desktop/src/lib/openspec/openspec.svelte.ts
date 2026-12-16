@@ -64,7 +64,8 @@ export async function startNext(scopeId: string, detail: ChangeDetail): Promise<
   const next = detail.next;
   if (!next) throw new Error('Nothing is left to start for this change.');
   if (!next.checks) {
-    await startStage(scopeId, detail.id, next.name);
+    // A stage: its prompt goes to the composer to be edited first, like every other stage button.
+    await openStageDraft(scopeId, detail.id, next.name);
     return;
   }
   // A check may have no stage button of its own (the merged Code quality + Code review run): it can start when the
@@ -341,6 +342,24 @@ async function landOn(scopeId: string, session: SessionSummary): Promise<void> {
   store.upsertSession(session);
   await store.openSession(scopeId, session.id);
   void store.refreshState();
+}
+
+/**
+ * A stage button: compose the prompt now (the engine's `preview`), put it in the draft composer to be edited, and start
+ * nothing. The session, its stage tag and the engine's gates all happen when the user sends it.
+ */
+export async function openStageDraft(scopeId: string, change: string, stage: string): Promise<void> {
+  const preview = await previewStage(scopeId, change, stage);
+  store.openStageDraft({
+    scopeId,
+    change,
+    stage,
+    prompt: preview.prompt,
+    fullPrompt: preview.fullPrompt,
+    followUp: preview.followUp?.reason ?? null,
+    enabled: preview.enabled,
+    waitText: preview.waitText,
+  });
 }
 
 /** What the right side of the OpenSpec tab shows. */

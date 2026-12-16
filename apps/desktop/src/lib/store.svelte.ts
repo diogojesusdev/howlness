@@ -1158,6 +1158,7 @@ class Store {
     this.scopeId = id;
     this.sessionId = null;
     this.draft = null;
+    this.stageDraft = null;
     // Settings are per workspace: the section a folder opens on is its own (a folder without OpenSpec has no stages).
     this.scopeSettingsSub = 'stages';
     const scope = this.app?.scopes.find((entry) => entry.id === id);
@@ -1208,6 +1209,8 @@ class Store {
   }
 
   async selectSession(id: string | null): Promise<void> {
+    // A pending stage draft belongs to the draft composer: opening a session (or none) leaves it behind.
+    this.stageDraft = null;
     if (!id) {
       this.draft = null;
       this.resetChat();
@@ -1340,6 +1343,7 @@ class Store {
 
   newSessionDraft(): void {
     if (!this.scopeId) return;
+    this.stageDraft = null;
     this.draftChange = null;
     this.sessionId = null;
     this.resetChat();
@@ -1534,9 +1538,78 @@ class Store {
 
   cancelDraft(): void {
     this.draft = null;
+    this.stageDraft = null;
+  }
+
+  /**
+   * A stage whose prompt sits in the draft composer. Nothing exists until it is sent: the session, its stage tag and
+   * the engine's gates all happen at send time, through the stage endpoint (which builds the follow-up when the stage
+   * already ran). Abandoning the draft leaves nothing behind.
+   */
+  stageDraft = $state<{
+    scopeId: string;
+    change: string;
+    stage: string;
+    /** Why a follow-up is sent, when the stage already ran; null for the first run. */
+    followUp: string | null;
+    /** The full prompt, kept so the marker can switch back from the follow-up without another preview. */
+    fullPrompt: string;
+    /** The prompt of the mode showing (the follow-up's, or the full one after the switch). */
+    prompt: string;
+    full: boolean;
+    enabled: boolean;
+    waitText: string | null;
+  } | null>(null);
+
+  /** Opens the draft composer with a stage's composed prompt in it, ready to edit and send. */
+  openStageDraft(input: { scopeId: string; change: string; stage: string; prompt: string; fullPrompt: string; followUp: string | null; enabled: boolean; waitText: string | null }): void {
+    this.stageDraft = { ...input, full: false };
+    this.draftChange = null;
+    this.draft = { scopeId: input.scopeId };
+    this.sessionId = null;
+    this.tab = 'workspace';
+    this.scopeView = 'sessions';
+    this.composerPrefill = { sessionId: null, text: input.prompt };
+  }
+
+  /** The dialog's "Full prompt instead" switch, kept as a control on the marker. */
+  setStageDraftFull(full: boolean): void {
+    const current = this.stageDraft;
+    if (!current || current.full === full) return;
+    this.stageDraft = { ...current, full, prompt: full ? current.fullPrompt : current.prompt };
+    // The prompt in the composer follows the mode, so an edit made in one is not silently sent as the other.
+    this.composerPrefill = { sessionId: null, text: this.stageDraft.prompt };
   }
 
   // ---------- session actions ----------
+
+  /**
+   * Sends the pending stage draft: the edited text goes to the stage endpoint, which tags the session with its stage and
+   * builds the follow-up when the stage already ran. Nothing of a stage start happens before this call.
+   */
+  async startStageDraft(text: string): Promise<SessionSummary | null> {
+    const pending = this.stageDraft;
+    if (!pending) return null;
+    const prompt = text.trim();
+    if (!prompt) return null;
+    const { session } = await api.post<{ session: SessionSummary }>(
+      `/api/scopes/${encodeURIComponent(pending.scopeId)}/openspec/changes/${encodeURIComponent(pending.change)}/stages/${encodeURIComponent(pending.stage)}`,
+      {
+        prompt,
+        ...(pending.followUp && !pending.full ? { followUp: true } : {}),
+        presetId: this.picks.presetId,
+        model: this.picks.model,
+        thinking: this.picks.thinking,
+        ...(this.backend === 'copilot' ? { contextTier: this.picks.contextTier } : { contextLimit: this.picks.contextLimit }),
+      },
+    );
+    this.stageDraft = null;
+    this.draft = null;
+    this.upsertSession(session);
+    void this.refreshState();
+    await this.selectSession(session.id);
+    return session;
+  }
 
   async createSession(payload: {
     prompt: string;
@@ -1552,6 +1625,11 @@ class Store {
   }): Promise<void> {
     if (!this.scopeId) throw new Error('No workspace selected.');
     const scopeId = this.scopeId;
+    // A pending stage draft is sent as that stage, not as a plain session: the engine build and its tags apply.
+    if (this.stageDraft && this.stageDraft.scopeId === scopeId && payload.prompt) {
+      const started = await this.startStageDraft(payload.prompt);
+      if (started) return;
+    }
     const model = payload.model ?? this.picks.model;
     // The saved default model is an OpenRouter ref; never send it to the Copilot backend.
     const backendModel = this.backend === 'copilot' && model && !model.startsWith('copilot/') ? null : model;

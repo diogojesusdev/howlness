@@ -33,6 +33,7 @@ import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
 import Composer from './Composer.svelte';
+import StageDraftMarker from './StageDraftMarker.svelte';
 import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
@@ -1837,6 +1838,7 @@ const kindLabel = $derived(session && !lead
       {#if !draft && session && beforeComposer}
         {@render beforeComposer(session, (text) => send(text, []))}
       {/if}
+      {#if draft}<StageDraftMarker />{/if}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
         <Composer bind:this={composerBox} busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
