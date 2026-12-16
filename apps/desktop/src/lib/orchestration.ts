@@ -323,9 +323,10 @@ export const isOrchestrator = (session: Pick<SessionSummary, 'kind' | 'presetId'
 
 /**
  * Where "Back" goes from a session: the session that started it (`launchedBy`), or else the orchestrator
- * that last messaged it (`messagedBy`). Null when neither is known or still exists.
+ * that last messaged it (`messagedBy`). The workspace orchestrator is a navigation root and has no Back link.
  */
 export function parentOf(session: SessionSummary, sessions: SessionSummary[]): { session: SessionSummary; orchestrator: boolean } | null {
+  if (leadRole(session) === 'orchestrator') return null;
   for (const id of [session.launchedBy, session.messagedBy]) {
     if (!id || id === session.id) continue;
     const parent = sessions.find((item) => item.id === id);

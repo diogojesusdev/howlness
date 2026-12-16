@@ -6,7 +6,7 @@ const TOKEN = 'e2e-token';
 const workspace = process.env.E2E_WORKSPACE!;
 const scopeName = path.basename(workspace);
 
-interface Summary { id: string; title: string; state: string; hasQuestions?: boolean; lastResult?: string | null; launchedBy?: string | null }
+interface Summary { id: string; title: string; state: string; hasQuestions?: boolean; lastResult?: string | null; launchedBy?: string | null; messagedBy?: string | null }
 
 async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   const response = await fetch(`${ENGINE}${url}`, {
@@ -30,10 +30,17 @@ test.beforeEach(async ({ page }) => {
 test('an orchestrator shows the sessions it launched with their state, and opens one', async ({ page }) => {
   test.setTimeout(180_000);
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: workspace });
-  // An idle session the orchestrator will message, and a coordinator that messages it and starts another one.
-  const helper = await api<Summary>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'Look around', title: 'Helper' });
-  await expect.poll(async () => (await sessions()).find((item) => item.id === helper.id)?.lastResult ?? null, { timeout: 60_000 }).toBeTruthy();
   const { session: orchestrator } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/orchestrator`, {});
+  const helper = await api<Summary>('POST', `/api/scopes/${scope.id}/sessions`, {
+    prompt: call('message_session', { session_id: orchestrator.id, text: 'Ready to help.' }),
+    title: 'Helper',
+  });
+  await expect.poll(async () => {
+    const list = await sessions();
+    const lead = list.find((item) => item.id === orchestrator.id);
+    return lead?.messagedBy === helper.id && lead.state === 'idle'
+      && list.find((item) => item.id === helper.id)?.state === 'idle';
+  }, { timeout: 60_000 }).toBe(true);
   await api('POST', `/api/sessions/${orchestrator.id}/message`, {
     text: [
       call('message_session', { session_id: helper.id, text: '[ask] which approach' }),
@@ -56,8 +63,8 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   if (await showSessions.isVisible()) await showSessions.click();
 
   // The orchestrator is a card of its own above the sessions, never one of them; the sessions it launched sit under it.
-  const scopeNode = page.locator('.hz-scope-node', { has: page.getByRole('group', { name: scopeName, exact: true }) });
-  const orchestratorCard = scopeNode.locator('.ws-card.ws-lead', { hasText: 'Orchestrator' });
+  const scopeNode = page.locator('.hz-scope-node', { has: page.getByRole('button', { name: `New session in ${scopeName}`, exact: true }) });
+  const orchestratorCard = scopeNode.getByRole('button', { name: `Open the orchestrator of ${scopeName}` });
   await expect(orchestratorCard).toBeVisible({ timeout: 20_000 });
   await expect(scopeNode.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: /^Orchestrator$/ }) })).toHaveCount(0);
   const railLaunched = scopeNode.locator('.ws-launched.lead-orchestrator');
@@ -69,6 +76,7 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   const badge = page.locator('.hl-lead-badge');
   await expect(badge).toContainText('orchestrator');
   await expect(page.locator('h2.hl-session-title')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Back to / })).toHaveCount(0);
 
   // What it started or messaged sits in a folded header strip (e25d2a6 dropped the waiting line above it).
   // The toggle sits on the role line beside the badge; its rows open in the strip under the header.

@@ -180,6 +180,16 @@ describe('parentOf (Back to orchestrator)', () => {
     expect(parentOf(session('c', { launchedBy: 'gone', messagedBy: 'orch' }), all)?.session.id).toBe('orch');
   });
 
+  it('does not give the workspace orchestrator a Back link when a worker messages it', () => {
+    const worker = session('worker', { launchedBy: 'orch' });
+    expect(parentOf({ ...orchestrator, messagedBy: worker.id }, [...all, worker])).toBeNull();
+  });
+
+  it('still links a change master back to the workspace orchestrator that messaged it', () => {
+    const master = session('master', { kind: 'orchestrator', openspec: { change: 'c1', stage: null }, messagedBy: 'orch' });
+    expect(parentOf(master, all)?.session).toBe(orchestrator);
+  });
+
   it('is null with no parent, a missing one, or itself', () => {
     expect(parentOf(session('c'), all)).toBeNull();
     expect(parentOf(session('c', { launchedBy: 'gone' }), all)).toBeNull();
