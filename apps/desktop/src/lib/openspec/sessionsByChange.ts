@@ -26,7 +26,7 @@ export function sessionsByChange(
   const byChange = new Map<string, SessionSummary[]>();
   const other: SessionSummary[] = [];
   const byId = new Map(everySession.map((session) => [session.id, session]));
-  // A session a change master launched is drawn once, in that master's "Launched by the change master" block: an
+  // A session a change master launched is drawn once, in that master's launched block: an
   // untagged one (a Developer session, say) must not show again under "Other".
   const underMaster = new Set<string>();
   const masterChangeOf = new Map<string, string>();

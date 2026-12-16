@@ -491,13 +491,11 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-result-link:hover { border-color: var(--primary); }
 .ws-earlier-head { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .ws-launched { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0 0 2px 12px; padding-left: 14px; --launched-line: rgba(240, 169, 59, 0.6); }
-.ws-launched-head, .ws-launched-row { position: relative; min-width: 0; }
-.ws-launched-head::before, .ws-launched-row::before { content: ""; position: absolute; left: -14px; top: -1px; bottom: -1px; width: 2px; background: var(--launched-line); }
+.ws-launched-row { position: relative; min-width: 0; }
+.ws-launched-row::before { content: ""; position: absolute; left: -14px; top: -1px; bottom: -1px; width: 2px; background: var(--launched-line); }
 .ws-launched-row::after { content: ""; position: absolute; left: -14px; top: 50%; width: 10px; height: 2px; background: var(--launched-line); }
 .ws-launched-row:last-child::before { bottom: 50%; }
-.ws-launched-head { display: flex; align-items: center; gap: 6px; padding: 1px 0; line-height: 14px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--primary); }
-.ws-launched-count { color: var(--muted); }
-/* The launched block is the guide line and its label, with the rows plain: no filled box under them. */
+/* The launched block is the guide line, with the rows plain: no filled box under them and no heading. */
 .ws-launched-row { display: flex; align-items: center; gap: 6px; padding: 0 6px; line-height: 16px; border: 1px solid transparent; border-width: 1px 1px 0; cursor: pointer; }
 .ws-launched-row:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transparent); }
 .ws-launched-row.selected { border-color: var(--primary); background: var(--surface-chosen); }
@@ -563,8 +561,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-lead-name { color: var(--lead-text); }
 .ws-launched.lead-orchestrator { --launched-line: color-mix(in srgb, var(--lead-orchestrator) 70%, transparent); }
 .ws-launched.lead-master { --launched-line: color-mix(in srgb, var(--lead-master) 70%, transparent); }
-.ws-launched.lead-orchestrator .ws-launched-head { color: var(--lead-orchestrator-text); }
-.ws-launched.lead-master .ws-launched-head { color: var(--lead-master-text); }
 .ws-stage-tag.ws-lead-tag { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 65%, transparent); background: color-mix(in srgb, var(--lead-orchestrator) 14%, transparent); }
 .ws-stage-tag.ws-lead-tag.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 65%, transparent); background: color-mix(in srgb, var(--lead-master) 14%, transparent); }
 .ws-clear-confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 6px; border: 1px solid var(--error); background: #181113; }

@@ -112,12 +112,6 @@ const activate = (item: SessionSummary) => {
 
 {#if block.length > 0}
   <div class={`ws-launched ${master ? 'lead-master' : 'lead-orchestrator'}`} role="group" aria-label={`Sessions launched by the ${label.toLowerCase()}, and their sub-agents`}>
-    <div class="ws-launched-head">
-      <!-- A lead with no launches yet still shows the sub-agents it spawned: they run inside it, not at workspace level. -->
-      <span>{launched.length ? `↳ Launched by the ${label.toLowerCase()}` : `↳ Sub-agents of the ${label.toLowerCase()}`}</span>
-      <!-- Only what it launched counts here: a sub-agent is a worker of a session, not another launch. -->
-      {#if launched.length}<span class="ws-launched-count">{launched.length}</span>{/if}
-    </div>
     {#each block as row (row.session.id)}
       {@const item = row.session}
       {@const stage = item.openspec?.stage ?? null}

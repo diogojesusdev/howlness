@@ -1031,7 +1031,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const sessions = (query.trim() ? all.filter((session) => matches(session.title)) : all).filter((session) => !inLeadBlock.has(session.id))}
       {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
       {@const underOrchestrator = new Set(orchestrator ? launchedSessions(orchestrator, store.app?.sessions ?? []).map((session) => session.id) : [])}
-      <!-- A session the orchestrator launched is drawn once, in its "Launched by the orchestrator" block: not again in a
+      <!-- A session the orchestrator launched is drawn once, in its launched block: not again in a
            change's group or in "Other". -->
       {@const groups = railGroups(scope, sessions.filter((session) => !underOrchestrator.has(session.id)))}
       {@const inGroups = new Set((groups ?? []).filter(groupShown).flatMap((group) => (group.archived ?? []).map((session) => session.id)))}
