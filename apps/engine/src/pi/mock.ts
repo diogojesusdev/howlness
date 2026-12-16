@@ -185,7 +185,10 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   }
   const last = [...messages].reverse().find((message) => message.role === 'user');
   // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
-  const text = (textOf(last?.content) ?? '').replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '');
+  // The session mode's own paragraph leads the prompt and is not the user's message either.
+  const text = (textOf(last?.content) ?? '')
+    .replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '')
+    .replace(/^\s*Session mode: [A-Z]+\.[^\n]*\n\n/, '');
   const lastMessage = messages[messages.length - 1];
   const hasToolResult = lastMessage?.role === 'tool';
   const toolResults = messages.filter((message) => message.role === 'tool').length;
