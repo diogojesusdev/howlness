@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
@@ -20,6 +21,21 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
 
 const sessions = async () => (await api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;
 const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
+
+async function headerBack(page: Page, label: string) {
+  const back = page.getByRole('button', { name: label, exact: true });
+  await expect(back).toHaveCount(1);
+  await expect(back).toBeVisible();
+  expect(await back.evaluate((button) => {
+    const header = button.closest('.ws-chat-head');
+    const log = header?.parentElement?.querySelector('[role="log"]');
+    if (!header || !log) return false;
+    const rect = button.getBoundingClientRect();
+    return rect.bottom <= log.getBoundingClientRect().top
+      && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('button') === button;
+  })).toBe(true);
+  return back;
+}
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(({ port, token }) => {
@@ -87,15 +103,51 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   await expect(launched.locator('.hl-launched-row', { hasText: 'Helper' })).toContainText('Waiting for your answer');
   await expect(launched.locator('.hl-launched-row.needs')).toHaveCount(1);
 
-  // A click opens the session; Back returns to the orchestrator.
+  // A click opens the session; the header control returns to the orchestrator.
   await notesRow.click();
   await expect(page.locator('h2.hl-session-title')).toHaveText('Release notes');
-  await page.getByRole('button', { name: /Back to orchestrator/ }).click();
+  const back = await headerBack(page, 'Back to orchestrator');
+  await back.press('Enter');
   await expect(badge).toContainText('orchestrator');
+  await expect(page.getByRole('group', { name: 'Orchestrator', exact: true })).toBeFocused();
 
   // A lead cannot be deleted or archived, only cleared: its menu button says so.
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: /^Clear/ })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /^Delete/ })).toHaveCount(0);
   await expect(page.getByRole('menuitem', { name: /^Archive/ })).toHaveCount(0);
+});
+
+test('a narrow chat can return to its change master without covering the conversation', async ({ page }) => {
+  test.setTimeout(120_000);
+  const root = path.join(path.dirname(workspace), 'chat-navigation-spec');
+  fs.cpSync(path.resolve('apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store'), root, { recursive: true });
+  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: root });
+  const { session: master } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/openspec/changes/harden-auth/change-master`, {});
+  await api('POST', `/api/sessions/${master.id}/message`, {
+    text: call('start_session', { title: 'Verify the new sign-in journey', prompt: `[links] ${master.id}`, worktree: false }),
+  });
+  const child = () => sessions().then((list) => list.find((item) => item.launchedBy === master.id));
+  await expect.poll(async () => (await child())?.state).toBe('idle');
+  const opened = (await child())!;
+  await page.addInitScript(({ scopeId, sessionId }) => {
+    localStorage.setItem('howlness.scope', scopeId);
+    localStorage.setItem(`howlness.session.${scopeId}`, sessionId);
+  }, { scopeId: scope.id, sessionId: opened.id });
+
+  await page.setViewportSize({ width: 1050, height: 780 });
+  await page.goto('/');
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await expect(log.getByRole('group', { name: 'Related sessions', exact: true })).toBeVisible();
+  const back = await headerBack(page, 'Back to change master');
+  await expect(back.locator('.hl-return-context')).toBeHidden();
+  await page.getByRole('button', { name: 'Rename this session', exact: true }).press('Shift+Tab');
+  await expect(back).toBeFocused();
+  await back.press('Space');
+  await expect(page.getByRole('group', { name: 'Change master: harden-auth', exact: true })).toBeFocused();
+  await expect(back).toHaveCount(0);
+
+  await page.getByRole('button', { name: `New session in ${path.basename(root)}`, exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^New session ·/ })).toBeVisible();
+  await expect(page.locator('.ws-chat-head').getByRole('button', { name: /^Back to / })).toHaveCount(0);
 });
