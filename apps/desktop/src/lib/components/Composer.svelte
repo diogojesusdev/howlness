@@ -240,7 +240,9 @@ function stored(name: string) {
 </div>
 
 <style>
-  .ws-composer { padding: 8px 8px 4px; gap: 4px; }
+  /* The left edge is only text, so it needs less room than the right, where Send and the pickers end: 4px in,
+     8px out, and 2px of bottom gutter. */
+  .ws-composer { padding: 8px 8px 2px 4px; gap: 4px; }
 
   /* The writing area takes the row and the column of buttons ends it, so a typed line never runs over or under
      them. The pickers keep their own row (as wide as the box), the meta line closes the column under the buttons. */
