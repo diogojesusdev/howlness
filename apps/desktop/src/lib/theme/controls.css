@@ -1,7 +1,6 @@
 /* Shared control heights. Anything that sits next to another control uses one of two sizes, so rows line up:
    sm = badges, tags, chips, pills, tiny and icon buttons; md = ordinary buttons and fields.
    Loaded last: it only sets height, vertical padding and alignment, never colour (except the PR chip below). */
-:root { --ctl-sm: 24px; --ctl-md: 30px; }
 
 .pill, .pill.small, .ws-badge, .ws-tag, .ws-chip, .hl-chip, .chip, .kind-badge, .btn-small, .ws-btn-tiny,
 .icon-btn, .ws-btn-icon.ws-btn-tiny {

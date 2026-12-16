@@ -1,3 +1,4 @@
+@import './lib/theme/tokens.css';
 @import './lib/theme/base.css';
 @import './lib/theme/workspace.css';
 @import './lib/theme/reviews.css';

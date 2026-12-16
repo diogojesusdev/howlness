@@ -1,0 +1,50 @@
+/* Design tokens: the one place the app's colours, fonts and shared sizes are defined. Everything else uses
+   var(--token), or a token at some opacity: color-mix(in srgb, var(--token) N%, transparent).
+   lib/theme/tokens.test.ts counts literal colours, font sizes and z-index values elsewhere and refuses new ones. */
+
+:root {
+  --bg: #1f1b18;
+  --bg-2: #1f1b18;
+  --surface: #2b2622;
+  --surface-solid: #2b2622;
+  --surface-hover: #35302a;
+  /* A surface lifted off the panel: the user's own words sit on this one (their prompt bubble), a little above the
+     background without turning into a slab of colour. */
+  --surface-lift: #332e28;
+  /* Selected rows, options and open stage headers: the amber wash on the panel colour, so a thing reads as chosen
+     (the border stays --primary) without going brown. */
+  --surface-selected: color-mix(in srgb, var(--primary) 13%, var(--surface));
+  --border: #4a413a;
+  --border-strong: #6b5f54;
+  --text: #e3d9cc;
+  --muted: #9a8f82;
+  --faint: #7a7064;
+  --primary: #d9a441;
+  --primary-2: #c08a3e;
+  --accent: #e0b865;
+  --ok: #8a9a5b;
+  --warn: #c9962e;
+  --error: #b5533c;
+  --info: #6f8fa0;
+  /* The two lead sessions: the workspace orchestrator (purple) and a change's change master (teal). Gold stays for selection. */
+  --lead-orchestrator: #8c7fd1;
+  --lead-orchestrator-text: #b9aef0;
+  --lead-master: #46b3a3;
+  --lead-master-text: #8fd9cb;
+  --radius: 0;
+  --radius-sm: 0;
+  --shadow: none;
+  --shadow-pop: 4px 4px 0 rgba(0, 0, 0, 0.55);
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+  --sans: var(--field);
+  --field: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --chat: "Source Sans 3 Variable", var(--field);
+  /* Conversation text sizes: what the user types and reads back, and what the agent writes. */
+  --chat-prompt-size: 15px;
+  --chat-agent-size: 15.5px;
+  color-scheme: dark;
+
+  /* Shared control heights: sm = badges, chips, tiny and icon buttons; md = ordinary buttons and fields. */
+  --ctl-sm: 24px;
+  --ctl-md: 30px;
+}

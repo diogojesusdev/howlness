@@ -8,49 +8,6 @@
 @font-face { font-family: 'Source Sans 3 Variable'; font-style: italic; font-display: swap; font-weight: 200 900; src: url(/fonts/source-sans-3-latin-ext-wght-italic.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
 @font-face { font-family: 'Source Sans 3 Variable'; font-style: italic; font-display: swap; font-weight: 200 900; src: url(/fonts/source-sans-3-latin-wght-italic.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 
-:root {
-  --bg: #1f1b18;
-  --bg-2: #1f1b18;
-  --surface: #2b2622;
-  --surface-solid: #2b2622;
-  --surface-hover: #35302a;
-  /* A surface lifted off the panel: the user's own words sit on this one (their prompt bubble), a little above the
-     background without turning into a slab of colour. */
-  --surface-lift: #332e28;
-  /* Selected rows, options and open stage headers: the amber wash on the panel colour, so a thing reads as chosen
-     (the border stays --primary) without going brown. */
-  --surface-selected: color-mix(in srgb, var(--primary) 13%, var(--surface));
-  --border: #4a413a;
-  --border-strong: #6b5f54;
-  --text: #e3d9cc;
-  --muted: #9a8f82;
-  --faint: #7a7064;
-  --primary: #d9a441;
-  --primary-2: #c08a3e;
-  --accent: #e0b865;
-  --ok: #8a9a5b;
-  --warn: #c9962e;
-  --error: #b5533c;
-  --info: #6f8fa0;
-  /* The two lead sessions: the workspace orchestrator (purple) and a change's change master (teal). Gold stays for selection. */
-  --lead-orchestrator: #8c7fd1;
-  --lead-orchestrator-text: #b9aef0;
-  --lead-master: #46b3a3;
-  --lead-master-text: #8fd9cb;
-  --radius: 0;
-  --radius-sm: 0;
-  --shadow: none;
-  --shadow-pop: 4px 4px 0 rgba(0, 0, 0, 0.55);
-  --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
-  --sans: var(--field);
-  --field: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-  --chat: "Source Sans 3 Variable", var(--field);
-  /* Conversation text sizes: what the user types and reads back, and what the agent writes. */
-  --chat-prompt-size: 15px;
-  --chat-agent-size: 15.5px;
-  color-scheme: dark;
-}
-
 * { box-sizing: border-box; border-radius: 0; }
 
 body {
