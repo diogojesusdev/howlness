@@ -1,6 +1,6 @@
 import type { PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { ghAvailable, ghErrorLine, isGitHubHost, listHosts, prForBranch, prSummary, prView, reviewPrDetails, suggestRepos } from './github.js';
+import { ghAvailable, ghErrorLine, isGitHubHost, listHosts, prForBranch, prSummary, prView, requiredApprovals, reviewPrDetails, suggestRepos } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -17,6 +17,8 @@ export class GitHubHosts {
   #infoCache = new Map<string, { at: number; value: PrRefInfo }>();
   #infoTtl = 60_000;
   #checksCache = new Map<string, { at: number; value: { name: string; state: string; url?: string }[] }>();
+  #requiredCache = new Map<string, { at: number; value: number | null }>();
+  #requiredTtl = 60 * 60_000;
   #repoCache = new Map<string, { at: number; value: RepoSuggestions }>();
   #repoTtl = 60_000;
 
@@ -92,6 +94,16 @@ export class GitHubHosts {
     const value = await prSummary({ host, repo, number });
     this.#infoCache.set(key, { at: Date.now(), value });
     return value;
+  }
+
+  /** Approving reviews a base branch requires, or null when none or unreadable. Settings rarely change, so a settled answer is kept for an hour. */
+  async requiredApprovals(host: string, repo: string, base: string): Promise<number | null> {
+    const key = `${host}/${repo}@${base}`;
+    const cached = this.#requiredCache.get(key);
+    if (cached && Date.now() - cached.at < this.#requiredTtl) return cached.value;
+    const { count, known } = await requiredApprovals({ host, repo, base });
+    if (known) this.#requiredCache.set(key, { at: Date.now(), value: count });
+    return count;
   }
 
   /** The checks of one pull request by name, for a change report; failures are thrown, never cached. */

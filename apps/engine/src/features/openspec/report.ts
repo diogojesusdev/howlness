@@ -32,6 +32,8 @@ export interface RepoFacts {
   local: { changed: number; unpushed: number | null; behind: number; lastCommitAt: string | null } | null;
   /** Files under the change's own folder that are not committed (only the repo that holds openspec/). */
   specChanged: number;
+  /** Approving reviews the PR's base branch requires; null when none is set or the settings could not be read. */
+  requiredApprovals?: number | null;
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -68,6 +70,15 @@ export function commentSummary(comments: PrComments, lastCommitAt: string | null
 
 const failingNames = (checks: RepoFacts['checks']): string[] => (checks ?? []).filter((check) => FAILED.includes(check.state.toLowerCase())).map((check) => check.name);
 
+/** "Approved 1/2", "Approvals 0/2", or "1 approval" when the required number is unknown; nothing when no one approved and none is required. */
+export function approvalFlag(pr: NonNullable<ReportRepo['pr']>): ReportFlag | null {
+  const given = pr.approvals ?? (pr.review === 'approved' ? null : 0);
+  const required = pr.requiredApprovals ?? null;
+  if (given === null) return { tone: 'ok', text: 'Approved' };
+  if (required) return { tone: given >= required ? 'ok' : 'info', text: `${given > 0 ? 'Approved' : 'Approvals'} ${given}/${required}` };
+  return given > 0 ? { tone: 'ok', text: plural(given, 'approval') } : null;
+}
+
 function repoFlags(target: TargetRepo | null, branch: string, facts: RepoFacts, report: Omit<ReportRepo, 'flags'>): ReportFlag[] {
   const flags: ReportFlag[] = [];
   const pr = report.pr;
@@ -84,7 +95,8 @@ function repoFlags(target: TargetRepo | null, branch: string, facts: RepoFacts, 
       if (report.failingChecks.length) flags.push({ tone: 'bad', text: `CI failing: ${list(report.failingChecks)}` });
       else if (report.pendingChecks) flags.push({ tone: 'info', text: `CI running (${report.pendingChecks} pending)` });
       if (pr.review === 'changes_requested') flags.push({ tone: 'bad', text: 'Changes requested' });
-      else if (pr.review === 'approved') flags.push({ tone: 'ok', text: 'Approved' });
+      const approval = approvalFlag(pr);
+      if (approval) flags.push(approval);
       const comments = report.comments;
       if (comments?.open) {
         const who = comments.byAuthor.map((item) => `${item.count} from ${item.author}`);
@@ -146,7 +158,11 @@ export function buildReport(input: {
       repo: item.repo,
       branch,
       current: item.current,
-      pr: pr ? { number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.draft, review: pr.review ?? null } : null,
+      pr: pr ? {
+        number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.draft, review: pr.review ?? null,
+        ...(pr.approvers && { approvals: pr.approvers.length }),
+        requiredApprovals: item.facts.requiredApprovals ?? null,
+      } : null,
       failingChecks: failingNames(item.facts.checks),
       pendingChecks: item.facts.checks
         ? item.facts.checks.filter((check) => !FAILED.includes(check.state.toLowerCase()) && !PENDING_OK.includes(check.state.toLowerCase())).length

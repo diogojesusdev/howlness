@@ -62,6 +62,8 @@ export function registerOpenSpec(
     prComments?: PrCommentsService;
     /** The checks of a pull request by name (`GitHubHosts.prChecks`): which CI check fails, for the change report. */
     prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
+    /** The approving reviews a base branch requires (`GitHubHosts.requiredApprovals`), for the change report. */
+    requiredApprovals?: (host: string, repo: string, base: string) => Promise<number | null>;
     /** Every scope's agent memory, read by the `/openspec/memory` alias routes (5.1). */
     memory: ScopeMemory;
     /** The one environment store of the engine: shared with the workspace runs, which use the same code. */
@@ -114,7 +116,7 @@ export function registerOpenSpec(
     });
   };
   const turns = new TurnTracker();
-  const reportSources = { runner, repos, prComments: deps.prComments, prChecks: deps.prChecks };
+  const reportSources = { runner, repos, prComments: deps.prComments, prChecks: deps.prChecks, requiredApprovals: deps.requiredApprovals };
   /** The change environments as text for agents; set when the routes are registered below. */
   let envSummaries: EnvSummaries | null = null;
 

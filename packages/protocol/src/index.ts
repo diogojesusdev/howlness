@@ -611,7 +611,13 @@ export interface ReportRepo {
   /** The branch the change works on, and the one the checkout is on now. */
   branch: string;
   current: string | null;
-  pr: { number: number; title: string; url: string; state: string; draft: boolean; review: 'approved' | 'changes_requested' | 'pending' | null } | null;
+  pr: {
+    number: number; title: string; url: string; state: string; draft: boolean; review: 'approved' | 'changes_requested' | 'pending' | null;
+    /** Distinct reviewers whose latest review approves; absent when the reviews were not read. */
+    approvals?: number;
+    /** Approving reviews the base branch requires; null when none is set or the settings could not be read. */
+    requiredApprovals?: number | null;
+  } | null;
   failingChecks: string[];
   pendingChecks: number;
   /** Open comments of other people (bots and the viewer's own left out), by author. */

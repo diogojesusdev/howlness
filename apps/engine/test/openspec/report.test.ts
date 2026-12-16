@@ -54,6 +54,19 @@ describe('change report', () => {
     expect(report.repos[0]!.flags[0]).toEqual({ tone: 'bad', text: 'CI failing: 2 checks' });
   });
 
+  it('shows approvals against what the base branch requires, and the plain count when that is unknown', () => {
+    const text = (over: Record<string, unknown>, required?: number | null) => build([repo({
+      pr: pr({ review: 'approved', ...over }) as RepoInput['pr'], facts: facts({ requiredApprovals: required }),
+    })]).repos[0]!.flags.map((flag) => flag.text);
+    const one = [{ login: 'a' }];
+    expect(text({ approvers: one }, 2)).toEqual(['Approved 1/2']);
+    expect(text({ approvers: [] , review: 'pending' }, 2)).toEqual(['Approvals 0/2']);
+    expect(text({ approvers: one }, null)).toEqual(['1 approval']);
+    expect(text({ approvers: [{ login: 'a' }, { login: 'b' }] })).toEqual(['2 approvals']);
+    expect(text({ approvers: [], review: 'pending' })).toEqual([]);
+    expect(text({})).toEqual(['Approved']);
+  });
+
   it('writes the report as text with the pull request as a chip link, and feeds it to the digest', () => {
     const report = build([repo({ facts: facts({ checks: [{ name: 'unit', state: 'FAILURE' }] }) })]);
     const text = reportText(report);

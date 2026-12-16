@@ -177,6 +177,34 @@ export async function prSummary({ host, repo, number }: { host: string; repo: st
   return { host, repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft, ...(checks ? { checks } : {}), review: review ?? null };
 }
 
+/**
+ * The approving reviews a base branch requires, from its branch protection and its rulesets (the larger wins).
+ * `known` is false when a read failed for a reason other than missing access (network, timeout), so the caller
+ * does not remember it. No access (403/404) or no rule is a settled answer: `count` is null then.
+ */
+export async function requiredApprovals({ host, repo, base }: { host: string; repo: string; base: string }): Promise<{ count: number | null; known: boolean }> {
+  const branch = encodeURI(base).replace(/[?#]/g, (char) => encodeURIComponent(char));
+  const [protection, rules] = await Promise.all([
+    gh(['api', `repos/${repo}/branches/${branch}/protection/required_pull_request_reviews`], { host }),
+    gh(['api', `repos/${repo}/rules/branches/${branch}`], { host }),
+  ]);
+  const counts: number[] = [];
+  let known = true;
+  const settled = (result: { code: number; stderr: string }) => result.code !== 0 && /\bHTTP (401|403|404)\b/.test(result.stderr);
+  if (protection.code === 0) {
+    try { counts.push(Number((JSON.parse(protection.stdout) as { required_approving_review_count?: number }).required_approving_review_count ?? 0)); } catch { known = false; }
+  } else if (!settled(protection)) known = false;
+  if (rules.code === 0) {
+    try {
+      for (const rule of JSON.parse(rules.stdout) as { type?: string; parameters?: { required_approving_review_count?: number } }[]) {
+        if (rule.type === 'pull_request') counts.push(Number(rule.parameters?.required_approving_review_count ?? 0));
+      }
+    } catch { known = false; }
+  } else if (!settled(rules)) known = false;
+  const most = Math.max(0, ...counts.filter(Number.isFinite));
+  return { count: most > 0 ? most : null, known };
+}
+
 export async function listPullRequests({ host, repo }: { host: string; repo: string }): Promise<PullRequest[]> {
   const list = await ghJson<GhPr[]>([
     'pr', 'list', '--repo', `${host}/${repo}`, '--state', 'open', '--limit', '100',

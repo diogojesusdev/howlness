@@ -21,6 +21,7 @@ export interface ReportSources {
   repos: Pick<TargetRepos, 'resolve'>;
   prComments?: PrCommentsService;
   prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
+  requiredApprovals?: (host: string, repo: string, base: string) => Promise<number | null>;
 }
 
 const within = <T>(promise: Promise<T>, label: string): Promise<T> => new Promise<T>((resolve, reject) => {
@@ -94,6 +95,12 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
           .catch((error: unknown) => { problems.push(`checks: ${reason(error)}`); });
       }
       const onBranch = input.current === repos.branch;
+      if (pr.baseRef && sources.requiredApprovals) {
+        // Missing admin access is not a problem to report: the card then shows the plain approval count.
+        await within(sources.requiredApprovals(input.host, input.repo, pr.baseRef), 'Reading the review rules')
+          .then((count) => { found.requiredApprovals = count; })
+          .catch(() => { found.requiredApprovals = null; });
+      }
       if (sources.prComments && dir && onBranch) {
         await within(sources.prComments.comments({ path: dir, host: input.host, repo: input.repo }), 'Reading the comments')
           .then((comments) => { found.comments = comments; })

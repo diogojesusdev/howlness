@@ -1106,6 +1106,7 @@ async function main(): Promise<void> {
     prFor: (host, repo, branch) => hosts.prFor(host, repo, branch),
     prComments: prCommentsService({ hosts, sessions }),
     prChecks: (host, repo, number) => hosts.prChecks(host, repo, number),
+    requiredApprovals: (host, repo, base) => hosts.requiredApprovals(host, repo, base),
   });
 
   // Agentic hooks: the user's ~/.howlness/customize/agentic-hooks, run at the triggers sessions fire.
