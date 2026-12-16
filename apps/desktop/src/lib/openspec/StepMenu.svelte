@@ -1,7 +1,7 @@
 <script lang="ts" module>
 import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
-import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
   export interface StepMenuItem {
     label: string;
     /** The little icon before the label (an emoji or a symbol). */
@@ -15,7 +15,6 @@ import Button from '../ui/Button.svelte';
 </script>
 
 <script lang="ts">
-import Icon from '../components/Icon.svelte';
 import { floating } from '../ui/floating';
 
 /**
@@ -43,9 +42,7 @@ function pick(item: StepMenuItem) {
   onkeydown={(event) => { if (open && event.key === 'Escape') open = false; }} />
 
 <span class="ws-head-menu os-step-menu">
-  <Button size="sm" class="ws-step-more" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onclick={() => (open = !open)}>
-    <Icon name="more" size={14} stroke={2} />
-  </Button>
+  <IconButton quiet icon="more" {label} aria-haspopup="menu" expanded={open} onclick={() => (open = !open)} />
   {#if open}
     <div class="os-step-layer" use:floating={{ align: 'end', maxHeight: 320 }}>
       <Menu class="os-step-pop">

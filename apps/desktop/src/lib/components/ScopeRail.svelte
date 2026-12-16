@@ -11,6 +11,8 @@ import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionO
 import { noWorkspaceSessions } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession, railSessions } from '../railSessions';
+import { sessionAge } from '../sessionAge.svelte';
+import { supersededStageSessions } from '../openspec/stageSupersede';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
@@ -205,6 +207,8 @@ const reviewsByScope = $derived.by(() => {
 const internalScope = $derived((store.app?.scopes ?? []).find((scope) => scope.internal === true) ?? null);
 
 /** The repos and folders the rail lists, in the user's order: the app's own folder is not one of them. */
+/** The stage runs a newer run of the same stage (of the same change) replaced: the rail strikes them through. */
+const superseded = $derived(supersededStageSessions(store.app?.sessions ?? []));
 const workspaceCount = $derived((store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background).length);
 
 const scopes = $derived.by(() => {
@@ -727,7 +731,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 {#snippet stageTag(session: SessionSummary)}
-  <span class="hz-sess-stage" title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}`}>{session.openspec!.stage ?? 'change'}</span>
+  <span class="hz-sess-stage" class:superseded={superseded.has(session.id)}
+    title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{session.openspec!.stage ?? 'change'}</span>
+{/snippet}
+
+<!-- A stage session has no title: what it is (the stage) and when it last did something stand in its place. -->
+{#snippet stageAge(session: SessionSummary)}
+  <span class="hz-sess-age" class:superseded={superseded.has(session.id)}>{sessionAge(session)}</span>
 {/snippet}
 
 {#snippet sessionMenuFor(session: SessionSummary)}
@@ -789,7 +799,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const checked = selecting && selected.includes(session.id)}
   {@const mark = archived ? '' : stateMark(session)}
   {@const stage = session.openspec?.stage}
-  {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}` : undefined}
+  {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}\nLast active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : undefined}
   {@const spawner = worker && session.parentId ? (store.app?.sessions ?? []).find((item) => item.id === session.parentId) ?? null : null}
   <li class="hz-sess" class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested} class:hz-sess-worker={worker}
@@ -809,7 +819,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         <span class="hz-sess-check" class:on={checked}>{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if stage}{@render stageTag(session)}{:else}
+            {#if stage}{@render stageTag(session)}{@render stageAge(session)}{:else}
               {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
             {/if}
@@ -850,7 +860,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         </span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if stage}{@render stageTag(session)}{:else}
+            {#if stage}{@render stageTag(session)}{@render stageAge(session)}{:else}
               {#if session.emoji && !worker}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{worker ? workerTitle(session.title) || 'Untitled session' : session.title || 'Untitled session'}</span>
             {/if}
@@ -1513,6 +1523,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
   .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The time since the stage session last did something, where its title would be. */
+  .hz-sess-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
+  /* A newer run of the same stage replaced it: still listed, struck through, quieter. */
+  .hz-sess-stage.superseded, .hz-sess-age.superseded { text-decoration: line-through; opacity: .55; }
   .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
   .hz-sess-nested { margin-left: 8px; border-left: 1px solid var(--border-strong); }
   /* A sub-agent under the session it works for: one more step in, with the tree arm that says it hangs off the row

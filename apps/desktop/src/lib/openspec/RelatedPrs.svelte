@@ -234,9 +234,9 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   {:else if step === 'pr' && picked}
     <form class="os-rpr-form" aria-label="Pick a pull request" onsubmit={(event) => { event.preventDefault(); void trackTyped(); }}>
       <div class="os-rpr-form-head">
+        <IconButton quiet size="sm" icon="arrow-left" label="Pick another repo" onclick={() => (step = 'repo')} />
         <span class="os-rpr-picked" title={`${picked.host}/${picked.repo}`}>{picked.repo}</span>
         <span class="grow"></span>
-        <Button variant="ghost" size="sm" onclick={() => (step = 'repo')} title="Pick another repo">Change repo</Button>
         <IconButton quiet size="sm" icon="x" label="Done: close the panel" onclick={close} />
       </div>
       {#if openPrs === null && !openError}
@@ -322,20 +322,20 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   .os-rpr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding-left: 18px; }
   .os-rpr-chips :global(.hl-chip) { display: inline-flex; align-items: center; gap: 3px; }
   .os-rpr-error { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; color: var(--warn); }
-  .os-rpr-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; padding: 6px; border: 1px solid var(--border); }
-  .os-rpr-form-head { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 11px; }
+  .os-rpr-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; padding: 4px; border: 1px solid var(--border-strong); }
+  .os-rpr-form-head { display: flex; align-items: center; gap: 2px; min-width: 0; font-size: .95em; }
   .os-rpr-picked { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-  .os-rpr-open { display: grid; gap: 1px; max-height: 150px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-  .os-rpr-open :global(.os-rpr-open-row) { display: flex; align-items: baseline; justify-content: flex-start; gap: 6px; width: 100%; min-width: 0; text-align: left; }
+  .os-rpr-open { display: grid; gap: 0; max-height: 200px; margin: 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--border); background: var(--surface-panel); }
+  .os-rpr-open :global(.os-rpr-open-row) { display: flex; align-items: baseline; justify-content: flex-start; gap: 6px; width: 100%; min-width: 0; min-height: 0; padding: 2px 7px; border: 0; font-size: .95em; line-height: 1.5; text-align: left; }
   .os-rpr-num { flex: none; color: var(--muted); }
   .os-rpr-open-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .os-rpr-number { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .os-rpr-suggest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; padding: 6px; border: 1px solid var(--border); }
+  .os-rpr-number { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .os-rpr-suggest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); }
   .os-rpr-suggest-head { display: inline-flex; align-items: center; gap: 4px; }
   .os-rpr-cand { display: grid; gap: 3px; min-width: 0; }
   .os-rpr-cand-main { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
   .os-rpr-cand-main :global(.os-rpr-cand-track) { flex: none; margin-left: auto; }
   .os-rpr-cand .os-rpr-chips { padding-left: 0; }
   .os-rpr-open :global(.hl-chip) { flex: none; margin-left: auto; }
-  .os-rpr-number :global(.os-rpr-input) { flex: 1 1 auto; min-width: 0; }
+  .os-rpr-number :global(.os-rpr-input) { flex: 1 1 auto; min-width: 0; padding: 2px 7px; font-size: .95em; }
 </style>

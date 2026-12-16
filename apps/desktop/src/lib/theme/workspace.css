@@ -258,8 +258,10 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 /* The rail: three thin step pills, then one Next button, a More menu and the checks */
 .ws-stepper-wrap { display: grid; gap: 6px; min-width: 0; }
 .ws-stepper.ws-rail-steps { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-.ws-rail-step.ws-stage { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
-.ws-rail-text { display: grid; min-width: 0; flex: 1; line-height: 1.25; }
+.ws-rail-step.ws-stage { display: flex; align-items: center; gap: 8px; padding: 2px 4px 2px 8px; border-width: 0 0 0 3px; }
+.ws-rail-step .ws-stage-num { width: 18px; height: 18px; font-size: 10px; }
+.ws-rail-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; line-height: 1.25; }
+.ws-rail-text .ws-stage-name { flex: none; }
 .ws-rail-text .ws-stage-name { font-size: 13px; }
 .ws-next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ws-next-btn { padding: 4px 14px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -292,7 +294,6 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-env-repo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .ws-env-repo-actions { display: inline-flex; align-items: center; gap: 2px; }
 .ws-env-repo-actions .icon-btn { width: 24px; height: 24px; border-color: transparent; }
-.ws-step-more { flex: none; padding: 0 8px; font-size: 15px; line-height: 20px; }
 .ws-checks-row .ws-run-bubble { display: inline-flex; align-items: center; }
 /* LOCAL ENV: per repo, whether each service runs and is linked here */
 .ws-env-row { align-items: flex-start; }
@@ -1376,41 +1377,35 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
    hints are the segment's tooltips and the field's own description, and an error is one line. It is sized by its own
    width (`container-type`), because the same form sits in a 190px rail, in the hook editor and in the change panel: as
    the container narrows, the actions fold under the field instead of squeezing it to nothing. */
-.hz-add { container-type: inline-size; display: grid; gap: 5px; padding: 6px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--surface-raised) 90%, transparent); }
-/* The kind segment and Cancel: the form's own line, the way out at the far end. */
+.hz-add { container-type: inline-size; display: grid; gap: 4px; padding: 4px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--surface-raised) 90%, transparent); }
+/* The kind segment, with the ✕ at the far end: the form's own line (without a segment the ✕ sits beside the field). */
 .hz-add-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hz-add-head .hz-add-kinds { flex: none; }
-.hz-add-head .hz-add-cancel { margin-left: auto; min-height: 26px; padding: 3px 10px; }
-/* `button.` because controls.css (loaded last) sets a display on .ws-btn-icon.ws-btn-tiny with the same weight. */
-.hz-add-head button.hz-add-cancel-narrow { display: none; margin-left: auto; }
-.hz-add .hz-add-kinds button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; font-size: 11px; }
+.hz-add .hz-add-kinds button { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; font-size: 11px; }
 .hz-add .hz-add-kinds button[aria-checked="true"] { color: var(--text); background: color-mix(in srgb, var(--primary) 20%, transparent); }
 .hz-add .hz-add-kinds button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent); }
-/* The field and its actions share a line while the field still has room to type in (150px); the moment a long label
-   beside it would squeeze it below that, the field takes its own line and the actions fold under it, right-aligned. */
-.hz-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 4px; min-width: 0; }
+/* The field and its action share a line while the field still has room to type in (150px); under that the field takes
+   its own line and the actions fold under it, right-aligned. */
+.hz-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .hz-pick-field { flex: 1 1 150px; min-width: 0; }
-/* The field sits next to 26px buttons, so it keeps their height instead of the full-size field's 30px. */
-.hz-pick-input { width: 100%; padding: 4px 8px; font-size: 12.5px; }
-.hz-pick-actions { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
-.hz-pick-actions .ws-btn-new { min-height: 26px; padding: 3px 10px; font-size: 12px; }
+.hz-pick-input { width: 100%; padding: 2px 7px; font-size: 12px; }
+.hz-pick-actions { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
 .hz-pick > .hz-repo-list { flex: 1 0 100%; }
 /* The hint of the kind showing, for screen readers: the visible copy is the segment's tooltip. */
 .hz-pick-hint { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .hz-pick-error { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--error); font-size: 11px; }
-/* Narrow: the field takes its own line and the actions sit under it, right-aligned, still one row of buttons. */
-@container (max-width: 330px) {
-  .hz-pick-actions { flex-wrap: wrap; }
-  .hz-add-head .hz-add-cancel { display: none; }
-  .hz-add-head button.hz-add-cancel-narrow { display: inline-flex; }
+@container (max-width: 250px) {
+  .hz-pick-actions { flex: 1 1 100%; }
 }
-.hz-repo-list { list-style: none; margin: 0; padding: 0; max-height: 196px; overflow-y: auto; border: 1px solid var(--border-strong); background: var(--surface-panel); }
-.hz-repo-opt { display: grid; gap: 0; padding: 4px 8px; cursor: pointer; }
+/* One line per repo: the owner dim, the name bold, the description trailing in what is left. */
+.hz-repo-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--border-strong); background: var(--surface-panel); }
+.hz-repo-opt { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 2px 7px; line-height: 1.5; cursor: pointer; }
 .hz-repo-opt.on { background: color-mix(in srgb, var(--primary) 14%, transparent); }
-.hz-repo-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12.5px/1.4 var(--mono, monospace); color: var(--text); }
-.hz-repo-tag { margin-left: 6px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px/14px var(--mono, monospace); }
-.hz-repo-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; }
-.hz-repo-note { display: flex; align-items: center; gap: 6px; padding: 5px 8px; color: var(--muted); font-size: 11.5px; }
+.hz-repo-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px/1.5 var(--mono, monospace); color: var(--text); }
+.hz-repo-owner { font-weight: 400; color: var(--faint); }
+.hz-repo-tag { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px/14px var(--mono, monospace); }
+.hz-repo-meta { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; }
+.hz-repo-note { display: flex; align-items: center; gap: 6px; padding: 4px 7px; color: var(--muted); font-size: 11.5px; }
 .hz-offer { display: grid; gap: 4px; }
 .ws-branch-field { display: grid; gap: 4px; margin: 4px 0 8px; }
 .ws-branch-field input { background: var(--surface-panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 0; padding: 4px 8px; font: inherit; font-family: var(--mono, monospace); font-size: 13px; }

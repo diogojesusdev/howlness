@@ -303,12 +303,12 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   <div class="os-code-head">
     <span class="ws-row-label os-code-label">Code{#if featureWorking} <Spinner size={9} />{/if}</span>
     {#if envShown}
-      <div class="os-envtabs" role="tablist" aria-label="Environment">
+      <div class="os-envtabs" role="tablist" aria-label="Environment: where the services run">
         {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
           {@const k = kinds[key as 'local' | 'feature']}
           <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
             title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
-            {#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{label}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
+            <Icon name={key === 'local' ? 'laptop' : 'globe'} size={11} />{label}{#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
           </button>
         {/each}
       </div>
@@ -532,10 +532,12 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo :global(.os-repo-env) { padding-left: 10px; }
   .os-repo-state.warn { color: var(--warn); }
   .os-repo-state.err { color: var(--error); white-space: normal; }
-  .os-envtabs { display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; flex: none; margin-left: 6px; }
-  .os-envtab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 1px 8px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+  /* A two-option switch, not two loose labels: the track is outlined, the chosen side is filled and lit, the other is dim. */
+  .os-envtabs { display: flex; flex-wrap: nowrap; min-width: 0; flex: none; margin-left: 6px; border: 1px solid var(--border-strong); }
+  .os-envtab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 1px 8px; font: inherit; font-size: 11.5px; font-weight: 500; color: var(--faint); background: transparent; border: 0; cursor: pointer; }
+  .os-envtab + .os-envtab { border-left: 1px solid var(--border-strong); }
   .os-envtab:hover { color: var(--text); }
-  .os-envtab.on { color: var(--text); background: color-mix(in srgb, var(--neutral) 14%, transparent); }
-  .os-envtab.feature.on { background: rgba(127, 180, 255, 0.14); }
+  .os-envtab.on { font-weight: 700; color: var(--text-bright); background: color-mix(in srgb, var(--primary) 26%, transparent); }
+  .os-envtab.feature.on { background: color-mix(in srgb, var(--stage-env) 24%, transparent); }
   .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: 10px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--neutral) 15%, transparent); color: var(--muted); }
 </style>

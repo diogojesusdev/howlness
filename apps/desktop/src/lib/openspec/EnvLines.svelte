@@ -115,7 +115,8 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         {/if}
         {#if showName(service)}<span class="os-env-name">{shortEnvName(service.name, shortNames)}</span>{/if}
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
-        <span class={`os-env-state ${service.status}`}>{statusText[service.status]}</span>
+        <!-- A local service with a Stop / Start button needs no "running" or "stopped" beside it: the button says it. Everything else is written. -->
+        {#if !(!service.remote && ((service.status === 'running' && service.canStop) || (service.status === 'stopped' && service.canStart)))}<span class={`os-env-state ${service.status}`}>{statusText[service.status]}</span>{/if}
         <span class="grow"></span>
         <!-- Actions are always visible and outline-free (see parity-env.css). -->
         <span class="os-svc-actions">
@@ -179,8 +180,10 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
       {@const clusterResult = link.cluster ? env.clusterResults[clusterKey(link)] ?? link.cluster.result : null}
       <li class="os-env-link" data-link={`${link.from} → ${link.to}`} title={row.target ? `${linkTip(link)}\n${targetTip(row.target)}` : linkTip(link)}>
         <Icon name={link.type === 'configmap' ? 'globe' : 'link-2'} size={11} />
-        <span class="os-env-name">{named ? `${shortEnvName(link.from, shortNames)} → ${shortEnvName(link.to, shortNames)}` : `→ ${shortEnvName(link.to, shortNames)}`}</span>
-        {#if row.target}<span class="os-env-port">{row.target.local ? row.target.label.toLowerCase() : 'remote'}</span>{/if}
+        <span class="os-env-linkname">
+          <span class="os-env-name">{named ? `${shortEnvName(link.from, shortNames)} → ${shortEnvName(link.to, shortNames)}` : `→ ${shortEnvName(link.to, shortNames)}`}</span>
+          {#if row.target}<span class="os-env-port">({row.target.local ? row.target.label.toLowerCase() : 'remote'})</span>{/if}
+        </span>
         <span class={`os-env-state ${link.status === 'linked' ? 'running' : link.status === 'unlinked' ? 'stopped' : 'unknown'}`}>
           {link.status === 'linked' ? link.cluster ? 'config linked' : 'linked' : link.status === 'unlinked' ? link.cluster ? 'config unlinked' : 'not linked' : 'unknown'}
         </span>

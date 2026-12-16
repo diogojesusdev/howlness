@@ -14,7 +14,7 @@
   },
   "lib/components/Artifacts.svelte": {
     "colour": 1,
-    "fontSize": 21
+    "fontSize": 17
   },
   "lib/components/AskCard.svelte": {
     "fontSize": 2
@@ -254,7 +254,6 @@
     "fontSize": 4
   },
   "lib/openspec/ChangeRepos.svelte": {
-    "colour": 1,
     "fontSize": 5
   },
   "lib/openspec/CheckResultReader.svelte": {
@@ -274,7 +273,7 @@
     "fontSize": 1
   },
   "lib/openspec/RelatedPrs.svelte": {
-    "fontSize": 4
+    "fontSize": 3
   },
   "lib/openspec/StageSettingsTable.svelte": {
     "colour": 1,
@@ -323,7 +322,7 @@
   },
   "lib/theme/workspace.css": {
     "colour": 100,
-    "fontSize": 273,
+    "fontSize": 272,
     "zIndex": 17
   },
   "lib/ui/CollapseToggle.svelte": {

@@ -2,6 +2,8 @@
 import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
+import { sessionAge } from '../sessionAge.svelte';
+import { supersededStageSessions } from '../openspec/stageSupersede';
 import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, waitingFor, workerTitle, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
@@ -39,6 +41,8 @@ let {
 } = $props();
 
 let busy = $state(false);
+/** A stage run a newer run of the same stage replaced is struck through. */
+const superseded = $derived(supersededStageSessions(store.app?.sessions ?? []));
 const everySession = $derived(store.app?.sessions ?? []);
 const role = $derived<LeadRole>(group ? 'change master' : 'orchestrator');
 const master = $derived(role === 'change master');
@@ -151,7 +155,9 @@ const activate = (item: SessionSummary) => {
             <StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} />
           </span>
           {#if stage}
-            <span class={`ws-stage-tag ws-launched-stage ${stageClass(stage)}`}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+            <span class={`ws-stage-tag ws-launched-stage ${stageClass(stage)}`} class:superseded={superseded.has(item.id)} title={superseded.has(item.id) ? 'Replaced by a newer run of this stage' : undefined}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+            <!-- No title on a stage session: when it last did something stands in its place. -->
+            <span class="ws-launched-age" class:superseded={superseded.has(item.id)}>{sessionAge(item)}</span>
           {:else}
             {#if !row.worker && itemRole}
               <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
@@ -178,6 +184,8 @@ const activate = (item: SessionSummary) => {
   /* A block row's leading slot holds the fork (workers) and the state mark; it is hidden under the tick on hover. */
   .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
   .ws-launched-stage { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-launched-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
+  .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }
   .os-lead-card { width: 100%; min-width: 0; margin: 1px 0 2px; padding: 3px 6px 3px 8px; gap: 6px; align-items: center; }
   .os-lead-name { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
   /* A lead with no conversation (never asked, or its view cleared) reads as quiet: dashed edge, softer name, "empty". */

@@ -8,6 +8,8 @@
 .os-env-svc > .ws-btn-icon, .os-env-link > .ws-btn-tiny { flex: none; }
 .os-env-name { font-family: var(--mono); color: var(--text); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .os-env-link > .os-env-name { flex: 1 1 120px; }
+/* A link's name with where it points, in parentheses, right after it. */
+.os-env-linkname { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; flex: 1 1 120px; min-width: 0; }
 .os-env-link > .ws-btn-tiny { margin-left: auto; }
 .os-env-link > .ws-btn-tiny.os-env-retry { margin-left: -2px; padding: 1px 3px; }
 .os-env-port { font: 11px var(--mono); color: var(--faint); }
@@ -66,6 +68,3 @@
 .os-link-pick:hover, .os-link-pick[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--neutral) 10%, transparent); }
 .os-link-pick:disabled { cursor: default; }
 .os-code-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.os-code-head .os-envtabs { flex: none; padding: 0; border: 0; background: transparent; gap: 2px; margin-left: 6px; }
-.os-code-head .os-envtab { flex: none; padding: 1px 8px; border-color: transparent; }
-.os-code-head .os-envtab.on, .os-code-head .os-envtab.feature.on { border-color: transparent; background: color-mix(in srgb, var(--neutral) 14%, transparent); }

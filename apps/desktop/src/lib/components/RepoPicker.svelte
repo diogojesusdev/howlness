@@ -24,12 +24,11 @@ import Spinner from './Spinner.svelte';
  * It only asks: what to do with the target (add a workspace, add it to the
  * store's list, pick it for a change) is the caller's `onAdd`.
  *
- * Two rows, not six: the kind to pick is a small segment, and the field sits on
- * one line with what can be done to it (Browse, Add, Cancel). The two hints are
- * the segment's tooltips and the field's description, so nothing is lost to a
- * tooltip. It is measured by its own width, not the window's — the rail can be
- * 190px — and under that the actions fold under the field instead of squeezing
- * it to nothing.
+ * Compact on purpose: an optional Folder / Repo segment, then the field with its action on one line, and the
+ * way out as a small ✕ (never a word-sized button). The repo list is one line per repo (`owner/` dimmed, the name
+ * bold, the description trailing) and picking a row adds it at once: there is no second "Next" press after the
+ * choice. It is measured by its own width, not the window's — the rail can be 190px — and under that the action
+ * folds under the field instead of squeezing it to nothing.
  */
 let {
   onAdd,
@@ -134,11 +133,21 @@ $effect(() => {
   return () => clearTimeout(timer);
 });
 
+/** A row of the list is the answer: it fills the field and adds it, so choosing costs one click. */
 function pickRepo(item: RepoSuggestion) {
   repoInput = `${item.host}/${item.repo}`;
   listOpen = false;
   active = -1;
+  void add();
 }
+
+/** `owner/` and `name` apart, so the name (what is searched for) reads first. */
+const splitName = (repo: string) => {
+  const slash = repo.lastIndexOf('/');
+  return slash < 0 ? { owner: '', name: repo } : { owner: repo.slice(0, slash + 1), name: repo.slice(slash + 1) };
+};
+/** The host is only said when the list mixes hosts; one host on every row is noise. */
+const manyHosts = $derived(new Set(shownRepos.map((item) => item.host)).size > 1);
 
 function repoKeydown(event: KeyboardEvent) {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -148,7 +157,7 @@ function repoKeydown(event: KeyboardEvent) {
     const step = event.key === 'ArrowDown' ? 1 : -1;
     active = (active + step + shownRepos.length) % shownRepos.length;
   } else if (event.key === 'Enter' && listOpen && active >= 0 && shownRepos[active]) {
-    // Enter on a highlighted row fills the input; the next Enter adds it.
+    // Enter on a highlighted row adds it.
     event.preventDefault();
     pickRepo(shownRepos[active]!);
   } else if (event.key === 'Escape' && listOpen) {
@@ -213,23 +222,23 @@ async function add(pickedFolder?: string) {
 <!-- The form listens for Escape only to close itself; every key it acts on comes from a field inside it. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form class="hz-add" aria-label="Pick a repo or folder" onsubmit={(event) => { event.preventDefault(); void add(); }} onkeydown={formKeydown}>
-  <div class="hz-add-head">
-    {#if !repoOnly}
-    <div class="ws-seg hz-add-kinds" role="radiogroup" aria-label="What to pick" tabindex={-1} onkeydown={kindKeydown}>
-      <button type="button" role="radio" aria-checked={kind === 'folder'} title={folderHint} onclick={() => choose('folder')}>
-        <Icon name="folder" size={11} />Folder
-      </button>
-      <button type="button" role="radio" aria-checked={kind === 'repo'} title={repoHint} onclick={() => choose('repo')}>
-        <Icon name="git-branch" size={11} />Repo
-      </button>
+  {#snippet cancel()}
+    {#if onCancel}<IconButton quiet size="sm" icon="x" label="Cancel: close without adding" class="hz-add-cancel" onclick={onCancel} />{/if}
+  {/snippet}
+  {#if !repoOnly}
+    <div class="hz-add-head">
+      <div class="ws-seg hz-add-kinds" role="radiogroup" aria-label="What to pick" tabindex={-1} onkeydown={kindKeydown}>
+        <button type="button" role="radio" aria-checked={kind === 'folder'} title={folderHint} onclick={() => choose('folder')}>
+          <Icon name="folder" size={11} />Folder
+        </button>
+        <button type="button" role="radio" aria-checked={kind === 'repo'} title={repoHint} onclick={() => choose('repo')}>
+          <Icon name="git-branch" size={11} />Repo
+        </button>
+      </div>
+      <span class="grow"></span>
+      {@render cancel()}
     </div>
-    {/if}  <!-- Cancel belongs to the form, not to the field: it sits with the kind, out of the way of Add. In a narrow panel
-         the word does not fit beside the kind, so the same way out shows as its ✕ (the label stays the tooltip). -->
-    {#if onCancel}
-      <Button variant="ghost" size="sm" class="hz-add-cancel" onclick={onCancel} title="Close without adding">Cancel</Button>
-      <IconButton quiet size="sm" icon="x" label="Cancel: close without adding" class="hz-add-cancel-narrow" onclick={onCancel} />
-    {/if}
-  </div>
+  {/if}
   <div class="hz-pick">
     <div class="hz-pick-field">
       {#if kind === 'folder'}
@@ -252,18 +261,22 @@ async function add(pickedFolder?: string) {
           {#if browsing}<Spinner size={11} />{:else}<Icon name="folder-open" size={12} />{/if}Browse
         </Button>
       {/if}
-      <Button variant="primary" type="submit" class={busy ? 'is-busy' : ''} disabled={busy || (kind === 'folder' ? !folder.trim() : !repoInput.trim())}>
-        {#if busy}<Spinner size={12} />{:else}<Icon name="plus" size={12} />{/if}{busy ? 'Adding…' : submitLabel}
+      <Button variant="primary" size="sm" type="submit" class={busy ? 'is-busy' : ''} disabled={busy || (kind === 'folder' ? !folder.trim() : !repoInput.trim())}>
+        {#if busy}<Spinner size={11} />{/if}{busy ? 'Adding…' : submitLabel}
       </Button>
+      {#if repoOnly}{@render cancel()}{/if}
     </div>
     {#if kind === 'repo' && listOpen}
       <ul class="hz-repo-list" id={listId} role="listbox" aria-label="Repos you can add">
         {#each shownRepos as item, index (`${item.host}/${item.repo}`)}
+          {@const parts = splitName(item.repo)}
           <!-- mousedown, not click: the input must not lose focus (and close the list) before the pick lands. -->
           <li id={`${uid}-opt-${index}`} role="option" aria-selected={index === active} class="hz-repo-opt" class:on={index === active}
+            title={`${item.host}/${item.repo}${item.private ? ' (private)' : ''}${item.description ? `\n${item.description}` : ''}`}
             onmousedown={(event) => { event.preventDefault(); pickRepo(item); }} onmouseenter={() => (active = index)}>
-            <span class="hz-repo-name">{item.repo}{#if item.private}<span class="hz-repo-tag">private</span>{/if}</span>
-            <span class="hz-repo-meta">{item.host}{item.description ? ` · ${item.description}` : ''}</span>
+            <span class="hz-repo-name"><span class="hz-repo-owner">{parts.owner}</span>{parts.name}</span>
+            {#if item.private}<span class="hz-repo-tag">private</span>{/if}
+            <span class="hz-repo-meta">{manyHosts ? item.host : ''}{manyHosts && item.description ? ' · ' : ''}{item.description ?? ''}</span>
           </li>
         {/each}
         {#if suggestBusy}

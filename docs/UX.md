@@ -31,6 +31,9 @@ the thing being read get emphasis.
   slow it instead (see `lib/animations.ts`).
 - **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
   header or badge does not repeat it. Drop the chip rather than add a second one.
+- **A control already says it.** A Start / Stop button makes a "running" or "stopped" label beside it redundant: write
+  only the states the control does not (starting, not healthy, unknown). A segmented choice (Local / Feature env) is
+  an outlined track with the chosen side filled, never two loose words.
 - **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
   permission must stand out clearly (red or accent). Everything else stays muted.
 
@@ -53,6 +56,11 @@ the thing being read get emphasis.
   separate dialog.
 - **Inline over modal.** Edit in place (a stage's prompt opens in the composer, a choice is reworded inline). Use a
   dialog only for something that needs the whole screen (a diff, all PR comments) or a destructive confirmation.
+- **Choosing a row is the answer.** In a list of repos or pull requests, clicking a row adds it: no second "Next" or
+  "Add" press after the choice. The way out of an inline form is a small ✕, not a word-sized Cancel. List rows are one
+  line (name bold, owner and description dim after it), never a two-line card per item.
+- **A stage session has no title.** Its row in the Workspaces rail is the stage tag and when it last did something
+  ("5m ago"); a newer run of the same stage of the same change strikes the older ones through.
 - **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
   backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.
 

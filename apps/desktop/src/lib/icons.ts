@@ -61,6 +61,7 @@ import {
   Hourglass,
   Image,
   Info,
+  Laptop,
   KeyRound,
   Layers,
   Link2,
@@ -193,6 +194,8 @@ export const ICONS = {
   hourglass: Hourglass,
   image: Image,
   info: Info,
+  /** This computer: the Local environment. */
+  laptop: Laptop,
   'key-round': KeyRound,
   layers: Layers,
   'link-2': Link2,

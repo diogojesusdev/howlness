@@ -91,9 +91,8 @@ const relatedRows = $derived.by<Row[]>(() => {
 });
 
 
-/** Width of the file rail and height of the terminal, as last dragged. */
+/** Width of the file rail, as last dragged. */
 let splitWidth = $state(readSize('artifacts', 300, 200, 520));
-let termHeight = $state(readSize('terminal', 180, 80, 520));
 
 interface Entry {
   path: string;
@@ -203,15 +202,6 @@ let changesOpen = $state(localStorage.getItem('howlness.artifacts.changes') !== 
 let picked = $state<{ start: number; end: number } | null>(null);
 /** The text the lines in `picked` were read from. */
 let pickedText = $state('');
-
-let termOpen = $state(false);
-let termOutput = $state('');
-let termRunning = $state(false);
-let termInput = $state('');
-let termHistory = $state<string[]>([]);
-let termHistoryIndex = $state(0);
-let termOut = $state<HTMLDivElement | null>(null);
-let termAbort: AbortController | null = null;
 
 /** The session "Add to prompt" feeds: the one open for this repo or folder, or the new-session draft. */
 const target = $derived(store.activeSession?.title || (store.draft ? 'the new session' : null));
@@ -419,59 +409,6 @@ async function saveFile(text: string, quoted: string, force: boolean): Promise<{
   return { etag: result.etag ?? '' };
 }
 
-function appendTerm(text: string): void {
-  if (!text) return;
-  termOutput += text;
-  if (termOutput.length > 300_000) termOutput = termOutput.slice(-200_000);
-}
-
-async function runTerm(): Promise<void> {
-  const command = termInput.trim();
-  if (!command || termRunning || !scopeId) return;
-  termOpen = true;
-  termRunning = true;
-  appendTerm(`${termOutput && !termOutput.endsWith('\n') ? '\n' : ''}$ ${command}\n`);
-  termInput = '';
-  termHistory = [...termHistory, command].slice(-50);
-  termHistoryIndex = termHistory.length;
-  const controller = new AbortController();
-  termAbort = controller;
-  try {
-    await api.runScopeCommand(scopeId, command, appendTerm, controller.signal);
-  } catch (error) {
-    if (termAbort !== controller) return;
-    if (controller.signal.aborted) appendTerm('\n[stopped]\n');
-    else appendTerm(`\n[error] ${error instanceof Error ? error.message : String(error)}\n`);
-  } finally {
-    if (termAbort === controller) {
-      termRunning = false;
-      termAbort = null;
-    }
-  }
-}
-
-function stopTerm(): void {
-  termAbort?.abort();
-}
-
-function clearTerm(): void {
-  termOutput = '';
-}
-
-function onTermKey(event: KeyboardEvent): void {
-  if (event.key === 'ArrowUp') {
-    event.preventDefault();
-    if (!termHistory.length) return;
-    termHistoryIndex = Math.max(0, termHistoryIndex - 1);
-    termInput = termHistory[termHistoryIndex] ?? '';
-  } else if (event.key === 'ArrowDown') {
-    event.preventDefault();
-    if (!termHistory.length) return;
-    termHistoryIndex = Math.min(termHistory.length, termHistoryIndex + 1);
-    termInput = termHistoryIndex >= termHistory.length ? '' : termHistory[termHistoryIndex] ?? '';
-  }
-}
-
 let searchSeq = 0;
 $effect(() => {
   const query = filter.trim();
@@ -497,12 +434,6 @@ $effect(() => {
   return () => clearTimeout(timer);
 });
 
-$effect(() => {
-  void termOutput;
-  const node = termOut;
-  if (node) node.scrollTop = node.scrollHeight;
-});
-
 /**
  * The folder as a value of its own. The screen is rendered through `Lazy`, whose props object is rebuilt whenever the
  * page re-renders (the window coming back into view refreshes the state), and an effect that read the prop itself
@@ -522,11 +453,6 @@ $effect(() => {
     expanded = {};
     children = {};
     matches = [];
-    termAbort?.abort();
-    termAbort = null;
-    termRunning = false;
-    termOpen = false;
-    termOutput = '';
     void load();
   });
 });
@@ -696,45 +622,10 @@ $effect(() => {
       {/if}
     </div>
   </div>
-
-  <div class="hl-term" class:open={termOpen} style={`--term-height:${termHeight}px`}>
-    {#if termOpen}
-      <ResizeHandle orientation="horizontal" invert class="hl-term-handle" value={termHeight} min={80} max={520} label="Resize the terminal"
-        onchange={(value) => { termHeight = value; writeSize('terminal', value); }} />
-    {/if}
-    <div class="hl-term-head">
-      <button type="button" class="hl-term-toggle" aria-expanded={termOpen} onclick={() => (termOpen = !termOpen)}>
-        <Icon name="terminal" size={13} />
-        <span>Terminal</span>
-        {#if termRunning}<Spinner size={11} />{/if}
-        <span class="grow"></span>
-        <Icon name={termOpen ? 'chevron-down' : 'chevron-up'} size={12} />
-      </button>
-      {#if termOpen && termOutput}
-        <Button size="sm" onclick={clearTerm}>Clear</Button>
-      {/if}
-    </div>
-    {#if termOpen}
-      <div class="hl-term-body">
-        <div class="hl-term-out" bind:this={termOut}>
-          {#if termOutput}{termOutput}{:else}<span class="ws-faint">Runs in {scope?.path ?? 'the scope folder'}. Output appears here.</span>{/if}
-        </div>
-        <form class="hl-term-form" onsubmit={(event) => { event.preventDefault(); void runTerm(); }}>
-          <span class="hl-term-prompt">$</span>
-          <Input bind:value={termInput} onkeydown={onTermKey} placeholder="command" aria-label="Command to run in the scope folder" spellcheck="false" autocomplete="off" disabled={termRunning} class="hl-term-input" />
-          {#if termRunning}
-            <Button onclick={stopTerm}><Icon name="square" size={11} />Stop</Button>
-          {:else}
-            <Button type="submit" disabled={!termInput.trim()}><Icon name="play" size={11} />Run</Button>
-          {/if}
-        </form>
-      </div>
-    {/if}
-  </div>
 </div>
 
 <style>
-  .hl-artifacts { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; height: 100%; }
+  .hl-artifacts { display: grid; grid-template-rows: minmax(0, 1fr); height: 100%; }
   /* The rail is a column that never scrolls sideways: long paths truncate, the tree scrolls on its own below the changes. */
   .hl-artifacts :global(.hl-split-rail) { display: flex; flex-direction: column; gap: 6px; overflow: hidden; min-width: 0; }
   .hl-artifacts .hl-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
@@ -827,24 +718,5 @@ $effect(() => {
   .hl-tree-chevron { flex: none; width: 12px; height: 12px; color: var(--faint); }
   .hl-tree-row .hl-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-tree-dir { color: var(--faint); font-size: 10.5px; }
-  .hl-term { border: 1px solid var(--border); background: var(--surface-sunken); }
-  :global(.hl-term-handle) { height: 6px; background: transparent; }
-  :global(.hl-term-handle:hover), :global(.hl-term-handle:focus-visible) { background: var(--primary); }
-  .hl-term-head { display: flex; align-items: center; gap: 6px; padding: 2px 6px; }
-  .hl-term-toggle {
-    display: flex; align-items: center; gap: 7px; flex: 1;
-    background: transparent; border: 0; padding: 4px 2px; cursor: pointer;
-    color: var(--muted); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em;
-  }
-  .hl-term-toggle:hover { color: var(--text); }
-  .hl-term-body { border-top: 1px solid var(--border); }
-  .hl-term-out {
-    height: min(var(--term-height, 180px), 45vh); min-height: 30px; overflow: auto; padding: 8px 10px;
-    white-space: pre-wrap; word-break: break-word; font: 12px/1.5 var(--mono); color: var(--text);
-  }
-  .hl-term-form { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-top: 1px solid var(--border); }
-  .hl-term-prompt { color: var(--primary); font: 12px var(--mono); }
-  :global(.hl-term-input) { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: transparent; color: var(--text); font: 12px var(--mono); }
-  :global(.hl-term-input:focus) { outline: none; box-shadow: none; background: transparent; }
   .hl-artifacts-loading { display: flex; align-items: center; gap: 9px; padding: 10px 4px; color: var(--muted); font: 12.5px var(--sans); }
 </style>
