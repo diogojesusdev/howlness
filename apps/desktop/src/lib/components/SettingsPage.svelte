@@ -55,7 +55,7 @@ $effect(() => {
 const copilotSummary = $derived.by(() => {
   if (!copilot) return '';
   const version = copilot.installed ? `copilot ${copilot.version ?? ''}`.trim() : 'not installed';
-  const account = copilot.signedIn ? (copilotAccount || 'signed in') : copilot.installed ? 'not signed in' : '';
+  const account = copilot.signedIn ? (copilotAccount || 'signed in') : copilot.installed ? 'not ready (see Copilot settings)' : '';
   return [version, account].filter(Boolean).join(' · ');
 });
 const modelOptions = $derived([
@@ -291,28 +291,27 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         {:else}
           <div class="hl-chips">
             {#if copilot.installed}
-              <Chip tone="ok" title={copilot.path ?? undefined}><Icon name="check" size={11} />copilot {copilot.version ?? '(version unknown)'}</Chip>
+              {#if copilot.version}
+                <Chip tone="ok" title={copilot.path ?? undefined}><Icon name="check" size={11} />copilot {copilot.version}</Chip>
+              {:else}
+                <Chip tone="warn" title={copilot.path ?? undefined}><Icon name="circle-alert" size={11} />found, version unknown</Chip>
+              {/if}
             {:else}
               <Chip tone="warn"><Icon name="circle-alert" size={11} />not installed</Chip>
             {/if}
             {#if copilot.signedIn}
               <Chip tone="ok"><Icon name="circle-check" size={11} />{copilotAccount || 'signed in'}</Chip>
-            {:else if copilot.installed}
-              <Chip tone="warn"><Icon name="circle-alert" size={11} />not signed in</Chip>
             {/if}
           </div>
           {#if copilot.path}
             <small class="ws-faint" title={copilot.path}>path: {copilot.path}</small>
           {/if}
-          {#if !copilot.installed}
-            <small class="ws-faint">Install the GitHub Copilot CLI, then check again (or point howlness at the binary below).</small>
-          {:else if !copilot.signedIn}
-            <small class="ws-faint">Not signed in — run <code>copilot login</code> in a terminal, then check again. howlness never sees the token.</small>
-          {/if}
           {#if copilot.installed && !copilot.questions}
             <small class="ws-faint">This CLI version asks questions as chat text (structured question cards need Copilot CLI 1.0.115+).</small>
           {/if}
-          {#if copilot.error}<small class="copilot-error">{copilot.error}</small>{/if}
+          {#if copilot.error}
+            <div class="copilot-error" role="alert"><Icon name="circle-alert" size={13} /><span>{copilot.error}</span></div>
+          {/if}
         {/if}
         <Field label="CLI path">
           <Input value={settings?.copilot?.path ?? ''} placeholder={copilot?.path ?? 'copilot (found on PATH)'} autocomplete="off" spellcheck="false" onchange={(event) => patch({ copilot: { ...(settings?.copilot ?? {}), path: event.currentTarget.value.trim() || null } }, 'copilot')} />
@@ -483,5 +482,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }
   .copilot-status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .copilot-status-head > span { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  .copilot-error { color: var(--error); }
+  .copilot-error { display: flex; align-items: flex-start; gap: 6px; color: var(--error); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+  .copilot-error :global(svg) { flex: none; margin-top: 2px; }
 </style>

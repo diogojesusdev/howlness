@@ -433,7 +433,7 @@ export class CopilotHost {
     if (!resolved) {
       return this.#remember({
         ...base,
-        error: 'GitHub Copilot CLI not found. Install it with `winget install GitHub.Copilot`, or set its path in Settings.',
+        error: 'Copilot CLI not found. Install it (`winget install GitHub.Copilot`), or enter the path to copilot.exe below.',
       });
     }
     const version = await this.#version(resolved);
@@ -479,7 +479,7 @@ export class CopilotHost {
     } catch (error) {
       return this.#remember({
         ...withVersion,
-        error: messageOf(error),
+        error: explainCopilotFailure(error, resolved.fake ? null : resolved.display),
       });
     }
   }
@@ -548,6 +548,30 @@ function commandFor(executable: string): ResolvedCommand {
 function messageOf(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+/**
+ * One plain sentence for why the Copilot CLI could not be used: what was found, what went wrong and what to do.
+ * `executable` is where the CLI was found (null for the test double).
+ */
+export function explainCopilotFailure(error: unknown, executable: string | null): string {
+  const raw = messageOf(error);
+  const lines = raw.replace(/\u001b\[[0-9;]*m/g, '').split('\n').map((line) => line.trim()).filter(Boolean);
+  const where = executable ? ` at ${executable}` : '';
+  const launch = /\b(ENOENT|EINVAL|EACCES|EPERM)\b/.exec(raw)?.[1];
+  if (launch) {
+    return `Found the Copilot CLI${where}, but it could not be started (${launch}). Enter the path to copilot.exe or copilot.cmd below.`;
+  }
+  const exit = /exited with code (-?\d+)/.exec(raw)?.[1];
+  if (exit !== undefined) {
+    const detail = lines.slice(1).at(-1);
+    return `The Copilot CLI${where} stopped right after starting (exit code ${exit}).${detail ? ` It said: ${detail.slice(0, 200)}` : ''} Run \`copilot\` in a terminal to see why.`;
+  }
+  if (/did not answer/.test(raw)) {
+    return `The Copilot CLI${where} started but did not answer in time. Check again; if it keeps happening, run \`copilot\` in a terminal to see why.`;
+  }
+  if (/unsupported ACP version/.test(raw)) return 'This Copilot CLI is too old for howlness. Update it (`copilot update` or `winget upgrade GitHub.Copilot`).';
+  return `The Copilot CLI${where} could not be used: ${(lines[0] ?? 'unknown error').slice(0, 200)}`;
 }
 
 function readAccount(): { login: string; host: string } | null {
