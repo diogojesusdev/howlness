@@ -12,6 +12,21 @@
  */
 import { onMount } from 'svelte';
 
+/**
+ * Development only: name the elements that still rely on `title` instead of `data-tip`, once each, so the ones the
+ * app's own tooltip has to cover are visible in the console rather than silently hidden.
+ */
+const reported = new WeakSet<Element>();
+
+function reportLift(el: HTMLElement, title: string): void {
+  if (!import.meta.env.DEV || reported.has(el)) return;
+  reported.add(el);
+  const tag = el.tagName.toLowerCase();
+  const classes = [...el.classList].filter((name) => !name.startsWith('svelte-')).slice(0, 3).join('.');
+  console.debug(`[tooltip] lifted title "${title.slice(0, 80)}" from ${tag}${classes ? `.${classes}` : ''}`);
+}
+
+
 const DELAY_MS = 350;
 /** A plain element, not reactive state: a focused node being removed fires `focusout` in the middle of Svelte's teardown. */
 let tip: HTMLElement | null = null;
@@ -115,6 +130,7 @@ function enter(event: Event): void {
   current = el;
   const title = el.getAttribute('title');
   if (title) {
+    reportLift(el, title);
     lifted = { el, title };
     el.removeAttribute('title');
   }
