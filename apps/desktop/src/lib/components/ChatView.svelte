@@ -195,8 +195,9 @@ const notified = $derived(groupNotifications(store.timeline, running));
 /** The thread without howlness's own steering and the turns it started (see internalTurns.ts). */
 const conversation = $derived(withoutInternalTurns(notified.items));
 const hiddenTurn = $derived(inInternalTurn(store.timeline));
+const notificationTurn = $derived(inNotificationTurn(store.timeline));
 /** The running turn answers an internal message or a notification: its live reply and steps are not shown either. */
-const internalTurn = $derived(hiddenTurn || inNotificationTurn(store.timeline));
+const internalTurn = $derived(hiddenTurn || notificationTurn);
 /** An internal turn does not make the preceding visible turn live again. */
 const visibleTurnRunning = $derived(!hiddenTurn && (running || session?.state === 'needs'));
 
@@ -360,6 +361,7 @@ const drawnTools = $derived.by(() => {
  * call must show its seconds ticking.
  */
 const strip = $derived.by(() => {
+  if (running && notificationTurn) return { steps: [], earlier: 0, label: 'Processing notification' };
   if (!live) return null;
   const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { drawnTools });
   return { steps, earlier, label: live.label };
