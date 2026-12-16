@@ -111,8 +111,8 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'Independent, large work can be delegated: task returns a sub-agent\'s answer inside this turn, while start_session '
       + 'starts a session that keeps working in the background. Other sessions, in any repo or folder, can be read '
       + '(read_session, read_session_artifacts), messaged (message_session), waited for (wait_for_session) and configured '
-      + '(configure_session) by id or by the session link the app copies; a running one can be steered into with '
-      + 'message_session\'s immediate: true, or stopped with stop_session, which keeps its files. '
+      + '(configure_session) by id or by the session link the app copies; a running one receives messages at the next '
+      + 'safe opportunity, or can be stopped with stop_session, which keeps its files. '
       + PARALLEL_SESSIONS_RULE,
   },
   {
@@ -166,8 +166,8 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'work its agent or those limits refuse: message one that can, or start one with an agent that can. '
       + 'add the skills a job needs with its skills argument. Write each prompt so it '
       + 'stands on its own: goal, context, files, constraints and definition of done. Use task when you need an answer inside '
-      + 'this turn, start_session for work that should keep going in the background, message_session to give an idle session '
-      + 'more work or context, or with immediate: true to steer one that is working (never one that waits for the user\'s '
+      + 'this turn, start_session for work that should keep going in the background, message_session to give a session '
+      + 'more work or context at its next safe opportunity (never one that waits for the user\'s '
       + 'answer, and never to answer a question for the user); stop_session stops a session whose work is superseded, and the '
       + 'files it already wrote stay. Use list_sessions to see what exists and which presets, skills, models, efforts and modes you can choose from '
       + '(start_session and configure_session take model, effort and mode). Read what a session did with read_session and '

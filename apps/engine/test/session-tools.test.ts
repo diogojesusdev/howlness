@@ -287,19 +287,19 @@ describe('session tools', () => {
       expect(plain).toMatch(/wait_for_session/);
     });
 
-    it('says how immediate delivery landed: steered, queued, or its turn started', async () => {
+    it('distinguishes scheduled steering, private receipt, and starting a turn', async () => {
       const steer = full({ messageSession: vi.fn(async () => 'steer' as const) });
       expect(outputOf(await findTool(steer.tools, 'message_session').execute('c', { session_id: 's7', text: 'Use the other approach', immediate: true })))
-        .toMatch(/^Steered: the text is injected into the turn it is running now/);
+        .toMatch(/^Steered: the text is scheduled for the running turn/);
       expect(steer.bridge.messageSession).toHaveBeenCalledWith({ sessionId: 's7', text: 'Use the other approach', notifyMe: false, immediate: true });
       const queued = full({ messageSession: vi.fn(async () => 'queued' as const) });
       expect(outputOf(await findTool(queued.tools, 'message_session').execute('c', { session_id: 's7', text: 'Later' , immediate: true })))
-        .toMatch(/^Queued: it is not running a turn right now/);
+        .toMatch(/^Received in the target session's private inbox\. The model has not read it yet/);
       const started = full({ messageSession: vi.fn(async () => 'started' as const) });
       expect(outputOf(await findTool(started.tools, 'message_session').execute('c', { session_id: 's7', text: 'Now', immediate: true })))
-        .toMatch(/^Sent: it was not running, so the text starts its turn now/);
-      // A plain message keeps its wording: the delivery note is for immediate only.
-      expect(outputOf(await findTool(queued.tools, 'message_session').execute('c', { session_id: 's7', text: 'FYI' }))).toMatch(/^Message sent\./);
+        .toMatch(/^Message sent\./);
+      expect(outputOf(await findTool(queued.tools, 'message_session').execute('c', { session_id: 's7', text: 'FYI' })))
+        .toMatch(/^Received in the target session's private inbox/);
     });
 
     it('warns when the messaged session runs an agent that cannot do everything', async () => {

@@ -92,13 +92,14 @@ export class TimelineStore {
     return items;
   }
 
-  append(id: string, item: TimelineItem): void {
+  append(id: string, item: TimelineItem, persist = false): void {
     // The timeline is what the chat renders and what survives a restart on disk:
     // a stored secret that appeared in a tool result is masked before both.
     const safe = redactValue(item);
     const items = this.list(id);
+    if (persist) fs.appendFileSync(this.file(id), `${JSON.stringify(safe)}\n`, 'utf8');
+    else this.#queue(id, safe);
     items.push(safe);
-    this.#queue(id, safe);
   }
 
   clear(id: string): void {

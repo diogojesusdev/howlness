@@ -28,7 +28,6 @@ import {
   MAX_TURN_ARCHIVES,
   MAX_TURN_RENAMES,
   messageRefusal,
-  steerRefusal,
   stopRefusal,
   MAX_COORDINATED_SESSIONS,
   renameRefusal,
@@ -106,25 +105,15 @@ describe('coordination limits (MAI askServer.js)', () => {
 describe('who may be messaged, renamed or archived', () => {
   const me = { id: 'o', scopeId: 'scope' };
 
-  it('never messages a session that waits for the user or works; any scope is fine', () => {
+  it('messages idle or working sessions in any scope, but not those waiting for an answer', () => {
     expect(messageRefusal(me, target())).toBeNull();
     expect(messageRefusal(me, target({ waitingOn: 'Which approach?' })))
       .toBe('that session waits for the user\'s answer to "Which approach?". Only the user answers it: tell them to answer it in that session');
-    expect(messageRefusal(me, target({ running: true }))).toMatch(/^that session is working right now\. Wait for its result/);
+    expect(messageRefusal(me, target({ running: true }))).toBeNull();
     expect(messageRefusal(me, target({ scopeId: 'other' }))).toBeNull();
     expect(messageRefusal(me, null)).toBe('there is no session with this id');
     expect(messageRefusal(me, target({ id: 'o' }))).toBe('that is this session; just answer here');
     expect(messageRefusal(me, target({ archivedAt: NOW }))).toMatch(/archived/);
-  });
-
-  it('steers only a session that is working, and never one that waits for an answer', () => {
-    expect(steerRefusal(me, target({ running: true }))).toBeNull();
-    expect(steerRefusal(me, target())).toBeNull();
-    expect(steerRefusal(me, target({ waitingOn: 'Which approach?' })))
-      .toBe('that session waits for the user\'s answer to "Which approach?". Only the user answers it: tell them to answer it in that session');
-    expect(steerRefusal(me, target({ id: 'o' }))).toBe('that is this session; just answer here');
-    expect(steerRefusal(me, target({ archivedAt: NOW }))).toMatch(/archived/);
-    expect(steerRefusal(me, null)).toBe('there is no session with this id');
   });
 
   it('stops a working session of its own scope, and refuses itself, idle, temporary and foreign ones', () => {

@@ -60,6 +60,7 @@ async function chat(id: string): Promise<{
     draftAnswer?: string | null;
   }>;
   queue: Array<{ id: string; text: string }>;
+  steering: string[];
   plan: {
     goal: { objective: string; status: string; doneWhen?: string | null } | null;
     todos: Array<{ id: string; content: string; status: string }>;
@@ -1174,12 +1175,13 @@ describe('engine and chat flows (mock provider)', () => {
     expect(self.resultText).toBe('Not stopped: that is this session; you cannot stop your own turn. Tell the user rather than retrying blindly.');
   }, 180_000);
 
-  it('steers into a running session with immediate, and queues it when the target is idle', async () => {
+  it('steers session messages privately into a running PI turn and starts an idle target', async () => {
     type Summary = { id: string; state: string };
     const team = await createScope('steer-session');
     const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
     const idle = await createSession('Look around', { title: 'Idle target' }, team);
     await waitForItem(harness, idle.id, (item) => item.kind === 'assistant');
+    await harness.waitFor(async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === idle.id && item.state === 'idle') ?? null);
     const asker = await createSession('Ready to pass work on.', { title: 'Steerer' }, team);
     await waitForItem(harness, asker.id, (item) => item.kind === 'assistant');
 
@@ -1191,26 +1193,23 @@ describe('engine and chat flows (mock provider)', () => {
     });
     await harness.api('POST', `/api/sessions/${asker.id}/message`, { text: [
       'Pass this on.',
-      call('message_session', { session_id: slow.id, text: 'also mention the tests', immediate: true }),
+      call('message_session', { session_id: slow.id, text: '[echo] also mention the tests' }),
       call('message_session', { session_id: idle.id, text: 'Do this next', immediate: true }),
     ].join(' ') });
     const tools = await harness.waitFor(async () => {
       const found = (await chat(asker.id)).items.filter((item) => item.kind === 'tool' && item.name === 'message_session' && item.resultText !== undefined);
       return found.length >= 2 ? found : null;
     }, 60_000);
-    expect(tools[0]!.resultText).toMatch(/^Steered: the text is injected into the turn it is running now/);
-    expect(tools[1]!.resultText).toMatch(/^Queued: it is not running a turn right now/);
+    expect(tools[0]!.resultText).toMatch(/^Steered: the text is scheduled for the running turn/);
+    expect(tools[1]!.resultText).toMatch(/^Message sent\./);
 
     // The running turn received it before it ended, shown as coming from the session that sent it.
     const steered = await waitForItem(harness, slow.id, (item) => item.kind === 'user' && (item.text ?? '').includes('also mention the tests'));
-    expect(steered.from).toBe('session');
-    // The idle one keeps it in its queue instead of starting a turn with it.
-    const queued = await harness.waitFor(async () => {
-      const data = await chat(idle.id);
-      return data.queue.find((item) => item.text === 'Do this next') ?? null;
-    });
-    expect(queued.text).toBe('Do this next');
-    expect((await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === idle.id)?.state).not.toBe('running');
+    expect(steered).toMatchObject({ from: 'session', sender: { sessionId: asker.id } });
+    await waitForItem(harness, slow.id, (item) => item.kind === 'assistant' && !!item.text?.includes('also mention the tests'));
+    await waitForItem(harness, idle.id, (item) => item.kind === 'assistant' && !!item.text?.includes('Do this next'));
+    expect(await chat(slow.id)).toMatchObject({ queue: [], steering: [] });
+    expect(await chat(idle.id)).toMatchObject({ queue: [] });
   }, 120_000);
 
   it('lets a browser preflight an attachment upload', async () => {
@@ -1361,7 +1360,7 @@ describe('engine and chat flows (mock provider)', () => {
       return found.length >= 5 ? found.slice(0, 5) : null;
     }, 90_000);
     expect(tools.map((item) => item.name)).toEqual(['message_session', 'configure_session', 'wait_for_session', 'read_session', 'suggest_next_steps']);
-    expect(tools[0]!.resultText).toMatch(/^Message sent\. When that session ends its turn/);
+    expect(tools[0]!.resultText).toMatch(/^Message sent\. When that session ends the turn that handles your message/);
     // Other sessions' text arrives in the untrusted-data envelope.
     const unwrap = (text: string | undefined) => (text ?? '').replace(/^<<<UNTRUSTED-DATA[^\n]*\n/, '').replace(/\n<<<END-UNTRUSTED-DATA[^\n]*$/, '');
     expect(unwrap(tools[2]!.resultText)).toMatch(new RegExp(`^Session "Helper" \\(${helper.id}\\) is idle after \\d+ s\\. State: idle\\.\\nIts last message:\\n> You said:`));
@@ -1469,7 +1468,7 @@ describe('engine and chat flows (mock provider)', () => {
     expect(texts[0]).toBe('Could not message that session: that session waits for the user\'s answer to "Which approach should I take for the change?". '
       + 'Only the user answers it: tell them to answer it in that session. Do not retry it blindly: tell the user, or fix what this says.');
     expect(texts[1]).toMatch(/^Message sent\. When that session finishes/);
-    expect(texts[2]).toMatch(/^Could not message that session: that session is working right now\./);
+    expect(texts[2]).toMatch(/^(?:Steered:|Received in the target session's private inbox|Message sent\.)/);
     expect(texts[3]).toMatch(/^Started session \S+\. It works on its own\. End your turn now/);
     expect(texts[4]).toBe('Not started: A session was already started in this turn, so this one was not. Start one session per turn: end your turn now '
       + 'without calling any other tool, and start the next one when the result of the first arrives.');
@@ -1490,6 +1489,45 @@ describe('engine and chat flows (mock provider)', () => {
     const done = await harness.waitFor(async () => (await sessions()).find((item) => item.id === started.id && item.lastResult) ?? null, 30_000);
     expect(done.lastResult).toMatch(/^You said: “Write the release notes”/);
   }, 240_000);
+
+  it('keeps completion and failure reports out of a waiting lead’s human queue', async () => {
+    const team = await createScope('report-inbox');
+    const title = 'Report probe';
+    const lead = await createOrchestrator(`[call start_session ${JSON.stringify({ prompt: '[ask] Wait for the user', title })}]`, team);
+    const child = await harness.waitFor(async () => {
+      const { sessions } = await harness.api<{ sessions: Array<{ id: string; launchedBy?: string }> }>('GET', '/api/state');
+      return sessions.find((item) => item.launchedBy === lead.id) ?? null;
+    });
+    const childQuestion = await waitForQuestion(child.id);
+    await waitForAssistant(lead.id);
+    const leadUrl = `/api/sessions/${lead.id}`;
+    const childUrl = `/api/sessions/${child.id}`;
+    await harness.api('POST', `${leadUrl}/message`, { text: '[ask] Lead waits for a real answer' });
+    const leadQuestion = await waitForQuestion(lead.id);
+    expect(await harness.api<QueueResult>('POST', `${leadUrl}/message`, { text: 'Human queued prompt' })).toMatchObject({ queued: true });
+
+    await harness.api('POST', `${childUrl}/answer`, { questionId: childQuestion.id, answer: 'The focused change' });
+    const pendingReports = async (count: number) => harness.waitFor(async () => {
+      const raw = JSON.parse(fs.readFileSync(path.join(harness.dataDir, 'sessions', `${lead.id}.meta.json`), 'utf8')) as { inbox?: Array<{ text: string }> };
+      return (raw.inbox?.length ?? 0) >= count ? raw.inbox : null;
+    });
+    await pendingReports(1);
+    await harness.api('POST', `${childUrl}/message`, { text: '[fail] Report this provider failure' });
+    const pending = await pendingReports(2);
+    expect(pending.map(({ text }) => text)).toEqual([
+      expect.stringContaining('finished its turn'),
+      expect.stringContaining('failed'),
+    ]);
+    const waiting = await chat(lead.id);
+    expect(waiting.queue.map((item) => item.text)).toEqual(['Human queued prompt']);
+    expect(waiting.questions.find((question) => question.id === leadQuestion.id)?.answeredAt).toBeFalsy();
+    expect(waiting.items.filter((item) => item.from === 'app' && item.sender?.sessionId === child.id)).toEqual([]);
+
+    await harness.api('POST', `${leadUrl}/answer`, { questionId: leadQuestion.id, answer: 'The focused change' });
+    await waitForItem(harness, lead.id, (item) => item.kind === 'user' && item.text === 'Human queued prompt');
+    const delivered = (await chat(lead.id)).items.filter((item) => item.kind === 'user' && item.from === 'app' && item.sender?.sessionId === child.id);
+    expect(delivered.map((item) => item.text)).toEqual(pending.map((item) => item.text));
+  }, 90_000);
 
   it('lists, edits and reverts the agent and skill library over HTTP', async () => {
     const cwd = encodeURIComponent(harness.workspace);
@@ -1725,6 +1763,100 @@ rl.on('line', (line) => {
       expect(summary?.backend).toBe('copilot');
       expect(summary?.model).toContain('copilot/');
     }, 60_000);
+
+    it('receives Copilot messages privately while running and hands them off without interrupting or reordering user prompts', async () => {
+      const team = await createScope('copilot-inbox');
+      await harness.api('POST', '/api/settings', { backend: 'openrouter' });
+      let sender: { id: string };
+      try {
+        sender = await createSession('Ready to send a private message', {}, team);
+      } finally {
+        await harness.api('POST', '/api/settings', { backend: 'copilot' });
+      }
+      await waitForAssistant(sender.id);
+      const target = await createSession('[slow] keep this Copilot turn running', {}, team);
+      const post = (text: string) => harness.api<QueueResult>('POST', `/api/sessions/${target.id}/message`, { text });
+      const first = await post('Human first');
+      const second = await post('Human second');
+      expect([first.queued, second.queued]).toEqual([true, true]);
+      const send = (text: string) => `[call message_session ${JSON.stringify({ session_id: target.id, text })}]`;
+      await harness.api('POST', `/api/sessions/${sender.id}/message`, { text: `${send('Private first')} ${send('Private second')}` });
+      const receipts = await harness.waitFor(async () => {
+        const tools = (await chat(sender.id)).items.filter((item) => item.name === 'message_session' && item.resultText);
+        return tools.length === 2 ? tools : null;
+      });
+      expect(receipts.map((item) => item.resultText)).toEqual([
+        expect.stringContaining("private inbox. The model has not read it yet"),
+        expect.stringContaining("private inbox. The model has not read it yet"),
+      ]);
+      expect((await chat(target.id)).queue.map((item) => item.text)).toEqual(['Human first', 'Human second']);
+      expect((await state()).sessions.find((item) => item.id === target.id)).toMatchObject({ state: 'running', queued: 2 });
+      await harness.api('POST', `/api/sessions/${target.id}/queue/order`, { ids: [second.item!.id, first.item!.id] });
+
+      await waitForItem(harness, target.id, (item) => item.kind === 'user' && item.text === 'Human first');
+      const items = (await chat(target.id)).items;
+      const handling = items.filter((item) => item.kind === 'user').slice(1);
+      expect(handling.map((item) => item.text)).toEqual(['Private first', 'Private second', 'Human second', 'Human first']);
+      for (const item of handling.slice(0, 2)) expect(item).toMatchObject({ from: 'session', sender: { sessionId: sender.id } });
+      const originalAnswer = items.findIndex((item) => item.kind === 'assistant' && item.text === 'Slow turn finished.');
+      expect(originalAnswer).toBeGreaterThanOrEqual(0);
+      expect(originalAnswer).toBeLessThan(items.indexOf(handling[0]!));
+      expect(items.some((item) => item.kind === 'cancelled')).toBe(false);
+    }, 60_000);
+
+    it('recovers pending but not acknowledged messages without reopening a stopped turn', async () => {
+      const first = await startEngine(await freePort());
+      let restarted: Harness | undefined;
+      try {
+        const scope = (await first.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: first.workspace })).id;
+        const create = (prompt: string) => first.api<{ id: string }>('POST', `/api/scopes/${scope}/sessions`, { prompt });
+        const sender = await create('Stand by');
+        await waitForItem(first, sender.id, (item) => item.kind === 'assistant');
+        await first.api('POST', '/api/settings', { backend: 'copilot' });
+        const target = await create('[slow] stop this turn later');
+        const send = `[call message_session ${JSON.stringify({ session_id: target.id, text: 'New private message' })}]`;
+        await first.api('POST', `/api/sessions/${sender.id}/message`, { text: send });
+        await waitForItem(first, sender.id, (item) => item.name === 'message_session' && !!item.resultText?.includes('private inbox'));
+        await first.api('POST', `/api/sessions/${target.id}/abort`, {});
+        const index = path.join(first.dataDir, 'sessions', 'index.json');
+        await first.waitFor(async () => {
+          const raw = JSON.parse(fs.readFileSync(index, 'utf8')) as Array<{ id: string; state: string; stoppedBy?: string }>;
+          return raw.find((item) => item.id === target.id && item.state === 'interrupted' && item.stoppedBy === 'user') ?? null;
+        });
+        await first.stop({ keep: true });
+
+        const metaPath = path.join(first.dataDir, 'sessions', `${target.id}.meta.json`);
+        const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as { queue: unknown[]; inbox: unknown[] };
+        expect(meta.inbox).toEqual([expect.objectContaining({ text: 'New private message' })]);
+        const createdAt = '2026-01-01T00:00:00Z';
+        const legacy = { id: 'qm_old', createdAt, text: 'Legacy report', from: 'app', sender: { sessionId: sender.id, title: 'Other session' } };
+        const userAction = { id: 'qm_app_action', createdAt, text: 'App action with no sender', from: 'app' };
+        const acknowledged = { ...legacy, id: 'qm_done', text: 'Already delivered' };
+        meta.queue = [legacy, userAction];
+        meta.inbox.push(acknowledged);
+        fs.writeFileSync(metaPath, JSON.stringify(meta));
+        const timeline = path.join(first.dataDir, 'sessions', `${target.id}.timeline.jsonl`);
+        fs.appendFileSync(timeline, `${JSON.stringify({ ...acknowledged, id: 'u_inbox_qm_done', kind: 'user', at: createdAt })}\n`);
+
+        restarted = await startEngine(await freePort(), { dataDir: first.dataDir, workspace: first.workspace });
+        const restored = restarted;
+        const url = `/api/sessions/${target.id}`;
+        expect(await restored.api('GET', `${url}/chat`)).toMatchObject({ queue: [userAction] });
+        await expect(restored.api('PUT', `${url}/queue/${legacy.id}`, { text: 'Edited' })).rejects.toThrow(/404/);
+        await expect(restored.api('POST', `${url}/queue/${legacy.id}/send`, {})).rejects.toThrow(/404/);
+        const targetState = () => restored.api<{ sessions: Array<{ id: string; state: string; queued: number }> }>('GET', '/api/state')
+          .then(({ sessions }) => sessions.find((item) => item.id === target.id));
+        expect(await targetState()).toMatchObject({ state: 'interrupted', queued: 1 });
+        await restored.api('POST', `${url}/message`, { text: 'Resume by the user' });
+        await waitForItem(restored, target.id, (item) => item.kind === 'user' && item.text === userAction.text);
+        const delivered = await restored.api<{ items: TimelineLike[]; queue: unknown[] }>('GET', `${url}/chat`);
+        expect(delivered.items.filter((item) => item.kind === 'user').slice(1).map((item) => item.text))
+          .toEqual([acknowledged.text, 'Resume by the user', legacy.text, 'New private message', userAction.text]);
+        expect(delivered.queue).toEqual([]);
+      } finally {
+        await (restarted ?? first).stop();
+      }
+    }, 90_000);
 
     it('sets the Copilot context tier on creation and subsequent changes', async () => {
       const session = await createSession('[model] Report context.', { contextTier: 'long_context' });

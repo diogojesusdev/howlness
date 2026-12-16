@@ -185,16 +185,19 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
     res.end();
     return;
   }
-  const last = [...messages].reverse().find((message) => message.role === 'user');
+  // A report steered into an existing turn is context; keep following that turn's scripted calls.
+  const scriptedMessages = messages.filter((message) => message.role !== 'user' || !textOf(message.content)?.startsWith('<session_report>'));
+  const lastUserAt = scriptedMessages.map((message) => message.role).lastIndexOf('user');
+  const last = scriptedMessages[lastUserAt];
   // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
   // The session mode's own paragraph leads the prompt and is not the user's message either.
   const text = (textOf(last?.content) ?? '')
     .replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '')
     .replace(/^\s*Session mode: [A-Z]+\.[^\n]*\n\n/, '');
-  const lastMessage = messages[messages.length - 1];
+  const lastMessage = scriptedMessages.at(-1);
   const hasToolResult = lastMessage?.role === 'tool';
   const implicitCheck = (message?: ChatMessage) => message?.tool_call_id?.startsWith('mock_next_steps_') === true;
-  const afterWork = hasToolResult && (!implicitCheck(lastMessage) || messages.at(-3)?.role === 'tool');
+  const afterWork = hasToolResult && (!implicitCheck(lastMessage) || scriptedMessages.at(-3)?.role === 'tool');
   const toolResults = messages.filter((message) => message.role === 'tool' && !implicitCheck(message)).length;
   const wantsAsk = /\[ask\]|ask me/i.test(text);
   // [ask-batch]: three questions in one call, answered one by one in the wizard.
@@ -228,12 +231,11 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const uiUrl = /\[ui\]\s*(\S+)/i.exec(text)?.[1] ?? '';
   // [call <tool> <json args>] …: call the tools one after another (one per step), then answer (scripted tool calls in tests).
   const scriptedCalls = scriptedCallsIn(text);
-  const lastUserAt = messages.map((message) => message.role).lastIndexOf('user');
-  const turnMessages = messages.slice(lastUserAt + 1);
+  const turnMessages = scriptedMessages.slice(lastUserAt + 1);
   const callsDone = turnMessages.filter((message) => message.role === 'tool').length;
   const nextStepsCalled = turnMessages.some((message) => message.tool_calls?.some((call) => call.function?.name === 'suggest_next_steps'));
   const finalization = text.includes('<required_next_steps>');
-  const original = textOf(messages.slice(0, lastUserAt).reverse().find((message) => message.role === 'user')?.content) ?? '';
+  const original = textOf(scriptedMessages.slice(0, lastUserAt).reverse().find((message) => message.role === 'user')?.content) ?? '';
   const scripted = scriptedCalls[callsDone] ?? null;
   // [system <text>]: say whether the system prompt contains <text>, quoting the lines that do (tests of prompt contributors).
   const systemProbe = /\[system\s+([^\]]+)\]/i.exec(text)?.[1]?.trim() ?? '';

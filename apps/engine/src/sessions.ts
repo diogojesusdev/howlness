@@ -77,6 +77,7 @@ import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
+import { SESSION_INBOX_MESSAGE, withdrawInboxSteer } from './pi/session-inbox.js';
 import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
@@ -111,7 +112,6 @@ import {
   notificationRule,
   QUIET_REPLY,
   stopRefusal,
-  steerRefusal,
   oneLine,
   parentQuestion,
   renameRefusal,
@@ -303,6 +303,8 @@ interface SessionMeta {
   subagents: SubagentInfo[];
   /** Messages waiting for the current turn to end, in the user's order. */
   queue: QueuedMessage[];
+  /** Session-to-session deliveries awaiting a model boundary; never exposed as editable prompts. */
+  inbox: InboxMessage[];
   /** The goal and todo list the agent keeps visible for the user. */
   plan: SessionPlan;
   /** What the agent published to the session's Artifacts tab. */
@@ -312,6 +314,12 @@ interface SessionMeta {
   /** The number each attachment of this session has (#1, #2, …): given once, kept for the life of the session. */
   attachmentNumbers: Record<string, number>;
 }
+
+type InboxMessage = QueuedMessage & { notifySessionId?: string };
+
+const isSessionDelivery = (item: QueuedMessage): boolean => item.from === 'session' || item.from === 'orchestrator'
+  || (item.from === 'app' && !!item.sender?.sessionId);
+const inboxTranscriptId = (itemId: string): string => `u_inbox_${itemId}`;
 
 /** One question of an ask_user call waiting for the user, and the call it belongs to. */
 interface PendingQuestion {
@@ -362,6 +370,7 @@ interface LiveSession {
   meta: SessionMeta;
   /** What PI has accepted as steering for this turn. */
   steering: string[];
+  inboxSteerId?: string;
   /** Set while a send-now aborts the turn, so the queue does not drain into it. */
   holdQueue: boolean;
   /** Stop arrived while the turn was still being prepared (`starting`): do not send it. */
@@ -644,8 +653,9 @@ export class SessionHost {
   #limits = new CoordinationLimits();
   /** Tells orchestrators when a session they started or messaged ends a turn. */
   #reports: CoordinatorReports;
-  /** Sessions whose next turn another session asked for (message_session): not a request of the user. */
-  #sentBySession = new Set<string>();
+  #opening = new Map<string, Promise<LiveSession>>();
+  #boot: ReturnType<typeof setTimeout>;
+  #disposed = false;
   /** Who waits on whom (wait_for_session), to refuse a wait cycle. */
   #waits = new WaitGraph();
   /** The `contact` last published per session, so only a change republishes a summary. */
@@ -692,7 +702,7 @@ export class SessionHost {
       items: (id) => this.chat(id).items,
       send: async (id, text, childId) => {
         const child = this.#records.get(childId);
-        await this.message(id, text, [], { from: 'app', sender: child ? this.#senderOf(child) : undefined });
+        await this.#receiveSessionMessage(id, text, 'app', child ? this.#senderOf(child) : { sessionId: childId, title: 'Removed session' });
       },
       failureWatchers: (id) => (this.#records.get(id)?.watchedBy ?? []).filter((lead) => !!this.#records.get(lead)),
       failureKey: (id) => {
@@ -718,14 +728,17 @@ export class SessionHost {
     });
     // Sessions that were working when the engine stopped came back `interrupted`: tell the leads that care, once the
     // engine is up (a lead's own turn may be one of those, so give the rest of the start a moment).
-    const boot = setTimeout(() => {
+    this.#boot = setTimeout(() => {
       for (const id of this.#bootInterrupted) {
         const record = this.#records.get(id);
         if (record?.state === 'interrupted') this.#reports.interrupted(id);
       }
       this.#bootInterrupted = [];
+      for (const record of this.#records.values()) {
+        if (!record.archivedAt && !record.stoppedBy && this.#meta(record).inbox.length) void this.#deliverInbox(record);
+      }
     }, 4000);
-    boot.unref?.();
+    this.#boot.unref?.();
   }
 
   #resilience() {
@@ -833,17 +846,26 @@ export class SessionHost {
       return cached;
     }
     const stored = readJson<Partial<SessionMeta>>(this.#metaFile(record.id), {});
+    const queue = Array.isArray(stored.queue) ? stored.queue : [];
+    const legacy = queue.filter(isSessionDelivery);
+    const inbox = Array.isArray(stored.inbox) ? stored.inbox : [];
+    // The receipt row is written before removing the inbox item. Recover without replaying an acknowledged item.
+    const delivered = inbox.length ? new Set(this.#timeline.list(record.id).map((item) => item.id)) : null;
+    const pending = inbox.filter((item) => !delivered?.has(inboxTranscriptId(item.id)));
+    const legacyIds = new Set(legacy.map((item) => item.id));
     const meta: SessionMeta = {
       questions: stored.questions ?? [],
       approvals: stored.approvals ?? [],
       subagents: stored.subagents ?? [],
-      queue: Array.isArray(stored.queue) ? stored.queue : [],
+      queue: legacy.length ? queue.filter((item) => !isSessionDelivery(item)) : queue,
+      inbox: [...legacy, ...pending.filter((item) => !legacyIds.has(item.id))],
       plan: sanitizePlan(stored.plan),
       artifacts: sanitizeArtifacts(stored.artifacts),
       turns: sanitizeTurns(stored.turns),
       attachmentNumbers: sanitizeNumbers(stored.attachmentNumbers),
     };
     this.#metas.set(record.id, meta);
+    if (legacy.length || inbox.length !== pending.length) this.#saveMeta(record, meta);
     this.#migrateLegacyArtifacts(record, meta);
     return meta;
   }
@@ -1410,7 +1432,7 @@ export class SessionHost {
       .map((id) => this.#records.get(id))
       .filter((lead): lead is SessionRecord => !!lead && lead.kind === 'orchestrator' && !lead.archivedAt);
     if (!leads.length || record.archivedAt) return null;
-    const queued = (owner: SessionRecord) => (this.#live.get(owner.id)?.meta ?? this.#meta(owner)).queue;
+    const inbox = (owner: SessionRecord) => this.#meta(owner).inbox;
     const meta = this.#live.get(record.id)?.meta ?? this.#meta(record);
     for (const lead of leads) {
       if (this.#recovering.get(record.id) === lead.id) return { with: lead.id, reason: 'retrying' };
@@ -1421,8 +1443,8 @@ export class SessionHost {
       if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt && question.askedOf?.sessionId === lead.id)) {
         return { with: lead.id, reason: 'question' };
       }
-      if (queued(lead).some((item) => item.sender?.sessionId === record.id)) return { with: lead.id, reason: 'unread' };
-      if (meta.queue.some((item) => item.sender?.sessionId === lead.id)) return { with: lead.id, reason: 'unread' };
+      if (inbox(lead).some((item) => item.sender?.sessionId === record.id)) return { with: lead.id, reason: 'unread' };
+      if (meta.inbox.some((item) => item.sender?.sessionId === lead.id)) return { with: lead.id, reason: 'unread' };
       if (this.#reports.isAsked(record.id, lead.id)) return { with: lead.id, reason: 'waiting' };
     }
     return null;
@@ -1704,7 +1726,7 @@ export class SessionHost {
     // A session created with skills (from its preset, or an orchestrator) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
 
     let live: LiveSession;
     try {
@@ -1836,7 +1858,7 @@ export class SessionHost {
     if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
     this.#records.set(record.id, record);
     this.#timeline.seed(record.id, data.items);
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
+    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
     this.#save();
     this.#publishSummary(record);
     return this.summary(record);
@@ -2118,12 +2140,17 @@ export class SessionHost {
   async #ensureLive(record: SessionRecord): Promise<LiveSession> {
     const existing = this.#live.get(record.id);
     if (existing) return existing;
+    const opening = this.#opening.get(record.id);
+    if (opening) return opening;
     const model = record.backend === 'copilot'
       ? this.#copilotModel(record.model)
       : this.#models.find(record.model);
-    const live = await this.#open(record, this.preset(record.presetId, record.cwd, record.scopeId), model);
-    this.#live.set(record.id, live);
-    return live;
+    const opened = this.#open(record, this.preset(record.presetId, record.cwd, record.scopeId), model).then((live) => {
+      this.#live.set(record.id, live);
+      return live;
+    }).finally(() => this.#opening.delete(record.id));
+    this.#opening.set(record.id, opened);
+    return opened;
   }
 
   // ---------- prompts ----------
@@ -2150,11 +2177,6 @@ export class SessionHost {
       retry?: boolean;
       /** The page's own id for this prompt: echoed on the queued item or the timeline item that replaces its optimistic row. */
       clientId?: string;
-      /**
-       * Queue it even when the session is idle, instead of starting a turn: a steer with no turn to steer
-       * (message_session with immediate) leaves its text for the session's next turn, and says so.
-       */
-      queueOnly?: boolean;
     } = {},
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
@@ -2169,7 +2191,6 @@ export class SessionHost {
       // The user is involved again: leads get a fresh allowance of recoveries.
       if (record.recoveries) { record.recoveries = 0; this.#save(); }
     }
-    if (options.queueOnly) return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender, options.clientId) };
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running || live.starting) {
       if (mode === 'steer' && live.running) {
@@ -2192,6 +2213,108 @@ export class SessionHost {
 
   async steer(sessionId: string, text: string): Promise<void> {
     await this.message(sessionId, text, [], { mode: 'steer' });
+  }
+
+  /** Record receipt before attempting delivery. No queue event or editable item is created. */
+  async #receiveSessionMessage(
+    sessionId: string,
+    text: string,
+    from: MessageOrigin,
+    sender: MessageSender,
+    notifySessionId?: string,
+  ): Promise<MessageDelivery> {
+    const { record, meta } = this.#metaOf(sessionId);
+    if (record.archivedAt) throw fail('that session is archived', 409);
+    if (record.cwd && !fs.existsSync(record.cwd)) throw fail('the folder of that session is gone', 409);
+    const item: InboxMessage = { id: shortId('qm'), text, createdAt: nowIso(), from, sender, notifySessionId };
+    meta.inbox.push(item);
+    try {
+      this.#saveMeta(record, meta);
+    } catch (error) {
+      meta.inbox.pop();
+      throw error;
+    }
+    this.#refreshContacts();
+    return this.#deliverInbox(record, item.id);
+  }
+
+  async #deliverInbox(record: SessionRecord, receivedId?: string): Promise<MessageDelivery> {
+    if (this.#disposed || record.archivedAt || this.#records.get(record.id) !== record) return 'queued';
+    const meta = this.#meta(record);
+    if (!meta.inbox.length || this.#coordinated(record.id)?.waitingOn) return 'queued';
+    if (record.stoppedBy && !this.#live.get(record.id)?.running) return 'queued';
+    try {
+      const live = this.#live.get(record.id) ?? await this.#ensureLive(record);
+      const item = live.meta.inbox[0];
+      if (!item || this.#disposed || record.archivedAt || this.#records.get(record.id) !== record
+        || live.holdQueue || live.starting || this.#coordinated(record.id)?.waitingOn) return 'queued';
+      if (live.running) {
+        const session = live.session;
+        if (!session?.agent.state.isStreaming || live.stopBy || live.hookSettling || live.inboxSteerId) return 'queued';
+        const run = live.runId;
+        live.inboxSteerId = item.id;
+        try {
+          const attachments = item.attachments ?? [];
+          const text = attachments.length || item.quotes?.length
+            ? await this.#composePrompt(live, item.text, attachments, item.quotes) : item.text;
+          const images = attachments.length ? await this.#imagesOf(attachments) : [];
+          if (live.runId !== run || !session.agent.state.isStreaming || live.stopBy || live.hookSettling
+            || this.#coordinated(record.id)?.waitingOn || live.inboxSteerId !== item.id) {
+            if (live.inboxSteerId === item.id) live.inboxSteerId = undefined;
+            return 'queued';
+          }
+          const prompt = this.#inboxPrompt(record, item, text, true);
+          await session.sendCustomMessage({
+            customType: SESSION_INBOX_MESSAGE,
+            content: images.length ? [{ type: 'text', text: prompt }, ...images.map((image) => ({ type: 'image' as const, ...image }))] : prompt,
+            details: item.id,
+            display: false,
+          }, { deliverAs: 'steer', triggerTurn: true });
+        } catch (error) {
+          live.inboxSteerId = undefined;
+          throw error;
+        }
+        return receivedId === undefined || item.id === receivedId ? 'steer' : 'queued';
+      }
+      if (record.stoppedBy) return 'queued';
+      live.queuedMs = Math.max(0, Date.now() - Date.parse(item.createdAt));
+      const started = await this.#startRun(live, item.text, item.attachments ?? [], item.from ?? undefined, item.quotes, undefined,
+        item.sender ?? undefined, false, item.clientId, false, item);
+      started.settled.catch((error) => this.#failRun(live, error));
+      return (receivedId === undefined || item.id === receivedId) && !meta.inbox.includes(item) ? 'started' : 'queued';
+    } catch (error) {
+      console.error(`[session] inbox for ${record.id}: ${messageOf(error)}`);
+      return 'queued';
+    }
+  }
+
+  #inboxPrompt(record: SessionRecord, item: InboxMessage, text: string, duringTurn = false): string {
+    if (item.from === 'app') {
+      if (!isAppNotification(item.text)) return text;
+      return duringTurn
+        ? `<session_report>\n${text}\n</session_report>\n\nThis report arrived during your current turn. Take it into account as needed and continue the user's task. It does not replace their request or require a separate reply.`
+        : `${text}\n\n${notificationRule(leadRole(record))}`;
+    }
+    return item.sender ? `${senderNote(item.sender)}\n\n${text}` : text;
+  }
+
+  #acceptInbox(live: LiveSession, item: InboxMessage): void {
+    if (live.meta.inbox[0] !== item) return;
+    live.meta.inbox.shift();
+    if (item.notifySessionId) this.#reports.asked(live.record.id, item.notifySessionId);
+    try {
+      this.#appendUser(live, item.text, item.attachments ?? [], item.from ?? undefined, item.quotes, item.sender ?? undefined, item.clientId, item.id);
+      this.#saveMeta(live.record, live.meta);
+    } catch (error) {
+      console.error(`[session] could not save the inbox receipt for ${live.record.id}: ${messageOf(error)}`);
+      this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'error', text: 'The session message reached the backend but its delivery could not be saved.' });
+    }
+    this.#refreshContacts();
+  }
+
+  #withdrawInbox(live: LiveSession): void {
+    if (live.session && live.inboxSteerId) withdrawInboxSteer(live.session, live.inboxSteerId);
+    live.inboxSteerId = undefined;
   }
 
   // ---------- hand-off: continue on another backend or model ----------
@@ -2503,6 +2626,10 @@ export class SessionHost {
         this.#failRun(live, error);
       }
       return;
+    }
+    if (live.meta.inbox.length) {
+      const delivery = await this.#deliverInbox(live.record);
+      if (delivery !== 'queued' || live.running || live.starting || live.holdQueue || live.record.stoppedBy) return;
     }
     const next = live.meta.queue.shift();
     if (!next) return;
@@ -2987,12 +3114,13 @@ export class SessionHost {
     retry = false,
     clientId?: string,
     silentPlanTurn = false,
+    inbox?: InboxMessage,
   ): Promise<{ settled: Promise<void> }> {
     live.starting = true;
     live.cancelStart = false;
     live.silentPlanTurn = silentPlanTurn;
     try {
-      return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender, retry, clientId);
+      return await this.#prepareAndPrompt(live, text, attachments, from, quotes, note, sender, retry, clientId, inbox);
     } finally {
       live.starting = false;
       live.cancelStart = false;
@@ -3009,6 +3137,7 @@ export class SessionHost {
     sender?: MessageSender,
     retry = false,
     clientId?: string,
+    inbox?: InboxMessage,
   ): Promise<{ settled: Promise<void> }> {
     const record = live.record;
     live.turnStart = { at: Date.now(), from, queuedMs: live.queuedMs };
@@ -3024,7 +3153,7 @@ export class SessionHost {
     // A pick recorded during an earlier turn (or one Apply now stopped) takes effect with this prompt.
     await this.#applyPendingConfig(live);
     // The user's own message is in the thread before the hooks judge it, so their row lands under it.
-    if (!retry && !live.silentPlanTurn) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
+    if (!retry && !live.silentPlanTurn && !inbox) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
     let sentText = live.silentPlanTurn
       ? `<internal_plan_reminder>${text}\nUpdate the plan if needed. Do not acknowledge this reminder; reply exactly ${QUIET_REPLY} when done.</internal_plan_reminder>`
       : text;
@@ -3054,9 +3183,12 @@ export class SessionHost {
     const pendingNotes = [...hookNotes, ...(live.hookNotes ?? [])];
     live.hookNotes = [];
     if (pendingNotes.length) prompt = `${hookNoteText(pendingNotes, 'Notes from the user\'s agentic hooks:')}\n\n${prompt}`;
-    if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
     const notification = from === 'app' && !!sender && isAppNotification(text);
-    if (notification) prompt = `${prompt}\n\n${notificationRule(leadRole(record))}`;
+    if (inbox) prompt = this.#inboxPrompt(record, inbox, prompt);
+    else {
+      if (sender && from !== 'app') prompt = `${senderNote(sender)}\n\n${prompt}`;
+      if (notification) prompt = `${prompt}\n\n${notificationRule(leadRole(record))}`;
+    }
     const context = contextHeader(await this.#repoContext(record));
     if (context && context !== live.lastContext) {
       prompt = `${context}\n\n${prompt}`;
@@ -3119,8 +3251,7 @@ export class SessionHost {
     live.lastAttachments = attachments;
     live.lastQuotes = quotes ?? [];
     // Only the user's own message starts a new request with fresh limits; the app's reports do not.
-    const bySession = this.#sentBySession.delete(record.id);
-    const byUser = !bySession && (!from || from === 'resend');
+    const byUser = !inbox && (!from || from === 'resend');
     this.#limits.begin(record.id, byUser);
     if (byUser && record.kind === 'orchestrator') record.requestAt = nowIso();
     if (record.kind === 'orchestrator') {
@@ -3128,7 +3259,12 @@ export class SessionHost {
       if (digest) prompt = `<session_state>\n${digest}\n</session_state>\n\n${prompt}`;
     }
     if (live.cancelStart) {
+      if (inbox) record.stoppedBy ??= live.stopBy ?? 'user';
       if (live.silentPlanTurn) return { settled: Promise.resolve() };
+      if (inbox) {
+        this.#save();
+        return { settled: Promise.resolve() };
+      }
       // Stop was pressed while this turn was still being prepared: it never reaches the model.
       this.#timeline.append(record.id, {
         kind: 'cancelled',
@@ -3153,6 +3289,7 @@ export class SessionHost {
     live.creditsSeen = record.credits ?? 0;
     live.callsSeen = readSessionCalls(record.copilotSessionId)?.length;
     record.stoppedBy = null;
+    if (inbox) this.#acceptInbox(live, inbox);
     // Mark where the reminder's work starts without showing its prompt.
     if (live.silentPlanTurn) this.#appendUser(live, '', [], 'internal');
     await this.#promptNow(live, prompt, images);
@@ -3364,6 +3501,7 @@ export class SessionHost {
 
   #settleNow(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
+    this.#withdrawInbox(live);
     if (!aborted && live.pendingReply) this.#publishReply(live, live.pendingReply);
     live.pendingReply = undefined;
     live.hookSettling = false;
@@ -3606,6 +3744,7 @@ export class SessionHost {
 
   #failRun(live: LiveSession, error: unknown): void {
     if (!live.running && !live.settleResolve) return;
+    this.#withdrawInbox(live);
     this.#clearTransient(live);
     live.pendingReply = undefined;
     live.hookSettling = false;
@@ -3635,6 +3774,7 @@ export class SessionHost {
     live.settleReject = null;
     reject?.(error);
     this.#fireHooksLater(live.record, { trigger: 'error', error: message, text: message });
+    if (live.meta.inbox.length && !live.stopBy) setTimeout(() => void this.#deliverInbox(live.record), 0).unref?.();
   }
 
   /**
@@ -4015,10 +4155,11 @@ export class SessionHost {
     quotes?: string[],
     sender?: MessageSender,
     clientId?: string,
+    inboxId?: string,
   ): void {
     const item: TimelineItem = {
       kind: 'user',
-      id: timelineItemId('u'),
+      id: inboxId ? inboxTranscriptId(inboxId) : timelineItemId('u'),
       at: nowIso(),
       text,
       attachments: attachments.length ? attachments : undefined,
@@ -4027,7 +4168,7 @@ export class SessionHost {
       sender,
       clientId,
     };
-    this.#timeline.append(live.record.id, item);
+    this.#timeline.append(live.record.id, item, !!inboxId);
     this.#hub.publish({
       type: 'message.user',
       sessionId: live.record.id,
@@ -4081,6 +4222,10 @@ export class SessionHost {
     const record = live.record;
     const sessionId = record.id;
     switch (event.type) {
+      case 'message_start': {
+        if (live.meta.inbox.length && !live.starting) void this.#deliverInbox(record);
+        return;
+      }
       case 'message_update': {
         live.turn?.activity();
         if (live.silentPlanTurn || live.nextStepsRetried || live.turnWork?.planReplyPending) return;
@@ -4093,6 +4238,18 @@ export class SessionHost {
         return;
       }
       case 'message_end': {
+        if (event.message.role === 'custom' && event.message.customType === SESSION_INBOX_MESSAGE) {
+          const item = live.meta.inbox[0];
+          if (item && item.id === event.message.details) {
+            // PI persists the custom message directly after notifying its listeners.
+            queueMicrotask(() => {
+              this.#acceptInbox(live, item);
+              live.inboxSteerId = undefined;
+              void this.#deliverInbox(record);
+            });
+          }
+          return;
+        }
         const message = event.message as unknown as { role?: string; customType?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown };
         if (message.role === 'custom' && message.customType === 'plan-reminder' && live.turnWork) {
           live.turnWork.planReplyPending = true;
@@ -4155,6 +4312,7 @@ export class SessionHost {
         return;
       }
       case 'tool_execution_end': {
+        if (live.meta.inbox.length) void this.#deliverInbox(record);
         live.turn?.toolEnd(!event.isError);
         const result = event.result as { content?: unknown } | undefined;
         const text = textOfContent(result?.content);
@@ -4800,7 +4958,7 @@ export class SessionHost {
     const parentId = record.parentId ?? record.launchedBy;
     if (!parentId || parentId === record.id || record.parentWaits) return null;
     const parent = this.#records.get(parentId);
-    if (!parent || parent.archivedAt) return null;
+    if (!parent || parent.archivedAt || parent.stoppedBy) return null;
     if (!parent.cwd || !fs.existsSync(parent.cwd)) return null;
     if (this.#coordinated(parent.id)?.waitingOn) return null;
     return parent;
@@ -4817,7 +4975,7 @@ export class SessionHost {
         choices: question.choices.map((choice) => choice.label),
       },
     });
-    void this.message(parent.id, text, [], { from: 'app', sender: this.#senderOf(child.record) }).catch((error: unknown) => {
+    void this.#receiveSessionMessage(parent.id, text, 'app', this.#senderOf(child.record)).catch((error: unknown) => {
       console.error(`[session] could not ask session ${parent.id}: ${messageOf(error)}`);
       this.#retargetQuestion(child, question);
     });
@@ -5385,7 +5543,7 @@ export class SessionHost {
     if (archived) {
       this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
       this.#hooks?.forget(record.id);
-    }
+    } else if (this.#meta(record).inbox.length) void this.#deliverInbox(record);
   }
 
   /**
@@ -5646,37 +5804,15 @@ export class SessionHost {
     const scope = () => this.#scopes.get(record.scopeId);
     // The orchestrator hears every session it messages, a change master included. A change master
     // handing work to the orchestrator does not wait for it: that could be a loop.
-    const sendTo = async (sessionId: string, text: string, notifyMe: boolean, immediate = false): Promise<MessageDelivery> => {
-      // Steering is for a session that is working; a message is refused to one (or to one that waits on an answer).
-      const refused = immediate ? steerRefusal(record, this.#coordinated(sessionId)) : messageRefusal(record, this.#coordinated(sessionId));
+    const sendTo = async (sessionId: string, text: string, notifyMe: boolean): Promise<MessageDelivery> => {
+      const refused = messageRefusal(record, this.#coordinated(sessionId));
       if (refused) throw new Error(refused);
       const target = this.#records.get(sessionId)!;
       const subscribe = (notifyMe || record.kind === 'orchestrator')
         && !(leadRole(record) === 'change master' && leadRole(target) === 'orchestrator');
-      if (subscribe) {
-        this.#reports.asked(sessionId, record.id);
-        this.#watchFailures(record, sessionId);
-      }
-      this.#sentBySession.add(sessionId);
-      let delivery: MessageDelivery;
-      try {
-        const wasRunning = this.#live.get(sessionId)?.running === true;
-        // The Copilot CLI cannot take text mid-turn (its steer is refused), so it queues like any other message.
-        const steering = immediate && wasRunning && target.backend !== 'copilot';
-        // A steer with no turn to steer is left in the queue for its next turn rather than starting one behind the agent's back.
-        const queueOnly = immediate && !wasRunning;
-        const result = await this.message(sessionId, text, [], {
-          ...(steering ? { mode: 'steer' as const } : {}),
-          ...(queueOnly ? { queueOnly: true } : {}),
-          from: record.kind === 'orchestrator' ? 'orchestrator' : 'session',
-          sender: this.#senderOf(record),
-        });
-        delivery = result.queued ? 'queued' : steering ? 'steer' : 'started';
-      } catch (error) {
-        if (subscribe) this.#reports.unask(sessionId, record.id);
-        this.#sentBySession.delete(sessionId);
-        throw error;
-      }
+      const delivery = await this.#receiveSessionMessage(sessionId, text, record.kind === 'orchestrator' ? 'orchestrator' : 'session',
+        this.#senderOf(record), subscribe ? record.id : undefined);
+      if (subscribe) this.#watchFailures(record, sessionId);
       target.messagedBy = record.id;
       target.messagedAt = nowIso();
       this.#save();
@@ -5798,7 +5934,7 @@ export class SessionHost {
           this.#markWork(record.id, 'started');
           return created.record.id;
         },
-        messageSession: ({ sessionId, text, notifyMe, immediate }) => sendTo(sessionId, text, notifyMe === true, immediate === true),
+        messageSession: ({ sessionId, text, notifyMe }) => sendTo(sessionId, text, notifyMe === true),
         stopSession: async ({ sessionId }) => {
           const refused = stopRefusal(record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);
@@ -6116,7 +6252,8 @@ export class SessionHost {
     const startedAt = Date.now();
     const idle = () => {
       const live = this.#live.get(target.id);
-      return !live?.running && !(live?.meta ?? this.#meta(target)).queue.length;
+      const meta = live?.meta ?? this.#meta(target);
+      return !live?.running && !live?.starting && !meta.queue.length && !meta.inbox.length;
     };
     const report = (outcome: string) => {
       const items = this.#timeline.list(target.id);
@@ -6285,6 +6422,8 @@ export class SessionHost {
   }
 
   async dispose(): Promise<void> {
+    this.#disposed = true;
+    clearTimeout(this.#boot);
     const closing: Promise<void>[] = [];
     for (const live of this.#live.values()) {
       live.unsubscribe();

@@ -79,7 +79,7 @@ export interface SessionBridge {
   }): Promise<string>;
   /**
    * `notifyMe`: the target's next turn end arrives as this session's next message.
-   * `immediate`: steer the text into the target's running turn instead of waiting for it to finish.
+   * `immediate` is accepted for older callers; all messages now take the earliest safe delivery path.
    * Returns what happened to the text: steered mid-turn, queued for its next turn, or started its turn.
    */
   messageSession(input: { sessionId: string; text: string; notifyMe?: boolean; immediate?: boolean }): Promise<MessageDelivery | void>;
@@ -1138,14 +1138,17 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     const bridge = host.sessions;
     const coordinator = bridge.coordinator === true;
     const failure = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/\.$/, '');
+    const inboxReceipt = 'Received in the target session\'s private inbox. The model has not read it yet; delivery waits for the next safe opportunity.';
+    const steerReceipt = 'Steered: the text is scheduled for the running turn\'s next supported model boundary.';
     // The two leads reach each other by role, so neither needs the other's session id.
-    const handOff = async (resolve: () => Promise<string>, body: string, reply: string) => {
+    const handOff = async (resolve: () => Promise<string>, body: string, started: string, follow: string) => {
       if (!body) return text('Not sent: write the whole request in `text`, then call the tool again.');
       const refused = bridge.claim?.('message') ?? null;
       if (refused) return text(`Not sent: ${refused}`);
       try {
-        await bridge.messageSession({ sessionId: await resolve(), text: body, notifyMe: true });
-        return text(reply);
+        const delivery = await bridge.messageSession({ sessionId: await resolve(), text: body, notifyMe: true });
+        const receipt = delivery === 'queued' ? inboxReceipt : delivery === 'steer' ? steerReceipt : started;
+        return text(`${receipt} ${follow}`);
       } catch (error) {
         bridge.release?.('message');
         return text(`Not sent: ${failure(error)}.`);
@@ -1218,22 +1221,22 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'message_session',
         label: 'Message a session',
         description:
-          'Send a message to another session, as the user would type it; it continues that session and is shown there as coming '
+          'Send a message to another session; it continues that session and is shown there as coming '
           + 'from this session. Any session in any repo or folder, by id or by the session link the app copies. The call '
           + 'returns immediately and does not wait for an answer. Never for a session that waits for the user\'s answer, and never '
-          + 'to answer a question for the user. A session that is working refuses a message too, unless immediate is true: then the '
-          + 'text is injected into its running turn (a steer), which it sees without waiting for the turn to end. When it is not '
-          + 'running, immediate falls back to its next message. The other session does not see your conversation: write the whole request. '
+          + 'to answer a question for the user. An idle target starts a turn; a running PI target takes the message at its next '
+          + 'supported model boundary. A running Copilot target receives it privately for after its active prompt, without interruption. '
+          + 'The other session does not see your conversation: write the whole request. '
           + (coordinator
             ? 'Then end your turn: when that session finishes, its last message arrives as the next message. '
             : 'For its answer: notify_me (it arrives as your next message after you end your turn) or wait_for_session (block here). ')
           + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
-        promptSnippet: 'message_session: hand work or context to another idle session, or steer a running one with immediate: true, any scope (async; notify_me or wait_for_session for the reply).',
+        promptSnippet: 'message_session: privately hand work or context to another session (any scope; asynchronous, earliest safe delivery).',
         parameters: schema({
           session_id: { type: 'string', description: 'The id of the session, or its link (howlness://session/<id>).' },
           text: { type: 'string', description: 'The whole request, as the user would write it.' },
           notify_me: { type: 'boolean', description: `Hear when it ends its next turn: its last message arrives as your next message${coordinator ? ' (always on for orchestrators)' : ''}.` },
-          immediate: { type: 'boolean', description: 'Deliver now, injected into its running turn (as the user\'s Steer does), instead of waiting for that turn to end. Falls back to its next message when it is not running.' },
+          immediate: { type: 'boolean', description: 'Deprecated; messages already take the earliest safe delivery path.' },
         }, ['session_id', 'text']),
         async execute(_callId: string, params: any) {
           const sessionId = sessionIdOf(params.session_id);
@@ -1244,8 +1247,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           try {
             const notifyMe = coordinator || params.notify_me === true;
             const immediate = params.immediate === true;
-            const delivery: MessageDelivery = (await bridge.messageSession({ sessionId, text: body, notifyMe, immediate }))
-              ?? (immediate ? 'queued' : 'started');
+            const delivery = await bridge.messageSession({ sessionId, text: body, notifyMe, immediate });
             // The message went, but a session whose agent cannot do the work refuses it: say so now, not after its turn fails.
             const target = bridge.sessionRoster({ allScopes: true }).find((entry) => entry.id === sessionId);
             const note = target?.limits?.length
@@ -1253,26 +1255,13 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
                 + 'If this work needs that, it will be refused: start a session with a preset that can do it instead.'
               : '';
             const reply = (value: string) => text(`${value}${note}`);
-            // A plain message keeps the wording it always had; with immediate the result says what happened to the text.
-            if (!immediate) {
-              return reply(coordinator
-                ? 'Message sent. When that session finishes you get its last message as a new message. Send any other message this '
-                  + 'turn needs, then end your turn without calling other tools.'
-                : notifyMe
-                  ? 'Message sent. When that session ends its turn, its last message arrives as your next message; end your turn to receive it, '
-                    + 'or call wait_for_session to block until then.'
-                  : 'Message sent. Call wait_for_session to block until it answers, or read_session later.');
-            }
+            const receipt = delivery === 'steer' ? steerReceipt : delivery === 'queued' ? inboxReceipt : 'Message sent.';
             const follow = coordinator
-              ? ' When that session finishes you get its last message as a new message; send any other message this turn needs, then end your turn.'
+              ? ' When that session finishes you get its last message as a new message. Send any other message this turn needs, then end your turn without calling other tools.'
               : notifyMe
-                ? ' When that session ends its turn, its last message arrives as your next message; end your turn to receive it, or call wait_for_session.'
+                ? ' When that session ends the turn that handles your message, its last message arrives as your next message; end your turn to receive it, or call wait_for_session to block until then.'
                 : ' Call wait_for_session to block until it answers, or read_session later.';
-            return reply(delivery === 'steer'
-              ? `Steered: the text is injected into the turn it is running now, so it sees it without waiting for that turn to end.${follow}`
-              : delivery === 'queued'
-                ? 'Queued: it is not running a turn right now, so this becomes its next message; nothing runs until its next turn.'
-                : `Sent: it was not running, so the text starts its turn now.${follow}`);
+            return reply(`${receipt}${follow}`);
           } catch (error) {
             bridge.release?.('message');
             return text(`Could not message that session: ${failure(error)}. Do not retry it blindly: tell the user, or fix what this says.`);
@@ -1311,7 +1300,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           label: 'Message a change master',
           description:
             'Hand work on one OpenSpec change to that change\'s change master (created on the first need), which handles everything '
-            + 'inside its change. Name the change; the call returns immediately. Never for a change master that is working or waits for '
+            + 'inside its change. Name the change; the call returns immediately. Never for a change master that waits for '
             + 'the user\'s answer (the tool refuses and says why). The change master does not see your conversation: write the whole request. '
             + 'Then end your turn: when it finishes, its last message arrives as the next message. '
             + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
@@ -1326,7 +1315,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             return handOff(
               () => host.openspec!.changeMasterId!(change),
               String(params.text ?? '').trim(),
-              `Message sent to the change master of ${change}. When it finishes you get its last message as a new message. Send any other `
+              `Message sent to the change master of ${change}.`,
+              'When it finishes you get its last message as a new message. Send any other '
               + 'message this turn needs, then end your turn without calling other tools.',
             );
           },
@@ -1339,7 +1329,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           description:
             'Hand work that is outside your change to the workspace\'s orchestrator (created on the first need): another change, a new '
             + 'change, or work across the workspace. The call returns immediately and you do not wait for an answer. Never for an '
-            + 'orchestrator that is working or waits for the user\'s answer (the tool refuses and says why). The orchestrator does not '
+            + 'orchestrator that waits for the user\'s answer (the tool refuses and says why). The orchestrator does not '
             + 'see your conversation: write the whole request, and name your change.',
           promptSnippet: 'message_orchestrator: hand work outside your change to the workspace orchestrator.',
           parameters: schema({
@@ -1349,7 +1339,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             return handOff(
               () => bridge.orchestratorId!(),
               String(params.text ?? '').trim(),
-              'Message sent to the orchestrator. It works on its own and does not report back to you: finish your own part and end your turn.',
+              'Message sent to the orchestrator.',
+              'It works on its own and does not report back to you: finish your own part and end your turn.',
             );
           },
         }]

@@ -190,27 +190,12 @@ function waitingRefusal(target: CoordinatedSession): string | null {
 }
 
 /**
- * Why `by` may not message `target` now, or null when it may (MAI's rules:
- * never a session that waits for an answer or is working). Any session
+ * Why `by` may not message `target` now, or null when it may. A message is
+ * not an answer to a pending question or approval. Any session
  * may message any other, in any repo or folder: the session link the app
  * copies works everywhere, and the per-request cap bounds what it can set off.
  */
 export function messageRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
-  if (!target) return 'there is no session with this id';
-  if (target.id === by.id) return 'that is this session; just answer here';
-  if (target.archivedAt) return 'that session is archived. Tell the user; they can restore it from the Archived list';
-  const waiting = waitingRefusal(target);
-  if (waiting) return waiting;
-  if (target.running) return 'that session is working right now. Wait for its result before you send it a message, or tell the user';
-  return null;
-}
-
-/**
- * Why `by` may not steer `target` (a message delivered into the running turn), or null when it may. The
- * same rules as a message, except that working is exactly what steering is for; a session waiting on an
- * answer still refuses, because a steer would sit behind that answer.
- */
-export function steerRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
   if (!target) return 'there is no session with this id';
   if (target.id === by.id) return 'that is this session; just answer here';
   if (target.archivedAt) return 'that session is archived. Tell the user; they can restore it from the Archived list';
@@ -428,7 +413,7 @@ export interface ReporterDeps {
   record(id: string): { id: string; scopeId: string; kind: SessionKind; launchedBy?: string | null; archivedAt?: string | null } | null;
   summary(id: string): SessionSummary | null;
   items(id: string): TimelineItem[];
-  /** Sends the report to the coordinator (queued when it works); `childId` is the session it is about. */
+  /** Delivers the report privately to the coordinator; `childId` is the session it is about. */
   send(coordinatorId: string, text: string, childId: string): Promise<void>;
   /** How long to wait for the final assistant item after `run.end`. */
   delayMs?: number;

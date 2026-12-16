@@ -514,6 +514,12 @@ Orchestrator parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
 | C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so an orchestrator woken by a report does not act on a sibling's `[ask]` title. |
 | C7 | Questions from a launched session | `ask_user` takes `ask`: `user` (default) or `parent`, the session that started it (`parentId` for a sub-agent, `launchedBy` for `start_session`). The question stays on the asking session with `askedOf`, and the parent hears it as an app message it answers with `answer_question`; that answer is the asking session's tool result, and the card shows who answered. A parent that cannot answer (archived, removed, waiting on an answer itself, or blocked inside a foreground `task` call) is skipped and the user is asked; `messageRefusal` and every waiting text name who holds the answer. The user is not notified for a question aimed at another session, and can still answer it in the card. Copilot sessions can answer (`answer_question` is on the MCP tool list) but cannot ask a parent. |
 
+Session messages and automatic completion or failure reports go to a persistent inbox, not the user's editable
+prompt queue. An idle target starts a turn; during a PI turn the message goes in at the next supported model
+boundary. A running Copilot ACP prompt cannot receive it in flight: the engine keeps it for the next turn without
+interrupting. A session message never replaces an answer to a question or approval. Delivered messages and reports
+keep their sender in the chat; the user queue keeps its own count and order.
+
 Capabilities per workspace (Phase 5, after the capability tools):
 
 | # | Question | Decision |
