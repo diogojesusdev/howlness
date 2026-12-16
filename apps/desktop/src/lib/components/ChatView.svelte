@@ -351,14 +351,14 @@ const drawnTools = $derived.by(() => {
   return drawn;
 });
 /**
- * The strip repeats nothing the thread draws, and names no call whose card is on screen. When neither step nor line is
- * left it is gone: an empty box above the composer is worse than none.
+ * The strip repeats no step the thread draws, but while the turn runs its "now" line (what it is doing, for how long) always
+ * stays: when the running call's card is on screen the strip is the only sign that the session is alive, and a stalled
+ * call must show its seconds ticking.
  */
 const strip = $derived.by(() => {
   if (!live) return null;
   const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { drawnTools });
-  const label = live.toolId && drawnTools.has(live.toolId) ? null : live.label;
-  return steps.length || label ? { steps, earlier, label } : null;
+  return { steps, earlier, label: live.label };
 });
 const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.parse(live.since)) / 1000)) : null);
 
