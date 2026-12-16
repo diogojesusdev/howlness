@@ -241,7 +241,7 @@ function stored(name: string) {
 </div>
 
 <style>
-  .ws-composer { padding: 4px 8px 2px 4px; gap: 4px; }
+  .ws-composer { padding: 10px 8px 2px 4px; gap: 4px; }
 
   /* Two rows: the writing area with the buttons ending its line (a typed line stops where the paperclip starts), then
      the pickers on the left with the meta (verbose, context readout) at the right end. */
