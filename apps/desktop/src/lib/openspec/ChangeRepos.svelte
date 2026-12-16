@@ -304,7 +304,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     <span class="ws-row-label os-code-label">Code{#if featureWorking} <Spinner size={9} />{/if}</span>
     {#if envShown}
       <div class="os-envtabs" role="tablist" aria-label="Environment: where the services run">
-        {#each [['local', 'Local'], ['feature', 'Feature env']] as [key, label] (key)}
+        {#each [['local', 'Local Env'], ['feature', 'K8S Env']] as [key, label] (key)}
           {@const k = kinds[key as 'local' | 'feature']}
           <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
             title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>

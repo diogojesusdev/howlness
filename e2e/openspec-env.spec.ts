@@ -182,7 +182,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
   await expect(start).toBeVisible();
 
-  await panel.getByRole('tab', { name: /Feature env/ }).click();
+  await panel.getByRole('tab', { name: /K8S Env/ }).click();
   await expect(other).toHaveCount(0);
 
   // Once there is a code repo, unmatched services and links appear under Other services again.

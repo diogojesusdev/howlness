@@ -32,7 +32,7 @@ the thing being read get emphasis.
 - **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
   header or badge does not repeat it. Drop the chip rather than add a second one.
 - **A control already says it.** A Start / Stop button makes a "running" or "stopped" label beside it redundant: write
-  only the states the control does not (starting, not healthy, unknown). A segmented choice (Local / Feature env) is
+  only the states the control does not (starting, not healthy, unknown). A segmented choice (Local Env / K8S Env) is
   an outlined track with the chosen side filled, never two loose words.
   A link between two services is one button whose word is its state ("Linked" green / "Link"), a line from the
   service it starts from (green on, amber when the target is down, dashed off) and a dimmed target name; "stopped",
