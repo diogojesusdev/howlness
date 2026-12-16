@@ -453,6 +453,38 @@ test('deletes selected sessions, and every archived one of a scope', async ({ pa
   await expect(page.locator('.hz-sess-archived')).toHaveCount(0);
 });
 
+test('shows queued user messages but not automatic plan reminders', async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openScope(page);
+  await startSession(page, '[call todo_write {"todos":[{"content":"Review the release notes","status":"in_progress"}]}]'
+    + ' [call ls] [call ls] [call ls] [call ask_user {"questions":[{"question":"Ready to continue?"}]}]');
+  await expect(page.getByRole('button', { name: /^Waiting for your answer/ })).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const card = page.locator('.hl-ask');
+  await expect(card).toContainText('Ready to continue?');
+  const queue = page.locator('.hl-queue');
+  await expect(queue).toHaveCount(0);
+  const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+  const { sessions } = await (await fetch(`${ENGINE}/api/state`, { headers })).json() as { sessions: Array<{ id: string; title: string }> };
+  const session = sessions.find(({ title }) => title.startsWith('[call todo_write'));
+  expect(session).toBeDefined();
+  const queued = await fetch(`${ENGINE}/api/sessions/${session!.id}/message`, {
+    method: 'POST', headers, body: JSON.stringify({ text: 'Please include the migration notes.', mode: 'queue' }),
+  });
+  expect(queued.ok).toBe(true);
+  await expect(queue).toContainText('1 queued');
+  await expect(queue.locator('.hl-queue-item')).toHaveText(/Please include the migration notes/);
+  await queue.screenshot({ path: testInfo.outputPath('visible-queue.png') });
+  await card.getByRole('textbox', { name: 'Answer' }).fill('Yes');
+  await card.getByRole('button', { name: 'Send answer' }).click();
+  await waitForAssistant(page, 'Please include the migration notes');
+  await expect(queue).toHaveCount(0);
+  await expect(page.locator('.hl-plan')).toBeVisible();
+  await expect(page.getByText(/Todo list \(shown in the session header\)|has not been touched since it was written|NO_REPLY/)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('starts session todos collapsed and expands them on request', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[plan] Check the release notes');
