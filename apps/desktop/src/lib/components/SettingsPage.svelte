@@ -19,6 +19,8 @@ import Icon from './Icon.svelte';
 import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
 import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
+import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
+import type { ContextTier, Settings } from '@howlness/protocol';
 import SearchSelect from './SearchSelect.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -56,7 +58,6 @@ const copilotSummary = $derived.by(() => {
   const account = copilot.signedIn ? (copilotAccount || 'signed in') : copilot.installed ? 'not signed in' : '';
   return [version, account].filter(Boolean).join(' · ');
 });
-const presetList = $derived(store.presets.filter((preset) => !preset.hidden));
 const modelOptions = $derived([
   { value: '', label: 'Last used model' },
   ...store.models.map((model) => ({
@@ -66,11 +67,20 @@ const modelOptions = $derived([
     keywords: `${model.provider}/${model.id}`,
   })),
 ]);
-const presetOptions = $derived(presetList.map((preset) => ({
-  value: preset.id,
-  label: preset.name,
-  keywords: preset.description,
-})));
+const isCopilot = $derived(backend === 'copilot');
+const contextValue = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined) => contextSelectValue(choice ?? {}, isCopilot);
+/** Context choices of the backend in use, for the window of the model the setting is about (none: any). */
+const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string) => contextChoiceOptions({
+  copilot: isCopilot,
+  contextWindow: store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow,
+  current: contextValue(choice),
+  emptyLabel,
+});
+/** The runbook generator with a new context choice; the other fields stay, the other backend's kind goes. */
+function withContext(generator: Settings['runbookGenerator'], value: string): NonNullable<Settings['runbookGenerator']> {
+  const { contextTier: _tier, contextLimit: _limit, ...rest } = generator ?? {};
+  return { ...rest, ...contextSelectFields(value, isCopilot) };
+}
 const modes = [
   { id: 'safe', label: 'Safe', note: 'Reads and edits run; shell and unknown tools ask', icon: 'shield-check' as const },
   { id: 'ask', label: 'Ask', note: 'Every tool asks first', icon: 'message-circle-question' as const },
@@ -377,16 +387,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <Field label="First-run effort" style="min-width:160px">
         <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
       </Field>
-      <div class="hl-field" style="min-width:200px">
-        <span>Default persona</span>
-        <SearchSelect
-          options={presetOptions}
-          value={settings?.defaultPresetId ?? 'default'}
-          placeholder="Default"
-          searchPlaceholder="Filter personas…"
-          ariaLabel="Default persona"
-          onchange={(next) => patch({ defaultPresetId: next }, 'preset')} />
-      </div>
+      <Field label="Context" style="min-width:140px">
+        <Select options={contextOptions(settings?.defaultContext, settings?.defaultModel, 'Last used')} value={contextValue(settings?.defaultContext)} onchange={(next) => patch({ defaultContext: contextSelectFields(next, isCopilot) }, 'defaultContext')} ariaLabel="Context size new sessions start on" />
+      </Field>
     </div>
     {#if store.app?.settings.defaultModel}
       <small class="ws-faint">Always starting on: {shortModel(store.app.settings.defaultModel)}</small>
@@ -394,7 +397,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </Card>
 
   <Card as="section" aria-label="Runbook generator" icon="file-text" title="Runbook generator">
-    <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and persona. An empty choice keeps what each one uses today.</p>
+    <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and context size. An empty choice keeps what each one uses today.</p>
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
       <div class="hl-field" style="min-width:280px">
         <span>Model</span>
@@ -409,16 +412,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <Field label="Effort" style="min-width:160px">
         <Select options={[{ value: '', label: 'Each one\'s own' }, ...['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))]} value={settings?.runbookGenerator?.thinking ?? ''} onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, thinking: next || null } }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
       </Field>
-      <div class="hl-field" style="min-width:200px">
-        <span>Persona</span>
-        <SearchSelect
-          options={[{ value: '', label: 'Each one\'s own' }, ...presetOptions]}
-          value={settings?.runbookGenerator?.presetId ?? ''}
-          placeholder="Each one's own"
-          searchPlaceholder="Filter personas…"
-          ariaLabel="Persona of the runbook generator"
-          onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, presetId: next || null } }, 'runbookGenerator')} />
-      </div>
+      <Field label="Context" style="min-width:140px">
+        <Select options={contextOptions(settings?.runbookGenerator, settings?.runbookGenerator?.model ?? settings?.defaultModel, 'Each one\'s own')} value={contextValue(settings?.runbookGenerator)} onchange={(next) => patch({ runbookGenerator: withContext(settings?.runbookGenerator, next) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
+      </Field>
     </div>
   </Card>
 

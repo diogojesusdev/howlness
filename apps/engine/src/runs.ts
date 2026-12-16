@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import type { RunState, Scope, Settings } from '@howlness/protocol';
 import { exec } from './exec.js';
+import { contextOfSetting } from './context-setting.js';
 import { paths } from './paths.js';
 import type { ScopeStore } from './scopes.js';
 import type { SessionHost } from './sessions.js';
@@ -241,15 +242,19 @@ export class RunManager {
       + (seen ? `\n\nThe user's current ${RUNBOOK} (respect it; correct only what is wrong):\n\n${seen}\n` : '')
       + (note?.trim() ? `\n\nWhat the user wants looked at again: ${note.trim().slice(0, 2000)}\n` : '')
       + `\n\n${runInstruction(dir, scope)}`;
-    const generator = this.#settings()?.runbookGenerator;
+    const settings = this.#settings();
+    const generator = settings?.runbookGenerator;
+    const context = contextOfSetting(generator, settings?.backend === 'copilot' ? 'copilot' : 'openrouter');
     await this.#sessions.create({
       scope,
       title: `Run ${scope.label}`,
       kind: 'temporary',
       prompt,
-      presetId: generator?.presetId || 'default',
+      presetId: 'default',
       ...(generator?.model ? { model: generator.model } : {}),
       ...(generator?.thinking ? { thinking: generator.thinking } : {}),
+      ...context,
+      softContext: true,
     });
     return this.state(scope);
   }

@@ -78,6 +78,7 @@ import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
+import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
@@ -1535,6 +1536,8 @@ export class SessionHost {
     thinking?: string | null;
     contextLimit?: number | null;
     contextTier?: ContextTier | null;
+    /** The context size is a wish from Settings: a token cap the model cannot take is dropped, not refused. */
+    softContext?: boolean;
     mode?: string | null;
     skills?: string[];
     /** Override the default backend for this session (tests, orchestrator tools). */
@@ -1600,7 +1603,8 @@ export class SessionHost {
       }
     }
 
-    const preset = this.preset(input.presetId ?? this.#settings.get().defaultPresetId, cwd, scope.id);
+    // The persona is the Default one unless the caller names another; an old saved "default persona" is no longer read.
+    const preset = this.preset(input.presetId, cwd, scope.id);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const settingsNow = this.#settings.get();
     const modelRef = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
@@ -1619,13 +1623,14 @@ export class SessionHost {
     const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
     const thinkingRaw = input.thinking ?? settingsNow.lastUsed?.[backend]?.thinking ?? settingsNow.defaultThinking ?? preset.thinking ?? 'medium';
     const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
-    // Nothing picked for the context size: start on the one last used on this backend, like the model and effort.
+    // Nothing picked for the context size: the Settings choice, else the one last used on this backend, like the model and effort.
     const remembered = settingsNow.lastUsed?.[backend];
+    const preferred = contextOfSetting(settingsNow.defaultContext, backend);
     const contextLimit = input.contextLimit === undefined
-      ? (backend === 'copilot' ? null : usableContextLimit(resolved, remembered?.contextLimit))
-      : input.contextLimit;
+      ? (backend === 'copilot' ? null : usableContextLimit(resolved, preferred.contextLimit !== undefined ? preferred.contextLimit : remembered?.contextLimit))
+      : input.softContext ? usableContextLimit(resolved, input.contextLimit) : input.contextLimit;
     const contextTier = input.contextTier === undefined
-      ? (backend === 'copilot' ? remembered?.contextTier ?? null : null)
+      ? (backend === 'copilot' ? preferred.contextTier ?? remembered?.contextTier ?? null : null)
       : input.contextTier;
     if (contextTier != null && contextTier !== 'default' && contextTier !== 'long_context') {
       throw fail('Unknown context tier.', 400);
@@ -1773,7 +1778,7 @@ export class SessionHost {
   }): SessionSummary {
     const { scope, data } = input;
     const settings = this.#settings.get();
-    const preset = this.preset(settings.defaultPresetId, scope.path, scope.id);
+    const preset = this.preset(null, scope.path, scope.id);
     const thinkingRaw = settings.defaultThinking ?? preset.thinking ?? 'medium';
     const createdAt = data.createdAt ?? nowIso();
     const record: SessionRecord = {

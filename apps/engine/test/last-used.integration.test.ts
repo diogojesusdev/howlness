@@ -71,4 +71,19 @@ describe('the last used model, effort and context', () => {
     const smaller = await createSession({ model: 'mock/mock-coder' });
     expect(smaller.contextLimit).toBeNull();
   }, 90_000);
+
+  it('starts on the context size chosen in Settings, ahead of the last used one, and drops a cap the model cannot take', async () => {
+    await createSession({ model: 'mock/mock-alt', contextLimit: 64_000 });
+    await harness.api('POST', '/api/settings', { defaultContext: { contextLimit: 32_000 } });
+    expect(await createSession({ model: 'mock/mock-alt' })).toMatchObject({ contextLimit: 32_000 });
+    // An explicit choice still wins.
+    expect(await createSession({ model: 'mock/mock-alt', contextLimit: 64_000 })).toMatchObject({ contextLimit: 64_000 });
+    // "Model max" is a choice too: it beats the remembered cap.
+    await harness.api('POST', '/api/settings', { defaultContext: { contextLimit: null } });
+    expect((await createSession({ model: 'mock/mock-alt' })).contextLimit).toBeNull();
+    // mock-coder's window is 128k: a 200k default is dropped instead of failing the session.
+    await harness.api('POST', '/api/settings', { defaultContext: { contextLimit: 200_000 } });
+    expect((await createSession({ model: 'mock/mock-coder' })).contextLimit).toBeNull();
+    await harness.api('POST', '/api/settings', { defaultContext: {} });
+  }, 90_000);
 });

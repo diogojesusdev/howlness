@@ -5,6 +5,7 @@ import { envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRep
 import { regenerateRunbookPrompt } from './repoRunbook';
 import { onOpenSpecChanged } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
+import { contextFitting, contextSelectFields, contextSelectValue } from './stageContext';
 
 /**
  * The live state behind the Code row of the OpenSpec progress column, shared by
@@ -202,9 +203,15 @@ export class ChangeEnv {
     });
     this.doc = null;
     store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook' } : null);
-    // The runbook generator setting picks the model, effort and persona of this draft.
+    // The runbook generator setting picks the model, effort and context size of this draft.
     const generator = store.app?.settings.runbookGenerator;
-    if (generator) store.picks = { ...store.picks, ...(generator.model ? { model: generator.model } : {}), ...(generator.thinking ? { thinking: generator.thinking } : {}), ...(generator.presetId ? { presetId: generator.presetId } : {}) };
+    if (generator) {
+      const copilot = store.backend === 'copilot';
+      const model = generator.model || store.picks.model;
+      const window = store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow;
+      const context = contextFitting(contextSelectFields(contextSelectValue(generator, copilot), copilot), window);
+      store.picks = { ...store.picks, ...(generator.model ? { model: generator.model } : {}), ...(generator.thinking ? { thinking: generator.thinking } : {}), ...context };
+    }
     store.prefillComposer(null, prompt);
   }
 

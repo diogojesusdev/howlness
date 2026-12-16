@@ -24,3 +24,28 @@ export function contextSelectFields(value: string, copilot: boolean): { contextT
   if (copilot) return { contextTier: value as ContextTier };
   return { contextLimit: value === 'max' ? null : Number(value) };
 }
+
+/** Settings context fields for a draft on `model`'s window: a token cap the model cannot take is left out. */
+export function contextFitting(
+  fields: { contextTier?: ContextTier; contextLimit?: number | null },
+  contextWindow: number | null | undefined,
+): { contextTier?: ContextTier; contextLimit?: number | null } {
+  const limit = fields.contextLimit;
+  if (typeof limit === 'number' && typeof contextWindow === 'number' && contextWindow > 0 && limit > contextWindow) return {};
+  return fields;
+}
+
+/** Select options for a context choice: the empty one first, then what the model allows, then a saved value that no longer fits. */
+export function contextChoiceOptions(input: {
+  copilot: boolean;
+  contextWindow?: number | null;
+  current: string;
+  emptyLabel: string;
+}): Array<{ value: string; label: string }> {
+  const values = contextSelectValues(input.copilot, input.contextWindow);
+  return [
+    { value: '', label: input.emptyLabel },
+    ...values.map((value) => ({ value, label: contextSelectName(value) })),
+    ...(input.current && !values.includes(input.current) ? [{ value: input.current, label: contextSelectName(input.current) }] : []),
+  ];
+}

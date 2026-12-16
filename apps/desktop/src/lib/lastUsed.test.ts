@@ -75,4 +75,15 @@ describe('resolveContext', () => {
     expect(resolveContext({ settings: both, backend: 'copilot' })).toEqual({ contextLimit: null, contextTier: 'long_context' });
     expect(resolveContext({ settings: remembered, backend: 'copilot' })).toEqual({ contextLimit: null, contextTier: null });
   });
+  it('starts on the context size chosen in Settings, ahead of the last used one', () => {
+    expect(resolveContext({ settings: { ...remembered, defaultContext: { contextLimit: 32_000 } }, backend: 'openrouter', contextWindow: 200_000 }).contextLimit).toBe(32_000);
+    // "Model max" is a choice, not an absence.
+    expect(resolveContext({ settings: { ...remembered, defaultContext: { contextLimit: null } }, backend: 'openrouter', contextWindow: 200_000 }).contextLimit).toBeNull();
+    // A cap the model cannot take is dropped, as for the remembered one.
+    expect(resolveContext({ settings: { ...remembered, defaultContext: { contextLimit: 128_000 } }, backend: 'openrouter', contextWindow: 64_000 }).contextLimit).toBeNull();
+    expect(resolveContext({ settings: { ...remembered, defaultContext: { contextTier: 'long_context' } }, backend: 'copilot' }))
+      .toEqual({ contextLimit: null, contextTier: 'long_context' });
+    // An empty choice leaves the last used one.
+    expect(resolveContext({ settings: { ...remembered, defaultContext: {} }, backend: 'openrouter', contextWindow: 200_000 }).contextLimit).toBe(64_000);
+  });
 });

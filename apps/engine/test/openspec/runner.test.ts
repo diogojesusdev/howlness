@@ -3,6 +3,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { readSchema } from '../../src/features/openspec/schema.js';
+import { EXAMPLE_STAGES } from '../../src/features/openspec/custom.js';
 import { StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
 import type { SkillLike } from '../../src/features/openspec/stages.js';
@@ -31,7 +32,7 @@ const tagged = (id: string, stage: string, state: SessionSummary['state'], chang
   cwd: root, costUsd: 0, tokens: 0, openspec: { change, stage },
 });
 
-function makeRunner(options: { failCreate?: boolean } = {}): StageRunner {
+function makeRunner(options: { failCreate?: boolean; settings?: Record<string, unknown> } = {}): StageRunner {
   const fake = {
     summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
     create: async (input: CreateInput) => {
@@ -43,7 +44,7 @@ function makeRunner(options: { failCreate?: boolean } = {}): StageRunner {
     },
   };
   const settings = {
-    get: () => ({ defaultPresetId: null, openspec: { stageDefaults: { strong: { model: 'test/strong-model', thinking: 'xhigh' } } } }),
+    get: () => ({ openspec: { stageDefaults: { strong: { model: 'test/strong-model', thinking: 'xhigh' } } }, ...options.settings }),
   };
   return new StageRunner({
     sessions: fake as unknown as RunnerDeps['sessions'],
@@ -115,6 +116,26 @@ describe('StageRunner.start', () => {
     sessions[1]!.state = 'idle';
     await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skill: '' });
     expect(created[2]).toMatchObject({ prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skills: [] });
+  });
+
+  it('the runbook generator context beats the stage pick, per backend, and never the persona', async () => {
+    state.setCustomStages(scope.id, EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
+    state.setStageSettings(scope.id, { 'Feature env': { contextLimit: 45_000, contextTier: 'default' } });
+    const generator = { model: 'gen/model', thinking: 'low', contextLimit: 64_000, contextTier: 'long_context', presetId: 'explorer' };
+
+    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
+    expect(created[0]).toMatchObject({ model: 'gen/model', thinking: 'low', contextLimit: 64_000, presetId: 'default' });
+    expect(created[0]).not.toHaveProperty('contextTier');
+    sessions.length = 0;
+
+    await makeRunner({ settings: { backend: 'copilot', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
+    expect(created[1]).toMatchObject({ contextTier: 'long_context', presetId: 'default' });
+    expect(created[1]).not.toHaveProperty('contextLimit');
+    sessions.length = 0;
+
+    // No context in the generator setting: the stage's own pick stays.
+    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: { model: 'gen/model' } } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
+    expect(created[2]).toMatchObject({ contextLimit: 45_000 });
   });
 
   it('uses the scope\'s edited template and skill choice', async () => {

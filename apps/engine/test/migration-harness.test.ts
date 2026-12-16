@@ -47,10 +47,10 @@ describe('stored data from the removed self-update feature', () => {
     expect(scopes.some((scope) => 'self' in scope)).toBe(false);
   });
 
-  it('drops the stored `harness` settings section and the harness default preset', async () => {
+  it('drops the stored `harness` settings section', async () => {
     fs.writeFileSync(
       path.join(dataDir, 'settings.json'),
-      JSON.stringify({ defaultPresetId: 'harness', harness: { autoApply: true }, theme: 'light' }),
+      JSON.stringify({ harness: { autoApply: true }, theme: 'light' }),
       'utf8',
     );
 
@@ -58,7 +58,6 @@ describe('stored data from the removed self-update feature', () => {
     const settings = new SettingsStore().get();
 
     expect('harness' in settings).toBe(false);
-    expect(settings.defaultPresetId).toBeNull();
     expect(settings.theme).toBe('light');
   });
 });

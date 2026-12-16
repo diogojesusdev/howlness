@@ -62,15 +62,17 @@ export interface ContextChoice {
  */
 export function resolveContext(input: {
   session?: ContextChoice | null;
-  settings?: Pick<Settings, 'lastUsed'> | null;
+  settings?: Pick<Settings, 'lastUsed' | 'defaultContext'> | null;
   backend: BackendId;
   /** The window of the model the picker shows, when it is known. */
   contextWindow?: number | null;
 }): ContextChoice {
   if (input.session) return { contextLimit: input.session.contextLimit ?? null, contextTier: input.session.contextTier ?? null };
   const last = input.settings?.lastUsed?.[input.backend];
-  if (input.backend === 'copilot') return { contextLimit: null, contextTier: last?.contextTier ?? null };
-  const limit = last?.contextLimit ?? null;
+  // The Settings choice for new sessions beats what was last used.
+  const chosen = input.settings?.defaultContext;
+  if (input.backend === 'copilot') return { contextLimit: null, contextTier: chosen?.contextTier ?? last?.contextTier ?? null };
+  const limit = chosen?.contextLimit !== undefined ? chosen.contextLimit : last?.contextLimit ?? null;
   const window = input.contextWindow;
   const fits = typeof limit === 'number' && limit > 0 && (typeof window !== 'number' || window <= 0 || limit <= window);
   return { contextLimit: fits ? limit : null, contextTier: null };

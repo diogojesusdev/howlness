@@ -1353,7 +1353,7 @@ class Store {
     const model = resolveModel({ settings, backend: this.backend, catalog: this.models });
     const contextWindow = this.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow ?? null;
     this.picks = {
-      presetId: settings?.defaultPresetId ?? 'default',
+      presetId: 'default',
       model,
       thinking: resolveThinking({ settings, backend: this.backend }),
       ...resolveContext({ settings, backend: this.backend, contextWindow }),

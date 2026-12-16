@@ -1496,6 +1496,11 @@ export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted
 export type SessionMode = 'autopilot' | 'normal' | 'grill';
 
 export type ContextTier = 'default' | 'long_context';
+/** A context size kept in Settings: a tier on Copilot, a token cap on PI (null is the model's maximum). A missing field is no choice. */
+export interface ContextSetting {
+  contextTier?: ContextTier;
+  contextLimit?: number | null;
+}
 export interface ContextOption {
   value: ContextTier;
   name: string;
@@ -2555,9 +2560,10 @@ export interface Settings {
   defaultModel: string | null;
   /** Effort for the first session, before anything is remembered. */
   defaultThinking: string;
+  /** The context size new sessions start on; none means the one last used on the backend. */
+  defaultContext?: ContextSetting;
   /** The model and effort last used, per backend. Written by the engine, never by the Settings page. */
   lastUsed?: Partial<Record<BackendId, LastUsedChoice>>;
-  defaultPresetId: string | null;
   /** UI preference: navigation rail collapsed. */
   hosts: string[];
   approvalPolicy: ApprovalPolicy;
@@ -2578,10 +2584,10 @@ export interface Settings {
   /** The user memory's limits and write switch (Settings > You); every field falls back to its default when missing. */
   userMemory?: UserMemorySettings;
   /**
-   * The model, effort and persona of the sessions that write a runbook and env.json: a workspace's Run, and an
+   * The model, effort and context size of the sessions that write a runbook and env.json: a workspace's Run, and an
    * OpenSpec change's Local env, Feature env and "Regenerate with AI". A missing field falls back to the stage's own choice.
    */
-  runbookGenerator?: { model?: string | null; thinking?: string | null; presetId?: string | null };
+  runbookGenerator?: { model?: string | null; thinking?: string | null } & ContextSetting;
 }
 
 export interface ResilienceSettings {
