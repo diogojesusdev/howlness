@@ -1,0 +1,99 @@
+# UX rules
+
+How howlness screens should look and behave. The UI kit (`apps/desktop/src/lib/ui/README.md`) says *which* control to
+use; this file says *where it goes and how it behaves*. Every rule here was learned from a fix that had to be made
+after the fact (the commit log is full of them), so treat a rule as a known complaint you can avoid.
+
+When you get a UI correction from the user that is not covered here, add it as a rule in the same change.
+
+## 1. Fit in before standing out
+
+- **Copy the nearest existing pattern.** Before designing anything, find the screen that already does something
+  similar and match it: its row height, its header shape, its control placement. A new panel is a `TabDockPanel`
+  tab in the `SideDock`, not a new column; a new popup is a `Menu` or `Popover`; a new list row looks like the rail's
+  rows. A second way of doing the same job is a bug, even if it looks good on its own.
+- **Same thing, same name, same icon, everywhere.** If Source control calls it the Code repo, so does OpenSpec. Reuse
+  the semantic icon from `lib/icons.ts` for the same action across screens.
+- **Use the theme tokens** in `app.css` (`--text`, `--muted`, `--faint`, `--surface*`, `--border*`, `--radius*`,
+  `--ok`/`--warn`/`--error`/`--info`, `--accent`). No raw hex colours, no new shades.
+
+## 2. Quiet at rest
+
+The app is a place people watch agents work for hours. The resting state must be calm; only change, attention and
+the thing being read get emphasis.
+
+- **No boxes on chrome.** Header and row actions are `IconButton`s that are `quiet` or `bare`: no fill or outline until
+  hover or focus. Tool calls in the chat have no outline or fill.
+- **One emphasis at a time.** A row carries at most one coloured chip; header information (branch, cost, model) is a
+  `quiet` `Chip`, plain muted text, not a badge.
+- **Still means idle, motion means working.** Animate only something that is live (a running session's mark, a
+  spinner on a running call). Idle indicators are static. Never stop an animation that means "working" to save CPU;
+  slow it instead (see `lib/animations.ts`).
+- **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
+  header or badge does not repeat it. Drop the chip rather than add a second one.
+- **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
+  permission must stand out clearly (red or accent). Everything else stays muted.
+
+## 3. Compact, one line, use the width
+
+- **Prefer one line.** Headers, rows and control groups go on a single line: the session header, the top bar (one
+  small control tall), Capabilities rows, the composer's controls. Two stacked rows need a reason.
+- **Text gets the room; controls take their size.** A title or name gets the whole row until hover reveals actions.
+  Long names are cut with an ellipsis, paths in the middle, never wrapped into a second line of chrome. Show the full
+  value in a tooltip or hover card.
+- **Adapt to narrow, don't break.** Every surface must work in a narrow pane: hide optional values (picker labels,
+  counts) before anything wraps or clips. Popovers and menus stay inside the window.
+- **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can
+  be long (an explanation, a diff) scrolls, never the whole card with its buttons.
+
+## 4. Controls sit next to what they act on
+
+- **Locality.** An action lives on the row, header or message it changes: "go to" inside the tool row, link/unlink on
+  the row it links, return-to-session in the chat header near the prompt. Not in a toolbar elsewhere, not in a
+  separate dialog.
+- **Inline over modal.** Edit in place (a stage's prompt opens in the composer, a choice is reworded inline). Use a
+  dialog only for something that needs the whole screen (a diff, all PR comments) or a destructive confirmation.
+- **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
+  backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.
+
+## 5. Big, honest click targets
+
+- **The whole row is the target.** A click anywhere on a workspace row toggles it, on the first click; a collapsed
+  strip is clickable along its whole length; a panel's title collapses it, not only its arrow; the whole context
+  readout opens the details.
+- **Things that look like links are links.** A PR URL, a file in inline code, a session id: clickable, and they go to
+  what they name. A hover card may preview it.
+- **Every icon has a label.** `IconButton`'s `label` is its tooltip and aria-label. Use the app's own tooltip, never a
+  native `title` on top of it.
+
+## 6. The user stays in control of the view
+
+- **Never move the user.** Do not switch session, scroll, collapse or expand on the user's behalf because something
+  arrived late or a turn finished. Keep scroll position per thread and fold state as the user left it.
+- **Never blank on refresh.** A panel keeps its old content while it reloads; an empty response that looks like
+  "everything is gone" is ignored until confirmed. A remounted card keeps its last state.
+- **Show the work honestly.** The final reply stays visible; folding is for steps, never for the answer. When
+  something failed, say why in one sentence, in the row where it failed.
+- **Optimistic and immediate.** A sent prompt appears at once, before the engine confirms it. A click reacts in the
+  same frame (pressed state, spinner via `busy`).
+
+## 7. Words
+
+- Sentence case for labels, tabs and buttons ("Session artifacts", not "Session Artifacts").
+- Buttons say what happens: "Open the folder in VS Code", not "VS Code"; "Stop", "Queue", "Run checks".
+- Errors and empty states are one plain sentence that says what to do next. No "Oops", no emoji.
+- Show full names (model names, branch names, GitHub names as "Given Surname"), cut visually if needed, never
+  abbreviated in the data.
+
+## Reference screens
+
+When unsure, open these and match them:
+
+| Job | Look at |
+|---|---|
+| A list row with hover actions | The Workspaces rail (`components/ScopeRail.svelte`) |
+| A side panel with tabs | `components/RightPanel.svelte` on `SideDock` / `TabDockPanel` |
+| A one-line header with quiet info | The session chat header (`components/ChatView.svelte`) |
+| Controls on one row that adapt to width | `components/Composer.svelte` and `Pickers.svelte` |
+| A settings row with one control column | Capabilities (`components/ScopeCapabilities.svelte`) |
+| A card waiting for the user | `components/AskCard.svelte`, `ApprovalCard.svelte` |

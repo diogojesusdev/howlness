@@ -166,6 +166,10 @@ before claiming a UI change works. A passing unit test says nothing about a butt
   `.tools` is not in git, so in a worktree without the link (or without `--install`) every test fails with a
   confusing "needs Node.js 22.19+" message that has nothing to do with your change.
 - **TypeScript is `strict`.** No `any` to silence a real type problem; fix the type.
+- **UX rules:** any change that adds, moves or restyles something a user sees follows `docs/UX.md`, using the
+  `howlness-ui` skill (`.claude/skills/howlness-ui`): look at the screen first, copy the nearest pattern, then
+  screenshot and critique the result at default and narrow widths before reporting. Add a rule to `docs/UX.md` when
+  the user corrects something it does not cover.
 - **UI kit:** build UI from `apps/desktop/src/lib/ui/` (`Button`, `IconButton`, `CollapseToggle`, `Card`, `Select`),
   documented in its `README.md`. Do not hand-roll buttons, icon buttons, selects, cards or panel collapse arrows.
   Utility actions (Explorer, VS Code, GitHub, copy, refresh) are icon-only `IconButton`s whose `label` is the tooltip.
