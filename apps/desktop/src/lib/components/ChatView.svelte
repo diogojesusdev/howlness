@@ -55,6 +55,7 @@ import Spinner from './Spinner.svelte';
 import UsageChip from './UsageChip.svelte';
 import PlanStaleMark from './PlanStaleMark.svelte';
 import { showsPlanStale } from '../planStale';
+import { showsResume } from '../interruptedTurn';
 import SubagentCard from './SubagentCard.svelte';
 import HookRow from './HookRow.svelte';
 import Thinking from './Thinking.svelte';
@@ -132,17 +133,8 @@ const scope = $derived(store.activeScope);
 const running = $derived(session?.state === 'running');
 /** A failure being handled: the engine retrying a temporary error, or a lead told of it or recovering it. */
 const recovery = $derived(session ? recoveryLabel(session, store.app?.sessions ?? []) : null);
-/**
- * A turn the engine lost (a restart or crash mid-turn) leaves the session interrupted with nothing in the
- * thread to act on: a turn the user stopped has its cancelled message, a failed one its error with Retry. Apply
- * now's own stop is not one of these — it continues at once, and the app did it on purpose (`stoppedBy`).
- */
-const resumable = $derived.by(() => {
-  if (session?.state !== 'interrupted') return false;
-  if (session.stoppedBy === 'apply-now') return false;
-  const last = store.timeline.at(-1);
-  return !!last && last.kind !== 'cancelled' && last.kind !== 'error';
-});
+/** A turn the engine lost (a restart or crash mid-turn) offers Resume; a stop the user or the app asked for never does (`showsResume`). */
+const resumable = $derived(showsResume(session, store.timeline.at(-1)));
 const streaming = $derived(store.streaming);
 
 // "Clear visually" (MAI's Clear): the chat hides everything up to the moment of the click and the session's history
