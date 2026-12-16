@@ -1519,6 +1519,8 @@ export interface PullRequest {
   checks?: { passing: number; failing: number; pending: number };
   comments?: number;
   unresolved?: number;
+  /** Who opened it: `name` is their GitHub profile name, null when they set none; absent when the list did not ask for it. */
+  author?: { login: string; name?: string | null };
   /** Unique reviewers whose latest decisive review is an active approval; absent when reviews were not loaded. */
   approvers?: { login: string; name?: string | null }[];
   /** Whether at least one review comment is still open by Source control's rules. */

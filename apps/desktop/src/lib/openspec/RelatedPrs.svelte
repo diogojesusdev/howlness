@@ -11,7 +11,7 @@ import Input from '../ui/Input.svelte';
 import { openExternal } from '../shell';
 import { addRelatedPr, fetchOpenPrs, fetchRelatedCandidates, fetchRelatedPrs, onOpenSpecChanged, removeRelatedPr } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
-import { mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, relatedKey, untracked } from './relatedPrs';
+import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, relatedKey, untracked } from './relatedPrs';
 
 /**
  * The Related PRs section of the OpenSpec progress column, under Code: the other pull requests this change depends on
@@ -246,10 +246,18 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
       {:else if openRows.length}
         <ul class="os-rpr-open" aria-label="Open pull requests">
           {#each openRows.slice(0, 30) as row (row.pr.number)}
+            {@const author = authorLabel(row.pr)}
             <li>
-              <Button variant="ghost" size="sm" class="os-rpr-open-row" disabled={!!busy} title={row.pr.title} onclick={() => void track({ host: picked!.host, repo: picked!.repo, number: row.pr.number })}>
-                <span class="os-rpr-num">#{row.pr.number}</span><span class="os-rpr-open-title">{row.pr.title}</span>{#if row.pr.draft}<span class="ws-faint">draft</span>{/if}
-                {#each row.reasons.slice(0, 1) as reason (reason.label)}<Chip tone={reasonTone(reason)}>{reason.label}</Chip>{/each}
+              <Button variant="ghost" size="sm" class="os-rpr-open-row" disabled={!!busy} title={`${row.pr.title}${author ? `\nOpened by ${author.name} (@${author.login})` : ''}`} onclick={() => void track({ host: picked!.host, repo: picked!.repo, number: row.pr.number })}>
+                <span class="os-rpr-num">#{row.pr.number}</span>
+                <span class="os-rpr-open-title">{row.pr.title}</span>
+                {#if author}<span class="os-rpr-open-author">{author.name}</span>{/if}
+                {#if row.pr.draft || row.reasons.length}
+                  <span class="os-rpr-open-meta">
+                    {#if row.pr.draft}<span class="ws-faint">draft</span>{/if}
+                    {#each row.reasons.slice(0, 1) as reason (reason.label)}<Chip tone={reasonTone(reason)}>{reason.label}</Chip>{/each}
+                  </span>
+                {/if}
               </Button>
             </li>
           {/each}
@@ -326,8 +334,12 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   .os-rpr-form-head { display: flex; align-items: center; gap: 2px; min-width: 0; font-size: .95em; }
   .os-rpr-picked { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .os-rpr-open { display: grid; gap: 0; max-height: 200px; margin: 0; padding: 0; overflow-y: auto; list-style: none; border: 1px solid var(--border); background: var(--surface-panel); }
-  .os-rpr-open :global(.os-rpr-open-row) { display: flex; align-items: baseline; justify-content: flex-start; gap: 6px; width: 100%; min-width: 0; min-height: 0; padding: 2px 7px; border: 0; font-size: .95em; line-height: 1.5; text-align: left; }
-  .os-rpr-num { flex: none; color: var(--muted); }
+  /* The pick list is a dense list of rows: the number with who opened it under it, the title with its marks beside. */
+  .os-rpr-open :global(.os-rpr-open-row) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; justify-content: start; gap: 1px 8px; width: 100%; height: auto; min-width: 0; min-height: 0; padding: 3px 7px; border: 0; font-size: .82em; line-height: 1.35; text-align: left; }
+  .os-rpr-num { grid-column: 1; grid-row: 1; flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .os-rpr-open-title { grid-column: 2; grid-row: 1; }
+  .os-rpr-open-author { grid-column: 1; grid-row: 2; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9em; color: var(--faint); }
+  .os-rpr-open-meta { grid-column: 2; grid-row: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
   .os-rpr-open-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .os-rpr-number { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .os-rpr-suggest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); }

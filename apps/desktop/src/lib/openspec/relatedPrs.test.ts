@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PullRequest, RelatedPrState } from '@howlness/protocol';
-import { mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, untracked } from './relatedPrs';
+import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, untracked } from './relatedPrs';
 
 const pr = (patch: Partial<RelatedPrState> = {}): RelatedPrState => ({
   host: 'github.com', repo: 'acme/lib', number: 7, title: 'Add the pricing client', url: 'https://github.com/acme/lib/pull/7',
@@ -66,6 +66,15 @@ describe('the pick list of a repo', () => {
   it('drops tracked suggestions whatever the case of host and repo', () => {
     const candidates = [{ host: 'ghe.example', repo: 'price/api', number: 2 }, { host: 'ghe.example', repo: 'price/api', number: 3 }];
     expect(untracked(candidates, tracked).map((item) => item.number)).toEqual([3]);
+  });
+
+  it('names who opened a PR by their profile name, the login only when there is no name, and nothing without an author', () => {
+    expect(authorLabel({ author: { login: 'octocat', name: 'Mona Lisa' } })).toEqual({ name: 'Mona Lisa', login: 'octocat' });
+    expect(authorLabel({ author: { login: 'octocat', name: null } })).toEqual({ name: 'octocat', login: 'octocat' });
+    expect(authorLabel({ author: { login: 'octocat', name: '  ' } })).toEqual({ name: 'octocat', login: 'octocat' });
+    expect(authorLabel({ author: { login: ' octocat ' } })).toEqual({ name: 'octocat', login: 'octocat' });
+    expect(authorLabel({})).toBeNull();
+    expect(authorLabel({ author: { login: '', name: 'Nobody' } })).toBeNull();
   });
 
   it('tones the strong reasons and explains a bare "not found" as an engine that is older than the window', () => {

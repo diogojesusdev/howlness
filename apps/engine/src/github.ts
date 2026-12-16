@@ -14,7 +14,7 @@ export interface GhPr {
   additions?: number;
   deletions?: number;
   files?: { path: string; additions: number; deletions: number }[];
-  author?: { login: string };
+  author?: { login: string; name?: string | null };
   assignees?: { login: string }[];
   statusCheckRollup?: { name?: string; context?: string; conclusion?: string; state?: string; status?: string; detailsUrl?: string; targetUrl?: string }[];
   reviews?: { state: string; author?: { login: string; name?: string | null }; url?: string }[];
@@ -149,6 +149,7 @@ export function toPullRequest(pr: GhPr): PullRequest {
     state: pr.state,
     headRef: pr.headRefName,
     baseRef: pr.baseRefName,
+    ...(pr.author?.login ? { author: { login: pr.author.login, name: pr.author.name ?? null } } : {}),
     checks,
     review,
     ...(pr.reviews && { approvers: reviews
@@ -248,7 +249,8 @@ export async function requiredApprovals({ host, repo, base }: { host: string; re
 export async function listPullRequests({ host, repo }: { host: string; repo: string }): Promise<PullRequest[]> {
   const list = await ghJson<GhPr[]>([
     'pr', 'list', '--repo', `${host}/${repo}`, '--state', 'open', '--limit', '100',
-    '--json', 'number,title,url,isDraft,state,headRefName,baseRefName',
+    // The author carries the profile name too: "who opened it" is shown by name, not by login.
+    '--json', 'number,title,url,isDraft,state,author,headRefName,baseRefName',
   ], { host });
   return list.map(toPullRequest);
 }

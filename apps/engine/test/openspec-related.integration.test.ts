@@ -18,7 +18,8 @@ const args = process.argv.slice(2);
 const host = process.env.GH_HOST || 'github.com';
 fs.appendFileSync(process.env.FAKE_GH_LOG, host + ' ' + args.join(' ') + '\\n');
 const out = (value) => process.stdout.write(JSON.stringify(value));
-const item = (number, head) => ({ number, title: 'PR ' + number, url: 'https://' + host + '/x/y/pull/' + number, isDraft: false, state: 'OPEN', headRefName: head, baseRefName: 'main' });
+const item = (number, head) => ({ number, title: 'PR ' + number, url: 'https://' + host + '/x/y/pull/' + number, isDraft: false, state: 'OPEN', headRefName: head, baseRefName: 'main',
+  author: number === 13 ? { login: 'octocat' } : { login: 'mona', name: 'Mona Lisa' } });
 if (args[0] === '--version') process.stdout.write('gh version 2 (fake)\\n');
 else if (args[0] === 'pr' && args[1] === 'list') {
   const repo = args[args.indexOf('--repo') + 1];
@@ -87,6 +88,10 @@ describe('related PRs on a GitHub Enterprise host (engine)', () => {
     const query = new URLSearchParams({ host: 'ghe.example', repo: 'PRICE/equipment-aggregator', change: 'harden-auth' });
     const listed = await harness.api<{ prs: PullRequest[]; hints: Record<number, RelatedPrReason[]> }>('GET', `${base()}/related-prs/open?${query}`);
     expect(listed.prs.map((item) => item.number)).toEqual([12, 13, 14]);
+    // Who opened each: the profile name when the account has one, the login when it does not.
+    expect(listed.prs.map((item) => item.author)).toEqual([
+      { login: 'mona', name: 'Mona Lisa' }, { login: 'octocat', name: null }, { login: 'mona', name: 'Mona Lisa' },
+    ]);
     expect(listed.hints[13]).toEqual([{ kind: 'branch', label: 'same branch' }]);
     expect(listed.hints[12]).toEqual([{ kind: 'mention', label: 'mentioned in proposal' }]);
     expect(listed.hints[14]).toBeUndefined();

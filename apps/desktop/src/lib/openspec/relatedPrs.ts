@@ -68,6 +68,16 @@ export function untracked<T extends Pick<RelatedPr, 'host' | 'repo' | 'number'>>
 
 export interface OpenPrRow { pr: PullRequest; reasons: RelatedPrReason[] }
 
+/**
+ * Who opened a PR, as the pick list shows it under the number: their profile name, and the login that identifies the
+ * account. The login stands in when the person set no name, so the row never goes blank.
+ */
+export function authorLabel(pr: Pick<PullRequest, 'author'>): { name: string; login: string } | null {
+  const login = pr.author?.login?.trim();
+  if (!login) return null;
+  return { name: pr.author?.name?.trim() || login, login };
+}
+
 /** A repo's open PRs for the pick list: the ones that look related to the change first (best reason first), then the rest in the order GitHub gave. */
 export function openPrRows(prs: PullRequest[], hints: Record<number, RelatedPrReason[]>, host: string, repo: string, tracked: RelatedPr[]): OpenPrRow[] {
   const rows = untracked(prs.map((pr) => ({ host, repo, number: pr.number, pr, reasons: hints[pr.number] ?? [] })), tracked);

@@ -17,7 +17,7 @@ else if (args[0] === 'auth') process.stderr.write('ghe.example\\n  ✓ Logged in
 else if (host === 'broken.example') { process.stderr.write('gh: HTTP 401\\n'); process.exit(1); }
 else if (args[1] === '-X' && args.includes('user/repos')) out([{ full_name: 'ACME/acme-commons', description: 'Shared code', private: true }, { full_name: 'me/dotfiles' }, { full_name: 'bad name/x y' }]);
 else if (args.includes('search/repositories')) out({ items: [{ full_name: 'ACME/acme-api' }] });
-else if (args[0] === 'pr' && args[1] === 'list') out([{ number: 3, title: 'Update acme', url: 'https://ghe.example/ACME/acme-api/pull/3', state: 'OPEN', isDraft: false }]);
+else if (args[0] === 'pr' && args[1] === 'list') out([{ number: 3, title: 'Update acme', url: 'https://ghe.example/ACME/acme-api/pull/3', state: 'OPEN', isDraft: false, author: { login: 'octocat', name: 'Mona Lisa' } }]);
 else { process.stderr.write('fake gh: unsupported ' + args.join(' ')); process.exit(1); }
 `;
 
@@ -43,9 +43,12 @@ describe('repo suggestions for the Add form', () => {
     expect(await listHosts()).toEqual(['ghe.example']);
   });
 
-  it('lists open pull requests for the selected repository on its host', async () => {
-    expect(await listPullRequests({ host: 'ghe.example', repo: 'ACME/acme-api' })).toMatchObject([{ number: 3, title: 'Update acme' }]);
+  it('lists open pull requests for the selected repository on its host, with who opened each', async () => {
+    expect(await listPullRequests({ host: 'ghe.example', repo: 'ACME/acme-api' }))
+      .toMatchObject([{ number: 3, title: 'Update acme', author: { login: 'octocat', name: 'Mona Lisa' } }]);
     expect(calls()).toContain('ghe.example pr list --repo ghe.example/ACME/acme-api --state open');
+    // The author (and with it the profile name) is asked for: the pick list shows a person, not a login.
+    expect(calls()).toMatch(/--json number,title,url,isDraft,state,author,headRefName,baseRefName/);
   });
 
   it('lists the account\'s recent repos when nothing is typed, skipping names that cannot be a repo', async () => {
