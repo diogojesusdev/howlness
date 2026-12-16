@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cutPaths, midPath, planToolText, relativeToRoot, rootLabel, shortPath, stripRootCd, todoLines, toolOutcome, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
+import { cutPaths, midPath, planToolText, relativeToRoot, rootLabel, shortPath, stripRootCd, todoLines, toolFailure, toolOutcome, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
 
 const ROOT = 'C:/Users/alex/Desktop/Current/PG/_Self/AI Research/howlness';
 const WORKTREE = `${ROOT}/.worktrees/tool-rows`;
@@ -142,6 +142,19 @@ describe('midPath', () => {
     expect(midPath('C:\\Users\\alex\\Desktop\\Current\\proj')).toBe('C:\\…\\Current\\proj');
     expect(midPath('C:\\Users\\alex\\proj\\')).toBe('C:\\Users\\alex\\proj');
     expect(midPath('')).toBe('');
+  });
+});
+
+describe('toolFailure', () => {
+  it('gives a failed call its reason, or the plain note when it came back empty', () => {
+    expect(toolFailure(false, 'Error: Search paths do not exist: a,b')).toBe('Error: Search paths do not exist: a,b');
+    expect(toolFailure(false, '')).toBe('The tool failed without returning a message');
+    expect(toolFailure(false, undefined)).toBe('The tool failed without returning a message');
+  });
+
+  it('has nothing to say about a call that did not fail', () => {
+    expect(toolFailure(true, 'Error: in the output')).toBeNull();
+    expect(toolFailure(undefined, '')).toBeNull();
   });
 });
 

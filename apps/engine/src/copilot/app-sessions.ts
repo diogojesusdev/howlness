@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import type { CopilotAppFolder, CopilotAppSession, TimelineItem } from '@howlness/protocol';
 import { copilotHome } from './resources.js';
+import { failedResultText } from '../tool-failure.js';
 
 /**
  * The GitHub Copilot desktop app keeps its sessions in the same `session-state` folders as the CLI. Which
@@ -201,9 +202,11 @@ export function readAppSession(sessionId: string): AppSessionData | null {
       const item = tools.get(str(data.toolCallId) ?? '');
       if (!item) continue;
       const result = data.result as { content?: unknown } | undefined;
-      const text = typeof result?.content === 'string' ? result.content : '';
+      const ok = data.success !== false;
+      const found = typeof result?.content === 'string' ? result.content : '';
+      const text = ok ? found : failedResultText(found, data.error, result);
       item.resultText = text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}…` : text;
-      item.ok = data.success !== false;
+      item.ok = ok;
       const begin = started.get(item.callId);
       const end = Date.parse(at);
       if (begin !== undefined && Number.isFinite(begin) && Number.isFinite(end)) item.durationMs = Math.max(0, end - begin);

@@ -81,6 +81,20 @@ describe('Copilot app sessions', () => {
     expect(data.items[2]).toMatchObject({ kind: 'assistant', text: 'Done', model: 'copilot/gpt-x' });
   });
 
+  it('keeps why an imported tool call failed, even when only the error carries it', () => {
+    const failed = (data: object) => [
+      { type: 'tool.execution_start', data: { toolCallId: 't1', toolName: 'grep', arguments: {} }, timestamp: '2026-01-01T00:00:02Z' },
+      { type: 'tool.execution_complete', data: { toolCallId: 't1', success: false, ...data }, timestamp: '2026-01-01T00:00:03Z' },
+    ];
+    const read = (data: object) => {
+      session(A, 'github/autopilot', 'x', failed(data));
+      return readAppSession(A)!.items[0];
+    };
+    expect(read({ error: { message: 'Search paths do not exist: a,b', code: 'failure' } })).toMatchObject({ ok: false, resultText: 'Search paths do not exist: a,b' });
+    expect(read({ result: { content: 'Error: boom' }, error: { message: 'other' } })).toMatchObject({ ok: false, resultText: 'Error: boom' });
+    expect(read({})).toMatchObject({ ok: false, resultText: 'The tool failed without returning a message' });
+  });
+
   it('copies the state under a new id and leaves the original untouched', () => {
     session(A, 'github/autopilot', 'Fix things', [...events(A)]);
     const original = fs.readFileSync(path.join(home, 'session-state', A, 'events.jsonl'), 'utf8');

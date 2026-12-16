@@ -64,6 +64,7 @@ import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { imageBlocks, imageExtension } from './tool-images.js';
+import { failedResultText } from './tool-failure.js';
 
 /** A Copilot session gets the next-steps guidance again with every this-many-th prompt. */
 const NEXT_STEPS_REMINDER_EVERY = 4;
@@ -4081,7 +4082,9 @@ export class SessionHost {
       case 'tool_execution_end': {
         live.turn?.toolEnd(!event.isError);
         const result = event.result as { content?: unknown } | undefined;
-        const resultText = textOfContent(result?.content) || (event.isError ? 'failed' : '');
+        const text = textOfContent(result?.content);
+        // A thrown error can arrive outside `content` (an `error`/`message` on the result or on the event).
+        const resultText = event.isError ? failedResultText(text, result, (event as { error?: unknown }).error) : text;
         const images = this.#captureImages(result?.content);
         this.#updateItem(sessionId, `t_${event.toolCallId}`, (item) => {
           if (item.kind !== 'tool') return item;
@@ -4254,9 +4257,11 @@ export class SessionHost {
           this.#markUntrusted(live, sourceOf(started.name === 'webfetch' ? 'web_fetch' : started.name, started.args));
         }
         const images = this.#storeImages(event.images ?? []);
+        // A failed call always says why; an engine-side refusal with no text still reads as one.
+        const resultText = event.ok ? event.resultText : failedResultText(event.resultText);
         this.#updateItem(sessionId, `t_${event.callId}`, (item) => (
           item.kind === 'tool'
-            ? { ...item, ok: event.ok, resultText: event.resultText, durationMs: event.durationMs, ...(images.length ? { images } : {}) }
+            ? { ...item, ok: event.ok, resultText, durationMs: event.durationMs, ...(images.length ? { images } : {}) }
             : item
         ));
         this.#hub.publish({
@@ -4265,7 +4270,7 @@ export class SessionHost {
           runId: live.runId ?? '',
           callId: event.callId,
           ok: event.ok,
-          resultText: event.resultText,
+          resultText,
           durationMs: event.durationMs,
           ...(images.length ? { images } : {}),
         });

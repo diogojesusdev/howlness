@@ -141,6 +141,15 @@ export function rootLabel(root: string): string {
 
 const OUTCOME_MAX = 70;
 
+/** What a failed card says when the backend gave no reason (the engine writes the same text). */
+export const TOOL_FAILED_EMPTY = 'The tool failed without returning a message';
+
+/** The reason a call failed, for the card's Error section: its text, or the plain note when it came back empty. Null while it did not fail. */
+export function toolFailure(ok: boolean | undefined, resultText: string | undefined): string | null {
+  if (ok !== false) return null;
+  return resultText?.trim() ? resultText : TOOL_FAILED_EMPTY;
+}
+
 const firstLine = (text: string): string => text.split('\n').map((line) => line.trim()).find(Boolean) ?? '';
 const nonEmptyLines = (text: string): number => text.split('\n').filter((line) => line.trim()).length;
 const clipLine = (text: string, max = OUTCOME_MAX): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);

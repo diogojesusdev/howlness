@@ -1,4 +1,5 @@
 import { imageBlocks } from '../tool-images.js';
+import { failedResultText } from '../tool-failure.js';
 import type { ContextOption, ContextTier } from '@howlness/protocol';
 import type { AcpClient } from './acp.js';
 import {
@@ -328,7 +329,9 @@ export class CopilotSession {
           });
         }
         if (status === 'completed' || status === 'failed') {
-          const resultText = extractText(toolCall.content) || extractText(toolCall.rawOutput);
+          const text = extractText(toolCall.content) || extractText(toolCall.rawOutput);
+          // The CLI may put the reason of a failed call in `error` rather than in the output.
+          const resultText = status === 'failed' ? failedResultText(text, toolCall.rawOutput, value) : text;
           const images = imageBlocks(toolCall.content);
           if (!images.length) images.push(...imageBlocks(toolCall.rawOutput));
           this.#toolStarts.delete(callId);

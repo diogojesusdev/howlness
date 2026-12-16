@@ -8,7 +8,7 @@ import { toolTarget } from '../toolTarget';
 import { openInternal } from '../openInternal';
 import IconButton from '../ui/IconButton.svelte';
 import { toolFolds } from '../foldState.svelte';
-import { mcpParts, planToolText, todoLines, toolArgText, toolDisplayName, toolOutcome, toolRowText, toolRowTitle } from '../toolText';
+import { mcpParts, planToolText, todoLines, toolArgText, toolDisplayName, toolFailure, toolOutcome, toolRowText, toolRowTitle } from '../toolText';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
@@ -53,9 +53,11 @@ const steps = $derived(item.name === 'todo_write' ? todoLines(item.args) : []);
 const displayName = $derived(toolDisplayName(item.name));
 const mcp = $derived(mcpParts(item.name));
 const pending = $derived(item.ok === undefined && !item.resultText);
+/** Why the call failed; null while it did not. */
+const failure = $derived(toolFailure(item.ok, item.resultText));
 /** Left column: the todo checklist or the call's arguments. Right column: the result, or the running note. */
 const hasInput = $derived(steps.length > 0 || !!argText);
-const hasOutput = $derived(!!item.resultText || pending);
+const hasOutput = $derived(!!item.resultText || pending || failure !== null);
 /** The sessions a session tool names, as cards that open them: start, message, wait for, read… */
 const touched = $derived(toolSessions(item));
 /** The file or artifact the call worked on, as a button that goes there. */
@@ -112,7 +114,10 @@ const elapsedMs = $derived.by(() => {
         {/if}
         {#if hasOutput}
           <div class="hl-tool-col hl-tool-output">
-            {#if item.resultText}
+            {#if failure !== null}
+              <div class="ws-block-label hl-tool-error-label">Error</div>
+              <pre class="hl-tool-result hl-tool-error" role="alert">{failure.length > 20000 ? `${failure.slice(0, 20000)}\n…[truncated]` : failure}</pre>
+            {:else if item.resultText}
               <div class="ws-block-label">Result</div>
               <pre class="hl-tool-result">{item.resultText.length > 20000 ? `${item.resultText.slice(0, 20000)}\n…[truncated]` : item.resultText}</pre>
             {:else}
@@ -150,6 +155,8 @@ const elapsedMs = $derived.by(() => {
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
   .hl-tool-outcome { flex: none; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--faint); }
   .hl-tool-outcome.bad { color: var(--error); }
+  .hl-tool-error-label { color: var(--error); }
+  .hl-tool-error { color: var(--error); border-color: var(--error); }
   .hl-tool-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; font-size: 12px; }
   .hl-tool-steps li { display: flex; gap: 6px; color: var(--muted); }
   .hl-tool-steps li.in_progress { color: var(--accent); }
