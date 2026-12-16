@@ -204,7 +204,7 @@ function stored(name: string) {
 
   <!-- The writing area and the column of things that go with it share one grid, so a typed line wraps where that
        column starts instead of running over and under its buttons; the pickers keep a row of their own under the
-       writing area, and the meta line ends the column under the buttons. -->
+       writing area, and the column ends with the meta line above the buttons. -->
   <div class="hl-composer-row">
     <div class="hl-composer-editor">
       <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued… type / to reference something' : placeholder} label="Message" onsubmit={() => void submit()} />
@@ -212,25 +212,28 @@ function stored(name: string) {
 
     {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
 
+    <!-- The meta line (verbose, the context and compaction readout) closes the column above the buttons: it is read
+         before the message goes, and under them it sat past the edge of what the eye takes in. -->
     <div class="hl-composer-end">
-      <div class="hl-composer-tools">
-        <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
-        <IconButton quiet class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
-        <SecretsButton disabled={sending} />
-      </div>
-      {#if busy && onStop}
-        <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
-          {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={11} />{/if}
-          {stopping ? 'Stopping…' : 'Stop'}
+      {#if meta}<div class="hl-composer-meta">{@render meta()}</div>{/if}
+      <div class="hl-composer-tools-row">
+        <div class="hl-composer-tools">
+          <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
+          <IconButton quiet class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
+          <SecretsButton disabled={sending} />
+        </div>
+        {#if busy && onStop}
+          <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
+            {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={11} />{/if}
+            {stopping ? 'Stopping…' : 'Stop'}
+          </Button>
+        {/if}
+        <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+          {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
+          {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
         </Button>
-      {/if}
-      <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
-        {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
-        {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
-      </Button>
+      </div>
     </div>
-
-    {#if meta}<div class="hl-composer-meta">{@render meta()}</div>{/if}
   </div>
   {#if leak}
     {#key leak.value}
@@ -245,21 +248,25 @@ function stored(name: string) {
   .ws-composer { padding: 8px 8px 2px 4px; gap: 4px; }
 
   /* The writing area takes the row and the column of buttons ends it, so a typed line never runs over or under
-     them. The pickers keep their own row (as wide as the box), the meta line closes the column under the buttons. */
+     them. The pickers keep their own row (as wide as the box). The column, top to bottom: the meta line, then the
+     paperclip/keys/Send row — the meta is read before the send, so it sits above it. */
   .hl-composer-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'editor end' 'pickers meta';
+    grid-template-areas: 'editor end' 'pickers pickers';
     gap: 6px 8px; align-items: end;
   }
   .hl-composer-editor { grid-area: editor; min-width: 0; }
   .hl-composer-pickers { grid-area: pickers; min-width: 0; display: flex; }
-  .hl-composer-end { grid-area: end; justify-self: end; display: flex; align-items: center; gap: 6px; flex: none; }
-  .hl-composer-meta { grid-area: meta; justify-self: end; min-width: 0; }
+  .hl-composer-end { grid-area: end; justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; }
+  .hl-composer-tools-row { display: flex; align-items: center; gap: 6px; }
+  /* `min-width: 0` so a long readout truncates in the column instead of widthening it; `.hl-meta` itself sizes by its
+     content (ChatView), which is what keeps the column at the buttons' width. */
+  .hl-composer-meta { min-width: 0; max-width: 100%; }
   .hl-composer-tools { display: flex; align-items: center; gap: 6px; flex: none; }
-  /* A composer too narrow for a column beside the text: the buttons and the meta drop to their own right-aligned
-     lines and the pickers take the full width (what the old one-band wrap did). */
+  /* A composer too narrow for a column beside the text: the column (meta, then buttons) drops to its own right-aligned
+     line and the pickers take the full width (what the old one-band wrap did). */
   @container (max-width: 560px) {
-    .hl-composer-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'editor' 'end' 'pickers' 'meta'; }
+    .hl-composer-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'editor' 'end' 'pickers'; }
   }
   /* A container so a picker's own width cap can read the composer's width (.hl-pickers.compact caps at 100cqw), and the
      box the hairline below is placed in. */
