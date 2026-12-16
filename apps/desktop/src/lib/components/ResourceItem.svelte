@@ -52,7 +52,7 @@ let {
   .ri { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 6px 3px 8px; background: var(--panel); border: 1px solid var(--border); color: var(--text); }
   .ri.off { opacity: .6; }
   .ri.changed { border-left: 3px solid var(--info); padding-left: 6px; }
-  .ri:hover, .ri.on { border-color: var(--primary); background: #2a2413; }
+  .ri:hover, .ri.on { border-color: var(--primary); background: var(--surface-highlight); }
   .ri-main { all: unset; display: grid; gap: 1px; min-width: 0; flex: 1; }
   button.ri-main { cursor: pointer; }
   .ri-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-weight: 600; font-size: 12.5px; }
@@ -65,7 +65,7 @@ let {
   :global(.rg) { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 4px; align-items: stretch; }
   :global(.rg > .rs-span) { grid-column: 1 / -1; }
   :global(.ri-badge) { flex: none; font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; font-weight: 400; }
-  :global(.ri-badge.warn) { color: var(--warn); border-color: rgba(201, 150, 46, 0.6); }
+  :global(.ri-badge.warn) { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
   :global(.ri-badge.ok) { color: var(--ok); border-color: rgba(122, 162, 100, 0.55); }
-  :global(.ri-badge.edited) { color: #edd9b7; border-color: rgba(217, 164, 65, 0.7); }
+  :global(.ri-badge.edited) { color: var(--primary-text); border-color: color-mix(in srgb, var(--primary) 70%, transparent); }
 </style>

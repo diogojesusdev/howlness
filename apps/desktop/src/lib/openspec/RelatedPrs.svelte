@@ -309,7 +309,7 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   .os-related { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin-top: 8px; }
   .os-rpr-hint { margin: 0; }
   .os-rpr-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
-  .os-rpr { display: grid; gap: 3px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
+  .os-rpr { display: grid; gap: 3px; min-width: 0; padding-left: 6px; border-left: 2px solid color-mix(in srgb, var(--stage-env) 35%, transparent); }
   .os-rpr[data-state='merged'] { border-left-color: var(--ok); }
   .os-rpr[data-state='closed'] { border-left-color: var(--error); }
   .os-rpr-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }

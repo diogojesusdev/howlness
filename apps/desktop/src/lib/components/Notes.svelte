@@ -259,7 +259,7 @@ onDestroy(() => {
   .notes-status.is-error { color: var(--error); }
   .notes-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; min-height: 0; padding: 12px 16px 14px; }
   .notes-loading { display: flex; align-items: center; gap: 8px; }
-  .notes-surface { min-height: 0; overflow: auto; border: 1px solid var(--border); background: #17140f; cursor: text; }
+  .notes-surface { min-height: 0; overflow: auto; border: 1px solid var(--border); background: var(--surface-sunken); cursor: text; }
   .notes-surface:focus-within { border-color: var(--border-strong); }
   .notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 

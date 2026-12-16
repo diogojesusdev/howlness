@@ -288,7 +288,7 @@ function onKeydown(event: KeyboardEvent): void {
   .crr-files :global(.crr-tab.active .crr-w) { color: var(--muted); }
   .crr-dot { flex: none; width: 6px; height: 6px; background: var(--warn); }
   .crr-older { flex: 0 1 220px; min-width: 150px; padding-bottom: 4px; }
-  .crr-body { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 8px 10px; border: 1px solid var(--border); background: #201c19; user-select: text; }
+  .crr-body { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface-panel); user-select: text; }
   .crr-body:focus-visible { outline: 1px solid var(--info); outline-offset: 1px; }
   .crr-answer { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
   .crr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }

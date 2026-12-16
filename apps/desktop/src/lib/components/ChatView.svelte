@@ -1963,7 +1963,7 @@ const kindLabel = $derived(session && !lead && !stage
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   .ws-messages-wrap > :global(.hl-jump-latest) {
     position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5;
-    background: #2a2413; color: var(--accent); border-color: var(--primary); box-shadow: var(--shadow-pop);
+    background: var(--surface-highlight); color: var(--accent); border-color: var(--primary); box-shadow: var(--shadow-pop);
   }
   .ws-messages-wrap > :global(.hl-jump-latest:hover) { background: #38301a; }
   /* The header's one line: the title takes what it needs and the chips keep their size, so a long title ellipsises
@@ -2011,7 +2011,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-user-text :global(.hl-prose > :last-child), .hl-notice-step :global(.hl-prose > :last-child) { margin-bottom: 0; }
   .hl-notice { display: grid; gap: 6px; }
   .hl-notice-more { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
-  .hl-notice-work { border: 1px solid var(--border); background: rgba(0, 0, 0, 0.14); }
+  .hl-notice-work { border: 1px solid var(--border); background: color-mix(in srgb, var(--black) 14%, transparent); }
   .hl-notice-work > summary { cursor: pointer; padding: 4px 8px; font: 11px var(--mono); color: var(--muted); }
   .hl-notice-work[open] > summary { border-bottom: 1px solid var(--border); }
   .hl-notice-work > :not(summary) { margin: 6px 8px; }
@@ -2053,21 +2053,21 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-meta-quota.danger .hl-ctx i { background: var(--error); }
   .hl-toggle { justify-self: end; display: inline-flex; align-items: center; gap: 7px; padding: 1px 2px; font: inherit; text-transform: none; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
   .hl-toggle:hover { color: var(--text); }
-  .hl-toggle-track { position: relative; width: 26px; height: 14px; border: 1px solid var(--border-strong); background: rgba(240, 228, 212, 0.06); transition: background .14s, border-color .14s; }
+  .hl-toggle-track { position: relative; width: 26px; height: 14px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--text-bright) 6%, transparent); transition: background .14s, border-color .14s; }
   .hl-toggle-track i { position: absolute; top: 1px; left: 1px; width: 10px; height: 10px; background: var(--muted); transition: transform .14s, background .14s; }
   .hl-toggle[aria-checked='true'] { color: var(--accent); }
   .hl-toggle[aria-checked='true'] .hl-toggle-track { background: color-mix(in srgb, var(--primary) 35%, transparent); border-color: var(--primary); }
   .hl-toggle[aria-checked='true'] .hl-toggle-track i { transform: translateX(12px); background: var(--primary); }
   .hl-draft-note { padding: 8px 4px; }
   /* The queue sits right above the composer: it is the next thing the agent will do. */
-  .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; display: grid; }
+  .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-input); display: grid; }
   .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .hl-queue-toggle { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
   .hl-queue-toggle:hover { color: var(--text); }
   .hl-queue-toggle:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
   .hl-queue-more { color: var(--faint); text-transform: none; letter-spacing: 0; }
   .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
-  .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid rgba(214, 196, 172, 0.08); }
+  .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid color-mix(in srgb, var(--neutral) 8%, transparent); }
   .hl-queue-item:first-of-type { border-top: 0; }
   /* The row follows the pointer as the browser's drag image, and dims where it came from until it lands. */
   .hl-queue-item.dragging { opacity: .45; }
@@ -2080,7 +2080,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-queue-item.drop-after::after { bottom: 0; }
   /* Four rows at most, the rest scrolls: the header and its line stay outside this viewport. */
   .hl-queue-list { display: grid; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  .hl-queue-list.scrolling { box-shadow: inset 0 -6px 6px -6px rgba(0, 0, 0, .55); }
+  .hl-queue-list.scrolling { box-shadow: inset 0 -6px 6px -6px color-mix(in srgb, var(--black) 55%, transparent); }
   /* The grip holds the row's place in the queue: only it drags, so the text stays selectable and the buttons click. */
   .hl-queue-grip {
     flex: none; display: inline-flex; align-items: center; justify-content: center; align-self: stretch;
@@ -2099,16 +2099,16 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--chat); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-  :global(.hl-queue-send) { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
-  :global(.hl-queue-send:hover:not(:disabled)) { background: rgba(217, 164, 65, 0.12); }
-  :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
+  :global(.hl-queue-send) { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
+  :global(.hl-queue-send:hover:not(:disabled)) { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+  :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: var(--surface-field); color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
   .hl-rewind-edit { display: grid; gap: 6px; min-width: min(560px, 100%); }
   .hl-rewind-bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   .hl-rewind-bar > span { margin-right: auto; }
   .hl-compaction { text-align: center; padding: 4px; }
   .hl-config-trace { display: flex; flex-direction: column; align-items: center; padding: 3px 4px; }
   .hl-config-head { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--faint); font: inherit; cursor: pointer; }
-  .hl-config-head:hover { color: var(--muted); background: rgba(240, 228, 212, 0.04); }
+  .hl-config-head:hover { color: var(--muted); background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hl-config-head:focus-visible { outline: 1px solid var(--primary); }
   .hl-config-change { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-config-more { color: var(--faint); }
@@ -2137,7 +2137,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-quote-btn {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);
     display: inline-flex; align-items: center; gap: 6px;
-    background: #2a2413; color: var(--accent); border: 1px solid var(--primary);
+    background: var(--surface-highlight); color: var(--accent); border: 1px solid var(--primary);
     font: 11.5px var(--mono); padding: 5px 9px; cursor: pointer; box-shadow: var(--shadow-pop);
   }
   .hl-quote-btn:hover { background: #38301a; }

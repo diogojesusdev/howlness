@@ -149,7 +149,7 @@ function keydown(event: KeyboardEvent): void {
   /* The header keeps one row whatever the panel’s width: everything in it holds its size (`> *`) except the tabs,
      which share what is left and cut their own names with an ellipsis (the full name is the tab’s tooltip). */
   .tp-head > * { flex: none; }
-  .tp-tabs { flex: 0 1 auto; display: flex; gap: 2px; min-width: 0; padding: 2px; border: 1px solid var(--border-strong); background: rgba(0, 0, 0, 0.18); }
+  .tp-tabs { flex: 0 1 auto; display: flex; gap: 2px; min-width: 0; padding: 2px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--black) 18%, transparent); }
   .tp-tabs :global(.os-tab) { flex: 0 1 auto; min-width: 0; gap: 4px; padding: 2px 6px; font-size: 11.5px; }
   .tp-tab-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tp-title { margin: 0; min-width: 0; font: 600 12.5px var(--sans); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

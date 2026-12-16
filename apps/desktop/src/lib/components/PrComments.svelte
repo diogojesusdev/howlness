@@ -383,5 +383,5 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
   .hl-prc-thread > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
   .hl-prc-reply { padding: 4px 0 0 10px; border-left: 2px solid var(--border-strong); margin-top: 4px; }
   .hl-prc-replybox { display: grid; gap: 6px; }
-  .hl-prc-replybox :global(textarea) { resize: vertical; background: #241f1b; color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
+  .hl-prc-replybox :global(textarea) { resize: vertical; background: var(--surface-field); color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
 </style>

@@ -62,5 +62,5 @@ function key(event: KeyboardEvent) {
 
 <style>
   .ws-pop-wrap { position: relative; display: inline-flex; align-items: center; }
-  .ws-pop { position: fixed; z-index: 1000; min-width: 200px; max-width: min(460px, calc(100vw - 16px)); overflow-y: auto; padding: 8px; border: 1px solid var(--border-strong); background: #29231f; box-shadow: var(--shadow-pop); }
+  .ws-pop { position: fixed; z-index: 1000; min-width: 200px; max-width: min(460px, calc(100vw - 16px)); overflow-y: auto; padding: 8px; border: 1px solid var(--border-strong); background: var(--surface-raised); box-shadow: var(--shadow-pop); }
 </style>

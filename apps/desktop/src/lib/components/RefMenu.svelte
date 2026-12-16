@@ -76,7 +76,7 @@ $effect(() => {
 <style>
   .hl-refmenu {
     position: fixed; z-index: 80; width: min(370px, calc(100vw - 16px)); max-height: 320px; display: flex; flex-direction: column;
-    background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 10px 28px color-mix(in srgb, var(--black) 50%, transparent);
     font: 12.5px/1.4 var(--chat); color: var(--text);
   }
   .hl-refmenu.quiet { width: min(340px, calc(100vw - 16px)); }

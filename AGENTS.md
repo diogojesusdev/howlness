@@ -175,6 +175,10 @@ before claiming a UI change works. A passing unit test says nothing about a butt
   Utility actions (Explorer, VS Code, GitHub, copy, refresh) are icon-only `IconButton`s whose `label` is the tooltip.
   If a control you need is missing and would exist 3+ times, add it to the kit (export it, document it, migrate the
   copies); `lib/ui/uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button, card or collapse control outside `lib/ui`.
+- **Tokens:** colours come from `apps/desktop/src/lib/theme/tokens.css` (`var(--token)`, or
+  `color-mix(in srgb, var(--token) N%, transparent)` for a translucent one), never a hex or `rgba()` literal.
+  `lib/theme/tokens.test.ts` refuses any new literal colour, px font size or numeric z-index past its per-file baseline
+  (the "Tokens" section of `lib/ui/README.md`).
 - **Icons:** render `Icon.svelte` using the vocabulary in `apps/desktop/src/lib/icons.ts`. Reuse the same
   semantic icon for the same action throughout the UI; use `open-vscode` and `open-explorer` for those actions.
   Add a shared semantic name when an action needs a new icon.

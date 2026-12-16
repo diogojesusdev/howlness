@@ -98,7 +98,7 @@ $effect(() => {
 <div class="os-md-surface" class:readonly={!editable} bind:this={host} use:fileFind={{ key: `${label}:${version}` }}></div>
 
 <style>
-  .os-md-surface { border: 1px solid var(--border); background: #17140f; cursor: text; min-height: 200px; }
+  .os-md-surface { border: 1px solid var(--border); background: var(--surface-sunken); cursor: text; min-height: 200px; }
   .os-md-surface:focus-within { border-color: var(--border-strong); }
   .os-md-surface.readonly { cursor: default; }
 

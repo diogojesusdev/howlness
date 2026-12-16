@@ -1385,8 +1385,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The sessions that belong to no repo or folder: a dashed, muted section under the workspaces, so it reads as
      something else than a repo or folder row from the first glance. */
   .hz-none { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
-  .hz-none-head { display: flex; align-items: stretch; min-width: 0; background: rgba(240, 228, 212, 0.05); }
-  .hz-none.on > .hz-none-head { background: rgba(217, 164, 65, 0.1); }
+  .hz-none-head { display: flex; align-items: stretch; min-width: 0; background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
+  .hz-none.on > .hz-none-head { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-none-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
   .hz-none-name:hover, .hz-none.on .hz-none-name { color: var(--text); }
   .hz-none-name .hz-scope-name { color: inherit; font-weight: 600; font-style: italic; }
@@ -1397,7 +1397,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-rail-reconnect { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0; }
   .hz-scope-edit { cursor: default; }
   .hz-rename-action { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
-  .hz-rename-action:hover:not(:disabled), .hz-rename-action:focus-visible { color: var(--primary); background: rgba(240, 228, 212, 0.1); }
+  .hz-rename-action:hover:not(:disabled), .hz-rename-action:focus-visible { color: var(--primary); background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
   .hz-rename-action:disabled { opacity: .5; cursor: default; }
 
   /* What the whole workspace has cost, to the cent, so two of them can be compared at a glance. */
@@ -1452,8 +1452,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   :global(.hz-rail .hz-scope-row), :global(.hz-rail .hz-scope-row.on), :global(.hz-rail .ws-lead) { border-color: transparent; }
   /* The workspace's own row sits on the same tint as everything under it, not on a darker slab of its own. */
   :global(.hz-rail .hz-scope-row:not(.on)) { background: transparent; }
-  :global(.hz-rail .hz-scope-row.on) { background: rgba(217, 164, 65, 0.1); }
-  :global(.hz-card:hover:not(.selected)) { background: rgba(240, 228, 212, 0.06); }
+  :global(.hz-rail .hz-scope-row.on) { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+  :global(.hz-card:hover:not(.selected)) { background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
   .hz-card.compact { padding-top: 3px; padding-bottom: 3px; }
   .hz-card.dim:not(.selected) { opacity: .8; }
   .hz-card .ws-card-time { white-space: nowrap; }
@@ -1478,7 +1478,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
   .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 3px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 8px; }
   .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; }
-  .hz-sess:hover { background: rgba(240, 228, 212, 0.05); }
+  .hz-sess:hover { background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
   .hz-sess.dragging { opacity: .45; }
   /* The line sits in the gap above or below a block (a row and what it launched), like the repos and folders' drop line */
   .hz-sess.drop-before::after, .hz-sess.drop-after::after {
@@ -1487,14 +1487,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   }
   .hz-sess.drop-before::after { top: -3px; }
   .hz-sess.drop-after::after { bottom: -3px; }
-  .hz-sess.on { background: rgba(217, 164, 65, 0.12); }
+  .hz-sess.on { background: color-mix(in srgb, var(--primary) 12%, transparent); }
   /* Unread: an accent-filled row with a wide bar, a full-contrast bold title and a NEW tag in place of the age. It is
      clearly louder than the selected row (a faint amber tint, 2px bar) and than a working one (just a pulsing dot),
      and it flashes once when it appears. */
   .hz-sess.unread:not(.on) { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
-  .hz-sess.unread .hz-sess-name { color: #fff6e6; font-weight: 700; }
+  .hz-sess.unread .hz-sess-name { color: var(--text-unread); font-weight: 700; }
   .hz-card.unread:not(.selected) { box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
-  .hz-card.unread .ws-card-title { color: #fff6e6; font-weight: 700; }
+  .hz-card.unread .ws-card-title { color: var(--text-unread); font-weight: 700; }
   .hz-new-tag { flex: none; padding: 0 5px; margin-right: 4px; background: var(--accent); color: #1b1710; font: 700 9.5px/15px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
   @keyframes hz-unread-in {
     0% { background: color-mix(in srgb, var(--accent) 60%, transparent); }
@@ -1531,7 +1531,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess:hover .hz-sess-pencil, .hz-sess-pencil:focus-within, .hz-sess.menu-open .hz-sess-pencil { width: auto; overflow: visible; opacity: 1; }
   .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 0; padding: 0; overflow: hidden; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { width: 22px; opacity: 1; color: var(--muted); }
-  .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: rgba(240, 228, 212, 0.1); }
+  .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
   .hz-sess-archived { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
   /* A change group's +: the row's own control, so a group header carries its actions on one line. It stays at every
@@ -1539,12 +1539,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-head-row { display: flex; align-items: center; gap: 2px; }
   .hz-group-head-row .hz-group-head { flex: 1 1 auto; min-width: 0; width: auto; }
   .hz-group-new { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
-  .hz-group-new:hover, .hz-group-new:focus-visible { color: var(--text); background: rgba(240, 228, 212, 0.08); }
+  .hz-group-new:hover, .hz-group-new:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
   .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 3px 5px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
   .hz-archived-toggle:hover { color: var(--muted); }
   .hz-archived-toggle .hz-sess-count { margin-left: auto; }
   .hz-archived-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
-  .hz-archived-clear:hover:not(:disabled) { color: var(--error); background: rgba(181, 83, 60, 0.15); }
+  .hz-archived-clear:hover:not(:disabled) { color: var(--error); background: color-mix(in srgb, var(--error) 15%, transparent); }
   .hz-archived-clear:disabled { opacity: .5; cursor: default; }
   .hz-sess.hz-sess-archived-row { opacity: .8; }
   /* The open row's menu must paint above the next repo/folder row, and the archived row's
@@ -1553,7 +1553,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
   /* Multi-select: a checkbox replaces the row's state mark, and the bar under the
      list acts on this repo/folder's sessions only */
-  .hz-sess-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: #201c19; }
+  .hz-sess-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: var(--surface-panel); }
   /* The hover checkbox sits exactly where the selection checkbox appears, over the status mark, so the title never
      moves when it shows; it stays tabbable while transparent and is revealed by hover or keyboard focus. */
   .hz-sess-pick { position: absolute; left: 5px; top: 4px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
@@ -1561,14 +1561,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess:hover > .hz-sess-pick, .hz-sess > .hz-sess-pick:focus-visible { opacity: 1; }
   .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick):focus-within .hz-sess-mark { visibility: hidden; }
   .hz-sess-check.on { background: var(--primary); border-color: var(--primary); }
-  .hz-sess.checked { background: rgba(217, 164, 65, 0.1); }
+  .hz-sess.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
-  .hz-bulk { display: flex; align-items: center; gap: 6px; margin: 3px 0 2px 15px; padding: 4px 6px; border: 1px solid var(--primary); background: rgba(217, 164, 65, 0.08); }
+  .hz-bulk { display: flex; align-items: center; gap: 6px; margin: 3px 0 2px 15px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
   .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; }
   .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 11px; cursor: pointer; }
   .hz-bulk-link:hover, .hz-bulk-cancel:hover { color: var(--text); }
   .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: 11px; cursor: pointer; }
-  .hz-bulk-delete:hover:not(:disabled) { background: rgba(181, 83, 60, 0.2); }
+  .hz-bulk-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 20%, transparent); }
   .hz-bulk-delete:disabled { opacity: .45; cursor: default; }
 
 </style>

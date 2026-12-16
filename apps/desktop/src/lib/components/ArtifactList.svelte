@@ -53,8 +53,8 @@ const KIND_ICON: Record<RepoArtifact['kind'], IconName> = { markdown: 'file-text
     display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px; text-align: left; cursor: pointer;
     background: none; border: 0; border-left: 2px solid transparent; color: var(--muted); font: 12px var(--sans);
   }
-  .al-row:hover { background: rgba(240, 228, 212, 0.04); color: var(--text); }
-  .al-row.active { background: rgba(217, 164, 65, 0.1); border-left-color: var(--primary); color: var(--text); }
+  .al-row:hover { background: color-mix(in srgb, var(--text-bright) 4%, transparent); color: var(--text); }
+  .al-row.active { background: color-mix(in srgb, var(--primary) 10%, transparent); border-left-color: var(--primary); color: var(--text); }
   .al-ico { display: inline-flex; flex: none; color: var(--primary); }
   .al-main { display: grid; min-width: 0; flex: 1; gap: 1px; }
   .al-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }

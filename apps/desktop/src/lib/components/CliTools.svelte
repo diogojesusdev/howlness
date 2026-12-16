@@ -221,18 +221,18 @@ onMount(() => void load());
   .cli-accounts-all { display: flex; gap: 4px; }
   .cli-account-list { display: grid; gap: 2px; }
   .cli-account { display: flex; gap: 8px; align-items: center; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-size: 12px; }
-  .cli-account:hover { background: var(--hover, rgba(255, 255, 255, .04)); }
+  .cli-account:hover { background: var(--hover, color-mix(in srgb, var(--white) 4%, transparent)); }
   .cli-check { margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
   .cli-account-name { font: 12px var(--mono); }
   .cli-account-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
   .cli-account :global(.cli-make-default) { visibility: hidden; }
   .cli-account:hover :global(.cli-make-default), .cli-account :global(.cli-make-default:focus-visible) { visibility: visible; }
-  .cli-account-active { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ok, #9ece6a); }
+  .cli-account-active { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ok); }
   .cli-docs { font-size: 12px; color: var(--accent); }
   .cli-path { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cli-install { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .cli-log { margin: 0; padding: 6px 8px; max-height: 150px; overflow: auto; border: 1px solid var(--border); background: var(--panel); font: 11px/1.45 var(--mono); white-space: pre-wrap; }
   .cli-log.err { border-color: var(--warn); }
   .cli-error { color: var(--warn); font-size: 12px; }
-  .cli-done { color: var(--ok, #9ece6a); font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
+  .cli-done { color: var(--ok); font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
 </style>

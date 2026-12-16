@@ -200,7 +200,7 @@ $effect(() => {
     flex-direction: column;
     min-width: 280px;
     max-width: min(560px, calc(100vw - 16px));
-    background: #201c19;
+    background: var(--surface-panel);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
     overflow: hidden;
@@ -211,7 +211,7 @@ $effect(() => {
     padding: 8px 11px;
     border: 0;
     border-bottom: 1px solid var(--border-strong);
-    background: #17140f;
+    background: var(--surface-sunken);
     color: var(--text);
     font: 13.5px var(--sans);
   }
@@ -231,7 +231,7 @@ $effect(() => {
     text-align: left;
     cursor: pointer;
   }
-  .hz-branch-option.active { background: rgba(217, 164, 65, 0.16); }
+  .hz-branch-option.active { background: color-mix(in srgb, var(--primary) 16%, transparent); }
   .hz-branch-option.current .hz-branch-name { color: var(--accent); }
   .hz-branch-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
   .hz-branch-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }

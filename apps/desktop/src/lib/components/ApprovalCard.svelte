@@ -105,6 +105,6 @@ const decisions = [
   .hl-approval-done-more { flex: none; color: var(--faint); }
   .hl-approval-done-body { display: grid; gap: 3px; margin-left: 7px; padding: 2px 8px 3px; border-left: 2px solid var(--border); color: var(--muted); font-size: 11px; min-width: 0; }
   .hl-approval-done-line { overflow-wrap: anywhere; }
-  .hl-approval-done-cmd { max-height: 4.6em; overflow: auto; padding: 3px 6px; background: #17140f; border: 1px solid var(--border); font: 10.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hl-approval-done-cmd { max-height: 4.6em; overflow: auto; padding: 3px 6px; background: var(--surface-sunken); border: 1px solid var(--border); font: 10.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 

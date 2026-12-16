@@ -176,8 +176,8 @@ async function copySource() {
     min-width: 0;
     min-height: 0;
     border: 1px solid var(--border-strong);
-    background: #15120f;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+    background: var(--surface-deep);
+    box-shadow: 0 20px 60px color-mix(in srgb, var(--black) 60%, transparent);
   }
 
   .mdx-bar {
@@ -186,7 +186,7 @@ async function copySource() {
     gap: 10px;
     padding: 5px 8px 5px 12px;
     border-bottom: 1px solid var(--border);
-    background: #201c19;
+    background: var(--surface-panel);
   }
 
   .mdx-title {
@@ -206,7 +206,7 @@ async function copySource() {
   .mdx-stage {
     position: relative;
     overflow: hidden;
-    background: #1f1b18;
+    background: var(--bg);
     cursor: grab;
     touch-action: none;
   }

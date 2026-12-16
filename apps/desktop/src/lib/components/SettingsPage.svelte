@@ -479,7 +479,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   .settings-page :global(section.ws-group .ws-group-head) { padding: 0 0 1px; }
   .settings-page :global(section.ws-group .hl-field) { gap: 3px; }
   .settings-page :global(section.ws-group small.ws-faint) { line-height: 1.35; }
-  :global(.ws-btn-small.on) { border-color: var(--primary); color: var(--accent); background: #2a2413; }
+  :global(.ws-btn-small.on) { border-color: var(--primary); color: var(--accent); background: var(--surface-highlight); }
   .hl-settings-meta { justify-content: flex-end; gap: 10px; }
   .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }

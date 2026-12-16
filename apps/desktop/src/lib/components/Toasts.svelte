@@ -32,7 +32,7 @@ import Icon from './Icon.svelte';
     align-items: flex-start;
     gap: 9px;
     padding: 10px 11px;
-    background: #201c19;
+    background: var(--surface-panel);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
     font: 13px/1.45 var(--sans);
@@ -44,5 +44,5 @@ import Icon from './Icon.svelte';
   .hl-toast.warn .hl-toast-mark { color: var(--warn); }
   .hl-toast-text { flex: 1; overflow-wrap: anywhere; }
   .hl-toast-x { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -2px -3px 0 0; background: none; border: 0; color: var(--muted); cursor: pointer; border-radius: 0; }
-  .hl-toast-x:hover { color: var(--text); background: rgba(240, 228, 212, 0.1); }
+  .hl-toast-x:hover { color: var(--text); background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
 </style>

@@ -291,7 +291,7 @@ $effect(() => {
     width: 100%;
     padding: 8px 11px;
     border: 1px solid var(--border-strong);
-    background: #201c19;
+    background: var(--surface-panel);
     color: var(--text);
     font: 13.5px var(--sans);
     text-align: left;
@@ -313,7 +313,7 @@ $effect(() => {
     z-index: 900;
     display: flex;
     flex-direction: column;
-    background: #201c19;
+    background: var(--surface-panel);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
     overflow: hidden;
@@ -324,7 +324,7 @@ $effect(() => {
     padding: 8px 11px;
     border: 0;
     border-bottom: 1px solid var(--border-strong);
-    background: #17140f;
+    background: var(--surface-sunken);
     color: var(--text);
     font: 13.5px var(--sans);
   }
@@ -345,7 +345,7 @@ $effect(() => {
     text-align: left;
     cursor: pointer;
   }
-  .hl-select-option.active { background: rgba(217, 164, 65, 0.16); }
+  .hl-select-option.active { background: color-mix(in srgb, var(--primary) 16%, transparent); }
   .hl-select-option.selected .hl-select-option-label { color: var(--accent); }
   .hl-select-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
   /* Names wrap (two lines at most) instead of truncating, so similar model names stay distinguishable. */

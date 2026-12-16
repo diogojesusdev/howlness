@@ -67,12 +67,12 @@ const tooltip = (title: string, info: { stateLabel: string; activityAt: string }
 </div>
 
 <style>
-  .hl-related { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: #1d1a16; }
+  .hl-related { border: 1px dashed var(--border-strong); padding: 9px 11px; display: grid; gap: 7px; background: var(--surface-input); }
   .hl-related-label { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
   .hl-related-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 7px; }
   .hl-rel-card { display: grid; gap: 3px; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); background: none; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-  .hl-rel-card:hover:not(:disabled) { border-color: var(--border-strong); background: rgba(240, 228, 212, 0.04); }
-  .hl-rel-card.needs { border-color: rgba(217, 164, 65, 0.5); }
+  .hl-rel-card:hover:not(:disabled) { border-color: var(--border-strong); background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
+  .hl-rel-card.needs { border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
   .hl-rel-card.failed { border-color: rgba(200, 90, 80, 0.5); }
   .hl-rel-card:disabled { opacity: .6; cursor: default; }
   .hl-rel-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -80,14 +80,14 @@ const tooltip = (title: string, info: { stateLabel: string; activityAt: string }
   .hl-rel-stage { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; text-transform: uppercase; white-space: nowrap; }
   .hl-rel-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--muted); font-size: 11px; }
   .hl-rel-meta > span + span::before { content: none; }
-  .hl-rel-state.running { color: #a4c04a; }
+  .hl-rel-state.running { color: var(--running); }
   .hl-rel-state.needs { color: var(--warn); }
   .hl-rel-state.error { color: var(--error); }
   /* Under a session tool's call: one line per session, no box, no label — the tool row above is the label. */
   .hl-related.compact { border: 0; padding: 0; gap: 0; background: none; }
   .hl-related.compact .hl-related-list { grid-template-columns: 1fr; gap: 0; }
   .hl-related.compact .hl-rel-card { display: block; gap: 0; padding: 1px 2px; border: 0; font-size: 11.5px; }
-  .hl-related.compact .hl-rel-card:hover:not(:disabled) { background: rgba(240, 228, 212, 0.05); }
+  .hl-related.compact .hl-rel-card:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
   .hl-related.compact .hl-rel-card.needs, .hl-related.compact .hl-rel-card.failed { border: 0; }
   .hl-related.compact .hl-rel-title { font-weight: 400; color: var(--muted); }
 </style>

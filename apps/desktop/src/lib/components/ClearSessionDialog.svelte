@@ -59,11 +59,11 @@ let { open, title, forgetNote, onClearView, onForget, onCancel }: {
   .cs-options { display: grid; gap: 8px; padding: 8px 16px 4px; }
   .cs-choice {
     display: flex; align-items: flex-start; gap: 12px; width: 100%; text-align: left; padding: 11px 12px;
-    border: 1px solid var(--border); background: rgba(240, 228, 212, 0.04); color: var(--text); cursor: pointer;
+    border: 1px solid var(--border); background: color-mix(in srgb, var(--text-bright) 4%, transparent); color: var(--text); cursor: pointer;
     transition: border-color .14s, background .14s;
   }
-  .cs-choice:hover, .cs-choice:focus-visible { border-color: var(--primary); background: rgba(240, 228, 212, 0.08); outline: none; }
-  .cs-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--muted); background: rgba(240, 228, 212, 0.07); }
+  .cs-choice:hover, .cs-choice:focus-visible { border-color: var(--primary); background: color-mix(in srgb, var(--text-bright) 8%, transparent); outline: none; }
+  .cs-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--muted); background: color-mix(in srgb, var(--text-bright) 7%, transparent); }
   .cs-text { display: grid; gap: 3px; min-width: 0; }
   .cs-text strong { font-size: 13px; font-weight: 600; }
   .cs-text small { color: var(--muted); font-size: 11.5px; line-height: 1.45; }

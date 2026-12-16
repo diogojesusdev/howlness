@@ -283,7 +283,7 @@ function stored(name: string) {
   .hl-quote {
     display: flex; align-items: center; gap: 6px; max-width: 100%;
     border: 1px solid var(--border-strong); border-left: 2px solid var(--primary);
-    background: #241f1b; padding: 3px 7px; font: 11.5px var(--mono); color: var(--muted);
+    background: var(--surface-field); padding: 3px 7px; font: 11.5px var(--mono); color: var(--muted);
   }
   .hl-quote-go { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .hl-quote-go:hover { color: var(--accent); }

@@ -55,8 +55,8 @@ function onkeydown(event: KeyboardEvent) {
   }
   .hl-find :global(.hl-find-input) { width: 200px; }
   .hl-find-count { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
-  :global(::highlight(hl-find)) { background: rgba(217, 164, 65, 0.35); color: inherit; }
-  :global(::highlight(hl-find-current)) { background: #e0b865; color: #1f1b18; }
-  :global(::highlight(hl-file-find)) { background: rgba(217, 164, 65, 0.35); color: inherit; }
-  :global(::highlight(hl-file-find-current)) { background: #e0b865; color: #1f1b18; }
+  :global(::highlight(hl-find)) { background: color-mix(in srgb, var(--primary) 35%, transparent); color: inherit; }
+  :global(::highlight(hl-find-current)) { background: var(--accent); color: var(--bg); }
+  :global(::highlight(hl-file-find)) { background: color-mix(in srgb, var(--primary) 35%, transparent); color: inherit; }
+  :global(::highlight(hl-file-find-current)) { background: var(--accent); color: var(--bg); }
 </style>

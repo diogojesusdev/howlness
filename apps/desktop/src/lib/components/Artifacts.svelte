@@ -745,11 +745,11 @@ $effect(() => {
   .hl-add {
     position: absolute; top: 50%; right: 3px; transform: translateY(-50%);
     display: none; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0;
-    border: 1px solid var(--border-strong); background: #241f1b; color: var(--muted); cursor: pointer;
+    border: 1px solid var(--border-strong); background: var(--surface-field); color: var(--muted); cursor: pointer;
   }
   .hl-add:hover { color: var(--primary); border-color: var(--primary); }
   .hl-item:hover .hl-add, .hl-add:focus-visible { display: inline-flex; }
-  .hl-changes { flex: none; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); background: #1d1916; }
+  .hl-changes { flex: none; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); background: var(--surface-input); }
   .hl-changes-head {
     display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 0; background: transparent; cursor: pointer;
     color: var(--muted); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; text-align: left;
@@ -763,7 +763,7 @@ $effect(() => {
     font: 12px var(--mono); text-align: left; cursor: pointer;
   }
   .hl-change-row:hover { background: var(--surface-hover); }
-  .hl-change-row.on { border-color: var(--primary); background: #2a2413; }
+  .hl-change-row.on { border-color: var(--primary); background: var(--surface-highlight); }
   .hl-change-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-change-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; }
   .hl-change-status { flex: none; text-align: right; font: 700 10.5px var(--mono); color: var(--muted); }
@@ -775,7 +775,7 @@ $effect(() => {
   .hl-diffmode button { flex: 1; padding: 3px 8px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: 600 11px var(--mono); cursor: pointer; }
   .hl-diffmode button + button { border-left: 0; }
   .hl-diffmode button:disabled { opacity: .45; cursor: default; }
-  .hl-diffmode .dm-head[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: #1f1b18; }
+  .hl-diffmode .dm-head[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: var(--bg); }
   .hl-diffmode .dm-base[aria-pressed='true'] { background: var(--lead-master); border-color: var(--lead-master); color: #14110d; }
   .hl-compare { margin: 0 0 6px; padding: 2px 8px; border-left: 3px solid var(--muted); color: var(--muted); font: 10.5px var(--mono); }
   .hl-compare code { color: var(--text); }
@@ -786,7 +786,7 @@ $effect(() => {
   .hl-deleted { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .hl-deleted-head { display: flex; align-items: center; gap: 8px; }
   .hl-deleted-path { font: 11.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-pin-tools { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); background: #1d1916; color: var(--muted); font: 600 11px var(--mono); cursor: pointer; text-align: left; }
+  .hl-pin-tools { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-input); color: var(--muted); font: 600 11px var(--mono); cursor: pointer; text-align: left; }
   .hl-pin-tools:hover, .hl-pin-tools.on { color: var(--text); border-color: var(--primary); }
   .hl-base { margin: 0; color: var(--faint); font: 10.5px var(--mono); }
   .hl-tree-row[data-ft] :global(.hl-ft-icon) { color: var(--ft); }
@@ -812,7 +812,7 @@ $effect(() => {
   .hl-artifacts :global(.hl-split-main:has(.hl-deleted)) { display: flex; flex-direction: column; overflow: hidden; }
   .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd-wrap) > .os-doc) { flex: 1; min-height: 0; }
   .hl-file-dirty { color: var(--warn); }
-  .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: rgba(0, 0, 0, 0.25); color: var(--faint); }
+  .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: color-mix(in srgb, var(--black) 25%, transparent); color: var(--faint); }
   .hl-filter :global(input) { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
   .hl-filter :global(input:focus) { outline: none; box-shadow: none; background: transparent; }
   .hl-tree { display: flex; flex-direction: column; gap: 1px; padding: 2px 0; }
@@ -823,11 +823,11 @@ $effect(() => {
     font: 12.5px var(--mono); text-align: left; cursor: pointer;
   }
   .hl-tree-row:hover, .hl-item:hover > .hl-tree-row { background: var(--surface-hover); }
-  .hl-tree-row.on { border-color: var(--primary); background: #2a2413; }
+  .hl-tree-row.on { border-color: var(--primary); background: var(--surface-highlight); }
   .hl-tree-chevron { flex: none; width: 12px; height: 12px; color: var(--faint); }
   .hl-tree-row .hl-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-tree-dir { color: var(--faint); font-size: 10.5px; }
-  .hl-term { border: 1px solid var(--border); background: #17140f; }
+  .hl-term { border: 1px solid var(--border); background: var(--surface-sunken); }
   :global(.hl-term-handle) { height: 6px; background: transparent; }
   :global(.hl-term-handle:hover), :global(.hl-term-handle:focus-visible) { background: var(--primary); }
   .hl-term-head { display: flex; align-items: center; gap: 6px; padding: 2px 6px; }

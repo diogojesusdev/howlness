@@ -133,7 +133,7 @@ $effect(() => {
     padding: 0 5px;
     font: 10px/15px var(--mono);
     color: var(--muted);
-    background: rgba(23, 20, 15, 0.9);
+    background: color-mix(in srgb, var(--surface-sunken) 90%, transparent);
     border: 1px solid var(--border);
     opacity: 0;
     transition: opacity 0.12s;
@@ -141,7 +141,7 @@ $effect(() => {
   }
   :global(.md-mermaid-interactive:hover::after), :global(.md-mermaid-interactive:focus-visible::after) { opacity: 1; }
 
-  :global(pre.hl-mermaid) { margin: 0; padding: 8px; border: 1px solid var(--border); background: #17140f; overflow-x: auto; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--muted); }
+  :global(pre.hl-mermaid) { margin: 0; padding: 8px; border: 1px solid var(--border); background: var(--surface-sunken); overflow-x: auto; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--muted); }
   :global(.hl-mermaid-ready) { background: transparent; border-color: transparent; padding: 0; }
   :global(.hl-mermaid svg) { max-width: 100%; height: auto; }
   :global(.hl-mermaid-error) { color: var(--error); font: 11px var(--mono); white-space: pre-wrap; }

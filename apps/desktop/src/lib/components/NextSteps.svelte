@@ -177,18 +177,18 @@ async function runSelected() {
 </div>
 
 <style>
-  .hl-next { border: 1px dashed var(--border-strong); padding: 3px 5px 4px; display: grid; gap: 3px; background: #1d1a16; }
+  .hl-next { border: 1px dashed var(--border-strong); padding: 3px 5px 4px; display: grid; gap: 3px; background: var(--surface-input); }
   .hl-next-head { display: flex; align-items: center; gap: 8px; }
   .hl-next-label { flex: 1; font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
   /* Side by side when the thread is wide enough for two or more readable cards, one column when it is not. */
   .hl-next-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 3px; align-items: start; }
-  .hl-next-step { min-width: 0; border: 1px solid var(--border); background: rgba(240, 228, 212, 0.02); }
-  .hl-next-step.on { border-color: rgba(217, 164, 65, 0.55); background: rgba(217, 164, 65, 0.08); }
+  .hl-next-step { min-width: 0; border: 1px solid var(--border); background: color-mix(in srgb, var(--text-bright) 2%, transparent); }
+  .hl-next-step.on { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); }
   .hl-next-pick {
     display: flex; align-items: flex-start; gap: 6px; width: 100%; padding: 2px 6px 1px;
     border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
-  .hl-next-pick:hover:not(:disabled) { background: rgba(240, 228, 212, 0.04); }
+  .hl-next-pick:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hl-next-pick:disabled { opacity: .55; cursor: default; }
   .hl-next-pick:focus-visible, .hl-next-sent > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
   .hl-next-icon { flex: none; display: grid; place-items: center; margin-top: 1px; color: var(--muted); }

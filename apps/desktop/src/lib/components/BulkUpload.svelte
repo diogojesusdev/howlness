@@ -190,7 +190,7 @@ function clear(): void {
   .bulk { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }
   .bulk-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font: 12px var(--mono); }
   .drop { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 16px; border: 1px dashed var(--border-strong); color: var(--muted); }
-  .drop.over { border-color: var(--primary); background: #2a2413; color: var(--text); }
+  .drop.over { border-color: var(--primary); background: var(--surface-highlight); color: var(--text); }
   .bulk-actions { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
   .bulk-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }
   .bulk-spacer { flex: 1; }

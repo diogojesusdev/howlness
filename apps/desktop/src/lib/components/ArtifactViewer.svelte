@@ -429,7 +429,7 @@ function openInTab(): void {
   .av-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
   .av-body.editing { display: flex; flex-direction: column; overflow: hidden; padding: 8px; }
   .av-body.frame { padding: 0; display: flex; }
-  .av-frame { flex: 1; width: 100%; min-height: 320px; border: 0; background: #fff; }
+  .av-frame { flex: 1; width: 100%; min-height: 320px; border: 0; background: var(--white); }
   .av-img { display: block; max-width: 100%; height: auto; margin: 12px auto; object-fit: contain; }
   .av-dirty { color: var(--warn); }
   .av-edit-state { font: 10.5px var(--mono); color: var(--faint); white-space: nowrap; }

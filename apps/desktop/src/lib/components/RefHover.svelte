@@ -306,7 +306,7 @@
     border: 1px solid var(--border); background: #231f1b; color: var(--accent);
     font: 600 0.88em var(--mono); text-decoration: none; white-space: nowrap; vertical-align: baseline;
   }
-  :global(a.hl-ref:hover) { border-color: var(--primary); background: #2a2413; }
+  :global(a.hl-ref:hover) { border-color: var(--primary); background: var(--surface-highlight); }
   :global(a.hl-ref::before) {
     content: ''; align-self: center; width: 11px; height: 11px; flex: none; background-color: currentColor;
     -webkit-mask: var(--ref-icon) center / contain no-repeat; mask: var(--ref-icon) center / contain no-repeat;

@@ -136,12 +136,12 @@ function open(event: MouseEvent) {
   .hl-pref.is-open:hover { background: color-mix(in srgb, var(--primary) 20%, transparent); }
   .hl-pref :global(svg) { flex: none; color: var(--primary); }
   .hl-pref-label { overflow: hidden; text-overflow: ellipsis; }
-  .hl-pref.is-broken { border-color: var(--warn, #d9a441); background: color-mix(in srgb, var(--warn, #d9a441) 12%, transparent); }
-  .hl-pref.is-broken :global(svg) { color: var(--warn, #d9a441); }
-  .hl-pref.is-broken .hl-pref-label { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--warn, #d9a441) 70%, transparent); }
+  .hl-pref.is-broken { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+  .hl-pref.is-broken :global(svg) { color: var(--warn); }
+  .hl-pref.is-broken .hl-pref-label { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--warn) 70%, transparent); }
   .hl-pref-card {
     position: fixed; z-index: 90; width: 320px; max-width: calc(100vw - 16px); padding: 8px 10px;
-    background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 45%, transparent);
     font: 12px/1.45 var(--chat); color: var(--text); pointer-events: none;
   }
   .hl-pref-card.is-quote { pointer-events: auto; width: 380px; }
@@ -149,6 +149,6 @@ function open(event: MouseEvent) {
   .hl-pref-hint { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 11px; }
   .hl-pref-title { display: flex; gap: 6px; align-items: center; font-weight: 600; word-break: break-all; }
   .hl-pref-detail { color: var(--muted); margin-top: 3px; word-break: break-all; }
-  .hl-pref-problem { color: var(--warn, #d9a441); margin-top: 3px; }
+  .hl-pref-problem { color: var(--warn); margin-top: 3px; }
   .hl-pref-thumb { display: block; max-width: 100%; max-height: 150px; margin-bottom: 6px; border: 1px solid var(--border); }
 </style>

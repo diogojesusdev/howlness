@@ -14,18 +14,51 @@
   /* Selected rows, options and open stage headers: the amber wash on the panel colour, so a thing reads as chosen
      (the border stays --primary) without going brown. */
   --surface-selected: color-mix(in srgb, var(--primary) 13%, var(--surface));
+  /* Surfaces from darkest to lightest, below and above --bg. */
+  --surface-deep: #15120f;       /* diagrams and figures, the darkest well */
+  --surface-sunken: #17140f;     /* code, terminals, diffs */
+  --surface-input: #1d1916;      /* the prompt, filters and search fields */
+  --surface-panel: #201c19;      /* pickers, dropdowns and side panels */
+  --surface-field: #241f1b;      /* secondary fields: reply boxes, queue edits */
+  --surface-raised: #29231f;     /* menus, popovers and cards */
+  --surface-highlight: #2a2413;  /* amber-tinted: the current row, a drop target */
+  --surface-chosen: #3e362f;     /* a selected card or row, solid */
   --border: #4a413a;
   --border-strong: #6b5f54;
   --text: #e3d9cc;
   --muted: #9a8f82;
   --faint: #7a7064;
+  --text-bright: #f0e4d4;        /* active tabs and buttons; also the base of light washes */
+  --text-warm: #f4e7d2;          /* amber chips, hovered titles */
+  --text-unread: #fff6e6;        /* names of unread sessions */
+  --text-code: #d2cabd;          /* preformatted output and logs */
+  --neutral: #d6c4ac;            /* only at low opacity: neutral hover and tab washes */
+  --black: #000;                 /* shadows and scrims, at some opacity */
+  --white: #fff;                 /* behind images and previews, and on a solid error fill */
   --primary: #d9a441;
   --primary-2: #c08a3e;
+  --primary-text: #edd9b7;       /* text on an amber wash */
+  --on-primary: #211909;         /* dark text on a solid amber or warn fill */
   --accent: #e0b865;
   --ok: #8a9a5b;
   --warn: #c9962e;
   --error: #b5533c;
+  --error-text: #f2d6d6;         /* text on an error wash */
+  --error-bright: #e0846c;       /* error marks that must stand out on the panel */
   --info: #6f8fa0;
+  /* Run state and diffs. */
+  --running: #a4c04a;
+  --live: #8fd19e;
+  --env-up: #5cc97a;
+  --diff-add: #9ed7b3;
+  --diff-add-text: #cfe0a8;
+  --diff-del: #e8b9b9;
+  /* Kinds of thing, each with its own hue. */
+  --stage-env: #8fb8e8;          /* local environments and their repos */
+  --stage-pr: #c7aef0;           /* pull request stages */
+  --subagent: #7fb7d9;
+  --subagent-text: #a9d3ec;
+  --quote-text: #9fbccb;
   /* The two lead sessions: the workspace orchestrator (purple) and a change's change master (teal). Gold stays for selection. */
   --lead-orchestrator: #8c7fd1;
   --lead-orchestrator-text: #b9aef0;

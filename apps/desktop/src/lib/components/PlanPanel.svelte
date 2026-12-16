@@ -83,14 +83,14 @@ $effect(() => {
 {/if}
 
 <style>
-  .hl-plan { min-width: 0; border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: #1d1a16; }
+  .hl-plan { min-width: 0; border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-input); }
   .hl-plan.open { background: #201c18; }
   .hl-plan-bar {
     display: flex; align-items: center; gap: 8px; width: 100%;
     background: none; border: 0; padding: 4px 8px; cursor: pointer; text-align: left;
     font: 11.5px var(--mono); color: var(--muted);
   }
-  .hl-plan-bar:hover { background: rgba(240, 228, 212, 0.04); }
+  .hl-plan-bar:hover { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hl-plan-icon { display: inline-flex; color: var(--primary); }
   .hl-plan-objective { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .hl-plan-status {
@@ -101,7 +101,7 @@ $effect(() => {
   .hl-plan-status.done { color: var(--ok); }
   .hl-plan-status.blocked { color: var(--error); }
   .hl-plan-progress { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
-  .hl-plan-meter { display: inline-block; width: 54px; height: 4px; background: rgba(214, 196, 172, 0.18); }
+  .hl-plan-meter { display: inline-block; width: 54px; height: 4px; background: color-mix(in srgb, var(--neutral) 18%, transparent); }
   .hl-plan-meter i { display: block; height: 100%; background: var(--primary); }
   .hl-plan-toggle { display: inline-flex; color: var(--faint); }
   .hl-plan-body { border-top: 1px solid var(--border); padding: 6px 9px 8px; display: grid; gap: 5px; }

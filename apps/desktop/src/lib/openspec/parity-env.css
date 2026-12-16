@@ -59,13 +59,13 @@
 .os-svc-actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
 /* Every button of a Code row is always visible and has no outline: a fill on hover is the only feedback. */
 .os-repo .ws-btn-icon, .os-repo .hz-play, .os-repo .hz-stop { border-color: transparent; background: transparent; }
-.os-repo .ws-btn-icon:hover:not(:disabled) { background: rgba(240, 228, 212, 0.08); border-color: transparent; }
+.os-repo .ws-btn-icon:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 8%, transparent); border-color: transparent; }
 .os-env-targets { display: grid; gap: 2px; min-width: 160px; }
 .os-env-targets .os-tab { justify-content: flex-start; gap: 6px; padding: 3px 8px; font: 11.5px var(--mono); }
 .os-link-pick { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font: 11px var(--mono); color: var(--muted); background: transparent; border: 0; cursor: pointer; }
-.os-link-pick:hover, .os-link-pick[aria-expanded="true"] { color: var(--text); background: rgba(214, 196, 172, 0.1); }
+.os-link-pick:hover, .os-link-pick[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--neutral) 10%, transparent); }
 .os-link-pick:disabled { cursor: default; }
 .os-code-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .os-code-head .os-envtabs { flex: none; padding: 0; border: 0; background: transparent; gap: 2px; margin-left: 6px; }
 .os-code-head .os-envtab { flex: none; padding: 1px 8px; border-color: transparent; }
-.os-code-head .os-envtab.on, .os-code-head .os-envtab.feature.on { border-color: transparent; background: rgba(214, 196, 172, 0.14); }
+.os-code-head .os-envtab.on, .os-code-head .os-envtab.feature.on { border-color: transparent; background: color-mix(in srgb, var(--neutral) 14%, transparent); }

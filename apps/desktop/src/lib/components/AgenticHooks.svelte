@@ -311,6 +311,6 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
   .hk-section-name { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
   .hk-loading { display: inline-flex; align-items: center; gap: 6px; }
   .hk-origin { margin: 6px 0 0; }
-  .hk-page :global(.hk-mode) { color: var(--primary); border-color: rgba(217, 164, 65, 0.45); }
+  .hk-page :global(.hk-mode) { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
   .hk-page :global(.hk-tag) { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
 </style>

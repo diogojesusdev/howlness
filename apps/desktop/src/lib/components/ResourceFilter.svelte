@@ -14,6 +14,6 @@ let { value = $bindable(''), noun }: { value?: string; noun: string } = $props()
 </div>
 
 <style>
-  .rf { display: inline-flex; align-items: center; gap: 4px; min-width: 150px; flex: 1 1 150px; max-width: 280px; padding-left: 7px; border: 1px solid var(--border-strong); background: #241f1b; color: var(--muted); }
+  .rf { display: inline-flex; align-items: center; gap: 4px; min-width: 150px; flex: 1 1 150px; max-width: 280px; padding-left: 7px; border: 1px solid var(--border-strong); background: var(--surface-field); color: var(--muted); }
   .rf :global(input) { flex: 1; min-width: 0; border: 0; background: transparent; padding: 3px 4px; font-size: 12px; outline: none; }
 </style>

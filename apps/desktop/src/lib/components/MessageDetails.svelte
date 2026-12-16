@@ -48,7 +48,7 @@ function fitDetails(node: HTMLElement) {
   .hl-msg-details {
     position: absolute; top: 22px; right: 0; z-index: 5;
     min-width: 230px; max-width: min(320px, calc(100vw - 32px));
-    background: #201c19; border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
+    background: var(--surface-panel); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
   }
   /* Opened from the bottom action row: sit above the message's bottom edge, beside that row. */
   .hl-msg-details.from-bottom { top: auto; bottom: 22px; }

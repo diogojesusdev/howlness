@@ -204,7 +204,7 @@ async function openInFiles(path: string) {
   .ucs-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; width: 100%; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; padding: 4px 8px; cursor: pointer; text-align: left; }
   .ucs-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
   .ucs-mark { flex: none; width: 16px; text-align: center; font-size: 10.5px; font-weight: 600; border: 1px solid currentColor; line-height: 14px; }
-  .ucs-mark-M { color: var(--warn, #d9a441); }
+  .ucs-mark-M { color: var(--warn); }
   .ucs-mark-A { color: var(--ok); }
   .ucs-mark-D { color: color-mix(in srgb, var(--error) 65%, var(--text)); }
   .ucs-path { display: flex; flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-align: left; }

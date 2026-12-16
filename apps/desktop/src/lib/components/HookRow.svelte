@@ -98,7 +98,7 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
   .hk-row-tag { flex: none; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; padding: 0 4px; border-radius: 3px; background: var(--ws-bg-3, rgba(127, 127, 127, 0.18)); color: var(--muted); }
   .hk-row-trigger { flex: none; }
   .hk-run { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; padding: 0 3px; border-radius: 3px; color: var(--muted); }
-  .hk-run:hover { background: rgba(240, 228, 212, 0.06); color: var(--text); }
+  .hk-run:hover { background: color-mix(in srgb, var(--text-bright) 6%, transparent); color: var(--text); }
   .hk-run:focus-visible { outline: 1px solid var(--primary); }
   .hk-open { flex: none; display: inline-flex; align-items: center; margin-left: -3px; }
   .hk-open :global(button) { width: 16px; height: 16px; padding: 0; }

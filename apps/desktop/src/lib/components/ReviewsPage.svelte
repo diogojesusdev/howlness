@@ -1543,7 +1543,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 
 <style>
   .hl-review-dialog { width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 60px); box-sizing: border-box; overflow: auto; color: var(--text); background: var(--bg); border: 1px solid var(--border-strong); padding: 20px; }
-  .hl-review-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+  .hl-review-dialog::backdrop { background: color-mix(in srgb, var(--black) 60%, transparent); }
   .hl-review-dialog form { display: grid; gap: 14px; }
   .hl-review-dialog h2 { font-size: 17px; text-transform: none; }
   .hl-review-modes, .hl-review-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
@@ -1625,7 +1625,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-strip button { position: relative; display: grid; justify-items: center; gap: 3px; padding: 9px 2px; background: none; border: 0; border-left: 2px solid transparent; color: var(--muted); font-size: 10px; cursor: pointer; }
   .hl-review-strip button:hover { color: var(--text); }
   .hl-review-strip button.on { color: var(--accent); border-left-color: var(--accent); }
-  .hl-review-strip-count { position: absolute; top: 3px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--border-strong, rgba(127, 127, 127, 0.4)); color: var(--text); font-size: 9px; line-height: 14px; }
+  .hl-review-strip-count { position: absolute; top: 3px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--border-strong); color: var(--text); font-size: 9px; line-height: 14px; }
   .hl-review-work :global(pre:not(.hl-code)) { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
   .hl-review-work :global(table) { display: block; max-width: 100%; overflow-x: hidden; table-layout: fixed; }
   .hl-review-work :global(td), .hl-review-work :global(th) { white-space: normal; overflow-wrap: anywhere; }
@@ -1635,7 +1635,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     /* Too narrow for side by side: the panel floats over the diff instead of squeezing it. */
     .hl-review-work.drawer { grid-template-columns: minmax(0, 1fr) 56px; }
     .hl-review-work.drawer > :global(.hl-split-div) { display: none; }
-    .hl-review-drawer { position: absolute; top: 0; bottom: 0; right: 56px; width: min(var(--drawer), calc(100% - 96px)); z-index: 3; background: var(--bg); border-left: 1px solid var(--border-strong, var(--border)); box-shadow: -8px 0 16px rgba(0, 0, 0, 0.35); }
+    .hl-review-drawer { position: absolute; top: 0; bottom: 0; right: 56px; width: min(var(--drawer), calc(100% - 96px)); z-index: 3; background: var(--bg); border-left: 1px solid var(--border-strong, var(--border)); box-shadow: -8px 0 16px color-mix(in srgb, var(--black) 35%, transparent); }
   }
   .hl-review-loading { display: inline-flex; align-items: center; gap: 7px; }
   .hl-review-run { display: grid; gap: 4px; padding: 6px 0; border-top: 1px solid var(--border); }
@@ -1654,7 +1654,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-codehead > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .hl-code { display: block; max-width: 100%; margin: 0; padding: 4px 0; overflow-x: auto; overflow-y: hidden; font: 12px/1.5 var(--mono); white-space: pre; }
   .hl-cl { display: inline; padding: 0 8px 0 0; }
-  .hl-cl-add { background: rgba(138, 154, 91, 0.16); color: #cfe0a8; }
+  .hl-cl-add { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--diff-add-text); }
   .hl-cl-del { background: rgba(190, 80, 70, 0.16); color: #e0a8a0; }
   .hl-ln { display: inline-block; min-width: 3.2ch; padding: 0 6px; text-align: right; color: var(--muted); opacity: 0.7; user-select: none; }
 .hl-inline { margin: 4px 8px 6px 64px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-solid); font-family: var(--sans); white-space: normal; display: grid; gap: 6px; }

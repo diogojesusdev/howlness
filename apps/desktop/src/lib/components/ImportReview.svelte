@@ -55,7 +55,7 @@ const counts = $derived({
   .review-rows { display: grid; gap: 3px; max-height: 260px; overflow: auto; }
   .review-row { display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; background: var(--panel); border: 1px solid var(--border); }
   .review-row.bad { border-color: rgba(220, 90, 90, 0.5); }
-  .review-row.warn { border-color: rgba(217, 164, 65, 0.6); }
+  .review-row.warn { border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
   .review-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
   .review-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }

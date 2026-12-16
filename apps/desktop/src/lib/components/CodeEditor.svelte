@@ -101,13 +101,13 @@ function onKeydown(event: KeyboardEvent): void {
 
 <style>
   .ce {
-    display: flex; min-height: 0; flex: 1; border: 1px solid var(--border); background: #17140f;
+    display: flex; min-height: 0; flex: 1; border: 1px solid var(--border); background: var(--surface-sunken);
     font: 12.5px/1.55 var(--mono);
   }
   .ce:focus-within { border-color: var(--primary); }
   .ce-gutter {
     flex: none; min-width: 38px; padding: 8px 8px 8px 6px; overflow: hidden; text-align: right; user-select: none;
-    color: var(--faint); border-right: 1px solid var(--border); background: rgba(0, 0, 0, 0.18);
+    color: var(--faint); border-right: 1px solid var(--border); background: color-mix(in srgb, var(--black) 18%, transparent);
   }
   .ce-body { position: relative; flex: 1; min-width: 0; display: flex; }
   .ce-body { min-height: 0; }

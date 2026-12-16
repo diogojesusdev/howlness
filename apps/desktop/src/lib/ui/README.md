@@ -94,6 +94,31 @@ Add it when the same control exists three or more times. Put it in `lib/ui/`, ex
 `uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button, card or panel toggle outside `lib/ui`,
 and on a side panel that grows its own `<aside>`, dock or `ResizeHandle` instead of living in the `SideDock`.
 
+## Tokens
+The kit's components, and every other style, take their values from `lib/theme/tokens.css`. Nothing else defines them.
+Write a colour as a token, `color: var(--muted)`. For a token at some opacity, write
+`color-mix(in srgb, var(--primary) 16%, transparent)`, not `rgba(217, 164, 65, 0.16)`.
+
+| Group | Tokens | Use for |
+|---|---|---|
+| Surfaces, dark to light | `--surface-deep` · `--surface-sunken` · `--surface-input` · `--bg` · `--surface-panel` · `--surface-field` · `--surface-raised` · `--surface` · `--surface-lift` · `--surface-hover` · `--surface-chosen` | figures · code and terminals · prompt and filters · the page · pickers and side panels · secondary fields · menus, popovers and cards · panels · the user's bubble · hover · a selected card or row |
+| Selection | `--surface-selected` (amber wash), `--surface-highlight` (amber-tinted solid) | a chosen row or option; the current row or a drop target |
+| Lines | `--border`, `--border-strong` | outlines; fields and emphasised outlines |
+| Text | `--text`, `--muted`, `--faint`, `--text-bright`, `--text-warm`, `--text-unread`, `--text-code` | body text; secondary text; hints; active tabs; amber chips; unread names; logs and preformatted output |
+| Brand | `--primary`, `--primary-2`, `--accent`, `--primary-text` (on an amber wash), `--on-primary` (on a solid amber fill) | selection, focus and the main action |
+| Status | `--ok`, `--warn`, `--error`, `--info`, `--error-text`, `--error-bright` | outcomes; a wash of a status colour takes its `-text` colour on top |
+| Run state and diffs | `--running`, `--live`, `--env-up`, `--diff-add`, `--diff-add-text`, `--diff-del` | running sessions, live reviews, a started environment, added and removed lines |
+| Kinds | `--stage-env`, `--stage-pr`, `--subagent`, `--subagent-text`, `--quote-text`, `--lead-orchestrator(-text)`, `--lead-master(-text)` | things that keep their own hue everywhere they appear |
+| Washes | `--neutral`, `--black`, `--white` | only at an opacity (`--neutral` for hover and tab washes, `--black` for shadows and scrims), or white behind images |
+| Sizes | `--ctl-sm` 24px, `--ctl-md` 30px, `--chat-prompt-size`, `--chat-agent-size` | control heights; conversation text |
+
+`lib/theme/tokens.test.ts` counts the literal colours, px font sizes and numeric z-index values in every style file
+outside `tokens.css`, and fails when a file goes past its count in `tokens.baseline.json`. A new colour needs a new
+token (named for its purpose, not its hue) or an existing one. After you remove literals, lower the baseline with
+`$env:UPDATE_TOKEN_BASELINE='1'; npx vitest run --config vitest.config.ts src/lib/theme/tokens.test.ts` (from
+`apps/desktop`). That command can only lower counts. Type and layer tokens are planned next. Until they exist, those
+counts only stop growing.
+
 ## Select
 Props: `options` (`{ value, label, hint?, keywords?, disabled? }[]`), `value`, `onchange(value)`, `placeholder`, `searchThreshold`, `disabled`, `ariaLabel`.
 ```svelte

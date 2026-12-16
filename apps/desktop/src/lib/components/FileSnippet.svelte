@@ -30,13 +30,13 @@
 </div>
 
 <style>
-  .fs { overflow: auto; background: #17140f; font: 12px/1.5 var(--mono); color: var(--text); max-height: 100%; }
+  .fs { overflow: auto; background: var(--surface-sunken); font: 12px/1.5 var(--mono); color: var(--text); max-height: 100%; }
   .fs.fs-md { font: 12.5px/1.5 var(--field, var(--sans)); }
   .fs-prose { padding: 6px 12px; }
   .fs-prose :global(.hl-prose > :first-child) { margin-top: 0; }
   .fs-prose :global(.hl-prose > :last-child) { margin-bottom: 0; }
   .fs-row { display: flex; min-width: max-content; }
-  .fs-n { flex: none; width: 38px; padding: 0 8px 0 4px; text-align: right; color: var(--faint); user-select: none; background: rgba(0, 0, 0, 0.18); }
+  .fs-n { flex: none; width: 38px; padding: 0 8px 0 4px; text-align: right; color: var(--faint); user-select: none; background: color-mix(in srgb, var(--black) 18%, transparent); }
   .fs-t { white-space: pre; padding: 0 10px; tab-size: 2; }
   .fs-more { padding: 2px 10px; color: var(--faint); font: 11px var(--mono); border-top: 1px solid var(--border); }
 </style>

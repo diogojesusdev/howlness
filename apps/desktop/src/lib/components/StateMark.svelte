@@ -55,5 +55,5 @@ const delay = $derived(seed ? `--run-delay: ${pulseDelay(seed)}` : undefined);
   .state-q { flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--warn); }
   .state-q.approval { color: var(--error); }
   /* A quiet accent dot with a ring: there is a finished turn the user has not read yet. */
-  .state-unread { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(224, 184, 101, 0.45); }
+  .state-unread { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
 </style>

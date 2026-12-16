@@ -39,7 +39,7 @@ const pending = $derived(store.stageDraft);
   .hl-stage-draft {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
     margin: 0 0 4px; padding: 3px 8px; min-width: 0;
-    border: 1px dashed rgba(217, 164, 65, 0.55); background: rgba(217, 164, 65, 0.07);
+    border: 1px dashed color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 7%, transparent);
     font-size: 11.5px; color: var(--muted);
   }
   .hl-stage-draft-text { min-width: 0; overflow-wrap: anywhere; }

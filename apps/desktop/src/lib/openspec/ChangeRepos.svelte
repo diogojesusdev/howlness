@@ -510,7 +510,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-candidate input { flex: none; margin-top: 3px; }
   .os-repo-candidate small { white-space: normal; overflow-wrap: anywhere; }
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
-  .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.12); font-size: 11px; }
+  .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); font-size: 11px; }
   .os-repo-warning span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
   .os-repo-candidates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; padding: 0; margin: 0 0 6px; border: 0; }
@@ -520,7 +520,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-candidate small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
   .os-repos .ws-env-head { min-width: 0; }
-  .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid rgba(143, 184, 232, 0.35); }
+  .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid color-mix(in srgb, var(--stage-env) 35%, transparent); }
   /* The repo's own line: its name and state on the left, its actions at the far end. Nothing else shares it. */
   .os-repo-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
   .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: none; }
@@ -535,7 +535,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-envtabs { display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; flex: none; margin-left: 6px; }
   .os-envtab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 1px 8px; font: inherit; font-size: 11.5px; font-weight: 600; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
   .os-envtab:hover { color: var(--text); }
-  .os-envtab.on { color: var(--text); background: rgba(214, 196, 172, 0.14); }
+  .os-envtab.on { color: var(--text); background: color-mix(in srgb, var(--neutral) 14%, transparent); }
   .os-envtab.feature.on { background: rgba(127, 180, 255, 0.14); }
-  .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: 10px; text-align: center; border-radius: 999px; background: rgba(214, 196, 172, 0.15); color: var(--muted); }
+  .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: 10px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--neutral) 15%, transparent); color: var(--muted); }
 </style>

@@ -149,6 +149,6 @@ function pick(artifact: RepoArtifact): void {
   .sa-card-sum { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
   .sa-card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 10.5px var(--mono); color: var(--faint); }
   .sa-new, .sa-last { flex: none; font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; padding: 0 5px; line-height: 15px; }
-  .sa-new { background: var(--primary); color: #201c19; font-weight: 700; }
+  .sa-new { background: var(--primary); color: var(--surface-panel); font-weight: 700; }
   .sa-last { border: 1px solid var(--border-strong); color: var(--muted); }
 </style>

@@ -194,7 +194,7 @@ const activate = (item: SessionSummary) => {
   .os-lead-card.empty.selected { background: color-mix(in srgb, var(--lead) 9%, #2a241f); }
   /* Unread: the same loud accent fill, wide bar and bright bold name as an unread session row in the rail. */
   .os-lead-card.unread:not(.selected) { border-style: solid; box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: os-lead-unread-in 1.6s ease-out 1; }
-  .os-lead-card.unread :global(.ws-lead-name) { color: #fff6e6; font-weight: 700; opacity: 1; }
+  .os-lead-card.unread :global(.ws-lead-name) { color: var(--text-unread); font-weight: 700; opacity: 1; }
   .os-lead-new { flex: none; padding: 0 5px; background: var(--accent); color: #1b1710; font: 700 9.5px/15px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
   @keyframes os-lead-unread-in {
     0% { background: color-mix(in srgb, var(--accent) 60%, transparent); }

@@ -57,22 +57,22 @@ const markers = $derived.by(() => {
 
 <style>
   .fd-wrap { display: flex; flex: 1; min-height: 0; min-width: 0; }
-  .fd { flex: 1; min-height: 0; min-width: 0; overflow: auto; border: 1px solid var(--border); background: #17140f; font: 12.5px/1.55 var(--mono); }
+  .fd { flex: 1; min-height: 0; min-width: 0; overflow: auto; border: 1px solid var(--border); background: var(--surface-sunken); font: 12.5px/1.55 var(--mono); }
   .fd-overview { position: relative; flex: none; width: 12px; background: var(--surface); border: 1px solid var(--border); border-left: 0; }
   .fd-overview span { position: absolute; width: 4px; min-height: 3px; }
   .fd-marker-add { right: 1px; background: var(--ok); }
   .fd-marker-del { left: 1px; background: var(--error); }
   .fd-row { display: grid; grid-template-columns: 44px 44px 16px max-content; min-width: 100%; width: max-content; }
-  .fd-num { padding: 0 6px; text-align: right; color: var(--faint); user-select: none; background: rgba(0, 0, 0, 0.18); }
+  .fd-num { padding: 0 6px; text-align: right; color: var(--faint); user-select: none; background: color-mix(in srgb, var(--black) 18%, transparent); }
   .fd-sign { text-align: center; user-select: none; color: var(--faint); }
   .fd-text { white-space: pre; padding-right: 12px; color: var(--text); tab-size: 2; }
-  .fd-add { background: rgba(138, 154, 91, 0.16); }
+  .fd-add { background: color-mix(in srgb, var(--ok) 16%, transparent); }
   .fd-add .fd-sign { color: var(--ok); }
-  .fd-add .fd-num { background: rgba(138, 154, 91, 0.2); }
-  .fd-del { background: rgba(181, 83, 60, 0.18); }
+  .fd-add .fd-num { background: color-mix(in srgb, var(--ok) 20%, transparent); }
+  .fd-del { background: color-mix(in srgb, var(--error) 18%, transparent); }
   .fd-del .fd-sign { color: var(--error); }
-  .fd-del .fd-num { background: rgba(181, 83, 60, 0.22); }
-  .fd-hunk { color: var(--info); background: rgba(111, 143, 160, 0.1); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .fd-del .fd-num { background: color-mix(in srgb, var(--error) 22%, transparent); }
+  .fd-hunk { color: var(--info); background: color-mix(in srgb, var(--info) 10%, transparent); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
   .fd-hunk .fd-text { color: var(--info); }
   .fd-note { padding: 4px 10px; color: var(--faint); }
   .fd-empty { margin: 0; padding: 12px; color: var(--faint); font: 12px var(--mono); }

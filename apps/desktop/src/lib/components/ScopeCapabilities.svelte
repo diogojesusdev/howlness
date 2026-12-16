@@ -415,7 +415,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
   .caps-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding-bottom: 5px; border-bottom: 1px solid var(--border); }
   .caps-actions { display: flex; gap: 5px; align-items: center; margin-left: auto; }
   .caps-tabs { display: flex; gap: 3px; flex-wrap: wrap; }
-  .scope-caps :global(.caps-selected) { color: #edd9b7; border-color: rgba(217, 164, 65, 0.5); background: rgba(217, 164, 65, 0.15); }
+  .scope-caps :global(.caps-selected) { color: var(--primary-text); border-color: color-mix(in srgb, var(--primary) 50%, transparent); background: color-mix(in srgb, var(--primary) 15%, transparent); }
   .caps-count { opacity: .6; font-size: 11px; margin-left: 2px; }
   .caps-off { color: var(--warn); font-size: 11px; margin-left: 4px; }
   .caps-own { color: var(--info); font-size: 11px; margin-left: 4px; }

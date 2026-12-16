@@ -22,8 +22,8 @@
   border: 1px solid transparent; background: none; color: inherit; font: inherit; font-size: 12px;
   text-align: left; cursor: pointer;
 }
-.hl-sess-row:hover { border-color: var(--border-strong); background: rgba(240, 228, 212, 0.03); }
-.hl-sess-row.needs { border-color: rgba(217, 164, 65, 0.4); }
+.hl-sess-row:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--text-bright) 3%, transparent); }
+.hl-sess-row.needs { border-color: color-mix(in srgb, var(--primary) 40%, transparent); }
 .hl-sess-emoji { font-size: 12px; }
 /* The name takes the room its row has (the grid caps the column at what fits and the text ellipsises past that), so
    a long name is not cut at a fixed width while the row has space left. */
@@ -31,7 +31,7 @@
 .hl-sess-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hl-sess-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .hl-sess-sub.amber { color: var(--warn); }
-.hl-sess-sub.green { color: #a4c04a; }
+.hl-sess-sub.green { color: var(--running); }
 .hl-sess-sub.red { color: var(--error); }
 .hl-sess-time { color: var(--faint); font-size: 11px; white-space: nowrap; }
 
