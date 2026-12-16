@@ -162,11 +162,12 @@ async function run() {
   const scope = scopeId;
   running = true;
   try {
+    const since = store.navEpoch;
     const result = await runChecks(scope, change, picked);
     ticked = {};
     for (const session of result.started) store.upsertSession(session);
     if (result.refused.length) store.toast('error', result.refused.map((item) => `${item.name}: ${item.reason}`).join('\n'));
-    if (result.started[0]) await store.openSession(scope, result.started[0].id);
+    if (result.started[0]) await store.openSession(scope, result.started[0].id, 'expand', since);
     await load(change);
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));

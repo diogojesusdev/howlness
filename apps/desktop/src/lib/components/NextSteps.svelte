@@ -81,9 +81,12 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       return;
     case 'message_session':
       if (!store.session(effect.sessionId)) throw new Error('That session no longer exists.');
-      await api.post(`/api/sessions/${effect.sessionId}/message`, { text: effect.text, attachments: [], quotes: [] });
-      store.toast('info', 'Message sent');
-      await store.selectSession(effect.sessionId);
+      {
+        const since = store.navEpoch;
+        await api.post(`/api/sessions/${effect.sessionId}/message`, { text: effect.text, attachments: [], quotes: [] });
+        store.toast('info', 'Message sent');
+        await store.selectSession(effect.sessionId, since);
+      }
       return;
     case 'open_url':
       await openExternal(effect.url);

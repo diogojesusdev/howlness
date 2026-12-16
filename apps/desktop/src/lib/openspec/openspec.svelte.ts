@@ -56,8 +56,9 @@ export async function previewStage(scopeId: string, change: string, stage: strin
  * engine's reason when the stage cannot start (409: a clash or a closed gate).
  */
 export async function startStage(scopeId: string, change: string, stage: string, input: StageStartInput = {}): Promise<SessionSummary> {
+  const since = store.navEpoch;
   const { session } = await api.post<{ session: SessionSummary }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/stages/${encodeURIComponent(stage)}`, input);
-  await landOn(scopeId, session);
+  await landOn(scopeId, session, since);
   return session;
 }
 
@@ -79,10 +80,11 @@ export async function startNext(scopeId: string, detail: ChangeDetail): Promise<
     const action = detail.actions.find((item) => item.name === name);
     return action ? action.enabled && !action.running : true;
   });
+  const since = store.navEpoch;
   const result = await runChecks(scopeId, detail.id, names);
   for (const session of result.started) store.upsertSession(session);
   if (result.refused.length) store.toast('error', result.refused.map((item) => `${item.name}: ${item.reason}`).join('\n'));
-  if (result.started[0]) await landOn(scopeId, result.started[0]);
+  if (result.started[0]) await landOn(scopeId, result.started[0], since);
 }
 
 /** The global per-stage model, effort and context, and the stages they can be set for. */
@@ -181,15 +183,17 @@ export class ChangeWatch {
 
 /** "New change": creates the change, starts Propose with the description and selects that session. */
 export async function newChange(scopeId: string, description: string, id: string | null, input: StageStartInput = {}): Promise<{ change: string; session: SessionSummary }> {
+  const since = store.navEpoch;
   const created = await api.post<{ change: string; session: SessionSummary }>(`${base(scopeId)}/changes`, { ...input, description, id: id || undefined });
-  await landOn(scopeId, created.session);
+  await landOn(scopeId, created.session, since);
   return created;
 }
 
 /** The change's change master, started when it has none, selected in the Sessions tab. */
 export async function openChangeMaster(scopeId: string, change: string): Promise<SessionSummary> {
+  const since = store.navEpoch;
   const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/change-master`, {});
-  await landOn(scopeId, session);
+  await landOn(scopeId, session, since);
   return session;
 }
 
@@ -368,9 +372,10 @@ export async function addTargetScope(input: { kind: 'folder'; path: string } | {
   await store.refreshState();
 }
 
-async function landOn(scopeId: string, session: SessionSummary): Promise<void> {
+/** Adds the session and opens it, unless the user went somewhere else since `since` (the store's `navEpoch` before the wait). */
+async function landOn(scopeId: string, session: SessionSummary, since: number): Promise<void> {
   store.upsertSession(session);
-  await store.openSession(scopeId, session.id);
+  await store.openSession(scopeId, session.id, 'expand', since);
   void store.refreshState();
 }
 
@@ -379,7 +384,9 @@ async function landOn(scopeId: string, session: SessionSummary): Promise<void> {
  * nothing. The session, its stage tag and the engine's gates all happen when the user sends it.
  */
 export async function openStageDraft(scopeId: string, change: string, stage: string): Promise<void> {
+  const since = store.navEpoch;
   const preview = await previewStage(scopeId, change, stage);
+  if (since !== store.navEpoch) return;
   store.openStageDraft({
     scopeId,
     change,

@@ -12,4 +12,17 @@ describe('workspace session teleport', () => {
     const store = readFileSync(new URL('./store.svelte.ts', import.meta.url), 'utf8');
     expect(store).toMatch(/async openSession\([\s\S]*?scopeView = 'sessions';/);
   });
+  it('never pulls the user out of where they are when a session they started turns up late', () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    const store = read('./store.svelte.ts');
+    // The store gives up on a late open when the user's place moved since the wait began.
+    expect(store).toMatch(/async openSession\([^)]*since\?: number\)[\s\S]*?since !== this\.navEpoch\) return;/);
+    expect(store).toMatch(/async selectSession\([^)]*since\?: number\)[\s\S]*?since !== this\.navEpoch\) return;/);
+    // Every flow that opens what it just started after an await hands the epoch it read before the wait.
+    expect(store).toContain('await this.selectSession(session.id, since)');
+    expect(store).toContain('await this.selectSession(result.session.id, since)');
+    expect(read('./openspec/openspec.svelte.ts')).toContain("await store.openSession(scopeId, session.id, 'expand', since)");
+    expect(read('./openspec/codeState.svelte.ts')).toContain("await store.openSession(this.#scopeId, started.id, 'expand', since)");
+    expect(read('./openspec/ChecksStrip.svelte')).toContain("await store.openSession(scope, result.started[0].id, 'expand', since)");
+  });
 });

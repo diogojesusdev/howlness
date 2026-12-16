@@ -92,9 +92,10 @@ export class ChangeEnv {
     if (this.busy || !change) return;
     this.busy = key;
     try {
+      const since = store.navEpoch;
       const started = await envSession(this.#scopeId, change, input);
       this.pair = null;
-      await store.openSession(this.#scopeId, started.id);
+      await store.openSession(this.#scopeId, started.id, 'expand', since);
     } catch (failure) {
       store.toast('error', message(failure));
     } finally {
@@ -315,9 +316,10 @@ export class ChangePrs {
     if (this.busy || !change) return false;
     this.busy = entry.name;
     try {
+      const since = store.navEpoch;
       const session = await triagePrComments(this.#scopeId, change, entry.name, ids);
       store.upsertSession(session);
-      await store.openSession(this.#scopeId, session.id);
+      await store.openSession(this.#scopeId, session.id, 'expand', since);
       return true;
     } catch (failure) {
       store.toast('error', message(failure));

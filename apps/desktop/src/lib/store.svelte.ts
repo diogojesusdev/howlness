@@ -170,6 +170,12 @@ class Store {
   scopeRailSelection: ScopeRailSelection = 'expand';
   #railWorkspaceRequest: { id: string } | null = null;
   sessionId = $state<string | null>(null);
+  /**
+   * Counts every move of the user's place (workspace, session, draft). A flow that starts something and opens it once the
+   * engine answers reads this first and passes it back as `since`: if the user went somewhere else meanwhile, the
+   * session that turns up late is added to the lists but never pulls them away from where they are.
+   */
+  navEpoch = 0;
   /** The folder whose project skills/agents the pickers and library show. */
   cwd = $state('');
   draft = $state<{ scopeId: string; prompt?: string; worktree?: boolean } | null>(null);
@@ -1112,9 +1118,10 @@ class Store {
   }
 
   async #openOrchestrator(scopeId: string, railRequest?: { id: string }): Promise<SessionSummary> {
+    const since = this.navEpoch;
     const open = async (session: SessionSummary) => {
       if (!railRequest || this.#railWorkspaceRequest === railRequest) {
-        await this.openSession(scopeId, session.id, railRequest ? 'keep' : 'expand');
+        await this.openSession(scopeId, session.id, railRequest ? 'keep' : 'expand', since);
       }
     };
     // The POST is only get-or-create. A known orchestrator opens without invalidating cached reads.
@@ -1206,6 +1213,7 @@ class Store {
   }
 
   async selectScope(id: string, rail: ScopeRailSelection = 'expand'): Promise<void> {
+    this.navEpoch++;
     this.#selectScopeId(id, rail);
     this.sessionId = null;
     this.draft = null;
@@ -1245,7 +1253,10 @@ class Store {
     }
   }
 
-  async openSession(scopeId: string, sessionId: string, rail: ScopeRailSelection = 'expand'): Promise<void> {
+  /** `since`: the `navEpoch` from before the wait; when the user has moved on since, nothing is opened. */
+  async openSession(scopeId: string, sessionId: string, rail: ScopeRailSelection = 'expand', since?: number): Promise<void> {
+    if (since !== undefined && since !== this.navEpoch) return;
+    this.navEpoch++;
     this.scopeView = 'sessions';
     const changed = this.scopeId !== scopeId;
     this.#selectScopeId(scopeId, rail);
@@ -1260,7 +1271,9 @@ class Store {
     await this.selectSession(sessionId);
   }
 
-  async selectSession(id: string | null): Promise<void> {
+  async selectSession(id: string | null, since?: number): Promise<void> {
+    if (since !== undefined && since !== this.navEpoch) return;
+    this.navEpoch++;
     this.#railWorkspaceRequest = null;
     // A pending stage draft belongs to the draft composer: opening a session (or none) leaves it behind.
     this.stageDraft = null;
@@ -1403,6 +1416,7 @@ class Store {
 
   newSessionDraft(): void {
     if (!this.scopeId) return;
+    this.navEpoch++;
     this.stageDraft = null;
     this.draftChange = null;
     this.sessionId = null;
@@ -1431,6 +1445,7 @@ class Store {
    */
   newSessionIn(scopeId: string, belongsTo: { change: string; stage: string | null } | null = null): void {
     if (!this.app?.scopes.some((scope) => scope.id === scopeId)) return;
+    this.navEpoch++;
     const changed = this.scopeId !== scopeId;
     this.#selectScopeId(scopeId);
     if (changed) {
@@ -1618,6 +1633,7 @@ class Store {
 
   /** Opens the draft composer with a stage's composed prompt in it, ready to edit and send. */
   openStageDraft(input: { scopeId: string; change: string; stage: string; prompt: string; fullPrompt: string; followUp: string | null; enabled: boolean; waitText: string | null }): void {
+    this.navEpoch++;
     this.stageDraft = { ...input, full: false };
     this.draftChange = null;
     this.draft = { scopeId: input.scopeId };
@@ -1647,6 +1663,7 @@ class Store {
     if (!pending) return null;
     const prompt = text.trim();
     if (!prompt) return null;
+    const since = this.navEpoch;
     const { session } = await api.post<{ session: SessionSummary }>(
       `/api/scopes/${encodeURIComponent(pending.scopeId)}/openspec/changes/${encodeURIComponent(pending.change)}/stages/${encodeURIComponent(pending.stage)}`,
       {
@@ -1658,11 +1675,13 @@ class Store {
         ...(this.backend === 'copilot' ? { contextTier: this.picks.contextTier } : { contextLimit: this.picks.contextLimit }),
       },
     );
-    this.stageDraft = null;
-    this.draft = null;
     this.upsertSession(session);
     void this.refreshState();
-    await this.selectSession(session.id);
+    if (since === this.navEpoch) {
+      this.stageDraft = null;
+      this.draft = null;
+      await this.selectSession(session.id, since);
+    }
     return session;
   }
 
@@ -1680,6 +1699,7 @@ class Store {
   }): Promise<void> {
     if (!this.scopeId) throw new Error('No workspace selected.');
     const scopeId = this.scopeId;
+    const since = this.navEpoch;
     // A pending stage draft is sent as that stage, not as a plain session: the engine build and its tags apply.
     if (this.stageDraft && this.stageDraft.scopeId === scopeId && payload.prompt) {
       const started = await this.startStageDraft(payload.prompt);
@@ -1703,10 +1723,13 @@ class Store {
       approvals: this.picks.approvals,
       ...(this.draftChange ? { openspec: this.draftChange } : {}),
     });
-    this.draftChange = null;
     await this.refreshState();
-    this.draft = null;
-    await this.selectSession(session.id);
+    // The draft the message was typed in is done with either way; the new session is only opened if the user stayed put.
+    if (since === this.navEpoch) {
+      this.draftChange = null;
+      this.draft = null;
+      await this.selectSession(session.id, since);
+    }
   }
 
   async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: string[] = []): Promise<void> {
@@ -1786,9 +1809,10 @@ class Store {
    * Opens the new session when it is ready.
    */
   async handoff(sessionId: string, request: HandoffRequest): Promise<HandoffResult> {
+    const since = this.navEpoch;
     const result = await api.post<HandoffResult>(`/api/sessions/${sessionId}/handoff`, request);
     await this.refreshState();
-    await this.selectSession(result.session.id);
+    await this.selectSession(result.session.id, since);
     if (result.summaryError) this.toast('warn', `The hand-off summary was assembled without a model: ${result.summaryError}`);
     return result;
   }
@@ -2310,6 +2334,7 @@ class Store {
 
   /** A chat with no workspace to work out a hook with the agent; the Workspaces tab opens on it. */
   async brainstormHook(input: { prompt: string; model: string | null; thinking: string | null; presetId: string | null }): Promise<void> {
+    const since = this.navEpoch;
     const scope = await api.post<Scope>('/api/scopes/scratch', {});
     const model = this.backend === 'copilot' && input.model && !input.model.startsWith('copilot/') ? null : input.model;
     const session = await api.post<SessionSummary>(`/api/scopes/${scope.id}/sessions`, {
@@ -2323,6 +2348,7 @@ class Store {
       approvals: this.picks.approvals,
     });
     await this.refreshState();
+    if (since !== this.navEpoch) return;
     this.tab = 'workspace';
     await this.selectScope(scope.id);
     await this.selectSession(session.id);
@@ -2487,6 +2513,7 @@ class Store {
 
   /** Opens a review session in the Workspace tab like any other session, under the repository it belongs to. */
   openReviewSession(scopeId: string, sessionId: string): void {
+    this.navEpoch++;
     this.tab = 'workspace';
     this.#selectScopeId(scopeId);
     void this.selectSession(sessionId);
