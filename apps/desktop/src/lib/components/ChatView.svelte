@@ -13,6 +13,7 @@ import type { ConfigChange, Question, SessionSummary, TimelineItem } from '@howl
 import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
 import { insertToken } from '../promptRefs';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
+import { quotaMeter } from '../copilotQuota';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import { focusView, groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
@@ -1247,6 +1248,8 @@ const contextPct = $derived.by(() => {
   if (!metrics.contextWindow) return null;
   return Math.min(100, Math.round((metrics.contextTokens / metrics.contextWindow) * 100));
 });
+/** The account's monthly Copilot quota, only for a session that runs on Copilot (a new one runs on the app's backend). */
+const quota = $derived(((draft ? store.app?.backend : session?.backend ?? store.app?.backend) === 'copilot') ? quotaMeter(store.app?.copilotQuota) : null);
 
 /** Where "Back" above the prompt box goes: the session that started this one, or the lead that messaged it. */
 const parent = $derived(session && store.app ? parentOf(session, store.app.sessions) : null);
@@ -1873,6 +1876,11 @@ const kindLabel = $derived(session && !lead
     <button type="button" class="hl-toggle" role="switch" aria-checked={density === 'full'} title={densityHelp()} onclick={() => (density = density === 'full' ? 'focus' : 'full')}>
       <span>verbose</span><span class="hl-toggle-track" aria-hidden="true"><i></i></span>
     </button>
+    {#if quota}
+      <div class={`hl-meta-quota ${quota.tone}`} title={quota.title}>
+        <span>Quota {quota.percent}% left</span><span class="hl-ctx"><i style={`width:${quota.percent}%`}></i></span>
+      </div>
+    {/if}
     <Popover label="Session details" align="end" class="hl-metrics-pop">
       {#snippet trigger({ open, toggle })}
         <button type="button" class="hl-meta-ctx" aria-expanded={open} aria-label="Token and session details" title={contextPct !== null ? `Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use. Click for details` : 'Tokens in the context window. Click for details'} onclick={toggle}>
@@ -2014,6 +2022,14 @@ const kindLabel = $derived(session && !lead
   .hl-meta-ctx .hl-ctx { width: auto; min-width: 16px; flex: 1 1 auto; }
   .hl-meta-ctx:hover, .hl-meta-ctx[aria-expanded='true'] { color: var(--text); }
   .hl-ctx-fill { flex: 1; text-align: right; }
+  /* The quota line sits above the context line and reads like it: the bar takes what the label leaves, and it turns
+     warning and then danger as the share left runs low. */
+  .hl-meta-quota { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 2px 0; line-height: 16px; white-space: nowrap; overflow: hidden; }
+  .hl-meta-quota .hl-ctx { width: auto; min-width: 16px; flex: 1 1 auto; }
+  .hl-meta-quota.warn { color: var(--warn); }
+  .hl-meta-quota.warn .hl-ctx i { background: var(--warn); }
+  .hl-meta-quota.danger { color: var(--error); }
+  .hl-meta-quota.danger .hl-ctx i { background: var(--error); }
   .hl-toggle { justify-self: end; display: inline-flex; align-items: center; gap: 7px; padding: 1px 2px; font: inherit; text-transform: none; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
   .hl-toggle:hover { color: var(--text); }
   .hl-toggle-track { position: relative; width: 26px; height: 14px; border: 1px solid var(--border-strong); background: rgba(240, 228, 212, 0.06); transition: background .14s, border-color .14s; }

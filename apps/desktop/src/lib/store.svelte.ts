@@ -910,6 +910,10 @@ class Store {
         if (this.hooksLoaded) void this.loadHooks();
         return;
       }
+      case 'copilot.quota': {
+        if (this.app) this.app.copilotQuota = event.quota;
+        return;
+      }
       case 'message.user': {
         if (isSelected) {
           // The engine's row takes the place of the one this page drew while the send was in flight. It replaces that

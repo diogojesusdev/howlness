@@ -19,7 +19,8 @@ import { LocalEnvs } from './env/localenv.js';
 import { registerWorkspaceEnvRoutes } from './env/routes.js';
 import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
-import { CopilotHost } from './copilot/host.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
+import { CopilotHost } from './copilot/host.js';
+import { CopilotQuotaMeter } from './copilot/quota.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listFiles, listTree, readTextFile, referencedFile, searchFiles, writeTextFile } from './files.js';
 import { TerminalManager, terminalSupported } from './pty.js';
@@ -141,7 +142,20 @@ async function main(): Promise<void> {
     ui,
   });
   sessionsRef = sessions;
-  // What is known about the user comes first: it applies to every session, scope or not, and the folder's own memory
+  // The account's monthly Copilot quota: read in the background (see copilot/quota.ts), pushed when it changes, and
+  // read again when a Copilot turn ends.
+  const copilotQuota = new CopilotQuotaMeter({
+    host: () => {
+      const status = copilot.cachedStatus();
+      return status?.signedIn ? status.host : null;
+    },
+    onChange: (quota) => hub.publish({ type: 'copilot.quota', sessionId: '', quota }),
+  });
+  hub.subscribe((event) => {
+    if (event.type === 'run.end' && sessions.summaries().some((item) => item.id === event.sessionId && item.backend === 'copilot')) {
+      copilotQuota.afterTurn();
+    }
+  });  // What is known about the user comes first: it applies to every session, scope or not, and the folder's own memory
   // (below) is read after it. Without agent writes it is read-only, and with nothing in it there is nothing to show.
   sessions.addPromptContributor(() => userMemoryInstruction(userMemory.notes(), userMemory.glossary(), {
     limits: userMemory.limits,
@@ -222,6 +236,7 @@ async function main(): Promise<void> {
     bootId: BOOT_ID,
     backend: settings.get().backend,
     copilot: copilot.cachedStatus(),
+    copilotQuota: copilotQuota.cached(),
     scopes: scopes.list(),
     sessions: sessions.summaries(),
     runs: await runs.list(scopes.list().map((scope) => scope.id)),
@@ -234,7 +249,11 @@ async function main(): Promise<void> {
 
   server
     .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, bootId: BOOT_ID, uptimeMs: Date.now() - startedAt }))
-    .get('/api/state', () => state())
+    // A state read keeps the cached quota fresh: the first one after boot starts the read, later ones renew it.
+    .get('/api/state', () => {
+      copilotQuota.touch();
+      return state();
+    })
     .get('/api/models', async ({ url }) => {
       // An open session keeps the backend it started on, so its picker may need the other catalog.
       const wanted = COPILOT_ONLY ? 'copilot' : url.searchParams.get('backend') || settings.get().backend;

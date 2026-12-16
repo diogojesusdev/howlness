@@ -56,6 +56,23 @@ export interface CopilotStatus {
   error: string | null;
 }
 
+/**
+ * The signed-in account's monthly Copilot premium quota (GitHub's `copilot_internal/user` `premium_interactions`).
+ * Account-wide, not per session. Absent while unknown or when it cannot be read; a plan without a cap says `unlimited`.
+ */
+export interface CopilotQuota {
+  /** Share of the monthly quota left, 0-100. Null on an unlimited plan. */
+  percentLeft: number | null;
+  unlimited: boolean;
+  /** AI credits (or premium requests) used and granted this month, when GitHub says. */
+  used: number | null;
+  total: number | null;
+  /** When the quota resets, ISO date (`2027-01-01`). */
+  resetsAt: string | null;
+  /** When the engine read it, ISO. */
+  fetchedAt: string;
+}
+
 
 export interface Scope {
   id: string;
@@ -2496,7 +2513,9 @@ export type EngineEvent =
   /** An agentic hook asked to tell the user something: a desktop notification and a toast. */
   | { type: 'hook.notify'; sessionId: string; seq: number; at: string; hook: string; text: string; }
   /** The hook files changed (saved, toggled, deleted, edited on disk): Configure reloads its list. */
-  | { type: 'hooks.changed'; sessionId: ''; seq: number; at: string; };
+  | { type: 'hooks.changed'; sessionId: ''; seq: number; at: string; }
+  /** The Copilot account's monthly quota was read again (null: it can no longer be read). */
+  | { type: 'copilot.quota'; sessionId: ''; seq: number; at: string; quota: CopilotQuota | null; };
 
 export interface RunState {
   scopeId: string;
@@ -2528,6 +2547,8 @@ export interface AppState {
   backend?: BackendId;
   /** The Copilot CLI, when it is the selected backend (or has been checked). */
   copilot?: CopilotStatus | null;
+  /** The Copilot account's monthly quota as last read (null: not read yet, or unreadable). Refreshed in the background. */
+  copilotQuota?: CopilotQuota | null;
   /** New per engine process: the UI resets its event cursor when it changes. */
   bootId: string;
   scopes: Scope[];

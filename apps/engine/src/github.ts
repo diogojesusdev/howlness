@@ -536,6 +536,17 @@ export async function userName({ host, login }: { host: string; login: string })
   }
 }
 
+/** A read-only REST call through `gh api` (short timeout: callers use it for optional, background data). */
+export async function ghApiJson<T>(host: string, path: string): Promise<T> {
+  const result = await gh(['api', path], { host, timeoutMs: 20_000 });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || 'gh failed');
+  try {
+    return JSON.parse(result.stdout) as T;
+  } catch {
+    throw new Error('gh returned invalid JSON');
+  }
+}
+
 /** One GraphQL request through `gh api graphql`; the query and variables go in on stdin. */
 export async function ghGraphql<T>({ host, query, variables }: { host: string; query: string; variables: Record<string, unknown> }): Promise<T> {
   const result = await ghJson<{ data?: T; errors?: { message?: string }[] }>(
