@@ -345,6 +345,10 @@ describe('the mid-turn plan reminder', () => {
 
     await r.host.message(id, 'Finish the change.');
     await waitFor(() => r.host.planOf(id).todos[1]?.status === 'completed' && stateOf(r, id) === 'idle');
+    // Room for a follow-up to start: the end-of-turn nudge queued with the reminder described the plan before the
+    // reminder run ticked it, so it must be dropped rather than run as a third, silent turn.
+    await quiet(r, id);
+    expect(backstops(r.prompts)).toEqual([]);
 
     const events = r.published.mock.calls.map(([event]) => event).filter((event) => event.sessionId === id);
     const answer = events.findIndex((event) => event.type === 'message.end' && event.text === 'The requested work is complete.');

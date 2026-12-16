@@ -3654,9 +3654,15 @@ export class SessionHost {
     return watch;
   }
 
-  /** A set_goal, todo_write or todo_tick: the plan is current again, and the turn's count since the plan restarts. */
+  /**
+   * A set_goal, todo_write or todo_tick: the plan is current again, and the turn's count since the plan restarts. A plan
+   * follow-up still queued (a Copilot mid-turn reminder, the end-of-turn nudge) described the plan before this write, so
+   * it is dropped: the agent acted on the plan, and asking again would only spend a turn on a list that is current.
+   */
   #planWritten(sessionId: string): void {
-    const work = this.#live.get(sessionId)?.turnWork;
+    const live = this.#live.get(sessionId);
+    if (live?.planReminders?.length) live.planReminders = [];
+    const work = live?.turnWork;
     if (work) {
       work.sincePlan = 0;
       work.wrotePlan = true;
