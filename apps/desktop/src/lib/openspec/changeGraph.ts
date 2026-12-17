@@ -3,6 +3,8 @@ import type {
   ChangeNextSteps,
   ChangeReport,
   ChangeRepos,
+  CheckState,
+  ChecksReport,
   Invalidation,
   LocalEnvStatus,
   NextAction,
@@ -23,7 +25,7 @@ import { groupEnv, repoOfService, sameRepo } from './repoGroups';
  * the actions that can run now; one that waits says what it waits for instead of showing a disabled button.
  */
 
-export const REPO_STEPS = ['Apply', 'Specs', 'Commit', 'Push', 'CI', 'Link', 'PR', 'Merge'] as const;
+export const REPO_STEPS = ['Apply', 'Specs update', 'Commit', 'Push', 'CI', 'Link', 'PR', 'Merge'] as const;
 export type RepoStep = (typeof REPO_STEPS)[number];
 
 /**
@@ -42,8 +44,19 @@ export type GraphAction =
   | { kind: 'stage'; stage: string; label: string; primary?: boolean }
   | { kind: 'session'; sessionId: string; label: string; primary?: boolean }
   | { kind: 'url'; url: string; label: string; primary?: boolean }
+  /** Runs a code check (as the Checks strip does): a session of its own, apart from the one that wrote the code. */
+  | { kind: 'check'; name: string; label: string; primary?: boolean }
   /** What only the OpenSpec progress tab can do yet (link controls, PR comments, repo set-up). */
   | { kind: 'progress'; label: string; primary?: boolean };
+
+/** One code check nested in Apply: it is shown when the Apply dot is hovered or picked, not as a dot of its own. */
+export interface GraphCheck {
+  name: string;
+  state: GraphState;
+  running: boolean;
+  detail: string;
+  actions: GraphAction[];
+}
 
 export interface GraphNode {
   /** `trunk:Propose`, or `<repo name>:<step>`. */
@@ -57,6 +70,8 @@ export interface GraphNode {
   /** One or two plain sentences: why the dot is in this state, or what it waits for. */
   detail: string;
   actions: GraphAction[];
+  /** The code checks nested in this step (Apply only), in the order they run. */
+  checks: GraphCheck[];
 }
 
 export interface GraphLane {
@@ -81,6 +96,8 @@ export interface GraphInput {
   report?: ChangeReport | null;
   next?: ChangeNextSteps | null;
   env?: LocalEnvStatus | null;
+  /** Which code checks are up to date: nested in Apply. */
+  checks?: ChecksReport | null;
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -89,7 +106,7 @@ const sameName = (a: string | null | undefined, b: string | null | undefined): b
 const actionOf = (detail: ChangeDetail, name: string): StageAction | null => detail.actions.find((action) => action.name === name) ?? null;
 
 function node(id: string, label: string, state: GraphState, detail: string, actions: GraphAction[] = [], extra: Partial<GraphNode> = {}): GraphNode {
-  return { id, label, state, running: false, badge: null, detail, actions, ...extra };
+  return { id, label, state, running: false, badge: null, detail, actions, checks: [], ...extra };
 }
 
 /** A stage the user can start now, or nothing (its wait text then goes into the dot's detail). */
@@ -166,31 +183,70 @@ function endNodes(detail: ChangeDetail, lanes: GraphLane[]): GraphNode[] {
   return [syncNode, archiveNode];
 }
 
+/** How a check's state is said in words, in the Apply dot's tooltip and the step panel. */
+export const CHECK_WORD: Record<GraphState, string> = {
+  done: 'up to date', stale: 'out of date', todo: 'not run', current: 'running', needs: 'waits for you', failed: 'failed',
+};
+
+/** The mark before a check's name: the Checks strip's own (✓ fresh, ↻ stale, ○ never run), plus the two live ones. */
+export const CHECK_MARK: Record<GraphState, string> = { done: '✓', stale: '↻', todo: '○', current: '●', needs: '!', failed: '✗' };
+
+function checkOf(check: CheckState): GraphCheck {
+  const run = check.run;
+  if (check.running) {
+    const needs = check.running.state === 'needs';
+    return {
+      name: check.name, state: needs ? 'needs' : 'current', running: !needs,
+      detail: needs ? 'Its session waits for you.' : 'A session is working on it.',
+      actions: [{ kind: 'session', sessionId: check.running.sessionId, label: needs ? 'Answer its question' : 'Open its session', primary: true }],
+    };
+  }
+  const state: GraphState = run.kind === 'fresh' ? 'done' : run.kind === 'stale' ? 'stale' : 'todo';
+  const detail = run.kind === 'fresh'
+    ? 'Nothing outside openspec/ changed since its last run.'
+    : run.kind === 'stale'
+      ? `${run.sources.length ? run.sources.join(', ') : 'The code'} changed after its last run.`
+      : 'Never run for this change.';
+  const wait = !check.enabled && check.waitText ? ` Waits: ${check.waitText}.` : '';
+  const actions: GraphAction[] = [
+    ...(check.enabled ? [{ kind: 'check' as const, name: check.name, label: run.kind === 'never' ? 'Run' : 'Run again' }] : []),
+    ...(run.kind !== 'never' ? [{ kind: 'session' as const, sessionId: run.sessionId, label: 'Open last session' }] : []),
+  ];
+  return { name: check.name, state, running: false, detail: `${detail}${wait}`, actions };
+}
+
 /** Apply is one stage for the whole change: every branch shows it, with the change's task count. */
-function applyNode(detail: ChangeDetail, lane: string): GraphNode {
+function applyNode(detail: ChangeDetail, lane: string, report: ChecksReport | null | undefined): GraphNode {
   const stage = actionOf(detail, 'Apply');
+  // Iterating on the code after Apply is what Update change does: it is offered here, beside Apply itself.
+  const updateStage = actionOf(detail, 'Update change');
+  const update = stageAction(updateStage, 'Update change');
+  const updateWaits = updateStage && !updateStage.enabled && !updateStage.running && updateStage.waitText ? ` Update change cannot start yet (${updateStage.waitText}).` : '';
+  const checks = (report?.checks ?? []).map(checkOf);
   const tasks = detail.taskList ?? detail.tasks;
   const rounds = detail.sessions.filter((session) => session.openspec?.stage === 'Apply').length;
   const badge = rounds > 1 ? { text: `↻${rounds}`, tone: 'accent' as GraphTone, tip: `${plural(rounds, 'Apply session')} so far` } : null;
   const count = tasks && tasks.total > 0 ? `${tasks.done} of ${plural(tasks.total, 'task')} done.` : 'tasks.md has no tasks yet.';
+  const upToDate = checks.filter((check) => check.state === 'done').length;
+  const checked = `${checks.length ? ` Code checks: ${upToDate} of ${checks.length} up to date.` : ''}${updateWaits}`;
   const live = liveState(stage);
   const id = `${lane}:Apply`;
-  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}`, sessionAction(stage), { running: live.running, badge });
-  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again')], { badge });
-  if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage)], { badge });
-  return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}`, stageAction(stage, 'Start Apply', true), { badge });
+  const extra = { badge, checks };
+  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}`, [...sessionAction(stage), ...update], { ...extra, running: live.running });
+  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).${checked}`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again'), ...update], extra);
+  if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage), ...update], extra);
+  return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}`, [...stageAction(stage, 'Start Apply', true), ...update], extra);
 }
-
 function specsNode(detail: ChangeDetail, lane: string, facts: Invalidation[]): GraphNode {
   const stage = actionOf(detail, 'Update change');
   const fact = facts.find((item) => item.artifact === 'specs' && sameName(item.repo, lane));
   const live = liveState(stage);
-  const id = `${lane}:Specs`;
-  if (live) return node(id, 'Specs', live.state, 'Update change is bringing the specs in line with the code.', sessionAction(stage), { running: live.running });
-  if (fact?.state === 'stale') return node(id, 'Specs', 'stale', fact.cause, [...stageAction(stage, 'Run Update change', true), ...sessionAction(stage)]);
-  if (fact?.state === 'fresh') return node(id, 'Specs', 'done', fact.cause, [...sessionAction(stage), ...stageAction(stage, 'Run Update change')]);
-  if (fact) return node(id, 'Specs', 'todo', fact.cause, stageAction(stage, 'Run Update change'));
-  return node(id, 'Specs', 'todo', 'Compared with the code once every task is done.', stageAction(stage, 'Run Update change'));
+  const id = `${lane}:Specs update`;
+  if (live) return node(id, 'Specs update', live.state, 'Update change is bringing the specs in line with the code.', sessionAction(stage), { running: live.running });
+  if (fact?.state === 'stale') return node(id, 'Specs update', 'stale', fact.cause, [...stageAction(stage, 'Update change', true), ...sessionAction(stage)]);
+  if (fact?.state === 'fresh') return node(id, 'Specs update', 'done', fact.cause, [...sessionAction(stage), ...stageAction(stage, 'Update change')]);
+  if (fact) return node(id, 'Specs update', 'todo', fact.cause, stageAction(stage, 'Update change'));
+  return node(id, 'Specs update', 'todo', 'Compared with the code once every task is done.', stageAction(stage, 'Update change'));
 }
 
 function commitNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null, apply: StageAction | null): GraphNode {
@@ -336,7 +392,7 @@ export function changeGraph(input: GraphInput): ChangeGraph {
       name,
       linkedTo: links.to.get(name) ?? [],
       nodes: [
-        applyNode(detail, name),
+        applyNode(detail, name, input.checks),
         specsNode(detail, name, facts),
         commitNode(name, target, repo, apply),
         pushNode(name, repo, openPr),
@@ -382,7 +438,8 @@ export function focusNode(graph: ChangeGraph, nextStage: string | null): GraphNo
     const found = nodes.find((item) => item.state === state);
     if (found) return found;
   }
-  return null;
+  // Nothing is urgent: the first step that has not happened yet, so the card is never empty.
+  return nodes.find((item) => item.state === 'todo') ?? nodes[0] ?? null;
 }
 
 /** The top-ranked next step, and the stage a click opens (null when it is not a stage the panel can start). */

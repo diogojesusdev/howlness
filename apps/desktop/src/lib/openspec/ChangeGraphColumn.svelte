@@ -1,15 +1,15 @@
 <script lang="ts">
-import type { ChangeNextSteps, ChangeReport, ChangeRepos, LocalEnvStatus } from '@howlness/protocol';
+import type { ChangeNextSteps, ChangeReport, ChangeRepos, ChecksReport, LocalEnvStatus } from '@howlness/protocol';
 import { api } from '../api';
 import Spinner from '../components/Spinner.svelte';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
-import { changeGraph, focusNode, graphNext, laneHue, laneOf, nodeById, STATE_WORD, TRUNK_HUE, type GraphAction, type GraphNode } from './changeGraph';
+import { CHECK_WORD, changeGraph, focusNode, graphNext, laneHue, laneOf, nodeById, STATE_WORD, TRUNK_HUE, type GraphAction, type GraphNode } from './changeGraph';
 import { fetchEnv } from './envApi';
 import { lastSeen, remember } from './lastSeen';
-import { ChangeWatch, fetchRepos, onOpenSpecChanged, openStageDraft } from './openspec.svelte';
+import { ChangeWatch, fetchChecks, fetchRepos, onOpenSpecChanged, openStageDraft, startChecks } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import './openspec.css';
 
@@ -41,6 +41,7 @@ let repos = $state<ChangeRepos | null>(null);
 let report = $state<ChangeReport | null>(null);
 let next = $state<ChangeNextSteps | null>(null);
 let env = $state<LocalEnvStatus | null>(null);
+let checks = $state<ChecksReport | null>(null);
 
 const cacheKey = (kind: string, id: string, name: string) => `graph-${kind}\n${id}\n${name}`;
 
@@ -53,6 +54,7 @@ $effect(() => {
   report = lastSeen<ChangeReport>(cacheKey('report', id, name));
   next = lastSeen<ChangeNextSteps>(cacheKey('next', id, name));
   env = lastSeen<LocalEnvStatus>(cacheKey('env', id, name));
+  checks = lastSeen<ChecksReport>(cacheKey('checks', id, name));
   if (!visible) return;
   let alive = true;
   const base = `/api/scopes/${encodeURIComponent(id)}/openspec/changes/${encodeURIComponent(name)}`;
@@ -60,6 +62,7 @@ $effect(() => {
     fetchRepos(id, name).then((value) => { if (alive) repos = remember(cacheKey('repos', id, name), value); }),
     api.get<ChangeNextSteps>(`${base}/next-steps`).then((value) => { if (alive) next = remember(cacheKey('next', id, name), value); }),
     fetchEnv(id, name).then((value) => { if (alive) env = remember(cacheKey('env', id, name), value); }),
+    fetchChecks(id, name).then((value) => { if (alive) checks = remember(cacheKey('checks', id, name), value); }),
     ...(withGitHub ? [api.get<ChangeReport>(`${base}/report`).then((value) => { if (alive) report = remember(cacheKey('report', id, name), value); })] : []),
   ]);
   void load(true);
@@ -73,7 +76,7 @@ $effect(() => {
   };
 });
 
-const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env }) : null);
+const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env, checks }) : null);
 const nextStep = $derived(detail ? graphNext(next, detail) : null);
 
 /** The step the user picked, per change; until they pick one, the step the next action is about. */
@@ -89,15 +92,18 @@ function pick(node: GraphNode): void {
   if (change) picked = { change, id: node.id };
 }
 
+/** Which button works now: the step (or its check) and the button's label, so two "Run" buttons never share a spinner. */
 let busy = $state<string | null>(null);
+const keyOf = (action: GraphAction, owner = ''): string => `|`;
 
-async function run(action: GraphAction): Promise<void> {
-  if (!change || busy) return;
-  busy = action.label;
+async function run(action: GraphAction, owner = ''): Promise<void> {
+  if (!change || !detail || busy) return;
+  busy = keyOf(action, owner);
   try {
     if (action.kind === 'stage') await openStageDraft(scopeId, change, action.stage);
     else if (action.kind === 'session') await store.openSession(scopeId, action.sessionId);
     else if (action.kind === 'url') await openExternal(action.url);
+    else if (action.kind === 'check') await startChecks(scopeId, detail, [action.name]);
     else onShowProgress();
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
@@ -150,7 +156,23 @@ async function runNext(): Promise<void> {
         {#if selected.actions.length}
           <div class="cg-actions">
             {#each selected.actions as action (action.label)}
-              <Button size={action.primary ? undefined : 'sm'} variant={action.primary ? 'primary' : 'default'} busy={busy === action.label} onclick={() => void run(action)}>{action.label}</Button>
+              <Button size={action.primary ? undefined : 'sm'} variant={action.primary ? 'primary' : 'default'} busy={busy === keyOf(action)} onclick={() => void run(action)}>{action.label}</Button>
+            {/each}
+          </div>
+        {/if}
+        {#if selected.checks.length}
+          <!-- The code checks nested in Apply: one row each, the Checks strip's order. -->
+          <div class="cg-checks" role="list" aria-label="Code checks">
+            <span class="cg-checks-title">Code checks</span>
+            {#each selected.checks as check (check.name)}
+              <div class="cg-check" role="listitem">
+                <span class={`cg-mark ${check.state}`} class:running={check.running} aria-hidden="true"></span>
+                <span class="cg-check-name" data-tip={check.detail}>{check.name}</span>
+                <span class="cg-check-state">{CHECK_WORD[check.state]}</span>
+                {#each check.actions as action (action.label)}
+                  <Button size="sm" busy={busy === keyOf(action, check.name)} onclick={() => void run(action, check.name)}>{action.label}</Button>
+                {/each}
+              </div>
             {/each}
           </div>
         {/if}
@@ -173,4 +195,19 @@ async function runNext(): Promise<void> {
   .cg-state { margin-left: auto; flex: none; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
   .cg-text { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
   .cg-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* The code checks of Apply: a row each, quiet; what a check says is in its name's tooltip. */
+  .cg-checks { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .cg-checks-title { color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .cg-check { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+  .cg-check-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .cg-check-state { flex: 1; min-width: 0; color: var(--faint); }
+  .cg-mark { flex: none; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--border-strong); }
+  .cg-mark.done { background: var(--ok); border-color: var(--ok); }
+  .cg-mark.stale { border: 1.5px dashed var(--warn); }
+  .cg-mark.current { border-color: var(--accent); }
+  .cg-mark.needs { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 25%, transparent); }
+  @media (prefers-reduced-motion: no-preference) {
+    .cg-mark.running { animation: cg-blink 1.6s ease-in-out infinite; }
+  }
+  @keyframes cg-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 </style>

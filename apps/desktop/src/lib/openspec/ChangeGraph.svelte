@@ -1,5 +1,5 @@
 <script lang="ts">
-import { laneHue, STATE_WORD, TRUNK_HUE, type ChangeGraph, type GraphNode } from './changeGraph';
+import { CHECK_MARK, CHECK_WORD, laneHue, STATE_WORD, TRUNK_HUE, type ChangeGraph, type GraphNode } from './changeGraph';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -27,9 +27,9 @@ const ELBOW = 18;
 const MIN_GAP = 31;
 const MAX_GAP = 50;
 const TRUNK_Y = 24;
-const FIRST_LANE = 62;
-/** A branch: its name above the line, the dots, their labels under it. */
-const LANE_GAP = 46;
+const FIRST_LANE = 64;
+/** A branch: its name above the line, the dots, their labels under it ("Specs update" takes two lines in narrow columns). */
+const LANE_GAP = 56;
 const STEPS = 8;
 /** The Link column: links between branches are drawn beside it. */
 const REPO_LINK = 5;
@@ -60,7 +60,7 @@ const x = $derived.by(() => {
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
 const laneY = (index: number) => FIRST_LANE + index * LANE_GAP;
-const height = $derived(graph.lanes.length ? laneY(graph.lanes.length - 1) + 26 : TRUNK_Y + 36);
+const height = $derived(graph.lanes.length ? laneY(graph.lanes.length - 1) + 36 : TRUNK_Y + 36);
 const hue = laneHue;
 
 /** Up to where a branch has happened: solid to its last dot that is not `todo`, dashed after. */
@@ -94,7 +94,12 @@ const placed = $derived.by(() => {
   return out;
 });
 
-const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${item.badge ? ` · ${item.badge.tip}` : ''}`;
+/** What hovering a dot says; Apply also lists the code checks nested in it, one per line. */
+const tipOf = (item: GraphNode) => {
+  const head = `${item.label}: ${STATE_WORD[item.state]}${item.badge ? ` · ${item.badge.tip}` : ''}`;
+  if (!item.checks.length) return head;
+  return `${head}\nCode checks\n${item.checks.map((check) => `${CHECK_MARK[check.state]} ${check.name} · ${CHECK_WORD[check.state]}`).join('\n')}`;
+};
 </script>
 
 <div class="cg-scroll" bind:clientWidth={width}>
@@ -134,7 +139,7 @@ const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${it
       <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected === item.node.id}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
         style:top={`${item.above ? item.cy - 21 : item.cy - 8}px`} style:width={`${span}px`}
-        aria-label={tipOf(item.node)} data-tip={tipOf(item.node)} onclick={() => onPick(item.node)}>
+        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip={tipOf(item.node)} onclick={() => onPick(item.node)}>
         <span class="cg-label">{item.node.label}</span>
       </button>
       {#if item.node.badge}
@@ -170,16 +175,16 @@ const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${it
 
   .cg-lane { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; font-weight: 600; line-height: 13px; }
   /* A step is its dot and its label: one button, the label under the dot (above it on the trunk). */
-  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 30px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
-  .cg-step.above { justify-content: flex-start; }
+  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 30px; padding: 17px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+  .cg-step.above { height: 30px; padding: 0; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   /* A label may reach a little into its neighbours' room (their names are shorter) before it is cut. */
-  .cg-label { max-width: calc(100% + 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.5625rem; line-height: 12px; padding: 0 1px; }
+  .cg-label { max-width: calc(100% + 8px); text-align: center; font-size: 0.5625rem; line-height: 12px; padding: 0 1px; }
   /* The first and last dot of the trunk sit at the edges: their labels start (end) at the dot instead of centring. */
   .cg-step.start { align-items: flex-start; }
   .cg-step.end { align-items: flex-end; }
   /* The trunk's middle dots stand apart: their labels may use the room around them. */
-  .cg-step.above:not(.start):not(.end) .cg-label { max-width: none; overflow: visible; }
+  .cg-step.above:not(.start):not(.end) .cg-label { max-width: none; white-space: nowrap; }
   .cg-step:hover .cg-label { color: var(--text); }
   .cg-step.todo .cg-label { color: var(--faint); }
   .cg-step.done .cg-label { color: var(--text); }

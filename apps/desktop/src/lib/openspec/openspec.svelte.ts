@@ -75,7 +75,16 @@ export async function startNext(scopeId: string, detail: ChangeDetail): Promise<
   }
   // A check may have no stage button of its own (the merged Code quality + Code review run): it can start when the
   // engine says so, which is what its check row is.
-  const names = next.checks.filter((name) => {
+  await startChecks(scopeId, detail, next.checks);
+}
+
+/**
+ * Runs the named code checks that can start now and lands on the first session, as the Checks strip's Run does. A
+ * check with a stage button of its own starts only when that button would; one without (the merged Code quality +
+ * Code review run) starts when the engine says so.
+ */
+export async function startChecks(scopeId: string, detail: ChangeDetail, checks: string[]): Promise<void> {
+  const names = checks.filter((name) => {
     const action = detail.actions.find((item) => item.name === name);
     return action ? action.enabled && !action.running : true;
   });

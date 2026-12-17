@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, LocalEnvStatus, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
-import { changeGraph, graphNext, REPO_STEPS } from './changeGraph';
+import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
+import { changeGraph, focusNode, graphNext, REPO_STEPS } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -72,12 +72,48 @@ describe('changeGraph', () => {
       invalidations: [{ artifact: 'specs', state: 'stale', cause: 'The code in desk-api changed after the delta specs.', since: null, repo: 'desk-api' }],
     };
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), next });
-    const specs = stateOf(graph, 'desk-api', 'Specs');
+    const specs = stateOf(graph, 'desk-api', 'Specs update');
     expect(specs.state).toBe('stale');
     expect(specs.actions[0]).toMatchObject({ kind: 'stage', stage: 'Update change', primary: true });
-    expect(stateOf(graph, 'desk-web', 'Specs').state).toBe('todo');
+    expect(stateOf(graph, 'desk-web', 'Specs update').state).toBe('todo');
   });
 
+  it('offers Update change on Apply, beside Apply itself', () => {
+    const done = stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Apply');
+    expect(done.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again', 'Update change']);
+    expect(done.actions[2]).toMatchObject({ kind: 'stage', stage: 'Update change' });
+    const midway = stateOf(changeGraph({ detail: detail({ tasks: { done: 3, total: 9 } }), repos: repos(target('a')) }), 'a', 'Apply');
+    expect(midway.actions[0]).toMatchObject({ label: 'Continue Apply', primary: true });
+    expect(midway.actions.map((item) => item.label)).toContain('Update change');
+    const blocked = detail({ actions: detail().actions.map((item) => (item.name === 'Update change' ? { ...item, enabled: false } : item)) });
+    expect(stateOf(changeGraph({ detail: blocked, repos: repos(target('a')) }), 'a', 'Apply').actions.map((item) => item.label)).not.toContain('Update change');
+  });
+
+  it('nests the code checks in Apply, each with its own state and the action that runs it', () => {
+    const check = (name: string, run: CheckState['run'], overrides: Partial<CheckState> = {}): CheckState => ({ name, icon: null, run, enabled: true, waitText: null, running: null, ...overrides });
+    const checks: ChecksReport = {
+      change: 'desk-412', order: [], code: [], queued: [],
+      checks: [
+        check('Code Review', { kind: 'fresh', at: '2026-12-03T00:00:00Z', sessionId: 'c1' }),
+        check('SonarQube', { kind: 'stale', at: '2026-12-03T00:00:00Z', sessionId: 'c2', changedAt: '2026-12-04T00:00:00Z', sources: ['desk-api'] }),
+        check('Local env', { kind: 'never' }, { enabled: false, waitText: 'no env is set up' }),
+        check('Security', { kind: 'never' }, { running: { sessionId: 'c3', state: 'needs' } }),
+      ],
+    };
+    const apply = stateOf(changeGraph({ detail: detail(), repos: repos(target('a'), target('b')), checks }), 'a', 'Apply');
+    expect(apply.checks.map((item) => [item.name, item.state])).toEqual([['Code Review', 'done'], ['SonarQube', 'stale'], ['Local env', 'todo'], ['Security', 'needs']]);
+    expect(apply.detail).toContain('Code checks: 1 of 4 up to date.');
+    expect(apply.checks[1]!.actions.map((item) => item.label)).toEqual(['Run again', 'Open last session']);
+    expect(apply.checks[1]!.actions[0]).toEqual({ kind: 'check', name: 'SonarQube', label: 'Run again' });
+    expect(apply.checks[1]!.detail).toContain('desk-api changed after its last run');
+    expect(apply.checks[2]!.actions).toEqual([]);
+    expect(apply.checks[2]!.detail).toContain('Waits: no env is set up');
+    expect(apply.checks[3]!.actions[0]).toMatchObject({ kind: 'session', sessionId: 'c3', label: 'Answer its question' });
+    // Checks belong to the change, so every branch's Apply lists them; no other step does.
+    expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a'), target('b')), checks }), 'b', 'Apply').checks).toHaveLength(4);
+    expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks }), 'a', 'Commit').checks).toEqual([]);
+    expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Apply').checks).toEqual([]);
+  });
   it('reads commit, push, CI, PR and merge from the repo report', () => {
     const graph = changeGraph({
       detail: detail(),
@@ -148,6 +184,13 @@ describe('changeGraph', () => {
     expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.linkedTo).toEqual(['desk-api']);
     expect(stateOf(graph, 'desk-web', 'Link').state).toBe('done');
     expect(stateOf(graph, 'desk-api', 'Link').state).toBe('todo');
+  });
+});
+
+describe('focusNode', () => {
+  it('falls back to the first step still to do, so the card is never empty', () => {
+    const graph = changeGraph({ detail: detail(), repos: repos(target('a')) });
+    expect(focusNode(graph, null)?.id).toBe('a:Specs update');
   });
 });
 
