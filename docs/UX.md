@@ -73,6 +73,10 @@ the thing being read get emphasis.
   separate dialog.
 - **Inline over modal.** Edit in place (a stage's prompt opens in the composer, a choice is reworded inline). Use a
   dialog only for something that needs the whole screen (a diff, all PR comments) or a destructive confirmation.
+- **A link's unlink asks first, in the row's own popover.** Linking is one press (it names its value in the tooltip);
+  unlinking writes a value back and may restart a deployment, so the press opens the row's facts and one sentence
+  saying exactly what it will write (and the restart it causes) with a confirm. Never `window.confirm`, never a modal,
+  and the confirm stays a quiet row action rather than a second emphasis.
 - **Choosing a row is the answer.** In a list of repos or pull requests, clicking a row adds it: no second "Next" or
   "Add" press after the choice. The way out of an inline form is a small ✕, not a word-sized Cancel. List rows are one
   line (name bold, owner and description dim after it), never a two-line card per item.

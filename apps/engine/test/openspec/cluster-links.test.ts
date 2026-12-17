@@ -145,6 +145,8 @@ function fixture(options: { declaredContext?: string; value?: string } = {}) {
     ambiguous: () => { ambiguous = true; },
     conflict: () => { patchConflict = true; },
     raceRollback: () => { moveBeforeRollback = true; },
+    restartByHand: () => { generation += 1; deploymentRevision += 1; },
+    manifest: () => entry,
   };
 }
 
@@ -192,6 +194,26 @@ describe('operator-approved Feature env links', () => {
     expect((await f.manager.act(f.source, approval, 'link')).outcome).toBe('refused');
     expect(f.writes).toHaveLength(0);
   });
+
+  it('says a verified rollout is stale once the deployment has restarted since', async () => {
+    const f = fixture({ declaredContext: context });
+    const verified = await f.manager.act(f.source, await f.approve(), 'link');
+    expect(verified).toMatchObject({ outcome: 'verified', rollout: 'ready' });
+    expect(verified.verified?.generation).toBe(2);
+    // Nothing moved on: the read says the ConfigMap is checked, not that a rollout went stale.
+    expect((await f.manager.act(f.source, f.approval()!, 'read')).stale).toBeUndefined();
+    // The user restarts the deployment again by hand: its generation moves past the one that was verified.
+    f.restartByHand();
+    const read = await f.manager.act(f.source, f.approval()!, 'read');
+    expect(read).toMatchObject({ outcome: 'verified', stale: true, config: 'linked' });
+    expect(read.message).toContain('the deployment has restarted since (generation 2 → 3)');
+    expect(read.message).toContain('The ConfigMap value is unchanged.');
+    // And the row keeps saying it, from the saved approval rather than only from that one read.
+    const row = { id: 0, type: 'configmap', from: 'ft-ui', to: 'ft-api' } as LocalEnvLink;
+    f.manager.attach('test', 'sprint-42', f.source.branch, [row], [f.manifest()!], false);
+    expect(row.cluster?.result?.stale).toBe(true);
+    expect(row.cluster?.target?.deployment).toBe(workload);
+  }, 20_000);
 
   it('rolls back to the actual prior value after a matching rollout fails', async () => {
     const f = fixture({ value: linked });

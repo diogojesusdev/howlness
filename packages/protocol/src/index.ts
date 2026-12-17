@@ -869,6 +869,8 @@ export interface LocalEnvLink {
     approval: string | null;
     blocked: string | null;
     result: FeatureLinkResult | null;
+    /** The approved target, so the row can show what it will change in every state (not only while it is reviewed). */
+    target?: FeatureLinkTarget | null;
   };
 }
 
@@ -894,6 +896,13 @@ export interface FeatureLinkResult {
   rollout: 'ready' | 'failed' | 'unknown' | 'not-started';
   message: string;
   at: string;
+  /**
+   * The deployment a verified rollout was verified on: the uid and generation it had when the match was confirmed. A
+   * later restart moves the generation on, and the result then reads as stale rather than as still verified.
+   */
+  verified?: { uid: string; generation: number } | null;
+  /** Set when a later read found the verified deployment had restarted since (its message says so). */
+  stale?: boolean;
 }
 
 /**

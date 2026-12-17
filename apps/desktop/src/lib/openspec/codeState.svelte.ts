@@ -3,6 +3,7 @@ import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { clusterLink, envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
 import { ENV_LABEL, regenerateRunbookPrompt } from './repoRunbook';
+import { regenerateLinkPrompt } from './linkAction';
 
 /** The on-request MCP server the K8S env sessions need. */
 export const KUBERNETES_MCP = 'kubernetes';
@@ -265,16 +266,39 @@ export class ChangeEnv {
       current,
     });
     store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook' } : null, env === 'k8s' ? [KUBERNETES_MCP] : null);
-    // The runbook generator setting picks the model, effort and context size of this draft.
-    const generator = store.app?.settings.runbookGenerator;
-    if (generator) {
-      const copilot = store.backend === 'copilot';
-      const model = generator.model || store.picks.model;
-      const window = store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow;
-      const context = contextFitting(contextSelectFields(contextSelectValue(generator, copilot), copilot), window);
-      store.picks = { ...store.picks, ...(generator.model ? { model: generator.model } : {}), ...(generator.thinking ? { thinking: generator.thinking } : {}), ...context };
-    }
+    this.#generatorPicks();
     store.prefillComposer(null, prompt);
+  }
+
+  /**
+   * "Regenerate with AI" on a link row: a new session of this change whose composer holds a prompt to record the link
+   * in env.json, for the user to edit and send (nothing starts by itself, and nothing changes in the cluster). The
+   * K8S one asks for the Kubernetes MCP, which only a session that asks for it gets.
+   */
+  draftLink(link: LocalEnvLink): void {
+    const status = this.env;
+    if (!status) return;
+    const cluster = link.type === 'configmap';
+    const prompt = regenerateLinkPrompt({
+      change: this.#change ?? status.change,
+      link,
+      envDir: status.dir,
+      services: status.services.map((service) => service.name),
+    });
+    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: cluster ? 'Feature env' : 'Local env' } : null, cluster ? [KUBERNETES_MCP] : null);
+    this.#generatorPicks();
+    store.prefillComposer(null, prompt);
+  }
+
+  /** The runbook generator setting picks the model, effort and context size of a drafting session (runbook or link). */
+  #generatorPicks(): void {
+    const generator = store.app?.settings.runbookGenerator;
+    if (!generator) return;
+    const copilot = store.backend === 'copilot';
+    const model = generator.model || store.picks.model;
+    const window = store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow;
+    const context = contextFitting(contextSelectFields(contextSelectValue(generator, copilot), copilot), window);
+    store.picks = { ...store.picks, ...(generator.model ? { model: generator.model } : {}), ...(generator.thinking ? { thinking: generator.thinking } : {}), ...context };
   }
 
   openLog(service: LocalEnvService): void {

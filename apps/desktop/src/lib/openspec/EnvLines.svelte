@@ -8,6 +8,7 @@ import Popover from '../ui/Popover.svelte';
 import Tab from '../ui/Tab.svelte';
 import { clusterKey, type ChangeEnv } from './codeState.svelte';
 import LinkAction from './LinkAction.svelte';
+import { clusterResultLabel } from './linkAction';
 import { linkRows, type LinkRow, type LinkTarget } from './linkChoices';
 import type { EnvGroup } from './repoGroups';
 import { shortEnvName } from './repoGroups';
@@ -84,7 +85,6 @@ const linkTip = (link: LocalEnvLink) => [
 
 /** Links that write one setting become one row with a target per link; the services of every repo, so a target in another repo is found. */
 const rows = $derived(linkRows(group.links, env.env?.services ?? all.services));
-const clusterText = { approved: 'Approved', verified: 'Rollout verified', 'no-op': 'No change', refused: 'Refused', 'rolled-back': 'Rolled back', unresolved: 'Unresolved' } as const;
 const down = (service: LocalEnvService | null) => !!service && service.status !== 'running' && service.status !== 'unhealthy' && service.status !== 'starting';
 const targetTip = (target: LinkTarget) => [
   `${target.local ? `${target.local.name}, on this computer: ${statusText[target.local.status]}` : `${target.link.to}, a remote service`}`,
@@ -181,8 +181,8 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
       {#if env.busy === `cluster:${link.id}`}
         <span class="os-cluster-result" role="status">Checking cluster and waiting for any rollout…</span>
       {:else if clusterResult && clusterResult.outcome !== 'approved'}
-        <span class="os-cluster-result" class:warn={clusterResult.outcome !== 'verified' && clusterResult.outcome !== 'no-op'} role="status">
-          <strong>{clusterText[clusterResult.outcome]}:</strong> {clusterResult.message}
+        <span class="os-cluster-result" class:warn={clusterResultLabel(clusterResult).warn} role="status">
+          <strong>{clusterResultLabel(clusterResult).text}:</strong> {clusterResult.message}
         </span>
       {:else if link.cluster?.blocked}
         <span class="os-cluster-result warn" role="status">{link.cluster.blocked}</span>

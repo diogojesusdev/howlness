@@ -231,6 +231,11 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(cluster.getByRole('status')).toContainText('Rollout verified');
   await cluster.screenshot({ path: testInfo.outputPath('env-cluster-verified.png') });
   await cluster.getByRole('button', { name: 'Unlink ft-ui from ft-api', exact: true }).click();
+  // Unlinking asks first, in the row's own popover: it names the value it writes back and the restart, and confirms there.
+  const unlinkPanel = page.getByRole('dialog', { name: 'Unlink this setting' });
+  await expect(unlinkPanel).toContainText(`back to ${target.unlinkValue}`);
+  await expect(unlinkPanel).toContainText(`restarts deployment ${target.deployment}`);
+  await unlinkPanel.getByRole('button', { name: 'Unlink', exact: true }).click();
   await expect(cluster.getByRole('status')).toContainText('Rolled back');
   // The config is still linked after the rollback, so its one action button offers Unlink again (LinkAction).
   await expect(cluster.getByRole('button', { name: 'Unlink ft-ui from ft-api', exact: true })).toBeVisible();

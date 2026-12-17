@@ -159,6 +159,7 @@ export class ClusterLinks {
         if (!archived && approved && matches(approved, next)) {
           kept.add(next.pair);
           row.cluster.approval = approved.invalid ? null : approved.id;
+          row.cluster.target = approved.target;
           row.cluster.result = approved.result;
           row.status = approved.result.config;
           row.checkedAt = approved.result.at;
@@ -282,8 +283,23 @@ export class ClusterLinks {
       if (current === 'unknown') throw new KubeDrift('The ConfigMap contains neither approved value.');
       const value = action === 'link' ? target.value : target.unlinkValue;
       if (action === 'read' || config.value === value) {
-        result = this.#result('no-op', `${action === 'read' ? 'ConfigMap checked.' : 'The ConfigMap already has the requested value; nothing was changed.'} Runtime routing was not checked.`,
-          current, deployment.ready ? 'ready' : 'unknown');
+        // What a recorded verification referred to is the deployment of that moment: once it has restarted, the row must
+        // say so instead of claiming the rollout it verified still holds.
+        const verified = approved.result.verified;
+        const moved = verified && (verified.uid !== deployment.uid || verified.generation !== deployment.generation);
+        result = moved
+          ? {
+            ...this.#result('verified', `Rollout verified at ${approved.result.at}; the deployment has restarted since `
+              + `(generation ${verified.generation} → ${deployment.generation}). The ConfigMap value is unchanged.`, current, deployment.ready ? 'ready' : 'unknown'),
+            verified,
+            stale: true,
+          }
+          : {
+            ...this.#result('no-op', `${action === 'read' ? 'ConfigMap checked.' : 'The ConfigMap already has the requested value; nothing was changed.'} Runtime routing was not checked.`,
+              current, deployment.ready ? 'ready' : 'unknown'),
+            // A read never erases what an earlier verification recorded: that record is what makes a later drift visible.
+            ...(verified ? { verified } : {}),
+          };
       } else {
         if (!deployment.ready) throw new KubeRefusal('The deployment does not have a ready baseline. Wait for its rollout before changing this setting.');
         const latest = await this.#kube.deployment(target);
@@ -321,7 +337,12 @@ export class ClusterLinks {
       if (fresh.uid !== applied.uid || fresh.revision !== applied.revision) throw new KubeDrift('The ConfigMap changed after the write.');
       const started = await this.#restart(t, previous);
       const forward = await this.#awaitRollout(approved, applied, started);
-      if (forward.ready) return this.#result('verified', 'ConfigMap and matching deployment rollout verified. Runtime routing was not checked.', state, 'ready');
+      if (forward.ready) {
+        return {
+          ...this.#result('verified', 'ConfigMap and matching deployment rollout verified. Runtime routing was not checked.', state, 'ready'),
+          verified: { uid: forward.uid, generation: forward.generation },
+        };
+      }
       rollout = 'failed';
       phase = 'Rollout failed; rollback not confirmed';
       await this.#beforeWrite(source, approved);
@@ -345,7 +366,10 @@ export class ClusterLinks {
         rollout = 'failed';
         throw new KubeRefusal('Kubernetes confirmed that the rollback rollout also failed.');
       }
-      return this.#result('rolled-back', 'Rollout failed; the prior ConfigMap value and rollback rollout were verified. Runtime routing was not checked.', state, 'ready');
+      return {
+        ...this.#result('rolled-back', 'Rollout failed; the prior ConfigMap value and rollback rollout were verified. Runtime routing was not checked.', state, 'ready'),
+        verified: { uid: rollback.uid, generation: rollback.generation },
+      };
     } catch (error) {
       if (error instanceof KubeDrift) approved.invalid = true;
       return this.#result('unresolved', `${phase}. ${message(error)} No further changes were attempted.`, error instanceof KubeDrift ? 'unknown' : state, rollout);
