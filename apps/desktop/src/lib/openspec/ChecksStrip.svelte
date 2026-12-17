@@ -6,9 +6,8 @@ import Spinner from '../components/Spinner.svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import CheckResultReader from './CheckResultReader.svelte';
-import StageDialog from './StageDialog.svelte';
 import { stageClass, stageIcon } from './stageStyle';
-import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
+import { fetchChecks, checkNames, liveState, onOpenSpecChanged, openStageDraft, runChecks, saveCheckPrefs } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 
 /**
@@ -35,7 +34,6 @@ let running = $state(false);
 /** The check being cancelled: asked first, then deleting its sessions. */
 let cancel = $state<{ name: string; busy: boolean } | null>(null);
 /** "Edit prompt first": the one ticked check opens in the stage dialog. */
-let editing = $state<string | null>(null);
 /** The check whose result the reader shows, by name: what it wrote (a review file) or its session's answer. */
 let reading = $state<string | null>(null);
 const readingCheck = $derived(report?.checks.find((check) => check.name === reading) ?? null);
@@ -81,7 +79,6 @@ $effect(() => {
   void changeId;
   ticked = {};
   cancel = null;
-  editing = null;
 });
 
 const picked = $derived(report ? report.checks.filter((check) => ticked[check.name] && check.enabled && !check.running).map((check) => check.name) : []);
@@ -252,7 +249,7 @@ async function run() {
             {#if running}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}{running ? 'Starting…' : `Run ${picked.length} check${picked.length === 1 ? '' : 's'}`}
           </Button>
           {#if picked.length === 1}
-            <Button size="sm" quiet title="Open the prompt first, to edit it before it is sent" onclick={() => { editing = picked[0]!; ticked = {}; }}>Edit prompt first</Button>
+            <Button size="sm" quiet title="Puts the stage's prompt in your composer to edit before it is sent" onclick={() => { void openStageDraft(scopeId, detail.id, picked[0]!).catch((failure) => store.toast('error', failure instanceof Error ? failure.message : String(failure))); ticked = {}; }}>Edit prompt first</Button>
           {/if}
           <Button size="sm" quiet title="Clear the selection" onclick={() => (ticked = {})}>Clear</Button>
         {:else}
@@ -272,10 +269,6 @@ async function run() {
   </div>
 {:else if error && applyRan}
   <div class="os-banner err small" role="alert">Checks: {error}</div>
-{/if}
-
-{#if editing}
-  <StageDialog {scopeId} change={detail.id} stage={editing} onClose={() => (editing = null)} />
 {/if}
 
 {#if readingCheck}
