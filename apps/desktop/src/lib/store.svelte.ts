@@ -433,6 +433,16 @@ class Store {
     }
   }
 
+  /**
+   * Reads both catalogs again after the model whitelist changed: the selected backend's list, and the one an open
+   * session on the other backend shows (it was cached before the change).
+   */
+  async reloadCatalogs(): Promise<void> {
+    this.otherModels = {};
+    await this.loadModels();
+    await this.loadSessionModels();
+  }
+
   /** The catalog for the backend the open session runs on (new sessions use the selected backend's). */
   get pickerModels(): ModelInfo[] {
     const runtime = this.activeSession?.backend ?? this.backend;

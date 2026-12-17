@@ -2702,6 +2702,13 @@ export interface Settings {
   defaultContext?: ContextSetting;
   /** The model and effort last used, per backend. Written by the engine, never by the Settings page. */
   lastUsed?: Partial<Record<BackendId, LastUsedChoice>>;
+  /**
+   * The models each backend may use, by reference (`provider/id`, e.g. `openrouter/deepseek/deepseek-v4.1-flash-1017`;
+   * a Copilot model is `copilot/<id>`). **Absent or empty means every model of that backend is allowed** (nobody can
+   * lock themselves out); a non-empty list is the whole catalogue its pickers offer, and no session starts or switches
+   * to a model outside it. A session already running on a model its backend stops allowing keeps running.
+   */
+  allowedModels?: Partial<Record<BackendId, string[]>>;
   /** UI preference: navigation rail collapsed. */
   hosts: string[];
   approvalPolicy: ApprovalPolicy;

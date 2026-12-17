@@ -134,6 +134,7 @@ import { MCP_SERVER_NAME, artifactMcpTools, combineMcpTools, ownMcpToolName, typ
 import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type RefSources, type SuggestOptions } from './references.js';
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
+import { allowedCatalog, allowsModel, allowedModels, coercionNote, pickAllowedModel } from './model-allow.js';
 import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
@@ -1244,7 +1245,7 @@ export class SessionHost {
     const pick = async (backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> => {
       if (backend === 'openrouter') {
         if (!piReady) return null;
-        const models = await this.#models.list().catch(() => [] as ModelInfo[]);
+        const models = allowedCatalog(this.#settings.get(), 'openrouter', await this.#models.list().catch(() => [] as ModelInfo[]));
         const found = fastestModel(models.map((model) => `${model.provider}/${model.id}`), PI_FAST_MODELS)
           ?? this.#models.defaultModelReference(models);
         return found ? { backend, ref: found } : null;
@@ -1652,15 +1653,34 @@ export class SessionHost {
     const preset = this.preset(input.presetId, cwd, scope.id);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const settingsNow = this.#settings.get();
-    const modelRef = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
+    const wanted = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
+    // Never the model the user excluded (Settings > Allowed models), whichever way it arrived: a pick, the Settings
+    // default, the one last used on this backend or a stage's own. Coercing to the first allowed model keeps the work
+    // moving where a hard error would only block it, and the log says what was dropped.
+    const offered = await this.#catalogueOf(backend);
+    const startPick = pickAllowedModel({
+      settings: settingsNow,
+      backend,
+      catalog: offered.map((entry) => `${entry.provider}/${entry.id}`),
+      wanted,
+      fallback: backend === 'copilot' ? this.#copilot.defaultModelReference() : this.#models.defaultModelReference(offered),
+    });
+    const modelRef = startPick.ref;
+    if (startPick.coercedFrom) console.warn(`[session] ${coercionNote(backend, startPick)}`);
     const model = backend === 'copilot'
-      ? this.#copilotModel(modelRef)
-      : (this.#models.find(modelRef) ?? (await this.#fallbackModel()));
+      ? this.#copilot.findModel(modelRef)
+      : this.#models.find(modelRef);
     if (!model) {
+      // Only a catalogue that loaded can say a model is missing: an empty one means the backend is not set up yet.
+      const narrowed = offered.length > 0 && allowedModels(settingsNow, backend).length > 0;
       throw fail(
         backend === 'copilot'
-          ? 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.'
-          : 'No model is available. Add an OpenRouter key in Settings.',
+          ? (narrowed
+            ? 'None of the models allowed for Copilot is installed. Check Settings > Allowed models.'
+            : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
+          : (narrowed
+            ? 'None of the models allowed for OpenRouter is in the catalogue. Check Settings > Allowed models.'
+            : 'No model is available. Add an OpenRouter key in Settings.'),
         409,
       );
     }
@@ -1890,12 +1910,6 @@ export class SessionHost {
       && (last?.contextLimit ?? null) === contextLimit
       && (last?.contextTier ?? null) === contextTier) return;
     this.#settings.save({ lastUsed: { ...this.#settings.get().lastUsed, [backend]: { model, thinking, contextLimit, contextTier } } });
-  }
-
-  async #fallbackModel(): Promise<unknown> {
-    const models = await this.#models.list();
-    const ref = this.#models.defaultModelReference(models);
-    return this.#models.find(ref);
   }
 
   async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
@@ -2140,6 +2154,15 @@ export class SessionHost {
     record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
     this.#save();
     return live;
+  }
+
+  /**
+   * What a backend's catalogue offers right now: the Copilot CLI's cached list, or PI's own (which waits for its runtime).
+   * A host that has not loaded a catalogue contributes none, and an empty catalogue judges nothing in the whitelist.
+   */
+  async #catalogueOf(backend: BackendId): Promise<ModelInfo[]> {
+    if (backend === 'copilot') return this.#copilot.cachedModels?.() ?? [];
+    return await this.#models.list().catch(() => [] as ModelInfo[]);
   }
 
   /** Resolve a model reference for a Copilot session, falling back to the CLI's current model. */
@@ -2440,12 +2463,13 @@ export class SessionHost {
     if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
     if (!this.#models.runtime) return { ...assembled, error: null };
     const settings = this.#settings.get();
+    const catalog = allowedCatalog(settings, 'openrouter', await this.#models.list().catch(() => [] as ModelInfo[]));
     const refs = [
       targetModel,
       source.backend === 'openrouter' ? source.model : null,
       settings.defaultModel,
       settings.lastUsed?.openrouter?.model,
-      this.#models.defaultModelReference(await this.#models.list().catch(() => [])),
+      this.#models.defaultModelReference(catalog),
     ].filter((ref): ref is string => typeof ref === 'string' && Boolean(ref) && !ref.startsWith('copilot/'));
     const ref = refs.find((candidate) => this.#models.find(candidate));
     if (!ref) return { ...assembled, error: null };
@@ -5337,6 +5361,8 @@ export class SessionHost {
       approvals: record.approvals ?? null,
     };
     const changes: ConfigChange[] = [];
+    /** The pick the model whitelist refused, when this call had to fall back to an allowed model. */
+    let coerceFrom: string | null = null;
     /** Every field this call changed, in the order it changed them; the trace keeps that order. */
     const recordChange = (change: ConfigChange) => changes.push(change);
     if (patch.contextLimit !== undefined || patch.contextTier !== undefined) {
@@ -5436,10 +5462,24 @@ export class SessionHost {
     if (patch.model) {
       // Resolve and apply before writing the record: a model the backend refuses must not
       // be recorded as the session's model.
-      const copilotModel = record.backend === 'copilot' ? this.#copilot.findModel(patch.model) : null;
-      if (record.backend === 'copilot' && !copilotModel) throw fail(`Model not found: ${patch.model}`);
-      const piModel = record.backend === 'copilot' ? null : this.#models.find(patch.model);
-      if (record.backend !== 'copilot' && !piModel) throw fail(`Model not found: ${patch.model}`);
+      const settingsNow = this.#settings.get();
+      const backend = record.backend ?? 'openrouter';
+      const offered = await this.#catalogueOf(backend);
+      const picked = pickAllowedModel({
+        settings: settingsNow,
+        backend,
+        catalog: offered.map((entry) => `${entry.provider}/${entry.id}`),
+        wanted: patch.model,
+      });
+      const chosen = picked.ref ?? patch.model;
+      if (picked.coercedFrom) {
+        console.warn(`[session] ${coercionNote(backend, picked)}`);
+        coerceFrom = picked.coercedFrom;
+      }
+      const copilotModel = record.backend === 'copilot' ? this.#copilot.findModel(chosen) : null;
+      if (record.backend === 'copilot' && !copilotModel) throw fail(`Model not found: ${chosen}`);
+      const piModel = record.backend === 'copilot' ? null : this.#models.find(chosen);
+      if (record.backend !== 'copilot' && !piModel) throw fail(`Model not found: ${chosen}`);
       const reference = copilotModel
         ? `copilot/${copilotModel.id}`
         : `${(piModel as { provider: string }).provider}/${(piModel as { id: string }).id}`;
@@ -5478,10 +5518,11 @@ export class SessionHost {
     // Effort reaches the open session, and PI reads the level when it builds each request, so the running
     // turn takes it too: recorded as applied now, never as pending.
     if (patch.thinking && record.thinking !== before.thinking) recordChange({ field: 'effort', from: before.thinking ?? null, to: record.thinking, applied: true });
-    if (patch.model && (record.model !== before.model || record.pendingModel)) {
+    if (patch.model && (record.model !== before.model || record.pendingModel || coerceFrom)) {
       const deferred = record.pendingModel ?? null;
       const to = deferred ?? record.model;
-      if (to && to !== before.model) recordChange({ field: 'model', from: before.model ?? null, to: to, applied: !deferred });
+      // A refused pick names itself as what was asked for, so the thread's row says why the session did not move there.
+      if (to && (to !== before.model || coerceFrom)) recordChange({ field: 'model', from: coerceFrom ?? before.model ?? null, to: to, applied: !deferred });
     }
     if ((record.contextLimit ?? null) !== before.contextLimit || (record.contextTier ?? null) !== before.contextTier) {
       const label = (limit: number | null, tier: string | null) => tier ?? (limit ? `${limit.toLocaleString('en-US')} tokens` : 'model maximum');
@@ -6133,8 +6174,9 @@ export class SessionHost {
 
   /** The models a session can be started or configured with, by backend: `provider/id` (PI) and `copilot/id`. */
   #modelRefs(backend: BackendId | 'all'): string[] {
-    const pi = backend === 'copilot' ? [] : this.#models.cached().map((model) => `${model.provider}/${model.id}`);
-    const copilot = backend === 'openrouter' ? [] : this.#copilot.cachedModels().map((model) => `copilot/${model.id}`);
+    const settings = this.#settings.get();
+    const pi = backend === 'copilot' ? [] : allowedCatalog(settings, 'openrouter', this.#models.cached()).map((model) => `${model.provider}/${model.id}`);
+    const copilot = backend === 'openrouter' ? [] : allowedCatalog(settings, 'copilot', this.#copilot.cachedModels()).map((model) => `copilot/${model.id}`);
     return [...pi.slice(0, 60), ...copilot.slice(0, 60)];
   }
 
@@ -6174,6 +6216,9 @@ export class SessionHost {
           throw new Error(`unknown model "${model}" for the PI backend; models: ${this.#modelRefs('openrouter').join(', ') || 'none'}`);
         }
         out.model = model;
+      }
+      if (!allowsModel(this.#settings.get(), backend, out.model)) {
+        throw new Error(`"${out.model}" is not one of the models allowed for ${backend === 'copilot' ? 'Copilot' : 'OpenRouter'} (Settings > Allowed models); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
       }
     }
     const effort = input.effort?.trim();

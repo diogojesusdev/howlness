@@ -20,6 +20,8 @@ afterAll(() => {
 describe('settings lastUsed', () => {
   it('merges one backend into the other instead of replacing the map', () => {
     const store = new SettingsStore();
+    // OpenRouter allows every model here: the allowed-model whitelist otherwise drops a remembered model it excludes.
+    store.save({ allowedModels: { openrouter: [] } });
     store.save({ lastUsed: { openrouter: { model: 'openrouter/a/b', thinking: 'low' } } });
     store.save({ lastUsed: { copilot: { model: 'copilot/x', thinking: null } } });
     expect(store.get().lastUsed?.openrouter?.model).toBe('openrouter/a/b');
@@ -29,6 +31,7 @@ describe('settings lastUsed', () => {
 
   it('keeps the context size with the model, and it survives a restart', () => {
     const store = new SettingsStore();
+    store.save({ allowedModels: { openrouter: [], copilot: [] } });
     store.save({ lastUsed: { openrouter: { model: 'openrouter/a/b', thinking: 'low', contextLimit: 64_000 } } });
     store.save({ lastUsed: { copilot: { model: 'copilot/x', thinking: 'high', contextLimit: null, contextTier: 'long_context' } } });
     const reloaded = new SettingsStore().get().lastUsed;

@@ -1,5 +1,6 @@
 import type { ApprovalPolicy, Preset, Settings } from '@howlness/protocol';
 import { COPILOT_ONLY } from './edition.js';
+import { dropDisallowedChoices } from './model-allow.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
 
@@ -30,6 +31,10 @@ export const DEFAULT_SETTINGS: Settings = {
   // A fresh install starts on the Copilot CLI; the deterministic mock model (dev:fake, tests) is a PI provider.
   backend: process.env.HOWLNESS_FAKE_MODEL === '1' ? 'openrouter' : 'copilot',
   copilot: { path: null },
+  // OpenRouter starts locked to the one model its owner runs, so a new session cannot slip onto a costly model by
+  // accident (the mistake this setting exists for). Copilot stays open until it is narrowed. The mock catalogue of
+  // dev:fake and the tests is not OpenRouter's, so a whitelist there would leave a picker with nothing in it.
+  allowedModels: process.env.HOWLNESS_FAKE_MODEL === '1' ? {} : { openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'] },
 };
 
 /** Per-tool merge, so setting one tool's mode keeps the others and the tool's own picked identity. */
@@ -52,6 +57,10 @@ export class SettingsStore {
     delete (this.#settings as Settings & { harness?: unknown }).harness;
     this.#settings.copilot = { path: null, ...(this.#settings.copilot ?? {}) };
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
+    // The whitelist is copied (the defaults share one object) and cleaned, and a stored default model or last used one
+    // that its backend no longer allows is dropped: a saved choice must not keep starting sessions on an excluded model.
+    this.#settings.allowedModels = { ...(this.#settings.allowedModels ?? {}) };
+    dropDisallowedChoices(this.#settings);
   }
 
   get(): Settings {
@@ -68,9 +77,14 @@ export class SettingsStore {
       resilience: { ...(this.#settings.resilience ?? {}), ...(patch.resilience ?? {}) },
       userMemory: { ...(this.#settings.userMemory ?? {}), ...(patch.userMemory ?? {}) },
       cliTools: mergeCliTools(this.#settings.cliTools, patch.cliTools),
+      // Per backend, so a patch that names one backend keeps the other's list; an empty array means all of them.
+      allowedModels: { ...(this.#settings.allowedModels ?? {}), ...(patch.allowedModels ?? {}) },
     };
     // The Copilot-only install has no other backend to choose.
     this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
+    // Narrowing a whitelist drops the default model and the last used one it now excludes, so Settings never claims a
+    // model new sessions will not start on.
+    dropDisallowedChoices(this.#settings);
     writeJson(paths.settings(), this.#settings);
     return this.#settings;
   }

@@ -20,8 +20,9 @@ import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
 import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
-import type { ContextTier, Settings } from '@howlness/protocol';
+import type { ContextTier, ModelInfo, Settings } from '@howlness/protocol';
 import SearchSelect from './SearchSelect.svelte';
+import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
 
 /** Setup (backend, hosts, Jira) opens first so a new install sees what it needs to connect. */
@@ -68,6 +69,90 @@ const modelOptions = $derived([
   })),
 ]);
 const isCopilot = $derived(backend === 'copilot');
+
+/**
+ * Allowed models (Settings > Allowed models): each backend may only start or switch a session to a model ticked here,
+ * and an empty list means every model of that backend is allowed. The engine's /api/models returns only the allowed ones
+ * for the pickers; this editor asks for the whole catalogue (?all=1), which nothing else does.
+ */
+let allowedTab = $state<'openrouter' | 'copilot' | null>(null);
+const allowedBackend = $derived<'openrouter' | 'copilot'>(allowedTab ?? (backend === 'copilot' ? 'copilot' : 'openrouter'));
+let allModels = $state<Partial<Record<'openrouter' | 'copilot', ModelInfo[]>>>({});
+let allowedFilter = $state('');
+const catalogue = $derived(allModels[allowedBackend] ?? []);
+const allowedValues = $derived(settings?.allowedModels?.[allowedBackend] ?? []);
+const allowedIsAll = $derived(allowedValues.length === 0);
+const allowedShown = $derived.by(() => {
+  const needle = allowedFilter.trim().toLowerCase();
+  const rows = catalogue.map((model) => ({ ref: `${model.provider}/${model.id}`, model }));
+  return needle ? rows.filter((row) => `${row.model.name} ${row.ref}`.toLowerCase().includes(needle)) : rows;
+});
+const catalogueRefs = $derived(catalogue.map((model) => `${model.provider}/${model.id}`));
+const allowedCount = $derived(allowedSummary(allowedValues, catalogueRefs));
+
+let catalogueLoading = $state<Partial<Record<'openrouter' | 'copilot', boolean>>>({});
+
+/**
+ * The full catalogue of one backend, for the editor only (the pickers get the allowed one from /api/models). The Copilot
+ * CLI lists its models on first use, and answers empty until it has: ask again a couple of times instead of showing an
+ * empty list for a backend that is signed in.
+ */
+async function loadCatalogue(backend: 'openrouter' | 'copilot'): Promise<void> {
+  if (allModels[backend]?.length || catalogueLoading[backend] || store.copilotOnly) return;
+  catalogueLoading = { ...catalogueLoading, [backend]: true };
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 2000));
+      const data = await api.get<{ models: ModelInfo[] }>(`/api/models?all=1&backend=${backend}`);
+      if (data.models.length) {
+        allModels = { ...allModels, [backend]: data.models };
+        return;
+      }
+    }
+  } catch {
+    // the editor shows what it has; the next open retries
+  } finally {
+    catalogueLoading = { ...catalogueLoading, [backend]: false };
+  }
+}
+$effect(() => {
+  const target = allowedBackend;
+  untrack(() => void loadCatalogue(target));
+});
+
+/** Saves one backend's list, then reloads the catalogue every picker reads so the change applies at once. */
+async function saveAllowed(backend: 'openrouter' | 'copilot', next: string[]): Promise<void> {
+  await patch({ allowedModels: { ...(settings?.allowedModels ?? {}), [backend]: next } }, 'allowedModels');
+  await store.reloadCatalogs();
+}
+
+/**
+ * One save at a time: a second tick waits for the first, so both read the list the engine really stored instead of
+ * starting from the same one (two quick ticks would otherwise lose the first).
+ */
+let allowedQueue: Promise<void> = Promise.resolve();
+
+function toggleAllowed(backend: 'openrouter' | 'copilot', reference: string, box: HTMLInputElement | null): Promise<void> {
+  allowedQueue = allowedQueue.then(async () => {
+    const current = settings?.allowedModels?.[backend] ?? [];
+    const tick = tickAllowed(current, catalogueRefs, reference);
+    // An empty list means every model allowed, so the last tick has to stay: Allow all is how a backend opens again.
+    // Nothing was stored, so the box the click emptied is put back by hand.
+    if (tick.refused) {
+      if (box) box.checked = true;
+      store.toast('warn', 'Keep at least one model allowed here. Use Allow all to let every model of this backend through again.');
+      return;
+    }
+    await saveAllowed(backend, tick.next);
+  }).catch(() => undefined);
+  return allowedQueue;
+}
+
+/** "Only this": the whole list becomes the one model, so a backend open to 300 models narrows in one click. */
+function onlyAllowed(backend: 'openrouter' | 'copilot', reference: string): Promise<void> {
+  allowedQueue = allowedQueue.then(() => saveAllowed(backend, [reference])).catch(() => undefined);
+  return allowedQueue;
+}
 const contextValue = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined) => contextSelectValue(choice ?? {}, isCopilot);
 /** Context choices of the backend in use, for the window of the model the setting is about (none: any). */
 const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string) => contextChoiceOptions({
@@ -398,6 +483,42 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {/if}
   </Card>
 
+  <Card as="section" aria-label="Allowed models" icon="lock" title="Allowed models">
+    <p class="ws-faint small">A backend may only start a session, or switch one, to a model ticked here. An empty list means every model of that backend, so nothing is locked out by accident. A session already running on a model you untick keeps running; its picker only offers the allowed ones.</p>
+    <div class="hl-row allowed-tabs" role="radiogroup" aria-label="Backend whose allowed models are listed">
+      <Button size="sm" role="radio" aria-checked={allowedBackend === 'openrouter'} class={allowedBackend === 'openrouter' ? 'on' : ''} onclick={() => (allowedTab = 'openrouter')}>OpenRouter</Button>
+      <Button size="sm" role="radio" aria-checked={allowedBackend === 'copilot'} class={allowedBackend === 'copilot' ? 'on' : ''} onclick={() => (allowedTab = 'copilot')}>Copilot CLI</Button>
+    </div>
+    {#if catalogue.length || !allowedIsAll}
+      <div class="allowed-head">
+        {#if catalogue.length}<span class="small ws-faint" aria-live="polite">{allowedCount}</span>{/if}
+        <div class="allowed-actions">
+          {#if catalogue.length}<Input type="search" bind:value={allowedFilter} placeholder="Filter models…" aria-label="Filter the model list" style="width:180px" />{/if}
+          {#if !allowedIsAll}<Button size="sm" title="Allow every model of this backend again" onclick={() => void saveAllowed(allowedBackend, [])}>Allow all</Button>{/if}
+        </div>
+      </div>
+    {/if}
+    <div class="allowed-list" role="group" aria-label="Models this backend may use">
+      {#each allowedShown as row (row.ref)}
+        <label class="allowed-row" data-tip={row.ref}>
+          <!-- Named by the model, so the row's "Only this" button does not become part of what the box is called. -->
+          <input type="checkbox" class="allowed-check" aria-label={row.model.name} checked={allowedIsAll || allowedValues.includes(row.ref)}
+            onchange={(event) => void toggleAllowed(allowedBackend, row.ref, event.currentTarget)} />
+          <span class="allowed-name">{row.model.name}</span>
+          {#if allowedIsAll || !allowedValues.includes(row.ref) || allowedValues.length > 1}
+            <Button variant="ghost" size="sm" class="allowed-only" title={`Allow only ${row.model.name}`}
+              onclick={(event) => { event.preventDefault(); void onlyAllowed(allowedBackend, row.ref); }}>Only this</Button>
+          {/if}
+          <small class="allowed-meta ws-faint">{row.ref}{row.model.contextWindow ? ` · ${fmtContext(row.model.contextWindow)}` : ''}</small>
+        </label>
+      {:else}
+        <span class="ws-faint small">{catalogueLoading[allowedBackend]
+          ? 'Reading the model list…'
+          : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : (allowedBackend === 'copilot' ? 'No Copilot models yet: check the CLI sign-in in Setup.' : 'No model catalogue yet: add an OpenRouter key in Setup.')}</span>
+      {/each}
+    </div>
+  </Card>
+
   <Card as="section" aria-label="Runbook generator" icon="file-text" title="Runbook generator">
     <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and context size. An empty choice keeps what each one uses today.</p>
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
@@ -462,6 +583,19 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 </div>
 
 <style>
+  .allowed-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .allowed-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
+  .allowed-list { display: grid; max-height: 240px; overflow: auto; }
+  .allowed-row { display: flex; gap: 8px; align-items: center; padding: 2px 6px; cursor: pointer; }
+  .allowed-row:hover { background: var(--surface-hover); }
+  .allowed-check { margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
+  .allowed-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Revealed on the row it acts on, like the rail's own row actions. `:global` because the class is on the kit Button,
+     a child component: a scoped selector would not reach it. */
+  .allowed-row :global(.allowed-only) { flex: none; opacity: 0; }
+  .allowed-row:hover :global(.allowed-only), .allowed-row:focus-within :global(.allowed-only) { opacity: 1; }
+  .allowed-meta { flex: none; max-width: 55%; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
   /* A compact page. The rows start at the top: this is a `display: grid` that fills the scroll area, and with the
      default `align-content` its rows stretched with the window height, so one 14px gap turned into 100px of dead space
      between the header, the tab strip and each card. Everything below is what is left of the space. */

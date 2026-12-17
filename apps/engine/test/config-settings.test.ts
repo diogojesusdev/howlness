@@ -46,3 +46,68 @@ describe('settings files written by older versions', () => {
     expect(written.defaultPresetId).toBe('explorer');
   });
 });
+
+describe('the allowed-model whitelist', () => {
+  it('starts an install on the one OpenRouter model, and leaves Copilot open', () => {
+    fs.writeFileSync(paths.settings(), JSON.stringify({}));
+    const store = new SettingsStore();
+    const { allowedModels } = store.get();
+    // The mock catalogue of dev:fake and the tests is not OpenRouter's, so a whitelist would leave nothing to pick.
+    expect(allowedModels).toEqual(process.env.HOWLNESS_FAKE_MODEL === '1' ? {} : { openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'] });
+    expect(allowedModels?.copilot).toBeUndefined();
+  });
+
+  it('drops a saved default model and last used model the whitelist excludes, and keeps the rest', () => {
+    fs.writeFileSync(paths.settings(), JSON.stringify({
+      defaultModel: 'openrouter/anthropic/claude-sonnet-5.5',
+      lastUsed: { openrouter: { model: 'openrouter/anthropic/claude-sonnet-5.5', thinking: 'high' }, copilot: { model: 'copilot/auto', thinking: 'low' } },
+      allowedModels: { openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'], copilot: ['copilot/auto'] },
+    }));
+    const store = new SettingsStore();
+    expect(store.get().defaultModel).toBeNull();
+    expect(store.get().lastUsed?.openrouter).toEqual({ model: null, thinking: 'high' });
+    expect(store.get().lastUsed?.copilot).toEqual({ model: 'copilot/auto', thinking: 'low' });
+    // Saving another field writes the migrated choices, so the file agrees with what new sessions do.
+    store.save({ defaultThinking: 'low' });
+    const written = JSON.parse(fs.readFileSync(paths.settings(), 'utf8')) as { defaultModel: string | null; lastUsed?: { openrouter?: { model: string | null } } };
+    expect(written.defaultModel).toBeNull();
+    expect(written.lastUsed?.openrouter?.model).toBeNull();
+  });
+
+  it('keeps a saved default model the whitelist allows, and every choice of an open backend', () => {
+    fs.writeFileSync(paths.settings(), JSON.stringify({
+      defaultModel: 'openrouter/deepseek/deepseek-v4.1-flash-1017',
+      allowedModels: { openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'] },
+    }));
+    expect(new SettingsStore().get().defaultModel).toBe('openrouter/deepseek/deepseek-v4.1-flash-1017');
+    fs.writeFileSync(paths.settings(), JSON.stringify({ defaultModel: 'openrouter/anthropic/claude-sonnet-5.5', allowedModels: { openrouter: [] } }));
+    expect(new SettingsStore().get().defaultModel).toBe('openrouter/anthropic/claude-sonnet-5.5');
+  });
+
+  it('drops a default model the whitelist a patch narrows no longer allows', () => {
+    fs.writeFileSync(paths.settings(), JSON.stringify({
+      defaultModel: 'openrouter/anthropic/claude-sonnet-5.5',
+      lastUsed: { openrouter: { model: 'openrouter/anthropic/claude-sonnet-5.5', thinking: 'high' } },
+      // An open backend keeps the choice it was given.
+      allowedModels: { openrouter: [] },
+    }));
+    const store = new SettingsStore();
+    expect(store.get().defaultModel).toBe('openrouter/anthropic/claude-sonnet-5.5');
+    // Narrowing to another model takes the saved default and the remembered one with it, so Settings does not keep
+    // claiming a start model the engine coerces away from.
+    store.save({ allowedModels: { openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'] } });
+    expect(store.get().defaultModel).toBeNull();
+    expect(store.get().lastUsed?.openrouter?.model).toBeNull();
+    // Allowing everything again leaves a choice made afterwards alone.
+    store.save({ allowedModels: { openrouter: [] }, defaultModel: 'openrouter/anthropic/claude-sonnet-5.5' });
+    expect(store.get().defaultModel).toBe('openrouter/anthropic/claude-sonnet-5.5');
+  });
+
+  it('merges a whitelist patch per backend, so saving one list keeps the other', () => {
+    fs.writeFileSync(paths.settings(), JSON.stringify({ allowedModels: { openrouter: ['openrouter/a/b'], copilot: ['copilot/auto'] } }));
+    const store = new SettingsStore();
+    store.save({ allowedModels: { openrouter: [] } });
+    expect(store.get().allowedModels).toEqual({ openrouter: [], copilot: ['copilot/auto'] });
+    expect(JSON.parse(fs.readFileSync(paths.settings(), 'utf8')).allowedModels).toEqual({ openrouter: [], copilot: ['copilot/auto'] });
+  });
+});

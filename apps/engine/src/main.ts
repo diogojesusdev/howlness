@@ -2,13 +2,14 @@ import './runtime.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
+import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
 import { REF_GROUPS, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
 import { SettingsStore, keyHint, openRouterKey } from './config.js';
+import { allowedCatalog } from './model-allow.js';
 import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
@@ -240,7 +241,9 @@ async function main(): Promise<void> {
     scopes: scopes.list(),
     sessions: sessions.summaries(),
     runs: await runs.list(scopes.list().map((scope) => scope.id)),
-    models: settings.get().backend === 'copilot' ? copilot.cachedModels() : models.cached(),
+    // The catalogue every picker reads: only the models the backend allows (see Settings.allowedModels). The Settings
+    // editor asks /api/models?all=1 for the full one, and nothing else does.
+    models: allowedCatalog(settings.get(), settings.get().backend, settings.get().backend === 'copilot' ? copilot.cachedModels() : models.cached()),
     presets: sessions.presets(),
     // Read from small per-scope files: cheap enough for the Capabilities tab's badge on every state read.
     capabilityOverrides: Object.fromEntries(scopes.list().map((scope) => [scope.id, scopeOverrideCount(scope.id)])),
@@ -256,8 +259,12 @@ async function main(): Promise<void> {
     })
     .get('/api/models', async ({ url }) => {
       // An open session keeps the backend it started on, so its picker may need the other catalog.
-      const wanted = COPILOT_ONLY ? 'copilot' : url.searchParams.get('backend') || settings.get().backend;
-      return { models: wanted === 'copilot' ? await copilot.listModels() : await models.list() };
+      const asked = url.searchParams.get('backend');
+      const wanted: BackendId = COPILOT_ONLY ? 'copilot' : asked === 'copilot' || asked === 'openrouter' ? asked : settings.get().backend;
+      const catalog = wanted === 'copilot' ? await copilot.listModels() : await models.list();
+      // A picker only offers what the backend allows; the whitelist editor needs the whole catalogue to tick in.
+      if (url.searchParams.get('all') === '1') return { models: catalog };
+      return { models: allowedCatalog(settings.get(), wanted, catalog) };
     })
     .get('/api/copilot/status', async () => copilot.status(true))
     // `scopeId` asks for one workspace's answer (its overrides on top of Configure); the Configure page leaves it out.
