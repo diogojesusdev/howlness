@@ -322,7 +322,7 @@ export class StageRunner {
     const generator = stage.name === 'Local env' || stage.name === 'Feature env' ? settings.runbookGenerator : undefined;
     // A session has one context kind: Copilot a tier, PI a token limit. The other one is dropped, not an error.
     const copilot = settings.backend === 'copilot';
-    const fromGenerator = contextOfSetting(generator, copilot ? 'copilot' : 'openrouter');
+    const fromGenerator = contextOfSetting(generator, settings.backend);
     const contextTier = copilot ? (input.contextTier ?? fromGenerator.contextTier ?? picks.contextTier) : undefined;
     const contextLimit = copilot ? undefined : (input.contextLimit !== undefined ? input.contextLimit : fromGenerator.contextLimit !== undefined ? fromGenerator.contextLimit : picks.contextLimit);
     let refusal = this.refusal(stage, change, sessions, false, scope);

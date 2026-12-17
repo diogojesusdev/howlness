@@ -80,7 +80,7 @@ function when(value: unknown): HookWhen | undefined {
   if (kinds?.length) out.sessionKinds = kinds;
   const agents = list(raw.agents);
   if (agents) out.agents = agents;
-  const backends = list(raw.backends)?.filter((backend): backend is BackendId => backend === 'openrouter' || backend === 'copilot');
+  const backends = list(raw.backends)?.filter((backend): backend is BackendId => backend === 'openrouter' || backend === 'deepseek' || backend === 'copilot');
   if (backends?.length) out.backends = backends;
   const textMatches = text(raw.textMatches);
   if (textMatches) out.textMatches = textMatches;

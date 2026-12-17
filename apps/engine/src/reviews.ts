@@ -304,7 +304,7 @@ export class ReviewStore {
     const review = this.get(id);
     if (kind !== 'single' && kind !== 'complex') throw fail('The kind of review must be "single" or "complex"');
     if (configuration) {
-      if (configuration.backend !== undefined && !['copilot', 'openrouter'].includes(configuration.backend)) throw fail('Unknown review backend.');
+      if (configuration.backend !== undefined && !['copilot', 'openrouter', 'deepseek'].includes(configuration.backend)) throw fail('Unknown review backend.');
       for (const key of ['presetId', 'model', 'thinking'] as const) {
         if (configuration[key] !== undefined && (typeof configuration[key] !== 'string' || !configuration[key]?.trim())) throw fail(`Invalid review ${key}.`);
       }

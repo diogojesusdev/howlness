@@ -9,7 +9,7 @@ import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Popover from '../ui/Popover.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
-import type { ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
+import type { BackendId, ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
 import { insertToken } from '../promptRefs';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
@@ -1099,9 +1099,9 @@ const lead = $derived(session ? leadRole(session) : null);
  */
 const switchTarget = $derived.by(() => {
   if (!session || lead || session.kind !== 'work' || session.parentId || session.hookRun) return null;
-  const app = (store.app?.settings.backend ?? 'openrouter') as 'openrouter' | 'copilot';
+  const app = (store.app?.settings.backend ?? 'openrouter') as BackendId;
   if ((session.backend ?? 'openrouter') === app) return null;
-  return { id: app, label: app === 'copilot' ? 'GitHub Copilot CLI' : 'OpenRouter (PI)' };
+  return { id: app, label: app === 'copilot' ? 'GitHub Copilot CLI' : app === 'deepseek' ? 'DeepSeek (PI)' : 'OpenRouter (PI)' };
 });
 /** Whether a lead's launched sessions are unfolded: its toggle is on the role line, its rows in the strip below. */
 let launchedOpen = $state(false);

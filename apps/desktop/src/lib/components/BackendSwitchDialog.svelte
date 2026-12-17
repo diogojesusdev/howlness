@@ -19,7 +19,7 @@ import Spinner from './Spinner.svelte';
  */
 let { open, session, onClose }: { open: boolean; session: SessionSummary; onClose: () => void } = $props();
 
-const LABELS: Record<BackendId, string> = { openrouter: 'OpenRouter (PI)', copilot: 'GitHub Copilot CLI' };
+const LABELS: Record<BackendId, string> = { openrouter: 'OpenRouter (PI)', deepseek: 'DeepSeek (PI)', copilot: 'GitHub Copilot CLI' };
 /** The backend the app itself runs new sessions on: the one that differs from this session's own. */
 const target = $derived<BackendId>((store.app?.settings.backend ?? 'openrouter') as BackendId);
 
@@ -92,7 +92,7 @@ async function submit() {
           <p class="bs-note" role="status">
             {target === 'copilot'
               ? 'No Copilot model is available. Check the Copilot CLI sign-in in Settings › Setup › Agentic Backend.'
-              : 'No OpenRouter model is available. Add a key, or allow a model, in Settings › Setup › Agentic Backend.'}
+              : `No ${target === 'deepseek' ? 'DeepSeek' : 'OpenRouter'} model is available. Add a key, or allow a model, in Settings › Setup › Agentic Backend.`}
           </p>
         {:else}
           <Field label="Model" hint="Only the models this backend allows are listed.">

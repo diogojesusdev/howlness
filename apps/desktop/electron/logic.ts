@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { NotificationRef } from '@howlness/protocol';
-import { KEY_REFUSED_ENV, checkOpenRouterKey } from '../src/lib/keyShape.js';
+import { DEEPSEEK_KEY_REFUSED_ENV, KEY_REFUSED_ENV, checkDeepSeekKey, checkOpenRouterKey } from '../src/lib/keyShape.js';
 
 /**
  * Pure helpers of the desktop shell: nothing here imports `electron`, so vitest
@@ -217,6 +217,8 @@ export interface LaunchInput {
   /** Dev launcher: a bundle of the engine sources (rebuilt on change) that starts faster than running them through tsx. */
   devEngine?: string | null;
   apiKey: string | null;
+  /** The stored DeepSeek key; omitted by callers that have none (the engine then uses its own environment). */
+  deepseekKey?: string | null;
   /** The shell's own environment, so the engine keeps PATH/APPDATA and developer switches such as HOWLNESS_FAKE_MODEL. */
   env?: NodeJS.ProcessEnv;
 }
@@ -239,6 +241,13 @@ export function buildLaunch(input: LaunchInput): LaunchSpec {
     const shape = checkOpenRouterKey(stored);
     if (shape.ok) env.OPENROUTER_API_KEY = shape.key;
     else env[KEY_REFUSED_ENV] = JSON.stringify({ foreign: shape.foreign });
+  }
+  // The same for the DeepSeek key: a value that cannot be one is described, never handed over as `DEEPSEEK_API_KEY`.
+  const deepStored = input.deepseekKey?.trim() ?? '';
+  if (deepStored) {
+    const shape = checkDeepSeekKey(deepStored);
+    if (shape.ok) env.DEEPSEEK_API_KEY = shape.key;
+    else env[DEEPSEEK_KEY_REFUSED_ENV] = JSON.stringify({ foreign: shape.foreign });
   }
   if (input.homeDir) env.HOWLNESS_HOME = input.homeDir;
 

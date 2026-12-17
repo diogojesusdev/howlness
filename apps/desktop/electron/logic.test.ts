@@ -223,6 +223,21 @@ describe('how the engine is launched', () => {
     expect(JSON.parse(spec.env.HOWLNESS_OPENROUTER_KEY_REFUSED ?? '{}').foreign).toBeNull();
   });
 
+  it('hands a stored DeepSeek key over as the DeepSeek key, on its own variable', () => {
+    const deepseek = `sk-${'0123456789abcdef'.repeat(2)}`;
+    const spec = buildLaunch({ ...base, packaged: true, apiKey: null, deepseekKey: deepseek });
+    expect(spec.env.DEEPSEEK_API_KEY).toBe(deepseek);
+    expect(spec.env.OPENROUTER_API_KEY).toBeUndefined();
+    expect(spec.env.HOWLNESS_DEEPSEEK_KEY_REFUSED).toBeUndefined();
+  });
+
+  it('never hands a stored key from another service over as the DeepSeek key', () => {
+    const spec = buildLaunch({ ...base, packaged: true, apiKey: null, deepseekKey: 'sk-or-v1-abcdef0123456789' });
+    expect(spec.env.DEEPSEEK_API_KEY).toBeUndefined();
+    const described = JSON.parse(spec.env.HOWLNESS_DEEPSEEK_KEY_REFUSED ?? '{}') as { foreign?: { what?: string; prefix?: string } };
+    expect(described.foreign).toEqual({ what: 'an OpenRouter key', prefix: 'sk-or-' });
+  });
+
   it("starts the dev launcher's engine bundle when there is one", () => {
     const spec = buildLaunch({ ...base, packaged: false, apiKey: null, devEngine: '/repo/.dev-cache/engine.mjs' });
     expect(spec.args).toEqual(['/repo/.dev-cache/engine.mjs']);

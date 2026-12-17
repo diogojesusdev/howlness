@@ -1,4 +1,5 @@
 import type { BackendId, Settings } from '@howlness/protocol';
+import { PI_BACKENDS, backendOfModel } from './backends.js';
 
 /**
  * The allowed-model whitelist (`Settings.allowedModels`): which models each backend may use. An empty or absent list
@@ -89,12 +90,14 @@ export function coercionNote(backend: BackendId, picked: PickedModel): string | 
 export function dropDisallowedChoices(settings: Settings): boolean {
   let changed = false;
   const narrow = (backend: BackendId): string[] => allowedModels(settings, backend);
-  const openRouter = narrow('openrouter');
-  if (settings.defaultModel && openRouter.length && !openRouter.includes(settings.defaultModel)) {
-    settings.defaultModel = null;
-    changed = true;
+  if (settings.defaultModel) {
+    const allowed = narrow(backendOfModel(settings.defaultModel));
+    if (allowed.length && !allowed.includes(settings.defaultModel)) {
+      settings.defaultModel = null;
+      changed = true;
+    }
   }
-  for (const backend of ['openrouter', 'copilot'] as const) {
+  for (const backend of [...PI_BACKENDS, 'copilot'] as const) {
     const allowed = narrow(backend);
     const last = settings.lastUsed?.[backend];
     if (!allowed.length || !last?.model || allowed.includes(last.model)) continue;

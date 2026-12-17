@@ -15,7 +15,7 @@ Companion doc: [GAP-ANALYSIS.md](GAP-ANALYSIS.md) (Copilot CLI → PI, feature b
 | D2 | Engine integration | PI **SDK in-process**, pinned npm version, behind a thin adapter; our behaviour lives in PI extensions + custom tools |
 | D3 | UI stack | **Vite + Svelte 5 + TypeScript** SPA |
 | D4 | Shell / distribution | ~~Tauri 2~~ → **Electron desktop app** (Windows first, revised 2026-12-09: [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md)), supervising the Node engine as a child process |
-| D5 | Providers | **OpenRouter (PI) is the default; an optional GitHub Copilot CLI backend is selected in Settings** (revisited 2026-12-08, see [COPILOT-BACKEND.md](COPILOT-BACKEND.md)); the provider layer stays generic so another provider is a local change |
+| D5 | Providers | **OpenRouter (PI) is the default; DeepSeek is a second in-process PI provider (its own backend and key); an optional GitHub Copilot CLI backend is selected in Settings** (revisited 2026-12-08, see [COPILOT-BACKEND.md](COPILOT-BACKEND.md); DeepSeek added 2026-12-17 on the same PI loop) |
 | D6 | Credentials | OS-encrypted key file via Electron `safeStorage` (was Windows Credential Manager under Tauri; revised 2026-12-09) |
 | D7 | Feature scope | Every Workspace-tab capability **except Jira and Figma**; **PR Reviews included** |
 | D8 | Engine changes expected | prompts, tools, providers, agent loop/compaction/retries, session storage → adapter seams + a documented local-package path to a patched PI |

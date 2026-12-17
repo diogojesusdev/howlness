@@ -30,4 +30,22 @@ describe('hook model routing', () => {
       .resolves.toEqual({ backend: 'openrouter', ref: 'openrouter/example' });
     expect(pick).toHaveBeenCalledExactlyOnceWith('openrouter');
   });
+
+  it('routes an explicit DeepSeek model to the DeepSeek backend, on a DeepSeek session too', async () => {
+    const pick = vi.fn();
+    await expect(selectHookModel('deepseek/deepseek-flash', 'deepseek', pick))
+      .resolves.toEqual({ backend: 'deepseek', ref: 'deepseek/deepseek-flash' });
+    await expect(selectHookModel('deepseek/deepseek-v4-pro', 'openrouter', pick))
+      .resolves.toEqual({ backend: 'deepseek', ref: 'deepseek/deepseek-v4-pro' });
+    expect(pick).not.toHaveBeenCalled();
+  });
+
+  it('prefers the DeepSeek session\'s own backend for auto, then OpenRouter', async () => {
+    const pick = vi.fn(async (backend: string) => backend === 'openrouter'
+      ? { backend: 'openrouter' as const, ref: 'openrouter/example' }
+      : null);
+    await expect(selectHookModel('auto', 'deepseek', pick))
+      .resolves.toEqual({ backend: 'openrouter', ref: 'openrouter/example' });
+    expect(pick.mock.calls.map((call) => call[0])).toEqual(['deepseek', 'openrouter']);
+  });
 });

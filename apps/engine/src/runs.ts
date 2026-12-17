@@ -244,7 +244,7 @@ export class RunManager {
       + `\n\n${runInstruction(dir, scope)}`;
     const settings = this.#settings();
     const generator = settings?.runbookGenerator;
-    const context = contextOfSetting(generator, settings?.backend === 'copilot' ? 'copilot' : 'openrouter');
+    const context = contextOfSetting(generator, settings?.backend ?? 'openrouter');
     await this.#sessions.create({
       scope,
       title: `Run ${scope.label}`,

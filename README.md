@@ -3,8 +3,9 @@
 A desktop app for working with coding agents. Run long-lived agent sessions in your own repos and folders, approve what
 they do, review pull requests with them, and keep the whole conversation, cost and context in one window.
 
-It is built on [PI](https://github.com/earendil-works/pi) with OpenRouter models, and a session can instead run on the
-locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works too); Windows is the most tested.
+It is built on [PI](https://github.com/earendil-works/pi) with OpenRouter or DeepSeek models, and a session can instead
+run on the locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works too); Windows is the most
+tested.
 
 ![A session in a project: streaming markdown, a diagram and the session rail](docs/images/chat.png)
 
@@ -63,8 +64,8 @@ locally installed **GitHub Copilot CLI**. Runs on Windows and macOS (Linux works
 **OpenSpec** — a folder with `openspec/` gets a change workflow: propose, apply and archive steps, checks, a local
 environment panel and per-change cost and retrospective.
 
-**Desktop shell** — Electron window with tray and native notifications; the OpenRouter key is encrypted with the OS
-(`safeStorage`); the engine runs as a supervised child process on loopback with a per-launch token.
+**Desktop shell** — Electron window with tray and native notifications; the OpenRouter and DeepSeek keys are encrypted
+with the OS (`safeStorage`); the engine runs as a supervised child process on loopback with a per-launch token.
 
 ## Install
 
@@ -88,7 +89,8 @@ Design: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 ## Requirements
 
 - **Windows 10/11 or macOS** (Linux works, less tested). Status and open items: [docs/CROSS-PLATFORM.md](docs/CROSS-PLATFORM.md).
-- **An OpenRouter API key** (Settings → OpenRouter), stored encrypted with the OS and never written to a config file.
+- **An OpenRouter or DeepSeek API key** (Settings → Setup → Agentic Backend), stored encrypted with the OS and never
+  written to a config file. Pick the matching backend; sessions use its own models.
 - Optional: the **GitHub Copilot CLI**, signed in with `copilot login`, for the Copilot backend
   ([design and limits](docs/COPILOT-BACKEND.md)).
 - Optional: **`gh`** signed in, for pull-request status and reviews.

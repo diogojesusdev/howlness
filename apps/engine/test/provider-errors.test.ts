@@ -45,6 +45,16 @@ describe('friendlyProviderError', () => {
     expect(friendlyProviderError('429 rate limited, retry later', 'sk-or-v1-abc')).toBe('429 rate limited, retry later');
     expect(friendlyProviderError('socket hang up', 'ghp_abc')).toBe('socket hang up');
   });
+
+  it('names DeepSeek when that provider refused the key', () => {
+    const deepseek = `sk-${'0123456789abcdef'.repeat(2)}`;
+    const rejected = friendlyProviderError(OPENROUTER_401, deepseek, 'deepseek');
+    expect(rejected).toContain('DeepSeek rejected the API key');
+    expect(rejected).toContain('Settings');
+    expect(rejected).not.toContain(deepseek);
+    expect(friendlyProviderError(OPENROUTER_401, 'sk-or-v1-0123456789abcdef', 'deepseek')).toContain('not a DeepSeek key');
+    expect(friendlyProviderError(OPENROUTER_401, null, 'deepseek')).toContain('no API key');
+  });
 });
 
 describe('keyHint', () => {

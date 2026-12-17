@@ -3,15 +3,16 @@
  * Plain TypeScript types — no runtime dependencies.
  */
 
-import type { OpenRouterKeyProblem } from './keys.js';
+import type { DeepSeekKeyProblem, OpenRouterKeyProblem } from './keys.js';
 
 export type ScopeKind = 'repo' | 'folder';
 
 /**
- * Which agent loop runs a session. OpenRouter (PI) is the default; the Copilot
- * backend drives the locally installed GitHub Copilot CLI over ACP.
+ * Which agent backend runs a session. OpenRouter and DeepSeek both run in-process on PI; DeepSeek is billed and
+ * authenticated directly instead of through OpenRouter. The Copilot backend drives the locally installed GitHub
+ * Copilot CLI over ACP.
  */
-export type BackendId = 'openrouter' | 'copilot';
+export type BackendId = 'openrouter' | 'deepseek' | 'copilot';
 
 /** What a backend can do, so the UI never offers a control that cannot work. */
 export interface BackendCapabilities {
@@ -2779,6 +2780,12 @@ export interface AppState {
    * handed to OpenRouter, so this is where the user has to hear about it, not from a failed turn.
    */
   openrouterKeyProblem?: OpenRouterKeyProblem | null;
+  /** True when the engine has a usable DeepSeek key (it runs the DeepSeek provider through the same PI loop). */
+  deepseek?: boolean;
+  /** Non-secret fingerprint of the DeepSeek key in use (prefix and last 4), never the key itself. */
+  deepseekKeyHint?: string | null;
+  /** Why the DeepSeek key this engine can see cannot be used; null or absent when it is usable or there is none. */
+  deepseekKeyProblem?: DeepSeekKeyProblem | null;
   /** True when the engine runs with the built-in mock provider (no real key needed). */
   mock?: boolean;
   /** The backend new sessions use. */
@@ -2824,10 +2831,11 @@ export interface Settings {
   /** The model and effort last used, per backend. Written by the engine, never by the Settings page. */
   lastUsed?: Partial<Record<BackendId, LastUsedChoice>>;
   /**
-   * The models each backend may use, by reference (`provider/id`, e.g. `openrouter/deepseek/deepseek-v4.1-flash-1017`;
-   * a Copilot model is `copilot/<id>`). **Absent or empty means every model of that backend is allowed** (nobody can
-   * lock themselves out); a non-empty list is the whole catalogue its pickers offer, and no session starts or switches
-   * to a model outside it. A session already running on a model its backend stops allowing keeps running.
+   * The models each backend may use, by reference (`provider/id`, e.g. `openrouter/deepseek/deepseek-v4.1-flash-1017`
+   * or `deepseek/deepseek-flash`; a Copilot model is `copilot/<id>`). **Absent or empty means every model of that
+   * backend is allowed** (nobody can lock themselves out); a non-empty list is the whole catalogue its pickers offer,
+   * and no session starts or switches to a model outside it. A session already running on a model its backend stops
+   * allowing keeps running.
    */
   allowedModels?: Partial<Record<BackendId, string[]>>;
   /** UI preference: navigation rail collapsed. */
@@ -2835,7 +2843,7 @@ export interface Settings {
   approvalPolicy: ApprovalPolicy;
   theme: 'dark' | 'light';
   searchRoots: string[];
-  /** Which agent loop new sessions use. OpenRouter (PI) is the default. */
+  /** Which agent backend new sessions use. OpenRouter (PI) is the default. */
   backend: BackendId;
   /** GitHub Copilot CLI options. */
   copilot?: CopilotSettings;
@@ -3194,6 +3202,8 @@ export interface DesktopBridge {
   setCounts(waiting: number, running: number): void;
   /** Stores the OpenRouter key encrypted by the OS; an empty key removes it. */
   setApiKey(key: string): Promise<void>;
+  /** Stores the DeepSeek key encrypted by the OS; an empty key removes it. */
+  setDeepSeekKey(key: string): Promise<void>;
   pickFolder(): Promise<string | null>;
   openExternal(url: string): Promise<void>;
   /** `ref` names the session a click should open; a notification without one only brings the window forward. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkOpenRouterKey, openRouterKeyProblemText } from './keyShape';
+import { checkDeepSeekKey, checkOpenRouterKey, deepSeekKeyProblemText, openRouterKeyProblemText } from './keyShape';
 
 describe('checkOpenRouterKey', () => {
   it('accepts a real OpenRouter key, with or without surrounding whitespace', () => {
@@ -55,5 +55,44 @@ describe('checkOpenRouterKey', () => {
     );
     const shape = checkOpenRouterKey('sk-ant-api03-abcdef');
     if (!shape.ok) expect(shape.reason).toBe(openRouterKeyProblemText(shape.foreign));
+  });
+});
+
+describe('checkDeepSeekKey', () => {
+  it('accepts a DeepSeek-shaped key, with or without surrounding whitespace', () => {
+    expect(checkDeepSeekKey(`sk-${'0123456789abcdef'.repeat(2)}`)).toEqual({ ok: true, key: `sk-${'0123456789abcdef'.repeat(2)}` });
+    expect(checkDeepSeekKey(`  sk-${'0123456789abcdef'.repeat(2)}\n`)).toEqual({ ok: true, key: `sk-${'0123456789abcdef'.repeat(2)}` });
+  });
+
+  it('names the provider of a key from somewhere else', () => {
+    const cases: Array<[string, string]> = [
+      ['sk-or-v1-abcdef0123456789', 'OpenRouter'],
+      ['ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'GitHub token'],
+      ['sk-ant-api03-abcdefghijklmnop', 'Anthropic'],
+      ['sk-proj-abcdefghijklmnopqrstuv', 'OpenAI'],
+    ];
+    for (const [key, what] of cases) {
+      const result = checkDeepSeekKey(key);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toContain(what);
+    }
+  });
+
+  it('rejects anything that is not a long sk- key, and never echoes it', () => {
+    const short = checkDeepSeekKey('sk-short');
+    expect(short.ok).toBe(false);
+    if (!short.ok) expect(short.reason).toContain('sk-');
+    const spaced = checkDeepSeekKey('sk-0123456789 abcdef0123456789abcdef');
+    expect(spaced.ok).toBe(false);
+    const long = checkDeepSeekKey('ghp_SECRETSECRETSECRET0123456789');
+    if (!long.ok) expect(long.reason).not.toContain('SECRET');
+  });
+
+  it('says where to replace it, in the one sentence every surface uses', () => {
+    expect(deepSeekKeyProblemText({ what: 'an OpenRouter key', prefix: 'sk-or-' })).toBe(
+      'That looks like an OpenRouter key, not a DeepSeek key. DeepSeek keys start with "sk-". Replace it in Settings → Setup → Agentic Backend.',
+    );
+    const shape = checkDeepSeekKey('sk-or-v1-abcdef0123456789');
+    if (!shape.ok) expect(shape.reason).toBe(deepSeekKeyProblemText(shape.foreign));
   });
 });

@@ -990,7 +990,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
         <Field label="Context size"><Select options={[{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long context (if supported)' }]} value={reviewContext} onchange={(next) => { reviewContext = next as typeof reviewContext; }} ariaLabel="Review context size" /></Field>
       {/if}
     </div>
-    <p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge.</p>
+<p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : store.backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge.</p>
     <div class="hl-row" style="justify-content:flex-end">
       <Button onclick={() => setupDialog.close()}>Cancel</Button>
       <Button variant="send" type="submit" disabled={busy === 'start' || !!activeRun || !reviewAgent}>{#if busy === 'start'}<Spinner size={13} />{/if}{busy === 'start' ? 'Starting…' : 'Start review'}</Button>

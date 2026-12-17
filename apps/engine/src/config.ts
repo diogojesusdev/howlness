@@ -1,10 +1,15 @@
 import {
+  checkDeepSeekKey,
   checkOpenRouterKey,
+  DEEPSEEK_KEY_REFUSED_ENV,
+  deepSeekKeyProblemText,
   KEY_REFUSED_ENV,
   openRouterKeyProblemText,
+  type ApiKeyProblem,
+  type ApiKeyShape,
   type ApprovalPolicy,
+  type BackendId,
   type ForeignKey,
-  type OpenRouterKeyProblem,
   type Preset,
   type Settings,
 } from '@howlness/protocol';
@@ -14,10 +19,11 @@ import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
 
 /**
- * The OpenRouter key this process may use, and what is wrong with a value it was given instead.
+ * The provider key this process may use, and what is wrong with a value it was given instead.
  *
- * Read once, at the first question: a value that cannot be an OpenRouter key is taken out of the environment there and
- * then, because PI (and any shell command an agent runs) would otherwise read `OPENROUTER_API_KEY` itself and send it.
+ * Read once, at the first question: a value that cannot be a key for its provider is taken out of the environment
+ * there and then, because PI (and any shell command an agent runs) would otherwise read the variable itself and send
+ * it. OpenRouter and DeepSeek each have their own variable (`OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`).
  */
 interface KeyState {
   /** The key to send, or null. */
@@ -25,16 +31,40 @@ interface KeyState {
   /** The fingerprint of the value that is present, usable or not (null: none). */
   hint: string | null;
   /** Why the value present cannot be used, or null. */
-  problem: OpenRouterKeyProblem | null;
+  problem: ApiKeyProblem | null;
 }
 
-let keyState: KeyState | null = null;
+interface KeySource {
+  /** The variable PI reads for this provider. */
+  env: string;
+  /** The variable the desktop shell describes a stored key it refused in. */
+  refusedEnv: string;
+  check: (raw: unknown) => ApiKeyShape;
+  problemText: (foreign: ForeignKey | null) => string;
+  state: KeyState | null;
+}
+
+const OPENROUTER: KeySource = {
+  env: 'OPENROUTER_API_KEY',
+  refusedEnv: KEY_REFUSED_ENV,
+  check: checkOpenRouterKey,
+  problemText: openRouterKeyProblemText,
+  state: null,
+};
+
+const DEEPSEEK: KeySource = {
+  env: 'DEEPSEEK_API_KEY',
+  refusedEnv: DEEPSEEK_KEY_REFUSED_ENV,
+  check: checkDeepSeekKey,
+  problemText: deepSeekKeyProblemText,
+  state: null,
+};
 
 /** The stored key the desktop shell refused to hand over, as it described it (`KEY_REFUSED_ENV`). Never the key. */
-function refusedStoredKey(): { foreign: ForeignKey | null } | null {
-  const raw = process.env[KEY_REFUSED_ENV];
+function refusedStoredKey(name: string): { foreign: ForeignKey | null } | null {
+  const raw = process.env[name];
   if (raw === undefined) return null;
-  delete process.env[KEY_REFUSED_ENV];
+  delete process.env[name];
   try {
     const parsed = JSON.parse(raw) as { foreign?: Partial<ForeignKey> | null };
     const foreign = parsed?.foreign;
@@ -45,47 +75,68 @@ function refusedStoredKey(): { foreign: ForeignKey | null } | null {
   }
 }
 
-function currentKeyState(): KeyState {
-  if (keyState) return keyState;
+function currentKeyState(source: KeySource): KeyState {
+  if (source.state) return source.state;
   // Read (and drop) the shell's description first, whatever this process ends up using.
-  const refused = refusedStoredKey();
-  const given = process.env.OPENROUTER_API_KEY?.trim() ?? '';
-  const shape = given ? checkOpenRouterKey(given) : null;
+  const refused = refusedStoredKey(source.refusedEnv);
+  const given = process.env[source.env]?.trim() ?? '';
+  const shape = given ? source.check(given) : null;
   if (shape?.ok) {
-    process.env.OPENROUTER_API_KEY = shape.key;
-    keyState = { key: shape.key, hint: keyHint(shape.key), problem: null };
-    return keyState;
+    process.env[source.env] = shape.key;
+    source.state = { key: shape.key, hint: keyHint(shape.key), problem: null };
+    return source.state;
   }
   if (shape) {
-    if (process.env.OPENROUTER_API_KEY?.trim() === given) delete process.env.OPENROUTER_API_KEY;
-    keyState = { key: null, hint: keyHint(given), problem: { text: shape.reason, foreign: shape.foreign } };
-    return keyState;
+    if (process.env[source.env]?.trim() === given) delete process.env[source.env];
+    source.state = { key: null, hint: keyHint(given), problem: { text: shape.reason, foreign: shape.foreign } };
+    return source.state;
   }
-  keyState = refused
-    ? { key: null, hint: null, problem: { text: openRouterKeyProblemText(refused.foreign), foreign: refused.foreign } }
+  source.state = refused
+    ? { key: null, hint: null, problem: { text: source.problemText(refused.foreign), foreign: refused.foreign } }
     : { key: null, hint: null, problem: null };
-  return keyState;
+  return source.state;
 }
 
 /** The OpenRouter key to use, or null: a value that cannot be an OpenRouter key is never returned. */
 export function openRouterKey(): string | null {
-  return currentKeyState().key;
+  return currentKeyState(OPENROUTER).key;
 }
 
 /** The fingerprint of the key value present, usable or not. */
 export function openRouterKeyHint(): string | null {
-  return currentKeyState().hint;
+  return currentKeyState(OPENROUTER).hint;
 }
 
 /** Why the key value present cannot be used (one sentence naming the place to fix it), or null. */
-export function openRouterKeyProblem(): OpenRouterKeyProblem | null {
-  return currentKeyState().problem;
+export function openRouterKeyProblem(): ApiKeyProblem | null {
+  return currentKeyState(OPENROUTER).problem;
 }
 
 /** Takes a key that already passed `checkOpenRouterKey` for this process (the settings route sets it here). */
 export function useOpenRouterKey(key: string): void {
   process.env.OPENROUTER_API_KEY = key;
-  keyState = { key, hint: keyHint(key), problem: null };
+  OPENROUTER.state = { key, hint: keyHint(key), problem: null };
+}
+
+/** The DeepSeek key to use, or null: a value that cannot be a DeepSeek key is never returned. */
+export function deepSeekKey(): string | null {
+  return currentKeyState(DEEPSEEK).key;
+}
+
+/** The fingerprint of the DeepSeek key value present, usable or not. */
+export function deepSeekKeyHint(): string | null {
+  return currentKeyState(DEEPSEEK).hint;
+}
+
+/** Why the DeepSeek key value present cannot be used (one sentence naming the place to fix it), or null. */
+export function deepSeekKeyProblem(): ApiKeyProblem | null {
+  return currentKeyState(DEEPSEEK).problem;
+}
+
+/** Takes a key that already passed `checkDeepSeekKey` for this process (the settings route sets it here). */
+export function useDeepSeekKey(key: string): void {
+  process.env.DEEPSEEK_API_KEY = key;
+  DEEPSEEK.state = { key, hint: keyHint(key), problem: null };
 }
 
 export const DEFAULT_POLICY: ApprovalPolicy = {
@@ -115,10 +166,13 @@ export const DEFAULT_SETTINGS: Settings = {
   // A fresh install starts on the Copilot CLI; the deterministic mock model (dev:fake, tests) is a PI provider.
   backend: process.env.HOWLNESS_FAKE_MODEL === '1' ? 'openrouter' : 'copilot',
   copilot: { path: null },
-  // OpenRouter starts locked to the one model its owner runs, so a new session cannot slip onto a costly model by
+  // OpenRouter and DeepSeek each start locked to a cheap default, so a new session cannot slip onto a costly model by
   // accident (the mistake this setting exists for). Copilot stays open until it is narrowed. The mock catalogue of
-  // dev:fake and the tests is not OpenRouter's, so a whitelist there would leave a picker with nothing in it.
-  allowedModels: process.env.HOWLNESS_FAKE_MODEL === '1' ? {} : { openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'] },
+  // dev:fake and the tests is not either provider's, so a whitelist there would leave a picker with nothing in it.
+  allowedModels: process.env.HOWLNESS_FAKE_MODEL === '1' ? {} : {
+    openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'],
+    deepseek: ['deepseek/deepseek-flash'],
+  },
 };
 
 /** Per-tool merge, so setting one tool's mode keeps the others and the tool's own picked identity. */
@@ -127,6 +181,12 @@ function mergeCliTools(current: Settings['cliTools'], patch: Settings['cliTools'
   const merged = { ...(current ?? {}) };
   for (const [id, setting] of Object.entries(patch)) merged[id] = { ...(merged[id] ?? {}), ...setting };
   return merged;
+}
+
+/** The stored backend this edition can offer; an unknown value falls back to the edition's default. */
+function usableBackend(value: unknown): BackendId {
+  if (COPILOT_ONLY) return 'copilot';
+  return value === 'copilot' || value === 'deepseek' ? value : 'openrouter';
 }
 
 export class SettingsStore {
@@ -140,7 +200,7 @@ export class SettingsStore {
     // A stored harness section came from the removed self-update feature.
     delete (this.#settings as Settings & { harness?: unknown }).harness;
     this.#settings.copilot = { path: null, ...(this.#settings.copilot ?? {}) };
-    this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
+    this.#settings.backend = usableBackend(this.#settings.backend);
     // The whitelist is copied (the defaults share one object) and cleaned, and a stored default model or last used one
     // that its backend no longer allows is dropped: a saved choice must not keep starting sessions on an excluded model.
     this.#settings.allowedModels = { ...(this.#settings.allowedModels ?? {}) };
@@ -164,8 +224,9 @@ export class SettingsStore {
       // Per backend, so a patch that names one backend keeps the other's list; an empty array means all of them.
       allowedModels: { ...(this.#settings.allowedModels ?? {}), ...(patch.allowedModels ?? {}) },
     };
-    // The Copilot-only install has no other backend to choose.
-    this.#settings.backend = COPILOT_ONLY || this.#settings.backend === 'copilot' ? 'copilot' : 'openrouter';
+    // The Copilot-only install has no other backend to choose; anything else saved here is not a backend this
+    // edition knows, so it falls back to the edition's default.
+    this.#settings.backend = usableBackend(this.#settings.backend);
     // Narrowing a whitelist drops the default model and the last used one it now excludes, so Settings never claims a
     // model new sessions will not start on.
     dropDisallowedChoices(this.#settings);

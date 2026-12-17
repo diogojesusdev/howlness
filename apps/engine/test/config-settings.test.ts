@@ -48,12 +48,15 @@ describe('settings files written by older versions', () => {
 });
 
 describe('the allowed-model whitelist', () => {
-  it('starts an install on the one OpenRouter model, and leaves Copilot open', () => {
+  it('starts an install on one cheap OpenRouter and DeepSeek model, and leaves Copilot open', () => {
     fs.writeFileSync(paths.settings(), JSON.stringify({}));
     const store = new SettingsStore();
     const { allowedModels } = store.get();
     // The mock catalogue of dev:fake and the tests is not OpenRouter's, so a whitelist would leave nothing to pick.
-    expect(allowedModels).toEqual(process.env.HOWLNESS_FAKE_MODEL === '1' ? {} : { openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'] });
+    expect(allowedModels).toEqual(process.env.HOWLNESS_FAKE_MODEL === '1' ? {} : {
+      openrouter: ['openrouter/deepseek/deepseek-v4.1-flash-1017'],
+      deepseek: ['deepseek/deepseek-flash'],
+    });
     expect(allowedModels?.copilot).toBeUndefined();
   });
 

@@ -9,6 +9,7 @@ const bridge: DesktopBridge = {
   restartEngine: () => ipcRenderer.invoke('howlness:restart-engine'),
   setCounts: (waiting, running) => ipcRenderer.send('howlness:set-counts', waiting, running),
   setApiKey: (key) => ipcRenderer.invoke('howlness:set-api-key', key),
+  setDeepSeekKey: (key) => ipcRenderer.invoke('howlness:set-deepseek-key', key),
   pickFolder: () => ipcRenderer.invoke('howlness:pick-folder'),
   openExternal: (url) => ipcRenderer.invoke('howlness:open-external', url),
   notify: (title, body, ref) => ipcRenderer.invoke('howlness:notify', title, body, ref ?? null),

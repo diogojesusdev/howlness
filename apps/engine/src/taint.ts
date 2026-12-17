@@ -51,14 +51,14 @@ const NETWORK_COMMAND = /(?:^|[\s;&|(`])(?:curl|wget|Invoke-WebRequest|Invoke-Re
 const FETCHERS = /(?:^|[\s;&|(`])(?:curl|wget|nc|ncat|netcat|telnet|scp|sftp|ftp|ssh|rsync|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b/i;
 
 /**
- * Where a credential lives. The app's own data folder is on the list (settings.json, `openrouter-key.bin`, sessions,
+ * Where a credential lives. The app's own data folder is on the list (settings.json, `openrouter-key.bin`, `deepseek-key.bin`, sessions,
  * notes, memory, `.builtin`), with one boundary: the `repos/` area under it is work. The harness keeps every
  * session's worktree in `<data>/repos/worktrees/<id>/<task>`, so a path that continues into `repos/` is where the
  * session already stands, not a secret — without the boundary every command naming its own folder read as one.
  * The loose `.howlness` alternative (an app/config folder) gets the mirror-image guard: the `.howlness` inside
  * `com.howlness.app` is part of that name, not a folder called `.howlness`, and matching it would undo the boundary.
  */
-const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app(?![\\/]repos[\\/])|(?<!com)\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
+const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin|deepseek-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app(?![\\/]repos[\\/])|(?<!com)\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
 
 const PERSISTENCE = /(?:\.(?:bash|zsh)rc|\.bash_profile|\.zprofile|\.profile\b|(?:Microsoft\.)?PowerShell_profile\.ps1|profile\.ps1|(?:^|[\\/\s'"=>])\.git[\\/]hooks[\\/]|\bgit\s+config\b[^|;&]*(?:core\.hooksPath|alias\.|core\.sshCommand|core\.fsmonitor)|\bcrontab\b|[\\/]cron\.[a-z]+[\\/]|\bschtasks\b|Register-ScheduledTask|New-ScheduledTask|\blaunchctl\b|LaunchAgents|\bsystemctl\s+(?:--user\s+)?enable|\breg(?:\.exe)?\s+add\b|CurrentVersion[\\/]Run|Start Menu[\\/]Programs[\\/]Startup|New-Service|\bsc(?:\.exe)?\s+create\b|["']?(?:pre|post)install["']?\s*:)/i;
 

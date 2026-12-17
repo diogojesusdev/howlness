@@ -55,7 +55,8 @@ import type {
 } from '@howlness/protocol';
 import { findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
-import { openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
+import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
+import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
 import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
 import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
@@ -461,8 +462,6 @@ interface LiveSession {
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-/** How a backend is named to the user, where a sentence names one (a session moved between them, a failure to set one up). */
-export const BACKEND_LABELS: Record<BackendId, string> = { openrouter: 'OpenRouter (PI)', copilot: 'GitHub Copilot CLI' };
 
 /**
  * The effort to keep when a session moves to a model that offers fewer levels: the same one when it has it, else the
@@ -484,7 +483,7 @@ const MAX_SUBAGENTS_PER_SESSION = 3;
 /** Tools that change files: a successful call fires the `file-changed` hooks. */
 const WRITE_TOOLS = new Set(['write', 'edit', 'multiedit', 'multi_edit', 'apply_patch', 'delete', 'move', 'create', 'str_replace', 'str_replace_editor']);
 /** What `auto` means for a hook (AGENTIC-HOOKS.md H6): fast and cheap, smart enough to judge. First present wins. */
-const PI_FAST_MODELS = [/^anthropic\/claude-haiku/, /^google\/gemini-[\d.]+-flash(?!-lite)/, /^openai\/gpt-[\d.]+-mini/, /^mock\//];
+const PI_FAST_MODELS = [/^anthropic\/claude-haiku/, /^google\/gemini-[\d.]+-flash(?!-lite)/, /^openai\/gpt-[\d.]+-mini/, /^deepseek\/deepseek-flash/, /^mock\//];
 const COPILOT_FAST_MODELS = [/^copilot\/claude-haiku/, /^copilot\/gpt-[\d.]+-mini/, /^copilot\/gemini-[\d.]+-flash/];
 
 /** The first reference matching the earliest pattern; among several, the highest version (they sort as text). */
@@ -1257,10 +1256,10 @@ export class SessionHost {
     const target = await this.#hookModel(hook, backend);
     if (!target) throw new Error(backend === 'copilot'
       ? 'No Copilot model is available for hooks. Sign in to Copilot and check that a model is available.'
-      : 'no model is available for hooks (add an OpenRouter key or sign in to Copilot)');
+      : 'no model is available for hooks (add an OpenRouter or DeepSeek key, or sign in to Copilot)');
     // Context check reads the session's recent conversation; on Copilot it runs as a Quick check (H9).
-    const mode = input.mode === 'context-check' && target.backend !== 'openrouter' ? 'oneshot' : input.mode;
-    if (target.backend === 'openrouter' && mode !== 'session') {
+    const mode = input.mode === 'context-check' && !isPiBackend(target.backend) ? 'oneshot' : input.mode;
+    if (isPiBackend(target.backend) && mode !== 'session') {
       if (mode === 'context-check' && event.session) {
         const conversation = recentConversation(this.#timeline.list(event.session.id), Math.max(8_000, hook.contextLimit) * 2);
         if (conversation) prompt = `${prompt}\n\n<session_conversation>\n${conversation}\n</session_conversation>`;
@@ -1281,7 +1280,7 @@ export class SessionHost {
       presetId: hook.agent || (hook.tools === 'session' ? undefined : 'read-only'),
       model: target.ref,
       thinking: hook.effort,
-      ...(target.backend === 'openrouter' ? { contextLimit: hook.contextLimit } : {}),
+      ...(isPiBackend(target.backend) ? { contextLimit: hook.contextLimit } : {}),
       backend: target.backend,
       prompt: `${system}\n\n${prompt}`,
       // `none` and `read-only` run the read-only preset, which has no tool that writes; `session` works like the session.
@@ -1323,9 +1322,10 @@ export class SessionHost {
   async #hookModel(hook: HookInfo, backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> {
     const piReady = !COPILOT_ONLY && !!this.#models.runtime;
     const pick = async (backend: BackendId): Promise<{ backend: BackendId; ref: string } | null> => {
-      if (backend === 'openrouter') {
+      if (isPiBackend(backend)) {
         if (!piReady) return null;
-        const models = allowedCatalog(this.#settings.get(), 'openrouter', await this.#models.list().catch(() => [] as ModelInfo[]));
+        const listed = await this.#models.list().catch(() => [] as ModelInfo[]);
+        const models = allowedCatalog(this.#settings.get(), backend, piModelsFor(listed, backend, this.#models.fake));
         const found = fastestModel(models.map((model) => `${model.provider}/${model.id}`), PI_FAST_MODELS)
           ?? this.#models.defaultModelReference(models);
         return found ? { backend, ref: found } : null;
@@ -1705,20 +1705,20 @@ export class SessionHost {
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
     const backend: BackendId = input.backend ?? this.#settings.get().backend ?? 'openrouter';
-    if (backend === 'openrouter' && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
+    if (isPiBackend(backend) && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
     if (backend === 'copilot') {
       if (!(await this.#copilot.ready())) {
         const status = this.#copilot.cachedStatus();
         throw fail(status?.error ?? 'GitHub Copilot CLI is not ready. Install and sign in to it, then check Settings.', 409);
       }
     } else {
-      // A key that cannot be an OpenRouter key is refused here, before the turn ever reaches the provider: the same
-      // sentence Settings shows, instead of a 401 in the middle of the session (see config.ts).
-      this.#assertKeyUsable();
+      // A key that cannot be a key for this provider is refused here, before the turn ever reaches the provider: the
+      // same sentence Settings shows, instead of a 401 in the middle of the session (see config.ts).
+      this.#assertKeyUsable(backend);
       // The PI runtime loads lazily after boot: wait for it instead of failing a
       // session the user starts in the first seconds after the window appears.
       if (!this.#models.runtime) await this.#models.whenReady();
-      if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
+      if (!this.#models.runtime) throw fail(`The model runtime is not ready. Check the ${BACKEND_NAMES[backend]} key in Settings.`, 409);
     }
     const scope = input.scope;
     const kind: SessionKind = input.kind ?? 'work';
@@ -1746,7 +1746,9 @@ export class SessionHost {
     const preset = this.preset(input.presetId, cwd, scope.id);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const settingsNow = this.#settings.get();
-    const wanted = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
+    // The Settings "Start on" choice is one model reference: only that backend's default applies to its sessions.
+    const defaultForBackend = settingsNow.defaultModel && backendOfModel(settingsNow.defaultModel) === backend ? settingsNow.defaultModel : null;
+    const wanted = input.model ?? defaultForBackend ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
     // Never the model the user excluded (Settings > Setup > Agentic Backend), whichever way it arrived: a pick, the Settings
     // default, the one last used on this backend or a stage's own. Coercing to the first allowed model keeps the work
     // moving where a hard error would only block it, and the log says what was dropped.
@@ -1766,14 +1768,15 @@ export class SessionHost {
     if (!model) {
       // Only a catalogue that loaded can say a model is missing: an empty one means the backend is not set up yet.
       const narrowed = offered.length > 0 && allowedModels(settingsNow, backend).length > 0;
+      const name = BACKEND_NAMES[backend];
       throw fail(
         backend === 'copilot'
           ? (narrowed
             ? 'None of the models allowed for Copilot is installed. Check the Agentic Backend tab in Settings.'
             : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
           : (narrowed
-            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agentic Backend tab in Settings.'
-            : 'No model is available. Add an OpenRouter key in Settings.'),
+            ? `None of the models allowed for ${name} is in the catalogue. Check the Agentic Backend tab in Settings.`
+            : `No model is available. Add ${backend === 'openrouter' ? 'an OpenRouter' : 'a DeepSeek'} key in Settings.`),
         409,
       );
     }
@@ -1991,7 +1994,7 @@ export class SessionHost {
 
   /** Keep the model, effort and context of a user-driven session as the choice new sessions and dialogs start on. */
   #remember(record: SessionRecord): void {
-    const backend: BackendId = record.backend === 'copilot' ? 'copilot' : 'openrouter';
+    const backend: BackendId = record.backend ?? 'openrouter';
     const model = record.model || null;
     const thinking = record.thinking || null;
     const contextLimit = record.contextLimit ?? null;
@@ -2005,9 +2008,9 @@ export class SessionHost {
     this.#settings.save({ lastUsed: { ...this.#settings.get().lastUsed, [backend]: { model, thinking, contextLimit, contextTier } } });
   }
 
-  /** Refuses a session on the OpenRouter backend when the key this engine has cannot be one (see config.ts). */
-  #assertKeyUsable(): void {
-    const problem = openRouterKeyProblem();
+  /** Refuses a session on a PI backend when the key this engine has cannot be one (see config.ts). */
+  #assertKeyUsable(backend: PiBackend): void {
+    const problem = backend === 'deepseek' ? deepSeekKeyProblem() : openRouterKeyProblem();
     if (problem) throw fail(problem.text, 409);
   }
 
@@ -2263,7 +2266,7 @@ export class SessionHost {
    */
   async #catalogueOf(backend: BackendId): Promise<ModelInfo[]> {
     if (backend === 'copilot') return this.#copilot.cachedModels?.() ?? [];
-    return await this.#models.list().catch(() => [] as ModelInfo[]);
+    return piModelsFor(await this.#models.list().catch(() => [] as ModelInfo[]), backend, this.#models.fake);
   }
 
   /** Resolve a model reference for a Copilot session, falling back to the CLI's current model. */
@@ -2468,7 +2471,8 @@ export class SessionHost {
    * can write it, assembled from the transcript and plan. The old session is left as it was, with a link to the new one.
    */
   async handoff(sessionId: string, input: { backend?: string | null; model?: string | null }): Promise<HandoffResult> {
-    if (COPILOT_ONLY && parseBackend(String(input.backend ?? '')) === 'openrouter') throw fail(PI_UNAVAILABLE, 409);
+    const askedBackend = parseBackend(String(input.backend ?? ''));
+    if (COPILOT_ONLY && askedBackend && isPiBackend(askedBackend)) throw fail(PI_UNAVAILABLE, 409);
     const old = this.#records.get(sessionId);
     if (!old) throw fail('session not found', 404);
     if (old.parentId) throw fail('A sub-agent cannot be continued on its own: continue the session that started it.', 409);
@@ -2480,8 +2484,8 @@ export class SessionHost {
     }
     const scope = this.#scopes.get(old.scopeId);
     if (!scope) throw fail('The workspace of this session is gone.', 409);
-    const backend = parseBackend(String(input.backend ?? ''));
-    if (!backend) throw fail('Pick a backend: openrouter (PI) or copilot.', 400);
+    const backend = askedBackend;
+    if (!backend) throw fail('Pick a backend: openrouter (PI), deepseek (PI) or copilot.', 400);
     if (backend === 'copilot') {
       if (!(await this.#copilot.ready())) {
         throw fail(this.#copilot.cachedStatus()?.error ?? 'GitHub Copilot CLI is not ready. Install and sign in to it, then check Settings.', 409);
@@ -2512,7 +2516,7 @@ export class SessionHost {
       plan: meta.plan,
       artifacts: this.#artifactList(old.id),
     };
-    const written = await this.#writeHandoffSummary(source, backend === 'openrouter' ? model ?? null : null);
+    const written = await this.#writeHandoffSummary(source, isPiBackend(backend) ? model ?? null : null);
 
     const { record } = await this.create({
       scope,
@@ -2538,7 +2542,7 @@ export class SessionHost {
     this.#publishSummary(record);
 
     this.#appendLinks(record.id, [old.id], 'Continued from');
-    this.#appendLinks(old.id, [record.id], `Continued on ${backend === 'copilot' ? 'Copilot CLI' : 'OpenRouter'} · ${record.model ?? 'default model'}`);
+    this.#appendLinks(old.id, [record.id], `Continued on ${backend === 'copilot' ? 'Copilot CLI' : BACKEND_NAMES[backend]} · ${record.model ?? 'default model'}`);
     if (written.error) {
       this.#hub.publish({
         type: 'notice',
@@ -2567,15 +2571,19 @@ export class SessionHost {
     if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
     if (!this.#models.runtime) return { ...assembled, error: null };
     const settings = this.#settings.get();
-    const catalog = allowedCatalog(settings, 'openrouter', await this.#models.list().catch(() => [] as ModelInfo[]));
+    const catalog: ModelInfo[] = [];
+    for (const backend of PI_BACKENDS) {
+      const listed = await this.#models.list().catch(() => [] as ModelInfo[]);
+      catalog.push(...allowedCatalog(settings, backend, piModelsFor(listed, backend, this.#models.fake)));
+    }
     const refs = [
       targetModel,
-      source.backend === 'openrouter' ? source.model : null,
+      source.backend !== 'copilot' ? source.model : null,
       settings.defaultModel,
-      settings.lastUsed?.openrouter?.model,
+      ...PI_BACKENDS.map((backend) => settings.lastUsed?.[backend]?.model ?? null),
       this.#models.defaultModelReference(catalog),
     ].filter((ref): ref is string => typeof ref === 'string' && Boolean(ref) && !ref.startsWith('copilot/'));
-    const ref = refs.find((candidate) => this.#models.find(candidate));
+    const ref = refs.find((candidate) => !!this.#models.find(candidate) && allowsModel(settings, backendOfModel(candidate), candidate));
     if (!ref) return { ...assembled, error: null };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), HANDOFF_SUMMARY_TIMEOUT_MS);
@@ -2587,7 +2595,10 @@ export class SessionHost {
       });
       return { summary: answer.text, by: ref, costUsd: answer.costUsd, error: null };
     } catch (error) {
-      const reason = controller.signal.aborted ? 'it took too long' : friendlyProviderError(messageOf(error), openRouterKey());
+      const provider = backendOfModel(ref) === 'deepseek' ? 'deepseek' : 'openrouter';
+      const reason = controller.signal.aborted
+        ? 'it took too long'
+        : friendlyProviderError(messageOf(error), provider === 'deepseek' ? deepSeekKey() : openRouterKey(), provider);
       return { ...assembled, error: reason };
     } finally {
       clearTimeout(timer);
@@ -2614,8 +2625,8 @@ export class SessionHost {
     input: { backend?: string | null; model?: string | null },
   ): Promise<BackendSwitchResult> {
     const backend = parseBackend(String(input.backend ?? ''));
-    if (!backend) throw fail('Pick a backend: openrouter (PI) or copilot.', 400);
-    if (backend === 'openrouter' && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
+    if (!backend) throw fail('Pick a backend: openrouter (PI), deepseek (PI) or copilot.', 400);
+    if (isPiBackend(backend) && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (record.parentId) throw fail('A sub-agent cannot move on its own: move the session that started it.', 409);
@@ -2650,9 +2661,9 @@ export class SessionHost {
       // Its catalogue loads on first use: a user on OpenRouter may never have opened it.
       await this.#copilot.listModels().catch(() => []);
     } else {
-      this.#assertKeyUsable();
+      this.#assertKeyUsable(backend);
       if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
-      if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
+      if (!this.#models.runtime) throw fail(`The model runtime is not ready. Check the ${BACKEND_NAMES[backend]} key in Settings.`, 409);
     }
 
     // The model: the one asked for (checked against the target backend and its whitelist), else what that backend last
@@ -2668,25 +2679,27 @@ export class SessionHost {
       }
     }
     const remembered = settingsNow.lastUsed?.[backend];
+    const defaultForBackend = settingsNow.defaultModel && backendOfModel(settingsNow.defaultModel) === backend ? settingsNow.defaultModel : null;
     const picked = pickAllowedModel({
       settings: settingsNow,
       backend,
       catalog: offered.map((entry) => `${entry.provider}/${entry.id}`),
-      wanted: asked ?? remembered?.model ?? settingsNow.defaultModel ?? null,
+      wanted: asked ?? remembered?.model ?? defaultForBackend ?? null,
       fallback: backend === 'copilot' ? this.#copilot.defaultModelReference() : this.#models.defaultModelReference(offered),
     });
     if (picked.coercedFrom) console.warn(`[session] ${coercionNote(backend, picked)}`);
     const found = backend === 'copilot' ? this.#copilot.findModel(picked.ref) : this.#models.find(picked.ref);
     if (!found) {
       const narrowed = offered.length > 0 && allowedModels(settingsNow, backend).length > 0;
+      const name = BACKEND_NAMES[backend];
       throw fail(
         backend === 'copilot'
           ? (narrowed
             ? 'None of the models allowed for Copilot is installed. Check the Agentic Backend tab in Settings.'
             : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
           : (narrowed
-            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agentic Backend tab in Settings.'
-            : 'No model is available. Add an OpenRouter key in Settings.'),
+            ? `None of the models allowed for ${name} is in the catalogue. Check the Agentic Backend tab in Settings.`
+            : `No model is available. Add ${backend === 'openrouter' ? 'an OpenRouter' : 'a DeepSeek'} key in Settings.`),
         409,
       );
     }
@@ -4611,7 +4624,10 @@ export class SessionHost {
           // A failed request ends the turn with no content; remember why, and report it when the run settles
           // (a later good message, after PI's own retry, clears it).
           const failure = providerFailure(message);
-          live.providerError = failure ? friendlyProviderError(failure, openRouterKey()) : null;
+          const failedProvider = backendOfModel(record.model) === 'deepseek' ? 'deepseek' : 'openrouter';
+          live.providerError = failure
+            ? friendlyProviderError(failure, failedProvider === 'deepseek' ? deepSeekKey() : openRouterKey(), failedProvider)
+            : null;
           const usage = requestUsage(message.usage);
           const settings = this.#requestSnapshot(live, record);
           // PI measures the request from send to end with a monotonic clock; older messages and some backends have none.
@@ -6373,8 +6389,8 @@ export class SessionHost {
           const target = scope();
           if (!target) throw new Error('the scope of this session is gone');
           const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
-          if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), copilot`);
-          if (wantedBackend === 'openrouter' && COPILOT_ONLY) throw new Error(PI_UNAVAILABLE);
+          if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), deepseek (PI), copilot`);
+          if (isPiBackend(wantedBackend) && COPILOT_ONLY) throw new Error(PI_UNAVAILABLE);
           const choices = this.validChoices({ model, effort, mode }, wantedBackend);
           const unknownSkills = (skills ?? []).filter((name) => !listSkills(record.cwd, record.scopeId).some((skill) => skill.name === name));
           if (unknownSkills.length) {
@@ -6561,13 +6577,18 @@ export class SessionHost {
   /** The models a session can be started or configured with, by backend: `provider/id` (PI) and `copilot/id`. */
   #modelRefs(backend: BackendId | 'all'): string[] {
     const settings = this.#settings.get();
-    const pi = backend === 'copilot' ? [] : allowedCatalog(settings, 'openrouter', this.#models.cached()).map((model) => `${model.provider}/${model.id}`);
-    const copilot = backend === 'openrouter' ? [] : allowedCatalog(settings, 'copilot', this.#copilot.cachedModels()).map((model) => `copilot/${model.id}`);
+    const providers = backend === 'all' ? PI_BACKENDS : isPiBackend(backend) ? [backend] : [];
+    const pi = [...new Set(providers.flatMap((provider) => allowedCatalog(settings, provider, piModelsFor(this.#models.cached(), provider, this.#models.fake))
+      .map((model) => `${model.provider}/${model.id}`)))];
+    const copilot = backend === 'all' || backend === 'copilot'
+      ? allowedCatalog(settings, 'copilot', this.#copilot.cachedModels()).map((model) => `copilot/${model.id}`)
+      : [];
     return [...pi.slice(0, 60), ...copilot.slice(0, 60)];
   }
 
   #catalog(record: SessionRecord): SessionCatalog {
     const backends: string[] = COPILOT_ONLY ? [] : ['openrouter'];
+    if (!COPILOT_ONLY && deepSeekKey()) backends.push('deepseek');
     if (this.#copilot.cachedModels().length) backends.push('copilot');
     return {
       presets: listAgents(record.cwd, record.scopeId)
@@ -6598,13 +6619,14 @@ export class SessionHost {
         if (!found) throw new Error(`unknown Copilot model "${model}"; models: ${this.#modelRefs('copilot').join(', ') || 'none (is Copilot signed in?)'}`);
         out.model = `copilot/${found.id}`;
       } else {
-        if (model.startsWith('copilot/') || !this.#models.find(model)) {
-          throw new Error(`unknown model "${model}" for the PI backend; models: ${this.#modelRefs('openrouter').join(', ') || 'none'}`);
+        const found = this.#models.find(model) as { provider?: string } | null;
+        if (model.startsWith('copilot/') || !found || (!this.#models.fake && found.provider !== backend)) {
+          throw new Error(`unknown model "${model}" for ${BACKEND_LABELS[backend]}; models: ${this.#modelRefs(backend).join(', ') || 'none'}`);
         }
         out.model = model;
       }
       if (!allowsModel(this.#settings.get(), backend, out.model)) {
-        throw new Error(`"${out.model}" is not one of the models allowed for ${backend === 'copilot' ? 'Copilot' : 'OpenRouter'} (Settings > Setup > Agentic Backend); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
+        throw new Error(`"${out.model}" is not one of the models allowed for ${BACKEND_NAMES[backend]} (Settings > Setup > Agentic Backend); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
       }
     }
     const effort = input.effort?.trim();
@@ -7067,10 +7089,11 @@ function uiTitle(name: string, value: Record<string, unknown>): string {
   return name;
 }
 
-/** A backend name a tool gives: `pi` and `openrouter` are the same loop. */
+/** A backend name a tool gives: `pi` and `openrouter` are the same loop, `deepseek` is the other in-process PI provider. */
 function parseBackend(value: string): BackendId | null {
   const name = value.trim().toLowerCase();
   if (name === 'openrouter' || name === 'pi') return 'openrouter';
+  if (name === 'deepseek') return 'deepseek';
   if (name === 'copilot') return 'copilot';
   return null;
 }

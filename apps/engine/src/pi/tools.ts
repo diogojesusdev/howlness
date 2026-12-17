@@ -1311,7 +1311,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           model: { type: 'string', description: 'Model reference, as list_sessions prints it (default: the user\'s default model).' },
           effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
           mode: { type: 'string', description: 'Session mode: autopilot (rarely stops), normal (asks when a choice really matters), grill (questions everything unclear).' },
-          backend: { type: 'string', description: 'Agent loop: openrouter (PI) or copilot, as list_sessions prints them.' },
+          backend: { type: 'string', description: 'Agent backend: openrouter (PI), deepseek (PI) or copilot, as list_sessions prints them.' },
           notify_me: { type: 'boolean', description: 'Hear when its first turn ends: its last message arrives as your next message.' },
         }, ['prompt']),
         async execute(_callId: string, params: any) {

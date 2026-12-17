@@ -12,7 +12,7 @@ import { api } from '../api';
 import { desktop } from '../boot';
 import { fmtContext, fmtUsd, shortModel } from '../format';
 import { githubNames } from '../githubNames.svelte';
-import { checkOpenRouterKey } from '../keyShape';
+import { checkDeepSeekKey, checkOpenRouterKey } from '../keyShape';
 import { store } from '../store.svelte';
 import { getViewPreference, openInBrowser, setViewPreference, type ViewPreference } from '../shell';
 import Icon from './Icon.svelte';
@@ -20,7 +20,7 @@ import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
 import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
-import type { ContextTier, ModelInfo, Settings } from '@howlness/protocol';
+import type { BackendId, ContextTier, ModelInfo, Settings } from '@howlness/protocol';
 import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
@@ -36,6 +36,8 @@ const setupTabs: Array<{ id: SetupTab; label: string }> = [
 ];
 let key = $state('');
 let keyBusy = $state(false);
+let deepseekKey = $state('');
+let deepseekKeyBusy = $state(false);
 let saving = $state<string | null>(null);
 let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
 let viewPreference = $state<ViewPreference | null>(null);
@@ -78,10 +80,22 @@ const modelOptions = $derived([
 const isCopilot = $derived(backend === 'copilot');
 
 /** The backend the Agentic Backend card's controls point at: the saved one until another is picked, then the pending one. */
-let pendingBackend = $state<'openrouter' | 'copilot' | null>(null);
-const targetBackend = $derived<'openrouter' | 'copilot'>(pendingBackend ?? backend);
+let pendingBackend = $state<BackendId | null>(null);
+const targetBackend = $derived<BackendId>(pendingBackend ?? backend);
 const backendChanged = $derived(targetBackend !== backend);
 const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
+/** Why a backend's allowed-model list is empty: it has no catalogue until its own key (or Copilot sign-in) is there. */
+function catalogueEmptyText(backend: BackendId): string {
+  if (backend === 'copilot') return 'No Copilot models yet: check the CLI sign-in above.';
+  if (backend === 'deepseek') {
+    return store.app?.deepseekKeyProblem
+      ? 'No model catalogue yet: replace the key above with a DeepSeek one.'
+      : 'No model catalogue yet: add a DeepSeek key above.';
+  }
+  return store.app?.openrouterKeyProblem
+    ? 'No model catalogue yet: replace the key above with an OpenRouter one.'
+    : 'No model catalogue yet: add an OpenRouter key above.';
+}
 
 /**
  * Allowed models, inside the Agentic Backend card: a backend may only start or switch a session to a model ticked here,
@@ -89,7 +103,7 @@ const backendLabel = (id: string) => backendOptions.find((option) => option.id =
  * always the one the user is about to use. The engine's /api/models returns only the allowed ones for the pickers;
  * this editor asks for the whole catalogue (?all=1), which nothing else does.
  */
-let allModels = $state<Partial<Record<'openrouter' | 'copilot', ModelInfo[]>>>({});
+let allModels = $state<Partial<Record<BackendId, ModelInfo[]>>>({});
 let allowedFilter = $state('');
 const catalogue = $derived(allModels[targetBackend] ?? []);
 const allowedValues = $derived(settings?.allowedModels?.[targetBackend] ?? []);
@@ -102,14 +116,14 @@ const allowedShown = $derived.by(() => {
 const catalogueRefs = $derived(catalogue.map((model) => `${model.provider}/${model.id}`));
 const allowedCount = $derived(allowedSummary(allowedValues, catalogueRefs));
 
-let catalogueLoading = $state<Partial<Record<'openrouter' | 'copilot', boolean>>>({});
+let catalogueLoading = $state<Partial<Record<BackendId, boolean>>>({});
 
 /**
  * The full catalogue of one backend, for the editor only (the pickers get the allowed one from /api/models). The Copilot
  * CLI lists its models on first use, and answers empty until it has: ask again a couple of times instead of showing an
  * empty list for a backend that is signed in.
  */
-async function loadCatalogue(backend: 'openrouter' | 'copilot'): Promise<void> {
+async function loadCatalogue(backend: BackendId): Promise<void> {
   if (allModels[backend]?.length || catalogueLoading[backend]) return;
   catalogueLoading = { ...catalogueLoading, [backend]: true };
   try {
@@ -128,9 +142,12 @@ async function loadCatalogue(backend: 'openrouter' | 'copilot'): Promise<void> {
   }
 }
 /** The backend whose catalogue was last loaded: a pick of the other one drops the filter, which was about another list. */
-let catalogueBackend: 'openrouter' | 'copilot' | null = null;
+let catalogueBackend: BackendId | null = null;
 $effect(() => {
   const target = targetBackend;
+  // A saved key (or leaving fake mode) flips readiness: read it here so the catalogue is asked for again instead of
+  // staying empty until the view is reopened.
+  void (target === 'deepseek' ? store.app?.deepseek : target === 'openrouter' ? store.app?.openrouter || store.app?.mock : true);
   untrack(() => {
     if (catalogueBackend !== target) {
       catalogueBackend = target;
@@ -141,7 +158,7 @@ $effect(() => {
 });
 
 /** Saves one backend's list, then reloads the catalogue every picker reads so the change applies at once. */
-async function saveAllowed(backend: 'openrouter' | 'copilot', next: string[]): Promise<void> {
+async function saveAllowed(backend: BackendId, next: string[]): Promise<void> {
   await patch({ allowedModels: { ...(settings?.allowedModels ?? {}), [backend]: next } }, 'allowedModels');
   await store.reloadCatalogs();
 }
@@ -152,7 +169,7 @@ async function saveAllowed(backend: 'openrouter' | 'copilot', next: string[]): P
  */
 let allowedQueue: Promise<void> = Promise.resolve();
 
-function toggleAllowed(backend: 'openrouter' | 'copilot', reference: string, box: HTMLInputElement | null): Promise<void> {
+function toggleAllowed(backend: BackendId, reference: string, box: HTMLInputElement | null): Promise<void> {
   allowedQueue = allowedQueue.then(async () => {
     const current = settings?.allowedModels?.[backend] ?? [];
     const tick = tickAllowed(current, catalogueRefs, reference);
@@ -169,7 +186,7 @@ function toggleAllowed(backend: 'openrouter' | 'copilot', reference: string, box
 }
 
 /** "Only this": the whole list becomes the one model, so a backend open to 300 models narrows in one click. */
-function onlyAllowed(backend: 'openrouter' | 'copilot', reference: string): Promise<void> {
+function onlyAllowed(backend: BackendId, reference: string): Promise<void> {
   allowedQueue = allowedQueue.then(() => saveAllowed(backend, [reference])).catch(() => undefined);
   return allowedQueue;
 }
@@ -192,8 +209,9 @@ const modes = [
   { id: 'all', label: 'Allow all', note: 'Nothing asks except the deny list', icon: 'shield-alert' as const },
 ];
 const backendOptions = [
+  { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed by OpenRouter in USD.' },
+  { id: 'deepseek' as const, label: 'DeepSeek', icon: 'key-round' as const, note: 'PI SDK, billed directly by DeepSeek in USD.' },
   { id: 'copilot' as const, label: 'GitHub Copilot CLI', icon: 'terminal' as const, note: 'Uses the Copilot CLI installed and signed in on this machine.' },
-  { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed in USD.' },
 ];
 
 $effect(() => {
@@ -263,6 +281,33 @@ async function saveKey() {
   }
 }
 
+async function saveDeepseekKey() {
+  if (!deepseekKey.trim()) return;
+  // A key that cannot be a DeepSeek key is refused before anything is stored; the field keeps what was typed.
+  const shape = checkDeepSeekKey(deepseekKey);
+  if (!shape.ok) {
+    store.toast('error', shape.reason);
+    return;
+  }
+  deepseekKeyBusy = true;
+  try {
+    // The desktop shell keeps it, encrypted by the OS, for the next launch.
+    try {
+      await desktop()?.setDeepSeekKey(shape.key);
+    } catch {
+      // the engine still gets it for this run
+    }
+    await store.saveSettings({ deepseekKey: shape.key } as never);
+    deepseekKey = '';
+    await store.refreshState();
+    store.toast('info', 'DeepSeek key accepted. Models reloaded.');
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    deepseekKeyBusy = false;
+  }
+}
+
 async function patch(patchValue: Record<string, unknown>, label: string) {
   saving = label;
   try {
@@ -285,7 +330,7 @@ async function refreshHosts() {
  * Probing right after the switch means the status block and the top bar are
  * accurate without needing the user to press "Check again".
  */
-async function chooseBackend(id: 'openrouter' | 'copilot'): Promise<void> {
+async function chooseBackend(id: BackendId): Promise<void> {
   await patch({ backend: id }, 'backend');
   if (id === 'copilot') await store.checkCopilot();
 }
@@ -335,7 +380,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   {#if setupTab === 'backend'}
   <Card as="section" aria-label="Agentic Backend">
     {#snippet actions()}
-<Chip variant="count">{store.copilotOnly ? 'copilot-only install' : backend === 'copilot' ? 'copilot cli' : 'openrouter'}</Chip>
+<Chip variant="count">{store.copilotOnly ? 'copilot-only install' : backend === 'copilot' ? 'copilot cli' : backend === 'deepseek' ? 'deepseek' : 'openrouter'}</Chip>
 {/snippet}
     {#if !store.copilotOnly}
     <div class="hl-row" role="radiogroup" aria-label="Agentic Backend">
@@ -356,7 +401,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       New sessions use this backend; a session already open keeps its own and can be moved from its menu.
     </small>
     {:else}
-      <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter (PI), run <code>npx howlness --full</code>.</small>
+      <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter or DeepSeek (PI), run <code>npx howlness --full</code>.</small>
     {/if}
 
     {#if targetBackend === 'openrouter' || backend === 'openrouter'}
@@ -383,7 +428,32 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
             <Chip tone="info" title="The dev engine runs the mock model; a key still exercises this path"><Icon name="flask" size={11} />mock provider</Chip>
           {/if}
         </div>
-        <small class="ws-faint">The desktop app keeps this in Windows Credential Manager and hands it to the engine at launch. It is never written to a config file.</small>
+        <small class="ws-faint">The desktop app keeps this encrypted by the OS and hands it to the engine at launch. It is never written to a config file.</small>
+      </Field>
+    {/if}
+
+    {#if targetBackend === 'deepseek' || backend === 'deepseek'}
+      <Field label="DeepSeek API key">
+        <div class="hl-row" style="flex-wrap:nowrap">
+          <span style="flex:1;min-width:0"><Input type="password" bind:value={deepseekKey} placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key" /></span>
+          <Button variant="send" class={` ${deepseekKeyBusy ? 'is-busy' : ''}`} disabled={deepseekKeyBusy || !deepseekKey.trim()} onclick={saveDeepseekKey}>
+            {#if deepseekKeyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
+            {deepseekKeyBusy ? 'Saving…' : 'Save key'}
+          </Button>
+        </div>
+        <div class="hl-chips">
+          {#if store.app?.deepseekKeyProblem}
+            <!-- A stored key that cannot be a DeepSeek key is never sent: this is the only place it is said. -->
+            <Chip tone="warn" title={store.app.deepseekKeyProblem.text}>
+              <Icon name="circle-alert" size={11} />The saved key is {store.app.deepseekKeyProblem.foreign?.what ?? 'not a DeepSeek key'}{#if store.app.deepseekKeyProblem.foreign}{' '}({store.app.deepseekKeyProblem.foreign.prefix}){/if} — replace it
+            </Chip>
+          {:else if store.app?.deepseek}
+            <Chip tone="ok"><Icon name="circle-check" size={11} />Key saved — {store.app.deepseekKeyHint ?? 'sk-…'}</Chip>
+          {:else}
+            <Chip tone="warn"><Icon name="circle-alert" size={11} />No key yet</Chip>
+          {/if}
+        </div>
+        <small class="ws-faint">The desktop app keeps this encrypted by the OS and hands it to the engine at launch. It is never written to a config file.</small>
       </Field>
     {/if}
 
@@ -461,7 +531,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         {:else}
           <span class="ws-faint small">{catalogueLoading[targetBackend]
             ? 'Reading the model list…'
-            : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : (targetBackend === 'copilot' ? 'No Copilot models yet: check the CLI sign-in above.' : store.app?.openrouterKeyProblem ? 'No model catalogue yet: replace the key above with an OpenRouter one.' : 'No model catalogue yet: add an OpenRouter key above.')}</span>
+            : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : catalogueEmptyText(targetBackend)}</span>
         {/each}
       </div>
     </div>
@@ -616,7 +686,14 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         {:else if store.app?.openrouterKeyProblem}
           <Chip tone="warn" title={store.app.openrouterKeyProblem.text}><Icon name="key-round" size={11} />key is not OpenRouter's</Chip>
         {:else}
-          <Chip tone="warn"><Icon name="key-round" size={11} />no API key</Chip>
+          <Chip><Icon name="key-round" size={11} />no OpenRouter key</Chip>
+        {/if}
+        {#if store.app?.deepseek}
+          <Chip tone="ok"><Icon name="check" size={11} />DeepSeek ready</Chip>
+        {:else if store.app?.deepseekKeyProblem}
+          <Chip tone="warn" title={store.app.deepseekKeyProblem.text}><Icon name="key-round" size={11} />key is not DeepSeek's</Chip>
+        {:else}
+          <Chip><Icon name="key-round" size={11} />no DeepSeek key</Chip>
         {/if}
       {/if}
       <Chip>total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</Chip>

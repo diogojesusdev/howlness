@@ -496,7 +496,7 @@ export const HOOK_VARIABLE_INFO: Record<string, string> = {
   'session.workspace': 'The workspace name.',
   'session.agent': 'The agent (preset) id.',
   'session.model': 'The session model.',
-  'session.backend': 'openrouter or copilot.',
+  'session.backend': 'openrouter, deepseek or copilot.',
   'session.costUsd': 'What the session cost so far, in USD.',
   'session.credits': 'Copilot credits spent so far.',
   'session.minutes': 'Minutes since the session started.',

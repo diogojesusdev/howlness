@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ModelInfo } from '@howlness/protocol';
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent';
-import { openRouterKey } from '../config.js';
+import { deepSeekKey, openRouterKey } from '../config.js';
+import { piModelsFor, type PiBackend } from '../backends.js';
 import { COPILOT_ONLY, PI_UNAVAILABLE } from '../edition.js';
 import { paths } from '../paths.js';
 import { ensureDir, readJson, writeJson } from '../store.js';
@@ -138,7 +139,7 @@ export class ModelHost {
       this.#models = [];
       return this.#models;
     }
-    const providers = this.fake ? ['mock'] : ['openrouter'];
+    const providers = this.fake ? ['mock'] : ['openrouter', 'deepseek'];
     const collected: ModelInfo[] = [];
     for (const provider of providers) {
       try {
@@ -169,7 +170,21 @@ export class ModelHost {
     return this.#models;
   }
 
-  /** OpenRouter only (or the mock provider in fake mode): keeps the catalog small and the product focused. */
+  /**
+   * One backend's slice of the PI catalog: OpenRouter's models under `openrouter/…`, DeepSeek's under `deepseek/…`.
+   * The mock provider of fake mode stands in for whichever PI backend asked.
+   */
+  async listFor(backend: PiBackend): Promise<ModelInfo[]> {
+    const all = await this.list();
+    return piModelsFor(all, backend, this.fake);
+  }
+
+  /** The backend's slice of the catalog as it is right now, without waiting for the SDK. */
+  cachedFor(backend: PiBackend): ModelInfo[] {
+    return piModelsFor(this.#models, backend, this.fake);
+  }
+
+  /** The two PI providers (or the mock provider in fake mode): keeps the catalog small and the product focused. */
   async list(): Promise<ModelInfo[]> {
     await this.whenReady();
     if (this.#models.length === 0 && this.runtime) await this.refreshCache();
@@ -267,11 +282,13 @@ function toModelInfo(model: RawModel): ModelInfo {
 }
 
 export function keyAvailable(): boolean {
-  return !!openRouterKey();
+  return !!openRouterKey() || !!deepSeekKey();
 }
 
 export function ensureKeyEnv(): void {
   const key = openRouterKey();
   if (key && !process.env.OPENROUTER_API_KEY) process.env.OPENROUTER_API_KEY = key;
+  const deepKey = deepSeekKey();
+  if (deepKey && !process.env.DEEPSEEK_API_KEY) process.env.DEEPSEEK_API_KEY = deepKey;
   if (!fs.existsSync(paths.root())) ensureDir(paths.root());
 }

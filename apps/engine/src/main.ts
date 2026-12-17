@@ -3,12 +3,12 @@ import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
-import { REF_GROUPS, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
+import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
-import { SettingsStore, openRouterKey, openRouterKeyHint, openRouterKeyProblem, useOpenRouterKey } from './config.js';
+import { SettingsStore, deepSeekKey, deepSeekKeyHint, deepSeekKeyProblem, openRouterKey, openRouterKeyHint, openRouterKeyProblem, useDeepSeekKey, useOpenRouterKey } from './config.js';
 import { allowedCatalog } from './model-allow.js';
 import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
@@ -225,32 +225,39 @@ async function main(): Promise<void> {
     return userMemory.state(settings.get());
   };
 
-  const state = async (): Promise<AppState> => ({
-    version: VERSION,
-    node: process.version,
-    dataDir: paths.root(),
-    edition: EDITION,
-    terminal: terminalSupported(),
-    openrouter: !COPILOT_ONLY && !!openRouterKey(),
-    openrouterKeyHint: openRouterKeyHint(),
-    // A key that cannot be an OpenRouter key is never sent (see config.ts), so Settings is where it has to be said.
-    openrouterKeyProblem: COPILOT_ONLY ? null : openRouterKeyProblem(),
-    mock: FAKE_MODEL,
-    bootId: BOOT_ID,
-    backend: settings.get().backend,
-    copilot: copilot.cachedStatus(),
-    copilotQuota: copilotQuota.cached(),
-    scopes: scopes.list(),
-    sessions: sessions.summaries(),
-    runs: await runs.list(scopes.list().map((scope) => scope.id)),
-    // The catalogue every picker reads: only the models the backend allows (see Settings.allowedModels). The Settings
-    // editor asks /api/models?all=1 for the full one, and nothing else does.
-    models: allowedCatalog(settings.get(), settings.get().backend, settings.get().backend === 'copilot' ? copilot.cachedModels() : models.cached()),
-    presets: sessions.presets(),
-    // Read from small per-scope files: cheap enough for the Capabilities tab's badge on every state read.
-    capabilityOverrides: Object.fromEntries(scopes.list().map((scope) => [scope.id, scopeOverrideCount(scope.id)])),
-    settings: settings.get(),
-  });
+  const state = async (): Promise<AppState> => {
+    const current = settings.get();
+    const catalog = current.backend === 'copilot' ? copilot.cachedModels() : models.cachedFor(current.backend);
+    return {
+      version: VERSION,
+      node: process.version,
+      dataDir: paths.root(),
+      edition: EDITION,
+      terminal: terminalSupported(),
+      openrouter: !COPILOT_ONLY && !!openRouterKey(),
+      openrouterKeyHint: openRouterKeyHint(),
+      // A key that cannot be an OpenRouter key is never sent (see config.ts), so Settings is where it has to be said.
+      openrouterKeyProblem: COPILOT_ONLY ? null : openRouterKeyProblem(),
+      deepseek: !COPILOT_ONLY && !!deepSeekKey(),
+      deepseekKeyHint: deepSeekKeyHint(),
+      deepseekKeyProblem: COPILOT_ONLY ? null : deepSeekKeyProblem(),
+      mock: FAKE_MODEL,
+      bootId: BOOT_ID,
+      backend: current.backend,
+      copilot: copilot.cachedStatus(),
+      copilotQuota: copilotQuota.cached(),
+      scopes: scopes.list(),
+      sessions: sessions.summaries(),
+      runs: await runs.list(scopes.list().map((scope) => scope.id)),
+      // The catalogue every picker reads: only the models the backend allows (see Settings.allowedModels). The Settings
+      // editor asks /api/models?all=1 for the full one, and nothing else does.
+      models: allowedCatalog(current, current.backend, catalog),
+      presets: sessions.presets(),
+      // Read from small per-scope files: cheap enough for the Capabilities tab's badge on every state read.
+      capabilityOverrides: Object.fromEntries(scopes.list().map((scope) => [scope.id, scopeOverrideCount(scope.id)])),
+      settings: current,
+    };
+  };
 
   server
     .get('/api/health', () => ({ ok: true, version: VERSION, node: process.version, bootId: BOOT_ID, uptimeMs: Date.now() - startedAt }))
@@ -262,8 +269,10 @@ async function main(): Promise<void> {
     .get('/api/models', async ({ url }) => {
       // An open session keeps the backend it started on, so its picker may need the other catalog.
       const asked = url.searchParams.get('backend');
-      const wanted: BackendId = COPILOT_ONLY ? 'copilot' : asked === 'copilot' || asked === 'openrouter' ? asked : settings.get().backend;
-      const catalog = wanted === 'copilot' ? await copilot.listModels() : await models.list();
+      const wanted: BackendId = COPILOT_ONLY
+        ? 'copilot'
+        : asked === 'copilot' || asked === 'deepseek' || asked === 'openrouter' ? asked : settings.get().backend;
+      const catalog = wanted === 'copilot' ? await copilot.listModels() : await models.listFor(wanted);
       // A picker only offers what the backend allows; the whitelist editor needs the whole catalogue to tick in.
       if (url.searchParams.get('all') === '1') return { models: catalog };
       return { models: allowedCatalog(settings.get(), wanted, catalog) };
@@ -483,7 +492,8 @@ async function main(): Promise<void> {
       return cliInstaller.start(params.id);
     })
     .post('/api/settings', ({ body }) => {
-      const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
+      const patch = jsonBody<Partial<Settings> & { openrouterKey?: string; deepseekKey?: string }>(body);
+      let keysChanged = false;
       if (!COPILOT_ONLY && typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
         // A key that cannot be an OpenRouter key never reaches the process, whenever it was stored: the shape check
         // is the same one the desktop's own field and the Electron shell use. An empty key still changes nothing.
@@ -491,15 +501,24 @@ async function main(): Promise<void> {
         if (!shape.ok) throw new HttpError(400, shape.reason);
         // Kept in the process only: the desktop shell reads the OS keychain at launch.
         useOpenRouterKey(shape.key);
-        void models.refreshCache();
+        keysChanged = true;
       }
+      if (!COPILOT_ONLY && typeof patch.deepseekKey === 'string' && patch.deepseekKey.trim()) {
+        // The same shape check the desktop field and the Electron shell use; a key from another provider is refused
+        // here, before it can be stored or reach a provider call.
+        const shape = checkDeepSeekKey(patch.deepseekKey);
+        if (!shape.ok) throw new HttpError(400, shape.reason);
+        useDeepSeekKey(shape.key);
+        keysChanged = true;
+      }
+      if (keysChanged) void models.refreshCache();
       if (Array.isArray(patch.searchRoots)) {
         const roots = patch.searchRoots.filter(Boolean);
         void hosts.refresh(roots);
       }
       const before = settings.get().backend;
       const beforePath = settings.get().copilot?.path ?? null;
-      const saved = settings.save({ ...patch, openrouterKey: undefined } as Partial<Settings>);
+      const saved = settings.save({ ...patch, openrouterKey: undefined, deepseekKey: undefined } as Partial<Settings>);
       // A backend/path change invalidates the cached CLI probe; do it in the
       // background so saving a setting never waits on a process spawn.
       if (saved.backend !== before || (saved.copilot?.path ?? null) !== beforePath) {

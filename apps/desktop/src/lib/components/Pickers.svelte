@@ -60,7 +60,9 @@ const thinking = $derived(store.picks.thinking || 'high');
 /** Copilot's `auto` picks the model and its effort itself, and a model without reasoning has no effort to choose. */
 const noEffort = $derived(model?.provider === 'copilot' && (model.id === 'auto' || model.reasoning === false));
 const mode = $derived(store.picks.mode || 'normal');
-const copilot = $derived((store.activeSession?.backend ?? store.backend) === 'copilot');
+const pickerBackend = $derived(store.activeSession?.backend ?? store.backend);
+const copilot = $derived(pickerBackend === 'copilot');
+const keyProblem = $derived(pickerBackend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
 const contextOptions = $derived(store.activeSession
   ? store.activeSession.contextOptions ?? []
   : [{ value: 'default' as const, name: 'Default' }, { value: 'long_context' as const, name: 'Long' }]);
@@ -267,7 +269,7 @@ async function chooseModel(item: ModelInfo) {
             <small>{item.id}{item.contextWindow ? ` · ${fmtContext(item.contextWindow)} ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
           </button>
         {/each}
-        {#if models.length === 0}<div class="hl-picker-item"><small>{store.app?.openrouterKeyProblem?.text ?? 'No models. Finish the backend setup in Settings, or allow a model in Settings › Setup › Agentic Backend.'}</small></div>{/if}
+        {#if models.length === 0}<div class="hl-picker-item"><small>{keyProblem?.text ?? 'No models. Finish the backend setup in Settings, or allow a model in Settings › Setup › Agentic Backend.'}</small></div>{/if}
       </div>
     {/if}
   </div>

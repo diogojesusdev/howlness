@@ -3,15 +3,15 @@ import path from 'node:path';
 import { safeStorage } from 'electron';
 
 /**
- * The OpenRouter key, encrypted with the OS (DPAPI on Windows) and kept next to
- * the engine's data. It replaces the Windows Credential Manager entry the Rust
- * shell used; a key saved there is not migrated, so it is entered once again.
+ * A provider API key (OpenRouter's, DeepSeek's), encrypted with the OS (DPAPI on Windows) and kept next to the
+ * engine's data. It replaces the Windows Credential Manager entry the Rust shell used; a key saved there is not
+ * migrated, so it is entered once again.
  */
 export class KeyStore {
   #file: string;
 
-  constructor(dataDir: string) {
-    this.#file = path.join(dataDir, 'openrouter-key.bin');
+  constructor(dataDir: string, filename = 'openrouter-key.bin') {
+    this.#file = path.join(dataDir, filename);
   }
 
   read(): string | null {

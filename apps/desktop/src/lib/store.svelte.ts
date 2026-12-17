@@ -1906,13 +1906,13 @@ class Store {
     await api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/send`, {});
   }
 
-  /** Both backends' catalogs, for the hand-off dialog: an empty list means that backend is not ready. */
+  /** Every backend's catalog, for the hand-off dialog: an empty list means that backend is not ready. */
   async handoffCatalogs(): Promise<Record<BackendId, ModelInfo[]>> {
     const load = (backend: BackendId) => api.get<{ models: ModelInfo[] }>(`/api/models?backend=${backend}`)
       .then((data) => data.models ?? [])
       .catch(() => [] as ModelInfo[]);
-    const [openrouter, copilot] = await Promise.all([load('openrouter'), load('copilot')]);
-    return { openrouter, copilot };
+    const [openrouter, deepseek, copilot] = await Promise.all([load('openrouter'), load('deepseek'), load('copilot')]);
+    return { openrouter, deepseek, copilot };
   }
 
   /**

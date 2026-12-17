@@ -402,6 +402,7 @@ async function start(): Promise<void> {
   }
   if (preferredView === 'desktop') splash = createSplash();
   const keys = new KeyStore(userData);
+  const deepseekKeys = new KeyStore(userData, 'deepseek-key.bin');
   // Updates are the launcher's job; the shell only tells the page what it found and restarts through it.
   updates = new UpdateManager({
     launcher: layout === 'npm' ? launcherFromEnv(process.env) : null,
@@ -430,6 +431,7 @@ async function start(): Promise<void> {
         customNode,
         devEngine: process.env.HOWLNESS_DEV_ENGINE?.trim() || null,
         apiKey: keys.read(),
+        deepseekKey: deepseekKeys.read(),
         env: { ...process.env, ...webEnv },
       });
     },
@@ -453,6 +455,7 @@ async function start(): Promise<void> {
   registerIpc({
     supervisor,
     keys,
+    deepseekKeys,
     window: () => mainWindow,
     origins,
     nodeStatus,

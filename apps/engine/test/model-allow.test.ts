@@ -44,6 +44,18 @@ describe('the allowed-model whitelist', () => {
     expect(untouched.map(modelRef)).toEqual(refs);
   });
 
+  it('keeps a DeepSeek whitelist to the DeepSeek provider\'s references', () => {
+    const deepseek = [{ provider: 'deepseek', id: 'deepseek-flash' }, { provider: 'deepseek', id: 'deepseek-v4-pro' }];
+    const settings = { allowedModels: { deepseek: ['deepseek/deepseek-flash'] } };
+    expect(allowedCatalog(settings, 'deepseek', deepseek).map(modelRef)).toEqual(['deepseek/deepseek-flash']);
+    expect(allowsModel(settings, 'deepseek', 'deepseek/deepseek-v4-pro')).toBe(false);
+    expect(allowsModel(settings, 'openrouter', SONNET)).toBe(true);
+    expect(allowedCatalog({ allowedModels: {} }, 'deepseek', deepseek).map(modelRef)).toEqual([
+      'deepseek/deepseek-flash',
+      'deepseek/deepseek-v4-pro',
+    ]);
+  });
+
   it('picks what was asked for only when it is allowed, and coerces to the first allowed model otherwise', () => {
     const narrowed = { allowedModels: { openrouter: [DS] } };
     expect(pickAllowedModel({ settings: narrowed, backend: 'openrouter', catalog: refs, wanted: DS })).toEqual({ ref: DS, coercedFrom: null });
@@ -87,6 +99,25 @@ describe('the allowed-model whitelist', () => {
     const open = { defaultModel: SONNET, lastUsed: { openrouter: { model: SONNET, thinking: 'high' } }, allowedModels: {} } as unknown as Settings;
     expect(dropDisallowedChoices(open)).toBe(false);
     expect(open.defaultModel).toBe(SONNET);
+  });
+
+  it('checks the default model against its own backend\'s whitelist, not only OpenRouter\'s', () => {
+    const settings = {
+      defaultModel: 'deepseek/deepseek-v4-pro',
+      lastUsed: { deepseek: { model: 'deepseek/deepseek-v4-pro', thinking: 'high' } },
+      allowedModels: { openrouter: [DS], deepseek: ['deepseek/deepseek-flash'] },
+    } as unknown as Settings;
+    expect(dropDisallowedChoices(settings)).toBe(true);
+    expect(settings.defaultModel).toBeNull();
+    expect(settings.lastUsed?.deepseek).toEqual({ model: null, thinking: 'high' });
+
+    // Narrowing OpenRouter does not drop a DeepSeek default model any more.
+    const deepseekDefault = {
+      defaultModel: 'deepseek/deepseek-flash',
+      allowedModels: { openrouter: [DS], deepseek: [] },
+    } as unknown as Settings;
+    expect(dropDisallowedChoices(deepseekDefault)).toBe(false);
+    expect(deepseekDefault.defaultModel).toBe('deepseek/deepseek-flash');
   });
 });
 

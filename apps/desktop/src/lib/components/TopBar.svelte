@@ -4,7 +4,7 @@ import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 
-/** Readiness is backend-specific: an OpenRouter key, or a working Copilot CLI. */
+/** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
 const copilot = $derived(store.app?.copilot ?? null);
 /** The backend new sessions get; an open session may still run on the one it started on. */
@@ -12,7 +12,10 @@ const sessionRuntime = $derived(store.activeSession?.backend ?? backend);
 const runtimeName = (id: string) => (id === 'copilot' ? 'Copilot' : 'PI');
 const runtimeTitle = $derived(`New sessions run on ${backend === 'copilot'
   ? 'the GitHub Copilot CLI'
-  : 'the PI agent loop (OpenRouter)'}`);
+  : backend === 'deepseek' ? 'the PI agent loop (DeepSeek)' : 'the PI agent loop (OpenRouter)'}`);
+const keyReady = $derived(backend === 'deepseek' ? !!store.app?.deepseek : !!store.app?.openrouter);
+const keyProblem = $derived(backend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
+const keyBackend = $derived(backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter');
 const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
 const copilotWarning = $derived.by(() => {
   if (!copilot || !copilot.installed) return 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.';
@@ -50,9 +53,9 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
           <Icon name="terminal" size={12} />Copilot CLI not ready
         </button>
       {/if}
-    {:else if store.app && !store.app.openrouter && !store.app.mock}
-      <button type="button" class="ws-chip warn" title={store.app.openrouterKeyProblem?.text ?? 'Add an OpenRouter key in Settings'} onclick={() => go('settings')}>
-        <Icon name="key-round" size={12} />{store.app.openrouterKeyProblem ? 'key is not OpenRouter\'s' : 'no API key'}
+    {:else if store.app && !keyReady && !store.app.mock}
+      <button type="button" class="ws-chip warn" title={keyProblem?.text ?? `Add a ${keyBackend} key in Settings`} onclick={() => go('settings')}>
+        <Icon name="key-round" size={12} />{keyProblem ? `key is not ${keyBackend}'s` : 'no API key'}
       </button>
     {/if}
     {#if store.app?.mock}

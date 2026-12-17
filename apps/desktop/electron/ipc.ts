@@ -3,11 +3,12 @@ import type { EngineSupervisor } from './engine.js';
 import type { KeyStore } from './keys.js';
 import type { UpdateManager } from './updates.js';
 import { isAppUrl, isSafeExternalUrl, parseNotificationRef, type NodeStatus } from './logic.js';
-import { checkOpenRouterKey } from '../src/lib/keyShape.js';
+import { checkDeepSeekKey, checkOpenRouterKey } from '../src/lib/keyShape.js';
 
 export interface IpcContext {
   supervisor: EngineSupervisor;
   keys: KeyStore;
+  deepseekKeys: KeyStore;
   window: () => BrowserWindow | null;
   origins: string[];
   nodeStatus: () => NodeStatus;
@@ -72,6 +73,13 @@ export function registerIpc(context: IpcContext): void {
     const shape = checkOpenRouterKey(key);
     if (!shape.ok) throw new Error(shape.reason);
     context.keys.write(shape.key);
+  });
+
+  handle('howlness:set-deepseek-key', (key) => {
+    if (typeof key !== 'string') throw new Error('the key must be text');
+    const shape = checkDeepSeekKey(key);
+    if (!shape.ok) throw new Error(shape.reason);
+    context.deepseekKeys.write(shape.key);
   });
 
   handle('howlness:pick-folder', async () => {
