@@ -377,7 +377,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {#if backend === 'copilot'}
       <div class="copilot-status">
         <div class="copilot-status-head">
-          <span>Copilot CLI</span>
+          <span class="sub-title"><Icon name="terminal" size={13} />Copilot CLI</span>
           <Button class={` ${store.copilotBusy ? 'is-busy' : ''}`} disabled={store.copilotBusy} onclick={() => store.checkCopilot()}>
             {#if store.copilotBusy}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
             Check again
@@ -422,9 +422,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <small class="ws-faint">GitHub Copilot CLI: {copilotSummary}</small>
     {/if}
 
-    <div class="allowed-editor">
-      <div class="allowed-head">
-        <span class="allowed-title">Allowed models</span>
+    <div class="backend-sub">
+      <div class="sub-head">
+        <span class="sub-title"><Icon name="list-checks" size={13} />Allowed models</span>
         {#if catalogue.length}<span class="small ws-faint" aria-live="polite">{allowedCount}</span>{/if}
         <div class="allowed-actions">
           {#if catalogue.length}<Input type="search" bind:value={allowedFilter} placeholder="Filter models…" aria-label="Filter the model list" style="width:180px" />{/if}
@@ -452,6 +452,62 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         {/each}
       </div>
     </div>
+
+    <!-- The model, effort and context choices of the backend above live in the same card as it: they only mean
+         something for the backend picked there. Each is a subsection with a heading row and a rule above it, so the
+         card reads as sections and not as cards inside a card. -->
+    <section class="backend-sub" aria-label="Defaults for new sessions">
+      <div class="sub-head"><span class="sub-title"><Icon name="sliders" size={13} />Defaults for new sessions</span></div>
+      <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div class="hl-field" style="min-width:280px">
+          <span>Start on</span>
+          <SearchSelect
+            options={modelOptions}
+            value={settings?.defaultModel ?? ''}
+            placeholder="Last used model"
+            searchPlaceholder="Filter models…"
+            ariaLabel="Model new sessions start on"
+            onchange={(next) => patch({ defaultModel: next || null }, 'defaultModel')} />
+        </div>
+        <Field label="First-run effort" style="min-width:160px">
+          <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
+        </Field>
+        <Field label="Context" style="min-width:140px">
+          <Select options={contextOptions(settings?.defaultContext, settings?.defaultModel, 'Last used')} value={contextValue(settings?.defaultContext)} onchange={(next) => patch({ defaultContext: contextSelectFields(next, isCopilot) }, 'defaultContext')} ariaLabel="Context size new sessions start on" />
+        </Field>
+      </div>
+      {#if store.app?.settings.defaultModel}
+        <small class="ws-faint">Always starting on: {shortModel(store.app.settings.defaultModel)}</small>
+      {/if}
+    </section>
+
+    <section class="backend-sub" aria-label="Runbook generator">
+      <div class="sub-head"><span class="sub-title"><Icon name="file-text" size={13} />Runbook generator</span></div>
+      <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and context size. An empty choice keeps what each one uses today.</p>
+      <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div class="hl-field" style="min-width:280px">
+          <span>Model</span>
+          <SearchSelect
+            options={modelOptions.map((option) => option.value === '' ? { ...option, label: 'Each one\'s own' } : option)}
+            value={settings?.runbookGenerator?.model ?? ''}
+            placeholder="Each one's own"
+            searchPlaceholder="Filter models…"
+            ariaLabel="Model of the runbook generator"
+            onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, model: next || null } }, 'runbookGenerator')} />
+        </div>
+        <Field label="Effort" style="min-width:160px">
+          <Select options={[{ value: '', label: 'Each one\'s own' }, ...['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))]} value={settings?.runbookGenerator?.thinking ?? ''} onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, thinking: next || null } }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
+        </Field>
+        <Field label="Context" style="min-width:140px">
+          <Select options={contextOptions(settings?.runbookGenerator, settings?.runbookGenerator?.model ?? settings?.defaultModel, 'Each one\'s own')} value={contextValue(settings?.runbookGenerator)} onchange={(next) => patch({ runbookGenerator: withContext(settings?.runbookGenerator, next) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
+        </Field>
+      </div>
+    </section>
+
+    <section class="backend-sub" aria-label="OpenSpec stages">
+      <div class="sub-head"><span class="sub-title"><Icon name="workflow" size={13} />OpenSpec stages</span></div>
+      <GlobalStageSettings />
+    </section>
   </Card>
 
   <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">
@@ -502,56 +558,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </Card>
   {/if}
 
-  <Card as="section" aria-label="Defaults" icon="sliders" title="Defaults for new sessions">
-    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <div class="hl-field" style="min-width:280px">
-        <span>Start on</span>
-        <SearchSelect
-          options={modelOptions}
-          value={settings?.defaultModel ?? ''}
-          placeholder="Last used model"
-          searchPlaceholder="Filter models…"
-          ariaLabel="Model new sessions start on"
-          onchange={(next) => patch({ defaultModel: next || null }, 'defaultModel')} />
-      </div>
-      <Field label="First-run effort" style="min-width:160px">
-        <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
-      </Field>
-      <Field label="Context" style="min-width:140px">
-        <Select options={contextOptions(settings?.defaultContext, settings?.defaultModel, 'Last used')} value={contextValue(settings?.defaultContext)} onchange={(next) => patch({ defaultContext: contextSelectFields(next, isCopilot) }, 'defaultContext')} ariaLabel="Context size new sessions start on" />
-      </Field>
-    </div>
-    {#if store.app?.settings.defaultModel}
-      <small class="ws-faint">Always starting on: {shortModel(store.app.settings.defaultModel)}</small>
-    {/if}
-  </Card>
-
-  <Card as="section" aria-label="Runbook generator" icon="file-text" title="Runbook generator">
-    <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and context size. An empty choice keeps what each one uses today.</p>
-    <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
-      <div class="hl-field" style="min-width:280px">
-        <span>Model</span>
-        <SearchSelect
-          options={modelOptions.map((option) => option.value === '' ? { ...option, label: 'Each one\'s own' } : option)}
-          value={settings?.runbookGenerator?.model ?? ''}
-          placeholder="Each one's own"
-          searchPlaceholder="Filter models…"
-          ariaLabel="Model of the runbook generator"
-          onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, model: next || null } }, 'runbookGenerator')} />
-      </div>
-      <Field label="Effort" style="min-width:160px">
-        <Select options={[{ value: '', label: 'Each one\'s own' }, ...['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))]} value={settings?.runbookGenerator?.thinking ?? ''} onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, thinking: next || null } }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
-      </Field>
-      <Field label="Context" style="min-width:140px">
-        <Select options={contextOptions(settings?.runbookGenerator, settings?.runbookGenerator?.model ?? settings?.defaultModel, 'Each one\'s own')} value={contextValue(settings?.runbookGenerator)} onchange={(next) => patch({ runbookGenerator: withContext(settings?.runbookGenerator, next) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
-      </Field>
-    </div>
-  </Card>
-
-  <Card as="section" aria-label="OpenSpec stages" icon="workflow" title="OpenSpec stages">
-    <GlobalStageSettings />
-  </Card>
-
   <Card as="section" aria-label="Approvals" icon="shield-check" title="Tool permissions">
     {#snippet actions()}
 <Chip variant="count">{policy.mode}</Chip>
@@ -596,8 +602,12 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 </div>
 
 <style>
-  .allowed-editor { display: grid; gap: 5px; padding-top: 4px; }
-  .allowed-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  /* The Agent backend card's subsections: one heading row each, set off by a rule above, so the card reads as
+     sections under its own title instead of a stack of boxes inside a box. */
+  .backend-sub { display: grid; gap: 5px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
+  .sub-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .sub-title { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text); }
+  .sub-title :global(svg) { color: var(--muted); }
   .allowed-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
   .allowed-list { display: grid; max-height: 240px; overflow: auto; }
   .allowed-row { display: flex; gap: 8px; align-items: center; padding: 2px 6px; cursor: pointer; }
@@ -632,7 +642,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }
   .copilot-status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .copilot-status-head > span, .allowed-title { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .copilot-error { display: flex; align-items: flex-start; gap: 6px; color: var(--error); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
   .copilot-error :global(svg) { flex: none; margin-top: 2px; }
 </style>

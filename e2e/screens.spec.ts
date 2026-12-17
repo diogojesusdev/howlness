@@ -136,9 +136,9 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await sane(page, 'PR Reviews');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  // Settings has two tabs: Setup (backend with the OpenRouter key, hosts, Jira) and General (defaults, approvals, about).
+  // Settings has two tabs: Setup (the Agent backend with its model and effort settings, hosts, Jira) and General (approvals, about).
   const settingsTabs = page.getByRole('tablist', { name: 'Settings sections' });
-  for (const [tab, groups] of [['Setup', ['Agent backend', 'Hosts', 'Jira']], ['General', ['Defaults', 'Approvals', 'About']]] as const) {
+  for (const [tab, groups] of [['Setup', ['Agent backend', 'Defaults for new sessions', 'Runbook generator', 'OpenSpec stages', 'Hosts', 'Jira']], ['General', ['Approvals', 'About']]] as const) {
     await settingsTabs.getByRole('tab', { name: tab }).click();
     for (const group of groups) {
       await expect(page.getByRole('region', { name: group }).first(), `Settings > ${tab} has ${group}`).toBeVisible();
