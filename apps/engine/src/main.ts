@@ -2,7 +2,7 @@ import './runtime.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
+import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
 import { REF_GROUPS, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
@@ -980,6 +980,11 @@ async function main(): Promise<void> {
     .post('/api/sessions/:id/handoff', async ({ params, body }) => {
       const input = jsonBody<HandoffRequest>(body);
       return sessions.handoff(params.id, { backend: input.backend, model: input.model ?? null });
+    })
+    // "Switch this session to another backend": the same session, moved in place on the other backend.
+    .post('/api/sessions/:id/backend', async ({ params, body }) => {
+      const input = jsonBody<BackendSwitchRequest>(body);
+      return sessions.switchBackend(params.id, { backend: input.backend, model: input.model ?? null });
     })
     .post('/api/sessions/:id/steer', async ({ params, body }) => {
       const input = jsonBody<{ text: string }>(body);

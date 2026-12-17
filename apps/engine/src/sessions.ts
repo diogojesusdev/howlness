@@ -14,6 +14,7 @@ import type {
   ContextTier,
   GoalStatus,
   HandoffResult,
+  BackendSwitchResult,
   MessageOrigin,
   MessageSender,
   ModelInfo,
@@ -70,6 +71,7 @@ const NEXT_STEPS_REMINDER_EVERY = 4;
 import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type HandoffSource } from './handoff.js';
+import { previousConversation } from './recap.js';
 import type { SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
@@ -192,6 +194,10 @@ export interface SessionRecord {
   copilotGreeted?: boolean;
   /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
   copilotRecap?: boolean;
+  /** Why the recap is sent: the user rewound the chat to an earlier prompt, or the app moved the session to this backend. */
+  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | null;
+  /** PI starts a fresh conversation on the next prompt (after a move from another backend): it carries a recap too. */
+  piRecap?: boolean;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, rather than the CLI losing it. */
   copilotRewound?: boolean;
   /**
@@ -437,6 +443,22 @@ interface LiveSession {
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+/** How a backend is named to the user, where a sentence names one (a session moved between them, a failure to set one up). */
+export const BACKEND_LABELS: Record<BackendId, string> = { openrouter: 'OpenRouter (PI)', copilot: 'GitHub Copilot CLI' };
+
+/**
+ * The effort to keep when a session moves to a model that offers fewer levels: the same one when it has it, else the
+ * highest one below it, else the cheapest it has. A model that lists no levels keeps whatever the session had.
+ */
+function clampThinking(level: string, model: { thinkingLevels?: string[] } | null | undefined): string {
+  const offered = model?.thinkingLevels ?? [];
+  if (!offered.length || offered.includes(level)) return level;
+  const order = [...THINKING];
+  for (let index = order.indexOf(level); index >= 0; index -= 1) {
+    if (offered.includes(order[index]!)) return order[index]!;
+  }
+  return offered[0]!;
+}
 /** A hand-off summary that takes longer than this is assembled without a model instead. */
 const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
 const MAX_SUBAGENT_DEPTH = 2;
@@ -1689,7 +1711,7 @@ export class SessionHost {
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const settingsNow = this.#settings.get();
     const wanted = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
-    // Never the model the user excluded (Settings > Allowed models), whichever way it arrived: a pick, the Settings
+    // Never the model the user excluded (Settings > Setup, the Agent backend card), whichever way it arrived: a pick, the Settings
     // default, the one last used on this backend or a stage's own. Coercing to the first allowed model keeps the work
     // moving where a hard error would only block it, and the log says what was dropped.
     const offered = await this.#catalogueOf(backend);
@@ -1711,10 +1733,10 @@ export class SessionHost {
       throw fail(
         backend === 'copilot'
           ? (narrowed
-            ? 'None of the models allowed for Copilot is installed. Check Settings > Allowed models.'
+            ? 'None of the models allowed for Copilot is installed. Check the Agent backend card in Settings.'
             : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
           : (narrowed
-            ? 'None of the models allowed for OpenRouter is in the catalogue. Check Settings > Allowed models.'
+            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agent backend card in Settings.'
             : 'No model is available. Add an OpenRouter key in Settings.'),
         409,
       );
@@ -2177,7 +2199,7 @@ export class SessionHost {
       // instructions nor anything said so far. Send both with the next prompt (see #prepareAndPrompt).
       record.copilotGreeted = false;
       record.copilotRecap = true;
-      // What the lost conversation spent stays the session's: the new one's log starts from zero.
+      record.copilotRecapReason = 'lost';
       record.copilotCreditsBefore = record.credits ?? 0;
     }
     record.copilotSessionId = session.id;
@@ -2528,6 +2550,163 @@ export class SessionHost {
     }
   }
 
+  // ---------- move a session to the other backend, in place ----------
+
+  /**
+   * Moves this same session to the other backend: same id, transcript, plan, artifacts, cost and token totals, preset,
+   * skills, mode, approvals and folder. Only the runtime it runs on changes, and its next turn runs on the target one.
+   *
+   * The target runtime knows nothing of the chat that happened on the other backend, while the user still sees all of
+   * it, so the switch primes the next prompt with the transcript: the same `<previous_conversation>` recap a lost
+   * Copilot resume gets, for Copilot (which also gets the harness instructions again, see `#prepareAndPrompt`) and for
+   * PI (whose harness instructions come from the system prompt of the session it reopens, so only the chat travels).
+   *
+   * Both resume pointers are dropped on purpose: `copilotSessionId` and `piFile` each name a conversation of one
+   * backend that would no longer match the chat the user sees here, so coming back later starts a fresh one and
+   * recaps it, instead of silently resuming half of the thread.
+   */
+  async switchBackend(
+    sessionId: string,
+    input: { backend?: string | null; model?: string | null },
+  ): Promise<BackendSwitchResult> {
+    const backend = parseBackend(String(input.backend ?? ''));
+    if (!backend) throw fail('Pick a backend: openrouter (PI) or copilot.', 400);
+    if (backend === 'openrouter' && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (record.parentId) throw fail('A sub-agent cannot move on its own: move the session that started it.', 409);
+    if (record.kind === 'review' || leadRole(record)) {
+      throw fail('Only a work session can move to another backend, not the orchestrator, a change master or a review.', 409);
+    }
+    if (record.hookRun) throw fail('The run of an agentic hook cannot move to another backend.', 409);
+    if (record.temporary) throw fail('A temporary session cannot move to another backend.', 409);
+    if (record.cwd && !fs.existsSync(record.cwd)) {
+      throw fail('The folder of this session is gone (its worktree was removed), so it cannot run on another backend.', 409);
+    }
+    if (!this.#scopes.get(record.scopeId)) throw fail('The workspace of this session is gone.', 409);
+    const previousModel = record.model ?? null;
+    const oldBackend: BackendId = record.backend ?? 'openrouter';
+    if (backend === oldBackend) throw fail(`This session already runs on ${BACKEND_LABELS[backend]}.`, 409);
+    const open = this.#live.get(sessionId);
+    if (open?.running || open?.starting) {
+      throw fail('Stop the running turn before moving this session to another backend.', 409);
+    }
+    const meta = open?.meta ?? this.#meta(record);
+    if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt)
+      || meta.approvals.some((approval) => !approval.decision)) {
+      throw fail('Answer or dismiss the pending question or approval before moving this session to another backend.', 409);
+    }
+
+    // The target backend has to be able to take a session at all, with the same friendly reason create and hand-off give.
+    if (backend === 'copilot') {
+      if (!(await this.#copilot.ready())) {
+        throw fail(this.#copilot.cachedStatus()?.error ?? 'GitHub Copilot CLI is not ready. Install and sign in to it, then check Settings.', 409);
+      }
+      // Its catalogue loads on first use: a user on OpenRouter may never have opened it.
+      await this.#copilot.listModels().catch(() => []);
+    } else {
+      if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
+      if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
+    }
+
+    // The model: the one asked for (checked against the target backend and its whitelist), else what that backend last
+    // ran, else the Settings default, else its own default - resolved exactly as a session created on it resolves one.
+    const settingsNow = this.#settings.get();
+    const offered = await this.#catalogueOf(backend);
+    let asked: string | null = null;
+    if (input.model?.trim()) {
+      try {
+        asked = this.validChoices({ model: input.model.trim() }, backend).model ?? null;
+      } catch (error) {
+        throw fail(messageOf(error), 400);
+      }
+    }
+    const remembered = settingsNow.lastUsed?.[backend];
+    const picked = pickAllowedModel({
+      settings: settingsNow,
+      backend,
+      catalog: offered.map((entry) => `${entry.provider}/${entry.id}`),
+      wanted: asked ?? remembered?.model ?? settingsNow.defaultModel ?? null,
+      fallback: backend === 'copilot' ? this.#copilot.defaultModelReference() : this.#models.defaultModelReference(offered),
+    });
+    if (picked.coercedFrom) console.warn(`[session] ${coercionNote(backend, picked)}`);
+    const found = backend === 'copilot' ? this.#copilot.findModel(picked.ref) : this.#models.find(picked.ref);
+    if (!found) {
+      const narrowed = offered.length > 0 && allowedModels(settingsNow, backend).length > 0;
+      throw fail(
+        backend === 'copilot'
+          ? (narrowed
+            ? 'None of the models allowed for Copilot is installed. Check the Agent backend card in Settings.'
+            : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
+          : (narrowed
+            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agent backend card in Settings.'
+            : 'No model is available. Add an OpenRouter key in Settings.'),
+        409,
+      );
+    }
+    const model = found as unknown as { provider?: string; id?: string; contextWindow?: number; thinkingLevels?: string[] };
+    const reference = `${model.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${model.id ?? ''}`;
+
+    // The context size does not carry over: Copilot counts tiers and PI counts tokens, so the target picks its own from
+    // what it last ran and the Settings default, and the other backend's field is cleared.
+    const preferred = contextOfSetting(settingsNow.defaultContext, backend);
+    let contextLimit: number | null = null;
+    if (backend === 'copilot') {
+      record.contextTier = preferred.contextTier ?? remembered?.contextTier ?? null;
+    } else {
+      try {
+        contextLimit = usableContextLimit(model, preferred.contextLimit !== undefined ? preferred.contextLimit : remembered?.contextLimit);
+      } catch (error) {
+        throw fail(messageOf(error), 400);
+      }
+      record.contextTier = null;
+    }
+    const window = backend === 'copilot'
+      ? model.contextWindow ?? null
+      : (withContextLimit(model, contextLimit) as { contextWindow?: number } | null)?.contextWindow ?? null;
+
+    // The old runtime is closed rather than kept: this id is about to run somewhere else.
+    await this.#closeLive(sessionId);
+    // What the old backend reported and can never report again is folded into the totals that stay with the session.
+    this.#refreshCredits(record);
+    if (oldBackend === 'copilot') record.copilotCreditsBefore = record.credits ?? 0;
+
+    // A conversation of the other backend does not match this chat any more, in either direction: start fresh, recap.
+    record.copilotSessionId = null;
+    record.copilotGreeted = false;
+    record.copilotRecap = true;
+    record.copilotRecapReason = 'switch';
+    record.piFile = null;
+    record.piRecap = true;
+
+    record.backend = backend;
+    record.model = reference;
+    record.thinking = clampThinking(record.thinking, model);
+    record.contextLimit = contextLimit;
+    record.contextWindow = window;
+    // Copilot's own choices are read from the CLI when the session opens again; PI has none.
+    record.contextOptions = [];
+    // A pick waiting for the next turn belonged to the backend it was picked on.
+    record.pendingModel = null;
+    record.pendingConfig = null;
+    record.pendingSince = null;
+    record.updatedAt = nowIso();
+    // The target backend's last used model, effort and context are this one's now, like any session it starts.
+    this.#remember(record);
+    this.#save();
+    this.#appendNote(record.id, `Switched from ${BACKEND_LABELS[oldBackend]} to ${BACKEND_LABELS[backend]} · ${reference}`);
+    this.#setContext(record, record.contextTokens ?? 0, window);
+    this.#publishSummary(record);
+    return { session: this.summary(record), model: reference, previous: { backend: oldBackend, model: previousModel } };
+  }
+
+  /** A line in the thread about the session itself rather than its work: the app moving it to another backend. */
+  #appendNote(sessionId: string, text: string): void {
+    const item: TimelineItem = { kind: 'note', id: timelineItemId('nt'), at: nowIso(), text };
+    this.#timeline.append(sessionId, item);
+    this.#hub.publish({ type: 'timeline.item', sessionId, item });
+  }
+
   /**
    * Records, in the thread and for whoever is watching it, that a setting of the session changed. Only a deliberate
    * Apply now is kept — the pill that stops a running turn so the picks take effect — because that is the one
@@ -2808,6 +2987,7 @@ export class SessionHost {
     record.copilotSessionId = null;
     record.copilotGreeted = false;
     record.copilotRecap = true;
+    record.copilotRecapReason = 'rewound';
     record.copilotRewound = true;
     const removed = this.#timeline.truncateAt(record.id, itemId);
     record.updatedAt = nowIso();
@@ -3302,20 +3482,22 @@ export class SessionHost {
         ].filter(Boolean).join('\n'));
       }
       if (record.copilotRecap) {
-        const recap = transcriptText(this.#timeline.list(record.id), { limit: 40 });
-        const why = record.copilotRewound
-          ? 'The user rewound this conversation to an earlier prompt: everything after it is gone, and you start a fresh conversation from that point. '
-          : 'The app could not resume your earlier conversation with the user, so you start without it. ';
-        prompt = `<previous_conversation>\n${why}`
-          + `This is the end of that chat as the user sees it${mcp ? ` (read_session with session_id ${record.id} and part=transcript reads earlier items)` : ''}:\n`
-          + `${recap}\n</previous_conversation>\n\n${prompt}`;
+        const reason = record.copilotRecapReason ?? (record.copilotRewound ? 'rewound' : 'lost');
+        prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason, readsTranscript: mcp }) + prompt;
         record.copilotRecap = false;
+        record.copilotRecapReason = null;
         record.copilotRewound = false;
       }
       prompt = `${harnessBlock(sections)}\n\n${prompt}`;
       if (process.env.HOWLNESS_DEBUG) console.error(`[session] harness instructions (copilot)\n${sections.join('\n\n')}`);
       record.copilotGreeted = true;
       live.promptsSinceGuidance = 0;
+      this.#save();
+    } else if (record.backend !== 'copilot' && record.piRecap) {
+      // PI is told who it is by the system prompt of the session it opens (see #open), which a switch builds afresh: only
+      // the chat it never saw travels with the first prompt, as the same recap a Copilot resume gets.
+      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: 'switch', readsTranscript: true }) + prompt;
+      record.piRecap = false;
       this.#save();
     } else if (!notification && record.backend === 'copilot' && live.canSuggest) {
       live.promptsSinceGuidance = (live.promptsSinceGuidance ?? 0) + 1;
@@ -6256,7 +6438,7 @@ export class SessionHost {
         out.model = model;
       }
       if (!allowsModel(this.#settings.get(), backend, out.model)) {
-        throw new Error(`"${out.model}" is not one of the models allowed for ${backend === 'copilot' ? 'Copilot' : 'OpenRouter'} (Settings > Allowed models); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
+        throw new Error(`"${out.model}" is not one of the models allowed for ${backend === 'copilot' ? 'Copilot' : 'OpenRouter'} (Settings > Setup, the Agent backend card); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
       }
     }
     const effort = input.effort?.trim();

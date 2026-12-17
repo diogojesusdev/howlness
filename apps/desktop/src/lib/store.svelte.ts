@@ -19,6 +19,8 @@ import type {
   DeletedArtifact,
   EngineEvent,
   Finding,
+  BackendSwitchRequest,
+  BackendSwitchResult,
   HandoffRequest,
   HandoffResult,
   HookDefinition,
@@ -1871,6 +1873,21 @@ class Store {
     await this.refreshState();
     await this.selectSession(result.session.id, since);
     if (result.summaryError) this.toast('warn', `The hand-off summary was assembled without a model: ${result.summaryError}`);
+    return result;
+  }
+
+  /**
+   * "Switch this session to …": the same session moves to the other backend in place, keeping its chat, plan, artifacts
+   * and totals. Its next turn runs on the target backend, primed with the conversation so far.
+   */
+  async switchBackend(sessionId: string, request: BackendSwitchRequest): Promise<BackendSwitchResult> {
+    const result = await api.post<BackendSwitchResult>(`/api/sessions/${sessionId}/backend`, request);
+    await this.refreshState();
+    if (this.sessionId === sessionId) {
+      // The pickers offer the target backend's models now, and the chat shows the note the engine put in the thread.
+      await this.loadSessionModels();
+      await this.refreshChat();
+    }
     return result;
   }
 

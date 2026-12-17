@@ -609,6 +609,8 @@ export function transcriptLine(item: TimelineItem): string | null {
       return `cancelled message: ${clipText(item.text, 400)}`;
     case 'compaction':
       return 'the context was compacted';
+    case 'note':
+      return `app note: ${clipText(item.text, 400)}`;
     case 'config':
       return `settings changed: ${item.changes.map((change) => `${change.field} ${change.from ?? 'unset'} → ${change.to}${change.applied ? '' : ' (from the next prompt)'}`).join(', ')}`;
     default:

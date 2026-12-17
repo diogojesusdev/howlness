@@ -33,6 +33,7 @@ import { rootLabel, toolShowsRoot } from '../toolText';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
+import BackendSwitchDialog from './BackendSwitchDialog.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
 import Composer from './Composer.svelte';
 import StageDraftMarker from './StageDraftMarker.svelte';
@@ -85,6 +86,8 @@ let follow = $state(true);
 let menu = $state(false);
 /** The "Clear…" dialog of the session menu. */
 let clearOpen = $state(false);
+/** The "Switch this session to …" dialog of the session menu. */
+let switchOpen = $state(false);
 let renaming = $state(false);
 let renameText = $state('');
 let quotePos = $state<{ x: number; y: number } | null>(null);
@@ -1078,6 +1081,16 @@ function showCleared() {
 
 /** A lead (the workspace orchestrator, a change's change master) cannot be deleted or archived; "forgetting" it starts it over. */
 const lead = $derived(session ? leadRole(session) : null);
+/**
+ * The backend a switch would move this session to: the one the app itself runs new sessions on, and only when that is
+ * not the one this session already runs on. A sub-agent, a review, a lead and a hook's session stay where they are.
+ */
+const switchTarget = $derived.by(() => {
+  if (!session || lead || session.kind !== 'work' || session.parentId || session.hookRun) return null;
+  const app = (store.app?.settings.backend ?? 'openrouter') as 'openrouter' | 'copilot';
+  if ((session.backend ?? 'openrouter') === app) return null;
+  return { id: app, label: app === 'copilot' ? 'GitHub Copilot CLI' : 'OpenRouter (PI)' };
+});
 /** Whether a lead's launched sessions are unfolded: its toggle is on the role line, its rows in the strip below. */
 let launchedOpen = $state(false);
 /** What the header's strip would hold: the sessions this one launched (a lead only). Sub-agents are not here: they live in the thread's cards. */
@@ -1435,6 +1448,15 @@ const kindLabel = $derived(session && !lead && !stage
                 <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
                   <Icon name="link-2" size={14} />Copy link
                 </MenuItem>
+                {#if switchTarget}
+                  <MenuItem disabled={session.state === 'running' || session.state === 'needs'}
+                    title={session.state === 'running'
+                      ? 'Stop the running turn first: the session moves once nothing is running.'
+                      : session.state === 'needs' ? 'Answer the pending question first.' : `Move this session to ${switchTarget.label}: it keeps its chat, and its next turn runs there`}
+                    onclick={() => { menu = false; switchOpen = true; }}>
+                    <Icon name="handoff" size={14} />Switch this session to {switchTarget.label}
+                  </MenuItem>
+                {/if}
                 {#if !lead}
                   <MenuItem onclick={archive}>
                     <Icon name="archive" size={14} />Archive
@@ -1689,6 +1711,8 @@ const kindLabel = $derived(session && !lead && !stage
             <HookRow {item} />
           {:else if item.kind === 'compaction'}
             <div class="ws-faint small hl-compaction">— context compacted —</div>
+          {:else if item.kind === 'note'}
+            <div class="ws-faint small hl-compaction">{item.text}</div>
           {:else if item.kind === 'error'}
             <div class="banner banner-error small hl-error-banner">
               <span>{item.text}</span>
@@ -1897,6 +1921,7 @@ const kindLabel = $derived(session && !lead && !stage
       <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
         launchedCount={launchedAlive.length} subagentCount={subagentsAlive.length}
         onClearView={clearVisually} onForget={(options) => void clearAndForget(options)} onCancel={() => (clearOpen = false)} />
+      <BackendSwitchDialog open={switchOpen} {session} onClose={() => (switchOpen = false)} />
     {/if}
     {#snippet composerControls()}
       <Pickers compact inline />

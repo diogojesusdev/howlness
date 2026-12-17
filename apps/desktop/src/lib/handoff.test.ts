@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelInfo } from '@howlness/protocol';
-import { handoffDefaultModel, modelRef } from './handoff';
+import { defaultSwitchModel, handoffDefaultModel, modelRef } from './handoff';
 
 const model = (provider: string, id: string): ModelInfo => ({
   provider, id, name: id, contextWindow: null, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null,
@@ -27,5 +27,20 @@ describe('handoffDefaultModel', () => {
     const session = { backend: 'copilot' as const, model: 'copilot/gpt-5' };
     expect(handoffDefaultModel(pi, 'openrouter', session, 'gone/model')).toBe('anthropic/claude-sonnet-5.5');
     expect(handoffDefaultModel([], 'openrouter', session, null)).toBe('');
+  });
+});
+
+describe('defaultSwitchModel', () => {
+  it('starts on what the target backend last ran, when it still offers it', () => {
+    expect(defaultSwitchModel(copilot, 'copilot/claude-opus-5.5')).toBe('copilot/claude-opus-5.5');
+  });
+
+  it('falls back to the first model the target backend allows', () => {
+    expect(defaultSwitchModel(pi, 'copilot/gone')).toBe('anthropic/claude-sonnet-5.5');
+    expect(defaultSwitchModel(pi, null)).toBe('anthropic/claude-sonnet-5.5');
+  });
+
+  it('is empty when the target backend offers nothing, so the dialog cannot submit', () => {
+    expect(defaultSwitchModel([], 'copilot/gpt-5')).toBe('');
   });
 });

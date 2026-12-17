@@ -18,3 +18,14 @@ export function handoffDefaultModel(
   if (lastUsed && usable.includes(lastUsed)) return lastUsed;
   return usable[0] ?? '';
 }
+
+/**
+ * The model the backend-switch dialog starts on: the one last used on the target backend when that backend still offers
+ * it, else the first model it offers (its catalogue is already cut to the allowed ones). Empty when it offers nothing,
+ * which the dialog says instead of submitting.
+ */
+export function defaultSwitchModel(catalog: ModelInfo[], lastUsed: string | null): string {
+  const refs = catalog.map(modelRef);
+  if (lastUsed && refs.includes(lastUsed)) return lastUsed;
+  return refs[0] ?? '';
+}

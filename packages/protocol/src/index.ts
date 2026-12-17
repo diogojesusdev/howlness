@@ -1772,6 +1772,25 @@ export interface HandoffResult {
   summaryError?: string | null;
 }
 
+/**
+ * POST /api/sessions/:id/backend: move this same session to the other backend, in place. The id, its transcript, its plan,
+ * artifacts and totals stay; its next turn runs on the target backend, primed with the chat it did not see.
+ */
+export interface BackendSwitchRequest {
+  backend: BackendId;
+  /** The model on that backend (`provider/id`, or `copilot/id`); unset uses what that backend last ran, else its default. */
+  model?: string | null;
+}
+
+export interface BackendSwitchResult {
+  /** The same session, now on the target backend. */
+  session: SessionSummary;
+  /** The model it runs on from now on. */
+  model: string | null;
+  /** What it was on before, so the caller can say what happened. */
+  previous: { backend: BackendId; model: string | null };
+}
+
 export interface ResourceToggleRequest {
   kind: ResourceKind;
   /** Ids to flip (skill name, agent id, MCP server name). Ignored when `all` is set. */
@@ -2375,6 +2394,8 @@ export type TimelineItem =
   | { kind: 'links'; id: string; at: string; sessionIds: string[]; note?: string; }
   | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
   | { kind: 'error'; id: string; at: string; text: string; }
+  /** One quiet line about the session itself, not about its work: the app moved it to another backend here. */
+  | { kind: 'note'; id: string; at: string; text: string; }
   | { kind: 'compaction'; id: string; at: string; summary?: string; }
   /** Agentic hooks that ran at one trigger: one compact row naming each, which opens the run. */
   | {
