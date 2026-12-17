@@ -148,6 +148,136 @@ export async function checkReviewSessions(page: Page, screenshotPath?: string): 
   await expect(list.getByRole('button', { name: 'Ordinary session', exact: true })).toHaveCount(0);
 }
 
+/**
+ * The rail's multi-select reaches the PR review rows: the hover checkbox, the tick in select mode, and a bulk bar that
+ * counts them. A workspace whose only sessions are reviews can enter select mode, and so can No workspace.
+ */
+export async function checkReviewSessionSelection(page: Page, screenshotPath?: string): Promise<void> {
+  const stamp = '2026-12-01T10:00:00.000Z';
+  const scope: Scope = {
+    id: 'review-select', label: 'Select workspace', kind: 'folder', path: process.env.E2E_WORKSPACE!, addedAt: stamp,
+  };
+  const onlyReviews: Scope = { ...scope, id: 'reviews-only', label: 'Reviews only workspace' };
+  // The app's own folder: its sessions are the rail's "No workspace" section.
+  const own: Scope = { ...scope, id: 'own-select', label: 'Scratch', path: `${process.env.E2E_WORKSPACE!}\\own`, internal: true };
+  const scopes = [scope, onlyReviews, own];
+  const session = (
+    id: string, scopeId: string, title: string, kind: SessionSummary['kind'], archivedAt: string | null = null,
+  ): SessionSummary => ({
+    id, scopeId, title, kind, state: 'running', createdAt: stamp, updatedAt: stamp, archivedAt,
+    cwd: process.env.E2E_WORKSPACE!, costUsd: 0, tokens: 0, plan: { goal: null, todos: [] },
+  } as SessionSummary);
+  const sessions = [
+    session('select-review', scope.id, 'Review PR 77', 'review'),
+    session('select-live', scope.id, 'Ordinary session', 'work'),
+    session('only-review', onlyReviews.id, 'Lonely review', 'review'),
+    session('own-live', own.id, 'Scratch session', 'work'),
+    session('own-review', own.id, 'Scratch review', 'review'),
+  ];
+  // The bulk actions act on faked sessions the engine has never heard of: record what they ask for, answer ok.
+  const calls: string[] = [];
+  const idOf = (url: string): string => new URL(url).pathname.split('/')[3];
+  await page.route(/\/api\/sessions\/[^/]+\/archive$/, (route) => {
+    calls.push(`archive:${idOf(route.request().url())}`);
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route(/\/api\/sessions\/[^/]+$/, (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    calls.push(`delete:${idOf(route.request().url())}`);
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.addInitScript((id) => {
+    localStorage.setItem('howlness.scope', id);
+    localStorage.setItem('howlness.rail.expanded', JSON.stringify({ [id]: true }));
+    localStorage.setItem('howlness.rail.noWorkspace', '1');
+  }, scope.id);
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    const state: AppState = await response.json();
+    await route.fulfill({ json: {
+      ...state, scopes,
+      sessions: [...sessions, ...fakeOrchestrators(scopes.filter((entry) => !entry.internal))],
+    } });
+  });
+  await routeFakeOrchestrators(page);
+  await page.route(/\/api\/sessions\/[^/]+\/chat$/, (route) => route.fulfill({ json: EMPTY_CHAT }));
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.reload();
+
+  const node = page.locator('li.hz-scope-node', { hasText: 'Select workspace' }).first();
+  const list = node.locator('ul.hz-sess-list').first();
+  const fold = list.getByRole('button', { name: 'PR reviews 1' });
+  const reviewRow = list.locator('.hz-sess', { hasText: 'Review PR 77' });
+  const enterSelectMode = async () => {
+    // The ⋯ is a sliver until the row is hovered, which is what a reader does before reaching for it.
+    await node.locator('button.hz-scope').first().hover();
+    await node.locator('.hz-scope-more').click();
+    await page.getByRole('menuitem', { name: 'Select sessions' }).click();
+  };
+
+  // The hover checkbox sits on a review row as on any other, and the row's own mark steps aside for it.
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
+  await reviewRow.hover();
+  await expect(reviewRow.locator('.hz-sess-pick')).toHaveCSS('opacity', '1');
+  await expect(reviewRow.locator('.hz-sess-mark')).toHaveCSS('visibility', 'hidden');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+
+  // Entering select mode opens the folded group instead of ticking rows nobody can see.
+  await enterSelectMode();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+  const checkbox = reviewRow.getByRole('checkbox', { name: /Review PR 77/ });
+  await expect(checkbox).toBeVisible();
+  await checkbox.click();
+  await expect(node.locator('.hz-bulk-count')).toHaveText('1 selected');
+  if (screenshotPath) await page.screenshot({ path: screenshotPath });
+  // All, Archive and Delete cover the rows the workspace lists: its own sessions and its reviews.
+  await node.locator('.hz-bulk-link').click();
+  await expect(node.locator('.hz-bulk-count')).toHaveText('2 selected');
+  await expect(checkbox).toHaveAttribute('aria-checked', 'true');
+  // Folding the group again takes its rows out of the selection, rather than counting a row off screen.
+  await fold.click();
+  await expect(node.locator('.hz-bulk-count')).toHaveText('1 selected');
+  await fold.click();
+  await node.locator('.hz-bulk-link').click();
+  await expect(node.locator('.hz-bulk-count')).toHaveText('2 selected');
+  await node.locator('.hz-bulk-archive').click();
+  await expect.poll(() => calls.filter((call) => call.startsWith('archive:')).sort())
+    .toEqual(['archive:select-live', 'archive:select-review']);
+  await expect(node.locator('.hz-bulk')).toHaveCount(0);
+
+  await enterSelectMode();
+  await reviewRow.getByRole('checkbox', { name: /Review PR 77/ }).click();
+  await expect(node.locator('.hz-bulk-count')).toHaveText('1 selected');
+  await node.locator('.hz-bulk-delete').click();
+  await expect.poll(() => calls.filter((call) => call.startsWith('delete:'))).toEqual(['delete:select-review']);
+
+  // A workspace holding nothing but a review session can still be selected from.
+  const only = page.locator('li.hz-scope-node', { hasText: 'Reviews only workspace' }).first();
+  await only.locator('button.hz-scope').first().hover();
+  await only.locator('.hz-scope-more').click();
+  await page.getByRole('menuitem', { name: 'Select sessions' }).click();
+  const onlyRow = only.locator('.hz-sess', { hasText: 'Lonely review' });
+  await expect(onlyRow.getByRole('checkbox', { name: /Lonely review/ })).toBeVisible();
+  await onlyRow.locator('.hz-sess-open').click();
+  await expect(only.locator('.hz-bulk-count')).toHaveText('1 selected');
+  await only.locator('.hz-bulk-cancel').click();
+
+  // No workspace: its bar counts its PR reviews too, and its own pick button starts the mode.
+  const none = page.locator('li.hz-none');
+  const ownRow = none.locator('.hz-sess', { hasText: 'Scratch session' });
+  await ownRow.hover();
+  await ownRow.locator('.hz-sess-pick').click();
+  await expect(none.getByRole('button', { name: 'PR reviews 1' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(none.locator('.hz-bulk-count')).toHaveText('1 selected');
+  await none.locator('.hz-bulk-link').click();
+  await expect(none.locator('.hz-bulk-count')).toHaveText('2 selected');
+  await expect(none.locator('.hz-sess', { hasText: 'Scratch review' }).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+  await none.locator('.hz-bulk-cancel').click();
+  await expect(none.locator('.hz-bulk')).toHaveCount(0);
+}
+
 export async function checkWorkspaceRename(page: Page, screenshotPath?: string): Promise<void> {
   const scope: Scope = {
     id: 'rename-workspace', label: 'Rename workspace', kind: 'folder',

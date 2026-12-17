@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { checkOrchestratorPulse, checkPendingWorkspaceSwitch, checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+import { checkOrchestratorPulse, checkPendingWorkspaceSwitch, checkReviewSessionSelection, checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
 test('the workspace orchestrator pulses only while it is working', async ({ page }) => {
   await checkOrchestratorPulse(page);
@@ -11,6 +11,17 @@ test('PR review sessions have a separate collapsible group above archived sessio
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
   await page.goto('/');
   await checkReviewSessions(page);
+});
+
+test('bulk select covers the PR review rows of a workspace and of No workspace', async ({ page }) => {
+  await page.addInitScript(({ port, token }) => {
+    window.__HOWLNESS_ENGINE__ = { port, token };
+  }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await checkReviewSessionSelection(page);
+  expect(errors).toEqual([]);
 });
 
 test('workspace rename requires explicit confirmation and never starts on double-click', async ({ page }) => {

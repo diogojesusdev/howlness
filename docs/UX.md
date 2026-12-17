@@ -74,6 +74,9 @@ the thing being read get emphasis.
   line (name bold, owner and description dim after it), never a two-line card per item.
 - **A stage session has no title.** Its row in the Workspaces rail is the stage tag and when it last did something
   ("5m ago"); a newer run of the same stage of the same change strikes the older ones through.
+- **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
+  and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
+  it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
 - **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
   backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.
 

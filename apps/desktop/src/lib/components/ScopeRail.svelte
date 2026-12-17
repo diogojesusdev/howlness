@@ -290,17 +290,32 @@ function toggleOpen(scope: Scope) {
   if (!next && selectingFor === scope.id) stopSelecting();
 }
 
-/** Multi-select stays inside one repo/folder: the bar under its list can only delete its own sessions. */
+/**
+ * Multi-select stays inside one repo/folder: the bar under its list can only delete its own sessions. The PR reviews
+ * group opens with it, because the bar acts on those rows too and a ticked row the user cannot see is a lie.
+ */
 function startSelecting(scopeId: string) {
   menu = null;
   selectingFor = scopeId;
   selected = [];
   setExpanded({ ...expanded, [scopeId]: true });
+  if (reviewsOpen[scopeId] !== true) reviewsOpen = { ...reviewsOpen, [scopeId]: true };
 }
 
 function stopSelecting() {
   selectingFor = null;
   selected = [];
+}
+
+/**
+ * The PR reviews group of a scope (or of the No workspace section, keyed by its scope). Folding it drops its rows from
+ * a running selection: the bar counts the rows on screen, and only those.
+ */
+function toggleReviews(key: string, open: boolean) {
+  reviewsOpen = { ...reviewsOpen, [key]: open };
+  if (open || query.trim()) return;
+  const hidden = new Set((reviewsByScope.get(key) ?? []).map((session) => session.id));
+  if (hidden.size > 0) selected = selected.filter((id) => !hidden.has(id));
 }
 
 /** The checkbox that shows on a row's hover: multi-select, already holding that session. */
@@ -814,7 +829,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false,
   drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null)}
   {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
-  {@const selecting = !archived && session.kind !== 'review' && selectingFor === scopeId}
+  {@const selecting = !archived && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   {@const mark = archived ? '' : stateMark(session)}
   {@const stage = session.openspec?.stage}
@@ -860,7 +875,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           if (event.key === 'Escape') cancelSessionRename(session.title || 'Untitled session');
         }} />
     {:else}
-      {#if !archived && session.kind !== 'review'}
+      {#if !archived}
         <button type="button" class="hz-sess-pick" aria-label={`Select ${session.title || 'Untitled session'}`}
           title="Select this session" draggable="false"
           onclick={(event) => { event.stopPropagation(); startSelectingWith(scopeId, session.id); }}>
@@ -1157,7 +1172,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 <MenuItem onclick={() => startIn(scope.id)}>
                   <Icon name="message-square-plus" size={14} />New session
                 </MenuItem>
-                <MenuItem disabled={sessions.length === 0} onclick={() => startSelecting(scope.id)}>
+                <MenuItem disabled={sessions.length + reviews.length === 0} onclick={() => startSelecting(scope.id)}>
                   <Icon name="list-checks" size={14} />Select sessions…
                 </MenuItem>
                 <MenuItem onclick={() => { menu = null; void store.openIn('folder'); }}>
@@ -1264,7 +1279,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             {#if reviews.length > 0}
               <li class="hz-sess-archived">
                 <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[scope.id] || !!query.trim()}
-                  onclick={() => (reviewsOpen = { ...reviewsOpen, [scope.id]: !reviewsOpen[scope.id] })}>
+                  onclick={() => toggleReviews(scope.id, !reviewsOpen[scope.id])}>
                   <Icon name={reviewsOpen[scope.id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
                   <span class="hz-sess-count">{reviews.length}</span>
@@ -1301,17 +1316,19 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         {/if}
 
         {#if selectingFor === scope.id}
+          <!-- Every row the scope lists: its own sessions and its PR reviews. A review row selects like any other. -->
+          {@const selectable = [...sessions, ...reviews]}
           <div class="hz-bulk" role="group" aria-label={`Archive or delete sessions in ${scope.label}`}>
             <span class="hz-bulk-count">{selected.length} selected</span>
-            <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, sessions)}>
-              {selected.length === sessions.length && sessions.length > 0 ? 'None' : 'All'}
+            <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, selectable)}>
+              {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
             </button>
             <button type="button" class="hz-bulk-archive" disabled={selected.length === 0 || bulkBusy === scope.id}
-              onclick={() => void archiveSelected(scope, sessions)}>
+              onclick={() => void archiveSelected(scope, selectable)}>
               <Icon name="archive" size={11} />Archive
             </button>
             <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === scope.id}
-              onclick={() => void deleteSelected(scope, sessions)}>
+              onclick={() => void deleteSelected(scope, selectable)}>
               {#if bulkBusy === scope.id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}Delete
             </button>
             <button type="button" class="hz-bulk-cancel" onclick={stopSelecting}>Cancel</button>
@@ -1345,7 +1362,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             {#if noWorkspace.reviews.length > 0}
               <li class="hz-sess-archived">
                 <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[id] || !!query.trim()}
-                  onclick={() => (reviewsOpen = { ...reviewsOpen, [id]: !reviewsOpen[id] })}>
+                  onclick={() => toggleReviews(id, !reviewsOpen[id])}>
                   <Icon name={reviewsOpen[id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
                   <span class="hz-sess-count">{noWorkspace.reviews.length}</span>
@@ -1385,17 +1402,18 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           <!-- The section's rows select like a workspace's, so it needs the same bar: selecting here without Delete
                would strand the user in checkbox mode with no way out but Escape. -->
           {#if selectingFor === id}
+            {@const selectable = [...noWorkspace.live, ...noWorkspace.reviews]}
             <div class="hz-bulk" role="group" aria-label="Archive or delete sessions with no workspace">
               <span class="hz-bulk-count">{selected.length} selected</span>
-              <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, noWorkspace.live)}>
-                {selected.length === noWorkspace.live.length && noWorkspace.live.length > 0 ? 'None' : 'All'}
+              <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, selectable)}>
+                {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
               </button>
               <button type="button" class="hz-bulk-archive" disabled={selected.length === 0 || bulkBusy === id}
-                onclick={() => void archiveSelected(internalScope, noWorkspace.live)}>
+                onclick={() => void archiveSelected(internalScope, selectable)}>
                 <Icon name="archive" size={11} />Archive
               </button>
               <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === id}
-                onclick={() => void deleteSelected(internalScope, noWorkspace.live)}>
+                onclick={() => void deleteSelected(internalScope, selectable)}>
                 {#if bulkBusy === id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}Delete
               </button>
               <button type="button" class="hz-bulk-cancel" onclick={stopSelecting}>Cancel</button>
