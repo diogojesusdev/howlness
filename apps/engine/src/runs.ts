@@ -244,6 +244,10 @@ export class RunManager {
       + `\n\n${runInstruction(dir, scope)}`;
     const settings = this.#settings();
     const generator = settings?.runbookGenerator;
+    // A field the generator leaves unset starts on the Defaults for new sessions value the Settings picker shows for
+    // it: effort is the default effort, and model and context size are left to the session host (default model, else
+    // the last used one; default context, else the last used one).
+    const thinking = generator?.thinking || settings?.defaultThinking || 'medium';
     const context = contextOfSetting(generator, settings?.backend ?? 'openrouter');
     await this.#sessions.create({
       scope,
@@ -252,7 +256,7 @@ export class RunManager {
       prompt,
       presetId: 'default',
       ...(generator?.model ? { model: generator.model } : {}),
-      ...(generator?.thinking ? { thinking: generator.thinking } : {}),
+      thinking,
       ...context,
       softContext: true,
     });

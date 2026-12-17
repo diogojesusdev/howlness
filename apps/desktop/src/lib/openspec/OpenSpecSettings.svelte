@@ -50,7 +50,8 @@ const skillValue = (stage: string) => {
 function setTier(tier: 'strong' | 'normal', key: 'model' | 'thinking', value: string) {
   if (!settings) return;
   const next: OpenSpecStageDefaults = { ...settings.stageDefaults, [tier]: { ...settings.stageDefaults[tier], [key]: key === 'model' && !value ? null : value } };
-  void run(`tier:${tier}`, () => openspec.saveSettings({ stageDefaults: next }));
+  // The Settings page's stage table shows these tier defaults: refresh the app state it reads them from.
+  void run(`tier:${tier}`, async () => { await openspec.saveSettings({ stageDefaults: next }); await store.refreshState(); });
 }
 </script>
 

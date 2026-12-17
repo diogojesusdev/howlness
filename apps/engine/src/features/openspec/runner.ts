@@ -16,7 +16,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
 import { LeadLocks, leadRole } from '../../coordination.js';
-import { contextOfSetting } from '../../context-setting.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
 import { paths } from '../../paths.js';
 import { repoStatus } from '../../git.js';
@@ -317,14 +316,14 @@ export class StageRunner {
     const prompt = followUp && input.followUp !== false ? withState(composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked })) : fullPrompt;
     const settings = this.#deps.settings.get();
     const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults), [stage]);
+    // Every stage (Local env and Feature env included) runs on its own choice, then its tier default; the Settings
+    // stage table shows exactly this. `runbookGenerator` is not consulted here: it belongs to the workspace Run and the
+    // "Regenerate with AI" drafts, which are not stage sessions.
     const picks = stageChoice(stage.name, settings.openspec?.stageSettings, saved.stageSettings);
-    // The sessions that write the environment follow the runbook generator setting when it names something.
-    const generator = stage.name === 'Local env' || stage.name === 'Feature env' ? settings.runbookGenerator : undefined;
     // A session has one context kind: Copilot a tier, PI a token limit. The other one is dropped, not an error.
     const copilot = settings.backend === 'copilot';
-    const fromGenerator = contextOfSetting(generator, settings.backend);
-    const contextTier = copilot ? (input.contextTier ?? fromGenerator.contextTier ?? picks.contextTier) : undefined;
-    const contextLimit = copilot ? undefined : (input.contextLimit !== undefined ? input.contextLimit : fromGenerator.contextLimit !== undefined ? fromGenerator.contextLimit : picks.contextLimit);
+    const contextTier = copilot ? (input.contextTier ?? picks.contextTier) : undefined;
+    const contextLimit = copilot ? undefined : (input.contextLimit !== undefined ? input.contextLimit : picks.contextLimit);
     let refusal = this.refusal(stage, change, sessions, false, scope);
     if (!refusal && stage.name === OPEN_PR) {
       const gate = await this.#openPrGate(scope, root);
@@ -340,8 +339,8 @@ export class StageRunner {
       skillMatchedBy: resolved.matchedBy,
       skillOptions: stageSkillCandidates(skills).map((skill) => skill.name).sort((a, b) => a.localeCompare(b)),
       presetId: input.presetId || picks.presetId || defaults.presetId || 'default',
-      model: input.model || generator?.model || picks.model || defaults.model,
-      thinking: input.thinking || generator?.thinking || picks.thinking || defaults.thinking,
+      model: input.model || picks.model || defaults.model,
+      thinking: input.thinking || picks.thinking || defaults.thinking,
       ...(contextTier !== undefined ? { contextTier } : {}),
       ...(contextLimit !== undefined ? { contextLimit } : {}),
       tier: defaults.tier,

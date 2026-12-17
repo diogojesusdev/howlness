@@ -126,24 +126,24 @@ describe('StageRunner.start', () => {
     expect(created[2]).toMatchObject({ prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skills: [] });
   });
 
-  it('the runbook generator context beats the stage pick, per backend, and never the persona', async () => {
+  it('every stage, Local env and Feature env included, runs on its own choice and tier; the runbook generator is not consulted', async () => {
     state.setCustomStages(scope.id, EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
     state.setStageSettings(scope.id, { 'Feature env': { contextLimit: 45_000, contextTier: 'default' } });
     const generator = { model: 'gen/model', thinking: 'low', contextLimit: 64_000, contextTier: 'long_context', presetId: 'explorer' };
 
     await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
-    expect(created[0]).toMatchObject({ model: 'gen/model', thinking: 'low', contextLimit: 64_000, presetId: 'default' });
+    expect(created[0]).toMatchObject({ model: null, thinking: 'medium', contextLimit: 45_000, presetId: 'default' });
     expect(created[0]).not.toHaveProperty('contextTier');
     sessions.length = 0;
 
     await makeRunner({ settings: { backend: 'copilot', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
-    expect(created[1]).toMatchObject({ contextTier: 'long_context', presetId: 'default' });
+    expect(created[1]).toMatchObject({ contextTier: 'default', presetId: 'default' });
     expect(created[1]).not.toHaveProperty('contextLimit');
     sessions.length = 0;
 
-    // No context in the generator setting: the stage's own pick stays.
-    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: { model: 'gen/model' } } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
-    expect(created[2]).toMatchObject({ contextLimit: 45_000 });
+    // A stage without a choice of its own starts on its tier: the strong tier's model and effort from the settings.
+    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Code review');
+    expect(created[2]).toMatchObject({ presetId: 'code-reviewer', model: 'test/strong-model', thinking: 'xhigh' });
   });
 
   it('uses the scope\'s edited template and skill choice', async () => {

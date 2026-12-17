@@ -302,15 +302,23 @@ export class ChangeEnv {
     store.prefillComposer(null, prompt);
   }
 
-  /** The runbook generator setting picks the model, effort and context size of a drafting session (runbook or link). */
+  /**
+   * The runbook generator setting picks the model, effort and context size of a drafting session (runbook or link). A
+   * field it leaves unset starts on the Defaults for new sessions value the Settings picker shows for it.
+   */
   #generatorPicks(): void {
-    const generator = store.app?.settings.runbookGenerator;
-    if (!generator) return;
+    const settings = store.app?.settings;
+    const generator = settings?.runbookGenerator ?? {};
     const copilot = store.backend === 'copilot';
     const model = generator.model || store.picks.model;
     const window = store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow;
     const context = contextFitting(contextSelectFields(contextSelectValue(generator, copilot), copilot), window);
-    store.picks = { ...store.picks, ...(generator.model ? { model: generator.model } : {}), ...(generator.thinking ? { thinking: generator.thinking } : {}), ...context };
+    store.picks = {
+      ...store.picks,
+      ...(generator.model ? { model: generator.model } : {}),
+      thinking: generator.thinking || settings?.defaultThinking || 'medium',
+      ...context,
+    };
   }
 
   openLog(service: LocalEnvService): void {

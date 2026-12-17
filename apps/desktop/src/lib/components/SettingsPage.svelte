@@ -190,12 +190,13 @@ function onlyAllowed(backend: BackendId, reference: string): Promise<void> {
   allowedQueue = allowedQueue.then(() => saveAllowed(backend, [reference])).catch(() => undefined);
   return allowedQueue;
 }
+const EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const contextValue = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined) => contextSelectValue(choice ?? {}, isCopilot);
 /** Context choices of the backend in use, for the window of the model the setting is about (none: any). */
-const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string) => contextChoiceOptions({
+const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string | null, current = contextValue(choice)) => contextChoiceOptions({
   copilot: isCopilot,
   contextWindow: store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow,
-  current: contextValue(choice),
+  current,
   emptyLabel,
 });
 /** The runbook generator with a new context choice; the other fields stay, the other backend's kind goes. */
@@ -203,6 +204,23 @@ function withContext(generator: Settings['runbookGenerator'], value: string): No
   const { contextTier: _tier, contextLimit: _limit, ...rest } = generator ?? {};
   return { ...rest, ...contextSelectFields(value, isCopilot) };
 }
+/** The runbook generator starts on the Defaults for new sessions values; a pick of its own wins where one is saved. */
+const runbookModel = $derived(settings?.runbookGenerator?.model || settings?.defaultModel || '');
+const runbookThinking = $derived(settings?.runbookGenerator?.thinking || settings?.defaultThinking || 'medium');
+const runbookContext = $derived(contextValue(settings?.runbookGenerator) || contextValue(settings?.defaultContext));
+/** A concrete pick list: "Last used model" is only a real choice while Defaults for new sessions names no model. */
+const runbookModelOptions = $derived([
+  ...(settings?.defaultModel ? [] : [{ value: '', label: 'Last used model' }]),
+  ...store.models.map((model) => ({
+    value: `${model.provider}/${model.id}`,
+    label: model.name,
+    hint: model.contextWindow ? fmtContext(model.contextWindow) : undefined,
+    keywords: `${model.provider}/${model.id}`,
+  })),
+  ...(runbookModel && !store.models.some((model) => `${model.provider}/${model.id}` === runbookModel) ? [{ value: runbookModel, label: runbookModel }] : []),
+]);
+/** The context size the generator starts on; "Last used" is only offered while the default context is last used too. */
+const runbookContextOptions = $derived(contextOptions(settings?.runbookGenerator, runbookModel, runbookContext === '' ? 'Last used' : null, runbookContext));
 const modes = [
   { id: 'safe', label: 'Safe', note: 'Reads and edits run; shell and unknown tools ask', icon: 'shield-check' as const },
   { id: 'ask', label: 'Ask', note: 'Every tool asks first', icon: 'message-circle-question' as const },
@@ -553,7 +571,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
             onchange={(next) => patch({ defaultModel: next || null }, 'defaultModel')} />
         </div>
         <Field label="First-run effort" style="min-width:160px">
-          <Select options={['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
+          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
         </Field>
         <Field label="Context" style="min-width:140px">
           <Select options={contextOptions(settings?.defaultContext, settings?.defaultModel, 'Last used')} value={contextValue(settings?.defaultContext)} onchange={(next) => patch({ defaultContext: contextSelectFields(next, isCopilot) }, 'defaultContext')} ariaLabel="Context size new sessions start on" />
@@ -566,23 +584,23 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 
     <section class="backend-sub" aria-label="Runbook generator">
       <div class="sub-head"><span class="sub-title"><Icon name="file-text" size={13} />Runbook generator</span></div>
-      <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and context size. An empty choice keeps what each one uses today.</p>
+      <p class="ws-faint small">A workspace's Run and an OpenSpec change's "Regenerate with AI" use this model, effort and context size; the Local env and Feature env stages follow OpenSpec stages below. Each select starts on the Defaults for new sessions value above.</p>
       <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div class="hl-field" style="min-width:280px">
           <span>Model</span>
           <SearchSelect
-            options={modelOptions.map((option) => option.value === '' ? { ...option, label: 'Each one\'s own' } : option)}
-            value={settings?.runbookGenerator?.model ?? ''}
-            placeholder="Each one's own"
+            options={runbookModelOptions}
+            value={runbookModel}
+            placeholder="Last used model"
             searchPlaceholder="Filter models…"
             ariaLabel="Model of the runbook generator"
             onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, model: next || null } }, 'runbookGenerator')} />
         </div>
         <Field label="Effort" style="min-width:160px">
-          <Select options={[{ value: '', label: 'Each one\'s own' }, ...['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => ({ value: level, label: level }))]} value={settings?.runbookGenerator?.thinking ?? ''} onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, thinking: next || null } }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
+          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={runbookThinking} onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, thinking: next } }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
         </Field>
         <Field label="Context" style="min-width:140px">
-          <Select options={contextOptions(settings?.runbookGenerator, settings?.runbookGenerator?.model ?? settings?.defaultModel, 'Each one\'s own')} value={contextValue(settings?.runbookGenerator)} onchange={(next) => patch({ runbookGenerator: withContext(settings?.runbookGenerator, next) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
+          <Select options={runbookContextOptions} value={runbookContext} onchange={(next) => patch({ runbookGenerator: withContext(settings?.runbookGenerator, next) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
         </Field>
       </div>
     </section>

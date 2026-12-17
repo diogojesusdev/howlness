@@ -40,6 +40,6 @@ async function save(stage: string, choice: OpenSpecStageChoice | null) {
 {:else if !data}
   <p class="ws-faint small"><Spinner size={11} /> Loading…</p>
 {:else}
-  <p class="ws-faint small">The persona, model, effort and context each OpenSpec stage of this workspace starts with, such as Code review. A field left on "Global" follows Settings → Setup → Agentic Backend → OpenSpec stages.</p>
+  <p class="ws-faint small">The persona, model, effort and context each OpenSpec stage of this workspace starts with, such as Code review. A field left on "Global" follows the value Settings → Setup → Agentic Backend → OpenSpec stages holds for that stage.</p>
   <StageSettingsTable stages={data.stages} global={data.stageSettings} local={data.scope.stageSettings ?? {}} {busy} onchange={(stage, choice) => void save(stage, choice)} />
 {/if}

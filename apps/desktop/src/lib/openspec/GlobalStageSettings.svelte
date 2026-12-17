@@ -31,6 +31,6 @@ async function save(stage: string, choice: OpenSpecStageChoice | null) {
 {:else if !data}
   <p class="ws-faint small"><Spinner size={11} /> Loading…</p>
 {:else}
-  <p class="ws-faint small">Chosen per stage for every OpenSpec workspace; a workspace can change them in Workspace settings. An empty choice uses the stage's tier default, then the last used model.</p>
+  <p class="ws-faint small">Chosen per stage for every OpenSpec workspace; a workspace can change them in Workspace settings. Each select shows what the stage starts on today: its own persona, its tier's model and effort, and the default context size.</p>
   <StageSettingsTable stages={data.stages} global={data.stageSettings} {busy} onchange={(stage, choice) => void save(stage, choice)} />
 {/if}

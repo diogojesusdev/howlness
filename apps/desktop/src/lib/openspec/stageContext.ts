@@ -35,16 +35,19 @@ export function contextFitting(
   return fields;
 }
 
-/** Select options for a context choice: the empty one first, then what the model allows, then a saved value that no longer fits. */
+/**
+ * Select options for a context choice: the empty one first (when `emptyLabel` is given; null leaves it out, for a
+ * picker that always holds a concrete value), then what the model allows, then a saved value that no longer fits.
+ */
 export function contextChoiceOptions(input: {
   copilot: boolean;
   contextWindow?: number | null;
   current: string;
-  emptyLabel: string;
+  emptyLabel: string | null;
 }): Array<{ value: string; label: string }> {
   const values = contextSelectValues(input.copilot, input.contextWindow);
   return [
-    { value: '', label: input.emptyLabel },
+    ...(input.emptyLabel === null ? [] : [{ value: '', label: input.emptyLabel }]),
     ...values.map((value) => ({ value, label: contextSelectName(value) })),
     ...(input.current && !values.includes(input.current) ? [{ value: input.current, label: contextSelectName(input.current) }] : []),
   ];
