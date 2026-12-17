@@ -7,6 +7,8 @@ import Spinner from '../components/Spinner.svelte';
 import Popover from '../ui/Popover.svelte';
 import Tab from '../ui/Tab.svelte';
 import { clusterKey, type ChangeEnv } from './codeState.svelte';
+import EnvRunPopover from './EnvRunPopover.svelte';
+import { ENV_STATUS_TEXT as statusText, envServiceLive, envServiceTip, envStateWord } from './envText';
 import LinkAction from './LinkAction.svelte';
 import { clusterResultLabel } from './linkAction';
 import { linkRows, type LinkRow, type LinkTarget } from './linkChoices';
@@ -44,10 +46,6 @@ const group = $derived(mode ? {
   links: all.links.filter((link) => linkIsFeature(link) === (mode === 'feature')),
 } : all);
 
-const statusText: Record<LocalEnvService['status'], string> = {
-  running: 'running', unhealthy: 'not healthy', starting: 'starting', stopped: 'stopped', unknown: 'unknown',
-};
-
 const featureWorking = $derived(!!featureEnv?.running);
 
 /** Why the app could not read a cluster link: the chip says it in a word, its tooltip says what to do. */
@@ -65,14 +63,6 @@ const kindCount = $derived({
 /** A service on a line of its own always names itself: its row no longer shares the repo's line. */
 const showName = (service: LocalEnvService) => named || nameServices || part === 'services' || kindCount[service.remote ? 'feature' : 'local'] > 1;
 
-const serviceTip = (service: LocalEnvService) => [
-  `${service.name} (${service.remote ? 'feature env, in the cluster: the app only checks its address' : 'local'})`,
-  service.detail,
-  service.repo ? `Repo: ${service.repo}` : null,
-  service.namespace ? `Namespace: ${service.namespace}` : null,
-  service.deployment ? `Deployment: ${service.deployment}` : null,
-].filter(Boolean).join('\n');
-
 const linkTip = (link: LocalEnvLink) => [
   `${link.from} → ${link.to}: ${link.setting}`,
   link.detail,
@@ -85,7 +75,7 @@ const linkTip = (link: LocalEnvLink) => [
 
 /** Links that write one setting become one row with a target per link; the services of every repo, so a target in another repo is found. */
 const rows = $derived(linkRows(group.links, env.env?.services ?? all.services));
-const down = (service: LocalEnvService | null) => !!service && service.status !== 'running' && service.status !== 'unhealthy' && service.status !== 'starting';
+const down = (service: LocalEnvService | null) => !!service && !envServiceLive(service);
 const targetTip = (target: LinkTarget) => [
   `${target.local ? `${target.local.name}, on this computer: ${statusText[target.local.status]}` : `${target.link.to}, a remote service`}`,
   `${target.link.setting}: ${target.link.key} = ${target.address}`,
@@ -195,19 +185,20 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
   <ul class="os-env-list os-repo-env" aria-label={named ? 'Other services' : 'Environment'}>
     {#if part !== 'links'}
     {#each group.services as service (service.name)}
-      {@const live = service.status === 'running' || service.status === 'unhealthy' || service.status === 'starting'}
+      {@const live = envServiceLive(service)}
+      {@const stateWord = envStateWord(service)}
       {@const children = part === 'all' ? childrenOf(service.name) : []}
-      <li class="os-env-svc" data-service={service.name} data-status={service.status} title={serviceTip(service)}>
+      <li class="os-env-svc" data-service={service.name} data-status={service.status} title={envServiceTip(service)}>
         <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
         {#if !mode}
           <span class="os-env-kind" class:feature={service.remote}>
-            {#if service.remote}<Icon name="globe" size={10} />feature{:else}local{/if}
+            {#if service.remote}<Icon name="globe" size={10} />K8S{:else}Local{/if}
           </span>
         {/if}
         {#if showName(service)}<span class="os-env-name">{shortEnvName(service.name, shortNames)}</span>{/if}
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
         <!-- A local service with a Stop / Start button needs no "running" or "stopped" beside it: the button says it. Everything else is written. -->
-        {#if !(!service.remote && ((service.status === 'running' && service.canStop) || (service.status === 'stopped' && service.canStart)))}<span class={`os-env-state ${service.status}`}>{statusText[service.status]}</span>{/if}
+        {#if stateWord}<span class={`os-env-state ${service.status}`}>{stateWord}</span>{/if}
         <!-- It has moved on since it started: one quiet word, its reason in the tooltip, and the Reload that would fix it.
              The app never restarts a dev server on its own. -->
         {#if service.stale}
@@ -225,10 +216,12 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         {#if !service.remote}
           {#if live}
             {#if service.canStop}
-              <IconButton quiet icon="square" label={service.stopsByPort ? `Stop what listens on port ${service.port}` : 'Run its stop command from env.json'} disabled={!!env.busy} busy={env.busy === `stop:${service.name}`} onclick={() => void env.stop(service)} />
+              <EnvRunPopover {env} services={[service]} action="stop" {shortNames} showReload={false} busy={env.busy === `stop:${service.name}`}
+                label={service.stopsByPort ? `Stop what listens on port ${service.port}` : 'Run its stop command from env.json'} />
             {/if}
           {:else if service.canStart}
-            <IconButton quiet icon="play" label="Run its start command from env.json, in the background" disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.start(service)} />
+            <EnvRunPopover {env} services={[service]} action="start" {shortNames} busy={env.busy === `start:${service.name}`}
+              label="Run its start command from env.json, in the background" />
           {/if}
           {#if service.stale}
             <IconButton quiet icon="rotate-cw" label={`Reload ${service.name}: stop it and start it again`} title={`${service.stale.reason}: stop it and start it again so it runs the current code`}

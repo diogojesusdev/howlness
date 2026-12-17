@@ -15,7 +15,7 @@ import { laneHue, linkId, nodeTip, repoId, STATE_WORD, TRACK_ID, TRUNK_HUE, type
  * the columns shrink down to a minimum, and below that the graph alone scrolls sideways rather than dropping dots or
  * wrapping labels.
  */
-let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHead = null }: {
+let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false }: {
   graph: ChangeGraph;
   selected: string | null;
   onPick: (id: string) => void;
@@ -25,6 +25,8 @@ let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHea
   anchor?: number | null;
   /** The repo's own Code row, drawn above its branch; archived changes fall back to the bare lane name. */
   laneHead?: Snippet<[{ lane: GraphLane; index: number }]> | null;
+  /** Every lane head also carries the repo's Local Env and K8S Env rows under its line, so a lane runs taller. */
+  lanesWithEnv?: boolean;
 } = $props();
 
 const laneLabel = (name: string): string => labelOf?.(name) ?? name;
@@ -51,6 +53,10 @@ const HEAD_ABOVE = 42;
 /** The band's padding: its edge hugs the header, branch and labels without drawing a full card around them. */
 const BAND_ABOVE = 47;
 const BAND_BELOW = 38;
+/** A lane head with its environment rows: the repo line plus two 24px rows, 2px apart, 2px below the line. */
+const ENV_ROWS = 52;
+/** The narrowest a lane head with env rows may get before its service names start to give way (they cut with an ellipsis). */
+const HEAD_MIN_ENV = 200;
 /** A bare lane label (an archived change) is shorter than a Code row, so its band starts a little lower. */
 const PLAIN_LANE_FIRST = 68;
 const PLAIN_LANE_GAP = 72;
@@ -84,13 +90,22 @@ const x = $derived.by(() => {
 /** Where branch `index` leaves the trunk, and where it rises back into Sync. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
-const bandAbove = $derived(laneHead ? BAND_ABOVE : PLAIN_BAND_ABOVE);
-const firstLane = $derived(laneHead ? HEAD_LANE_FIRST : PLAIN_LANE_FIRST);
-const laneGap = $derived(laneHead ? HEAD_LANE_GAP : PLAIN_LANE_GAP);
+const envRows = $derived(!!laneHead && lanesWithEnv);
+const bandAbove = $derived(laneHead ? BAND_ABOVE + (envRows ? ENV_ROWS : 0) : PLAIN_BAND_ABOVE);
+const firstLane = $derived(laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_FIRST);
+const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
+/** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
+const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
 const laneY = (index: number) => firstLane + index * laneGap;
 /** A band runs from just left of the fork to just past the last step's label, enclosing the repo's whole cluster. */
 const bandLeft = $derived(x.review - 12);
 const bandWidth = $derived(x.dots[STEPS - 1]! + 44 - bandLeft);
+/**
+ * With env rows the head fills the band's width, but never past what the panel can show unscrolled: in a narrow panel its
+ * controls stay reachable without scrolling the drawing sideways (the steps still scroll, as they always did).
+ */
+const headLeft = $derived(envRows ? bandLeft + 6 : x.name - 8);
+const headWidth = $derived(envRows ? Math.min(bandWidth - 12, Math.max(HEAD_MIN_ENV, width - headLeft - 6)) : x.dots[STEPS - 1]! - x.name + 40);
 const selectedLane = $derived.by(() => {
   if (!selected) return -1;
   return graph.lanes.findIndex((lane) =>
@@ -203,8 +218,10 @@ const tipOf = nodeTip;
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
       {#if laneHead}
-        <div class="cg-lane-head" style:left={`${x.name - 8}px`} style:top={`${laneY(index) - HEAD_ABOVE}px`}
-          style:width={`${x.dots[STEPS - 1]! - x.name + 40}px`} style:--lane-hue={hue(index)}>
+        <!-- With its env rows the head fills the band's width (both rows' controls need the room); the plain repo line hugs
+             the branch start as before. -->
+        <div class="cg-lane-head" style:left={`${headLeft}px`} style:top={`${laneY(index) - headAbove}px`}
+          style:width={`${headWidth}px`} style:--lane-hue={hue(index)}>
           {@render laneHead({ lane, index })}
         </div>
       {:else}

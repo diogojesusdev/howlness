@@ -36,10 +36,12 @@ import './openspec.css';
  * The Change graph tab of the side panel: a change drawn as a git graph (one branch per code repo, the same steps on
  * every branch), meant to take over from OpenSpec progress with everything it does. On top are the change's title, the
  * OpenSpec artifacts, and up to four ranked Next suggestions in short buttons; their reasons and warnings unfold in
- * place from one compact "Why?" trigger. The Code toolbar
- * (environment switch, adding and preparing repos, Start all, setup, suggestions) opens the drawing, and each repo's
- * own Code row is the heading of its branch: name, state, actions, branch and the eight steps sit together in one
- * softly tinted lane band. Hovering an item says how it stands, picking it opens the step panel under the graph, a
+ * place from one compact "Why?" trigger. Each repo's own Code row is the heading of its branch, with its Local Env and
+ * K8S Env rows under it (both at once, each with its runbook and the local start/stop popovers): name, state, actions,
+ * environments, branch and the eight steps sit together in one softly tinted lane band. The graph has no environment
+ * switch and no Start all in its header; adding a repo or folder, picking suggested repos and preparing missing
+ * worktrees sit under the drawing instead. Hovering an item says how it stands, picking it opens the step panel under
+ * the graph, a
  * zoom on that one item built from OpenSpec progress's own parts (the step rail's row, the task bar, the Checks, a
  * repo's line, its services and links, its pull request line, Related PRs), so they look and work the same. The panel
  * lists its actions inline — the picked item's own, the other stage actions of its step and Quick archive — with the
@@ -204,6 +206,12 @@ function repoLabel(name: string): string {
 }
 /** Each branch's colour, the same one its repo row carries in the Code list. */
 const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, laneHue(index)])));
+/**
+ * Whether the lanes show the repo's environments: the same rule ChangeRepos uses to draw its env rows (an env.json that
+ * describes something, a problem with it, its runbook, or the Feature env stage). The graph reserves room for both rows
+ * under each repo's line when it does.
+ */
+const envRowsShown = $derived(!!env && (!!env.manifest || !!env.error || env.runbook || !!featureEnv));
 
 // ---- The picked item: a dot, a repo's name, a link line or a related pull request. ----
 let picked = $state<{ change: string; id: string } | null>(null);
@@ -365,11 +373,12 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 }
 </script>
 
-<!-- The repo's real Code row, with its controls, used as the heading of its branch lane. -->
+<!-- The repo's real Code row, with its controls, used as the heading of its branch lane; with an environment it carries
+     the repo's Local Env and K8S Env rows under it. -->
 {#snippet laneCode({ lane }: { lane: GraphLane })}
   {#if !detail!.archived}
     <ChangeRepos {scopeId} change={detail!.name} {featureEnv} hues={laneHues}
-      focus={{ part: 'repo', repo: lane.name, show: 'head' }} onPick={() => pick(repoId(lane.name))}
+      focus={{ part: 'repo', repo: lane.name, show: envRowsShown ? 'lane' : 'head' }} onPick={() => pick(repoId(lane.name))}
       picked={selectedId === repoId(lane.name)} bind:mode={codeMode} />
   {/if}
 {/snippet}
@@ -451,19 +460,18 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 
     <div class="cg-merged">
       {#if !detail.archived}
-        <div class="cg-codebar">
-          {#key `${scopeId}\n${detail.name}`}
-            <ChangeRepos {scopeId} change={detail.name} {featureEnv} hues={laneHues} embedded bind:mode={codeMode} />
-          {/key}
-        </div>
-      {/if}
-
-      <div class="cg-graph">
-        <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor
-          laneHead={!detail.archived ? laneCode : null} />
-        {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
-      </div>
-
+        <!-- The Code section owns the header and Other services above the drawing and the add-repo controls right under it;
+             the picked item's panel follows them as its second snippet. -->
+        {#key `${scopeId}\n${detail.name}`}
+          <ChangeRepos {scopeId} change={detail.name} {featureEnv} hues={laneHues} embedded bind:mode={codeMode}>
+            {#snippet children()}
+              <div class="cg-graph">
+                <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor
+                  laneHead={laneCode} lanesWithEnv={envRowsShown} />
+                {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
+              </div>
+            {/snippet}
+            {#snippet panel()}
     {#if zoom}
       {@const items = stepPanelActions(detail, zoom.step, zoom.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id))}
       {@const ready = items.filter((entry) => !entry.disabled)}
@@ -551,12 +559,21 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}
           {:else if zoom.body !== 'none'}
             {#key `${scopeId}\n${detail.name}\n${selectedId}`}
-              <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={zoom.body.code} hues={laneHues} bind:mode={codeMode} />
+              <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={zoom.body.code} hues={laneHues} allEnvs bind:mode={codeMode} />
             {/key}
           {/if}
         </div>
       </section>
     {/if}
+            {/snippet}
+          </ChangeRepos>
+        {/key}
+      {:else}
+        <div class="cg-graph">
+          <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor />
+          {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -572,7 +589,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-top { display: grid; gap: 6px; min-width: 0; padding: 4px 10px 0; }
   /* Both the Code controls and the drawing live in one surface: a single rule separates them from the change head. */
   .cg-merged { display: grid; gap: 6px; min-width: 0; padding-top: 4px; border-top: 1px solid var(--border); }
-  .cg-codebar { min-width: 0; padding: 0 10px; }
+  /* The drawing runs the full panel width (it scrolls sideways on its own); the step panel keeps the column inset. */
   .cg-graph { min-width: 0; padding-top: 0; border-top: 0; }
   .cg-title { display: grid; gap: 4px; min-width: 0; }
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; }

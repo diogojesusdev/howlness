@@ -11,8 +11,12 @@ export type CodeFocus =
     part: 'repo';
     /** The repo's name, as the change's repos give it. */
     repo: string;
-    /** `head`: its line (name, VS Code, folder, GitHub, runbook, remove); `env`: its services and links; `pr`: its pull request line. */
-    show: 'all' | 'head' | 'env' | 'pr';
+    /**
+     * `head`: its line (name, VS Code, folder, GitHub, runbook, remove); `env`: its services and links; `pr`: its pull
+     * request line; `lane`: the Change graph's lane box — its line without the runbook, then its Local Env and K8S Env
+     * rows (both at once, with their start/stop popovers and a runbook per environment).
+     */
+    show: 'all' | 'head' | 'env' | 'pr' | 'lane';
     /** Only these links of its env (by id): the line the graph draws between two branches. */
     links?: Array<LocalEnvLink['id']>;
   };

@@ -2,7 +2,7 @@
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import type { Snippet } from 'svelte';
-import type { ChangeRepos, RepoCandidates, RepoTarget, StageAction, TargetRepo } from '@howlness/protocol';
+import type { ChangeRepos, LocalEnvService, RepoCandidates, RepoTarget, RunbookEnv, StageAction, TargetRepo } from '@howlness/protocol';
 import { MAX_CHANGE_REPOS } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
@@ -14,6 +14,8 @@ import { openExternal } from '../shell';
 import { ChangeEnv, ChangePrs } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
+import EnvRunPopover from './EnvRunPopover.svelte';
+import { envServiceLive, envServiceTip } from './envText';
 import TextOverlay from './TextOverlay.svelte';
 import K8sRunbookGate from './K8sRunbookGate.svelte';
 import { ENV_LABEL } from './repoRunbook';
@@ -23,7 +25,7 @@ import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
 import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos, saveDeployOnPush } from './openspec.svelte';
-import { codeRepoName, groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
+import { codeRepoName, groupEnv, prAttention, prEntryOf, shortEnvName, shortRepoNames, type EnvGroup } from './repoGroups';
 import type { IconName } from '../icons';
 import './parity-env.css';
 import type { CodeFocus } from './codeFocus';
@@ -47,17 +49,26 @@ import { lastSeen, remember } from './lastSeen';
  * with unmatched services shown only when the change has a code repo. The
  * `top` snippet (the Checks) is drawn above that: checks, env, code.
  */
-let { scopeId, change, featureEnv = null, top, focus = null, hues = null, embedded = false, onPick = null, picked = false, mode = $bindable('local') }: {
+let { scopeId, change, featureEnv = null, top, focus = null, hues = null, embedded = false, onPick = null, picked = false, mode = $bindable('local'), allEnvs = false, children, panel }: {
   scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet; focus?: CodeFocus | null;
   /** Per repo name, the colour of its branch in the Change graph: its row carries the same spine there. */
   hues?: ReadonlyMap<string, string> | null;
-  /** The graph view brings its own repo rows: keep the shared Code toolbar and its setup, not a second list. */
+  /**
+   * The Change graph's Code section: its own header and Other services stay above the drawing, its add-repo and prepare
+   * controls move below it, and no environment switch or Start all sits in its header (each repo's lane box carries
+   * both environments and their start and stop controls). `children` is the drawing and its picked-item panel.
+   */
   embedded?: boolean;
   /** A repo's name picks its branch: the lane header of the Change graph uses it. */
   onPick?: (() => void) | null;
   picked?: boolean;
-  /** The environment switch is shared by every embedded copy, so switching it moves all of them at once. */
+  /** The OpenSpec progress column's environment switch; the graph shows both environments, so it ignores this. */
   mode?: 'local' | 'feature';
+  /** The graph shows both environments at once: a focused repo's env rows list both instead of the picked mode's. */
+  allEnvs?: boolean;
+  /** In the graph view: the drawing, right under the Code header, and the picked item's panel, under the add-repo row. */
+  children?: Snippet;
+  panel?: Snippet;
 } = $props();
 
 /** Branches move and pull requests open outside the app: look again now and then. */
@@ -125,8 +136,8 @@ const runbookEnv = $derived(mode === 'feature' ? 'k8s' : 'local');
 /** What stops a K8S runbook draft from starting: shown in a dialog instead of the draft. */
 let gate = $state<{ repo: string; stageOn: boolean; mcpReady: boolean } | null>(null);
 /** The sparkle: a runbook of this environment that is not written yet is drafted with AI (K8S needs its stage and MCP first). */
-async function generateRunbook(repo: string, worktree: string | null): Promise<void> {
-  if (runbookEnv === 'local') { env.draftRunbook(repo, worktree, 'local'); return; }
+async function generateRunbook(repo: string, worktree: string | null, which: RunbookEnv): Promise<void> {
+  if (which === 'local') { env.draftRunbook(repo, worktree, 'local'); return; }
   await store.loadMcpPresets();
   const preset = store.mcpPresets.find((item) => item.id === KUBERNETES_MCP);
   const stageOn = !!featureEnv;
@@ -137,13 +148,20 @@ async function generateRunbook(repo: string, worktree: string | null): Promise<v
 const prs = new ChangePrs();
 $effect(() => env.attach(scopeId, change));
 $effect(() => {
-  // A lane's head is just the repo line: its pull-request comments belong to the full row and the PR step.
-  if (focus?.part === 'repo' && focus.show === 'head') return;
+  // A lane's box is only the repo's line and its env rows: its pull-request comments belong to the full row and the PR step.
+  if (focus?.part === 'repo' && (focus.show === 'head' || focus.show === 'lane')) return;
   return prs.attach(scopeId, change);
 });
 
 /** Hidden until the Local env stage wrote something (or the Feature env stage is on for this folder). */
 const envShown = $derived(!!env.env && (env.env.manifest || !!env.env.error || env.env.runbook || !!featureEnv));
+/** What sits below the graph in the graph view: adding a repo or folder, preparing missing worktrees, and the warnings. */
+const repoFootShown = $derived(!!repos && !locked && (
+  !!repos.warning
+  || (!repos.repos.some((target) => !target.self) && !repos.hasProposal)
+  || repos.missing > 0
+  || !repos.single
+));
 /** The store's own repo when it is not one of the change's targets: its services and its PR go under "this folder". */
 const STORE = '\u0000store';
 const storeTarget = $derived.by((): TargetRepo | null => {
@@ -174,7 +192,8 @@ const startAllShown = $derived(!!repos && !locked && !!envStatus?.canStartAll &&
  *  plain button in the header (a ⋯ menu holding a single entry hides it for nothing); several stay in the menu. */
 type CodeAction = { key: string; label: string; icon: IconName; title: string; disabled: boolean; run: () => void };
 const codeActions = $derived.by((): CodeAction[] => {
-  if (!repos || locked || mode !== 'feature') return [];
+  // In the graph both environments are on show, so the cluster jobs are offered whenever they apply, not by a mode.
+  if (!repos || locked || (!embedded && mode !== 'feature')) return [];
   const out: CodeAction[] = [];
   if (featureEnv && envStatus?.manifest && envStatus.services.length >= 2) {
     out.push({ key: 'link', label: 'Link services…', icon: 'link-2', title: 'Find and set up the link. Cluster targets need approval before switching.', disabled: !!env.busy || featureWorking, run: openPair });
@@ -362,10 +381,12 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {#if focus?.part === 'repo'}
   {@render focused(focus)}
 {:else}
-<section class="os-code" aria-label="Code">
+<section class="os-code" class:os-code-graph={embedded} aria-label="Code">
   <div class="os-code-head">
     <span class="ws-row-label os-code-label">Code{#if featureWorking} <Spinner size={9} />{/if}</span>
-    {#if envShown}
+    <!-- The graph's header has no environment switch and no Start all: each repo's lane box carries both environments
+         and its own start and stop controls. The progress column keeps the switch, which picks the rows it lists. -->
+    {#if envShown && !embedded}
       <div class="os-envtabs" role="tablist" aria-label="Environment: where the services run">
         {#each [['local', 'Local Env'], ['feature', 'K8S Env']] as [key, label] (key)}
           {@const k = kinds[key as 'local' | 'feature']}
@@ -379,12 +400,12 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     <!-- The header's actions stay together: beside the environment switch when they fit, right-aligned on a second
          line in a narrow panel (never cut off). -->
     <span class="os-code-actions">
-      {#if startAllShown}
+      {#if startAllShown && !embedded}
         <Button size="sm" quiet icon="play-all" busy={env.busy === 'start:*'} disabled={!!env.busy} title="Run the start command of every service of this environment, from env.json" onclick={() => void env.start(null)}>Start all</Button>
       {/if}
       {#if locked}
         <span class="os-code-lock" title="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
-      {:else if repos && !repos.single}
+      {:else if repos && !repos.single && !embedded}
         <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
           {#snippet trigger({ open, toggle })}
             <IconButton quiet icon="plus" size="sm" label="Add a repo or folder" expanded={open} disabled={!!busy} onclick={toggle} />
@@ -416,95 +437,67 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     <p class="ws-faint small os-code-locked" role="status">Locked until the proposal exists: Propose records the repos this change touches.</p>
   {:else}
   {#if envShown}
-    <EnvBar {env} other={groups.other} showOther={!!repos?.repos.length} {featureEnv} {mode} {shortNames} />
+    <EnvBar {env} other={groups.other} showOther={!!repos?.repos.length} {featureEnv} mode={embedded ? null : mode} {shortNames} />
   {:else if env.error && !env.env}
-    <EnvBar {env} other={groups.other} {featureEnv} {mode} />
+    <EnvBar {env} other={groups.other} {featureEnv} mode={embedded ? null : mode} />
   {/if}
-{#if repos}
-  <section class="os-repos" aria-label="Repos">
-    {#if repos.warning}
-      <div class="os-repo-warning" role="status">
-        <Icon name="triangle-alert" size={12} />
-        <span>{repos.warning}</span>
-      </div>
-    {:else if !repos.repos.some((target) => !target.self) && !repos.hasProposal}
-      <p class="ws-faint small">No code repo picked yet: Propose records the ones this change touches.</p>
-    {/if}
-    {#if repos.missing > 0}
-      <div class="os-repo-prepare">
-        <Button size="sm" icon="folder-plus" busy={busy === 'prepare'} disabled={!!busy}
-          title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}
-          onclick={() => void prepare()}>Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}</Button>
-      </div>
-    {/if}
-    {#if !embedded}
-      {#each focus ? [] : repos.repos as target (target.target ? targetKey(target.target) : target.name)}
-        <div class="os-repo" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
-          {@render repoHead(target)}
-          {#if envShown}
-            {@const group = groups.byRepo.get(target.name)}
-            {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices />{/if}
+{#if embedded}
+  <!-- The graph view: the drawing (and the picked item's panel) between the Code header and the repo controls below it. -->
+  {@render children?.()}
+  {#if repos}
+    {#if repoFootShown}
+      <section class="os-repos os-repo-foot" aria-label="Repos">
+        {@render repoWarning()}
+        {#if !repos.single}
+          {#if adding}
+            {@render repoPicker()}
+          {:else}
+            {@render addRow()}
+            {@render suggestCard()}
           {/if}
-          <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
-        </div>
-      {/each}
-      {#if !repos.repos.some((target) => target.self)}
-        {#if storeShown}
-          <div class="os-repo">
-            <div class="os-repo-head" title="This folder: the change's OpenSpec files">
-              <span class="ws-env-repo-name">this folder</span>
-              {#if env.env}
-                <span class="ws-env-repo-actions">
-                  {@render runbookButton(repos!.store.repo ?? 'this folder', 'this folder', null)}
-                </span>
-              {/if}
-            </div>
-            {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices />{/if}
-            <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
-          </div>
         {/if}
+        {@render prepareButton()}
+      </section>
+    {/if}
+  {:else if error}
+    <div class="os-banner err small" role="alert">Repos: {error}</div>
+  {/if}
+  {@render panel?.()}
+{:else if repos}
+  <section class="os-repos" aria-label="Repos">
+    {@render repoWarning()}
+    {@render prepareButton()}
+    {#each focus ? [] : repos.repos as target (target.target ? targetKey(target.target) : target.name)}
+      <div class="os-repo" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
+        {@render repoHead(target)}
+        {#if envShown}
+          {@const group = groups.byRepo.get(target.name)}
+          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices />{/if}
+        {/if}
+        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
+      </div>
+    {/each}
+    {#if !repos.repos.some((target) => target.self)}
+      {#if storeShown}
+        <div class="os-repo">
+          <div class="os-repo-head" title="This folder: the change's OpenSpec files">
+            <span class="ws-env-repo-name">this folder</span>
+            {#if env.env}
+              <span class="ws-env-repo-actions">
+                {@render runbookButton(repos!.store.repo ?? 'this folder', 'this folder', null, runbookEnv)}
+              </span>
+            {/if}
+          </div>
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices />{/if}
+          <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
+        </div>
       {/if}
     {/if}
     {#if !repos.single}
       {#if adding}
-        <RepoPicker
-          submitLabel="Pick for this change"
-          folderHint="The change works in this folder itself (no worktree), even when it is a git repo."
-          onCancel={() => (adding = false)}
-          initialKind={addKind}
-          onAdd={addTarget} />
+        {@render repoPicker()}
       {:else}
-        <!-- Adding is the Code header's +; the repos the proposal and REPOS.md name are suggested here. -->
-        {#if newCandidates.length}
-          <Card
-            as="form"
-            class="os-suggest"
-            aria-label="Suggested repos"
-            onsubmit={(event: SubmitEvent) => {
-              event.preventDefault();
-              if (pickedCandidates.length && !tooMany) void save([...selection(), ...pickedCandidates.map(({ target }) => target)], 'add-detected');
-            }}>
-            <fieldset class="os-repo-candidates" disabled={!!busy}>
-              <legend class="ws-faint small">Suggested from the proposal and REPOS.md: add the repos this change touches.</legend>
-              {#each newCandidates as { name, target, from } (targetKey(target))}
-                {@const location = target.kind === 'folder' ? target.path : `${target.host}/${target.repo}`}
-                <label class="os-repo-candidate">
-                  <input type="checkbox" checked={!skipped.includes(targetKey(target))}
-                    onchange={(event) => { const key = targetKey(target); skipped = event.currentTarget.checked ? skipped.filter((item) => item !== key) : [...skipped, key]; }} />
-                  <span>{name}<small title={location}>{location} · {from.join(' + ')}</small></span>
-                </label>
-              {/each}
-            </fieldset>
-            {#each unavailable as { name, reason } (name)}
-              <p class="ws-faint small os-repo-unavailable">{name}: {reason}.</p>
-            {/each}
-            {#if tooMany}<p class="os-repo-unavailable small" role="status">A change can have at most {MAX_CHANGE_REPOS} repos.</p>{/if}
-            <div class="os-suggest-actions">
-              <Button type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
-              <Button size="sm" variant="ghost" disabled={!!busy} onclick={dismissSuggestions} title="Hide these suggestions for this change">Not now</Button>
-            </div>
-          </Card>
-        {/if}
+        {@render suggestCard()}
       {/if}
     {/if}
   </section>
@@ -516,8 +509,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 
 {/if}
 
-<!-- Line 1 of a repo: its name and state, then its own actions (VS Code, folder, GitHub, runbook, remove). -->
-{#snippet repoHead(target: TargetRepo)}
+<!-- Line 1 of a repo: its name and state, then its own actions (VS Code, folder, GitHub, runbook, remove). A lane box
+     of the Change graph passes withRunbook = false: its runbook buttons sit on its Local Env and K8S Env rows. -->
+{#snippet repoHead(target: TargetRepo, withRunbook = true)}
   {@const mark = repos ? status(target, repos.branch) : null}
         <!-- Line 1 is the repo: its name and state, then its own actions. Its services get their own lines under it, so
              a repo with two of them no longer turns this line into a strip of glyphs. -->
@@ -550,8 +544,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
                   : `Mark ${nameOf(target)} as deploying on push: pushed work may need the K8S services re-linked once CI passes`}
                 disabled={!!busy} onclick={() => void toggleDeploy(target)} />
             {/if}
-            {#if env.env}
-              {@render runbookButton(target.repo ?? target.name, nameOf(target), target.dir ?? target.worktree)}
+            {#if withRunbook && env.env}
+              {@render runbookButton(target.repo ?? target.name, nameOf(target), target.dir ?? target.worktree, runbookEnv)}
             {/if}
             <!-- Destructive, so it sits apart from the actions above (see .os-repo-remove). -->
             {#if !target.self && !repos?.single}
@@ -576,9 +570,13 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     {@const shown = group && only.links ? { ...group, services: [], links: group.links.filter((link) => only.links!.includes(link.id)) } : group}
     <div class="os-repo os-repo-focus" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
       {#if only.show === 'all' || only.show === 'head'}{@render repoHead(target)}{/if}
+      {#if only.show === 'lane'}
+        {@render repoHead(target, false)}
+        {#if envShown}{@render laneEnv(target, group)}{/if}
+      {/if}
       {#if only.show === 'all' || only.show === 'env'}
         {#if shown && (shown.services.length || shown.links.length)}
-          <EnvLines {env} group={shown} {featureEnv} {mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} />
+          <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} />
         {:else if only.show === 'env'}
           <p class="ws-faint small">{envShown ? 'No service or link of this repo in env.json.' : 'No environment yet: run Local env (in the Apply menu) to describe how this repo runs.'}</p>
         {/if}
@@ -591,13 +589,147 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/snippet}
 
 <!-- One runbook per repo and environment. Not written yet: a sparkle (with a dot) that drafts it with AI; written: the file. -->
-{#snippet runbookButton(repo: string, shown: string, worktree: string | null)}
-  {#if env.hasRunbook(repo, runbookEnv)}
-    <IconButton quiet icon="file-text" label={`${ENV_LABEL[runbookEnv]} runbook of ${shown}`} onclick={() => env.openRepoRunbook(repo, worktree, runbookEnv)} />
+{#snippet runbookButton(repo: string, shown: string, worktree: string | null, which: RunbookEnv)}
+  {#if env.hasRunbook(repo, which)}
+    <IconButton quiet icon="file-text" label={`${ENV_LABEL[which]} runbook of ${shown}`} onclick={() => env.openRepoRunbook(repo, worktree, which)} />
   {:else}
-    <IconButton quiet class="os-runbook-missing" icon="sparkles" label={`No ${ENV_LABEL[runbookEnv]} runbook of ${shown} yet: draft it with AI`} onclick={() => void generateRunbook(repo, worktree)}>
+    <IconButton quiet class="os-runbook-missing" icon="sparkles" label={`No ${ENV_LABEL[which]} runbook of ${shown} yet: draft it with AI`} onclick={() => void generateRunbook(repo, worktree, which)}>
       <span class="os-runbook-dot" aria-hidden="true"></span>
     </IconButton>
+  {/if}
+{/snippet}
+
+<!-- Both environments of a repo at once, in its Change graph lane box: the Local Env services with their start and stop
+     popovers and their runbook on the first row, the K8S Env deployment with its runbook on the second. -->
+{#snippet laneEnv(target: TargetRepo, group: EnvGroup | null)}
+  {@const services = group?.services ?? []}
+  {@const local = services.filter((service) => !service.remote)}
+  {@const remote = services.filter((service) => service.remote)}
+  {@const start = local.filter((service) => !envServiceLive(service) && service.canStart)}
+  {@const stop = local.filter((service) => (envServiceLive(service) && service.canStop) || !!service.stale)}
+  {@const repo = target.repo ?? target.name}
+  {@const worktree = target.dir ?? target.worktree}
+  {@const shown = nameOf(target)}
+  <div class="os-repo-envs">
+    <div class="os-repo-envrow" data-env="local">
+      <span class="os-repo-envkind"><Icon name="laptop" size={11} />Local</span>
+      {@render laneEnvSvcs(local)}
+      <span class="os-repo-envctl">
+        {@render runbookButton(repo, shown, worktree, 'local')}
+        {#if start.length}
+          <EnvRunPopover env={env} services={start} action="start" {shortNames} heading={`Local Env · ${shown}`}
+            busy={start.some((service) => env.busy === `start:${service.name}`)}
+            label={start.length === 1 ? `Start ${shortEnvName(start[0]!.name, shortNames)} (Local Env)` : `Start a Local Env service of ${shown}`} />
+        {/if}
+        {#if stop.length}
+          <EnvRunPopover env={env} services={stop} action="stop" {shortNames} heading={`Local Env · ${shown}`}
+            busy={stop.some((service) => env.busy === `stop:${service.name}`)}
+            label={stop.length === 1 ? `Stop ${shortEnvName(stop[0]!.name, shortNames)} (Local Env)` : `Stop a Local Env service of ${shown}`} />
+        {/if}
+      </span>
+    </div>
+    <div class="os-repo-envrow" data-env="k8s">
+      <span class="os-repo-envkind"><Icon name="globe" size={11} />K8S</span>
+      {@render laneEnvSvcs(remote)}
+      <span class="os-repo-envctl">
+        {@render runbookButton(repo, shown, worktree, 'k8s')}
+      </span>
+    </div>
+  </div>
+{/snippet}
+
+{#snippet laneEnvSvcs(list: LocalEnvService[])}
+  {#if list.length}
+    <span class="os-repo-envsvcs">
+      {#each list as service (service.name)}
+        <span class="os-repo-envsvc" data-tip={envServiceTip(service)}>
+          <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
+          <span class="os-repo-envsvc-name">{shortEnvName(service.name, shortNames)}</span>
+          {#if service.stale}<span class="os-env-stale">stale</span>{/if}
+        </span>
+      {/each}
+    </span>
+  {:else}
+    <span class="os-repo-envnone">none</span>
+  {/if}
+{/snippet}
+
+<!-- The add-repo row under the Change graph: the same menu the progress column's header opens. -->
+{#snippet addRow()}
+  <div class="os-repo-addrow">
+    <Popover label="Add a repo or folder" align="start" bind:open={addMenu}>
+      {#snippet trigger({ open, toggle })}
+        <Button size="sm" quiet icon="plus" aria-haspopup="dialog" aria-expanded={open} disabled={!!busy} onclick={toggle}>Add repo or folder</Button>
+      {/snippet}
+      <Menu>
+        <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
+        <MenuItem onclick={() => openAdd('repo')}><Icon name="github" size={14} />Remote repo…</MenuItem>
+      </Menu>
+    </Popover>
+  </div>
+{/snippet}
+
+{#snippet repoWarning()}
+  {#if repos?.warning}
+    <div class="os-repo-warning" role="status">
+      <Icon name="triangle-alert" size={12} />
+      <span>{repos.warning}</span>
+    </div>
+  {:else if repos && !repos.repos.some((target) => !target.self) && !repos.hasProposal}
+    <p class="ws-faint small">No code repo picked yet: Propose records the ones this change touches.</p>
+  {/if}
+{/snippet}
+
+{#snippet prepareButton()}
+  {#if repos && repos.missing > 0}
+    <div class="os-repo-prepare">
+      <Button size="sm" icon="folder-plus" busy={busy === 'prepare'} disabled={!!busy}
+        title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}
+        onclick={() => void prepare()}>Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}</Button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet repoPicker()}
+  <RepoPicker
+    submitLabel="Pick for this change"
+    folderHint="The change works in this folder itself (no worktree), even when it is a git repo."
+    onCancel={() => (adding = false)}
+    initialKind={addKind}
+    onAdd={addTarget} />
+{/snippet}
+
+<!-- The repos the proposal and REPOS.md name: add the ones the change does not have yet. -->
+{#snippet suggestCard()}
+  {#if newCandidates.length}
+    <Card
+      as="form"
+      class="os-suggest"
+      aria-label="Suggested repos"
+      onsubmit={(event: SubmitEvent) => {
+        event.preventDefault();
+        if (pickedCandidates.length && !tooMany) void save([...selection(), ...pickedCandidates.map(({ target }) => target)], 'add-detected');
+      }}>
+      <fieldset class="os-repo-candidates" disabled={!!busy}>
+        <legend class="ws-faint small">Suggested from the proposal and REPOS.md: add the repos this change touches.</legend>
+        {#each newCandidates as { name, target, from } (targetKey(target))}
+          {@const location = target.kind === 'folder' ? target.path : `${target.host}/${target.repo}`}
+          <label class="os-repo-candidate">
+            <input type="checkbox" checked={!skipped.includes(targetKey(target))}
+              onchange={(event) => { const key = targetKey(target); skipped = event.currentTarget.checked ? skipped.filter((item) => item !== key) : [...skipped, key]; }} />
+            <span>{name}<small title={location}>{location} · {from.join(' + ')}</small></span>
+          </label>
+        {/each}
+      </fieldset>
+      {#each unavailable as { name, reason } (name)}
+        <p class="ws-faint small os-repo-unavailable">{name}: {reason}.</p>
+      {/each}
+      {#if tooMany}<p class="os-repo-unavailable small" role="status">A change can have at most {MAX_CHANGE_REPOS} repos.</p>{/if}
+      <div class="os-suggest-actions">
+        <Button type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
+        <Button size="sm" variant="ghost" disabled={!!busy} onclick={dismissSuggestions} title="Hide these suggestions for this change">Not now</Button>
+      </div>
+    </Card>
   {/if}
 {/snippet}
 
@@ -659,6 +791,24 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-head :global(.os-repo-remove) { margin-left: 8px; }
   .os-repo-state { min-width: 0; overflow-wrap: anywhere; color: var(--faint); }
   .os-repo-dirty { display: inline-flex; flex: none; color: var(--info); }
+  /* The graph view's column inset rides on the Code parts (header, Other services, add-repo row), not on the drawing:
+     the drawing spans the whole panel so it can scroll sideways on its own. */
+  .os-code-graph > .os-code-head, .os-code-graph > .os-repo-foot { padding-left: 10px; padding-right: 10px; }
+  .os-code-graph :global(.os-env) { padding-left: 10px; padding-right: 10px; }
+  .os-code-graph > :global(.os-banner) { margin-left: 10px; margin-right: 10px; }
+  /* Both environments of a repo, inside its Change graph lane box: two quiet 24px rows under its line. */
+  .os-repo-envs { display: grid; gap: 2px; min-width: 0; margin-top: 2px; }
+  .os-repo-envrow { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; }
+  .os-repo-envkind { display: inline-flex; align-items: center; gap: 4px; flex: none; width: 44px; font-size: 0.65625rem; font-weight: 600; color: var(--faint); white-space: nowrap; }
+  .os-repo-envrow[data-env='k8s'] .os-repo-envkind { color: var(--info); }
+  .os-repo-envsvcs { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+  .os-repo-envsvc { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; font-size: 0.6875rem; }
+  .os-repo-envsvc-name { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--text); }
+  .os-repo-envsvc .os-env-stale { flex: none; font-size: 0.625rem; }
+  .os-repo-envnone { flex: 1 1 auto; min-width: 0; font-size: 0.6875rem; color: var(--faint); }
+  .os-repo-envctl { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+  /* The add-repo row under the graph sits on its own line, its button at the left; the picker and suggestions stretch below it. */
+  .os-repo-addrow { display: flex; align-items: center; min-width: 0; }
   /* Services and links sit one step in from the repo's own line, so they read as its parts, not as more repos. */
   .os-repo :global(.os-repo-env) { padding-left: 10px; }
   .os-repo-state.warn { color: var(--warn); }

@@ -79,6 +79,11 @@ the thing being read get emphasis.
 - **Next suggestions stay compact.** In the Change graph the artifacts row sits between the title and up to four ranked
   Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
   floating panel over the graph.
+- **Both environments of a repo sit in its lane box, not behind a switch.** The Change graph shows a repo's Local Env
+  and K8S Env rows at once (service dots and names, a runbook per environment); no environment switch hides one there.
+  Starting or stopping a service asks in a small popover that names the service and shows the env.json command it runs:
+  the popover is the confirmation. The env-wide switch and Start all stay in the OpenSpec progress column, and adding a
+  repo or folder sits under the graph, not in its Code header.
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec
