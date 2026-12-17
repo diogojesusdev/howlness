@@ -3,6 +3,7 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 import { planWindow } from '../planWindow';
+import { planDisclosure } from '../planDisclosure.svelte';
 
 /**
  * The visible plan of the session: the goal it is working towards and the steps.
@@ -17,18 +18,19 @@ const done = $derived(todos.filter((todo) => todo.status === 'completed').length
 const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) : 0);
 const status = $derived(goal?.status ?? 'active');
 
-let open = $state(false);
+/** The disclosure is one preference for every session (`planDisclosure`); only its "show all" window is this panel's. */
+const open = $derived(planDisclosure.open);
 let showAll = $state(false);
 let sessionFor = $state<string | null>(null);
 const windowed = $derived(planWindow(todos));
 const shown = $derived(showAll ? { items: todos, before: 0, after: 0 } : windowed);
 
-// Reset the plan disclosure when switching sessions, not when the plan updates.
+// The window inside the body belongs to the session it was opened on, not to the reader: a plan of another session
+// starts with its own steps. The disclosure itself is not reset here; it follows the reader across sessions.
 $effect(() => {
   const id = store.sessionId;
   if (id === sessionFor) return;
   sessionFor = id;
-  open = false;
   showAll = false;
 });
 </script>
@@ -37,7 +39,7 @@ $effect(() => {
   <div class="hl-plan" class:open>
     <button type="button" class="hl-plan-bar" aria-expanded={open}
       title={goal ? `${goal.objective}${goal.doneWhen ? ` — DoD: ${goal.doneWhen}` : ''}` : 'The steps the agent planned'}
-      onclick={() => (open = !open)}>
+      onclick={() => (planDisclosure.open = !planDisclosure.open)}>
       <span class="hl-plan-icon" aria-hidden="true"><Icon name="target" size={13} /></span>
       <span class="hl-plan-objective">{goal?.objective ?? 'Plan'}</span>
       {#if goal}<span class="hl-plan-status {status}">{status}</span>{/if}
