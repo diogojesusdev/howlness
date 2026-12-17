@@ -77,7 +77,8 @@ the thing being read get emphasis.
 - **A repo lane is one visual group.** In the Change graph, its Code row, controls, branch and every step share one
   subtly hue-tinted band; the shared trunk steps stay outside, so it is clear at rest what belongs to that repo.
 - **Next suggestions stay compact.** In the Change graph the artifacts row sits between the title and up to four ranked
-  Next suggestions shown as short buttons; warnings and reasons live behind one help trigger.
+  Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
+  floating panel over the graph.
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec
