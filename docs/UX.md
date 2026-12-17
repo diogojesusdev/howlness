@@ -58,11 +58,11 @@ the thing being read get emphasis.
 
 - **Prefer one line.** Headers, rows and control groups go on a single line: the session header, the top bar (one
   small control tall), Capabilities rows, the composer's controls. Two stacked rows need a reason.
-- **The composer's controls share its picker row.** The editor gets the full row; under it the prompt settings pickers
-  start on the left and the verbose toggle, context meter, attach and secrets buttons and Stop/Queue (or Send) end
-  the same line on the right. The toggles sit above the action buttons in their column, not up on the editor's line.
-  Let the context readout grow to the width of the Stop+Queue pair and no wider; with only Send, it sizes to its
-  content. In a narrow composer the pickers wrap before anything is clipped.
+- **The composer's buttons share its picker row, and its readouts start at the top edge.** The verbose toggle and
+  context meter sit to the right of the editor on its line, with only the composer's padding above them; below them
+  the prompt settings pickers start on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
+  line on the right. No band is left between the toggles and the top border. In a narrow composer the meta moves back
+  above the buttons and the editor takes the full width before anything is clipped or wrapped.
 - **Text gets the room; controls take their size.** A title or name gets the whole row until hover reveals actions.
   Long names are cut with an ellipsis, paths in the middle, never wrapped into a second line of chrome. Show the full
   value in a tooltip or hover card.

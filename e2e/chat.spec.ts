@@ -114,14 +114,14 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
-test('composer keeps the buttons on the picker line and the meta above them, below a full-width editor', async ({ page }) => {
+test('composer keeps the buttons on the picker line, with the meta beside the editor at the top edge', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await openScope(page);
   await newSessionButton(page).click();
 
   const composer = page.getByRole('group', { name: 'Message composer' });
-  // The editor takes the full row; under it the pickers start on the left and the attach and send buttons end the
-  // same line, with the meta (verbose + context) in their column above them.
+  // The meta (verbose + context) starts on the editor's top line, only the composer's padding above it; under it the
+  // pickers start on the left and the attach and send buttons end the same line.
   await expect(page.locator('.hl-pickers-line')).toHaveCount(0);
   await expect(composer.locator('.hl-composer-pickers .hl-pickers')).toHaveCount(1);
   const composerBox = await composer.boundingBox();
@@ -131,7 +131,9 @@ test('composer keeps the buttons on the picker line and the meta above them, bel
   const metaBox = await composer.locator('.hl-meta').boundingBox();
   const editorBox = await composer.locator('.hl-composer-editor').boundingBox();
   expect(composerBox && attachBox && sendBox && pickersBox && metaBox && editorBox).toBeTruthy();
-  expect(editorBox!.width).toBeGreaterThan(composerBox!.width * 0.9);
+  expect(editorBox!.x + editorBox!.width).toBeLessThanOrEqual(metaBox!.x + 1);
+  expect(Math.abs(metaBox!.y - editorBox!.y)).toBeLessThanOrEqual(2);
+  expect(metaBox!.y - composerBox!.y).toBeLessThanOrEqual(16);
   expect(pickersBox!.y).toBeGreaterThanOrEqual(editorBox!.y + editorBox!.height - 1);
   expect(Math.abs((sendBox!.y + sendBox!.height) - (pickersBox!.y + pickersBox!.height))).toBeLessThanOrEqual(2);
   expect(Math.abs((attachBox!.y + attachBox!.height) - (sendBox!.y + sendBox!.height))).toBeLessThanOrEqual(1);
@@ -739,15 +741,11 @@ test('queues a prompt with a picture and sends it when the turn ends', async ({ 
   const send = composer.getByRole('button', { name: /^(Queue|Send)$/ });
   await expect(send).toHaveText('Queue', { timeout: 30_000 });
 
-  // Above Stop/Queue the context meter takes exactly the two buttons' width: wider than its content, no wider than
-  // the pair gives it.
+  // Above Stop/Queue, at the top of the right-hand column, the context meter is still in the meta row above the
+  // action buttons.
   const metricsBox = await composer.locator('.hl-meta').boundingBox();
   const stopBox = await composer.getByRole('button', { name: 'Stop', exact: true }).boundingBox();
-  const queueBox = await send.boundingBox();
-  expect(metricsBox && stopBox && queueBox).toBeTruthy();
-  const pairWidth = queueBox!.x + queueBox!.width - stopBox!.x;
-  expect(metricsBox!.width).toBeLessThanOrEqual(pairWidth + 1);
-  expect(metricsBox!.width).toBeGreaterThanOrEqual(pairWidth - 1);
+  expect(metricsBox && stopBox).toBeTruthy();
   expect(metricsBox!.y + metricsBox!.height).toBeLessThanOrEqual(stopBox!.y + 1);
 
   // A picture is attached while the agent is working: the composer shows its chip, as it does for an immediate send.
