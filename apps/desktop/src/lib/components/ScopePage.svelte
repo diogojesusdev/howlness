@@ -3,7 +3,7 @@ import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
-import type { ChangeGitColumn, OpenSpecOverview, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
+import type { ChangeGitColumn, JiraRefInfo, OpenSpecOverview, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { store } from '../store.svelte';
@@ -29,7 +29,8 @@ import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import WorkspaceSecrets from './WorkspaceSecrets.svelte';
 import BranchPicker from './BranchPicker.svelte';
-import { NEW_CHANGE_PROMPT } from '../openspec/changePick';
+import { newChangePrompt } from '../openspec/changePick';
+import NewChangeDialog from '../openspec/NewChangeDialog.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
 import { sourceColumns, sourceWarnings } from '../sourceControl';
@@ -359,15 +360,31 @@ interface ExtraTab extends OverflowTab {
   description?: string;
   badges: { text: string; title: string; tone: string }[];
 }
+let jiraNewChange = $state(false);
+const jiraBase = $derived(store.app?.settings.jiraBaseUrl?.trim() ?? '');
+
 /** "New change…" in the workspace header: the orchestrator opens (it is made on first use) with a prompt to edit. */
-async function startNewChange(): Promise<void> {
-  if (!scope?.id) return;
+async function startNewChange(jiraUrl: string | null = null): Promise<boolean> {
+  if (!scope?.id) return false;
   try {
     const orchestrator = await store.openOrchestrator(scope.id);
-    store.prefillComposer(orchestrator.id, NEW_CHANGE_PROMPT);
+    store.prefillComposer(orchestrator.id, newChangePrompt(jiraUrl));
+    return true;
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
+    return false;
   }
+}
+
+/** With a Jira site configured, pick the PBI first; without one the old direct prompt stays one click away. */
+function openNewChange(): void {
+  if (!scope?.id) return;
+  if (jiraBase) jiraNewChange = true;
+  else void startNewChange();
+}
+
+async function confirmNewChange(issue: JiraRefInfo): Promise<void> {
+  if (await startNewChange(issue.url)) jiraNewChange = false;
 }
 
 const count = (n: number, title: string): ExtraTab['badges'] => (n > 0 ? [{ text: String(n), title, tone: '' }] : []);
@@ -440,7 +457,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       <!-- What the rail's Change row used to offer: the orchestrator opens with a prompt to edit, so a change
            starts with a sentence and no set-up step. The rail gives every change its own group instead. -->
       <Button size="sm" icon="plus" class="hz-new-change" title="Start a new OpenSpec change: the workspace orchestrator opens with a prompt to edit"
-        onclick={() => void startNewChange()}>New change…</Button>
+        onclick={openNewChange}>New change…</Button>
     {/if}
     <span class="hz-state">
       <!-- An OpenSpec workspace runs per code repo (Code, in the progress column), not as one workspace. -->
@@ -599,6 +616,10 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
 
 {#if runDialog && scope}
   <RunDialog scopeId={scope.id} label={scope.label} {run} onClose={() => (runDialog = false)} />
+{/if}
+
+{#if jiraNewChange}
+  <NewChangeDialog baseUrl={jiraBase} onClose={() => (jiraNewChange = false)} onConfirm={confirmNewChange} />
 {/if}
 
 <style>

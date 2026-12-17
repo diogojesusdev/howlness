@@ -294,6 +294,47 @@ test('the rail gives every open change its own group, and "New change…" in the
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('Create a new OpenSpec change: ');
 });
 
+test('with a Jira site set, "New change…" reads the PBI first and puts its URL in the orchestrator prompt', async ({ page }) => {
+  test.setTimeout(180_000);
+  const dir = path.join(path.dirname(workspace), `openspec-jira-new-${test.info().retry}`);
+  fs.cpSync(fixture, dir, { recursive: true });
+  const saved = await fetch(`${ENGINE}/api/settings`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ jiraBaseUrl: 'https://jira.example.com' }),
+  });
+  expect(saved.ok).toBe(true);
+  try {
+    await addScope(dir);
+    const link = 'https://jira.example.com/browse/SPRINT-7';
+    await page.route((url) => url.pathname === '/api/refs/jira', (route) => route.fulfill({ json: {
+      key: 'SPRINT-7', title: 'Show desk holders in the UI', status: 'In Progress',
+      acceptanceCriteria: 'The desk card lists its holders.\n- The list stays in sync.', url: link,
+    } }));
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
+    await openScope(page, path.basename(dir));
+
+    await page.getByRole('button', { name: 'New change…', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'New change from Jira' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('textbox', { name: /Jira ID or link/ }).fill(link);
+    await expect(dialog).toContainText('Show desk holders in the UI');
+    await expect(dialog).toContainText('The desk card lists its holders.');
+    await expect(dialog).toContainText('- The list stays in sync.');
+    await dialog.getByRole('button', { name: 'Create change', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText(
+      `Create a new OpenSpec change from this Jira PBI: ${link}`,
+    );
+  } finally {
+    await fetch(`${ENGINE}/api/settings`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ jiraBaseUrl: null }),
+    });
+  }
+});
+
 test('Next starts the right stage in the Sessions tab, and a closed review gate says why', async ({ page }) => {
   test.setTimeout(180_000);
   const stagesDir = stagesDirFor(test.info().retry);

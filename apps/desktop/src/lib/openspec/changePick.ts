@@ -12,3 +12,27 @@ export function pickedChange(pick: string | null, active: ChangeSummary[], archi
 
 /** The text "+ New change…" puts in the orchestrator's composer. */
 export const NEW_CHANGE_PROMPT = 'Create a new OpenSpec change: ';
+
+/** The orchestrator prompt for a change started from a Jira PBI: the issue link comes first, the user can add context. */
+export function newChangePrompt(jiraUrl?: string | null): string {
+  return jiraUrl ? `Create a new OpenSpec change from this Jira PBI: ${jiraUrl}` : NEW_CHANGE_PROMPT;
+}
+
+const JIRA_KEY = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
+
+/** The key from a Jira ID or the links Jira copies: `/browse/KEY`, or a board's `?selectedIssue=KEY`. */
+export function jiraKeyFromInput(input: string): string | null {
+  const raw = input.trim();
+  if (!raw) return null;
+  if (JIRA_KEY.test(raw)) return raw.toUpperCase();
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    return null;
+  }
+  const browse = /\/browse\/([A-Za-z][A-Za-z0-9]+-\d+)(?:\/|$)/i.exec(url.pathname);
+  if (browse) return browse[1]!.toUpperCase();
+  const selected = url.searchParams.get('selectedIssue') ?? url.searchParams.get('issueKey');
+  return selected && JIRA_KEY.test(selected) ? selected.toUpperCase() : null;
+}

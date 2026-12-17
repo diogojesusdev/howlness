@@ -1630,12 +1630,14 @@ export interface PrRefInfo {
   review?: 'approved' | 'changes_requested' | 'pending' | null;
 }
 
-/** What the hover card of a Jira chip shows, read from Jira (`GET /api/refs/jira?key=`). */
+/** What a Jira chip's hover card and the New change dialog show, read from Jira (`GET /api/refs/jira?key=`). */
 export interface JiraRefInfo {
   key: string;
   title: string;
   /** The workflow status name, when Jira gave one. */
   status?: string;
+  /** Acceptance criteria as plain text (rich text flattened), or null when the issue has none. */
+  acceptanceCriteria: string | null;
   url: string;
 }
 
