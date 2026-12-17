@@ -25,6 +25,7 @@ import PrLine from './PrLine.svelte';
 import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
 import { codeRepoName, groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import './parity-env.css';
+import type { CodeFocus } from './codeFocus';
 import { lastSeen, remember } from './lastSeen';
 
 /**
@@ -45,7 +46,7 @@ import { lastSeen, remember } from './lastSeen';
  * with unmatched services shown only when the change has a code repo. The
  * `top` snippet (the Checks) is drawn above that: checks, env, code.
  */
-let { scopeId, change, featureEnv = null, top }: { scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet } = $props();
+let { scopeId, change, featureEnv = null, top, focus = null }: { scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet; focus?: CodeFocus | null } = $props();
 
 /** Branches move and pull requests open outside the app: look again now and then. */
 const POLL_MS = 15_000;
@@ -314,8 +315,11 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 }
 </script>
 
-{@render top?.()}
+{#if !focus}{@render top?.()}{/if}
 
+{#if focus?.part === 'repo'}
+  {@render focused(focus)}
+{:else}
 <section class="os-code" aria-label="Code">
   <div class="os-code-head">
     <span class="ws-row-label os-code-label">Code{#if featureWorking} <Spinner size={9} />{/if}</span>
@@ -393,38 +397,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         </button>
     </div>
     {/if}
-    {#each repos.repos as target (target.target ? targetKey(target.target) : target.name)}
-      {@const mark = status(target, repos.branch)}
+    {#each focus ? [] : repos.repos as target (target.target ? targetKey(target.target) : target.name)}
       <div class="os-repo" data-state={target.state}>
-        <!-- Line 1 is the repo: its name and state, then its own actions. Its services get their own lines under it, so
-             a repo with two of them no longer turns this line into a strip of glyphs. -->
-        <div class="os-repo-head" title={tooltip(target, repos.branch)}>
-          <span class="ws-env-repo-name">{nameOf(target)}</span>{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
-          {#if mark}<span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>{/if}
-          {#if target.changed > 0}
-            {@const uncommitted = `${target.changed} uncommitted file${target.changed === 1 ? '' : 's'}`}
-            <span class="os-repo-dirty" data-tip={uncommitted}><Icon name="circle-dot" size={11} label={uncommitted} /></span>
-          {/if}
-          {#if target.state === 'no-scope' && target.suggest}
-            <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
-              {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
-            </Button>
-          {/if}
-          <span class="ws-env-repo-actions">
-            <IconButton quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
-            <IconButton quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
-            {#if target.pr}
-              <IconButton quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
-            {/if}
-            {#if env.env}
-              {@render runbookButton(target.repo ?? target.name, nameOf(target), target.dir ?? target.worktree)}
-            {/if}
-            <!-- Destructive, so it sits apart from the actions above (see .os-repo-remove). -->
-            {#if !target.self && !repos?.single}
-              <IconButton quiet class="os-repo-remove" icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
-            {/if}
-          </span>
-        </div>
+        {@render repoHead(target)}
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
           {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices />{/if}
@@ -496,6 +471,71 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/if}
 {/if}
 </section>
+
+{/if}
+
+<!-- Line 1 of a repo: its name and state, then its own actions (VS Code, folder, GitHub, runbook, remove). -->
+{#snippet repoHead(target: TargetRepo)}
+  {@const mark = repos ? status(target, repos.branch) : null}
+        <!-- Line 1 is the repo: its name and state, then its own actions. Its services get their own lines under it, so
+             a repo with two of them no longer turns this line into a strip of glyphs. -->
+        <div class="os-repo-head" title={tooltip(target, repos!.branch)}>
+          <span class="ws-env-repo-name">{nameOf(target)}</span>{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
+          {#if mark}<span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>{/if}
+          {#if target.changed > 0}
+            {@const uncommitted = `${target.changed} uncommitted file${target.changed === 1 ? '' : 's'}`}
+            <span class="os-repo-dirty" data-tip={uncommitted}><Icon name="circle-dot" size={11} label={uncommitted} /></span>
+          {/if}
+          {#if target.state === 'no-scope' && target.suggest}
+            <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
+              {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
+            </Button>
+          {/if}
+          <span class="ws-env-repo-actions">
+            <IconButton quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
+            <IconButton quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
+            {#if target.pr}
+              <IconButton quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
+            {/if}
+            {#if env.env}
+              {@render runbookButton(target.repo ?? target.name, nameOf(target), target.dir ?? target.worktree)}
+            {/if}
+            <!-- Destructive, so it sits apart from the actions above (see .os-repo-remove). -->
+            {#if !target.self && !repos?.single}
+              <IconButton quiet class="os-repo-remove" icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
+            {/if}
+          </span>
+        </div>
+{/snippet}
+
+<!--
+  One part of the Code section on its own, for the Change graph's step panel: a repo (its line, its env, its pull
+  request), only its env, only its pull request line, or only some of its links (the line drawn between two branches).
+-->
+{#snippet focused(only: Extract<CodeFocus, { part: 'repo' }>)}
+  {@const target = repos?.repos.find((item) => item.name === only.repo) ?? null}
+  {#if !repos}
+    {#if error}<div class="os-banner err small" role="alert">Repos: {error}</div>{:else}<p class="ws-faint small"><Spinner size={11} /> Reading the repos…</p>{/if}
+  {:else if !target}
+    <p class="ws-faint small">{only.repo} is not one of this change's repos any more.</p>
+  {:else}
+    {@const group = envShown ? groups.byRepo.get(target.name) ?? null : null}
+    {@const shown = group && only.links ? { ...group, services: [], links: group.links.filter((link) => only.links!.includes(link.id)) } : group}
+    <div class="os-repo os-repo-focus" data-state={target.state}>
+      {#if only.show === 'all' || only.show === 'head'}{@render repoHead(target)}{/if}
+      {#if only.show === 'all' || only.show === 'env'}
+        {#if shown && (shown.services.length || shown.links.length)}
+          <EnvLines {env} group={shown} {featureEnv} {mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} />
+        {:else if only.show === 'env'}
+          <p class="ws-faint small">{envShown ? 'No service or link of this repo in env.json.' : 'No environment yet: run Local env (in the Apply menu) to describe how this repo runs.'}</p>
+        {/if}
+      {/if}
+      {#if only.show === 'all' || only.show === 'pr'}
+        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
+      {/if}
+    </div>
+  {/if}
+{/snippet}
 
 <!-- One runbook per repo and environment. Not written yet: a sparkle (with a dot) that drafts it with AI; written: the file. -->
 {#snippet runbookButton(repo: string, shown: string, worktree: string | null)}

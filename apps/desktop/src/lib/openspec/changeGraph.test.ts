@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
-import { changeGraph, focusNode, graphNext, REPO_STEPS } from './changeGraph';
+import type { RelatedPrState } from '@howlness/protocol';
+import { changeGraph, engineNext, focusNode, graphNext, linkId, menuStepOf, REPO_STEPS } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -182,6 +183,8 @@ describe('changeGraph', () => {
     } as unknown as LocalEnvStatus;
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), env });
     expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.linkedTo).toEqual(['desk-api']);
+    expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.linkIds).toEqual({ 'desk-api': [0] });
+    expect(linkId('desk-web', 'desk-api')).toBe('link:desk-web>desk-api');
     expect(stateOf(graph, 'desk-web', 'Link').state).toBe('done');
     expect(stateOf(graph, 'desk-api', 'Link').state).toBe('todo');
   });
@@ -201,11 +204,49 @@ describe('graphNext', () => {
   });
 
   it('opens the stage a top step names when it can start', () => {
-    expect(graphNext(next('openspec_update_change'), detail())).toEqual({ label: 'Update change', reason: 'The code moved on.', stage: 'Update change' });
+    expect(graphNext(next('openspec_update_change'), detail())).toEqual({ label: 'Update change', reason: 'The code moved on.', stage: 'Update change', runsChecks: false });
   });
 
   it('shows a step it cannot start without offering it', () => {
     expect(graphNext(next('commit_and_push'), detail())?.stage).toBeNull();
     expect(graphNext(next('openspec_update_change'), detail({ actions: [action({ name: 'Update change', enabled: false })] }))?.stage).toBeNull();
+  });
+});
+
+describe('related pull requests', () => {
+  const related = (overrides: Partial<RelatedPrState>): RelatedPrState => ({
+    host: 'github.com', repo: 'acme/notify', number: 212, title: 'Add the booking event', url: 'https://github.com/acme/notify/pull/212',
+    state: 'OPEN', draft: false, base: 'main', approvals: 0, requiredApprovals: 1, approval: null, behindBy: 0, conflict: false, readAt: '', error: null,
+    ...overrides,
+  });
+
+  it('draws each one with its state, and Sync waits for the open ones', () => {
+    const graph = changeGraph({
+      detail: detail(), repos: repos(target('a')),
+      related: { change: 'desk-412', prs: [related({}), related({ number: 7, state: 'MERGED' }), related({ number: 9, conflict: true })] },
+    });
+    expect(graph.related.map((pr) => [pr.label, pr.state])).toEqual([['notify#212', 'current'], ['notify#7', 'done'], ['notify#9', 'current']]);
+    expect(graph.related[0]).toMatchObject({ id: 'related:acme/notify#212', badge: { text: '0/1', tone: 'accent' } });
+    expect(graph.related[0]!.detail).toContain('0 of 1 approval');
+    expect(graph.related[2]!.badge?.text).toBe('conflict');
+    expect(graph.end[0]!.detail).toBe('Waits for a, notify#212, notify#9 to merge.');
+  });
+});
+
+describe('menuStepOf', () => {
+  it('gives the dots of a stage step the same ⋯ menu as that step in OpenSpec progress', () => {
+    expect(menuStepOf('trunk:Review')).toBe('Propose');
+    expect(menuStepOf('desk-api:Specs update')).toBe('Apply');
+    expect(menuStepOf('trunk:Archive')).toBe('Archive');
+    expect(menuStepOf('desk-api:Push')).toBeNull();
+  });
+});
+
+describe('engineNext', () => {
+  it('falls back to the engine\'s Next, running the due checks as one', () => {
+    expect(engineNext(detail({ next: { name: 'Code review', text: 'Run the code checks', enabled: true, waitText: null, checks: ['Code Review'] } })))
+      .toEqual({ label: 'Run the code checks', reason: '', stage: null, runsChecks: true });
+    expect(engineNext(detail({ next: { name: 'Sync', text: 'Sync the specs', enabled: false, waitText: 'every PR must merge' } })))
+      .toEqual({ label: 'Sync the specs', reason: 'every PR must merge', stage: null, runsChecks: false });
   });
 });

@@ -1,19 +1,27 @@
 <script lang="ts">
-import { CHECK_MARK, CHECK_WORD, laneHue, STATE_WORD, TRUNK_HUE, type ChangeGraph, type GraphNode } from './changeGraph';
+import { CHECK_MARK, CHECK_WORD, laneHue, linkId, repoId, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphNode } from './changeGraph';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
  * branch with the same dots in the same columns, all merging back into Sync and Archive on the right. Lines and dots
  * are SVG; each dot and its label is one button laid over it, so the whole step is the click target and the label can
- * be cut with an ellipsis like everywhere else. Picking a dot selects it (an amber square, like a selected row); what
- * it offers is drawn by the parent under the graph.
+ * be cut with an ellipsis like everywhere else. A repo's name, the line drawn between two linked branches and a related
+ * pull request can be picked too. The picked item gets an amber square and a dashed amber guide down to the bottom of
+ * the drawing, and `anchor` says where it is across, so the step panel under the graph can point at it.
  *
  * It uses the width it gets: the columns shrink down to a minimum, and below that the graph alone scrolls sideways
  * rather than dropping dots or wrapping labels.
  */
-let { graph, selected, onPick }: { graph: ChangeGraph; selected: string | null; onPick: (node: GraphNode) => void } = $props();
+let { graph, selected, onPick, anchor = $bindable(null) }: {
+  graph: ChangeGraph;
+  selected: string | null;
+  onPick: (id: string) => void;
+  /** Where the picked item is across the panel (px from the drawing's left edge, after any sideways scroll). */
+  anchor?: number | null;
+} = $props();
 
 let width = $state(0);
+let scrolled = $state(0);
 
 /** Propose's label starts at its dot and Archive's ends at it, so the edges need little room. */
 const PAD = 10;
@@ -60,7 +68,12 @@ const x = $derived.by(() => {
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
 const laneY = (index: number) => FIRST_LANE + index * LANE_GAP;
-const height = $derived(graph.lanes.length ? laneY(graph.lanes.length - 1) + 36 : TRUNK_Y + 36);
+/** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
+const RELATED_GAP = 40;
+const relatedY = (index: number) => laneY(graph.lanes.length) - 8 + index * RELATED_GAP;
+const trackY = $derived(graph.lanes.length ? relatedY(graph.related.length) - 14 : 0);
+const height = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36);
+const PR = 6;
 const hue = laneHue;
 
 /** Up to where a branch has happened: solid to its last dot that is not `todo`, dashed after. */
@@ -70,13 +83,13 @@ const trunkDone = $derived(graph.start.every((item) => item.state === 'done'));
 
 /** The links between branches, each on its own vertical beside the Link column. */
 const links = $derived.by(() => {
-  const out: Array<{ x: number; from: number; to: number }> = [];
+  const out: Array<{ id: string; tip: string; x: number; from: number; to: number }> = [];
   const linkX = x.dots[REPO_LINK]!;
   graph.lanes.forEach((lane, index) => {
     for (const target of lane.linkedTo) {
       const other = graph.lanes.findIndex((item) => item.name === target);
       if (other < 0) continue;
-      out.push({ x: linkX + 15 + out.length * 5, from: laneY(index), to: laneY(other) });
+      out.push({ id: linkId(lane.name, target), tip: `${lane.name} → ${target}: linked`, x: linkX + 12 + out.length * 6, from: laneY(index), to: laneY(other) });
     }
   });
   return out;
@@ -95,6 +108,22 @@ const placed = $derived.by(() => {
 });
 
 /** What hovering a dot says; Apply also lists the code checks nested in it, one per line. */
+/** Where the picked item is: the guide starts under it and the panel's pointer sits across from it. */
+const point = $derived.by((): { x: number; y: number } | null => {
+  if (!selected) return null;
+  const dot = placed.find((item) => item.node.id === selected);
+  if (dot) return { x: dot.cx, y: dot.cy + (dot.above ? 8 : 24) };
+  const lane = graph.lanes.findIndex((item) => repoId(item.name) === selected);
+  if (lane >= 0) return { x: x.name + 24, y: laneY(lane) - 6 };
+  const link = links.find((item) => item.id === selected);
+  if (link) return { x: link.x, y: Math.max(link.from, link.to) };
+  const related = graph.related.findIndex((item) => item.id === selected);
+  if (related >= 0) return { x: x.dots[PR]!, y: relatedY(related) + 24 };
+  if (selected === TRACK_ID) return { x: x.name + 30, y: trackY + 14 };
+  return null;
+});
+$effect(() => { anchor = point ? point.x - scrolled : null; });
+
 const tipOf = (item: GraphNode) => {
   const head = `${item.label}: ${STATE_WORD[item.state]}${item.badge ? ` · ${item.badge.tip}` : ''}`;
   if (!item.checks.length) return head;
@@ -102,7 +131,7 @@ const tipOf = (item: GraphNode) => {
 };
 </script>
 
-<div class="cg-scroll" bind:clientWidth={width}>
+<div class="cg-scroll" bind:clientWidth={width} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft)}>
   <div class="cg-canvas" style:width={`${x.total}px`} style:height={`${height}px`}>
     <svg width={x.total} height={height} aria-hidden="true">
       <!-- The trunk: done up to Review, then the long dashed way to Sync and Archive above the branches. -->
@@ -119,11 +148,22 @@ const tipOf = (item: GraphNode) => {
         <path class="cg-line" d={`M${out} ${TRUNK_Y}V${y - 6}Q${out} ${y} ${out + 6} ${y}H${Math.max(solidTo, out + 6)}`} style:stroke={hue(index)} />
         <path class="cg-line cg-todo" d={`M${Math.max(solidTo, out + 6)} ${y}H${back - 6}Q${back} ${y} ${back} ${y - 6}V${TRUNK_Y}`} style:stroke={hue(index)} />
       {/each}
-      {#each links as link, index (index)}
+      {#each graph.related as pr, index (pr.id)}
+        {@const y = relatedY(index)}
+        {@const out = leave(graph.lanes.length + index)}
+        {@const back = rise(graph.lanes.length + index)}
+        <!-- Another repo's pull request: no branch of this change, so a thin dashed lane with its one dot, rising into Sync. -->
+        <path class="cg-related" d={`M${out} ${TRUNK_Y}V${y - 6}Q${out} ${y} ${out + 6} ${y}H${back - 6}Q${back} ${y} ${back} ${y - 6}V${TRUNK_Y}`} />
+        <circle class={`cg-dot ${pr.state}`} cx={x.dots[PR]} cy={y} r={pr.state === 'current' ? 5 : 4.5} style:--hue="var(--muted)" />
+        {#if selected === pr.id}<rect class="cg-sel" x={x.dots[PR]! - 8} y={y - 8} width="16" height="16" />{/if}
+      {/each}
+      {#each links as link (link.id)}
         <path class="cg-link" d={`M${link.x} ${link.from}V${link.to}`} />
         <circle class="cg-link-end" cx={link.x} cy={link.from} r="2.5" />
         <circle class="cg-link-end" cx={link.x} cy={link.to} r="2.5" />
+        {#if selected === link.id}<rect class="cg-sel" x={link.x - 5} y={Math.min(link.from, link.to) - 5} width="10" height={Math.abs(link.to - link.from) + 10} />{/if}
       {/each}
+      {#if point}<path class="cg-guide" d={`M${point.x} ${point.y}V${height}`} />{/if}
       {#each placed as item (item.node.id)}
         {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r="8" />{/if}
         <circle class={`cg-dot ${item.node.state}`} cx={item.cx} cy={item.cy} r={item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
@@ -131,15 +171,33 @@ const tipOf = (item: GraphNode) => {
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
-      <span class="cg-lane" style:left={`${x.name}px`} style:top={`${laneY(index) - 21}px`} style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={lane.name}>{lane.name}</span>
+      <button type="button" class="cg-lane" aria-pressed={selected === repoId(lane.name)} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
+        style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={`${lane.name}: its checkout, services and pull request`}
+        onclick={() => onPick(repoId(lane.name))}>{lane.name}</button>
     {/each}
+    {#each links as link (link.id)}
+      <button type="button" class="cg-link-hit" aria-pressed={selected === link.id} aria-label={link.tip} data-tip={`${link.tip}. Pick it to unlink.`}
+        style:left={`${link.x - 5}px`} style:top={`${Math.min(link.from, link.to) + 6}px`} style:height={`${Math.abs(link.to - link.from) - 12}px`} onclick={() => onPick(link.id)}></button>
+    {/each}
+    {#each graph.related as pr, index (pr.id)}
+      {@const y = relatedY(index)}
+      <button type="button" class="cg-lane cg-related-name" aria-pressed={selected === pr.id} style:left={`${x.name - 3}px`} style:top={`${y - 22}px`}
+        style:max-width={`${x.dots[PR]! - x.name - 12}px`} data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
+      <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected === pr.id} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 8}px`} style:width={`${gap}px`}
+        aria-label={`${pr.label}: ${STATE_WORD[pr.state]}`} data-tip={`${pr.label}: ${STATE_WORD[pr.state]}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
+      {#if pr.badge}<span class={`cg-badge ${pr.badge.tone}`} style:left={`${x.dots[PR]! + 5}px`} style:top={`${y - 12}px`} aria-hidden="true">{pr.badge.text}</span>{/if}
+    {/each}
+    {#if graph.lanes.length}
+      <button type="button" class="cg-track" aria-pressed={selected === TRACK_ID} style:left={`${x.name - 3}px`} style:top={`${trackY}px`}
+        data-tip="Track a pull request of another repo that this change waits for" onclick={() => onPick(TRACK_ID)}>+ Related PR</button>
+    {/if}
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
       <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected === item.node.id}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
         style:top={`${item.above ? item.cy - 21 : item.cy - 8}px`} style:width={`${span}px`}
-        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip={tipOf(item.node)} onclick={() => onPick(item.node)}>
+        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}>
         <span class="cg-label">{item.node.label}</span>
       </button>
       {#if item.node.badge}
@@ -166,6 +224,9 @@ const tipOf = (item: GraphNode) => {
   .cg-dot.failed { fill: var(--error-bright); stroke: var(--error-bright); }
   .cg-dot.needs { stroke: var(--warn); stroke-width: 2; fill: color-mix(in srgb, var(--warn) 25%, var(--bg)); }
   .cg-sel { fill: none; stroke: var(--primary); stroke-width: 1.25; }
+  /* From the picked item down to the panel that zooms in on it. */
+  .cg-guide { fill: none; stroke: var(--primary); stroke-width: 1; stroke-dasharray: 2 2; opacity: .7; }
+  .cg-related { fill: none; stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 2 3; opacity: .7; }
   /* Motion means working: only a dot whose session runs now breathes. */
   .cg-pulse { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: 0; }
   @media (prefers-reduced-motion: no-preference) {
@@ -173,7 +234,16 @@ const tipOf = (item: GraphNode) => {
   }
   @keyframes cg-breathe { 0%, 100% { opacity: 0; } 50% { opacity: .55; } }
 
-  .cg-lane { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; font-weight: 600; line-height: 13px; }
+  /* A repo's name: a button that picks the repo itself (its checkout, services and pull request). */
+  .cg-lane { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 3px; border: 1px solid transparent; background: transparent; font: inherit; font-size: 0.6875rem; font-weight: 600; line-height: 13px; cursor: pointer; }
+  .cg-lane:hover { text-decoration: underline; }
+  .cg-lane[aria-pressed="true"], .cg-track[aria-pressed="true"] { border-color: var(--primary); }
+  .cg-related-name { color: var(--muted); font-weight: 400; }
+  .cg-track { position: absolute; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; cursor: pointer; }
+  .cg-track:hover { color: var(--text); }
+  /* The line between two linked branches: a thin target over it. */
+  .cg-link-hit { position: absolute; width: 10px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .cg-lane:focus-visible, .cg-track:focus-visible, .cg-link-hit:focus-visible { outline: 1px solid var(--primary); }
   /* A step is its dot and its label: one button, the label under the dot (above it on the trunk). */
   .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 30px; padding: 17px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   .cg-step.above { height: 30px; padding: 0; }

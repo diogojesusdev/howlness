@@ -174,7 +174,7 @@ function seenNow(artifact: RepoArtifact): void {
   {#if tabId === 'openspec'}
     <ChangeProgressColumn {scopeId} />
   {:else if tabId === 'graph'}
-    <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} onShowProgress={() => pick('openspec')} />
+    <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
   {:else}
     <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={open && active === 'artifacts'} onSeen={seenNow} />
   {/if}

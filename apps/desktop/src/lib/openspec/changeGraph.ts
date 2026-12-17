@@ -8,6 +8,8 @@ import type {
   Invalidation,
   LocalEnvStatus,
   NextAction,
+  RelatedPrs,
+  RelatedPrState,
   ReportRepo,
   StageAction,
   TargetRepo,
@@ -45,9 +47,7 @@ export type GraphAction =
   | { kind: 'session'; sessionId: string; label: string; primary?: boolean }
   | { kind: 'url'; url: string; label: string; primary?: boolean }
   /** Runs a code check (as the Checks strip does): a session of its own, apart from the one that wrote the code. */
-  | { kind: 'check'; name: string; label: string; primary?: boolean }
-  /** What only the OpenSpec progress tab can do yet (link controls, PR comments, repo set-up). */
-  | { kind: 'progress'; label: string; primary?: boolean };
+  | { kind: 'check'; name: string; label: string; primary?: boolean };
 
 /** One code check nested in Apply: it is shown when the Apply dot is hovered or picked, not as a dot of its own. */
 export interface GraphCheck {
@@ -80,11 +80,28 @@ export interface GraphLane {
   nodes: GraphNode[];
   /** Lanes (by name) a service of this repo is linked to. */
   linkedTo: string[];
+  /** Per lane it is linked to, the env links (by id) that go there: the drawn line between the two branches. */
+  linkIds: Record<string, Array<LocalEnvStatus['links'][number]['id']>>;
+}
+
+/**
+ * A pull request this change depends on (Related PRs), drawn as a thin lane under the branches with one dot: Sync
+ * waits for it as it waits for the branches.
+ */
+export interface GraphRelated {
+  /** `related:<owner/name>#<number>`. */
+  id: string;
+  label: string;
+  state: GraphState;
+  badge: GraphNode['badge'];
+  detail: string;
+  url: string;
 }
 
 export interface ChangeGraph {
   start: GraphNode[];
   lanes: GraphLane[];
+  related: GraphRelated[];
   end: GraphNode[];
   /** Why there are no branches yet, when there are none. */
   empty: string | null;
@@ -98,6 +115,7 @@ export interface GraphInput {
   env?: LocalEnvStatus | null;
   /** Which code checks are up to date: nested in Apply. */
   checks?: ChecksReport | null;
+  related?: RelatedPrs | null;
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -127,7 +145,12 @@ function liveState(stage: StageAction | null): { state: GraphState; running: boo
   return stage.running.state === 'needs' ? { state: 'needs', running: false } : { state: 'current', running: true };
 }
 
-const waits = (stage: StageAction | null, fallback: string): string => (stage && !stage.enabled && stage.waitText ? ` Waits: ${stage.waitText}.` : fallback ? ` ${fallback}` : '');
+/** What a stage that cannot start waits for, as a sentence ("waits until Verify is complete" already says "waits"). */
+function waits(stage: StageAction | null, fallback: string): string {
+  const text = stage && !stage.enabled ? stage.waitText : null;
+  if (!text) return fallback ? ` ${fallback}` : '';
+  return /^waits?\b/i.test(text) ? ` ${text[0]!.toUpperCase()}${text.slice(1)}.` : ` Waits: ${text}.`;
+}
 
 function proposeNode(detail: ChangeDetail): GraphNode {
   const stage = actionOf(detail, 'Propose');
@@ -162,10 +185,13 @@ function reviewNode(detail: ChangeDetail, facts: Invalidation[]): GraphNode {
   return node('trunk:Review', 'Review', 'done', `review.md passes (${verdict}), so Apply may start.`, [...sessionAction(stage), ...stageAction(stage, 'Run Review again')]);
 }
 
-function endNodes(detail: ChangeDetail, lanes: GraphLane[]): GraphNode[] {
+function endNodes(detail: ChangeDetail, lanes: GraphLane[], related: GraphRelated[]): GraphNode[] {
   const sync = actionOf(detail, 'Sync');
   const archive = actionOf(detail, 'Archive');
-  const unmerged = lanes.filter((lane) => lane.nodes.find((item) => item.label === 'Merge')?.state !== 'done').map((lane) => lane.name);
+  const unmerged = [
+    ...lanes.filter((lane) => lane.nodes.find((item) => item.label === 'Merge')?.state !== 'done').map((lane) => lane.name),
+    ...related.filter((item) => item.state !== 'done' && item.state !== 'failed').map((item) => item.label),
+  ];
   const syncLive = liveState(sync);
   const syncNode = syncLive
     ? node('trunk:Sync', 'Sync', syncLive.state, 'Sync is merging the delta specs into openspec/specs/.', sessionAction(sync), { running: syncLive.running })
@@ -293,7 +319,8 @@ function ciNode(lane: string, repo: ReportRepo | null): GraphNode {
 function linkNode(lane: string, links: GraphLinks): GraphNode {
   const id = `${lane}:Link`;
   const own = links.from.get(lane) ?? [];
-  const show: GraphAction[] = [{ kind: 'progress', label: 'Show the env in OpenSpec progress' }];
+  // Linking and unlinking are the env rows of the picked step (and of the drawn line), not buttons of the dot.
+  const show: GraphAction[] = [];
   if (!own.length) return node(id, 'Link', 'todo', 'No service of this repo is linked to another one.', show);
   const linked = own.filter((link) => link.status === 'linked');
   const names = own.map((link) => `${link.from} → ${link.to}`).join(', ');
@@ -331,7 +358,7 @@ function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null
       : required && approvals !== null
         ? { text: `${approvals}/${required}`, tone: (approvals >= required ? 'ok' : 'accent') as GraphTone, tip: `${approvals} of ${plural(required, 'required approval')}` }
         : null;
-  const actions: GraphAction[] = [{ ...web, primary: true }, ...(open ? [{ kind: 'progress' as const, label: 'Show the comments in OpenSpec progress' }] : [])];
+  const actions: GraphAction[] = [{ ...web, primary: true }];
   if (blockers.length) return node(id, 'PR', 'current', `#${pr.number}: ${blockers.join(', ')}.`, actions, { badge });
   return node(id, 'PR', 'done', `#${pr.number} has what it needs to merge.`, actions, { badge });
 }
@@ -349,26 +376,26 @@ function mergeNode(lane: string, repo: ReportRepo | null, pr: GraphNode, ci: Gra
 interface GraphLinks {
   /** Per lane, the links that start from one of its services. */
   from: Map<string, LocalEnvStatus['links']>;
-  /** Per lane, the lanes its links go to. */
-  to: Map<string, string[]>;
+  /** Per lane, the lanes its links go to, with the links that go there. */
+  to: Map<string, Record<string, Array<LocalEnvStatus['links'][number]['id']>>>;
 }
 
 function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined): GraphLinks {
   const from = new Map<string, LocalEnvStatus['links']>();
-  const to = new Map<string, string[]>();
+  const to: GraphLinks['to'] = new Map();
   if (!env) return { from, to };
   const groups = groupEnv(targets, env.services, env.links);
   for (const [name, group] of groups.byRepo) {
     const links = group.links.filter((link) => !link.auto);
     if (!links.length) continue;
     from.set(name, links);
-    const targetsOf = new Set<string>();
+    const targetsOf: Record<string, Array<LocalEnvStatus['links'][number]['id']>> = {};
     for (const link of links) {
       const service = env.services.find((item) => item.name.toLowerCase() === link.to.toLowerCase());
       const target = service ? repoOfService(service, targets) : repoOfService({ name: link.to, repo: null }, targets);
-      if (target && target.name !== name) targetsOf.add(target.name);
+      if (target && target.name !== name) (targetsOf[target.name] ??= []).push(link.id);
     }
-    to.set(name, [...targetsOf]);
+    to.set(name, targetsOf);
   }
   return { from, to };
 }
@@ -390,7 +417,8 @@ export function changeGraph(input: GraphInput): ChangeGraph {
     const ci = ciNode(name, repo);
     return {
       name,
-      linkedTo: links.to.get(name) ?? [],
+      linkedTo: Object.keys(links.to.get(name) ?? {}),
+      linkIds: links.to.get(name) ?? {},
       nodes: [
         applyNode(detail, name, input.checks),
         specsNode(detail, name, facts),
@@ -404,7 +432,44 @@ export function changeGraph(input: GraphInput): ChangeGraph {
     };
   });
   const empty = lanes.length ? null : input.repos?.warning ?? (input.repos ? 'This change has no code repos yet: pick them in OpenSpec progress.' : 'Reading the code repos…');
-  return { start: [proposeNode(detail), reviewNode(detail, facts)], lanes, end: endNodes(detail, lanes), empty };
+  const related = (input.related?.prs ?? []).map(relatedOf);
+  return { start: [proposeNode(detail), reviewNode(detail, facts)], lanes, related, end: endNodes(detail, lanes, related), empty };
+}
+
+/** A tracked pull request of another repo: merged is done, closed failed, open in progress (with what it still needs). */
+function relatedOf(pr: RelatedPrState): GraphRelated {
+  const id = `related:${pr.repo}#${pr.number}`;
+  const label = `${pr.repo.split('/').pop()}#${pr.number}`;
+  const base = { id, label, url: pr.url, badge: null };
+  const title = pr.title ? `${pr.title}. ` : '';
+  if (pr.error && !pr.state) return { ...base, state: 'todo', detail: `Could not be read: ${pr.error}` };
+  if (pr.state === 'MERGED') return { ...base, state: 'done', detail: `${title}Merged.` };
+  if (pr.state === 'CLOSED') return { ...base, state: 'failed', detail: `${title}Closed without merging.` };
+  const needs = [
+    pr.conflict ? 'conflicts with its base' : '',
+    pr.draft ? 'it is a draft' : '',
+    pr.requiredApprovals && pr.approvals !== null && pr.approvals < pr.requiredApprovals ? `${pr.approvals} of ${plural(pr.requiredApprovals, 'approval')}` : '',
+    pr.behindBy ? `${plural(pr.behindBy, 'commit')} behind its base` : '',
+  ].filter(Boolean);
+  const badge = pr.conflict
+    ? { text: 'conflict', tone: 'error' as GraphTone, tip: 'Merging would conflict with its base' }
+    : pr.requiredApprovals && pr.approvals !== null
+      ? { text: `${pr.approvals}/${pr.requiredApprovals}`, tone: (pr.approvals >= pr.requiredApprovals ? 'ok' : 'accent') as GraphTone, tip: `${pr.approvals} of ${plural(pr.requiredApprovals, 'required approval')}` }
+      : null;
+  return { ...base, badge, state: 'current', detail: `${title}Open${needs.length ? `: ${needs.join(', ')}` : ', waiting to merge'}. Sync waits for it.` };
+}
+
+/** The ids of what can be picked besides the dots: a repo's name, the line between two linked branches, tracking a related PR. */
+export const repoId = (name: string): string => `repo:${name}`;
+export const linkId = (from: string, to: string): string => `link:${from}>${to}`;
+export const TRACK_ID = 'related:+';
+
+/** The stage step whose ⋯ menu a dot carries (the same menus as OpenSpec progress's step rail), or null. */
+export function menuStepOf(id: string): 'Propose' | 'Apply' | 'Archive' | null {
+  if (id === 'trunk:Propose' || id === 'trunk:Review') return 'Propose';
+  if (id === 'trunk:Sync' || id === 'trunk:Archive') return 'Archive';
+  if (id.endsWith(':Apply') || id.endsWith(':Specs update')) return 'Apply';
+  return null;
 }
 
 /** How a dot's state is said in words (tooltips, the step panel). */
@@ -447,6 +512,8 @@ export interface GraphNext {
   label: string;
   reason: string;
   stage: string | null;
+  /** The top step is the engine's own Next that runs the due code checks (as one run, like the Checks strip). */
+  runsChecks: boolean;
 }
 
 function stageOfAction(action: NextAction, detail: ChangeDetail): string | null {
@@ -460,9 +527,23 @@ function stageOfAction(action: NextAction, detail: ChangeDetail): string | null 
 export function graphNext(next: ChangeNextSteps | null | undefined, detail: ChangeDetail): GraphNext | null {
   const top = next?.candidates[0];
   if (!top || detail.archived) return null;
+  // The engine's Next standing for the due code checks: offered as one run of them, as OpenSpec progress's Next does.
+  const mapped = (OPENSPEC_STAGE_ACTIONS as Record<string, string>)[top.action.kind];
+  if (mapped === 'next' && detail.next?.checks && detail.next.enabled) return { label: top.label, reason: top.reason, stage: null, runsChecks: true };
   const stage = stageOfAction(top.action, detail);
   const action = stage ? actionOf(detail, stage) : null;
   // A stage that cannot start now is shown, not offered.
   const startable = !!stage && (!action || (action.enabled && !action.running));
-  return { label: top.label, reason: top.reason, stage: startable ? stage : null };
+  return { label: top.label, reason: top.reason, stage: startable ? stage : null, runsChecks: false };
+}
+
+/** The engine's own Next, for when the next-steps ranking has not been read yet (or says nothing). */
+export function engineNext(detail: ChangeDetail): GraphNext | null {
+  const next = detail.next;
+  if (!next || detail.archived) return null;
+  const startable = next.enabled && !actionOf(detail, next.name)?.running;
+  return {
+    label: next.text, reason: next.enabled ? '' : next.waitText ?? '',
+    stage: startable && !next.checks ? next.name : null, runsChecks: startable && !!next.checks,
+  };
 }
