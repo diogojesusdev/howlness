@@ -144,6 +144,17 @@ describe('groupTimeline', () => {
     expect(shape(groupTimeline([user(), tool(), next(), say('so far')], true))).toEqual(['user', 'process:2']);
   });
 
+  it('draws no step group for a run of only bookkeeping calls unless asked to show them', () => {
+    const book = (name = 'suggest_next_steps'): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name, ok: true });
+    const turn = [user(), book(), say('answer'), book('mcp__howlness__todo_tick')];
+    expect(shape(groupTimeline(turn, false, true))).toEqual(['user', 'assistant']);
+    expect(shape(groupTimeline(turn))).toEqual(['user', 'process:1', 'assistant', 'process:1']);
+    // Real work keeps its group, bookkeeping calls beside it included; a failed bookkeeping call is still shown.
+    expect(shape(groupTimeline([user(), tool(), book(), say('answer')], false, true))).toEqual(['user', 'process:2', 'assistant']);
+    const failed: TimelineItem = { ...book(), ok: false };
+    expect(shape(groupTimeline([user(), failed, say('answer')], false, true))).toEqual(['user', 'process:1', 'assistant']);
+  });
+
   it('folds the work before the final answer and labels the answer that follows work', () => {
     const entries = groupTimeline([user(), think(), tool(), say('plan'), tool(), say('final')]);
     expect(shape(entries)).toEqual(['user', 'process:4', 'assistant']);

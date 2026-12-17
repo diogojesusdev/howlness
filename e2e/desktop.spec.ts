@@ -437,8 +437,8 @@ test('renders compact prompts and readable responses in the desktop window', asy
   const spacing = await prompt.evaluate((bubble) =>
     bubble.getBoundingClientRect().height - bubble.querySelector('.hl-user-text')!.getBoundingClientRect().height);
   expect(spacing).toBeLessThanOrEqual(12);
-  // Chat text was bumped to 16.5px (2a39b66).
-  await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-size', '16.5px');
+  // The agent's text is the --chat-agent-size token: 15.5px since 11e8b566 made replies a little smaller.
+  await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-size', '15.5px');
   await prompt.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('chat-readability.png') });
 });
@@ -485,7 +485,7 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   await context.click();
   await page.getByRole('menuitem', { name: '64k tokens', exact: true }).click();
   await expect(context).toContainText('64k');
-  await expect(page.locator('.hl-metrics')).toContainText('/64k');
+  await expect(page.locator('.hl-meta')).toContainText('/64k');
   await page.screenshot({ path: testInfo.outputPath('pi-context.png') });
 
   await api('settings', { backend: 'copilot' });

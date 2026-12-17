@@ -190,9 +190,11 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const lastUserAt = scriptedMessages.map((message) => message.role).lastIndexOf('user');
   const last = scriptedMessages[lastUserAt];
   // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
-  // The session mode's own paragraph leads the prompt and is not the user's message either.
+  // The session mode's own paragraph leads the prompt and is not the user's message either, nor is the note the engine
+  // puts before a request while the header still draws the previous request's plan.
   const text = (textOf(last?.content) ?? '')
     .replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '')
+    .replace(/<internal_plan_note>[\s\S]*?<\/internal_plan_note>\s*/g, '')
     .replace(/^\s*Session mode: [A-Z]+\.[^\n]*\n\n/, '');
   const lastMessage = scriptedMessages.at(-1);
   const hasToolResult = lastMessage?.role === 'tool';

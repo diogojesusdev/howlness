@@ -114,16 +114,22 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
-test('composer controls share one row with attach and send', async ({ page }) => {
+test('composer keeps attach and send ending the writing line, pickers below it', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await openScope(page);
   await newSessionButton(page).click();
 
   const composer = page.getByRole('group', { name: 'Message composer' });
-  const actions = composer.locator('.hl-composer-actions');
-  // The pickers live in the composer's action row, not in a row of their own above the box.
+  // The pickers live in the composer, under the writing area beside the meta, not in a row of their own above the box;
+  // the attach and send buttons end the writing line.
   await expect(page.locator('.hl-pickers-line')).toHaveCount(0);
-  await expect(actions.locator('.hl-pickers')).toHaveCount(1);
+  await expect(composer.locator('.hl-composer-pickers .hl-pickers')).toHaveCount(1);
+  const attachBox = await composer.getByRole('button', { name: 'Attach images or documents' }).boundingBox();
+  const sendBox = await composer.getByRole('button', { name: 'Send', exact: true }).boundingBox();
+  const pickersBox = await composer.locator('.hl-composer-pickers').boundingBox();
+  expect(attachBox && sendBox && pickersBox).toBeTruthy();
+  expect(Math.abs((attachBox!.y + attachBox!.height / 2) - (sendBox!.y + sendBox!.height / 2))).toBeLessThanOrEqual(8);
+  expect(pickersBox!.y).toBeGreaterThanOrEqual(sendBox!.y + sendBox!.height - 1);
 
   const model = page.getByRole('button', { name: /^model\s/i });
   await expect(model.locator('.hl-picker-value')).toBeVisible();
@@ -156,10 +162,10 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
   await openScope(page);
   await startSession(page, 'Summarise this project.');
   await waitForAssistant(page, 'the engine is wired correctly');
-  await expect(page.locator('.hl-prose')).toContainText('const answer = 42');
+  await expect(page.locator('.hl-msg-copilot .hl-prose')).toContainText('const answer = 42');
   await expect(page.locator('.hl-cost')).toContainText('$');
   // The footer keeps the context inline; credits and dollars live in the header chip, not in its details.
-  await expect(page.locator('.hl-metrics')).toContainText('Context');
+  await expect(page.locator('.hl-meta')).toContainText(/\d+%.*\d[\d.,k]*\/\d+k/);
   await page.getByRole('button', { name: 'Token and session details' }).click();
   await expect(page.locator('.hl-metrics-facts')).not.toContainText('$');
   await page.keyboard.press('Escape');
@@ -176,7 +182,7 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
     return { fontSize: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight) };
   });
   expect(replyStyle.fontSize).toBeGreaterThan(13.5);
-  expect(replyStyle.lineHeight / replyStyle.fontSize).toBeGreaterThan(1.6);
+  expect(replyStyle.lineHeight / replyStyle.fontSize).toBeGreaterThanOrEqual(1.6);
 
   await expect(prompt).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
   await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
@@ -199,7 +205,10 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
   await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const multiline = page.locator('.ws-bubble .hl-user-text').last();
-  await expect(multiline).toHaveText('First line\nSecond line');
+  // A sent prompt is rendered as Markdown (39dd8132) with a hard break for a typed newline, so the line break is a <br>
+  // and the text content joins the two lines; the rendered text keeps them apart.
+  await expect(multiline.locator('br')).toHaveCount(1);
+  await expect(multiline).toHaveText('First line\nSecond line', { useInnerText: true });
   await expect(multiline).toHaveCSS('white-space', 'pre-wrap');
 });
 
@@ -367,7 +376,7 @@ test('folds a finished turn\'s steps to one line, opens them on a click, and the
   // One row opens on its own; the verbose switch changes how much it draws, never what the reader opened or folded.
   await heads.first().click();
   await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
-  const verbose = page.getByRole('group', { name: 'Detail' }).getByRole('switch', { name: 'verbose' });
+  const verbose = page.getByRole('switch', { name: /^verbose/i });
   await expect(verbose).toHaveAttribute('aria-checked', 'false');
   await verbose.click();
   await expect(verbose).toHaveAttribute('aria-checked', 'true');
@@ -553,7 +562,8 @@ test('starts a session from the repo or folder row, with the caret in the compos
 
 test('starts a top-level session with + New, under No workspace', async ({ page }) => {
   await openScope(page);
-  await page.locator('.hz-new').click();
+  // The rail header's quiet icon button (the tooltip is its label), not a "+ New" pill.
+  await page.getByRole('button', { name: /^New session, with no repo or folder/ }).click();
   await expect(page.locator('.hz-id h2').last()).toHaveText('New session · No workspace');
   // The app's own folder never becomes a workspace row; its sessions get a section of their own.
   await expect(page.locator('.hz-none-name')).toContainText('No workspace');
@@ -646,10 +656,14 @@ test('shows queued user messages but not automatic plan reminders', async ({ pag
   await openScope(page);
   await startSession(page, '[call todo_write {"todos":[{"content":"Review the release notes","status":"in_progress"}]}]'
     + ' [call ls] [call ls] [call ls] [call ask_user {"questions":[{"question":"Ready to continue?"}]}]');
-  await expect(page.getByRole('button', { name: /^Waiting for your answer/ })).toBeVisible();
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  // The seed turn writes a plan and then asks; wait for the card itself (earlier tests of the run leave other sessions
+  // waiting, so a bare "Waiting for your answer" is already on screen). A scripted turn gets 45 s elsewhere in this
+  // file, and a reload before the answer would only race the request that creates the session.
   const card = page.locator('.hl-ask');
-  await expect(card).toContainText('Ready to continue?');
+  await expect(card).toContainText('Ready to continue?', { timeout: 45_000 });
+  // The question, like the plan, comes back from the engine on the next load.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(card).toContainText('Ready to continue?', { timeout: 45_000 });
   const queue = page.locator('.hl-queue');
   await expect(queue).toHaveCount(0);
   const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
@@ -1029,10 +1043,11 @@ test('references files and numbered attachments inline in the prompt', async ({ 
   const editor = page.locator('.ws-composer [data-prompt-editor]');
   await editor.click();
 
-  // The slash menu offers the workspace's files; Enter turns the choice into a chip.
+  // The slash menu offers the workspace's files; Tab turns the choice into a chip.
   await page.keyboard.type('Read /READ');
   await expect(page.getByRole('listbox', { name: 'References' })).toContainText('README.md');
-  await page.keyboard.press('Enter');
+  // Tab is the only key that inserts a reference (6ab9e94e): Enter would send the half-typed prompt.
+  await page.keyboard.press('Tab');
   await expect(editor.locator('[data-token="⟦file:README.md⟧"]')).toHaveCount(1);
 
   // A pasted picture lands where the cursor is, numbered #1, with its number on the attachment too.

@@ -175,9 +175,12 @@ function runMs(run: readonly TimelineItem[], next: TimelineItem | undefined): nu
  * says where its work ends. Work forms a group per uninterrupted run, so nothing is reordered, and anything that needs
  * the reader (a question, an approval) or says what happened (sub-agents, errors, next steps) stays a plain row.
  * `running` is true while the newest turn is still going; that turn's groups are `live`. Whether a group shows its
- * steps is the reader's fold state alone (see `isGroupFolded`).
+ * steps is the reader's fold state alone (see `isGroupFolded`). With `quietBookkeeping`, a run that holds nothing but
+ * finished bookkeeping calls (the next-step check every reply ends with, a goal or a todo tick) draws no "Worked for…
+ * 1 step" line of its own: it is not work the reader needs to open, and the plan, the next steps and the live line
+ * already show what those calls did. The calls stay in the history, and the verbose view still shows them.
  */
-export function groupTimeline(items: readonly TimelineItem[], running = false): TimelineEntry[] {
+export function groupTimeline(items: readonly TimelineItem[], running = false, quietBookkeeping = false): TimelineEntry[] {
   const starts: number[] = [0];
   items.forEach((item, index) => { if (item.kind === 'user' && index > 0) starts.push(index); });
 
@@ -196,6 +199,10 @@ export function groupTimeline(items: readonly TimelineItem[], running = false): 
     let run: TimelineItem[] = [];
     const flush = (next?: TimelineItem) => {
       if (run.length === 0) return;
+      if (quietBookkeeping && run.every((item) => item.kind === 'tool' && item.ok !== false && isBookkeeping(item.name))) {
+        run = [];
+        return;
+      }
       // Counted in one pass rather than three filters: this runs for every turn on every appended item.
       let tools = 0;
       let thoughts = 0;

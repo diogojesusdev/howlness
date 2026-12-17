@@ -246,7 +246,7 @@ const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 // The agent's intermediate work between two prompts folds into one row, and only a click on that row's header folds
 // or opens it; a group starts open while its turn runs and folded once the turn is over.
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
-const entries = $derived(groupTimeline(visibleTimeline, visibleTurnRunning));
+const entries = $derived(groupTimeline(visibleTimeline, visibleTurnRunning, density === 'focus'));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
 /** `links` rows the turn's final reply already covers with its own related card. */
 const coveredLinks = $derived(linksUnderReply(store.timeline));

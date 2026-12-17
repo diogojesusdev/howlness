@@ -77,7 +77,7 @@ async function waitForAssistant(page: Page, text: string | RegExp): Promise<void
 
 /** Turns on the chat's one verbose switch (469630b replaced the density button), so every step row is drawn. */
 async function verbose(page: Page): Promise<void> {
-  const toggle = page.getByRole('group', { name: 'Detail' }).getByRole('switch', { name: 'verbose' });
+  const toggle = page.getByRole('switch', { name: /^verbose/i });
   if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
 }
@@ -145,9 +145,9 @@ test('a session link opens the linked session, and the metrics line counts token
   await expect(links).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');
 
-  const metrics = page.locator('.hl-metrics');
+  const metrics = page.locator('.hl-meta');
   // The window is the model's: 128k for mock-coder, 200k for mock-alt, which chat.spec's model-switch tests may leave picked.
-  await expect(metrics).toContainText(/Context \d+%.*\d[\d.,k]*\/(128|200)k/);
+  await expect(metrics).toContainText(/\d+%.*\d[\d.,k]*\/(128|200)k/);
   await page.getByRole('button', { name: 'Token and session details' }).click();
   const facts = page.locator('.hl-metrics-facts');
   await expect(facts).toContainText(/In\s*\d[\d.,k]*\s*Out\s*\d[\d.,k]*/);
