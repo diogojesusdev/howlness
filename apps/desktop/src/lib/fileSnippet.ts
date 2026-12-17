@@ -18,6 +18,17 @@ export function clampRange(total: number, from: number | null, to: number | null
   return { from: start, to: Math.min(total, wanted), clamped: wanted > total };
 }
 
+/** The lines of context a hover card draws above and below the lines a link names. */
+export const CONTEXT_LINES = 6;
+
+/**
+ * The lines a snippet draws: the referenced range plus `above`/`below` lines of context, clamped to the file. Expanding
+ * a card only widens these numbers, so another block costs no request.
+ */
+export function windowRange(total: number, from: number, to: number, above = CONTEXT_LINES, below = CONTEXT_LINES): { from: number; to: number } {
+  return { from: Math.max(1, from - Math.max(0, above)), to: Math.min(total, to + Math.max(0, below)) };
+}
+
 /** The lines of a text as a file shows them: a trailing newline does not make one more line. */
 export function textLines(content: string): string[] {
   const lines = content.split(/\r?\n/);
@@ -58,7 +69,12 @@ export function highlightLines(lines: string[], path: string): string[] {
 }
 
 export type Snippet =
-  | { status: 'ok'; path: string; from: number; to: number; total: number; clamped: boolean; lines: string[]; artifact?: { title: string; id: string | null } }
+  | {
+    status: 'ok'; path: string; /** The window drawn: the referenced lines and their context. */ from: number; to: number; total: number;
+    clamped: boolean; /** The lines of the window. */ lines: string[]; /** Every line of the file, so a card can widen the window without asking again. */ all: string[];
+    /** The lines the link named, inside the window: what the card marks. */ referenced: { from: number; to: number };
+    artifact?: { title: string; id: string | null };
+  }
   | { status: 'error'; path: string; message: string };
 
 const TTL_MS = 10_000;
@@ -83,12 +99,15 @@ async function bySuffix(base: string, path: string): Promise<string | null> {
 }
 
 /**
- * Reads `path` through `base` (`/api/scopes/<id>` or `/api/sessions/<id>`) and cuts the range out. Files are kept ten
- * seconds. A file that is not there is looked for in the code repos of the workspace's change (`codeFileUrl`, the
- * OpenSpec `code-file` route): a store session cites files of the repos it works on. Then it is looked for among the
- * files a session linked from its own state folder (`linkedUrl`, `/api/sessions/<id>/linked-file`): those are artifacts.
+ * Reads `path` through `base` (`/api/scopes/<id>` or `/api/sessions/<id>`) and cuts the window around the range out:
+ * the referenced lines and `context` lines on each side (a hover card passes `CONTEXT_LINES`; an inline code block none,
+ * because it shows exactly what the reply wrote). Files are kept ten seconds, and the whole text comes back with the
+ * window, so widening it later costs no request. A file that is not there is looked for in the code repos of the
+ * workspace's change (`codeFileUrl`, the OpenSpec `code-file` route): a store session cites files of the repos it works
+ * on. Then it is looked for among the files a session linked from its own state folder (`linkedUrl`,
+ * `/api/sessions/<id>/linked-file`): those are artifacts.
  */
-export async function readSnippet(base: string, path: string, from: number | null, to: number | null, codeFileUrl: string | null = null, linkedUrl: string | null = null): Promise<Snippet> {
+export async function readSnippet(base: string, path: string, from: number | null, to: number | null, codeFileUrl: string | null = null, linkedUrl: string | null = null, context = 0): Promise<Snippet> {
   const key = `${base}\n${path}\n${linkedUrl ?? ''}`;
   let hit = cache.get(key);
   if (!hit || Date.now() - hit.at > TTL_MS) {
@@ -139,5 +158,20 @@ export async function readSnippet(base: string, path: string, from: number | nul
   const all = textLines(hit.content);
   const range = clampRange(all.length, from, to);
   if (!range) return { status: 'error', path, message: `Range past the end: the file has ${all.length} line${all.length === 1 ? '' : 's'}.` };
-  return { status: 'ok', path: hit.path, ...range, total: all.length, lines: all.slice(range.from - 1, range.to), ...(hit.artifact ? { artifact: hit.artifact } : {}) };
+  const window = windowRange(all.length, range.from, range.to, context, context);
+  return {
+    status: 'ok', path: hit.path, ...window, total: all.length, clamped: range.clamped,
+    lines: all.slice(window.from - 1, window.to), all, referenced: { from: range.from, to: range.to },
+    ...(hit.artifact ? { artifact: hit.artifact } : {}),
+  };
+}
+
+/**
+ * The same read, drawn wider: `above`/`below` lines of context around the referenced ones, clamped to the file. The whole
+ * text came with the read, so expanding or collapsing again costs no request.
+ */
+export function withContext(snippet: Extract<Snippet, { status: 'ok' }>, above: number, below: number): Extract<Snippet, { status: 'ok' }> {
+  const window = windowRange(snippet.total, snippet.referenced.from, snippet.referenced.to, above, below);
+  if (window.from === snippet.from && window.to === snippet.to) return snippet;
+  return { ...snippet, ...window, lines: snippet.all.slice(window.from - 1, window.to) };
 }

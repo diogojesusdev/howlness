@@ -6,7 +6,7 @@
    */
   import { jiraTitle, jiraUrl } from '../chips';
   import { isOutsideFilePath, parseInternalHref } from '../internalLinks';
-  import { readSnippet, type Snippet } from '../fileSnippet';
+  import { CONTEXT_LINES, readSnippet, withContext, type Snippet } from '../fileSnippet';
   import { codeFileUrl } from '../codeFiles';
   import { sessionCardFacts } from '../sessionCard';
   import FileSnippet from './FileSnippet.svelte';
@@ -18,12 +18,13 @@
   import Icon from './Icon.svelte';
   import { IconButton } from '../ui';
 
-  type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file' | 'session'; data: Record<string, string>; left: number; top: number | null; bottom: number | null };
+  type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file' | 'session'; data: Record<string, string>; left: number; top: number | null; bottom: number | null; /** The px the card may use on the side it opened. */ room: number };
 
   let card = $state<Card | null>(null);
   let snippet = $state<Snippet | null>(null);
+  /** How many blocks of context the reader asked for beyond the first one, above and below the linked lines. */
+  let extra = $state({ above: 0, below: 0 });
   let snippetSeq = 0;
-  const SNIPPET_LINES = 20;
   /** Width of a file card in px; the stylesheet below uses the same number. */
   const FILE_CARD_WIDTH = 920;
   /** A session card is a handful of lines: narrow, so it never covers the sentence it explains. */
@@ -71,8 +72,12 @@
     if (kind !== 'pr' && kind !== 'jira' && kind !== 'task' && kind !== 'file' && kind !== 'session') return;
     const rect = el.getBoundingClientRect();
     const width = kind === 'file' ? FILE_CARD_WIDTH : kind === 'session' ? SESSION_CARD_WIDTH : 560;
-    const tall = kind === 'file' ? 380 : 200;
-    const flip = rect.bottom + tall > window.innerHeight && rect.top > tall;
+    const tall = kind === 'file' ? 520 : 200;
+    // Open on the side with the most room, and let the card use what that side has: a file card carries lines of
+    // context now, and a card that runs off the window hides the lines it is there to show.
+    const roomBelow = Math.max(0, window.innerHeight - rect.bottom - 12);
+    const roomAbove = Math.max(0, rect.top - 12);
+    const flip = roomBelow < tall && roomAbove > roomBelow;
     card = {
       el,
       anchorTop: rect.top,
@@ -82,13 +87,17 @@
       left: Math.max(8, Math.min(rect.left, window.innerWidth - (Math.min(width, window.innerWidth - 16) + 20))),
       top: flip ? null : rect.bottom + 6,
       bottom: flip ? window.innerHeight - rect.top + 6 : null,
+      room: Math.max(220, flip ? roomAbove : roomBelow),
     };
     const scopeId = store.scopeId;
     if (kind === 'file') {
       const target = parseInternalHref(card.data.hl ?? '');
       snippet = null;
+      extra = { above: 0, below: 0 };
       const seq = ++snippetSeq;
-      if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to, codeFileUrl(scopeId), store.sessionId ? `/api/sessions/${encodeURIComponent(store.sessionId)}/linked-file` : null).then((read) => { if (seq === snippetSeq) snippet = read; });
+      // The window of context around the linked lines comes with the read, so expanding or collapsing it later asks for
+      // nothing: `withContext` cuts another block out of the same text.
+      if (target?.kind === 'file' && scopeId) void readSnippet(`/api/scopes/${encodeURIComponent(scopeId)}`, target.path, target.from, target.to, codeFileUrl(scopeId), store.sessionId ? `/api/sessions/${encodeURIComponent(store.sessionId)}/linked-file` : null, CONTEXT_LINES).then((read) => { if (seq === snippetSeq) snippet = read; });
       return;
     }
     if (kind === 'jira' && card.data.key) void refs.loadJira(card.data.key);
@@ -169,6 +178,7 @@
     style:left="{card.left}px"
     style:top={card.top === null ? undefined : `${card.top}px`}
     style:bottom={card.bottom === null ? undefined : `${card.bottom}px`}
+    style:--hl-refcard-room="{card.room}px"
     onmouseenter={() => clearTimeout(hideTimer)}
     onmouseleave={() => { hideTimer = setTimeout(() => (card = null), 160); }}
   >
@@ -240,7 +250,13 @@
       {#if !snippet}
         <p class="hl-refcard-text ws-faint">Loading lines…</p>
       {:else if snippet.status === 'ok'}
-        <div class="hl-refcard-code"><FileSnippet {snippet} limit={SNIPPET_LINES} /></div>
+        {@const view = withContext(snippet, CONTEXT_LINES + extra.above, CONTEXT_LINES + extra.below)}
+        <div class="hl-refcard-code">
+          <FileSnippet snippet={view}
+            onMoreAbove={() => (extra = { ...extra, above: extra.above + CONTEXT_LINES })}
+            onMoreBelow={() => (extra = { ...extra, below: extra.below + CONTEXT_LINES })}
+            onCollapse={extra.above || extra.below ? () => (extra = { above: 0, below: 0 }) : null} />
+        </div>
         <button type="button" class="hl-refcard-open" onclick={open}><Icon name={artifact ? 'artifact' : 'file-code'} size={11} />{artifact ? 'Open in Artifacts' : 'Open in Files'}</button>
       {:else}
         <p class="hl-refcard-text ws-faint">{snippet.message}</p>
@@ -278,7 +294,8 @@
     display: grid; gap: 6px; font: 12.5px/1.45 var(--field);
   }
   .hl-refcard.wide { width: min(920px, calc(100vw - 16px)); }
-  .hl-refcard-code { max-height: 360px; overflow: auto; border: 1px solid var(--border); }
+  /* The code is the only part that can be long: it scrolls inside the card, sized to the room the card opened with. */
+  .hl-refcard-code { min-height: 0; max-height: min(360px, calc(var(--hl-refcard-room, 460px) - 108px)); overflow: auto; border: 1px solid var(--border); }
   /* A session card is a few short lines: it stays narrow so it never covers the sentence it explains. */
   .hl-refcard.compact { min-width: min(280px, calc(100vw - 16px)); max-width: min(400px, calc(100vw - 16px)); }
   .hl-refcard-head { display: flex; align-items: center; gap: 6px; color: var(--accent); }

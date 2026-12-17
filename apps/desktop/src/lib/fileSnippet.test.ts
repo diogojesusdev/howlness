@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 const get = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ api: { get } }));
 
-import { clampRange, readSnippet, splitHighlighted, textLines } from './fileSnippet';
+import { clampRange, CONTEXT_LINES, readSnippet, splitHighlighted, textLines, windowRange, withContext } from './fileSnippet';
 
 describe('readSnippet', () => {
   it('previews an explicit path from another added folder without looking in the current repo', async () => {
@@ -71,5 +71,61 @@ describe('textLines', () => {
 describe('splitHighlighted', () => {
   it('closes and reopens a span that runs over a line break', () => {
     expect(splitHighlighted('<span class="c">a\nb</span>\nc')).toEqual(['<span class="c">a</span>', '<span class="c">b</span>', 'c']);
+  });
+});
+
+describe('the window a hover card draws', () => {
+  it('puts context on both sides of the linked lines', () => {
+    expect(windowRange(100, 50, 52, 6, 6)).toEqual({ from: 44, to: 58 });
+  });
+  it('stops at the first and the last line of the file', () => {
+    expect(windowRange(100, 2, 3, 6, 6)).toEqual({ from: 1, to: 9 });
+    expect(windowRange(100, 97, 99, 6, 6)).toEqual({ from: 91, to: 100 });
+    expect(windowRange(100, 99, 99, 6, 6)).toEqual({ from: 93, to: 100 });
+  });
+  it('shows the whole file when it is smaller than the context, and nothing extra without context', () => {
+    expect(windowRange(4, 2, 2, 6, 6)).toEqual({ from: 1, to: 4 });
+    expect(windowRange(4, 2, 2, 0, 0)).toEqual({ from: 2, to: 2 });
+  });
+});
+
+describe('withContext', () => {
+  const all = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`);
+  const read = { status: 'ok' as const, path: 'a.ts', from: 5, to: 6, total: 12, clamped: false, lines: all.slice(4, 6), all, referenced: { from: 5, to: 6 } };
+  it('cuts another block out of the text the read already holds, asking nothing', () => {
+    const wide = withContext(read, 2, 2);
+    expect([wide.from, wide.to]).toEqual([3, 8]);
+    expect(wide.lines).toEqual(all.slice(2, 8));
+    expect(wide.all).toBe(read.all);
+  });
+  it('never widens past the file', () => {
+    const wide = withContext(read, 20, 20);
+    expect([wide.from, wide.to]).toEqual([1, 12]);
+    expect(wide.lines).toHaveLength(12);
+  });
+  it('returns the same snippet when the window does not change', () => {
+    expect(withContext(read, 0, 0)).toBe(read);
+  });
+});
+
+describe('readSnippet and the context around the range', () => {
+  it('reads the linked lines inside a window of context and keeps the referenced range', async () => {
+    get.mockResolvedValue({ content: Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join('\n'), binary: false });
+    const read = await readSnippet('/api/scopes/context', 'a.ts', 20, 22, null, null, CONTEXT_LINES);
+    expect(read).toMatchObject({ status: 'ok', from: 14, to: 28, total: 40, referenced: { from: 20, to: 22 } });
+    if (read.status !== 'ok') throw new Error('expected a read');
+    expect(read.lines[0]).toBe('line 14');
+    expect(read.lines).toHaveLength(15);
+  });
+  it('clamps the window at the top of the file and keeps the whole text for a later widen', async () => {
+    get.mockResolvedValue({ content: 'a\nb\nc', binary: false });
+    const read = await readSnippet('/api/scopes/context-top', 'b.ts', 1, 1, null, null, CONTEXT_LINES);
+    expect(read).toMatchObject({ from: 1, to: 3, lines: ['a', 'b', 'c'], referenced: { from: 1, to: 1 } });
+    if (read.status !== 'ok') throw new Error('expected a read');
+    expect(read.all).toEqual(['a', 'b', 'c']);
+  });
+  it('cuts exactly the range when no context is asked for', async () => {
+    get.mockResolvedValue({ content: 'a\nb\nc\nd', binary: false });
+    expect(await readSnippet('/api/scopes/context-none', 'c.ts', 2, 3)).toMatchObject({ from: 2, to: 3, lines: ['b', 'c'], referenced: { from: 2, to: 3 } });
   });
 });
