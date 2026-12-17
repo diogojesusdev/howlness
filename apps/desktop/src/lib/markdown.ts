@@ -66,6 +66,11 @@ function createMarked(highlight: boolean, github = false): Marked {
           const bare = (tokens as Array<{ raw?: string }>).map((token) => token.raw ?? '').join('').trim() === href.trim();
           return chipHtml(chip, bare ? escapeHtml(defaultLabel(chip)) : text, chipContext, title);
         }
+        if (internal?.kind === 'session') {
+          // A session reference is drawn as the composer's own chip (state mark, emoji, title) by Markdown.svelte: the
+          // label stays inside the placeholder, so a session that is gone (or archived) reads as plain text instead.
+          return `<span class="hl-ref-session" data-session-id="${escapeAttr(internal.id)}">${text}</span>`;
+        }
         if (internal) {
           const target = internal.kind === 'file' ? `howlness:file/${encodeURIComponent(internal.path)}${internal.from ? `#L${internal.from}${internal.to ? `-${internal.to}` : ''}` : ''}` : href;
           return `<a href="#" class="hl-ilink" data-hl="${escapeAttr(target)}"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;

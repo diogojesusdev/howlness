@@ -1,5 +1,10 @@
 <script lang="ts">
+import { mount, unmount } from 'svelte';
+import type { PromptRef } from '@howlness/protocol';
 import { parseInternalHref } from '../internalLinks';
+import { inlineSessionRef } from '../inlineSessionRef';
+import type { RefScope } from '../refInfo.svelte';
+import PromptChip from './PromptChip.svelte';
 import { fileNames } from '../fileNames.svelte';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
@@ -18,6 +23,41 @@ const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
 const names = $derived(fileNames.lookup(store.scopeId));
 let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names }));
 let mermaidReady = false;
+
+/**
+ * The composer's own chip for a session the reply mentions: `markdown.ts` leaves a `span[data-session-id]` where the
+ * link was, and this page mounts `PromptChip` into it (state mark, emoji, title, click opens the session), so a reply and
+ * the prompt box draw one chip. A session that is gone or archived keeps its label as plain text.
+ */
+const chipScope: RefScope = {
+  get scopeId() { return store.scopeId; },
+  get sessionId() { return store.sessionId; },
+  get attachments() { return []; },
+};
+/** The chips mounted into the message now: a re-render replaces the markup, so they are unmounted and made again. */
+let mounted: Array<{ instance: Record<string, unknown>; node: HTMLElement }> = [];
+
+function drawSessionChips(root: HTMLDivElement) {
+  for (const { instance } of mounted) {
+    try {
+      void unmount(instance);
+    } catch {
+      // the node is already gone with the old markup
+    }
+  }
+  mounted = [];
+  const sessions = store.app?.sessions ?? [];
+  for (const node of [...root.querySelectorAll<HTMLElement>('span[data-session-id]')]) {
+    const ref = inlineSessionRef(node.dataset.sessionId ?? '', sessions);
+    if (ref.kind !== 'chip') continue;
+    const label = node.textContent ?? '';
+    node.textContent = '';
+    // The chip brings its own label; a session with no title falls back to the words the agent wrote.
+    if (!ref.session.title) node.textContent = label;
+    const instance = mount(PromptChip, { target: node, props: { ref: { kind: 'session', id: ref.session.id } as PromptRef, scope: chipScope } });
+    mounted.push({ instance: instance as unknown as Record<string, unknown>, node });
+  }
+}
 
 /** What each drawn diagram shows, by the figure in the message that shows it. */
 const diagrams = new WeakMap<Element, { svg: string; code: string }>();
@@ -100,9 +140,16 @@ $effect(() => {
 
 $effect(() => {
   const html = rendered;
+  // A chip follows its session: a rename, a new state or a session that vanished redraws the message's chips too.
+  const sessions = store.app?.sessions;
   if (!host) return;
-  const timer = setTimeout(() => { if (host) void drawMermaid(host); }, 30);
+  const timer = setTimeout(() => {
+    if (!host) return;
+    void drawMermaid(host);
+    drawSessionChips(host);
+  }, 30);
   void html;
+  void sessions;
   return () => clearTimeout(timer);
 });
 </script>
@@ -114,6 +161,14 @@ $effect(() => {
 {/if}
 
 <style>
+  /* The placeholder a session chip is mounted into sits on the text baseline, like the chip: no extra line box, and the
+     chip never breaks across lines while its label ellipsises. */
+  :global(.hl-prose span[data-session-id]) { display: inline; }
+  :global(.hl-prose span[data-session-id]:empty) { display: none; }
+  /* A chip never widens the paragraph: in a narrow pane it takes the line and its label ellipsises instead of
+     sticking out of the column (the composer has room for the 34ch the chip asks for; a reply pane may not). */
+  :global(.hl-prose .hl-pref) { max-width: calc(100% - 2px); }
+
   /* Inline code links keep their code styling while showing they are clickable. */
   :global(a.hl-filecode), :global(a.hl-urlcode) { text-decoration: none; }
   :global(a.hl-filecode code), :global(a.hl-urlcode code) { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; }

@@ -49,4 +49,19 @@ describe('file destinations in agent replies', () => {
     expect(renderMarkdown('[bad](javascript:alert)')).toContain('href="#"');
     expect(renderMarkdown('[bad](javascript:alert)')).not.toContain('data-hl=');
   });
+
+  describe('a session reference', () => {
+    it('becomes a placeholder the thread mounts the composer chip into, keeping its label as the fallback text', () => {
+    const html = renderMarkdown('[Sub-agent visibility](howlness:session/abc-123)');
+    expect(html).toContain('class="hl-ref-session"');
+    expect(html).toContain('data-session-id="abc-123"');
+    expect(html).toContain('>Sub-agent visibility</span>');
+    // Not a plain markdown link any more: the chip is the whole rendering of it.
+    expect(html).not.toContain('data-hl="howlness:session/abc-123"');
+  });
+
+    it('leaves every other internal link as it was', () => {
+      expect(renderMarkdown('[a change](howlness:change/x)')).toContain('data-hl="howlness:change/x"');
+    });
+  });
 });
