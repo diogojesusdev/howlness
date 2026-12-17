@@ -1,8 +1,9 @@
 <script lang="ts">
 /**
- * The side panel on the right of the chat: one panel, two possible views. OpenSpec progress (an OpenSpec workspace) and
- * Session artifacts (a session that published something) are tabs of it, so one body shows at a time and a collapsed
- * panel is one strip instead of one strip per subject.
+ * The side panel on the right of the chat: one panel, a tab per view. OpenSpec progress and the Change graph (an
+ * OpenSpec workspace: the same change, the graph drawn beside the progress column while it is tried out) and Session
+ * artifacts (a session that published something) are tabs of it, so one body shows at a time and a collapsed panel is
+ * one strip instead of one strip per subject.
  *
  * The panel exists only when there is something in it: no tab, no sidebar (the chat takes the width back). Both bodies
  * stay mounted (the inactive one is hidden), so switching tabs keeps the change overview and the artifact reader as
@@ -21,6 +22,7 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
 import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
+import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 
 let { scopeId, openspec }: { scopeId: string; openspec: boolean } = $props();
@@ -171,6 +173,8 @@ function seenNow(artifact: RepoArtifact): void {
 {#snippet body(tabId: string)}
   {#if tabId === 'openspec'}
     <ChangeProgressColumn {scopeId} />
+  {:else if tabId === 'graph'}
+    <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} onShowProgress={() => pick('openspec')} />
   {:else}
     <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={open && active === 'artifacts'} onSeen={seenNow} />
   {/if}
@@ -179,7 +183,7 @@ function seenNow(artifact: RepoArtifact): void {
 {#if active}
   <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
-      ...(openspec ? [{ id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }] : []),
+      ...(openspec ? [{ id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }, { id: 'graph', title: 'Change graph' }] : []),
       { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },
     ]}
     {edge} {body} />

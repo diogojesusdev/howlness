@@ -57,6 +57,9 @@ the thing being read get emphasis.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
+- **A drawn progress shows every step, done or not.** In a graph or timeline (the Change graph), each step is a dot
+  with its label beside it, on its own line: a step that has not happened yet is a hollow dot, never left out, and
+  parallel lines (one per code repo) have the same steps in the same columns so they can be compared at a glance.
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec

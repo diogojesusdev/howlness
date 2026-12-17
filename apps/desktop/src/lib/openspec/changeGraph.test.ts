@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, LocalEnvStatus, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
+import { changeGraph, graphNext, REPO_STEPS } from './changeGraph';
+
+const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
+  step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
+});
+
+const detail = (overrides: Partial<ChangeDetail> = {}): ChangeDetail => ({
+  id: 'desk-412', name: 'desk-412', title: 'Show who booked each desk', archived: false, archivedOn: null,
+  path: 'openspec/changes/desk-412', step: 'Apply', stepIndex: 1, label: 'Applying', tasks: { done: 12, total: 12 },
+  review: { verdict: 'APPROVE', changesApplied: 'n/a', passed: true }, modifiedAt: null, reviewGate: null, reviewOverride: false,
+  taskList: null, documents: [], deltas: [],
+  artifacts: [{ id: 'proposal', generates: 'proposal.md', present: true, paths: ['proposal.md'] }],
+  actions: [
+    action({ name: 'Propose', step: 'Propose', enabled: true, lastRun: { sessionId: 'p1', at: '2026-12-01T00:00:00Z' } }),
+    action({ name: 'Review', step: 'Propose', enabled: true }),
+    action({ name: 'Apply', enabled: true, lastRun: { sessionId: 'a1', at: '2026-12-02T00:00:00Z' } }),
+    action({ name: 'Update change', enabled: true }),
+    action({ name: 'Open PR', enabled: true }),
+    action({ name: 'Sync', step: 'Archive', enabled: false, waitText: 'every pull request must be merged' }),
+    action({ name: 'Archive', step: 'Archive' }),
+  ],
+  next: null, activity: [], sessions: [],
+  ...overrides,
+});
+
+const target = (name: string, overrides: Partial<TargetRepo> = {}): TargetRepo => ({
+  name, self: false, source: 'change', scopeId: `scope-${name}`, scopeLabel: name, host: 'github.com', repo: `acme/${name}`,
+  dir: `C:/w/${name}`, worktree: `C:/w/${name}`, state: 'ready', current: 'feat/desk-412', changed: 0, note: null, suggest: null, pr: null,
+  ...overrides,
+});
+
+const repos = (...list: TargetRepo[]): ChangeRepos => ({
+  change: 'desk-412', branch: 'feat/desk-412', branchSource: 'default', single: false, hasProposal: true, warning: null,
+  store: { current: 'main', host: null, repo: null, pr: null }, repos: list, missing: 0,
+});
+
+const reportRepo = (name: string, overrides: Partial<ReportRepo> = {}): ReportRepo => ({
+  name, self: false, host: 'github.com', repo: `acme/${name}`, branch: 'feat/desk-412', current: 'feat/desk-412', pr: null,
+  failingChecks: [], pendingChecks: 0, comments: null, local: { changed: 0, unpushed: 0, behind: 0 }, flags: [], ...overrides,
+});
+
+const report = (...list: ReportRepo[]): ChangeReport => ({
+  change: 'desk-412', title: '', readAt: '', step: 'Apply', label: '', tasks: null, openSections: [], review: null,
+  sessions: { total: 0, running: 0, waiting: 0 }, flags: [], repos: list, headline: { tone: 'ok', text: '' },
+});
+
+const pr = (overrides: Partial<NonNullable<ReportRepo['pr']>> = {}): NonNullable<ReportRepo['pr']> => ({
+  number: 88, title: 'Show bookers', url: 'https://github.com/acme/desk-api/pull/88', state: 'OPEN', draft: false, review: null, ...overrides,
+});
+
+const stateOf = (graph: ReturnType<typeof changeGraph>, lane: string, step: string) => graph.lanes.find((item) => item.name === lane)!.nodes.find((item) => item.label === step)!;
+
+describe('changeGraph', () => {
+  it('gives every repo the same steps, dots for what has not happened included', () => {
+    const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')) });
+    expect(graph.lanes.map((lane) => lane.nodes.map((item) => item.label))).toEqual([[...REPO_STEPS], [...REPO_STEPS]]);
+    expect(stateOf(graph, 'desk-web', 'Merge').state).toBe('todo');
+    expect(graph.start.map((item) => item.label)).toEqual(['Propose', 'Review']);
+    expect(graph.end.map((item) => item.label)).toEqual(['Sync', 'Archive']);
+    expect(graph.empty).toBeNull();
+  });
+
+  it('says why there are no branches before repos are picked', () => {
+    expect(changeGraph({ detail: detail(), repos: repos() }).empty).toMatch(/no code repos/);
+  });
+
+  it('marks the specs of a repo whose code moved on as stale and offers Update change first', () => {
+    const next: ChangeNextSteps = {
+      change: 'desk-412', readAt: '', stage: null, reposRead: true, candidates: [],
+      invalidations: [{ artifact: 'specs', state: 'stale', cause: 'The code in desk-api changed after the delta specs.', since: null, repo: 'desk-api' }],
+    };
+    const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), next });
+    const specs = stateOf(graph, 'desk-api', 'Specs');
+    expect(specs.state).toBe('stale');
+    expect(specs.actions[0]).toMatchObject({ kind: 'stage', stage: 'Update change', primary: true });
+    expect(stateOf(graph, 'desk-web', 'Specs').state).toBe('todo');
+  });
+
+  it('reads commit, push, CI, PR and merge from the repo report', () => {
+    const graph = changeGraph({
+      detail: detail(),
+      repos: repos(target('desk-api'), target('desk-web', { changed: 4 }), target('notify')),
+      report: report(
+        reportRepo('desk-api', { pr: pr({ approvals: 1, requiredApprovals: 2 }), comments: { open: 2, byAuthor: [], sinceLastCommit: 0 } }),
+        reportRepo('desk-web', { local: { changed: 4, unpushed: 0, behind: 0 } }),
+        reportRepo('notify', { pr: pr({ number: 9, url: 'https://github.com/acme/notify/pull/9' }), failingChecks: ['test'] }),
+      ),
+    });
+    expect(stateOf(graph, 'desk-api', 'Commit').state).toBe('done');
+    expect(stateOf(graph, 'desk-api', 'Push').state).toBe('done');
+    expect(stateOf(graph, 'desk-api', 'CI').state).toBe('done');
+    const apiPr = stateOf(graph, 'desk-api', 'PR');
+    expect(apiPr.state).toBe('current');
+    expect(apiPr.badge).toMatchObject({ text: '2', tone: 'error' });
+    expect(apiPr.detail).toContain('1 of 2 approvals');
+    expect(stateOf(graph, 'desk-api', 'Merge').state).toBe('todo');
+
+    const webCommit = stateOf(graph, 'desk-web', 'Commit');
+    expect(webCommit.state).toBe('current');
+    expect(webCommit.badge?.text).toBe('4');
+    expect(stateOf(graph, 'desk-web', 'PR').actions[0]).toMatchObject({ kind: 'stage', stage: 'Open PR' });
+
+    const notifyCi = stateOf(graph, 'notify', 'CI');
+    expect(notifyCi.state).toBe('failed');
+    expect(notifyCi.detail).toContain('test');
+  });
+
+  it('calls a clean, passing pull request ready to merge, and a merged one done', () => {
+    const graph = changeGraph({
+      detail: detail(),
+      repos: repos(target('a'), target('b')),
+      report: report(reportRepo('a', { pr: pr() }), reportRepo('b', { pr: pr({ state: 'MERGED' }) })),
+    });
+    expect(stateOf(graph, 'a', 'Merge')).toMatchObject({ state: 'current', detail: 'Ready to merge on GitHub.' });
+    expect(stateOf(graph, 'b', 'Merge').state).toBe('done');
+    expect(graph.end[0]!.detail).toBe('Waits for a to merge.');
+  });
+
+  it('shows a running stage as moving and a stage waiting for the user as needing them', () => {
+    const graph = changeGraph({
+      detail: detail({
+        tasks: { done: 3, total: 9 },
+        actions: [action({ name: 'Apply', running: { sessionId: 'a2', state: 'running' } }), action({ name: 'Review', running: { sessionId: 'r1', state: 'needs' } })],
+        review: null,
+      }),
+      repos: repos(target('a')),
+    });
+    expect(stateOf(graph, 'a', 'Apply')).toMatchObject({ state: 'current', running: true });
+    expect(graph.start[1]).toMatchObject({ state: 'needs', running: false });
+    expect(graph.start[1]!.actions[0]).toMatchObject({ kind: 'session', sessionId: 'r1', label: 'Answer its question' });
+  });
+
+  it('never offers a stage that cannot start, and says what it waits for instead', () => {
+    const graph = changeGraph({ detail: detail(), repos: repos(target('a')) });
+    expect(graph.end[0]!.actions).toEqual([]);
+    expect(graph.end[0]!.detail).toContain('Waits for a to merge');
+  });
+
+  it('links a repo to the repo of the service it calls', () => {
+    const service = (name: string) => ({ name, repo: null, remote: false, port: null, url: '', status: 'up', detail: '', canStart: false, canStop: false, startCommand: null, stopCommand: null });
+    const env = {
+      services: [service('desk-api'), service('desk-web')],
+      links: [{ id: 0, type: 'file', from: 'desk-web', to: 'desk-api', setting: '', key: 'API', value: '', unlinkValue: null, file: null, repo: null, status: 'linked', detail: '', canToggle: true, canUnlink: true, toRemote: false, namespace: null, configmap: null, checkedAt: null, auto: false, hasCheck: false, checkFailed: false }],
+    } as unknown as LocalEnvStatus;
+    const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), env });
+    expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.linkedTo).toEqual(['desk-api']);
+    expect(stateOf(graph, 'desk-web', 'Link').state).toBe('done');
+    expect(stateOf(graph, 'desk-api', 'Link').state).toBe('todo');
+  });
+});
+
+describe('graphNext', () => {
+  const next = (kind: string): ChangeNextSteps => ({
+    change: 'desk-412', readAt: '', stage: null, reposRead: true, invalidations: [],
+    candidates: [{ action: { kind } as never, label: 'Update change', reason: 'The code moved on.', score: 10 }],
+  });
+
+  it('opens the stage a top step names when it can start', () => {
+    expect(graphNext(next('openspec_update_change'), detail())).toEqual({ label: 'Update change', reason: 'The code moved on.', stage: 'Update change' });
+  });
+
+  it('shows a step it cannot start without offering it', () => {
+    expect(graphNext(next('commit_and_push'), detail())?.stage).toBeNull();
+    expect(graphNext(next('openspec_update_change'), detail({ actions: [action({ name: 'Update change', enabled: false })] }))?.stage).toBeNull();
+  });
+});

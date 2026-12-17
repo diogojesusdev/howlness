@@ -8,7 +8,7 @@
  * so a workspace the user had collapsed does not come back open, while everything else starts from the defaults
  * (open, on the default tab).
  */
-export type PanelTab = 'openspec' | 'artifacts';
+export type PanelTab = 'openspec' | 'graph' | 'artifacts';
 
 /** Which tabs a workspace gives the panel. */
 export interface PanelLayout {
@@ -17,12 +17,13 @@ export interface PanelLayout {
 }
 
 /**
- * The tabs to show, in order: OpenSpec progress first (an OpenSpec workspace), the session artifacts after it. The
- * artifacts tab is always there: it is where a session's work shows up, and a panel that appears only once something
- * was published leaves the user without the one place that would explain it.
+ * The tabs to show, in order: OpenSpec progress first (an OpenSpec workspace), then the change graph (the same change
+ * drawn as a branch per code repo, tried out beside the progress column before it replaces any of it), the session
+ * artifacts after them. The artifacts tab is always there: it is where a session's work shows up, and a panel that
+ * appears only once something was published leaves the user without the one place that would explain it.
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  return layout.openspec ? ['openspec', 'artifacts'] : ['artifacts'];
+  return layout.openspec ? ['openspec', 'graph', 'artifacts'] : ['artifacts'];
 }
 
 /** The tab shown when this workspace has none picked: OpenSpec progress, else the only one there is. */
@@ -57,7 +58,7 @@ export const legacyPanelKey = (scopeId: string): string => `${LEGACY_PREFIX}${sc
 
 const OPEN: PanelState = { open: true, tab: null };
 
-const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'artifacts';
+const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'artifacts';
 
 /** A stored value, without trusting it: anything unreadable falls back to the defaults. */
 function parse(raw: string | null): PanelState | null {

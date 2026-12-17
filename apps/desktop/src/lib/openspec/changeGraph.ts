@@ -1,0 +1,411 @@
+import type {
+  ChangeDetail,
+  ChangeNextSteps,
+  ChangeReport,
+  ChangeRepos,
+  Invalidation,
+  LocalEnvStatus,
+  NextAction,
+  ReportRepo,
+  StageAction,
+  TargetRepo,
+} from '@howlness/protocol';
+import { OPENSPEC_STAGE_ACTIONS } from '@howlness/protocol';
+import { groupEnv, repoOfService, sameRepo } from './repoGroups';
+
+/**
+ * The change graph: a change drawn as a git graph. The change's own steps (Propose, Review) are the trunk; after them
+ * it forks into one branch per code repo, every branch with the same steps, and the branches merge back into Sync and
+ * Archive. Pure: the panel gathers the change detail, its repos, the repos' report, the next-steps facts and the env,
+ * and this decides what every dot says and offers.
+ *
+ * A step that has not happened yet is still a dot (`todo`), so every branch reads the same way. What a dot offers are
+ * the actions that can run now; one that waits says what it waits for instead of showing a disabled button.
+ */
+
+export const REPO_STEPS = ['Apply', 'Specs', 'Commit', 'Push', 'CI', 'Link', 'PR', 'Merge'] as const;
+export type RepoStep = (typeof REPO_STEPS)[number];
+
+/**
+ * - `done`: finished and nothing outdates it;
+ * - `current`: where the branch is now (work in progress, or waiting on others);
+ * - `stale`: done once, and may be out of date since;
+ * - `failed`: CI fails, the review says revise, the PR was closed;
+ * - `needs`: a session of this step waits for the user;
+ * - `todo`: not reached yet.
+ */
+export type GraphState = 'done' | 'current' | 'stale' | 'failed' | 'needs' | 'todo';
+
+export type GraphTone = 'warn' | 'error' | 'accent' | 'ok';
+
+export type GraphAction =
+  | { kind: 'stage'; stage: string; label: string; primary?: boolean }
+  | { kind: 'session'; sessionId: string; label: string; primary?: boolean }
+  | { kind: 'url'; url: string; label: string; primary?: boolean }
+  /** What only the OpenSpec progress tab can do yet (link controls, PR comments, repo set-up). */
+  | { kind: 'progress'; label: string; primary?: boolean };
+
+export interface GraphNode {
+  /** `trunk:Propose`, or `<repo name>:<step>`. */
+  id: string;
+  label: string;
+  state: GraphState;
+  /** A session of this step is working right now: the only dots that move. */
+  running: boolean;
+  /** A short count beside the dot (↻3, 4 files, 2 comments, 1/2 approvals). */
+  badge: { text: string; tone: GraphTone; tip: string } | null;
+  /** One or two plain sentences: why the dot is in this state, or what it waits for. */
+  detail: string;
+  actions: GraphAction[];
+}
+
+export interface GraphLane {
+  /** The repo's name, as the change's repos give it. */
+  name: string;
+  nodes: GraphNode[];
+  /** Lanes (by name) a service of this repo is linked to. */
+  linkedTo: string[];
+}
+
+export interface ChangeGraph {
+  start: GraphNode[];
+  lanes: GraphLane[];
+  end: GraphNode[];
+  /** Why there are no branches yet, when there are none. */
+  empty: string | null;
+}
+
+export interface GraphInput {
+  detail: ChangeDetail;
+  repos?: ChangeRepos | null;
+  report?: ChangeReport | null;
+  next?: ChangeNextSteps | null;
+  env?: LocalEnvStatus | null;
+}
+
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const sameName = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && (a === b || sameRepo(a, b));
+
+const actionOf = (detail: ChangeDetail, name: string): StageAction | null => detail.actions.find((action) => action.name === name) ?? null;
+
+function node(id: string, label: string, state: GraphState, detail: string, actions: GraphAction[] = [], extra: Partial<GraphNode> = {}): GraphNode {
+  return { id, label, state, running: false, badge: null, detail, actions, ...extra };
+}
+
+/** A stage the user can start now, or nothing (its wait text then goes into the dot's detail). */
+function stageAction(stage: StageAction | null, label: string, primary = false): GraphAction[] {
+  return stage?.enabled && !stage.running ? [{ kind: 'stage', stage: stage.name, label, primary }] : [];
+}
+
+/** Open the session of a stage: the one working on it, else the last one. */
+function sessionAction(stage: StageAction | null, primary = false): GraphAction[] {
+  if (stage?.running) return [{ kind: 'session', sessionId: stage.running.sessionId, label: stage.running.state === 'needs' ? 'Answer its question' : `Open the ${stage.name} session`, primary: true }];
+  if (stage?.lastRun) return [{ kind: 'session', sessionId: stage.lastRun.sessionId, label: `Open the last ${stage.name} session`, primary }];
+  return [];
+}
+
+/** The state a stage's own session gives a dot: needs the user, or working. */
+function liveState(stage: StageAction | null): { state: GraphState; running: boolean } | null {
+  if (!stage?.running) return null;
+  return stage.running.state === 'needs' ? { state: 'needs', running: false } : { state: 'current', running: true };
+}
+
+const waits = (stage: StageAction | null, fallback: string): string => (stage && !stage.enabled && stage.waitText ? ` Waits: ${stage.waitText}.` : fallback ? ` ${fallback}` : '');
+
+function proposeNode(detail: ChangeDetail): GraphNode {
+  const stage = actionOf(detail, 'Propose');
+  const live = liveState(stage);
+  const written = detail.artifacts.some((artifact) => artifact.id === 'proposal' && artifact.present);
+  const past = detail.step !== 'Propose' || detail.archived;
+  if (live) return node('trunk:Propose', 'Propose', live.state, 'Propose is writing the proposal, design and delta specs.', sessionAction(stage), { running: live.running });
+  if (past || written) {
+    const files = detail.artifacts.filter((artifact) => artifact.present && artifact.id !== 'review' && artifact.id !== 'verify').map((artifact) => artifact.id);
+    return node('trunk:Propose', 'Propose', 'done', `Written: ${files.join(', ') || 'the proposal'}.`, [...sessionAction(stage), ...stageAction(stage, 'Run Propose again')]);
+  }
+  return node('trunk:Propose', 'Propose', 'todo', `Nothing is written yet.${waits(stage, '')}`, stageAction(stage, 'Start Propose', true));
+}
+
+function reviewNode(detail: ChangeDetail, facts: Invalidation[]): GraphNode {
+  const stage = actionOf(detail, 'Review');
+  const live = liveState(stage);
+  if (live) return node('trunk:Review', 'Review', live.state, 'Review is reading the proposal and specs.', sessionAction(stage), { running: live.running });
+  const review = detail.review;
+  if (!review) {
+    if (!stage) return node('trunk:Review', 'Review', detail.step === 'Propose' ? 'todo' : 'done', 'This workflow has no review step.');
+    return node('trunk:Review', 'Review', 'todo', `review.md is not written yet.${waits(stage, '')}`, stageAction(stage, 'Start Review', true));
+  }
+  // The dot's state already says pass or revise: the verdict is in its detail, not a badge beside it.
+  const verdict = review.verdict ?? 'no verdict';
+  const stale = facts.find((fact) => fact.artifact === 'review' && fact.state === 'stale');
+  if (!review.passed) {
+    const why = detail.reviewOverride ? ' You chose Apply anyway for this change.' : detail.reviewGate ? ` ${detail.reviewGate}.` : '';
+    return node('trunk:Review', 'Review', 'failed', `review.md does not pass yet (${verdict}).${why}`, [...sessionAction(stage, true), ...stageAction(stage, 'Run Review again')]);
+  }
+  if (stale) return node('trunk:Review', 'Review', 'stale', stale.cause, [...stageAction(stage, 'Run Review again', true), ...sessionAction(stage)]);
+  return node('trunk:Review', 'Review', 'done', `review.md passes (${verdict}), so Apply may start.`, [...sessionAction(stage), ...stageAction(stage, 'Run Review again')]);
+}
+
+function endNodes(detail: ChangeDetail, lanes: GraphLane[]): GraphNode[] {
+  const sync = actionOf(detail, 'Sync');
+  const archive = actionOf(detail, 'Archive');
+  const unmerged = lanes.filter((lane) => lane.nodes.find((item) => item.label === 'Merge')?.state !== 'done').map((lane) => lane.name);
+  const syncLive = liveState(sync);
+  const syncNode = syncLive
+    ? node('trunk:Sync', 'Sync', syncLive.state, 'Sync is merging the delta specs into openspec/specs/.', sessionAction(sync), { running: syncLive.running })
+    : sync?.lastRun || detail.archived
+      ? node('trunk:Sync', 'Sync', 'done', 'The delta specs were merged into openspec/specs/.', sessionAction(sync))
+      : node('trunk:Sync', 'Sync', 'todo',
+        unmerged.length ? `Waits for ${unmerged.join(', ')} to merge.` : `Merges the delta specs into openspec/specs/.${waits(sync, '')}`,
+        stageAction(sync, 'Start Sync', true));
+  const archiveLive = liveState(archive);
+  const archiveNode = detail.archived
+    ? node('trunk:Archive', 'Archive', 'done', `Archived${detail.archivedOn ? ` on ${detail.archivedOn}` : ''}.`)
+    : archiveLive
+      ? node('trunk:Archive', 'Archive', archiveLive.state, 'Archive is moving the change to openspec/changes/archive/.', sessionAction(archive), { running: archiveLive.running })
+      : node('trunk:Archive', 'Archive', 'todo', `Moves the change to openspec/changes/archive/.${waits(archive, ' Waits for Sync.')}`, stageAction(archive, 'Start Archive', true));
+  return [syncNode, archiveNode];
+}
+
+/** Apply is one stage for the whole change: every branch shows it, with the change's task count. */
+function applyNode(detail: ChangeDetail, lane: string): GraphNode {
+  const stage = actionOf(detail, 'Apply');
+  const tasks = detail.taskList ?? detail.tasks;
+  const rounds = detail.sessions.filter((session) => session.openspec?.stage === 'Apply').length;
+  const badge = rounds > 1 ? { text: `↻${rounds}`, tone: 'accent' as GraphTone, tip: `${plural(rounds, 'Apply session')} so far` } : null;
+  const count = tasks && tasks.total > 0 ? `${tasks.done} of ${plural(tasks.total, 'task')} done.` : 'tasks.md has no tasks yet.';
+  const live = liveState(stage);
+  const id = `${lane}:Apply`;
+  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}`, sessionAction(stage), { running: live.running, badge });
+  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again')], { badge });
+  if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage)], { badge });
+  return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}`, stageAction(stage, 'Start Apply', true), { badge });
+}
+
+function specsNode(detail: ChangeDetail, lane: string, facts: Invalidation[]): GraphNode {
+  const stage = actionOf(detail, 'Update change');
+  const fact = facts.find((item) => item.artifact === 'specs' && sameName(item.repo, lane));
+  const live = liveState(stage);
+  const id = `${lane}:Specs`;
+  if (live) return node(id, 'Specs', live.state, 'Update change is bringing the specs in line with the code.', sessionAction(stage), { running: live.running });
+  if (fact?.state === 'stale') return node(id, 'Specs', 'stale', fact.cause, [...stageAction(stage, 'Run Update change', true), ...sessionAction(stage)]);
+  if (fact?.state === 'fresh') return node(id, 'Specs', 'done', fact.cause, [...sessionAction(stage), ...stageAction(stage, 'Run Update change')]);
+  if (fact) return node(id, 'Specs', 'todo', fact.cause, stageAction(stage, 'Run Update change'));
+  return node(id, 'Specs', 'todo', 'Compared with the code once every task is done.', stageAction(stage, 'Run Update change'));
+}
+
+function commitNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null, apply: StageAction | null): GraphNode {
+  const id = `${lane}:Commit`;
+  const changed = repo?.local?.changed ?? target?.changed ?? 0;
+  const committed = !!repo?.pr || (repo?.local?.unpushed ?? 0) > 0;
+  const open = sessionAction(apply, true);
+  if (changed > 0) {
+    return node(id, 'Commit', 'current', `${plural(changed, 'file')} changed and not committed${committed ? ' (on top of earlier commits)' : ''}.`, open,
+      { badge: { text: String(changed), tone: 'warn', tip: `${plural(changed, 'uncommitted file')}` } });
+  }
+  if (committed) return node(id, 'Commit', 'done', 'Everything is committed.');
+  return node(id, 'Commit', 'todo', repo || target ? 'No commit of this change is seen yet.' : 'The repo could not be read.', open);
+}
+
+function pushNode(lane: string, repo: ReportRepo | null, openPr: StageAction | null): GraphNode {
+  const id = `${lane}:Push`;
+  const unpushed = repo?.local?.unpushed ?? 0;
+  const behind = repo?.local?.behind ?? 0;
+  const behindText = behind ? ` The branch is ${plural(behind, 'commit')} behind its remote.` : '';
+  if (unpushed > 0) {
+    return node(id, 'Push', 'current', `${plural(unpushed, 'commit')} not pushed yet.${behindText}`, stageAction(openPr, 'Push with Open PR', true),
+      { badge: { text: `↑${unpushed}`, tone: 'warn', tip: `${plural(unpushed, 'commit')} not pushed` } });
+  }
+  if (repo?.pr) return node(id, 'Push', 'done', `The branch is on its remote.${behindText}`);
+  return node(id, 'Push', 'todo', 'Nothing is pushed yet.');
+}
+
+function ciNode(lane: string, repo: ReportRepo | null): GraphNode {
+  const id = `${lane}:CI`;
+  const pr = repo?.pr ?? null;
+  const url = pr ? [{ kind: 'url' as const, url: `${pr.url}/checks`, label: 'Open the checks on GitHub' }] : [];
+  if (!pr) return node(id, 'CI', 'todo', 'Read from the pull request once there is one.');
+  if (pr.state === 'MERGED') return node(id, 'CI', 'done', 'The pull request is merged.', url);
+  if (repo!.failingChecks.length) {
+    const failing = repo!.failingChecks;
+    return node(id, 'CI', 'failed', `Failing: ${failing.slice(0, 4).join(', ')}${failing.length > 4 ? ` and ${failing.length - 4} more` : ''}.`,
+      [{ ...url[0]!, primary: true }], { badge: { text: String(failing.length), tone: 'error', tip: `${plural(failing.length, 'failing check')}` } });
+  }
+  if (repo!.pendingChecks) return node(id, 'CI', 'current', `${plural(repo!.pendingChecks, 'check')} still running.`, url, { running: true });
+  return node(id, 'CI', 'done', 'Every check passes.', url);
+}
+
+function linkNode(lane: string, links: GraphLinks): GraphNode {
+  const id = `${lane}:Link`;
+  const own = links.from.get(lane) ?? [];
+  const show: GraphAction[] = [{ kind: 'progress', label: 'Show the env in OpenSpec progress' }];
+  if (!own.length) return node(id, 'Link', 'todo', 'No service of this repo is linked to another one.', show);
+  const linked = own.filter((link) => link.status === 'linked');
+  const names = own.map((link) => `${link.from} → ${link.to}`).join(', ');
+  if (linked.length === own.length) return node(id, 'Link', 'done', `Linked: ${names}.`, show);
+  if (own.some((link) => link.status === 'unknown')) return node(id, 'Link', 'current', `Could not read every link: ${names}.`, show);
+  return node(id, 'Link', 'todo', `Not linked: ${own.filter((link) => link.status !== 'linked').map((link) => `${link.from} → ${link.to}`).join(', ')}.`, show);
+}
+
+function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null, openPr: StageAction | null): GraphNode {
+  const id = `${lane}:PR`;
+  const pr = repo?.pr ?? null;
+  if (!pr) {
+    const live = liveState(openPr);
+    if (live) return node(id, 'PR', live.state, 'Open PR is writing the description and opening the pull request.', sessionAction(openPr), { running: live.running });
+    return node(id, 'PR', 'todo', `No pull request yet.${waits(openPr, '')}`, stageAction(openPr, 'Start Open PR', true));
+  }
+  const web: GraphAction = { kind: 'url', url: pr.url, label: `Open #${pr.number} on GitHub` };
+  if (pr.state === 'MERGED') return node(id, 'PR', 'done', `#${pr.number} is merged.`, [web]);
+  if (pr.state === 'CLOSED') return node(id, 'PR', 'failed', `#${pr.number} was closed without merging.`, [web]);
+  const open = repo!.comments?.open ?? 0;
+  const conflict = target?.pr?.conflict === true;
+  const approvals = pr.approvals ?? null;
+  const required = pr.requiredApprovals ?? null;
+  const blockers = [
+    conflict ? 'conflicts with its base' : '',
+    pr.review === 'changes_requested' ? 'changes are requested' : '',
+    open ? plural(open, 'open comment') : '',
+    pr.draft ? 'it is a draft' : '',
+    required && approvals !== null && approvals < required ? `${approvals} of ${plural(required, 'approval')}` : '',
+  ].filter(Boolean);
+  const badge = conflict
+    ? { text: 'conflict', tone: 'error' as GraphTone, tip: 'Merging would conflict with its base' }
+    : open
+      ? { text: String(open), tone: 'error' as GraphTone, tip: plural(open, 'open review comment') }
+      : required && approvals !== null
+        ? { text: `${approvals}/${required}`, tone: (approvals >= required ? 'ok' : 'accent') as GraphTone, tip: `${approvals} of ${plural(required, 'required approval')}` }
+        : null;
+  const actions: GraphAction[] = [{ ...web, primary: true }, ...(open ? [{ kind: 'progress' as const, label: 'Show the comments in OpenSpec progress' }] : [])];
+  if (blockers.length) return node(id, 'PR', 'current', `#${pr.number}: ${blockers.join(', ')}.`, actions, { badge });
+  return node(id, 'PR', 'done', `#${pr.number} has what it needs to merge.`, actions, { badge });
+}
+
+function mergeNode(lane: string, repo: ReportRepo | null, pr: GraphNode, ci: GraphNode): GraphNode {
+  const id = `${lane}:Merge`;
+  const state = repo?.pr?.state;
+  const web: GraphAction[] = repo?.pr ? [{ kind: 'url', url: repo.pr.url, label: `Open #${repo.pr.number} on GitHub`, primary: true }] : [];
+  if (state === 'MERGED') return node(id, 'Merge', 'done', `#${repo!.pr!.number} is merged.`);
+  if (state === 'OPEN' && pr.state === 'done' && ci.state === 'done') return node(id, 'Merge', 'current', 'Ready to merge on GitHub.', web);
+  if (state === 'OPEN') return node(id, 'Merge', 'todo', 'Waits for the review and CI.', web);
+  return node(id, 'Merge', 'todo', 'Waits for a pull request.');
+}
+
+interface GraphLinks {
+  /** Per lane, the links that start from one of its services. */
+  from: Map<string, LocalEnvStatus['links']>;
+  /** Per lane, the lanes its links go to. */
+  to: Map<string, string[]>;
+}
+
+function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined): GraphLinks {
+  const from = new Map<string, LocalEnvStatus['links']>();
+  const to = new Map<string, string[]>();
+  if (!env) return { from, to };
+  const groups = groupEnv(targets, env.services, env.links);
+  for (const [name, group] of groups.byRepo) {
+    const links = group.links.filter((link) => !link.auto);
+    if (!links.length) continue;
+    from.set(name, links);
+    const targetsOf = new Set<string>();
+    for (const link of links) {
+      const service = env.services.find((item) => item.name.toLowerCase() === link.to.toLowerCase());
+      const target = service ? repoOfService(service, targets) : repoOfService({ name: link.to, repo: null }, targets);
+      if (target && target.name !== name) targetsOf.add(target.name);
+    }
+    to.set(name, [...targetsOf]);
+  }
+  return { from, to };
+}
+
+export function changeGraph(input: GraphInput): ChangeGraph {
+  const { detail } = input;
+  const facts = input.next?.invalidations ?? [];
+  const targets = (input.repos?.repos ?? []).filter((repo) => !repo.self || input.repos?.single);
+  const reportRepos = input.report?.repos ?? [];
+  // The change's own repos when known, else whatever the report read.
+  const names = targets.length ? targets.map((repo) => repo.name) : reportRepos.filter((repo) => !repo.self).map((repo) => repo.name);
+  const links = linksOf(targets, input.env);
+  const apply = actionOf(detail, 'Apply');
+  const openPr = actionOf(detail, 'Open PR');
+  const lanes: GraphLane[] = names.map((name) => {
+    const target = targets.find((repo) => repo.name === name) ?? null;
+    const repo = reportRepos.find((item) => sameName(item.name, name)) ?? null;
+    const pr = prNode(name, target, repo, openPr);
+    const ci = ciNode(name, repo);
+    return {
+      name,
+      linkedTo: links.to.get(name) ?? [],
+      nodes: [
+        applyNode(detail, name),
+        specsNode(detail, name, facts),
+        commitNode(name, target, repo, apply),
+        pushNode(name, repo, openPr),
+        ci,
+        linkNode(name, links),
+        pr,
+        mergeNode(name, repo, pr, ci),
+      ],
+    };
+  });
+  const empty = lanes.length ? null : input.repos?.warning ?? (input.repos ? 'This change has no code repos yet: pick them in OpenSpec progress.' : 'Reading the code repos…');
+  return { start: [proposeNode(detail), reviewNode(detail, facts)], lanes, end: endNodes(detail, lanes), empty };
+}
+
+/** How a dot's state is said in words (tooltips, the step panel). */
+export const STATE_WORD: Record<GraphState, string> = {
+  done: 'done', current: 'in progress', stale: 'may be out of date', failed: 'failed', needs: 'waits for you', todo: 'not yet',
+};
+
+/** The hue a branch keeps wherever it is drawn: the app's "kind" tokens, in turn. */
+const LANE_HUES = ['var(--stage-env)', 'var(--stage-pr)', 'var(--lead-master)', 'var(--subagent)', 'var(--lead-orchestrator-text)', 'var(--diff-add-text)'];
+export const laneHue = (index: number): string => LANE_HUES[index % LANE_HUES.length]!;
+export const TRUNK_HUE = 'var(--primary)';
+
+const allNodes = (graph: ChangeGraph): GraphNode[] => [...graph.start, ...graph.lanes.flatMap((lane) => lane.nodes), ...graph.end];
+
+export const nodeById = (graph: ChangeGraph, id: string | null): GraphNode | null => (id ? allNodes(graph).find((item) => item.id === id) ?? null : null);
+
+/** The lane a dot is on (null for the trunk) and that lane's index. */
+export function laneOf(graph: ChangeGraph, id: string): { name: string; index: number } | null {
+  const index = graph.lanes.findIndex((lane) => lane.nodes.some((item) => item.id === id));
+  return index < 0 ? null : { name: graph.lanes[index]!.name, index };
+}
+
+/** The dot to show when the user has picked none: the one the next step acts on, else the most urgent one. */
+export function focusNode(graph: ChangeGraph, nextStage: string | null): GraphNode | null {
+  const nodes = allNodes(graph);
+  if (nextStage) {
+    const acting = nodes.find((item) => item.actions.some((action) => action.kind === 'stage' && action.stage === nextStage && action.primary));
+    if (acting) return acting;
+  }
+  for (const state of ['needs', 'failed', 'stale', 'current'] as const) {
+    const found = nodes.find((item) => item.state === state);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The top-ranked next step, and the stage a click opens (null when it is not a stage the panel can start). */
+export interface GraphNext {
+  label: string;
+  reason: string;
+  stage: string | null;
+}
+
+function stageOfAction(action: NextAction, detail: ChangeDetail): string | null {
+  if (action.kind === 'openspec_stage') return action.stage;
+  const mapped = (OPENSPEC_STAGE_ACTIONS as Record<string, string>)[action.kind];
+  if (!mapped) return null;
+  if (mapped === 'next') return detail.next?.enabled && !detail.next.checks ? detail.next.name : null;
+  return mapped;
+}
+
+export function graphNext(next: ChangeNextSteps | null | undefined, detail: ChangeDetail): GraphNext | null {
+  const top = next?.candidates[0];
+  if (!top || detail.archived) return null;
+  const stage = stageOfAction(top.action, detail);
+  const action = stage ? actionOf(detail, stage) : null;
+  // A stage that cannot start now is shown, not offered.
+  const startable = !!stage && (!action || (action.enabled && !action.running));
+  return { label: top.label, reason: top.reason, stage: startable ? stage : null };
+}
