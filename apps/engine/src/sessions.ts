@@ -821,9 +821,44 @@ export class SessionHost {
       }
       // Tool calls a dead turn left open would count up forever: close them at the moment of the restart.
       if (wasLive.has(record.id)) this.#settleTools(record.id, nowIso());
+      // A sub-agent whose turn died with the previous process still says "running" in its launcher's meta and in the
+      // thread's card: nothing is working on it, so it is marked interrupted (the same word the session uses) rather
+      // than left claiming work that cannot be happening.
+      if (this.#settleOrphanSubagents(record, meta, nowIso())) changed = true;
     }
     // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
     if (changed) this.#save();
+  }
+
+  /**
+   * Sub-agents a restart or crash left behind: their entry still says `running` and the child's own session came back
+   * interrupted. The card in the thread and the launcher's meta are rewritten together, so nothing shows a sub-agent
+   * that cannot be working, and the reader sees it ended (interrupted) instead of the block vanishing.
+   */
+  #settleOrphanSubagents(record: SessionRecord, meta: SessionMeta, at: string): boolean {
+    let changed = false;
+    for (const subagent of meta.subagents) {
+      if (subagent.state !== 'running' || this.#live.get(subagent.childId)?.running) continue;
+      subagent.state = 'interrupted';
+      subagent.reason ??= 'the app stopped while it ran';
+      subagent.endedAt ??= at;
+      changed = true;
+      const item = this.#timeline.list(record.id).find((entry) => entry.kind === 'subagent' && entry.childId === subagent.childId);
+      this.#timeline.replace(record.id, {
+        kind: 'subagent',
+        id: `sa_${subagent.childId}`,
+        at: item?.at ?? subagent.startedAt,
+        childId: subagent.childId,
+        name: subagent.name,
+        task: subagent.task,
+        state: 'interrupted',
+        outcome: subagent.outcome ?? null,
+        reason: subagent.reason,
+        text: subagent.text ?? 'The app stopped while the sub-agent ran, so it never finished. What it had done is in its own session.',
+      });
+    }
+    if (changed) this.#saveMeta(record, meta);
+    return changed;
   }
 
   /**

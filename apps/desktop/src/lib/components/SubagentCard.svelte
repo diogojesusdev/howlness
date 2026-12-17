@@ -17,7 +17,11 @@ import Spinner from './Spinner.svelte';
 /** The timeline row the engine writes for a sub-agent (`subagent.start` / `subagent.end`). */
 export type SubagentItem = Extract<TimelineItem, { kind: 'subagent' }>;
 
-let { item }: { item: SubagentItem } = $props();
+let { item, flash = false }: {
+  item: SubagentItem;
+  /** A jump from the header just landed here: the card shows a ring for a moment, so it is easy to find. */
+  flash?: boolean;
+} = $props();
 
 const running = $derived(item.state === 'running');
 /** The sub-agent's own session, when the app still has it: where `Open` goes, and where its elapsed time comes from. */
@@ -41,7 +45,7 @@ const badge = $derived(subagentBadge(item));
 const reply = $derived(item.text ? (item.text.length > 800 ? `${item.text.slice(0, 799)}…` : item.text) : '');
 </script>
 
-<div class="ws-sa-card {badge.edge}">
+<div class="ws-sa-card {badge.edge}" class:flash id={`hl-sa-${item.childId}`}>
   <div class="ws-sa-head">
     {#if running}<Spinner size={12} />{:else}<Icon name="git-fork" size={13} class="ws-sa-icon" />{/if}
     <span class="ws-sa-name" title={item.name}>{item.name}</span>

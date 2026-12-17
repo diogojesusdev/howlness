@@ -2,18 +2,18 @@ import type { SubagentOutcome } from '@howlness/protocol';
 
 /** The part of a sub-agent timeline row the badge reads. */
 export interface SubagentBadgeInput {
-  state: 'running' | 'done' | 'error';
+  state: 'running' | 'done' | 'error' | 'interrupted';
   outcome?: SubagentOutcome | null;
   reason?: string;
 }
 
 export interface SubagentBadge {
   /** One word. */
-  text: 'running' | 'done' | 'partial' | 'blocked' | 'ended' | 'failed';
+  text: 'running' | 'done' | 'partial' | 'blocked' | 'ended' | 'failed' | 'interrupted';
   /** The Chip tone: ok, warn, err, info, or empty for neutral. */
   tone: 'ok' | 'warn' | 'err' | 'info' | '';
   /** The card's left edge colour class. */
-  edge: 'running' | 'done' | 'partial' | 'failed' | 'ended';
+  edge: 'running' | 'done' | 'partial' | 'failed' | 'ended' | 'interrupted';
   title: string;
 }
 
@@ -25,6 +25,9 @@ export interface SubagentBadge {
 export function subagentBadge(item: SubagentBadgeInput): SubagentBadge {
   const why = item.reason ? ` ${item.reason}` : '';
   if (item.state === 'running') return { text: 'running', tone: 'info', edge: 'running', title: 'The sub-agent works on the task now' };
+  if (item.state === 'interrupted') {
+    return { text: 'interrupted', tone: 'warn', edge: 'interrupted', title: 'The app stopped while this sub-agent ran, so it never finished: what it had done is in its own session' };
+  }
   if (item.state === 'error') {
     return { text: 'failed', tone: 'err', edge: 'failed', title: 'The sub-agent stopped or failed: its last message is in its own session' };
   }

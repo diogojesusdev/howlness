@@ -2370,7 +2370,7 @@ export type TimelineItem =
   | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
   | { kind: 'question'; id: string; at: string; question: Question; }
   | { kind: 'approval'; id: string; at: string; approval: Approval; }
-  | { kind: 'subagent'; id: string; at: string; childId: string; name: string; task: string; state: 'running' | 'done' | 'error'; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
+  | { kind: 'subagent'; id: string; at: string; childId: string; name: string; task: string; state: 'running' | 'done' | 'error' | 'interrupted'; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }
   | { kind: 'links'; id: string; at: string; sessionIds: string[]; note?: string; }
   | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
@@ -2436,7 +2436,8 @@ export interface SubagentInfo {
   name: string;
   task: string;
   presetId?: string | null;
-  state: 'running' | 'done' | 'error';
+  /** `interrupted`: the app stopped while it ran, so it never finished (see `sessions.ts` at boot). */
+  state: 'running' | 'done' | 'error' | 'interrupted';
   /** What it reported with `report_outcome`; absent when it ended without reporting. */
   outcome?: SubagentOutcome | null;
   reason?: string;

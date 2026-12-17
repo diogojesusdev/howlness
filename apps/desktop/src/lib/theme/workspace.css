@@ -1450,6 +1450,9 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
 .ws-sa-card.failed { border-left-color: var(--error); }
 .ws-sa-card.partial { border-left-color: var(--warn); }
 .ws-sa-card.ended { border-left-color: var(--faint); }
+.ws-sa-card.interrupted { border-left-color: var(--warn); }
+/* A jump from the header landed on this card: a ring for a moment, so the eye finds it in a long thread. */
+.ws-sa-card.flash { box-shadow: 0 0 0 1px var(--primary); }
 .ws-sa-card.stopped { border-left-color: var(--faint); opacity: .85; }
 .ws-sa-card > summary { cursor: pointer; list-style: none; display: grid; gap: 2px; padding: 5px 8px; }
 .ws-sa-card > summary::-webkit-details-marker { display: none; }

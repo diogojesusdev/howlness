@@ -827,11 +827,17 @@ class Store {
           subagent.state = event.ok ? 'done' : 'error';
           subagent.endedAt = event.at;
           subagent.text = event.text;
+          // The header's group reads how it ended (done/partial/blocked/ended): without these it would say one word for
+          // every finished sub-agent until the next payload arrives.
+          subagent.outcome = event.outcome ?? null;
+          subagent.reason = event.reason ?? undefined;
         }
         const item = this.timeline.find((entry) => entry.kind === 'subagent' && entry.childId === event.childId);
         if (item && item.kind === 'subagent') {
           item.state = event.ok ? 'done' : 'error';
           item.text = event.text;
+          item.outcome = event.outcome ?? null;
+          item.reason = event.reason ?? undefined;
         }
         return;
       }

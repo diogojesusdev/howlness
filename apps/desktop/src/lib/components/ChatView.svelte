@@ -39,6 +39,8 @@ import StageDraftMarker from './StageDraftMarker.svelte';
 import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import LaunchedSessions from './LaunchedSessions.svelte';
+import SubagentSessions from './SubagentSessions.svelte';
+import { liveSubagents, subagentRows } from '../subagentGroup';
 import Markdown from './Markdown.svelte';
 import { inInternalTurn, withoutInternalTurns } from '../internalTurns';
 import { groupNotifications, inNotificationTurn, isNotification, isQuietReply } from '../notifications';
@@ -1085,6 +1087,47 @@ const headSessions = $derived(session ? {
 /** What "Delete history" can take with the session: the sessions it launched (a lead only) and its sub-agents. */
 const launchedAlive = $derived(session && lead ? launchedSessions(session, store.app?.sessions ?? []) : []);
 const subagentsAlive = $derived(session ? subagentsOf(session.id, store.app?.sessions ?? []) : []);
+/**
+ * The session's sub-agents as the header's own group (live first, then the ones that ended), and the live ones alone:
+ * the header group is where the reader sees delegated work and jumps to it, and the live ones also decide what the
+ * thread says while its own turn shows nothing (an app notification turn) and what a queued message waits for.
+ */
+// store.subagents is the live list: seeded from the chat payload and kept current by the subagent.start/.end events
+// (the payload alone lags a running turn, which is exactly when the reader needs to see the delegated work).
+const subagentGroups = $derived(subagentRows(store.subagents, store.app?.sessions ?? []));
+const subagentsLive = $derived(liveSubagents(subagentGroups));
+/** Whether the header's sub-agent group is unfolded; another session's header starts folded. */
+let subagentsOpen = $state(false);
+/**
+ * What the queue says it waits for: a turn blocked inside a `task` call delivers its queued prompts only when that
+ * sub-agent finishes, so the row names it instead of promising "when the turn ends" with no reason.
+ */
+const queueHint = $derived(subagentsLive.length > 0 && running
+  ? `waits for ${subagentsLive.length === 1 ? subagentsLive[0]!.name : `${subagentsLive.length} sub-agents`} to finish`
+  : 'runs in order when the turn ends');
+/** The sub-agent card a jump just landed on, so it flashes once instead of leaving the reader hunting for it. */
+let subagentFlash = $state<string | null>(null);
+let subagentFlashTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Teleports to a sub-agent: its card in this thread (scrolling it into view and flashing it), or its own session when the
+ * thread no longer holds a card for it (a history that was cleared, an older app build).
+ */
+async function jumpToSubagent(childId: string): Promise<void> {
+  const card = store.timeline.some((item) => item.kind === 'subagent' && item.childId === childId);
+  if (!card) {
+    void store.selectSession(childId);
+    return;
+  }
+  await tick();
+  const el = document.getElementById(`hl-sa-${childId}`);
+  if (!el) return;
+  pauseFollow();
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  subagentFlash = childId;
+  if (subagentFlashTimer) clearTimeout(subagentFlashTimer);
+  subagentFlashTimer = setTimeout(() => { subagentFlash = null; subagentFlashTimer = null; }, 1800);
+}
 const forgetNote = $derived(lead
   ? `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${lead} opens from the current state of ${lead === 'change master' ? `the change${session?.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${lead} stays.`
   : `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
@@ -1412,9 +1455,10 @@ const kindLabel = $derived(session && !lead && !stage
       </div>
       {#if head}{@render head(session)}{/if}
       <!-- What a lead launched, in a strip under the header. A session that launched nothing adds no row. -->
-      {#if headSessions && (lead ? launchedOpen && headSessions.launched > 0 : headSessions.launched > 0)}
+      {#if (headSessions && (lead ? launchedOpen && headSessions.launched > 0 : headSessions.launched > 0)) || subagentGroups.length > 0}
         <div class="hl-head-sessions">
-          {#if lead}<LaunchedSessions orchestrator={session} part="list" bind:open={launchedOpen} />{:else if session.kind === 'orchestrator'}<LaunchedSessions orchestrator={session} />{/if}
+          {#if lead && launchedOpen && headSessions && headSessions.launched > 0}<LaunchedSessions orchestrator={session} part="list" bind:open={launchedOpen} />{:else if !lead && session?.kind === 'orchestrator' && headSessions && headSessions.launched > 0}<LaunchedSessions orchestrator={session} />{/if}
+          {#if subagentGroups.length > 0}<SubagentSessions rows={subagentGroups} onjump={(childId) => void jumpToSubagent(childId)} bind:open={subagentsOpen} />{/if}
         </div>
       {/if}
       <PlanPanel />
@@ -1602,7 +1646,7 @@ const kindLabel = $derived(session && !lead && !stage
           {:else if item.kind === 'approval'}
             <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
           {:else if item.kind === 'subagent'}
-            <SubagentCard {item} />
+            <SubagentCard {item} flash={subagentFlash === item.childId} />
           {:else if item.kind === 'next'}
             <NextSteps id={item.id} steps={item.steps} />
           {:else if item.kind === 'links' && !coveredLinks.has(item.id)}
@@ -1703,7 +1747,16 @@ const kindLabel = $derived(session && !lead && !stage
           <RelatedSessions refs={relatedAfter.get(LIVE_TURN)!} note={running ? 'Related sessions · this turn so far' : 'Related sessions'} />
         {/if}
 
-        {#if running && !internalTurn && (liveText || rendered.thinking)}
+        {#if running && subagentsLive.length > 0}
+        <!-- The turn's own stream may be hidden (an app notification turn, an internal nudge), but the work it waits on is
+             not: the rail shows this session as busy while it delegates, so the thread says the same thing. -->
+        <div class="hl-sa-wait small" aria-live="polite">
+          <Icon name="git-fork" size={12} />
+          <span>{subagentsLive.length === 1 ? 'Waiting on a sub-agent' : `Waiting on ${subagentsLive.length} sub-agents`} · {subagentsLive.map((row) => row.name).slice(0, 2).join(', ')}{subagentsLive.length > 2 ? ` +${subagentsLive.length - 2}` : ''}</span>
+          <Button size="sm" title="Jump to its card in this thread" onclick={() => void jumpToSubagent(subagentsLive[0]!.info.childId)}>Show</Button>
+        </div>
+      {/if}
+      {#if running && !internalTurn && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
             {#if rendered.thinking && density === 'full'}<Thinking text={rendered.thinking} streaming />{/if}
             {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming />{/if}
@@ -1768,7 +1821,7 @@ const kindLabel = $derived(session && !lead && !stage
               <span class="hl-queue-more">· {store.queueItems.length - 1} more</span>
             {/if}
           </button>
-          <span class="hl-queue-hint ws-faint" title={`Queued messages run in order when the turn ends · ${canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}`}>runs in order when the turn ends · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
+          <span class="hl-queue-hint ws-faint" title={`${queueHint} · ${canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}`}>{queueHint} · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
         </div>
         <div class="hl-queue-list" id="hl-queue-list" role="list" aria-label="Queued messages" bind:this={queueList}
           class:scrolling={queueOpen && queueRowHeight > 0 && store.queueItems.length > QUEUE_ROWS}
@@ -1909,6 +1962,11 @@ const kindLabel = $derived(session && !lead && !stage
 {/snippet}
 
 <style>
+  /* The thread's quiet line for the delegated work a running turn waits on (drawn even when the turn's own stream is
+     hidden, so a session the rail shows as busy never reads as doing nothing). */
+  .hl-sa-wait { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; color: var(--muted); }
+  .hl-sa-wait :global(.hl-icon) { flex: none; }
+
   .hl-metrics-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font: 12px var(--mono); }
   .hl-metrics-facts dt { color: var(--faint); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
   .hl-metrics-facts dd { margin: 0; text-align: right; }
