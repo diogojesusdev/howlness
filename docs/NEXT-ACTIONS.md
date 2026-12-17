@@ -48,6 +48,15 @@ How it stays safe:
 - **Readable before clicking.** A row shows the bold label, the muted hint and where it runs (this session, a new session and
   its preset, a change, a link). Dismiss hides the block for that turn only.
 - Steps in the older shape (`prompt` + `kind: here|session|open`) are converted to actions, and old timeline items still render.
+- **Pinned steps of an OpenSpec change.** For a session tagged with a change (a stage session or the change master), the
+  engine puts up to `PINNED_STEPS_MAX` (2) steps that the change's state calls for in front of the model's own, drops the
+  model's duplicates and stays within `MAX_NEXT_STEPS`; the model's grouped options are kept whole. The steps come from a
+  pure rule table (`features/openspec/next-candidates.ts`) over what may be out of date (`invalidations.ts`: specs and
+  tasks against the code, review.md against the specs, verify.md and the code checks against the code, unpushed work, CI)
+  and what just happened (code edited this turn, a stage finished). It follows the stage gates and the STOP BEFORE APPLY
+  rule. An empty list from the model stays empty. `openspec_status` shows the same facts and ranking ("What may be out of
+  date", "Suggested next"), and `GET /api/scopes/:id/openspec/changes/:change/next-steps` serves them as data
+  (`ChangeNextSteps` in `packages/protocol/src/change-state.ts`).
 
 ## Selecting and running
 

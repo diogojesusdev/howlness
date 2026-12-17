@@ -6,11 +6,45 @@ import {
   describeCapabilityChange,
   isHttpUrl,
   isOpenSpecAction,
+  nextActionKey,
   parseNextAction,
   resolveNextAction,
   type NextAction,
+  type NextStepCandidate,
   type NextStepItem,
 } from '@howlness/protocol';
+
+/** Most steps the app pins in front of the model's own, from the change's state (`next-candidates.ts`). */
+export const PINNED_STEPS_MAX = 2;
+
+/**
+ * Puts the change's top deterministic steps in front of the steps the model offered. The model's grouped steps (the
+ * options of a question it asked) are kept whole, so pins only take the room they leave; a model step that does what a
+ * pin does is dropped, and a pin that repeats one of the model's grouped options is not added.
+ */
+export function pinNextSteps(pins: NextStepCandidate[], steps: NextStepItem[], max = MAX_NEXT_STEPS): { steps: NextStepItem[]; pinned: NextStepItem[] } {
+  const grouped = steps.filter((step) => step.group);
+  const groupedKeys = new Set(grouped.filter((step) => step.action).map((step) => nextActionKey(step.action!)));
+  const room = Math.max(0, Math.min(PINNED_STEPS_MAX, max - grouped.length));
+  const pinned: NextStepItem[] = [];
+  const keys = new Set<string>();
+  for (const pin of pins) {
+    if (pinned.length >= room) break;
+    const key = nextActionKey(pin.action);
+    if (keys.has(key) || groupedKeys.has(key)) continue;
+    keys.add(key);
+    pinned.push({ label: pin.label.slice(0, 60), hint: pin.reason.slice(0, NEXT_STEP_HINT_MAX), prompt: describe(pin.action), action: pin.action });
+  }
+  const rest = steps.filter((step) => step.group || !step.action || !keys.has(nextActionKey(step.action)));
+  let free = max - pinned.length - grouped.length;
+  const kept = rest.filter((step) => {
+    if (step.group) return true;
+    if (free <= 0) return false;
+    free -= 1;
+    return true;
+  });
+  return { steps: [...pinned, ...kept], pinned };
+}
 
 /**
  * Turns what the model passed to `suggest_next_steps` into the steps the UI shows: every step becomes a typed

@@ -323,6 +323,18 @@ export function resolveNextAction(action: NextAction): NextEffect {
   }
 }
 
+/**
+ * Two steps that do the same thing get the same key: the same kind and parameters, and an OpenSpec stage the same
+ * whether it is named by its typed kind (`openspec_apply`) or by `openspec_stage` with its name.
+ */
+export function nextActionKey(action: NextAction): string {
+  const { kind, ...rest } = action as { kind: string } & Record<string, unknown>;
+  const params = Object.keys(rest).sort().map((key) => `${key}=${String(rest[key]).trim().toLowerCase()}`);
+  const stage = (OPENSPEC_STAGE_ACTIONS as Record<string, string>)[kind];
+  if (stage && kind !== 'openspec_next_stage') return ['openspec_stage', `stage=${stage.toLowerCase()}`, ...params].join('|');
+  return [kind, ...params].join('|');
+}
+
 /** The default button label of an action. */
 export const defaultNextLabel = (action: NextAction): string => {
   if (action.kind === 'run_check') return `Run ${action.check}`;

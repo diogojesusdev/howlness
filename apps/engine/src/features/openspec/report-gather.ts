@@ -54,6 +54,23 @@ export function registerReportRoute(server: ApiServer, deps: { scopes: ScopeStor
   });
 }
 
+/** The last report read per scope and change, so the next steps can reuse a recent one instead of asking GitHub again. */
+const recent = new Map<string, { at: number; report: ChangeReport }>();
+const RECENT_MAX = 64;
+
+/** The report of a change read in the last `maxAgeMs`, or null. */
+export function recentReport(scopeId: string, change: string, maxAgeMs: number, now = Date.now()): ChangeReport | null {
+  const hit = recent.get(`${scopeId}\n${change}`);
+  return hit && now - hit.at <= maxAgeMs ? hit.report : null;
+}
+
+function remember(scopeId: string, change: string, report: ChangeReport): void {
+  const key = `${scopeId}\n${change}`;
+  recent.delete(key);
+  recent.set(key, { at: Date.now(), report });
+  if (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value!);
+}
+
 /** Reads GitHub and git for every code repo of a change and builds its report. Never throws for one repo's trouble. */
 export async function gatherReport(sources: ReportSources, scope: Scope, root: string, change: string): Promise<ChangeReport> {
   const schema = readSchema(root);
@@ -113,5 +130,7 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
     facts.set(input.name, found);
   }));
 
-  return buildReport({ detail, checks: checks.checks, branch: repos.branch, repos: repoInputs(repos, storeName, (name) => facts.get(name)!) });
+  const report = buildReport({ detail, checks: checks.checks, branch: repos.branch, repos: repoInputs(repos, storeName, (name) => facts.get(name)!) });
+  remember(scope.id, detail.name, report);
+  return report;
 }

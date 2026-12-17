@@ -1,5 +1,5 @@
-import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus } from '@howlness/protocol';
-import { normalizeNextSteps } from '../next-steps.js';
+import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus } from '@howlness/protocol';
+import { normalizeNextSteps, pinNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import { WEB_TOOLS } from '../web.js';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
@@ -207,7 +207,18 @@ export interface OpenSpecBridge {
   recordDecision?(input: { change?: string; question?: string; decision: string; reason?: string }): Promise<string>;
   /** Records a fix made after the first implementation, for the change's retro (args as the tool got them). */
   recordCorrection?(input: { change?: string; args: Record<string, unknown> }): Promise<string>;
+  /** For a session tagged with a change: the ranked steps its state calls for (`next-candidates.ts`), pinned by `suggest_next_steps`. */
+  nextSteps?(): Promise<NextStepCandidate[]>;
 }
+
+/** How long `suggest_next_steps` waits for the change's own steps before it shows the model's alone. */
+const NEXT_STEPS_PIN_TIMEOUT_MS = 5000;
+
+const withinMs = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise<T>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('timed out')), ms);
+  timer.unref?.();
+  promise.then(resolve, reject).finally(() => clearTimeout(timer));
+});
 
 /**
  * A memory of compact notes kept for the sessions of one repo or folder, shown
@@ -484,10 +495,15 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           host.suggestNextSteps([]);
           return text('Next-step check complete. No buttons were shown.');
         }
-        const { steps, errors } = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true });
-        if (steps.length) host.suggestNextSteps(steps);
-        if (!steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'pass a steps array (it can be empty)'}.`);
-        return text(`${steps.length} next step${steps.length === 1 ? '' : 's'} shown as buttons under your reply.${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}`);
+        const normalized = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true });
+        const { errors } = normalized;
+        if (!normalized.steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'pass a steps array (it can be empty)'}.`);
+        // A session of an OpenSpec change gets the steps its state calls for in front of its own (never instead of them).
+        const pins = host.openspec?.nextSteps ? await withinMs(host.openspec.nextSteps(), NEXT_STEPS_PIN_TIMEOUT_MS).catch(() => []) : [];
+        const { steps, pinned } = pinNextSteps(pins, normalized.steps);
+        host.suggestNextSteps(steps);
+        const added = pinned.length ? ` The app added ${pinned.map((step) => `"${step.label}"`).join(', ')} first, from the change's state.` : '';
+        return text(`${steps.length} next step${steps.length === 1 ? '' : 's'} shown as buttons under your reply.${added}${errors.length ? ` Dropped: ${errors.join('; ')}.` : ''}`);
       },
     },
     {

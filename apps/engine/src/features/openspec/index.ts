@@ -27,6 +27,7 @@ import { RelatedPrTracker } from './related-prs.js';
 import { registerRelatedPrRoutes } from './related-pr-routes.js';
 import type { PrStanding } from '../../github.js';
 import { gatherReport, registerReportRoute } from './report-gather.js';
+import { changeNextSteps, registerNextStepsRoute } from './next-steps-gather.js';
 import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
 import { ENV_RUNBOOK_STAGE } from './env-stage.js';
@@ -202,6 +203,7 @@ export function registerOpenSpec(
         scope: () => deps.scopes.get(record.scopeId),
         sessionId: record.id,
         change: record.openspec?.change ?? null,
+        stage: record.openspec?.stage ?? null,
         lead: leadRole(record),
         stages: () => state.stages(record.scopeId),
         changeLog,
@@ -240,7 +242,12 @@ export function registerOpenSpec(
         const checks = await runner.checks(scope, root, schema, tag.change);
         const changeLogged = await changeLog(scope, root, tag.change).catch(() => null);
         const env = await envSummaries?.summary(scope.id, tag.change).catch(() => '');
-        digest = changeDigest({ detail, checks: checks.checks, code: checks.code, self: coordinator.id, log: changeLogged, env });
+        // What the finished stage left out of date, and what that calls for next, as the change master sees it.
+        const steps = await changeNextSteps({ runner }, scope, root, tag.change, { detail, checks, event: tag.stage ? { kind: 'stage_finished', stage: tag.stage } : null }).catch(() => null);
+        digest = changeDigest({
+          detail, checks: checks.checks, code: checks.code, self: coordinator.id, log: changeLogged, env,
+          invalidations: steps?.invalidations ?? null, reposRead: steps?.reposRead ?? false, candidates: steps?.candidates ?? null,
+        });
       } catch {
         // The change was archived or removed meanwhile: the report still goes out.
       }
@@ -302,6 +309,7 @@ export function registerOpenSpec(
   });
   registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
   registerReportRoute(server, { scopes: deps.scopes, detector, sources: reportSources });
+  registerNextStepsRoute(server, { scopes: deps.scopes, detector, sources: { runner, report: (scope, root, change) => gatherReport(reportSources, scope, root, change) } });
   registerRelatedPrRoutes(server, {
     scopes: deps.scopes,
     detector,

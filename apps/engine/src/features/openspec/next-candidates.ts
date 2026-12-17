@@ -1,0 +1,173 @@
+import { nextActionKey, type ChangeDetail, type CheckState, type Invalidation, type NextAction, type NextStepCandidate, type NextStepEvent } from '@howlness/protocol';
+import { MERGED_CHECK } from './stages.js';
+
+/**
+ * The rule table of a change's next steps: from where the change stands (step, stage buttons, tasks, review), its code
+ * checks, what may be out of date (`invalidations.ts`) and what just happened, the typed `suggest_next_steps` actions
+ * worth offering, best first, each with a one-line reason. Pure and deterministic: the same state gives the same list.
+ *
+ * It follows the stage gates the engine already enforces (a step is offered only when its stage button can start) and
+ * `APPLY_NEEDS_THE_USER`: while the change is in its Propose step nothing that builds it (Apply, Update change, the
+ * code checks) is offered. The desktop's change-master chips (`suggestedPrompts.ts`) rank the same states for typed
+ * prompts; this is the engine's typed counterpart, and both read the same stage buttons.
+ */
+
+/** Who is asking: the change master (no stage), or a stage session (`stage` names it). */
+export type CandidateRole = 'change master' | 'stage';
+
+export interface CandidateInput {
+  /** The asking session's stage, or null for the change master. */
+  stage: string | null;
+  role: CandidateRole;
+  detail: Pick<ChangeDetail, 'step' | 'archived' | 'actions' | 'review' | 'reviewGate' | 'reviewOverride' | 'taskList' | 'tasks' | 'artifacts'>
+    & Partial<Pick<ChangeDetail, 'next'>>;
+  checks: CheckState[];
+  invalidations: Invalidation[];
+  lastEvent?: NextStepEvent | null;
+}
+
+/** Stages that write the change's code: their sessions can commit, push and fix CI themselves. */
+const CODE_WRITERS = new Set(['Apply', 'Update change', 'Code quality']);
+/** Stages whose code edits are the plan being carried out, not a departure from it. */
+const PLANNED_EDITORS = new Set(['Apply', 'Update change', 'Code quality']);
+
+const S = {
+  updateChange: 100,
+  ciFailing: 90,
+  editedOutsidePlan: 88,
+  staleCheck: 80,
+  verifyMissing: 72,
+  neverCheckDone: 70,
+  continueApply: 65,
+  reverify: 58,
+  neverCheckOpen: 50,
+  review: 60,
+  reviewInApply: 45,
+  commit: 40,
+  next: 35,
+  openPr: 30,
+  // Boosts from what just happened.
+  boost: 15,
+} as const;
+
+/** The action that starts a code check: the merged check and custom checks go by stage name. */
+export function checkAction(name: string): NextAction {
+  switch (name) {
+    case 'Code review': return { kind: 'openspec_code_review' };
+    case 'Code quality': return { kind: 'openspec_code_quality' };
+    case 'SonarQube': return { kind: 'openspec_sonarqube' };
+    case MERGED_CHECK:
+    default: return { kind: 'openspec_stage', stage: name };
+  }
+}
+
+export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
+  const { detail, checks, invalidations, stage, role } = input;
+  const event = input.lastEvent ?? null;
+  if (detail.archived) return [];
+  const out: NextStepCandidate[] = [];
+  const add = (action: NextAction, label: string, reason: string, score: number) => out.push({ action, label, reason, score });
+  const action = (name: string) => detail.actions.find((item) => item.name === name) ?? null;
+  /** The stage button can start now (gates open, not already running). */
+  const can = (name: string) => {
+    const found = action(name);
+    return !!found && found.enabled && !found.running;
+  };
+  const stale = (artifact: Invalidation['artifact']) => invalidations.filter((fact) => fact.artifact === artifact && fact.state === 'stale');
+  const tasks = detail.taskList ? { done: detail.taskList.done, total: detail.taskList.total } : detail.tasks;
+  const open = tasks ? Math.max(0, tasks.total - tasks.done) : 0;
+  const allDone = !!tasks && tasks.total > 0 && open === 0;
+  const finished = event?.kind === 'stage_finished' ? event.stage : null;
+  const own = (name: string) => stage === name;
+
+  // The Propose step plans the change: only the review of the plan is offered (STOP BEFORE APPLY).
+  if (detail.step === 'Propose') {
+    const review = stale('review')[0];
+    if (review && can('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.review + (finished === 'Propose' ? S.boost : 0));
+    else if (!detail.review && hasArtifact(detail, 'review') && hasArtifact(detail, 'proposal', true) && can('Review') && !own('Review')) {
+      add({ kind: 'openspec_review' }, 'Start Review', 'The proposal is written and has not been reviewed yet.', S.review + (finished === 'Propose' ? S.boost : 0));
+    }
+    return rank(out);
+  }
+
+  // 1. The code moved on from the plan: the specs may need to follow.
+  const specs = stale('specs');
+  if (specs.length && can('Update change') && !own('Update change')) {
+    const editedNow = event?.kind === 'code_edited';
+    add({ kind: 'openspec_update_change' }, 'Update change', specs.length === 1 ? specs[0]!.cause : `The code changed after the specs in ${specs.map((fact) => fact.repo).join(', ')}: they may need Update change.`, S.updateChange + (editedNow ? S.boost : 0));
+  } else if (event?.kind === 'code_edited' && !PLANNED_EDITORS.has(event.stage ?? stage ?? '') && tasks && tasks.done > 0 && can('Update change')) {
+    // Code edited outside Apply while the tasks are still open: the times cannot tell yet, the event can.
+    add({ kind: 'openspec_update_change' }, 'Update change', 'This turn changed code outside Apply: the specs and tasks may need to follow.', S.editedOutsidePlan);
+  }
+
+  // 2. A failing CI comes before anything else that needs the code to be right.
+  for (const fact of stale('ci')) {
+    const boost = event?.kind === 'ci_changed' || event?.kind === 'pushed' ? S.boost : 0;
+    if (role === 'stage' && CODE_WRITERS.has(stage ?? '')) {
+      add({ kind: 'send_prompt', prompt: `${fact.cause} Read the failing checks, fix what this change broke, and report what you changed. Do not push before I confirm.` }, `Fix CI in ${fact.repo}`, fact.cause, S.ciFailing + boost);
+    } else if (role === 'change master') {
+      add({ kind: 'send_prompt', prompt: `${fact.cause} Find out why, and delegate the fix to the session that fits (the Apply session for a code failure).` }, `Fix CI in ${fact.repo}`, fact.cause, S.ciFailing + boost);
+    }
+  }
+
+  // 3. Code checks that are out of date, or never ran.
+  const checkBoost = event?.kind === 'code_edited' || finished === 'Apply' || finished === 'Update change' ? S.boost : 0;
+  for (const check of checks) {
+    if (!check.enabled || check.running || own(check.name) || (check.stages ?? []).some(own)) continue;
+    if (check.run.kind === 'stale') add(checkAction(check.name), `Run ${check.name}`, `The code changed after ${check.name} last ran.`, S.staleCheck + checkBoost);
+    else if (check.run.kind === 'never') add(checkAction(check.name), `Run ${check.name}`, `${check.name} has not run on this change yet.`, (allDone ? S.neverCheckDone : S.neverCheckOpen) + checkBoost);
+  }
+
+  // 4. The implementation itself: open tasks, a missing or outdated verify.md.
+  if (!own('Apply') && can('Apply')) {
+    if (open > 0) {
+      const started = (tasks?.done ?? 0) > 0;
+      add({ kind: 'openspec_apply' }, started ? `Continue Apply (${open} left)` : 'Start Apply', started ? `${open} of ${tasks!.total} tasks are still open.` : 'The plan is reviewed and no task is done yet.', S.continueApply);
+    } else if (allDone && hasArtifact(detail, 'verify') && !hasArtifact(detail, 'verify', true)) {
+      add({ kind: 'openspec_apply' }, 'Verify the change', 'Every task is ticked but verify.md is not written yet: Apply verifies the change.', S.verifyMissing);
+    } else if (allDone && stale('verify').length) {
+      add({ kind: 'openspec_apply' }, 'Re-verify', stale('verify')[0]!.cause, S.reverify);
+    }
+  }
+
+  // 5. The review no longer covers the specs (after Update change, say).
+  const review = stale('review')[0];
+  if (review && can('Review') && !own('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.reviewInApply + (finished === 'Update change' ? S.boost : 0));
+
+  // 6. Work that is not on the remote: only a session that writes the code commits it.
+  const push = stale('push');
+  if (push.length && role === 'stage' && CODE_WRITERS.has(stage ?? '')) {
+    add({ kind: 'commit_and_push' }, 'Commit and push', push.map((fact) => fact.cause).join(' '), S.commit + (allDone ? S.boost : 0));
+  }
+
+  // 7. Shipping: once nothing above is due, the pull request, then Sync and Archive.
+  const due = out.some((item) => item.score >= S.reverify);
+  // Work not pushed yet is what Open PR pushes; anything else out of date comes first.
+  const outOfDate = invalidations.some((fact) => fact.state === 'stale' && fact.artifact !== 'push');
+  if (allDone && !due && !outOfDate && can('Open PR') && !own('Open PR')) add({ kind: 'openspec_open_pr' }, 'Open PR', 'Every task is ticked and nothing is out of date.', S.openPr + (event?.kind === 'pushed' ? S.boost : 0));
+  const next = detail.next;
+  if (next && next.enabled && (next.name === 'Sync' || next.name === 'Archive') && !due && !own(next.name)) {
+    add({ kind: 'openspec_next_stage' }, next.name === 'Sync' ? 'Sync specs' : 'Archive change', `${next.text}: it is the change's next step.`, S.next);
+  }
+  return rank(out);
+}
+
+function hasArtifact(detail: Pick<ChangeDetail, 'artifacts'>, id: string, present = false): boolean {
+  const found = detail.artifacts.find((artifact) => artifact.id === id);
+  return !!found && (!present || found.present);
+}
+
+/** Best first (stable for equal scores), one step per action. */
+function rank(list: NextStepCandidate[]): NextStepCandidate[] {
+  const seen = new Set<string>();
+  return list
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => b.item.score - a.item.score || a.index - b.index)
+    .map(({ item }) => item)
+    .filter((item) => {
+      const key = nextActionKey(item.action);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}

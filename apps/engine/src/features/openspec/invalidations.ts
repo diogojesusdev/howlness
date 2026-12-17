@@ -1,0 +1,176 @@
+import type { ArtifactInfo, ChangeDetail, CheckState, CodeChange, Invalidation, ReportRepo, SessionSummary } from '@howlness/protocol';
+import { CHANGE_SLACK_MS, lastFinishedRuns } from './checks.js';
+
+/**
+ * What may be out of date in a change: per artifact (and per code repo where that matters) a fact that is `fresh`,
+ * `stale` or `unknown`, with the cause in one sentence. Pure: `next-steps-gather.ts` reads the file times, the code
+ * changes and the repos' report, this compares them. Like the code checks (`checks.ts`), a thing is out of date when
+ * what it depends on changed after it was last made, with `CHANGE_SLACK_MS` for writes that land just after a turn.
+ *
+ * The facts are deliberately few and checkable: no "local environment older than the code" (the stacks hot-reload),
+ * and the specs-against-code fact is a heuristic, so it says "may".
+ */
+
+/** Artifacts that are not the plan itself: review.md judges it, verify.md checks the code against it. */
+const NOT_PLANNING = new Set(['review', 'verify']);
+/** Stages whose finished run brings the plan and the code back in line (Code quality only tidies, it changes no behaviour). */
+const RECONCILING_STAGES = ['Update change', 'Code quality'];
+
+export interface InvalidationInput {
+  detail: Pick<ChangeDetail, 'step' | 'archived' | 'artifacts' | 'sessions' | 'taskList' | 'tasks'>
+    & Partial<Pick<ChangeDetail, 'documents'>>;
+  /** When each file of the change last changed (ms since the epoch), keyed by its path as `detail.artifacts` gives it. */
+  fileTimes: Record<string, number>;
+  /** When the code of each place (target repo, or the folder itself) last changed. */
+  code: CodeChange[];
+  checks: CheckState[];
+  /** The code repos' report (pull request, CI, local work), when it was read. */
+  repos?: ReportRepo[] | null;
+}
+
+const iso = (ms: number | null | undefined): string | null => (ms ? new Date(ms).toISOString() : null);
+const clock = (ms: number): string => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** The newest time of the given files, or 0 when none of them has one. */
+const newest = (paths: string[], times: Record<string, number>): number => paths.reduce((max, file) => Math.max(max, times[file] ?? 0), 0);
+
+/** The files of an artifact; a review.md or verify.md the schema does not declare is still found among the documents. */
+function artifactPaths(detail: InvalidationInput['detail'], id: string): string[] {
+  const own = detail.artifacts.find((artifact) => artifact.id === id)?.paths ?? [];
+  if (own.length) return own;
+  const file = `${id}.md`;
+  return (detail.documents ?? []).filter((doc) => doc.name === file).map((doc) => doc.path);
+}
+
+const planningPaths = (artifacts: ArtifactInfo[], options: { tasks: boolean }): string[] => artifacts
+  .filter((artifact) => !NOT_PLANNING.has(artifact.id) && (options.tasks || artifact.id !== 'tasks'))
+  .flatMap((artifact) => artifact.paths);
+
+const codeMs = (place: CodeChange): number | null => (place.changedAt ? Date.parse(place.changedAt) || null : null);
+
+const lastRunOf = (sessions: SessionSummary[], stages: string[]): number => {
+  const last = lastFinishedRuns(sessions);
+  return stages.reduce((max, stage) => Math.max(max, last.get(stage)?.at ?? 0), 0);
+};
+
+const runningStage = (sessions: SessionSummary[], stages: string[]): string | null => sessions
+  .find((session) => !session.archivedAt && stages.includes(session.openspec?.stage ?? '') && (session.state === 'running' || session.state === 'needs'))
+  ?.openspec?.stage ?? null;
+
+/** The facts of one change, in a fixed order: specs, review, verify, code checks, then per repo push and CI. */
+export function changeInvalidations(input: InvalidationInput): Invalidation[] {
+  const { detail, fileTimes, code, checks } = input;
+  if (detail.archived) return [];
+  const facts: Invalidation[] = [];
+  const tasks = detail.taskList ? { done: detail.taskList.done, total: detail.taskList.total } : detail.tasks;
+  const allDone = !!tasks && tasks.total > 0 && tasks.done === tasks.total;
+  const verifyPaths = artifactPaths(detail, 'verify');
+  const verifyAt = newest(verifyPaths, fileTimes);
+
+  // 1. The specs and tasks against the code. Only once the tasks are all ticked: while they are open, newer code is
+  // Apply doing its job. verify.md counts as the plan's confirmation, a finished Update change or Code quality too.
+  if (detail.step !== 'Propose' && allDone) {
+    const planAt = newest(planningPaths(detail.artifacts, { tasks: true }), fileTimes);
+    const reconciledAt = Math.max(planAt, verifyAt, lastRunOf(detail.sessions, RECONCILING_STAGES));
+    const busy = runningStage(detail.sessions, RECONCILING_STAGES);
+    for (const place of code) {
+      const at = codeMs(place);
+      if (place.error || !at) {
+        facts.push({ artifact: 'specs', state: 'unknown', cause: `When the code in ${place.name} last changed could not be read${place.error ? `: ${place.error}` : ''}.`, since: null, repo: place.name });
+      } else if (busy) {
+        facts.push({ artifact: 'specs', state: 'unknown', cause: `${busy} is running: compare once it finishes.`, since: null, repo: place.name });
+      } else if (at > reconciledAt + CHANGE_SLACK_MS) {
+        facts.push({
+          artifact: 'specs',
+          state: 'stale',
+          cause: `The code in ${place.name} changed (${place.what ?? 'last change'}, ${clock(at)}) after the delta specs and tasks.md were last updated (${reconciledAt ? clock(reconciledAt) : 'never'}): they may need Update change.`,
+          since: iso(at),
+          repo: place.name,
+        });
+      } else {
+        facts.push({ artifact: 'specs', state: 'fresh', cause: `Nothing in ${place.name} changed after the delta specs and tasks.md were last updated.`, since: iso(reconciledAt), repo: place.name });
+      }
+    }
+  }
+
+  // 2. review.md against what it reviewed (tasks.md is left out: Review writes it and Apply ticks it).
+  const reviewPaths = artifactPaths(detail, 'review');
+  const reviewFile = newest(reviewPaths, fileTimes);
+  if (reviewFile) {
+    const reviewedAt = Math.max(reviewFile, lastRunOf(detail.sessions, ['Review']));
+    const reviewed = detail.artifacts.filter((artifact) => !NOT_PLANNING.has(artifact.id) && artifact.id !== 'tasks' && artifact.paths.length);
+    const changed = reviewed
+      .map((artifact) => ({ id: artifact.id, at: newest(artifact.paths, fileTimes) }))
+      .filter((item) => item.at > reviewedAt + CHANGE_SLACK_MS);
+    if (runningStage(detail.sessions, ['Review'])) {
+      facts.push({ artifact: 'review', state: 'unknown', cause: 'Review is running: review.md is being rewritten.', since: null });
+    } else if (changed.length) {
+      const at = Math.max(...changed.map((item) => item.at));
+      facts.push({
+        artifact: 'review',
+        state: 'stale',
+        cause: `${changed.map((item) => item.id).join(', ')} changed (${clock(at)}) after review.md was written (${clock(reviewedAt)}): the review may not cover the current specs.`,
+        since: iso(at),
+      });
+    } else {
+      facts.push({ artifact: 'review', state: 'fresh', cause: 'Nothing it reviewed changed after review.md was written.', since: iso(reviewedAt) });
+    }
+  }
+
+  // 3. verify.md against the code, per place.
+  if (verifyAt) {
+    for (const place of code) {
+      const at = codeMs(place);
+      if (place.error || !at) continue;
+      facts.push(at > verifyAt + CHANGE_SLACK_MS
+        ? { artifact: 'verify', state: 'stale', cause: `The code in ${place.name} changed (${clock(at)}) after verify.md was written (${clock(verifyAt)}).`, since: iso(at), repo: place.name }
+        : { artifact: 'verify', state: 'fresh', cause: `verify.md is newer than the code in ${place.name}.`, since: iso(verifyAt), repo: place.name });
+    }
+  }
+
+  // 4. The code checks, as the Checks strip already computes them; a check that never ran is not out of date.
+  for (const check of checks) {
+    const run = check.run;
+    if (run.kind === 'stale') {
+      facts.push({ artifact: 'code-check', name: check.name, state: 'stale', cause: `The code changed (${run.sources.join(', ') || 'a repo'}) after ${check.name} last ran.`, since: run.changedAt });
+    } else if (run.kind === 'fresh') {
+      facts.push({ artifact: 'code-check', name: check.name, state: 'fresh', cause: `Nothing changed after ${check.name} last ran.`, since: run.at });
+    }
+  }
+
+  // 5. Per repo: local work not on the remote, and the CI of an open pull request.
+  const repos = input.repos ?? null;
+  if (repos) {
+    for (const repo of repos) {
+      const local = repo.local;
+      if (local) {
+        const bits = [local.changed ? `${plural(local.changed, 'uncommitted file')}` : '', local.unpushed ? `${plural(local.unpushed, 'commit')} not pushed` : ''].filter(Boolean);
+        facts.push(bits.length
+          ? { artifact: 'push', state: 'stale', cause: `${repo.name}: ${bits.join(', ')}.`, since: null, repo: repo.name }
+          : { artifact: 'push', state: 'fresh', cause: `${repo.name}: everything is committed and pushed.`, since: null, repo: repo.name });
+      }
+      const pr = repo.pr;
+      if (!pr || pr.state !== 'OPEN') continue;
+      if (repo.failingChecks.length) {
+        facts.push({ artifact: 'ci', state: 'stale', cause: `CI fails on #${pr.number} in ${repo.name}: ${repo.failingChecks.slice(0, 3).join(', ')}${repo.failingChecks.length > 3 ? ` +${repo.failingChecks.length - 3}` : ''}.`, since: null, repo: repo.name });
+      } else if (repo.pendingChecks) {
+        facts.push({ artifact: 'ci', state: 'unknown', cause: `CI is still running on #${pr.number} in ${repo.name} (${repo.pendingChecks} pending).`, since: null, repo: repo.name });
+      } else {
+        facts.push({ artifact: 'ci', state: 'fresh', cause: `CI passes on #${pr.number} in ${repo.name}.`, since: null, repo: repo.name });
+      }
+    }
+  } else {
+    // Without the report, git still says what is not committed.
+    for (const place of code) {
+      if (place.dirty) facts.push({ artifact: 'push', state: 'stale', cause: `${place.name}: ${plural(place.dirty, 'uncommitted file')}.`, since: place.changedAt, repo: place.name });
+    }
+  }
+  return facts;
+}
+
+/** The facts worth naming: stale ones first, then the ones that could not be told. */
+export const attentionFacts = (facts: Invalidation[]): Invalidation[] => [
+  ...facts.filter((fact) => fact.state === 'stale'),
+  ...facts.filter((fact) => fact.state === 'unknown'),
+];

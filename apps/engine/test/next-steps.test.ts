@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NEXT_ACTION_KINDS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, nextActionJsonSchema, parseNextAction, resolveNextAction } from '@howlness/protocol';
-import { normalizeNextSteps } from '../src/next-steps.js';
+import { MAX_NEXT_STEPS, NEXT_ACTION_KINDS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, nextActionJsonSchema, nextActionKey, parseNextAction, resolveNextAction, type NextStepCandidate, type NextStepItem } from '@howlness/protocol';
+import { normalizeNextSteps, pinNextSteps } from '../src/next-steps.js';
 
 describe('next-step action registry', () => {
   it('accepts every kind with its required params and drops unknown ones', () => {
@@ -42,6 +42,13 @@ describe('next-step action registry', () => {
     expect(resolveNextAction({ kind: 'open_pr', draft: true, title: 'T' })).toMatchObject({ type: 'message' });
     expect(resolveNextAction({ kind: 'run_check', check: 'verify' })).toMatchObject({ type: 'message' });
     expect(resolveNextAction({ kind: 'openspec_stage', stage: 'apply' })).toEqual({ type: 'stage', stage: 'apply' });
+  });
+
+  it('gives a stage the same key whether it is named by kind or by stage name', () => {
+    expect(nextActionKey({ kind: 'openspec_apply' })).toBe(nextActionKey({ kind: 'openspec_stage', stage: 'apply' }));
+    expect(nextActionKey({ kind: 'openspec_update_change' })).toBe(nextActionKey({ kind: 'openspec_stage', stage: 'Update change' }));
+    expect(nextActionKey({ kind: 'openspec_next_stage' })).not.toBe(nextActionKey({ kind: 'openspec_stage', stage: 'next' }));
+    expect(nextActionKey({ kind: 'run_check', check: 'test' })).not.toBe(nextActionKey({ kind: 'run_check', check: 'lint' }));
   });
 
   it('generates a schema that lists every kind and its params', () => {
@@ -152,5 +159,37 @@ describe('openspec actions', () => {
     expect(resolveNextAction({ kind: 'openspec_code_quality' })).toEqual({ type: 'stage', stage: 'Code quality' });
     expect(resolveNextAction({ kind: 'openspec_open_pr', change: 'c' })).toEqual({ type: 'stage', stage: 'Open PR', change: 'c' });
     expect(resolveNextAction({ kind: 'openspec_next_stage' })).toEqual({ type: 'stage_next' });
+  });
+});
+
+describe('pinNextSteps', () => {
+  const pin = (label: string, action: NextStepCandidate['action'], score = 50): NextStepCandidate => ({ label, action, reason: `${label} because.`, score });
+  const step = (label: string, action: NextStepItem['action'], group?: string): NextStepItem => ({ label, prompt: label, action, ...(group ? { group } : {}) });
+
+  it('puts the top two state steps first and drops the model\'s duplicate of one', () => {
+    const { steps, pinned } = pinNextSteps(
+      [pin('Update change', { kind: 'openspec_update_change' }), pin('Run Code Review', { kind: 'openspec_stage', stage: 'Code Review' }), pin('Open PR', { kind: 'openspec_open_pr' })],
+      [step('Update the specs', { kind: 'openspec_stage', stage: 'Update change' }), step('Run tests', { kind: 'run_check', check: 'test' }), step('Commit', { kind: 'commit_and_push' })],
+    );
+    expect(pinned.map((item) => item.label)).toEqual(['Update change', 'Run Code Review']);
+    expect(steps.map((item) => item.label)).toEqual(['Update change', 'Run Code Review', 'Run tests', 'Commit']);
+    expect(steps[0]).toMatchObject({ hint: 'Update change because.', action: { kind: 'openspec_update_change' } });
+    expect(steps.length).toBeLessThanOrEqual(MAX_NEXT_STEPS);
+  });
+
+  it('keeps the options of the model\'s own question whole and pins only into the room left', () => {
+    const options = [step('Use Postgres', { kind: 'send_prompt', prompt: 'pg' }, 'db'), step('Use SQLite', { kind: 'send_prompt', prompt: 'sqlite' }, 'db'), step('Use both', { kind: 'send_prompt', prompt: 'both' }, 'db')];
+    const { steps } = pinNextSteps([pin('Update change', { kind: 'openspec_update_change' }), pin('Re-run Review', { kind: 'openspec_review' })], [...options, step('Other', { kind: 'run_check', check: 'lint' })]);
+    expect(steps.map((item) => item.label)).toEqual(['Update change', 'Use Postgres', 'Use SQLite', 'Use both']);
+    const full = pinNextSteps([pin('Update change', { kind: 'openspec_update_change' })], [...options, step('Fourth', { kind: 'send_prompt', prompt: '4' }, 'db')]);
+    expect(full.pinned).toEqual([]);
+    expect(full.steps).toHaveLength(4);
+  });
+
+  it('does not pin a step that repeats one of the model\'s grouped options, and passes the model\'s steps through with no pins', () => {
+    const grouped = [step('Apply now', { kind: 'openspec_apply' }, 'go'), step('Wait', { kind: 'send_prompt', prompt: 'wait' }, 'go')];
+    expect(pinNextSteps([pin('Start Apply', { kind: 'openspec_stage', stage: 'Apply' })], grouped).pinned).toEqual([]);
+    const own = [step('A', { kind: 'run_check', check: 'lint' })];
+    expect(pinNextSteps([], own).steps).toEqual(own);
   });
 });

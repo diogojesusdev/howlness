@@ -11,6 +11,7 @@ import { parseRemote, originOf, repoTargetKey, repoTargetName, type ChangeRef, t
 import { readSchema } from './schema.js';
 import { correctionError, correctionOf, CORRECTION_TOOL_RESULT, DECISION_TOOL_RESULT, matchQuestion, type OpenSpecLog } from './log.js';
 import { visibleStages, type StageDef } from './stages.js';
+import { changeNextSteps, turnEvent } from './next-steps-gather.js';
 
 /**
  * What a session in an OpenSpec root can do through `openspec_status` and
@@ -26,10 +27,17 @@ const JIRA_KEY = /^[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}$/;
 export class TurnTracker {
   #turn = new Map<string, string>();
   #claimed = new Map<string, string>();
+  #startedAt = new Map<string, number>();
 
   /** A turn of `sessionId` started (`run.start`). */
-  started(sessionId: string, runId: string): void {
+  started(sessionId: string, runId: string, at = Date.now()): void {
     this.#turn.set(sessionId, runId);
+    this.#startedAt.set(sessionId, at);
+  }
+
+  /** When the session's current (or last) turn started (ms), or null before its first one. */
+  startedAt(sessionId: string): number | null {
+    return this.#startedAt.get(sessionId) ?? null;
   }
 
   /**
@@ -57,6 +65,7 @@ export class TurnTracker {
   forget(sessionId: string): void {
     this.#turn.delete(sessionId);
     this.#claimed.delete(sessionId);
+    this.#startedAt.delete(sessionId);
   }
 }
 
@@ -72,6 +81,8 @@ export function openspecBridge(deps: {
   sessionId: string;
   /** Its tag: the default change of both tools. */
   change: string | null;
+  /** The stage of its tag (null for the change master and untagged sessions). */
+  stage?: string | null;
   /** The role of the session the tools belong to: the orchestrator may reach the change masters. */
   lead?: LeadRole | null;
   /** Every stage the folder can run, custom ones included (default: the built-ins). */
@@ -114,6 +125,19 @@ export function openspecBridge(deps: {
     change: deps.change,
     stages: stageList().map((stage) => stage.name),
 
+    ...(deps.change ? {
+      async nextSteps() {
+        const { scope, root, schema } = where();
+        const change = deps.change!;
+        const stage = deps.stage ?? null;
+        const detail = await deps.runner.detail(scope, root, schema, change);
+        const checks = await deps.runner.checks(scope, root, schema, detail.name);
+        const self = detail.sessions.find((session) => session.id === deps.sessionId) ?? null;
+        const event = turnEvent({ self, stage, turnStartedAt: deps.turns.startedAt(deps.sessionId), code: checks.code, sessions: detail.sessions });
+        return (await changeNextSteps({ runner: deps.runner }, scope, root, detail.name, { stage, event, detail, checks })).candidates;
+      },
+    } : {}),
+
     async status({ change }) {
       try {
         const { scope, root, schema } = where();
@@ -140,7 +164,13 @@ export function openspecBridge(deps: {
         const related = deps.related
           ? await deps.related.tracker.read(scope.id, detail.name).then((value) => relatedPrsText(value.prs), () => '')
           : '';
-        return changeDigest({ detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env, report, related });
+        // Ranked for the asking session's stage when it asks about its own change, else as the change master sees it.
+        const stage = detail.name === deps.change ? deps.stage ?? null : null;
+        const steps = await changeNextSteps({ runner: deps.runner }, scope, root, detail.name, { stage, detail, checks }).catch(() => null);
+        return changeDigest({
+          detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env, report, related,
+          invalidations: steps?.invalidations ?? null, reposRead: steps?.reposRead ?? false, candidates: steps?.candidates ?? null,
+        });
       } catch (error) {
         return `Could not read the OpenSpec state: ${error instanceof Error ? error.message : String(error)}`;
       }

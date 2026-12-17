@@ -1,4 +1,5 @@
-import type { ChangeDetail, ChangeLog, ChangeSummary, CheckState, CodeChange, ReviewVerdict, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeLog, ChangeSummary, CheckState, CodeChange, Invalidation, NextStepCandidate, ReviewVerdict, SessionSummary } from '@howlness/protocol';
+import { attentionFacts } from './invalidations.js';
 import { stateKind } from './stages.js';
 
 /**
@@ -61,6 +62,30 @@ export function sessionLine(session: SessionSummary, self: string | null): strin
 }
 
 const LOG_SHOWN = 6;
+const FACTS_SHOWN = 6;
+const STEPS_SHOWN = 4;
+const FACT_LABEL: Record<Invalidation['artifact'], string> = { specs: 'specs + tasks', review: 'review.md', verify: 'verify.md', 'code-check': 'check', push: 'not pushed', ci: 'CI' };
+
+/** "What may be out of date": the stale and undecidable facts (invalidations.ts), or one line saying nothing is. */
+export function invalidationLines(facts: Invalidation[] | null | undefined, reposRead = true): string[] {
+  if (!facts) return [];
+  const shown = attentionFacts(facts);
+  const compared = `specs, review, verify, code checks${reposRead ? ', push and CI' : ' and uncommitted work (pull requests and CI were not read)'}`;
+  if (!shown.length) return [`What may be out of date: nothing found (${compared} compared).`];
+  const lines = shown.slice(0, FACTS_SHOWN).map((fact) => {
+    const what = `${FACT_LABEL[fact.artifact]}${fact.name ? ` ${fact.name}` : ''}${fact.repo && fact.artifact !== 'push' && fact.artifact !== 'ci' ? ` (${fact.repo})` : ''}`;
+    return `- ${fact.state === 'stale' ? '✗' : '?'} ${what}: ${oneLine(fact.cause, 220)}`;
+  });
+  return [`What may be out of date (from file, commit and run times; ${compared} compared):\n${lines.join('\n')}${shown.length > FACTS_SHOWN ? `\n- … ${shown.length - FACTS_SHOWN} more` : ''}`];
+}
+
+/** "Suggested next": the rule table's steps (next-candidates.ts), best first; the app pins the top ones under replies. */
+export function candidateLines(candidates: NextStepCandidate[] | null | undefined): string[] {
+  if (!candidates) return [];
+  if (!candidates.length) return ['Suggested next: nothing the state calls for right now.'];
+  const lines = candidates.slice(0, STEPS_SHOWN).map((item) => `- ${item.label} (\`${item.action.kind}\`${'stage' in item.action && item.action.kind === 'openspec_stage' ? ` ${item.action.stage}` : ''}): ${oneLine(item.reason, 200)}`);
+  return [`Suggested next (ranked by the app from this state, best first; offer them with suggest_next_steps when they fit):\n${lines.join('\n')}`];
+}
 
 /** What was decided and corrected so far (Phase 4.5), newest decisions first. */
 export function logLines(log: ChangeLog | null | undefined): string[] {
@@ -91,6 +116,12 @@ export function changeDigest(input: {
   report?: string | null;
   /** The other pull requests the change depends on (relatedPrsText). */
   related?: string | null;
+  /** What may be out of date (invalidations.ts). */
+  invalidations?: Invalidation[] | null;
+  /** Whether the repos' pull requests and CI were part of `invalidations`. */
+  reposRead?: boolean;
+  /** The ranked next steps (next-candidates.ts). */
+  candidates?: NextStepCandidate[] | null;
   /** The session asking (marked "this is you" / "started by you"). */
   self?: string | null;
   now?: Date;
@@ -126,6 +157,8 @@ export function changeDigest(input: {
   }
   const open = detail.taskList?.items.filter((item) => !item.done) ?? [];
   if (open.length) facts.push(`Open tasks (${open.length}): ${open.slice(0, 6).map((item) => oneLine(item.text, 90)).join(' · ')}${open.length > 6 ? ' · …' : ''}`);
+  facts.push(...invalidationLines(input.invalidations, input.reposRead ?? true));
+  facts.push(...candidateLines(input.candidates));
   facts.push(...logLines(input.log));
   if (input.report) facts.push(input.report.length > REPORT_MAX ? `${input.report.slice(0, REPORT_MAX - 1)}…` : input.report);
   if (input.related) facts.push(input.related.length > REPORT_MAX ? `${input.related.slice(0, REPORT_MAX - 1)}…` : input.related);

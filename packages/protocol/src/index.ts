@@ -3187,6 +3187,7 @@ export interface DesktopUpdateStatus {
 }
 export * from './keys.js';
 export * from './next-actions.js';
+export * from './change-state.js';
 export * from './refs.js';
 export * from './cli-tools.js';
 export * from './capabilities.js';

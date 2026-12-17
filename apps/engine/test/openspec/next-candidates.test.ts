@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest';
+import type { ArtifactInfo, CheckState, Invalidation, StageAction } from '@howlness/protocol';
+import { checkAction, nextStepCandidates, type CandidateInput } from '../../src/features/openspec/next-candidates.js';
+
+const STAGES = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive'];
+const actions = (over: Record<string, Partial<StageAction>> = {}): StageAction[] => STAGES.map((name) => ({
+  name, step: 'Apply', kind: 'run', icon: null, enabled: true, waitText: null, running: null, lastRun: null, followUp: null, ...over[name],
+}));
+const artifacts = (ids: string[], present = ids): ArtifactInfo[] => ids.map((id) => ({ id, generates: `${id}.md`, present: present.includes(id), paths: present.includes(id) ? [`c/${id}.md`] : [] }));
+const check = (name: string, kind: 'never' | 'fresh' | 'stale', over: Partial<CheckState> = {}): CheckState => ({
+  name, icon: null, enabled: true, waitText: null, running: null,
+  run: kind === 'never' ? { kind } : kind === 'fresh' ? { kind, at: 'a', sessionId: 's' } : { kind, at: 'a', sessionId: 's', changedAt: 'b', sources: ['api'] },
+  ...over,
+});
+const fact = (artifact: Invalidation['artifact'], state: Invalidation['state'], over: Partial<Invalidation> = {}): Invalidation => ({ artifact, state, cause: `${artifact} is ${state}.`, since: null, ...over });
+
+const input = (over: Partial<CandidateInput> & { done?: number; total?: number; acts?: Record<string, Partial<StageAction>> } = {}): CandidateInput => ({
+  stage: null,
+  role: 'change master',
+  checks: [],
+  invalidations: [],
+  lastEvent: null,
+  ...over,
+  detail: {
+    step: 'Apply', archived: false, actions: actions(over.acts), review: { verdict: 'APPROVE', changesApplied: null, passed: true }, reviewGate: null, reviewOverride: false,
+    taskList: null, tasks: { done: over.done ?? 5, total: over.total ?? 5 }, artifacts: artifacts(['proposal', 'specs', 'tasks', 'review']), next: null,
+    ...over.detail,
+  },
+});
+const kinds = (list: ReturnType<typeof nextStepCandidates>) => list.map((item) => ('stage' in item.action && item.action.kind === 'openspec_stage' ? `stage:${item.action.stage}` : item.action.kind));
+
+describe('next-step rule table', () => {
+  it('ranks Update change first when code moved on from the specs', () => {
+    const list = nextStepCandidates(input({
+      invalidations: [fact('specs', 'stale', { repo: 'api', cause: 'The code in api changed after the delta specs: they may need Update change.' }), fact('code-check', 'stale', { name: 'Code Review' })],
+      checks: [check('Code Review', 'stale')],
+      lastEvent: { kind: 'code_edited', stage: 'Apply', repos: ['api'] },
+    }));
+    expect(kinds(list)).toEqual(['openspec_update_change', 'stage:Code Review']);
+    expect(list[0]!.reason).toMatch(/may need Update change/);
+  });
+
+  it('offers Update change after code edits outside Apply even while tasks are open', () => {
+    const outside = nextStepCandidates(input({ done: 2, lastEvent: { kind: 'code_edited', stage: null, repos: ['api'] } }));
+    expect(kinds(outside)[0]).toBe('openspec_update_change');
+    const inApply = nextStepCandidates(input({ done: 2, stage: 'Apply', role: 'stage', acts: { Apply: { enabled: false, running: { sessionId: 'a', state: 'running' } } }, lastEvent: { kind: 'code_edited', stage: 'Apply', repos: ['api'] } }));
+    expect(kinds(inApply)).not.toContain('openspec_update_change');
+  });
+
+  it('never offers building the change while it is in its Propose step', () => {
+    const list = nextStepCandidates(input({
+      detail: { step: 'Propose', review: null, artifacts: artifacts(['proposal', 'specs', 'tasks', 'review'], ['proposal', 'specs']) } as CandidateInput['detail'],
+      invalidations: [fact('specs', 'stale'), fact('code-check', 'stale', { name: 'Code Review' })],
+      checks: [check('Code Review', 'stale')],
+      lastEvent: { kind: 'stage_finished', stage: 'Propose' },
+    }));
+    expect(kinds(list)).toEqual(['openspec_review']);
+    expect(list[0]!.label).toBe('Start Review');
+    const stale = nextStepCandidates(input({ detail: { step: 'Propose' } as CandidateInput['detail'], invalidations: [fact('review', 'stale')] }));
+    expect(stale.map((item) => item.label)).toEqual(['Re-run Review']);
+  });
+
+  it('runs stale code checks before never-run ones, and maps each check to its action', () => {
+    const list = nextStepCandidates(input({ done: 3, checks: [check('SonarQube', 'never'), check('Code Review', 'stale'), check('Code quality', 'fresh')] }));
+    expect(kinds(list).slice(0, 2)).toEqual(['stage:Code Review', 'openspec_apply']);
+    expect(kinds(list)).toContain('openspec_sonarqube');
+    expect(checkAction('Code review')).toEqual({ kind: 'openspec_code_review' });
+    expect(checkAction('Code quality')).toEqual({ kind: 'openspec_code_quality' });
+    expect(checkAction('Security scan')).toEqual({ kind: 'openspec_stage', stage: 'Security scan' });
+  });
+
+  it('only offers what the stage buttons allow', () => {
+    const list = nextStepCandidates(input({
+      done: 3,
+      invalidations: [fact('specs', 'stale'), fact('review', 'stale')],
+      checks: [check('Code Review', 'stale', { enabled: false }), check('Code quality', 'never', { running: { sessionId: 'q', state: 'running' } })],
+      acts: { 'Update change': { enabled: false }, Review: { running: { sessionId: 'r', state: 'running' } }, Apply: { enabled: false, waitText: 'review' } },
+    }));
+    expect(list).toEqual([]);
+  });
+
+  it('re-runs Review after Update change when the specs moved past review.md, and re-verifies newer code', () => {
+    const list = nextStepCandidates(input({
+      detail: { artifacts: artifacts(['proposal', 'specs', 'tasks', 'review', 'verify']) } as CandidateInput['detail'],
+      invalidations: [fact('review', 'stale'), fact('verify', 'stale', { repo: 'api' })],
+      lastEvent: { kind: 'stage_finished', stage: 'Update change' },
+    }));
+    expect(list.map((item) => item.label)).toEqual(['Re-run Review', 'Re-verify']);
+  });
+
+  it('asks a code-writing stage to fix failing CI and commit, and the change master to delegate', () => {
+    const invalidations = [fact('ci', 'stale', { repo: 'api', cause: 'CI fails on #21 in api: unit.' }), fact('push', 'stale', { repo: 'api', cause: 'api: 1 commit not pushed.' })];
+    const apply = nextStepCandidates(input({ stage: 'Apply', role: 'stage', invalidations, lastEvent: { kind: 'ci_changed', repo: 'api' } }));
+    expect(apply.map((item) => item.label)).toEqual(['Fix CI in api', 'Commit and push']);
+    expect(apply[0]!.action).toMatchObject({ kind: 'send_prompt' });
+    const master = nextStepCandidates(input({ invalidations }));
+    expect(master.map((item) => item.label)).toEqual(['Fix CI in api']);
+    expect(master[0]!.action.kind === 'send_prompt' && master[0]!.action.prompt).toMatch(/delegate the fix/);
+    const review = nextStepCandidates(input({ stage: 'Code review', role: 'stage', invalidations }));
+    expect(review).toEqual([]);
+  });
+
+  it('moves on to the pull request, then Sync and Archive, once nothing is due', () => {
+    const ready = nextStepCandidates(input({ checks: [check('Code Review', 'fresh')], invalidations: [fact('specs', 'fresh')] }));
+    expect(ready.map((item) => item.label)).toEqual(['Open PR']);
+    const sync = nextStepCandidates(input({ acts: { 'Open PR': { enabled: false } }, detail: { next: { name: 'Sync', text: 'Sync the specs', enabled: true, waitText: null } } as CandidateInput['detail'] }));
+    expect(sync.map((item) => [item.label, item.action.kind])).toEqual([['Sync specs', 'openspec_next_stage']]);
+    const verify = nextStepCandidates(input({ detail: { artifacts: artifacts(['proposal', 'specs', 'tasks', 'verify'], ['proposal', 'specs', 'tasks']) } as CandidateInput['detail'] }));
+    expect(verify.map((item) => item.label)).toEqual(['Verify the change']);
+  });
+
+  it('offers nothing for an archived change, and never the asking stage itself', () => {
+    expect(nextStepCandidates(input({ detail: { archived: true } as CandidateInput['detail'], invalidations: [fact('specs', 'stale')] }))).toEqual([]);
+    const own = nextStepCandidates(input({ stage: 'Update change', role: 'stage', invalidations: [fact('specs', 'stale')] }));
+    expect(kinds(own)).not.toContain('openspec_update_change');
+  });
+
+  it('is deterministic', () => {
+    const state = input({ done: 2, checks: [check('Code Review', 'stale'), check('SonarQube', 'never')], invalidations: [fact('review', 'stale')] });
+    expect(nextStepCandidates(state)).toEqual(nextStepCandidates(state));
+  });
+});

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChecksReport, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeNextSteps, ChecksReport, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness, type TimelineLike } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
 
@@ -195,6 +195,12 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(review.run.kind).toBe('stale');
     expect(review.run.kind === 'stale' && Date.parse(review.run.changedAt)).toBe(seconds * 1000);
     expect(stale.code[0]!.what).toMatch(/^commit /);
+
+    // The same fact, as data on the next-steps route (no GitHub read: repos=0).
+    const next = await harness.api<ChangeNextSteps>('GET', `${base()}/changes/harden-auth/next-steps?repos=0`);
+    expect(next).toMatchObject({ change: 'harden-auth', stage: null, reposRead: false });
+    expect(next.invalidations).toContainEqual(expect.objectContaining({ artifact: 'code-check', name: review.name, state: 'stale', since: new Date(seconds * 1000).toISOString() }));
+    expect(Array.isArray(next.candidates)).toBe(true);
   }, 90_000);
 
   it('keeps a change master, with its history, when the change folder is renamed', async () => {
