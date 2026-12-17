@@ -78,7 +78,7 @@ export function pickAllowedModel(input: {
 /** The one line an engine path says when it had to ignore a pick, so the log never hides a model change. */
 export function coercionNote(backend: BackendId, picked: PickedModel): string | null {
   if (!picked.coercedFrom) return null;
-  return `model ${picked.coercedFrom} is not allowed on ${backend}, so ${picked.ref ?? 'no model'} is used instead (Settings > Allowed models)`;
+  return `model ${picked.coercedFrom} is not allowed on ${backend}, so ${picked.ref ?? 'no model'} is used instead (Settings > Setup, the Agent backend card)`;
 }
 
 /**

@@ -70,17 +70,22 @@ const modelOptions = $derived([
 ]);
 const isCopilot = $derived(backend === 'copilot');
 
+/** The backend the Agent backend card's controls point at: the saved one until another is picked, then the pending one. */
+let pendingBackend = $state<'openrouter' | 'copilot' | null>(null);
+const targetBackend = $derived<'openrouter' | 'copilot'>(pendingBackend ?? backend);
+const backendChanged = $derived(targetBackend !== backend);
+const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
+
 /**
- * Allowed models (Settings > Allowed models): each backend may only start or switch a session to a model ticked here,
- * and an empty list means every model of that backend is allowed. The engine's /api/models returns only the allowed ones
- * for the pickers; this editor asks for the whole catalogue (?all=1), which nothing else does.
+ * Allowed models, inside the Agent backend card: a backend may only start or switch a session to a model ticked here,
+ * and an empty list means every model of that backend is allowed. The list follows the backend being picked, so it is
+ * always the one the user is about to use. The engine's /api/models returns only the allowed ones for the pickers;
+ * this editor asks for the whole catalogue (?all=1), which nothing else does.
  */
-let allowedTab = $state<'openrouter' | 'copilot' | null>(null);
-const allowedBackend = $derived<'openrouter' | 'copilot'>(allowedTab ?? (backend === 'copilot' ? 'copilot' : 'openrouter'));
 let allModels = $state<Partial<Record<'openrouter' | 'copilot', ModelInfo[]>>>({});
 let allowedFilter = $state('');
-const catalogue = $derived(allModels[allowedBackend] ?? []);
-const allowedValues = $derived(settings?.allowedModels?.[allowedBackend] ?? []);
+const catalogue = $derived(allModels[targetBackend] ?? []);
+const allowedValues = $derived(settings?.allowedModels?.[targetBackend] ?? []);
 const allowedIsAll = $derived(allowedValues.length === 0);
 const allowedShown = $derived.by(() => {
   const needle = allowedFilter.trim().toLowerCase();
@@ -98,7 +103,7 @@ let catalogueLoading = $state<Partial<Record<'openrouter' | 'copilot', boolean>>
  * empty list for a backend that is signed in.
  */
 async function loadCatalogue(backend: 'openrouter' | 'copilot'): Promise<void> {
-  if (allModels[backend]?.length || catalogueLoading[backend] || store.copilotOnly) return;
+  if (allModels[backend]?.length || catalogueLoading[backend]) return;
   catalogueLoading = { ...catalogueLoading, [backend]: true };
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -115,9 +120,17 @@ async function loadCatalogue(backend: 'openrouter' | 'copilot'): Promise<void> {
     catalogueLoading = { ...catalogueLoading, [backend]: false };
   }
 }
+/** The backend whose catalogue was last loaded: a pick of the other one drops the filter, which was about another list. */
+let catalogueBackend: 'openrouter' | 'copilot' | null = null;
 $effect(() => {
-  const target = allowedBackend;
-  untrack(() => void loadCatalogue(target));
+  const target = targetBackend;
+  untrack(() => {
+    if (catalogueBackend !== target) {
+      catalogueBackend = target;
+      allowedFilter = '';
+    }
+    void loadCatalogue(target);
+  });
 });
 
 /** Saves one backend's list, then reloads the catalogue every picker reads so the change applies at once. */
@@ -175,12 +188,6 @@ const backendOptions = [
   { id: 'copilot' as const, label: 'GitHub Copilot CLI', icon: 'terminal' as const, note: 'Uses the Copilot CLI installed and signed in on this machine.' },
   { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed in USD.' },
 ];
-
-/** The backend the buttons point at: the saved one until another is picked, then the pending choice. */
-let pendingBackend = $state<'openrouter' | 'copilot' | null>(null);
-const targetBackend = $derived<'openrouter' | 'copilot'>(pendingBackend ?? backend);
-const backendChanged = $derived(targetBackend !== backend);
-const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
 
 $effect(() => {
   void loadHosts();
@@ -333,7 +340,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     </div>
     <small class="ws-faint">
       Backend: {backendLabel(backend)}{#if backendChanged} · pick Apply to switch to {backendLabel(targetBackend)}{:else} · up to date{/if}.
-      New sessions use this backend; existing sessions keep the one they started on.
+      New sessions use this backend; a session already open keeps its own and can be moved from its menu.
     </small>
     {:else}
       <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter (PI), run <code>npx howlness --full</code>.</small>
@@ -409,6 +416,37 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {:else if copilot}
       <small class="ws-faint">GitHub Copilot CLI: {copilotSummary}</small>
     {/if}
+
+    <div class="allowed-editor">
+      <div class="allowed-head">
+        <span class="allowed-title">Allowed models</span>
+        {#if catalogue.length}<span class="small ws-faint" aria-live="polite">{allowedCount}</span>{/if}
+        <div class="allowed-actions">
+          {#if catalogue.length}<Input type="search" bind:value={allowedFilter} placeholder="Filter models…" aria-label="Filter the model list" style="width:180px" />{/if}
+          {#if !allowedIsAll}<Button size="sm" title="Allow every model of this backend again" onclick={() => void saveAllowed(targetBackend, [])}>Allow all</Button>{/if}
+        </div>
+      </div>
+      <small class="ws-faint">A session may only start or switch to a model ticked here; an empty list allows every model of {backendLabel(targetBackend)}.</small>
+      <div class="allowed-list" role="group" aria-label="Models this backend may use">
+        {#each allowedShown as row (row.ref)}
+          <label class="allowed-row" data-tip={row.ref}>
+            <!-- Named by the model, so the row's "Only this" button does not become part of what the box is called. -->
+            <input type="checkbox" class="allowed-check" aria-label={row.model.name} checked={allowedIsAll || allowedValues.includes(row.ref)}
+              onchange={(event) => void toggleAllowed(targetBackend, row.ref, event.currentTarget)} />
+            <span class="allowed-name">{row.model.name}</span>
+            {#if allowedIsAll || !allowedValues.includes(row.ref) || allowedValues.length > 1}
+              <Button variant="ghost" size="sm" class="allowed-only" title={`Allow only ${row.model.name}`}
+                onclick={(event) => { event.preventDefault(); void onlyAllowed(targetBackend, row.ref); }}>Only this</Button>
+            {/if}
+            <small class="allowed-meta ws-faint">{row.ref}{row.model.contextWindow ? ` · ${fmtContext(row.model.contextWindow)}` : ''}</small>
+          </label>
+        {:else}
+          <span class="ws-faint small">{catalogueLoading[targetBackend]
+            ? 'Reading the model list…'
+            : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : (targetBackend === 'copilot' ? 'No Copilot models yet: check the CLI sign-in above.' : 'No model catalogue yet: add an OpenRouter key above.')}</span>
+        {/each}
+      </div>
+    </div>
   </Card>
 
   <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">
@@ -483,42 +521,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {/if}
   </Card>
 
-  <Card as="section" aria-label="Allowed models" icon="lock" title="Allowed models">
-    <p class="ws-faint small">A backend may only start a session, or switch one, to a model ticked here. An empty list means every model of that backend, so nothing is locked out by accident. A session already running on a model you untick keeps running; its picker only offers the allowed ones.</p>
-    <div class="hl-row allowed-tabs" role="radiogroup" aria-label="Backend whose allowed models are listed">
-      <Button size="sm" role="radio" aria-checked={allowedBackend === 'openrouter'} class={allowedBackend === 'openrouter' ? 'on' : ''} onclick={() => (allowedTab = 'openrouter')}>OpenRouter</Button>
-      <Button size="sm" role="radio" aria-checked={allowedBackend === 'copilot'} class={allowedBackend === 'copilot' ? 'on' : ''} onclick={() => (allowedTab = 'copilot')}>Copilot CLI</Button>
-    </div>
-    {#if catalogue.length || !allowedIsAll}
-      <div class="allowed-head">
-        {#if catalogue.length}<span class="small ws-faint" aria-live="polite">{allowedCount}</span>{/if}
-        <div class="allowed-actions">
-          {#if catalogue.length}<Input type="search" bind:value={allowedFilter} placeholder="Filter models…" aria-label="Filter the model list" style="width:180px" />{/if}
-          {#if !allowedIsAll}<Button size="sm" title="Allow every model of this backend again" onclick={() => void saveAllowed(allowedBackend, [])}>Allow all</Button>{/if}
-        </div>
-      </div>
-    {/if}
-    <div class="allowed-list" role="group" aria-label="Models this backend may use">
-      {#each allowedShown as row (row.ref)}
-        <label class="allowed-row" data-tip={row.ref}>
-          <!-- Named by the model, so the row's "Only this" button does not become part of what the box is called. -->
-          <input type="checkbox" class="allowed-check" aria-label={row.model.name} checked={allowedIsAll || allowedValues.includes(row.ref)}
-            onchange={(event) => void toggleAllowed(allowedBackend, row.ref, event.currentTarget)} />
-          <span class="allowed-name">{row.model.name}</span>
-          {#if allowedIsAll || !allowedValues.includes(row.ref) || allowedValues.length > 1}
-            <Button variant="ghost" size="sm" class="allowed-only" title={`Allow only ${row.model.name}`}
-              onclick={(event) => { event.preventDefault(); void onlyAllowed(allowedBackend, row.ref); }}>Only this</Button>
-          {/if}
-          <small class="allowed-meta ws-faint">{row.ref}{row.model.contextWindow ? ` · ${fmtContext(row.model.contextWindow)}` : ''}</small>
-        </label>
-      {:else}
-        <span class="ws-faint small">{catalogueLoading[allowedBackend]
-          ? 'Reading the model list…'
-          : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : (allowedBackend === 'copilot' ? 'No Copilot models yet: check the CLI sign-in in Setup.' : 'No model catalogue yet: add an OpenRouter key in Setup.')}</span>
-      {/each}
-    </div>
-  </Card>
-
   <Card as="section" aria-label="Runbook generator" icon="file-text" title="Runbook generator">
     <p class="ws-faint small">The sessions that write a runbook and an env.json (a workspace's Run, and an OpenSpec change's Local env, Feature env and "Regenerate with AI") use this model, effort and context size. An empty choice keeps what each one uses today.</p>
     <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
@@ -583,6 +585,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 </div>
 
 <style>
+  .allowed-editor { display: grid; gap: 5px; padding-top: 4px; }
   .allowed-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .allowed-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
   .allowed-list { display: grid; max-height: 240px; overflow: auto; }
@@ -618,7 +621,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }
   .copilot-status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .copilot-status-head > span { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .copilot-status-head > span, .allowed-title { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
   .copilot-error { display: flex; align-items: flex-start; gap: 6px; color: var(--error); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
   .copilot-error :global(svg) { flex: none; margin-top: 2px; }
 </style>
