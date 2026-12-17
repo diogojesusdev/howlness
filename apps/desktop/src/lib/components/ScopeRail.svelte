@@ -1480,7 +1480,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-lead { list-style: none; min-width: 0; }
   /* Everything under a group header (the change master card, its sessions, Archived, the empty note) takes the same one
      step in, so the header, the card and the rows read as one column and none pokes out left of its parent. */
-  .hz-group-list > li { margin-left: 6px; }
+  /* One tree: the change's own card starts at the change's chevron, and the stage runs under it sit one step in, so a
+     row reads as a session of the change rather than as the change master's own row. */
+  .hz-group-list > li { margin-left: 0; }
+  .hz-group-list > .hz-sess, .hz-group-list > .hz-card-item { margin-left: 10px; }
   /* The workspace orchestrator's card sits right under the workspace row, tucked in left of the session rows below it. */
   .hz-lead { margin: 1px 0 2px 2px; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */

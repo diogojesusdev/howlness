@@ -1688,6 +1688,8 @@ export interface SessionSummary {
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;
+  /** Who archived it: `user` (the app), `agent` (archive_sessions), or `system:<rule>`. Absent on records written before this. */
+  archivedWhy?: string | null;
   branch?: string | null;
   worktree?: string | null;
   cwd: string;

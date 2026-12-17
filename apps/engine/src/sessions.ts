@@ -1477,6 +1477,7 @@ export class SessionHost {
       continuedFrom: record.continuedFrom ?? null,
       reviewId: record.reviewId ?? null,
       ...(record.openspec ? { openspec: record.openspec } : {}),
+      ...(record.archivedWhy ? { archivedWhy: record.archivedWhy } : {}),
       ...(record.lastTurnEndedAt ? { lastTurnEndedAt: record.lastTurnEndedAt } : {}),
       ...(record.messagedBy ? { messagedBy: record.messagedBy, messagedAt: record.messagedAt ?? null } : {}),
       ...(record.lastResult ? { lastResult: record.lastResult } : {}),

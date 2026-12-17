@@ -14,7 +14,7 @@ import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
-import { archiveEarlier, fetchOverview, fetchVersions, onOpenSpecChanged } from '../openspec/openspec.svelte';
+import { fetchOverview, fetchVersions, onOpenSpecChanged } from '../openspec/openspec.svelte';
 import { pickedChange } from '../openspec/changePick';
 import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
@@ -181,12 +181,6 @@ $effect(() => {
     stop();
     document.removeEventListener('visibilitychange', onVisibility);
   };
-});
-
-// Finished sessions that are no longer part of the conversation are put away (Archived), on every tab of the folder,
-// as MAI's Sessions tab did.
-$effect(() => {
-  if (scope?.openspec) void archiveEarlier(scope.id);
 });
 
 async function openIn(target: 'folder' | 'vscode') {
