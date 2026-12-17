@@ -109,14 +109,16 @@ function act(): void {
   <!-- Approved, but the cluster has not said what the setting holds now: read it before switching. -->
   <Button size="sm" quiet icon="rotate-cw" class="os-env-linkbtn" {disabled} busy={rowBusy} aria-label={`Read ${link.from} to ${link.to} in the cluster`}
     title="The cluster has not said what this setting holds now: read it, then Link or Unlink." onclick={() => void env.actCluster([link], 'read')}>Read</Button>
-{:else if link.canToggle && (link.status !== 'linked' || link.canUnlink)}
+<!-- A cluster link is never `canToggle`: the engine sets that for the files it writes, and this one is a setting the
+     approved target holds. Approved and read, it switches like a file link's -- the state it shows is the one read. -->
+{:else if (link.canToggle || !!link.cluster) && (link.status !== 'linked' || link.canUnlink)}
   <Button size="sm" quiet icon="link-2" class={`os-env-linkbtn ${undo ? 'on' : ''}`} {disabled} busy={link.cluster ? rowBusy : env.busy === `link:${link.id}`}
     aria-label={`${undo ? 'Unlink' : 'Link'} ${link.from} ${undo ? 'from' : 'to'} ${link.to}`}
     title={undo
       ? `Linked: press to unlink (sets ${link.key} back to ${link.unlinkValue})${link.cluster ? ' and restarts the approved deployment' : ''}`
       : `Not linked: press to link (sets ${link.key} to ${link.value})${link.cluster ? ' and restarts the approved deployment' : ''}`}
     onclick={act}>{word}</Button>
-{:else if link.canToggle && undo}
+{:else if (link.canToggle || !!link.cluster) && undo}
   <!-- Linked, but there is no value to go back to: the button stays, disabled, and says why. -->
   <Button size="sm" quiet icon="link-2" class="os-env-linkbtn on" disabled aria-label={`${link.from} is linked to ${link.to}`}
     title={`Linked, and it cannot be unlinked: ${link.cluster ? 'the reviewed target is gone' : 'env.json has no unlinkValue for ' + link.key}, so there is no value to put back.`}>{word}</Button>
