@@ -1,8 +1,92 @@
-import type { ApprovalPolicy, Preset, Settings } from '@howlness/protocol';
+import {
+  checkOpenRouterKey,
+  KEY_REFUSED_ENV,
+  openRouterKeyProblemText,
+  type ApprovalPolicy,
+  type ForeignKey,
+  type OpenRouterKeyProblem,
+  type Preset,
+  type Settings,
+} from '@howlness/protocol';
 import { COPILOT_ONLY } from './edition.js';
 import { dropDisallowedChoices } from './model-allow.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
+
+/**
+ * The OpenRouter key this process may use, and what is wrong with a value it was given instead.
+ *
+ * Read once, at the first question: a value that cannot be an OpenRouter key is taken out of the environment there and
+ * then, because PI (and any shell command an agent runs) would otherwise read `OPENROUTER_API_KEY` itself and send it.
+ */
+interface KeyState {
+  /** The key to send, or null. */
+  key: string | null;
+  /** The fingerprint of the value that is present, usable or not (null: none). */
+  hint: string | null;
+  /** Why the value present cannot be used, or null. */
+  problem: OpenRouterKeyProblem | null;
+}
+
+let keyState: KeyState | null = null;
+
+/** The stored key the desktop shell refused to hand over, as it described it (`KEY_REFUSED_ENV`). Never the key. */
+function refusedStoredKey(): { foreign: ForeignKey | null } | null {
+  const raw = process.env[KEY_REFUSED_ENV];
+  if (raw === undefined) return null;
+  delete process.env[KEY_REFUSED_ENV];
+  try {
+    const parsed = JSON.parse(raw) as { foreign?: Partial<ForeignKey> | null };
+    const foreign = parsed?.foreign;
+    const known = foreign && typeof foreign.what === 'string' && typeof foreign.prefix === 'string';
+    return { foreign: known ? { what: foreign.what as string, prefix: foreign.prefix as string } : null };
+  } catch {
+    return { foreign: null };
+  }
+}
+
+function currentKeyState(): KeyState {
+  if (keyState) return keyState;
+  // Read (and drop) the shell's description first, whatever this process ends up using.
+  const refused = refusedStoredKey();
+  const given = process.env.OPENROUTER_API_KEY?.trim() ?? '';
+  const shape = given ? checkOpenRouterKey(given) : null;
+  if (shape?.ok) {
+    process.env.OPENROUTER_API_KEY = shape.key;
+    keyState = { key: shape.key, hint: keyHint(shape.key), problem: null };
+    return keyState;
+  }
+  if (shape) {
+    if (process.env.OPENROUTER_API_KEY?.trim() === given) delete process.env.OPENROUTER_API_KEY;
+    keyState = { key: null, hint: keyHint(given), problem: { text: shape.reason, foreign: shape.foreign } };
+    return keyState;
+  }
+  keyState = refused
+    ? { key: null, hint: null, problem: { text: openRouterKeyProblemText(refused.foreign), foreign: refused.foreign } }
+    : { key: null, hint: null, problem: null };
+  return keyState;
+}
+
+/** The OpenRouter key to use, or null: a value that cannot be an OpenRouter key is never returned. */
+export function openRouterKey(): string | null {
+  return currentKeyState().key;
+}
+
+/** The fingerprint of the key value present, usable or not. */
+export function openRouterKeyHint(): string | null {
+  return currentKeyState().hint;
+}
+
+/** Why the key value present cannot be used (one sentence naming the place to fix it), or null. */
+export function openRouterKeyProblem(): OpenRouterKeyProblem | null {
+  return currentKeyState().problem;
+}
+
+/** Takes a key that already passed `checkOpenRouterKey` for this process (the settings route sets it here). */
+export function useOpenRouterKey(key: string): void {
+  process.env.OPENROUTER_API_KEY = key;
+  keyState = { key, hint: keyHint(key), problem: null };
+}
 
 export const DEFAULT_POLICY: ApprovalPolicy = {
   mode: 'safe',
@@ -218,11 +302,6 @@ export const BUILTIN_PRESETS: Preset[] = [
       + INSTRUCTIONS_ARE_BINDING,
   },
 ];
-
-export function openRouterKey(): string | null {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
-  return key || null;
-}
 
 /** A non-secret fingerprint of the key in use (`sk-or-v1-…VVNa`), so a wrong key is visible at a glance. */
 export function keyHint(key: string | null): string | null {

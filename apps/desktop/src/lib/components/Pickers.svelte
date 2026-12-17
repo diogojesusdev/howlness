@@ -267,7 +267,7 @@ async function chooseModel(item: ModelInfo) {
             <small>{item.id}{item.contextWindow ? ` · ${fmtContext(item.contextWindow)} ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
           </button>
         {/each}
-        {#if models.length === 0}<div class="hl-picker-item"><small>No models. Finish the backend setup in Settings, or allow a model in Settings › Setup › Agent backend.</small></div>{/if}
+        {#if models.length === 0}<div class="hl-picker-item"><small>{store.app?.openrouterKeyProblem?.text ?? 'No models. Finish the backend setup in Settings, or allow a model in Settings › Setup › Agent backend.'}</small></div>{/if}
       </div>
     {/if}
   </div>

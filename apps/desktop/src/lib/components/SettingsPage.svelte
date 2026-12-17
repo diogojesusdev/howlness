@@ -356,7 +356,12 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
           </Button>
         </div>
         <div class="hl-chips">
-          {#if store.app?.openrouter}
+          {#if store.app?.openrouterKeyProblem}
+            <!-- A stored key that cannot be an OpenRouter key is never sent: this is the only place it is said. -->
+            <Chip tone="warn" title={store.app.openrouterKeyProblem.text}>
+              <Icon name="circle-alert" size={11} />The saved key is {store.app.openrouterKeyProblem.foreign?.what ?? 'not an OpenRouter key'}{#if store.app.openrouterKeyProblem.foreign}{' '}({store.app.openrouterKeyProblem.foreign.prefix}){/if} — replace it
+            </Chip>
+          {:else if store.app?.openrouter}
             <Chip tone="ok"><Icon name="circle-check" size={11} />Key saved — {store.app.openrouterKeyHint ?? 'sk-or-…'}</Chip>
           {:else}
             <Chip tone="warn"><Icon name="circle-alert" size={11} />No key yet</Chip>
@@ -443,7 +448,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         {:else}
           <span class="ws-faint small">{catalogueLoading[targetBackend]
             ? 'Reading the model list…'
-            : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : (targetBackend === 'copilot' ? 'No Copilot models yet: check the CLI sign-in above.' : 'No model catalogue yet: add an OpenRouter key above.')}</span>
+            : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : (targetBackend === 'copilot' ? 'No Copilot models yet: check the CLI sign-in above.' : store.app?.openrouterKeyProblem ? 'No model catalogue yet: replace the key above with an OpenRouter one.' : 'No model catalogue yet: add an OpenRouter key above.')}</span>
         {/each}
       </div>
     </div>
@@ -575,7 +580,13 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         <Chip><Icon name="terminal" size={11} />Copilot-only install</Chip>
       {:else}
         <Chip><Icon name="blocks" size={11} />PI SDK 1.8.0</Chip>
-        {#if store.app?.openrouter}<Chip tone="ok"><Icon name="check" size={11} />OpenRouter ready</Chip>{:else}<Chip tone="warn"><Icon name="key-round" size={11} />no API key</Chip>{/if}
+        {#if store.app?.openrouter}
+          <Chip tone="ok"><Icon name="check" size={11} />OpenRouter ready</Chip>
+        {:else if store.app?.openrouterKeyProblem}
+          <Chip tone="warn" title={store.app.openrouterKeyProblem.text}><Icon name="key-round" size={11} />key is not OpenRouter's</Chip>
+        {:else}
+          <Chip tone="warn"><Icon name="key-round" size={11} />no API key</Chip>
+        {/if}
       {/if}
       <Chip>total spend {fmtUsd((store.app?.sessions ?? []).reduce((sum, session) => sum + session.costUsd, 0))}</Chip>
     </div>

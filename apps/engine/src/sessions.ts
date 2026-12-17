@@ -53,7 +53,7 @@ import type {
 } from '@howlness/protocol';
 import { findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
-import { openRouterKey, type SettingsStore } from './config.js';
+import { openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilienceLimits, shellTimeout, transientNote } from './resilience.js';
 import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
@@ -1679,6 +1679,9 @@ export class SessionHost {
         throw fail(status?.error ?? 'GitHub Copilot CLI is not ready. Install and sign in to it, then check Settings.', 409);
       }
     } else {
+      // A key that cannot be an OpenRouter key is refused here, before the turn ever reaches the provider: the same
+      // sentence Settings shows, instead of a 401 in the middle of the session (see config.ts).
+      this.#assertKeyUsable();
       // The PI runtime loads lazily after boot: wait for it instead of failing a
       // session the user starts in the first seconds after the window appears.
       if (!this.#models.runtime) await this.#models.whenReady();
@@ -1967,6 +1970,12 @@ export class SessionHost {
       && (last?.contextLimit ?? null) === contextLimit
       && (last?.contextTier ?? null) === contextTier) return;
     this.#settings.save({ lastUsed: { ...this.#settings.get().lastUsed, [backend]: { model, thinking, contextLimit, contextTier } } });
+  }
+
+  /** Refuses a session on the OpenRouter backend when the key this engine has cannot be one (see config.ts). */
+  #assertKeyUsable(): void {
+    const problem = openRouterKeyProblem();
+    if (problem) throw fail(problem.text, 409);
   }
 
   async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
@@ -2605,6 +2614,7 @@ export class SessionHost {
       // Its catalogue loads on first use: a user on OpenRouter may never have opened it.
       await this.#copilot.listModels().catch(() => []);
     } else {
+      this.#assertKeyUsable();
       if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
       if (!this.#models.runtime) throw fail('The model runtime is not ready. Check the OpenRouter key in Settings.', 409);
     }

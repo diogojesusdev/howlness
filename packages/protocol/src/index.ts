@@ -3,6 +3,8 @@
  * Plain TypeScript types — no runtime dependencies.
  */
 
+import type { OpenRouterKeyProblem } from './keys.js';
+
 export type ScopeKind = 'repo' | 'folder';
 
 /**
@@ -2680,6 +2682,12 @@ export interface AppState {
   openrouter: boolean;
   /** Non-secret fingerprint of the OpenRouter key in use (prefix and last 4), never the key itself. */
   openrouterKeyHint?: string | null;
+  /**
+   * Why the key this engine can see cannot be used (a token from another service, or text that is not a key): one
+   * sentence naming the place to fix it. Null or absent when the key is usable or there is none. Such a key is never
+   * handed to OpenRouter, so this is where the user has to hear about it, not from a failed turn.
+   */
+  openrouterKeyProblem?: OpenRouterKeyProblem | null;
   /** True when the engine runs with the built-in mock provider (no real key needed). */
   mock?: boolean;
   /** The backend new sessions use. */
@@ -3126,6 +3134,7 @@ export interface DesktopUpdateStatus {
   /** A newer payload exists but needs a newer launcher (`npx howlness@latest`). */
   launcherOutdated: string | null;
 }
+export * from './keys.js';
 export * from './next-actions.js';
 export * from './refs.js';
 export * from './cli-tools.js';

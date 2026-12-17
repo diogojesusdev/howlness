@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { NotificationRef } from '@howlness/protocol';
+import { KEY_REFUSED_ENV, checkOpenRouterKey } from '../src/lib/keyShape.js';
 
 /**
  * Pure helpers of the desktop shell: nothing here imports `electron`, so vitest
@@ -231,7 +232,14 @@ export function buildLaunch(input: LaunchInput): LaunchSpec {
     HOWLNESS_DATA_DIR: input.dataDir,
     HOWLNESS_HOST: '127.0.0.1',
   };
-  if (input.apiKey) env.OPENROUTER_API_KEY = input.apiKey;
+  // A stored key that cannot be an OpenRouter key is never handed over as one (the engine would send it): the shell
+  // keeps the file so the user can replace it, and describes it instead, so Settings says what is wrong at launch.
+  const stored = input.apiKey?.trim() ?? '';
+  if (stored) {
+    const shape = checkOpenRouterKey(stored);
+    if (shape.ok) env.OPENROUTER_API_KEY = shape.key;
+    else env[KEY_REFUSED_ENV] = JSON.stringify({ foreign: shape.foreign });
+  }
   if (input.homeDir) env.HOWLNESS_HOME = input.homeDir;
 
   const useCustom = !input.packaged && !!input.customNode;

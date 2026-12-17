@@ -51,8 +51,8 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
         </button>
       {/if}
     {:else if store.app && !store.app.openrouter && !store.app.mock}
-      <button type="button" class="ws-chip warn" title="Add an OpenRouter key in Settings" onclick={() => go('settings')}>
-        <Icon name="key-round" size={12} />no API key
+      <button type="button" class="ws-chip warn" title={store.app.openrouterKeyProblem?.text ?? 'Add an OpenRouter key in Settings'} onclick={() => go('settings')}>
+        <Icon name="key-round" size={12} />{store.app.openrouterKeyProblem ? 'key is not OpenRouter\'s' : 'no API key'}
       </button>
     {/if}
     {#if store.app?.mock}

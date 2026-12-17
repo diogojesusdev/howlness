@@ -3,12 +3,12 @@ import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
-import { REF_GROUPS, isRefKind } from '@howlness/protocol';
+import { REF_GROUPS, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
 import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
-import { SettingsStore, keyHint, openRouterKey } from './config.js';
+import { SettingsStore, openRouterKey, openRouterKeyHint, openRouterKeyProblem, useOpenRouterKey } from './config.js';
 import { allowedCatalog } from './model-allow.js';
 import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
@@ -232,7 +232,9 @@ async function main(): Promise<void> {
     edition: EDITION,
     terminal: terminalSupported(),
     openrouter: !COPILOT_ONLY && !!openRouterKey(),
-    openrouterKeyHint: keyHint(openRouterKey()),
+    openrouterKeyHint: openRouterKeyHint(),
+    // A key that cannot be an OpenRouter key is never sent (see config.ts), so Settings is where it has to be said.
+    openrouterKeyProblem: COPILOT_ONLY ? null : openRouterKeyProblem(),
     mock: FAKE_MODEL,
     bootId: BOOT_ID,
     backend: settings.get().backend,
@@ -483,8 +485,12 @@ async function main(): Promise<void> {
     .post('/api/settings', ({ body }) => {
       const patch = jsonBody<Partial<Settings> & { openrouterKey?: string }>(body);
       if (!COPILOT_ONLY && typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()) {
+        // A key that cannot be an OpenRouter key never reaches the process, whenever it was stored: the shape check
+        // is the same one the desktop's own field and the Electron shell use. An empty key still changes nothing.
+        const shape = checkOpenRouterKey(patch.openrouterKey);
+        if (!shape.ok) throw new HttpError(400, shape.reason);
         // Kept in the process only: the desktop shell reads the OS keychain at launch.
-        process.env.OPENROUTER_API_KEY = patch.openrouterKey.trim();
+        useOpenRouterKey(shape.key);
         void models.refreshCache();
       }
       if (Array.isArray(patch.searchRoots)) {

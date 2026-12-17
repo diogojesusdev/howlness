@@ -197,7 +197,7 @@ describe('how the engine is launched', () => {
   });
 
   it('runs the TypeScript sources through tsx in a checkout', () => {
-    const spec = buildLaunch({ ...base, packaged: false, apiKey: 'sk-test' });
+    const spec = buildLaunch({ ...base, packaged: false, apiKey: 'sk-or-v1-abcdef0123456789' });
     expect(spec.command).toBe('/app/howlness.exe');
     expect(spec.args).toEqual([
       path.join('/repo', 'node_modules', 'tsx', 'dist', 'cli.mjs'),
@@ -205,7 +205,22 @@ describe('how the engine is launched', () => {
     ]);
     expect(spec.cwd).toBe(base.root);
     expect(spec.env.ELECTRON_RUN_AS_NODE).toBe('1');
-    expect(spec.env.OPENROUTER_API_KEY).toBe('sk-test');
+    expect(spec.env.OPENROUTER_API_KEY).toBe('sk-or-v1-abcdef0123456789');
+  });
+
+  it('never hands a stored key from another service over as the OpenRouter key', () => {
+    const spec = buildLaunch({ ...base, packaged: true, apiKey: 'ghp_SECRETSECRETSECRET0123456789' });
+    expect(spec.env.OPENROUTER_API_KEY).toBeUndefined();
+    // Described, not passed on: the engine says in Settings what is wrong and a session refuses before a provider call.
+    const described = JSON.parse(spec.env.HOWLNESS_OPENROUTER_KEY_REFUSED ?? '{}') as { foreign?: { what?: string; prefix?: string } };
+    expect(described.foreign).toEqual({ what: 'a GitHub token', prefix: 'ghp_' });
+    expect(JSON.stringify(spec.env)).not.toContain('SECRET');
+  });
+
+  it('describes a stored value that is not a key at all', () => {
+    const spec = buildLaunch({ ...base, packaged: true, apiKey: 'not-a-key' });
+    expect(spec.env.OPENROUTER_API_KEY).toBeUndefined();
+    expect(JSON.parse(spec.env.HOWLNESS_OPENROUTER_KEY_REFUSED ?? '{}').foreign).toBeNull();
   });
 
   it("starts the dev launcher's engine bundle when there is one", () => {
