@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, engineNext, focusNode, graphNext, linkId, menuStepOf, REPO_STEPS } from './changeGraph';
+import { changeGraph, engineNext, focusNode, graphNext, linkId, menuStepOf, REPO_STEPS, stepPanelActions } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -239,6 +239,60 @@ describe('menuStepOf', () => {
     expect(menuStepOf('desk-api:Specs update')).toBe('Apply');
     expect(menuStepOf('trunk:Archive')).toBe('Archive');
     expect(menuStepOf('desk-api:Push')).toBeNull();
+  });
+});
+
+describe('stepPanelActions', () => {
+  it('lists the node\'s actions and the step\'s other stages inline, bringing Next forward and repeating nothing', () => {
+    const d = detail();
+    const apply = stateOf(changeGraph({ detail: d, repos: repos(target('a')) }), 'a', 'Apply');
+    const actions = stepPanelActions(d, 'Apply', apply.actions, 'Update change');
+    expect(actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again', 'Update change', 'Start Open PR']);
+    expect(actions.every((item) => !item.disabled)).toBe(true);
+    expect(actions.filter((item) => item.primary).map((item) => item.label)).toEqual(['Update change']);
+
+    // A primary the node already marks keeps the lead; the Next stage is not promoted beside it.
+    const midway = detail({ tasks: { done: 3, total: 9 } });
+    const continuing = stateOf(changeGraph({ detail: midway, repos: repos(target('a')) }), 'a', 'Apply');
+    const mid = stepPanelActions(midway, 'Apply', continuing.actions, 'Update change');
+    expect(mid.filter((item) => item.primary).map((item) => item.label)).toEqual(['Continue Apply']);
+  });
+
+  it('does not offer a stage twice when the node\'s own action already covers it', () => {
+    const running = detail({ actions: detail().actions.map((item) => (item.name === 'Review' ? { ...item, running: { sessionId: 'r1', state: 'running' as const } } : item)) });
+    const review = changeGraph({ detail: running, repos: repos(target('a')) }).start[1]!;
+    expect(review.actions.map((item) => item.label)).toEqual(['Open the Review session']);
+    const actions = stepPanelActions(running, 'Propose', review.actions, null);
+    expect(actions[0]!.label).toBe('Open the Review session');
+    expect(actions.filter((item) => /Review/.test(item.label))).toHaveLength(1);
+    expect(actions.map((item) => item.label)).toContain('Run Propose again');
+  });
+
+  it('lists Archive\'s Sync, Archive and Quick archive with the sentence saying what each waits for', () => {
+    const d = detail();
+    const archive = changeGraph({ detail: d, repos: repos(target('a')) }).end[1]!;
+    const waiting = stepPanelActions(d, 'Archive', archive.actions, null);
+    expect(waiting.map((item) => [item.label, item.disabled, item.reason])).toEqual([
+      ['Sync', true, 'every pull request must be merged'],
+      ['Archive', true, 'not available yet'],
+      ['Quick archive', true, 'not available yet'],
+    ]);
+
+    // Ready: Archive leads, Quick archive is a second button, Sync stays listed with its reason.
+    const ready = detail({ actions: detail().actions.map((item) => (item.name === 'Archive' ? { ...item, enabled: true } : item)) });
+    const archiveNode = changeGraph({ detail: ready, repos: repos(target('a')) }).end[1]!;
+    expect(archiveNode.actions).toMatchObject([{ kind: 'stage', stage: 'Archive', label: 'Start Archive', primary: true }]);
+    const inline = stepPanelActions(ready, 'Archive', archiveNode.actions, 'Archive');
+    expect(inline.filter((item) => !item.disabled).map((item) => item.label)).toEqual(['Start Archive', 'Quick archive']);
+    expect(inline.filter((item) => item.disabled).map((item) => item.label)).toEqual(['Sync']);
+    expect(inline.filter((item) => item.primary).map((item) => item.label)).toEqual(['Start Archive']);
+    expect(inline.find((item) => item.action.kind === 'quickArchive')?.action).toEqual({ kind: 'quickArchive' });
+    // Quick archive belongs to the Archive step only.
+    expect(stepPanelActions(ready, 'Apply', [], null).some((item) => item.action.kind === 'quickArchive')).toBe(false);
+  });
+
+  it('offers no stage actions once the change is archived', () => {
+    expect(stepPanelActions(detail({ archived: true }), 'Archive', [], null)).toEqual([]);
   });
 });
 

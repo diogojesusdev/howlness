@@ -1,5 +1,6 @@
 <script lang="ts">
 import Button from '../ui/Button.svelte';
+import Icon from '../components/Icon.svelte';
 import type { ChangeDetail } from '@howlness/protocol';
 import { reviewedFiles, reviewTitle } from './reviewed.svelte';
 import { stageActionLabel } from './stageStyle';
@@ -50,10 +51,10 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
 </script>
 
 {#if chips.length}
-  <div class="ws-files-row">
+  <div class="ws-files-row os-files">
     <div class="os-files-head">
       <Button size="sm" quiet aria-expanded={expanded} title={expanded ? 'Hide the artifacts' : 'Show the artifacts of the change'} onclick={() => (expanded = !expanded)}>
-        {expanded ? '▾' : '▸'} 📄 Artifacts
+        <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} /><Icon name="files" size={12} />Artifacts
       </Button>
       <span class="os-files-reviewed" class:done={reviewedCount === chips.length} class:changed={changedCount > 0}
         title={`${reviewedCount} of ${chips.length} files reviewed${changedCount ? `, ${changedCount} changed since you reviewed them` : ''}`}>
@@ -69,7 +70,7 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
               aria-label={`${chip.label} reviewed`}
               onclick={() => reviewedFiles.toggle(scopeId, detail, chip.id)}>{mark === 'reviewed' ? '✓' : mark === 'changed' ? '↻' : ''}</button>
             <button type="button" class="ws-action-bubble ws-file-bubble" class:stale={chip.stale} title={chip.title} onclick={() => onOpen(chip.id)}>
-              <span aria-hidden="true">{chip.dir ? '▸' : '📄'}</span> {chip.label}{#if chip.stale}<span class="os-chip-note"> out of date</span>{/if}
+              <Icon name={chip.dir ? 'chevron-right' : 'file-text'} size={11} /> {chip.label}{#if chip.stale}<span class="os-chip-note"> out of date</span>{/if}
             </button>
           </span>
         {/each}
@@ -79,6 +80,7 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
 {/if}
 
 <style>
+  .os-files { padding-left: 0; }
   .os-files-head { display: flex; align-items: center; }
   .os-files-reviewed { margin-left: 6px; font: 11px var(--mono); color: var(--faint); }
   .os-files-reviewed.done { color: var(--ok); }

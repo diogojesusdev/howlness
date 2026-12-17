@@ -11,8 +11,8 @@ import type { EnvGroup } from './repoGroups';
 /**
  * What is environment-wide in the Code section, under its header: the link-two-services form, the services and
  * links that match no repo ("Other services"), hints and the env.json problems. The controls (Start all, Find
- * deployment, Read cluster, Link services) live in the Code header's ⋯ menu; the services themselves are
- * listed on their repo's row.
+ * deployment, Read cluster, Link services) live in the Code header, as buttons or in its ⋯ menu when there are
+ * several; the services themselves are listed on their repo's row.
  */
 let { env, other, showOther = false, featureEnv = null, mode = null, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; showOther?: boolean; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; shortNames?: ReadonlyMap<string, string> } = $props();
 
@@ -53,7 +53,7 @@ function startPair() {
       <EnvLines {env} group={other} {featureEnv} named {mode} {shortNames} />
     {/if}
     {#if featureEnv && !remote.length && mode !== 'local'}
-      <p class="ws-faint small os-env-hint">No feature deployment recorded yet: <strong>Find deployment</strong> (in the ⋯ menu) looks for it in the cluster (it only reads).</p>
+      <p class="ws-faint small os-env-hint">No feature deployment recorded yet: <strong>Find deployment</strong>, in the Code header, looks for it in the cluster (it only reads).</p>
     {/if}
     {#if status.manifest && !status.services.length && mode !== 'feature'}
       <p class="ws-faint small os-env-hint">env.json lists no services.</p>

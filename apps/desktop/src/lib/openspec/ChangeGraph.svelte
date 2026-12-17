@@ -12,13 +12,17 @@ import { CHECK_MARK, CHECK_WORD, laneHue, linkId, repoId, STATE_WORD, TRACK_ID, 
  * It uses the width it gets: the columns shrink down to a minimum, and below that the graph alone scrolls sideways
  * rather than dropping dots or wrapping labels.
  */
-let { graph, selected, onPick, anchor = $bindable(null) }: {
+let { graph, selected, onPick, labelOf = null, anchor = $bindable(null) }: {
   graph: ChangeGraph;
   selected: string | null;
   onPick: (id: string) => void;
+  /** A branch's name as the Code rows write it; the full name stays in its tooltip. */
+  labelOf?: ((name: string) => string) | null;
   /** Where the picked item is across the panel (px from the drawing's left edge, after any sideways scroll). */
   anchor?: number | null;
 } = $props();
+
+const laneLabel = (name: string): string => labelOf?.(name) ?? name;
 
 let width = $state(0);
 let scrolled = $state(0);
@@ -89,7 +93,7 @@ const links = $derived.by(() => {
     for (const target of lane.linkedTo) {
       const other = graph.lanes.findIndex((item) => item.name === target);
       if (other < 0) continue;
-      out.push({ id: linkId(lane.name, target), tip: `${lane.name} → ${target}: linked`, x: linkX + 12 + out.length * 6, from: laneY(index), to: laneY(other) });
+      out.push({ id: linkId(lane.name, target), tip: `${laneLabel(lane.name)} → ${laneLabel(target)}: linked`, x: linkX + 12 + out.length * 6, from: laneY(index), to: laneY(other) });
     }
   });
   return out;
@@ -173,7 +177,7 @@ const tipOf = (item: GraphNode) => {
     {#each graph.lanes as lane, index (lane.name)}
       <button type="button" class="cg-lane" aria-pressed={selected === repoId(lane.name)} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
         style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={`${lane.name}: its checkout, services and pull request`}
-        onclick={() => onPick(repoId(lane.name))}>{lane.name}</button>
+        onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
     {/each}
     {#each links as link (link.id)}
       <button type="button" class="cg-link-hit" aria-pressed={selected === link.id} aria-label={link.tip} data-tip={`${link.tip}. Pick it to unlink.`}

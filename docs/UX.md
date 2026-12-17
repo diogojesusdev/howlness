@@ -93,6 +93,11 @@ the thing being read get emphasis.
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
 - **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
   backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.
+- **A panel with the room lists its actions; ⋯ is for limited room.** Where a surface has the space (a step's panel
+  under the Change graph, a details pane, a settings section), its actions are visible buttons that say what happens,
+  and an action that cannot run yet stays listed with the whole sentence saying why beside it. Keep a `⋯` menu for rare
+  secondary actions or a place too narrow to hold them, never for a panel's main actions (or its only one), and never
+  offer the same action both as a button and in the menu.
 
 ## 5. Big, honest click targets
 

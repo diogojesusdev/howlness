@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData, StageAction } from '@howlness/protocol';
+import type { ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData } from '@howlness/protocol';
 import { api } from '../api';
 import Spinner from '../components/Spinner.svelte';
 import { openExternal } from '../shell';
@@ -13,11 +13,10 @@ import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
 import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
-import StepMenu, { type StepMenuItem } from './StepMenu.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
-  changeGraph, engineNext, focusNode, graphNext, laneHue, laneOf, linkId, menuStepOf, nodeById, repoId, STATE_WORD, TRACK_ID, TRUNK_HUE,
-  type GraphAction, type GraphState,
+  changeGraph, engineNext, focusNode, graphNext, laneHue, laneOf, linkId, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
+  type GraphAction, type GraphState, type PanelAction,
 } from './changeGraph';
 import { changeOf } from './changeOf';
 import { pickedChange } from './changePick';
@@ -30,18 +29,20 @@ import {
   ChangeWatch, checkNames, fetchChecks, fetchOverview, fetchRelatedPrs, fetchRepos, onOpenSpecChanged, openStageDraft, setReviewOverride, startChecks, startNext,
 } from './openspec.svelte';
 import { progressView } from './progress.svelte';
-import { stageActionLabel, stageIconName } from './stageStyle';
-import { actionHint, menuActions } from './steps';
+import { codeRepoName, repoBaseName, shortRepoNames } from './repoGroups';
 import './openspec.css';
 
 /**
  * The Change graph tab of the side panel: a change drawn as a git graph (one branch per code repo, the same steps on
- * every branch), meant to take over from OpenSpec progress with everything it does. On top, as there: the change's
- * title, the changes that wait for you, Next, the OpenSpec artifacts and the Code bar (environment, adding repos,
- * Prepare, suggestions). Then the graph: hovering an item says how it stands, picking it opens the step panel under the
- * graph, a zoom on that one item built from OpenSpec progress's own parts (the step rail's row and ⋯ menu, the task
- * bar, the Checks, a repo's line, its services and links, its pull request line, Related PRs), so they look and work
- * the same.
+ * every branch), meant to take over from OpenSpec progress with everything it does. On top, in one inset block: the
+ * change's title, the changes that wait for you, Next with its reason written out, the OpenSpec artifacts, and the
+ * Code section (environment switch, adding and preparing repos, Start all, the repos with their services, runbooks
+ * and pull requests, suggestions). Each repo row carries its branch's colour from the graph. Then the graph: hovering
+ * an item says how it stands, picking it opens the step panel under the graph, a zoom on that one item built from
+ * OpenSpec progress's own parts (the step rail's row, the task bar, the Checks, a repo's line, its services and links,
+ * its pull request line, Related PRs), so they look and work the same. The panel lists its actions inline — the
+ * picked item's own, the other stage actions of its step and Quick archive — with the whole reason beside one that
+ * cannot run yet; it has no ⋯ menu.
  *
  * It picks the change the way OpenSpec progress does (the active session's change, else the last pick, else the newest)
  * and tells the scope the same, so either tab can be on screen alone. The facts that cost a read of GitHub or the
@@ -178,6 +179,15 @@ $effect(() => {
 const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env, checks, related }) : null);
 const nextStep = $derived(detail ? graphNext(next, detail) ?? engineNext(detail) : null);
 
+/** Repos by the names the Code rows use (the shared hyphen prefix dropped); the graph lanes keep the full name inside. */
+const shortNames = $derived(shortRepoNames(repos?.repos ?? []));
+function repoLabel(name: string): string {
+  const target = repos?.repos.find((item) => item.name === name) ?? null;
+  return target ? codeRepoName(target, shortNames) : repoBaseName(name);
+}
+/** Each branch's colour, the same one its repo row carries in the Code list. */
+const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, laneHue(index)])));
+
 // ---- The picked item: a dot, a repo's name, a link line or a related pull request. ----
 let picked = $state<{ change: string; id: string } | null>(null);
 const selectedId = $derived.by(() => {
@@ -217,7 +227,7 @@ function zoomOf(id: string): Zoom | null {
                 : step === 'Push' ? code('head')
                   : 'none';
     return {
-      where: lane?.name ?? 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE, label: node.label, state: node.state, running: node.running,
+      where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE, label: node.label, state: node.state, running: node.running,
       text: node.detail, actions: node.actions, step: menuStepOf(id), body, lane: lane?.name ?? null,
     };
   }
@@ -227,7 +237,7 @@ function zoomOf(id: string): Zoom | null {
     const current = lane.nodes.find((item) => item.state !== 'done' && item.state !== 'todo') ?? null;
     const ahead = lane.nodes.find((item) => item.state === 'todo') ?? null;
     return {
-      where: lane.name, hue: laneHue(laneIndex), label: 'Repo', state: current?.state ?? (ahead ? 'current' : 'done'), running: false,
+      where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state: current?.state ?? (ahead ? 'current' : 'done'), running: false,
       text: current ? `Now at ${current.label}: ${current.detail}` : ahead ? `Next on this branch: ${ahead.label}. ${ahead.detail}` : 'Every step of this branch is done.',
       actions: [], step: null,
       body: { code: { part: 'repo', repo: lane.name, show: 'all' } }, lane: lane.name,
@@ -237,7 +247,7 @@ function zoomOf(id: string): Zoom | null {
     for (const [to, ids] of Object.entries(lane.linkIds)) {
       if (linkId(lane.name, to) !== id) continue;
       return {
-        where: `${lane.name} → ${to}`, hue: laneHue(index), label: 'Link', state: 'done', running: false,
+        where: `${repoLabel(lane.name)} → ${repoLabel(to)}`, hue: laneHue(index), label: 'Link', state: 'done', running: false,
         text: `${lane.name} calls ${to} on this computer. Unlinking puts the setting back to what it was.`, actions: [], step: null,
         body: { code: { part: 'repo', repo: lane.name, show: 'env', links: ids } }, lane: lane.name,
       };
@@ -293,42 +303,23 @@ async function runNext(): Promise<void> {
   }
 }
 
-/** The ⋯ menu of a step, as OpenSpec progress's step rail has it: every stage of that step, and Quick archive on Archive. */
+/** The Quick archive confirmation, asked from the Archive step panel and shown right under its actions. */
 let quickArchive = $state(false);
-$effect(() => { void change; quickArchive = false; });
+// The question belongs to the panel it was asked in: another change or another picked item starts closed.
+$effect(() => {
+  void detailId;
+  void selectedId;
+  quickArchive = false;
+});
 
-function menuItems(step: OpenSpecStep | null): StepMenuItem[] {
-  if (!detail || !step || detail.archived) return [];
-  const pickStage = (action: StageAction) => {
-    if (action.running) void store.openSession(scopeId, action.running.sessionId);
-    else if (action.enabled) void openStageDraft(scopeId, detail.id, action.name).catch((error) => store.toast('error', error instanceof Error ? error.message : String(error)));
-  };
-  const items: StepMenuItem[] = menuActions(detail.actions, step, detail.next?.name, checkNames.names(scopeId, detail.id)).map((action) => ({
-    label: stageActionLabel(action.name),
-    icon: action.icon,
-    iconName: stageIconName(action.name),
-    hint: actionHint(action),
-    disabled: !action.enabled && !action.running,
-    title: action.running
-      ? `${stageActionLabel(action.name)} is ${action.running.state === 'needs' ? 'waiting for you' : 'running'}: open its session`
-      : action.enabled
-        ? action.followUp ? `${action.followUp.reason}: starts a follow-up session` : `Start ${stageActionLabel(action.name)}`
-        : action.waitText ?? 'not available yet',
-    run: () => pickStage(action),
-  }));
-  if (step === 'Archive') {
-    const archive = detail.actions.find((action) => action.name === 'Archive');
-    const ready = !!archive?.enabled && !archive.running;
-    items.push({
-      label: 'Quick archive',
-      icon: '⚡',
-      hint: ready ? 'CLI, no agent' : archive?.running ? 'working' : archive?.waitText ?? 'not available yet',
-      disabled: !ready,
-      title: ready ? 'Archive with the OpenSpec CLI right now (openspec archive --json -y), without an agent session' : `Quick archive waits: ${archive?.waitText ?? 'not available yet'}`,
-      run: () => (quickArchive = true),
-    });
+/** Runs an action of the step panel; Quick archive asks its question in place instead of running at once. */
+function act(entry: PanelAction): void {
+  if (entry.disabled) return;
+  if (entry.action.kind === 'quickArchive') {
+    quickArchive = true;
+    return;
   }
-  return items;
+  void run(entry.action);
 }
 
 async function setOverride(on: boolean): Promise<void> {
@@ -370,44 +361,54 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
       <p class="ws-faint small cg-pad"><Spinner size={11} /> Reading the change…</p>
     {/if}
   {:else}
-    <div class="os-progress-stack cg-pad">
-      <div class="os-change-title" data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
-      {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
-      {#if othersNeeding.length}
-        <div class="os-needs-row" role="group" aria-label="Other changes that need you">
-          {#each othersNeeding as other (other)}
-            <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${other} needs you`} data-tip={`Show ${other}: a session waits for you`} onclick={() => progressView.choose(scopeId, other)}>
-              <span class="ws-ask-icon" aria-hidden="true">?</span>{other}
-            </button>
-          {/each}
-        </div>
-      {/if}
+    <div class="cg-top">
+      <div class="cg-title">
+        <div class="os-change-title" data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
+        {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
+        {#if othersNeeding.length}
+          <div class="os-needs-row" role="group" aria-label="Other changes that need you">
+            {#each othersNeeding as other (other)}
+              <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${other} needs you`} data-tip={`Show ${other}: a session waits for you`} onclick={() => progressView.choose(scopeId, other)}>
+                <span class="ws-ask-icon" aria-hidden="true">?</span>{other}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        {#if detail.archived}<p class="ws-faint small os-archived-note"><span aria-hidden="true">✓</span> This change is archived</p>{/if}
+      </div>
+
       {#if nextStep && !detail.archived}
-        <div class="ws-next-row cg-next" role="group" aria-label="What to do next">
+        <div class="cg-next" role="group" aria-label="What to do next">
           {#if nextStep.stage || nextStep.runsChecks}
-            <button type="button" class={`ws-next-btn os-next-btn ${startingNext ? 'is-running' : ''}`} disabled={startingNext} data-tip={nextStep.reason || undefined} onclick={() => void runNext()}>
+            <button type="button" class={`ws-next-btn os-next-btn ${startingNext ? 'is-running' : ''}`} disabled={startingNext} onclick={() => void runNext()}>
               {#if startingNext}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {nextStep.label}
             </button>
           {:else}
             <span class="cg-next-text">Next: {nextStep.label}</span>
           {/if}
-          {#if nextStep.reason}<span class="cg-reason" data-tip={nextStep.reason}>{nextStep.reason}</span>{/if}
+          {#if nextStep.reason}<span class="cg-next-reason">{nextStep.reason}</span>{/if}
         </div>
       {/if}
-      {#if detail.archived}<p class="ws-faint small os-archived-note"><span aria-hidden="true">✓</span> This change is archived</p>{/if}
+
       <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
+
       {#if !detail.archived}
         {#key `${scopeId}\n${detail.name}`}
-          <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} focus={{ part: 'head' }} />
+          <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} hues={laneHues} />
         {/key}
       {/if}
     </div>
 
-    <ChangeGraph {graph} selected={selectedId} onPick={pick} bind:anchor />
-    {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
+    <!-- A rule sets the drawing apart from the controls above it, which the graph itself does not use. -->
+    <div class="cg-graph">
+      <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor />
+      {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
+    </div>
 
     {#if zoom}
-      {@const items = menuItems(zoom.step)}
+      {@const items = stepPanelActions(detail, zoom.step, zoom.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id))}
+      {@const ready = items.filter((entry) => !entry.disabled)}
+      {@const waiting = items.filter((entry) => entry.disabled)}
       <!-- The step panel: a zoom on the picked item. Its head is the step rail's row; its pointer sits under the item. -->
       <section class="cg-zoom" aria-label={`${zoom.where}: ${zoom.label}`}>
         {#if anchor !== null}<span class="cg-caret" style:left={`${Math.max(6, anchor - 14)}px`} aria-hidden="true"></span>{/if}
@@ -425,24 +426,35 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                 aria-label={`Clarify questions and answers (${questions.length})`} data-tip="Show the questions and answers recorded in Clarify"
                 onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> {questions.length}</button>
             {/if}
-            {#if items.length > 0}<StepMenu label={`Other actions of ${zoom.step}`} {items} />{/if}
           </li>
         </ol>
         <div class="cg-zoom-body">
           <p class="cg-text">{zoom.text}</p>
-          {#if zoom.actions.length}
-            <div class="ws-next-row cg-actions">
-              {#each zoom.actions as action (action.label)}
-                {#if action.primary}
-                  <button type="button" class={`ws-next-btn os-next-btn ${busy === action.label ? 'is-running' : ''}`} disabled={!!busy} onclick={() => void run(action)}>
-                    <span aria-hidden="true">▶</span> {action.label}
+          {#if ready.length}
+            <div class="cg-actions">
+              {#each ready as entry (entry.key)}
+                {#if entry.primary}
+                  <button type="button" class={`ws-next-btn os-next-btn ${busy === entry.label ? 'is-running' : ''}`} disabled={!!busy}
+                    data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
+                    {#if busy === entry.label}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if} {entry.label}
                   </button>
                 {:else}
-                  <Button size="sm" busy={busy === action.label} onclick={() => void run(action)}>{action.label}</Button>
+                  <Button size="sm" busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
                 {/if}
               {/each}
             </div>
           {/if}
+          {#if waiting.length}
+            <ul class="cg-waiting" aria-label="Not available yet">
+              {#each waiting as entry (entry.key)}
+                <li class="cg-wait-row">
+                  <Button size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}>{entry.label}</Button>
+                  {#if entry.reason}<span class="cg-wait-why">{entry.reason}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          {#if zoom.step === 'Archive'}<QuickArchive {scopeId} {detail} bind:asking={quickArchive} />{/if}
 
           {#if zoom.body === 'propose'}
             {#if questions.length === 0}<p class="ws-faint small">Clarify has recorded no questions for this change.</p>{/if}
@@ -473,14 +485,14 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             {/if}
             {#if zoom.lane}
               {#key `${scopeId}\n${detail.name}\n${zoom.lane}`}
-                <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} focus={{ part: 'repo', repo: zoom.lane, show: 'head' }} />
+                <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} focus={{ part: 'repo', repo: zoom.lane, show: 'head' }} hues={laneHues} />
               {/key}
             {/if}
           {:else if zoom.body === 'related'}
             {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}
           {:else if zoom.body !== 'none'}
             {#key `${scopeId}\n${detail.name}\n${selectedId}`}
-              <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} focus={zoom.body.code} />
+              <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null} focus={zoom.body.code} hues={laneHues} />
             {/key}
           {/if}
         </div>
@@ -489,27 +501,34 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {/if}
 </div>
 
-{#if detail}
-  <QuickArchive {scopeId} {detail} bind:asking={quickArchive} />
-{/if}
 {#if artifact && detail}
   <ArtifactOverlay {scopeId} {detail} {artifact} onClose={() => (artifact = null)} onReload={() => watch.load()} />
 {/if}
 
 <style>
   .cg-col { display: grid; gap: 8px; padding-top: 2px; font-size: 0.75rem; }
-  .cg-pad { padding: 0 8px; }
-  .cg-next { flex-wrap: nowrap; min-width: 0; }
+  .cg-pad { padding: 0 10px; }
+  /* The top of the tab (title, Next, artifacts, code) shares one inset and one rhythm, so it reads as the change's own
+     controls above the drawing instead of a stack of unrelated pieces. */
+  .cg-top { display: grid; gap: 8px; min-width: 0; padding: 4px 10px 0; }
+  .cg-graph { min-width: 0; padding-top: 6px; border-top: 1px solid var(--border); }
+  .cg-title { display: grid; gap: 4px; min-width: 0; }
+  .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
   .cg-next-text { flex: none; font-weight: 600; color: var(--text); }
-  .cg-reason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; color: var(--faint); }
+  /* The whole sentence, wrapped when the panel is narrow: it says why Next is the one it is. */
+  .cg-next-reason { flex: 1 1 120px; min-width: 0; font-size: 0.6875rem; line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
   /* The step panel: the progress column's own parts in a frame whose amber top edge and pointer tie it to the picked item. */
-  .cg-zoom { position: relative; display: grid; margin: 0 8px 8px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface-panel); }
+  .cg-zoom { position: relative; display: grid; margin: 0 10px 10px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface-panel); }
   .cg-caret { position: absolute; top: -8px; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 6px solid var(--primary); }
   .cg-zoom-head { margin: 0; padding: 2px 4px 0; }
   .cg-zoom-head :global(.ws-stage) { border-bottom: 0; }
   .cg-where { font-weight: 600; margin-right: 4px; }
   .cg-zoom-body { display: grid; gap: 6px; min-width: 0; padding: 0 10px 10px; }
   .cg-text { margin: 0; font-size: 0.6875rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
-  .cg-actions { gap: 6px; }
+  .cg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  /* What the step offers but cannot run yet: the action stays visible and the sentence beside it says why. */
+  .cg-waiting { list-style: none; display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; }
+  .cg-wait-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+  .cg-wait-why { flex: 1 1 120px; min-width: 0; font-size: 0.6875rem; line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
   .cg-files { margin: 0; padding: 0 0 0 14px; font-size: 0.6875rem; color: var(--muted); overflow-wrap: anywhere; }
 </style>

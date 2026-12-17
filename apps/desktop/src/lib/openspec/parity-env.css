@@ -71,7 +71,10 @@
 .os-link-pick { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font: 11px var(--mono); color: var(--muted); background: transparent; border: 0; cursor: pointer; }
 .os-link-pick:hover, .os-link-pick[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--neutral) 10%, transparent); }
 .os-link-pick:disabled { cursor: default; }
-.os-code-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* The Code header keeps its actions together: beside the environment switch when they fit, on a second line pushed to
+   the right in a narrow panel instead of clipping them. */
+.os-code-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.os-code-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 
 /* A link hangs under the service it starts from, on a line that says "this one calls that one". The line is green while the
    link is on, amber when it is on but the target is down, and dashed grey when it is off. */

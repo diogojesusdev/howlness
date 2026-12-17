@@ -8,6 +8,7 @@ import type {
   Invalidation,
   LocalEnvStatus,
   NextAction,
+  OpenSpecStep,
   RelatedPrs,
   RelatedPrState,
   ReportRepo,
@@ -16,6 +17,8 @@ import type {
 } from '@howlness/protocol';
 import { OPENSPEC_STAGE_ACTIONS } from '@howlness/protocol';
 import { groupEnv, repoOfService, sameRepo } from './repoGroups';
+import { menuActions } from './steps';
+import { stageActionLabel } from './stageStyle';
 
 /**
  * The change graph: a change drawn as a git graph. The change's own steps (Propose, Review) are the trunk; after them
@@ -464,7 +467,103 @@ export const repoId = (name: string): string => `repo:${name}`;
 export const linkId = (from: string, to: string): string => `link:${from}>${to}`;
 export const TRACK_ID = 'related:+';
 
-/** The stage step whose ⋯ menu a dot carries (the same menus as OpenSpec progress's step rail), or null. */
+/**
+ * One entry of the step panel's action area: a button when it can run, or a disabled button with the sentence that
+ * says why it waits. There is no ⋯ menu in the panel: it has the room to list the actions itself.
+ */
+export interface PanelAction {
+  /** Stable key for the list. */
+  key: string;
+  label: string;
+  /** Why a disabled action cannot run now; null for one that can. */
+  reason: string | null;
+  disabled: boolean;
+  /** The panel's leading action (drawn like Next). */
+  primary: boolean;
+  /** The tooltip: what pressing it does, or what it waits for. */
+  tip: string | null;
+  action: GraphAction | { kind: 'quickArchive' };
+}
+
+const nodeEntry = (action: GraphAction): PanelAction => ({
+  key: `node:${action.kind}:${action.kind === 'stage' ? action.stage : action.kind === 'session' ? action.sessionId : action.kind === 'url' ? action.url : action.name}:${action.label}`,
+  label: action.label, reason: null, disabled: false, primary: !!action.primary, tip: null, action,
+});
+
+/** What a stage action's button says: what happens, in the app's words ("Run Review again", "Start Apply"). */
+function stageLabelFor(stage: StageAction): string {
+  const label = stageActionLabel(stage.name);
+  if (stage.running) return stage.running.state === 'needs' ? `Answer the ${label} question` : `Open the ${label} session`;
+  // What cannot run yet keeps its plain stage name beside the sentence that says what it waits for.
+  if (!stage.enabled) return label;
+  // The Summary stage's own wording is already a verb phrase ("Generate Human Summary"): it is not prefixed with Start.
+  if (stage.name === 'Summary') return label;
+  return stage.lastRun || stage.followUp ? `Run ${label} again` : `Start ${label}`;
+}
+
+function stageEntry(stage: StageAction): PanelAction {
+  const label = stageLabelFor(stage);
+  if (stage.running) {
+    const needs = stage.running.state === 'needs';
+    return {
+      key: `stage:${stage.name}`, label, reason: null, disabled: false, primary: false,
+      tip: `${stageActionLabel(stage.name)} is ${needs ? 'waiting for you' : 'running'}: open its session`,
+      action: { kind: 'session', sessionId: stage.running.sessionId, label },
+    };
+  }
+  const wait = stage.waitText ?? 'not available yet';
+  return {
+    key: `stage:${stage.name}`, label, reason: stage.enabled ? null : wait, disabled: !stage.enabled, primary: false,
+    tip: stage.enabled ? (stage.followUp ? `${stage.followUp.reason}: starts a follow-up session` : `Start ${stageActionLabel(stage.name)}`) : wait,
+    action: { kind: 'stage', stage: stage.name, label },
+  };
+}
+
+/**
+ * Everything the step panel of `step` offers, inline: the picked item's own actions first, then the other stage actions
+ * of its step (the ones OpenSpec progress keeps in its step's ⋯ menu), and Quick archive on Archive. An action the
+ * picked item already offers is not repeated; one that cannot run yet stays listed with the sentence that says why.
+ * When none is marked primary, the one that is Next leads.
+ */
+export function stepPanelActions(
+  detail: ChangeDetail,
+  step: OpenSpecStep | null,
+  nodeActions: GraphAction[],
+  nextStage: string | null,
+  checks: string[] = [],
+): PanelAction[] {
+  const out: PanelAction[] = nodeActions.map(nodeEntry);
+  if (detail.archived || !step) return out;
+  const covers = (stage: StageAction) => out.some((entry) => {
+    const action = entry.action;
+    if (action.kind === 'stage') return action.stage === stage.name;
+    if (action.kind === 'session') return action.sessionId === stage.running?.sessionId || action.sessionId === stage.lastRun?.sessionId;
+    return false;
+  });
+  for (const stage of menuActions(detail.actions, step, detail.next?.name, checks)) {
+    if (!covers(stage)) out.push(stageEntry(stage));
+  }
+  if (step === 'Archive') {
+    const archive = detail.actions.find((action) => action.name === 'Archive') ?? null;
+    const ready = !!archive?.enabled && !archive.running;
+    out.push({
+      key: 'stage:Quick archive',
+      label: 'Quick archive',
+      reason: ready ? null : archive?.running ? 'Archive is already running' : archive?.waitText ?? 'not available yet',
+      disabled: !ready,
+      primary: false,
+      tip: ready ? 'Archive with the OpenSpec CLI right now (openspec archive --json -y), without an agent session' : `Quick archive waits: ${archive?.waitText ?? 'not available yet'}`,
+      action: { kind: 'quickArchive' },
+    });
+  }
+  if (nextStage && !out.some((entry) => entry.primary && !entry.disabled)) {
+    const lead = out.find((entry) => !entry.disabled && entry.action.kind === 'stage' && entry.action.stage === nextStage);
+    if (lead) lead.primary = true;
+  }
+  return out;
+}
+
+/** The stage step whose actions a dot's panel carries (the same stage groups as OpenSpec progress's step rail), or null. */
 export function menuStepOf(id: string): 'Propose' | 'Apply' | 'Archive' | null {
   if (id === 'trunk:Propose' || id === 'trunk:Review') return 'Propose';
   if (id === 'trunk:Sync' || id === 'trunk:Archive') return 'Archive';

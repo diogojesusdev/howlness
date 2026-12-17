@@ -24,6 +24,7 @@ import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
 import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
 import { codeRepoName, groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
+import type { IconName } from '../icons';
 import './parity-env.css';
 import type { CodeFocus } from './codeFocus';
 import { lastSeen, remember } from './lastSeen';
@@ -46,7 +47,11 @@ import { lastSeen, remember } from './lastSeen';
  * with unmatched services shown only when the change has a code repo. The
  * `top` snippet (the Checks) is drawn above that: checks, env, code.
  */
-let { scopeId, change, featureEnv = null, top, focus = null }: { scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet; focus?: CodeFocus | null } = $props();
+let { scopeId, change, featureEnv = null, top, focus = null, hues = null }: {
+  scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet; focus?: CodeFocus | null;
+  /** Per repo name, the colour of its branch in the Change graph: its row carries the same spine there. */
+  hues?: ReadonlyMap<string, string> | null;
+} = $props();
 
 /** Branches move and pull requests open outside the app: look again now and then. */
 const POLL_MS = 15_000;
@@ -155,9 +160,23 @@ const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.typ
 const readable = $derived(clusterLinks.filter((link) => link.cluster?.approval && !link.cluster.blocked));
 const featureWorking = $derived(!!featureEnv?.running);
 const startAllShown = $derived(!!repos && !locked && !!envStatus?.canStartAll && mode !== 'feature');
-const codeMenuShown = $derived(!!repos && !locked && (
-  (!!featureEnv && mode === 'feature')
-  || (clusterLinks.length > 0 && mode === 'feature')));
+/** What the Code actions menu offers: the rare cluster and link jobs, only in the feature environment. One alone is a
+ *  plain button in the header (a ⋯ menu holding a single entry hides it for nothing); several stay in the menu. */
+type CodeAction = { key: string; label: string; icon: IconName; title: string; disabled: boolean; run: () => void };
+const codeActions = $derived.by((): CodeAction[] => {
+  if (!repos || locked || mode !== 'feature') return [];
+  const out: CodeAction[] = [];
+  if (featureEnv && envStatus?.manifest && envStatus.services.length >= 2) {
+    out.push({ key: 'link', label: 'Link services…', icon: 'link-2', title: 'Find and set up the link. Cluster targets need approval before switching.', disabled: !!env.busy || featureWorking, run: openPair });
+  }
+  if (featureEnv) {
+    out.push({ key: 'find', label: remoteServices ? 'Find again' : 'Find deployment', icon: 'search', title: "A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json", disabled: !!env.busy || featureWorking, run: () => void env.session('find', { kind: 'find' }) });
+  }
+  if (clusterLinks.length > 0) {
+    out.push({ key: 'read', label: 'Read cluster', icon: 'rotate-cw', title: 'Check ConfigMap values for approved links without changing the cluster', disabled: !!env.busy || featureWorking || readable.length === 0, run: () => void env.actCluster(readable, 'read') });
+  }
+  return out;
+});
 
 function openPair() {
   const services = envStatus?.services ?? [];
@@ -334,42 +353,41 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         {/each}
       </div>
     {/if}
-    <span class="grow"></span>
-    {#if locked}
-      <span class="os-code-lock" title="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
-    {:else if repos && !repos.single}
-      <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
-        {#snippet trigger({ open, toggle })}
-          <IconButton quiet icon="plus" size="sm" label="Add a repo or folder" expanded={open} disabled={!!busy} onclick={toggle} />
-        {/snippet}
-        <Menu>
-          <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
-          <MenuItem onclick={() => openAdd('repo')}><Icon name="github" size={14} />Remote repo…</MenuItem>
-        </Menu>
-      </Popover>
-    {/if}
-    {#if startAllShown}
-      <IconButton quiet icon="play-all" size="sm" label="Start all services" disabled={!!env.busy} onclick={() => void env.start(null)} />
-    {/if}
-    {#if codeMenuShown}
-      <Popover label="Code actions" align="end" bind:open={codeMenu}>
-        {#snippet trigger({ open, toggle })}
-          <IconButton quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
-        {/snippet}
-        <Menu>
-          {#if featureEnv && envStatus?.manifest && envStatus.services.length >= 2}
-            <MenuItem disabled={!!env.busy || featureWorking} title="Find and set up the link. Cluster targets need approval before switching." onclick={() => { codeMenu = false; openPair(); }}><Icon name="link-2" size={14} />Link services…</MenuItem>
-          {/if}
-          {#if featureEnv && mode === 'feature'}
-            <MenuItem disabled={!!env.busy || featureWorking} title="A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json" onclick={() => { codeMenu = false; void env.session('find', { kind: 'find' }); }}><Icon name="search" size={14} />{remoteServices ? 'Find again' : 'Find deployment'}</MenuItem>
-          {/if}
-          {#if clusterLinks.length > 0 && mode === 'feature'}
-            <MenuItem disabled={!!env.busy || featureWorking || readable.length === 0} title="Check ConfigMap values for approved links without changing the cluster"
-              onclick={() => { codeMenu = false; void env.actCluster(readable, 'read'); }}><Icon name="rotate-cw" size={14} />Read cluster</MenuItem>
-          {/if}
-        </Menu>
-      </Popover>
-    {/if}
+    <!-- The header's actions stay together: beside the environment switch when they fit, right-aligned on a second
+         line in a narrow panel (never cut off). -->
+    <span class="os-code-actions">
+      {#if startAllShown}
+        <Button size="sm" quiet icon="play-all" busy={env.busy === 'start:*'} disabled={!!env.busy} title="Run the start command of every service of this environment, from env.json" onclick={() => void env.start(null)}>Start all</Button>
+      {/if}
+      {#if locked}
+        <span class="os-code-lock" title="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
+      {:else if repos && !repos.single}
+        <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
+          {#snippet trigger({ open, toggle })}
+            <IconButton quiet icon="plus" size="sm" label="Add a repo or folder" expanded={open} disabled={!!busy} onclick={toggle} />
+          {/snippet}
+          <Menu>
+            <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
+            <MenuItem onclick={() => openAdd('repo')}><Icon name="github" size={14} />Remote repo…</MenuItem>
+          </Menu>
+        </Popover>
+      {/if}
+      {#if codeActions.length === 1}
+        {@const only = codeActions[0]!}
+        <Button size="sm" quiet icon={only.icon} title={only.title} disabled={only.disabled} onclick={only.run}>{only.label}</Button>
+      {:else if codeActions.length > 1}
+        <Popover label="Code actions" align="end" bind:open={codeMenu}>
+          {#snippet trigger({ open, toggle })}
+            <IconButton quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
+          {/snippet}
+          <Menu>
+            {#each codeActions as action (action.key)}
+              <MenuItem disabled={action.disabled} title={action.title} onclick={() => { codeMenu = false; action.run(); }}><Icon name={action.icon} size={14} />{action.label}</MenuItem>
+            {/each}
+          </Menu>
+        </Popover>
+      {/if}
+    </span>
   </div>
   {#if locked}
     <p class="ws-faint small os-code-locked" role="status">Locked until the proposal exists: Propose records the repos this change touches.</p>
@@ -390,15 +408,14 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       <p class="ws-faint small">No code repo picked yet: Propose records the ones this change touches.</p>
     {/if}
     {#if repos.missing > 0}
-    <div class="ws-env-head">
-        <button type="button" class="ws-action-bubble ws-tool-bubble" disabled={!!busy} onclick={() => void prepare()}
-          title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}>
-          {#if busy === 'prepare'}<Spinner size={10} />{:else}⚙{/if} Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}
-        </button>
-    </div>
+      <div class="os-repo-prepare">
+        <Button size="sm" icon="folder-plus" busy={busy === 'prepare'} disabled={!!busy}
+          title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}
+          onclick={() => void prepare()}>Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}</Button>
+      </div>
     {/if}
     {#each focus ? [] : repos.repos as target (target.target ? targetKey(target.target) : target.name)}
-      <div class="os-repo" data-state={target.state}>
+      <div class="os-repo" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
         {@render repoHead(target)}
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
@@ -521,7 +538,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {:else}
     {@const group = envShown ? groups.byRepo.get(target.name) ?? null : null}
     {@const shown = group && only.links ? { ...group, services: [], links: group.links.filter((link) => only.links!.includes(link.id)) } : group}
-    <div class="os-repo os-repo-focus" data-state={target.state}>
+    <div class="os-repo os-repo-focus" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
       {#if only.show === 'all' || only.show === 'head'}{@render repoHead(target)}{/if}
       {#if only.show === 'all' || only.show === 'env'}
         {#if shown && (shown.services.length || shown.links.length)}
@@ -592,8 +609,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-candidate span, .os-repo-unavailable { min-width: 0; overflow-wrap: anywhere; }
   .os-repo-candidate small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
-  .os-repos .ws-env-head { min-width: 0; }
-  .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid color-mix(in srgb, var(--stage-env) 35%, transparent); }
+  /* A repo's row carries the colour of its branch in the Change graph when the panel gives one (hues), so the two read
+     as the same repo; the progress column, which has no graph, keeps the neutral spine. */
+  .os-repo-prepare { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid var(--repo-hue, color-mix(in srgb, var(--stage-env) 35%, transparent)); }
   /* The repo's own line: its name and state on the left, its actions at the far end. Nothing else shares it. */
   .os-repo-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
   .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: none; }
