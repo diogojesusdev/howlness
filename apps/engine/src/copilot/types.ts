@@ -63,7 +63,7 @@ export type CopilotEvent =
   | { type: 'config.resolved'; model: string | null; effort: string | null }
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
-  | { type: 'assistant.end'; text: string; final: boolean }
+  | { type: 'assistant.end'; text: string; final: boolean; durationMs?: number }
   | { type: 'tool.start'; callId: string; name: string; title: string; args: unknown }
   | { type: 'tool.update'; callId: string; text: string }
   | { type: 'tool.end'; callId: string; ok: boolean; resultText: string; durationMs: number; images?: Array<{ data: string; mimeType: string }> }

@@ -2,8 +2,9 @@
   import { parseTabs, type RichBlock } from '../../rich';
   import Icon from '../Icon.svelte';
   import Markdown from '../Markdown.svelte';
+  import RichTime from './RichTime.svelte';
 
-  let { block }: { block: RichBlock } = $props();
+  let { block, durationMs = null }: { block: RichBlock; durationMs?: number | null } = $props();
 
   const tabs = $derived(parseTabs(block.body));
   let active = $state(0);
@@ -18,6 +19,7 @@
         <Icon name="file-text" size={12} />{tab.title}
       </button>
     {/each}
+    <RichTime {durationMs} />
   </div>
   {#if current}
     <div class="rich-body"><Markdown text={current.body} /></div>

@@ -2432,6 +2432,8 @@ export type TimelineItem =
       settings?: RequestSettings;
       /** What that one request cost. Absent on items written before the engine recorded it. */
       usage?: RequestUsage;
+      /** Milliseconds the backend took to generate this reply, when it measured them. Absent on older items. */
+      durationMs?: number;
       /** An agentic hook rewrote this answer: 	ext is what the user sees, this is what the agent wrote. */
       original?: string;
       /** The hooks that rewrote it, by name. */
@@ -2663,7 +2665,7 @@ export type EngineEvent =
     }
   | { type: 'text.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'thinking.delta'; sessionId: string; seq: number; at: string; runId: string; text: string; }
-  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; itemId?: string; settings?: RequestSettings; usage?: RequestUsage; }
+  | { type: 'message.end'; sessionId: string; seq: number; at: string; runId: string; text: string; itemId?: string; settings?: RequestSettings; usage?: RequestUsage; durationMs?: number; }
   | { type: 'tool.start'; sessionId: string; seq: number; at: string; runId: string; callId: string; name: string; title: string; args?: unknown; }
   | { type: 'tool.update'; sessionId: string; seq: number; at: string; runId: string; callId: string; text: string; }
   | { type: 'tool.end'; sessionId: string; seq: number; at: string; runId: string; callId: string; ok: boolean; resultText?: string; durationMs?: number; images?: ToolImage[]; }

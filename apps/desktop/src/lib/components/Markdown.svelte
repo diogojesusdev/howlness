@@ -8,10 +8,13 @@ import PromptChip from './PromptChip.svelte';
 import { fileNames } from '../fileNames.svelte';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
+import { replyTime } from '../replyTime';
 import { store } from '../store.svelte';
 import DiagramViewer from './DiagramViewer.svelte';
 
-let { text = '', proseClass = '', streaming = false, github = false }: { text?: string; proseClass?: string; streaming?: boolean; github?: boolean } = $props();
+let { text = '', proseClass = '', streaming = false, github = false, durationMs = null }: {
+  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; durationMs?: number | null;
+} = $props();
 
 let host = $state<HTMLDivElement | undefined>();
 // Two primitives, not one freshly built object per store change: `chips` used to be a new object on every session
@@ -36,6 +39,45 @@ const chipScope: RefScope = {
 };
 /** The chips mounted into the message now: a re-render replaces the markup, so they are unmounted and made again. */
 let mounted: Array<{ instance: Record<string, unknown>; node: HTMLElement }> = [];
+
+const TAIL_BLOCKS = 'p, li, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, td, th';
+const TAIL_CONTAINERS = 'ul, ol, blockquote, details, table, tbody, thead, tr';
+
+/** The last block in the prose that can carry an inline tail (a paragraph, list item, heading, cell). */
+function tailTarget(root: HTMLElement): HTMLElement | null {
+  let node = root.lastElementChild;
+  while (node) {
+    if (node.matches(TAIL_BLOCKS)) {
+      // A loose list item wraps its text in a paragraph: put the tail in that paragraph, on the text line.
+      const last = node.lastElementChild;
+      if (last && (last.matches(TAIL_BLOCKS) || last.matches(TAIL_CONTAINERS))) {
+        node = last;
+        continue;
+      }
+      return node as HTMLElement;
+    }
+    if (!node.matches(TAIL_CONTAINERS)) return null;
+    node = node.lastElementChild;
+  }
+  return null;
+}
+
+/** Puts the reply's generation time at the end of its last line, as plain inline text (never a new row). */
+function drawReplyTime(root: HTMLDivElement, ms: number | null | undefined) {
+  for (const old of [...root.querySelectorAll('.hl-reply-time')]) old.remove();
+  const label = replyTime(ms);
+  if (!label) return;
+  const span = document.createElement('span');
+  span.className = 'hl-reply-time';
+  span.dataset.tip = label.tip;
+  span.textContent = label.text;
+  const target = tailTarget(root);
+  if (target) target.append(span);
+  else {
+    span.classList.add('hl-reply-time-block');
+    root.append(span);
+  }
+}
 
 function drawSessionChips(root: HTMLDivElement) {
   for (const { instance } of mounted) {
@@ -140,9 +182,11 @@ $effect(() => {
 
 $effect(() => {
   const html = rendered;
+  const ms = durationMs;
   // A chip follows its session: a rename, a new state or a session that vanished redraws the message's chips too.
   const sessions = store.app?.sessions;
   if (!host) return;
+  drawReplyTime(host, ms);
   const timer = setTimeout(() => {
     if (!host) return;
     void drawMermaid(host);

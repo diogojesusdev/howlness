@@ -1637,9 +1637,9 @@ const kindLabel = $derived(session && !lead && !stage
               <!-- A tool call the model wrote out as text is not part of the answer: the engine recovers or re-asks it. -->
               {#if item.original && originalsOpen[item.id]}
                 <div class="ws-faint small hl-original-label"><Icon name="eye" size={11} /> What the agent wrote, before {(item.rewrittenBy ?? ['a hook']).join(', ')} rewrote it</div>
-                <RichMessage text={stripLeakedToolCalls(item.original)} sessionId={store.sessionId} />
+                <RichMessage text={stripLeakedToolCalls(item.original)} sessionId={store.sessionId} durationMs={item.durationMs} />
               {:else}
-                <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} />
+                <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} durationMs={item.durationMs} />
               {/if}
               <div class="hl-msg-actions hl-msg-actions-top" class:panel-open={detailsOpen && detailsFrom === 'top'}>
                 {@render replyActions('top')}

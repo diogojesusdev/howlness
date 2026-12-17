@@ -5,8 +5,9 @@ import Button from '../../ui/Button.svelte';
   import { store } from '../../store.svelte';
   import Icon from '../Icon.svelte';
   import type { RichBlock } from '../../rich';
+  import RichTime from './RichTime.svelte';
 
-  let { block }: { block: RichBlock } = $props();
+  let { block, durationMs = null }: { block: RichBlock; durationMs?: number | null } = $props();
   const items = $derived(parseRefs(block.body));
 
   function hint(item: RefItem): string {
@@ -22,7 +23,7 @@ import Button from '../../ui/Button.svelte';
 </script>
 
 <div class="rich">
-  {#if block.meta.title}<div class="rich-head"><span class="rich-title">{block.meta.title}</span></div>{/if}
+  {#if block.meta.title}<div class="rich-head"><span class="rich-title">{block.meta.title}</span><RichTime {durationMs} /></div>{/if}
   <div class="rich-refs">
     {#each items as item, index (index)}
       <Button title={item.target.kind === 'file' ? undefined : hint(item)} data-hl={item.target.kind === 'file' ? `howlness:file/${encodeURIComponent(item.target.path)}${item.target.from ? `#L${item.target.from}${item.target.to ? `-${item.target.to}` : ''}` : ''}` : undefined} onclick={() => openInternal(item.target)}>
@@ -30,6 +31,7 @@ import Button from '../../ui/Button.svelte';
         {item.label}
       </Button>
     {/each}
+    {#if !block.meta.title}<RichTime {durationMs} />{/if}
   </div>
 </div>
 

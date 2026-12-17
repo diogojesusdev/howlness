@@ -4498,11 +4498,12 @@ export class SessionHost {
     this.#timeline.append(live.record.id, { kind: 'thinking', id: timelineItemId('th'), at: nowIso(), text: reasoning });
   }
 
-  #completeMessage(live: LiveSession, text: string, settings: RequestSettings, usage: RequestUsage | undefined, final: boolean): void {
+  #completeMessage(live: LiveSession, text: string, settings: RequestSettings, usage: RequestUsage | undefined, final: boolean, durationMs?: number): void {
     if (live.silentPlanTurn) return;
     const item: Extract<TimelineItem, { kind: 'assistant' }> = {
       kind: 'assistant', id: timelineItemId('a'), at: nowIso(), text,
       model: live.record.model ?? undefined, settings, usage,
+      ...(durationMs !== undefined ? { durationMs } : {}),
     };
     const finishAck = final && live.nextStepsRetried && text.trim() === QUIET_REPLY;
     const hold = this.#hasOutputHooks(live) || (this.#requiresNextSteps(live) && (!live.nextStepsChecked || live.nextStepsRetried));
@@ -4510,7 +4511,7 @@ export class SessionHost {
       if (finishAck) live.lastText = live.pendingReply?.text ?? '';
       else live.pendingReply = item;
       // Clear the provisional stream while the session remains running; only the accepted answer becomes a row.
-      this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage });
+      this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage, ...(durationMs !== undefined ? { durationMs } : {}) });
       return;
     }
     this.#publishReply(live, item);
@@ -4518,7 +4519,7 @@ export class SessionHost {
 
   #publishReply(live: LiveSession, item: Extract<TimelineItem, { kind: 'assistant' }>): void {
     if (item.text.trim()) this.#timeline.append(live.record.id, item);
-    this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, settings: item.settings, usage: item.usage });
+    this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
     if (item.original !== undefined) this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });
   }
 
@@ -4556,7 +4557,7 @@ export class SessionHost {
           }
           return;
         }
-        const message = event.message as unknown as { role?: string; customType?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown };
+        const message = event.message as unknown as { role?: string; customType?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown; durationMs?: unknown };
         if (message.role === 'custom' && message.customType === 'plan-reminder' && live.turnWork) {
           live.turnWork.planReplyPending = true;
         }
@@ -4577,7 +4578,11 @@ export class SessionHost {
           live.providerError = failure ? friendlyProviderError(failure, openRouterKey()) : null;
           const usage = requestUsage(message.usage);
           const settings = this.#requestSnapshot(live, record);
-          if (!quiet) this.#completeMessage(live, text, settings, usage, message.stopReason !== 'toolUse' && !failure);
+          // PI measures the request from send to end with a monotonic clock; older messages and some backends have none.
+          const durationMs = typeof message.durationMs === 'number' && Number.isFinite(message.durationMs) && message.durationMs >= 0
+            ? Math.round(message.durationMs)
+            : undefined;
+          if (!quiet) this.#completeMessage(live, text, settings, usage, message.stopReason !== 'toolUse' && !failure, durationMs);
           this.#usage(live, message.usage);
         }
         return;
@@ -4750,7 +4755,7 @@ export class SessionHost {
         if (!live.silentPlanTurn) live.lastText = event.text;
         const usage = this.#copilotCallUsage(live);
         const settings = this.#requestSnapshot(live, record);
-        this.#completeMessage(live, event.text, settings, usage, event.final);
+        this.#completeMessage(live, event.text, settings, usage, event.final, event.durationMs);
         return;
       }
       case 'tool.start': {

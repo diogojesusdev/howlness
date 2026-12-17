@@ -420,6 +420,13 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .rich-error { padding: 6px 10px; color: var(--error); font: 11.5px var(--mono); }
 .rich .hl-prose pre { margin: 0; border: 0; background: transparent; }
 
+/* How long the model took to write a reply: faint mono inline at the end of its last line (or a rich header). */
+.hl-reply-time { margin-left: 8px; color: var(--faint); font-family: var(--mono); font-size: .72em; white-space: nowrap; letter-spacing: .02em; }
+.hl-reply-time-block { display: block; text-align: right; line-height: 1; margin-top: 2px; }
+.rich-time { font-size: .9em; }
+.rich-tablist .rich-time, .rich-refs .rich-time { margin-left: auto; align-self: center; }
+.rich-head:not(:has(.rich-load, .rich-count, .rich-added, .rich-caret)) .rich-time { margin-left: auto; }
+
 
 /* Source control: one scrollable column per repo of the change, side by side */
 .scm { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }

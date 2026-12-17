@@ -1,5 +1,5 @@
 import type { ApprovalMode, RequestSettings, RequestUsage, TimelineItem } from '@howlness/protocol';
-import { fmtContext, fmtCredits, fmtTokens, fmtUsd, shortModel } from './format';
+import { fmtContext, fmtCredits, fmtDuration, fmtTokens, fmtUsd, shortModel } from './format';
 
 /** One line of a reply's "what this ran with and cost" panel. */
 export interface DetailRow {
@@ -75,7 +75,14 @@ function usageRows(usage: RequestUsage | undefined): DetailRow[] {
   ];
 }
 
-/** Every row of the panel, in reading order: what the request ran with, then what it cost. */
+/** Every row of the panel, in reading order: what the request ran with, what it cost, and how long it took. */
 export function detailRows(item: ReplyItem): DetailRow[] {
-  return [...settingsRows(item.settings, item.model, item.usage?.served), ...usageRows(item.usage)];
+  const took = typeof item.durationMs === 'number' && Number.isFinite(item.durationMs) && item.durationMs >= 0
+    ? fmtDuration(item.durationMs)
+    : NOT_REPORTED;
+  return [
+    ...settingsRows(item.settings, item.model, item.usage?.served),
+    ...usageRows(item.usage),
+    { label: 'took', value: took },
+  ];
 }

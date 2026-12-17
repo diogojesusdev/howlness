@@ -22,10 +22,12 @@ describe('Copilot message boundaries', () => {
       onEvent: (event) => events.push(event), onPermission: async () => 'deny', onQuestion: async () => ({ action: 'decline' }),
     });
     await session.prompt('Check the files.');
-    expect(events.filter((event) => event.type === 'assistant.end')).toEqual([
-      { type: 'assistant.end', text: 'Checking the files.', final: false },
-      { type: 'assistant.end', text: 'Final answer.', final: true },
+    const ends = events.filter((event) => event.type === 'assistant.end');
+    expect(ends).toEqual([
+      { type: 'assistant.end', text: 'Checking the files.', final: false, durationMs: expect.any(Number) },
+      { type: 'assistant.end', text: 'Final answer.', final: true, durationMs: expect.any(Number) },
     ]);
+    for (const end of ends) if (end.type === 'assistant.end') expect(end.durationMs).toBeGreaterThanOrEqual(0);
   });
 });
 

@@ -654,6 +654,7 @@ class Store {
               model: event.settings?.model ?? this.session(event.sessionId)?.model ?? undefined,
               ...(event.settings ? { settings: event.settings } : {}),
               ...(event.usage ? { usage: event.usage } : {}),
+              ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
             });
           }
         }

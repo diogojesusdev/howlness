@@ -44,6 +44,9 @@ the thing being read get emphasis.
   does not declare).
 - **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
   permission must stand out clearly (red or accent). Everything else stays muted.
+- **Reply generation time is quiet at rest, on the reply's own last line.** How long the model took to write a reply is
+  faint mono inline at the end of its last paragraph (or its last block's header), visible without hover and never on a
+  new row over the text; older replies with no recorded time show nothing.
 
 ## 3. Compact, one line, use the width
 

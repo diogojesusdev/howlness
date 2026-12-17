@@ -56,6 +56,6 @@ function fitDetails(node: HTMLElement) {
   .hl-msg-details-row { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; padding: 2px 10px; }
   .hl-msg-details-row dt { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); align-self: center; }
   .hl-msg-details-row dd { margin: 0; font: 11.5px var(--mono); color: var(--text); overflow-wrap: anywhere; }
-  /* The two figures a reader compares (cost, tokens) close the panel, after the settings they came from. */
-  .hl-msg-details-row:nth-last-child(-n + 2) { border-top: 1px solid var(--border); padding-top: 4px; margin-top: 2px; }
+  /* The figures that sum up the request (cost, tokens, took) close the panel, after the settings they came from. */
+  .hl-msg-details-row:nth-last-child(-n + 3) { border-top: 1px solid var(--border); padding-top: 4px; margin-top: 2px; }
 </style>

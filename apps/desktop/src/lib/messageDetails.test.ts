@@ -76,7 +76,14 @@ describe('the panel under a reply', () => {
     const rows = detailRows(reply({ usage: {} }));
     expect(value(rows, 'cost')).toBe(NOT_REPORTED);
     expect(value(rows, 'tokens')).toBe(NOT_REPORTED);
+    expect(value(rows, 'took')).toBe(NOT_REPORTED);
     // A model reported at the item level still names the request when the settings block is absent.
     expect(value(detailRows(reply({ model: 'mock/mock-coder' })), 'settings')).toBe('not recorded for this reply');
+  });
+
+  it('names how long the model took when the backend measured it', () => {
+    expect(value(detailRows(reply({ durationMs: 9_340 })), 'took')).toBe('9.3s');
+    expect(value(detailRows(reply({ durationMs: 12_340 })), 'took')).toBe('12s');
+    expect(value(detailRows(reply({ durationMs: 65_000 })), 'took')).toBe('1m 5s');
   });
 });

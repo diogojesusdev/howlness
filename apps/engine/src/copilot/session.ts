@@ -76,6 +76,8 @@ export class CopilotSession {
   #running = false;
   #idleWaiters: Array<() => void> = [];
   #segment = '';
+  /** When the model response now streaming began: the prompt or the last tool call finishing. */
+  #responseStartedAt: number | null = null;
   #toolStarts = new Map<string, number>();
   #closed = false;
 
@@ -209,6 +211,7 @@ export class CopilotSession {
     if (this.#running) throw new Error('the Copilot session is already running a turn');
     this.#running = true;
     this.#segment = '';
+    this.#responseStartedAt = Date.now();
     const prompt: Array<Record<string, unknown>> = [{ type: 'text', text }];
     for (const image of images) prompt.push({ type: 'image', data: image.data, mimeType: image.mimeType });
     try {
@@ -343,6 +346,8 @@ export class CopilotSession {
             durationMs: Math.max(0, Date.now() - (started ?? Date.now())),
             ...(images.length ? { images } : {}),
           });
+          // The next model response starts once every tool of this step has returned.
+          if (this.#toolStarts.size === 0) this.#responseStartedAt = Date.now();
           return;
         }
         const text = extractText(toolCall.content);
@@ -495,7 +500,12 @@ export class CopilotSession {
   #flushSegment(final = false): void {
     const text = this.#segment;
     this.#segment = '';
-    if (text.trim()) this.#emit({ type: 'assistant.end', text, final });
+    const started = this.#responseStartedAt;
+    this.#responseStartedAt = null;
+    if (text.trim()) {
+      const durationMs = started !== null ? Math.max(0, Math.round(Date.now() - started)) : undefined;
+      this.#emit({ type: 'assistant.end', text, final, ...(durationMs !== undefined ? { durationMs } : {}) });
+    }
   }
 
   #emit(event: CopilotEvent): void {

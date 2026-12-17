@@ -2,8 +2,9 @@
   import { parseTasks, type RichBlock } from '../../rich';
   import type { IconName } from '../../icons';
   import Icon from '../Icon.svelte';
+  import RichTime from './RichTime.svelte';
 
-  let { block }: { block: RichBlock } = $props();
+  let { block, durationMs = null }: { block: RichBlock; durationMs?: number | null } = $props();
 
   const groups = $derived(parseTasks(block.body));
   const items = $derived(groups.flatMap((group) => group.items));
@@ -18,6 +19,7 @@
     <span class="rich-title">{block.meta.title ?? 'Tasks'}</span>
     <span class="rich-count">{done}/{items.length}</span>
     <span class="rich-progress"><i style={`width:${pct}%`}></i></span>
+    <RichTime {durationMs} />
   </div>
   <div class="rich-list">
     {#each groups as group (group.name)}
