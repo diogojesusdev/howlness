@@ -1,5 +1,6 @@
 import type { ArtifactInfo, ChangeDetail, CheckState, CodeChange, Invalidation, ReportRepo, SessionSummary } from '@howlness/protocol';
 import { CHANGE_SLACK_MS, lastFinishedRuns } from './checks.js';
+import { repoPlace } from './report-events.js';
 
 /**
  * What may be out of date in a change: per artifact (and per code repo where that matters) a fact that is `fresh`,
@@ -143,21 +144,22 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
   const repos = input.repos ?? null;
   if (repos) {
     for (const repo of repos) {
+      const place = repoPlace(repo);
       const local = repo.local;
       if (local) {
         const bits = [local.changed ? `${plural(local.changed, 'uncommitted file')}` : '', local.unpushed ? `${plural(local.unpushed, 'commit')} not pushed` : ''].filter(Boolean);
         facts.push(bits.length
-          ? { artifact: 'push', state: 'stale', cause: `${repo.name}: ${bits.join(', ')}.`, since: null, repo: repo.name }
-          : { artifact: 'push', state: 'fresh', cause: `${repo.name}: everything is committed and pushed.`, since: null, repo: repo.name });
+          ? { artifact: 'push', state: 'stale', cause: `${place}: ${bits.join(', ')}.`, since: null, repo: place }
+          : { artifact: 'push', state: 'fresh', cause: `${place}: everything is committed and pushed.`, since: null, repo: place });
       }
       const pr = repo.pr;
       if (!pr || pr.state !== 'OPEN') continue;
       if (repo.failingChecks.length) {
-        facts.push({ artifact: 'ci', state: 'stale', cause: `CI fails on #${pr.number} in ${repo.name}: ${repo.failingChecks.slice(0, 3).join(', ')}${repo.failingChecks.length > 3 ? ` +${repo.failingChecks.length - 3}` : ''}.`, since: null, repo: repo.name });
+        facts.push({ artifact: 'ci', state: 'stale', cause: `CI fails on #${pr.number} in ${place}: ${repo.failingChecks.slice(0, 3).join(', ')}${repo.failingChecks.length > 3 ? ` +${repo.failingChecks.length - 3}` : ''}.`, since: null, repo: place });
       } else if (repo.pendingChecks) {
-        facts.push({ artifact: 'ci', state: 'unknown', cause: `CI is still running on #${pr.number} in ${repo.name} (${repo.pendingChecks} pending).`, since: null, repo: repo.name });
+        facts.push({ artifact: 'ci', state: 'unknown', cause: `CI is still running on #${pr.number} in ${place} (${repo.pendingChecks} pending).`, since: null, repo: place });
       } else {
-        facts.push({ artifact: 'ci', state: 'fresh', cause: `CI passes on #${pr.number} in ${repo.name}.`, since: null, repo: repo.name });
+        facts.push({ artifact: 'ci', state: 'fresh', cause: `CI passes on #${pr.number} in ${place}.`, since: null, repo: place });
       }
     }
   } else {

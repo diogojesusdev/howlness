@@ -7,7 +7,7 @@ import type { ScopeStore } from '../../scopes.js';
 import type { OpenSpecDetector } from './detect.js';
 import { changeInvalidations } from './invalidations.js';
 import { nextStepCandidates, type CandidateRole } from './next-candidates.js';
-import { recentReport } from './report-gather.js';
+import { recentReport, recentReportEvents } from './report-gather.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { stageFinished } from './stages.js';
@@ -127,7 +127,7 @@ export async function changeNextSteps(sources: NextStepSources, scope: Scope, ro
     detail,
     checks: checks.checks,
     invalidations,
-    lastEvent: options.event ?? null,
+    lastEvent: options.event ?? (report ? recentReportEvents(scope.id, detail.name)[0] ?? null : null),
   });
   return { change: detail.name, readAt: (options.now ?? new Date()).toISOString(), stage, invalidations, candidates, reposRead: !!report, detail, checks };
 }

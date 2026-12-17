@@ -84,14 +84,14 @@ describe('openspec_status with what may be out of date and the suggested next st
     expect(digest.length).toBeLessThanOrEqual(DIGEST_MAX);
     expect(digest).toContain('What may be out of date (from file, commit and run times; specs, review, verify, code checks, push and CI compared):');
     expect(digest).toContain('- ✗ specs + tasks (acme/desk-web): The code in acme/desk-web changed (src/app/desk-card.component.ts, 2026-12-17 12:06) after the delta specs and tasks.md were last updated (2026-12-17 11:30): they may need Update change.');
-    expect(digest).toContain('- ✗ CI: CI fails on #41 in desk-api: integration.');
+    expect(digest).toContain('- ✗ CI: CI fails on #41 in acme/desk-api: integration.');
     expect(digest).not.toContain('(acme/desk-api): The code');
     const suggested = digest.slice(digest.indexOf('Suggested next'));
     expect(suggested.split('\n').slice(1, 4)).toEqual([
       expect.stringMatching(/^- Update change \(`openspec_update_change`\): The code in acme\/desk-web changed/),
       // The turn just changed the code, so its check comes before the other repo's CI.
       expect.stringMatching(/^- Run Code Review \(`openspec_stage` Code Review\): /),
-      expect.stringMatching(/^- Fix CI in desk-api \(`send_prompt`\): CI fails on #41/),
+      expect.stringMatching(/^- Fix CI in acme\/desk-api \(`send_prompt`\): CI fails on #41/),
     ]);
   });
 

@@ -147,7 +147,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
   if (allDone && !due && !outOfDate && can('Open PR') && !own('Open PR')) add({ kind: 'openspec_open_pr' }, 'Open PR', 'Every task is ticked and nothing is out of date.', S.openPr + (event?.kind === 'pushed' ? S.boost : 0));
   const next = detail.next;
   if (next && next.enabled && (next.name === 'Sync' || next.name === 'Archive') && !due && !own(next.name)) {
-    add({ kind: 'openspec_next_stage' }, next.name === 'Sync' ? 'Sync specs' : 'Archive change', `${next.text}: it is the change's next step.`, S.next);
+    add({ kind: 'openspec_next_stage' }, next.name === 'Sync' ? 'Sync specs' : 'Archive change', `${next.text}: it is the change's next step.`, S.next + (event?.kind === 'pr_changed' ? S.boost : 0));
   }
   return rank(out);
 }

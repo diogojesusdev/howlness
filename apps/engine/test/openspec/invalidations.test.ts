@@ -112,10 +112,10 @@ describe('change invalidations', () => {
     }));
     expect(only(facts, 'code-check')).toEqual([{ artifact: 'code-check', name: 'Code Review', state: 'stale', cause: 'The code changed (acme/api) after Code Review last ran.', since: at('10:00') }]);
     expect(only(facts, 'push').map((fact) => [fact.repo, fact.state, fact.cause])).toEqual([
-      ['api', 'stale', 'api: 2 uncommitted files, 1 commit not pushed.'],
-      ['web', 'fresh', 'web: everything is committed and pushed.'],
+      ['acme/api', 'stale', 'acme/api: 2 uncommitted files, 1 commit not pushed.'],
+      ['acme/web', 'fresh', 'acme/web: everything is committed and pushed.'],
     ]);
-    expect(only(facts, 'ci').map((fact) => [fact.repo, fact.state])).toEqual([['api', 'stale'], ['web', 'unknown']]);
+    expect(only(facts, 'ci').map((fact) => [fact.repo, fact.state])).toEqual([['acme/api', 'stale'], ['acme/web', 'unknown']]);
     expect(attentionFacts(facts).map((fact) => fact.state)).toEqual(['stale', 'stale', 'stale', 'unknown']);
   });
 

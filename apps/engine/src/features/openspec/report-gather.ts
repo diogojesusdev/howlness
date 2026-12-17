@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ChangeReport, Scope } from '@howlness/protocol';
+import type { ChangeReport, NextStepEvent, Scope } from '@howlness/protocol';
 import { exec } from '../../exec.js';
 import { repoStatus, unpushedCount } from '../../git.js';
 import { HttpError, type ApiServer } from '../../server.js';
@@ -9,6 +9,7 @@ import type { OpenSpecDetector } from './detect.js';
 import type { PrCommentsService } from '../../source-control.js';
 import type { TargetRepos } from './repos.js';
 import { buildReport, repoInputs, type RepoFacts } from './report.js';
+import { reportEvents } from './report-events.js';
 import { changeRef, type StageRunner } from './runner.js';
 import { changeDetail } from './changes.js';
 import { readSchema } from './schema.js';
@@ -55,8 +56,10 @@ export function registerReportRoute(server: ApiServer, deps: { scopes: ScopeStor
 }
 
 /** The last report read per scope and change, so the next steps can reuse a recent one instead of asking GitHub again. */
-const recent = new Map<string, { at: number; report: ChangeReport }>();
+const recent = new Map<string, { at: number; report: ChangeReport; events: NextStepEvent[]; eventsAt: number }>();
 const RECENT_MAX = 64;
+/** What changed between two reads stays news for this long. */
+const EVENTS_FRESH_MS = 15 * 60_000;
 
 /** The report of a change read in the last `maxAgeMs`, or null. */
 export function recentReport(scopeId: string, change: string, maxAgeMs: number, now = Date.now()): ChangeReport | null {
@@ -64,10 +67,19 @@ export function recentReport(scopeId: string, change: string, maxAgeMs: number, 
   return hit && now - hit.at <= maxAgeMs ? hit.report : null;
 }
 
-function remember(scopeId: string, change: string, report: ChangeReport): void {
+/** What the last two reads of a change's repos differ in (a push, a pull request, a CI result), while it is still news. */
+export function recentReportEvents(scopeId: string, change: string, now = Date.now()): NextStepEvent[] {
+  const hit = recent.get(`${scopeId}\n${change}`);
+  return hit && now - hit.eventsAt <= EVENTS_FRESH_MS ? hit.events : [];
+}
+
+export function rememberReport(scopeId: string, change: string, report: ChangeReport): void {
   const key = `${scopeId}\n${change}`;
+  const before = recent.get(key);
+  const found = reportEvents(before?.report ?? null, report);
+  const now = Date.now();
   recent.delete(key);
-  recent.set(key, { at: Date.now(), report });
+  recent.set(key, found.length || !before ? { at: now, report, events: found, eventsAt: now } : { at: now, report, events: before.events, eventsAt: before.eventsAt });
   if (recent.size > RECENT_MAX) recent.delete(recent.keys().next().value!);
 }
 
@@ -131,6 +143,6 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
   }));
 
   const report = buildReport({ detail, checks: checks.checks, branch: repos.branch, repos: repoInputs(repos, storeName, (name) => facts.get(name)!) });
-  remember(scope.id, detail.name, report);
+  rememberReport(scope.id, detail.name, report);
   return report;
 }

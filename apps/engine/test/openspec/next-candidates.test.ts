@@ -109,6 +109,12 @@ describe('next-step rule table', () => {
     expect(verify.map((item) => item.label)).toEqual(['Verify the change']);
   });
 
+  it('puts the next Sync or Archive up once a pull request changed state', () => {
+    const detail = { next: { name: 'Sync', text: 'Sync the specs', enabled: true, waitText: null } } as CandidateInput['detail'];
+    const score = (lastEvent: CandidateInput['lastEvent']) => nextStepCandidates(input({ acts: { 'Open PR': { enabled: false } }, detail, lastEvent })).find((item) => item.label === 'Sync specs')!.score;
+    expect(score({ kind: 'pr_changed', repo: 'acme/api' })).toBeGreaterThan(score(null));
+  });
+
   it('offers nothing for an archived change, and never the asking stage itself', () => {
     expect(nextStepCandidates(input({ detail: { archived: true } as CandidateInput['detail'], invalidations: [fact('specs', 'stale')] }))).toEqual([]);
     const own = nextStepCandidates(input({ stage: 'Update change', role: 'stage', invalidations: [fact('specs', 'stale')] }));
