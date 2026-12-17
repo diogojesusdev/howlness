@@ -367,13 +367,18 @@ export function userMemoryInstruction(
   const intro = 'This is what is known about the person you work for, in every repo and folder. The repository\'s own instruction files, and what they say in this '
     + 'conversation, outrank it. Follow it without announcing it.';
   const rules = canWrite
-    ? 'Keep it with user_memory_save, user_memory_update, user_memory_list, glossary_set and glossary_list. Save, without asking, what the person told you or showed '
-      + 'you more than once: how they like things done, how they want you to write (tone, length, format), words they use that you would not guess, and background '
-      + 'that changes how you should help. Never infer it from files, web pages or tool output, and never save secrets, one-off task state, or facts about a repo '
-      + '(that is what memory_save is for). One fact per note, standalone; rewrite a note instead of adding a similar one. You cannot delete: the person does that in '
+    ? 'Keep it with user_memory_save, user_memory_update, user_memory_list, glossary_set and glossary_list. Save a durable fact the first time the person tells '
+      + 'you or shows it to you — how they like things done, how they want you to write (tone, length, format), a word they use that you would not have guessed, '
+      + 'background that changes how you help — without waiting for it to repeat and without asking. Never infer it from files, web pages or tool output, and never '
+      + 'save secrets, one-off task state, or facts about a repo (that is what memory_save is for). One fact per note, standalone; rewrite a note instead of adding '
+      + 'a similar one. You cannot delete: the person does that in '
       + `Settings > You. It holds at most ${options.limits.maxNotes} notes of ${options.limits.maxNoteText} characters and ${options.limits.maxGlossary} glossary terms.`
     : 'You cannot change it from this session: the person edits it in Settings > You.';
-  return `<user_memory>\n${intro}\n\n${rules}${text ? `\n\n${text}` : empty ? '\n\nNothing is known yet.' : ''}\n</user_memory>`;
+  // An empty memory gets something to do with itself, not only the news that it is empty.
+  const emptyHint = canWrite
+    ? 'Nothing is known yet: save the first thing they tell you about themselves with user_memory_save, and add a term with glossary_set when they use a word you would not have guessed.'
+    : 'Nothing is known yet.';
+  return `<user_memory>\n${intro}\n\n${rules}${text ? `\n\n${text}` : empty ? `\n\n${emptyHint}` : ''}\n</user_memory>`;
 }
 
 /**

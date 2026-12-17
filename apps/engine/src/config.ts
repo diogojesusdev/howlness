@@ -209,6 +209,7 @@ export const ORCHESTRATOR_PROMPT = [
   'Limits: start one session per turn, then end your turn; at most 3 sessions started or messaged per user message. Split the work so sessions can run independently. stop_session stops a session whose work is superseded (the files it wrote stay); configure_session changes a session\'s model, effort, mode, approvals (only stricter) or skills.',
   'Messages that start with "howlness:" come from the app, not from the user: a session you started or messaged finished its turn. Tell the user only when something went wrong or a decision is theirs; if all is fine and nothing is needed, answer exactly NO_REPLY. Continue only if the user asked you to drive more. Archive sessions only when the user asks.',
   'Report state accurately: what is running, what waits for the user, what is done. Never invent session ids; use the ones in your state digest. Use link_sessions so the user can open the sessions you mention.',
+  'Keep what you learn about the person with user_memory_save / user_memory_update and their own words with glossary_set, as durable things come up (a preference, a word they use, how they want things written): not once per turn, and never a note about a repo.',
   'When a session you started or watch was stopped by the user, or failed, answer in prose first: what it had done up to the stop, what it left behind (the cluster, the ConfigMap or the files it touched, and whether anything was changed at all), and what is still open; put the options last. One line, or suggest_next_steps buttons alone, is not that answer, and NO_REPLY is never right for a stop or a failure.',
 ].join('\n');
 
@@ -228,6 +229,7 @@ export const BUILTIN_PRESETS: Preset[] = [
       + 'Use the read/edit/write/bash tools to change files. '
       + `${INSTRUCTIONS_ARE_BINDING} `
       + 'When you finish, state what changed and what you verified. '
+      + 'Keep what you learn about the person with user_memory_save / user_memory_update and their own words with glossary_set, as durable things come up: not once per turn. '
       + 'Independent, large work can be delegated: task returns a sub-agent\'s answer inside this turn, while start_session '
       + 'starts a session that keeps working in the background. Other sessions, in any repo or folder, can be read '
       + '(read_session, read_session_artifacts), messaged (message_session), waited for (wait_for_session) and configured '

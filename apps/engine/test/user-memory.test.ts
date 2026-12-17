@@ -206,6 +206,9 @@ describe('what a session is shown', () => {
     expect(text).toContain('land (also: landing): merge a worktree branch into main');
     expect(text).toMatch(/- U-[0-9a-f]{6} \[style\] Replies short, no preamble/);
     expect(text).toMatch(/user_memory_save, user_memory_update, user_memory_list, glossary_set and glossary_list/);
+    // A fact is saved the first time it is told, not only once it repeats.
+    expect(text).toMatch(/first time the person tells you or shows it to you/);
+    expect(text).not.toMatch(/told you or showed you more than once/);
   });
 
   it('is read-only without agent writes, and says nothing when empty and read-only', () => {
@@ -214,7 +217,11 @@ describe('what a session is shown', () => {
     expect(text).not.toMatch(/user_memory_save/);
     expect(text).toMatch(/Settings > You/);
     expect(userMemoryInstruction([], [], { limits: DEFAULT_USER_MEMORY, tools: true, writes: false })).toBeNull();
-    expect(userMemoryInstruction([], [], { limits: DEFAULT_USER_MEMORY, tools: true, writes: true })).toMatch(/Nothing is known yet/);
+    // Empty and writable: one line saying what to do about it, not just that it is empty.
+    const empty = userMemoryInstruction([], [], { limits: DEFAULT_USER_MEMORY, tools: true, writes: true })!;
+    expect(empty).toMatch(/Nothing is known yet/);
+    expect(empty).toMatch(/save the first thing they tell you about themselves with user_memory_save/);
+    expect(empty).toMatch(/glossary_set when they use a word you would not have guessed/);
   });
 
   it('leaves the least recently updated entries out when over the budget, and says how many', () => {
