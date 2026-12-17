@@ -136,15 +136,27 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await sane(page, 'PR Reviews');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  // Settings has two tabs: Setup (the Agent backend with its model and effort settings, hosts, Jira) and General (approvals, about).
+  // Settings has Setup (three subtabs: Agentic Backend with its model and effort settings, GitHub hosts, Jira defaults)
+  // and General (approvals, about). One Setup subtab's panel shows at a time.
   const settingsTabs = page.getByRole('tablist', { name: 'Settings sections' });
-  for (const [tab, groups] of [['Setup', ['Agent backend', 'Defaults for new sessions', 'Runbook generator', 'OpenSpec stages', 'Hosts', 'Jira']], ['General', ['Approvals', 'About']]] as const) {
-    await settingsTabs.getByRole('tab', { name: tab }).click();
+  const setupTabs = page.getByRole('tablist', { name: 'Setup sections' });
+  await settingsTabs.getByRole('tab', { name: 'Setup' }).click();
+  for (const [tab, groups] of [
+    ['Agentic Backend', ['Agentic Backend', 'Defaults for new sessions', 'Runbook generator', 'OpenSpec stages']],
+    ['GitHub', ['GitHub hosts']],
+    ['Jira', ['Jira defaults']],
+  ] as const) {
+    await setupTabs.getByRole('tab', { name: tab }).click();
     for (const group of groups) {
-      await expect(page.getByRole('region', { name: group }).first(), `Settings > ${tab} has ${group}`).toBeVisible();
+      await expect(page.getByRole('region', { name: group }).first(), `Settings > Setup > ${tab} has ${group}`).toBeVisible();
     }
-    await sane(page, `Settings > ${tab}`);
+    await sane(page, `Settings > Setup > ${tab}`);
   }
+  await settingsTabs.getByRole('tab', { name: 'General' }).click();
+  for (const group of ['Approvals', 'About'] as const) {
+    await expect(page.getByRole('region', { name: group }).first(), `Settings > General has ${group}`).toBeVisible();
+  }
+  await sane(page, 'Settings > General');
   await sections(page).getByRole('button', { name: /Workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 

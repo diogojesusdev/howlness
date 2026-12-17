@@ -25,8 +25,15 @@ import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
 
-/** Setup (backend, hosts, Jira) opens first so a new install sees what it needs to connect. */
+/** Setup (Agentic Backend, GitHub hosts, Jira) opens first so a new install sees what it needs to connect. */
 let section = $state<'setup' | 'general' | 'you'>('setup');
+type SetupTab = 'backend' | 'github' | 'jira';
+let setupTab = $state<SetupTab>('backend');
+const setupTabs: Array<{ id: SetupTab; label: string }> = [
+  { id: 'backend', label: 'Agentic Backend' },
+  { id: 'github', label: 'GitHub' },
+  { id: 'jira', label: 'Jira' },
+];
 let key = $state('');
 let keyBusy = $state(false);
 let saving = $state<string | null>(null);
@@ -70,14 +77,14 @@ const modelOptions = $derived([
 ]);
 const isCopilot = $derived(backend === 'copilot');
 
-/** The backend the Agent backend card's controls point at: the saved one until another is picked, then the pending one. */
+/** The backend the Agentic Backend card's controls point at: the saved one until another is picked, then the pending one. */
 let pendingBackend = $state<'openrouter' | 'copilot' | null>(null);
 const targetBackend = $derived<'openrouter' | 'copilot'>(pendingBackend ?? backend);
 const backendChanged = $derived(targetBackend !== backend);
 const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
 
 /**
- * Allowed models, inside the Agent backend card: a backend may only start or switch a session to a model ticked here,
+ * Allowed models, inside the Agentic Backend card: a backend may only start or switch a session to a model ticked here,
  * and an empty list means every model of that backend is allowed. The list follows the backend being picked, so it is
  * always the one the user is about to use. The engine's /api/models returns only the allowed ones for the pickers;
  * this editor asks for the whole catalogue (?all=1), which nothing else does.
@@ -320,12 +327,18 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </div>
 
   {#if section === 'setup'}
-  <Card as="section" aria-label="Agent backend" icon="bot" title="Agent backend">
+  <div class="subtabs settings-subtabs" role="tablist" aria-label="Setup sections">
+    {#each setupTabs as tab (tab.id)}
+      <Tab variant="sub" role="tab" selected={setupTab === tab.id} aria-selected={setupTab === tab.id} onclick={() => (setupTab = tab.id)}>{tab.label}</Tab>
+    {/each}
+  </div>
+  {#if setupTab === 'backend'}
+  <Card as="section" aria-label="Agentic Backend">
     {#snippet actions()}
 <Chip variant="count">{store.copilotOnly ? 'copilot-only install' : backend === 'copilot' ? 'copilot cli' : 'openrouter'}</Chip>
 {/snippet}
     {#if !store.copilotOnly}
-    <div class="hl-row" role="radiogroup" aria-label="Agent backend">
+    <div class="hl-row" role="radiogroup" aria-label="Agentic Backend">
       {#each backendOptions as option (option.id)}
         <Button class={` ${targetBackend === option.id ? 'on' : ''}`} role="radio" aria-checked={targetBackend === option.id} title={option.note}
           onclick={() => (pendingBackend = option.id)}>
@@ -509,8 +522,8 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <GlobalStageSettings />
     </section>
   </Card>
-
-  <Card as="section" aria-label="Hosts" icon="globe" title="GitHub hosts">
+  {:else if setupTab === 'github'}
+  <Card as="section" aria-label="GitHub hosts">
     {#snippet actions()}
 <Chip variant="count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</Chip>
       <Button class={` ${saving === 'hosts' ? 'is-busy' : ''}`} disabled={saving === 'hosts'} onclick={refreshHosts}>
@@ -527,8 +540,8 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       {/if}
     </div>
   </Card>
-
-  <Card as="section" aria-label="Jira" icon="ticket" title="Jira defaults for new sessions">
+  {:else}
+  <Card as="section" aria-label="Jira defaults">
     <Field label="Jira address (makes issue keys in answers clickable)">
       <Input placeholder="https://jira.example.com" value={settings?.jiraBaseUrl ?? ''} onchange={(event) => {
           const raw = event.currentTarget.value.trim().replace(/\/+$/, '');
@@ -536,6 +549,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         }} />
     </Field>
   </Card>
+  {/if}
 
   {:else if section === 'you'}
   <Lazy load={screens.userMemory} props={{}} />
@@ -602,8 +616,8 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 </div>
 
 <style>
-  /* The Agent backend card's subsections: one heading row each, set off by a rule above, so the card reads as
-     sections under its own title instead of a stack of boxes inside a box. */
+  /* The Agentic Backend card's subsections: one heading row each, set off by a rule above, so the card reads as
+     sections under the selected subtab instead of a stack of boxes inside a box. */
   .backend-sub { display: grid; gap: 5px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
   .sub-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .sub-title { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text); }
@@ -628,6 +642,8 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   .settings-head h2 { font-size: 13px; }
   .settings-tabs { gap: 2px; }
   .settings-page :global(.settings-tabs .hl-tab) { padding: 3px 10px; font-size: 12px; }
+  .settings-subtabs { margin: 0; }
+  .settings-subtabs :global(.subtab) { padding: 4px 10px; font-size: .86em; border-bottom-width: 2px; }
   /* These two have always applied to every `section` card in the app (a bare `:global`), not only to this page's; they
      stay as they were so the other screens that render one keep the spacing they have now. */
   :global(section.ws-group) { padding: 10px; }

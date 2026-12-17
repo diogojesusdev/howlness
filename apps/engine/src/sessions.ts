@@ -1729,7 +1729,7 @@ export class SessionHost {
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const settingsNow = this.#settings.get();
     const wanted = input.model ?? settingsNow.defaultModel ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
-    // Never the model the user excluded (Settings > Setup, the Agent backend card), whichever way it arrived: a pick, the Settings
+    // Never the model the user excluded (Settings > Setup > Agentic Backend), whichever way it arrived: a pick, the Settings
     // default, the one last used on this backend or a stage's own. Coercing to the first allowed model keeps the work
     // moving where a hard error would only block it, and the log says what was dropped.
     const offered = await this.#catalogueOf(backend);
@@ -1751,10 +1751,10 @@ export class SessionHost {
       throw fail(
         backend === 'copilot'
           ? (narrowed
-            ? 'None of the models allowed for Copilot is installed. Check the Agent backend card in Settings.'
+            ? 'None of the models allowed for Copilot is installed. Check the Agentic Backend tab in Settings.'
             : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
           : (narrowed
-            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agent backend card in Settings.'
+            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agentic Backend tab in Settings.'
             : 'No model is available. Add an OpenRouter key in Settings.'),
         409,
       );
@@ -2661,10 +2661,10 @@ export class SessionHost {
       throw fail(
         backend === 'copilot'
           ? (narrowed
-            ? 'None of the models allowed for Copilot is installed. Check the Agent backend card in Settings.'
+            ? 'None of the models allowed for Copilot is installed. Check the Agentic Backend tab in Settings.'
             : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
           : (narrowed
-            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agent backend card in Settings.'
+            ? 'None of the models allowed for OpenRouter is in the catalogue. Check the Agentic Backend tab in Settings.'
             : 'No model is available. Add an OpenRouter key in Settings.'),
         409,
       );
@@ -6474,7 +6474,7 @@ export class SessionHost {
         out.model = model;
       }
       if (!allowsModel(this.#settings.get(), backend, out.model)) {
-        throw new Error(`"${out.model}" is not one of the models allowed for ${backend === 'copilot' ? 'Copilot' : 'OpenRouter'} (Settings > Setup, the Agent backend card); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
+        throw new Error(`"${out.model}" is not one of the models allowed for ${backend === 'copilot' ? 'Copilot' : 'OpenRouter'} (Settings > Setup > Agentic Backend); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
       }
     }
     const effort = input.effort?.trim();

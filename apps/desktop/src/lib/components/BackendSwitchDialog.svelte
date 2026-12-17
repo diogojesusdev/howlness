@@ -91,8 +91,8 @@ async function submit() {
         {:else if !catalog.length}
           <p class="bs-note" role="status">
             {target === 'copilot'
-              ? 'No Copilot model is available. Check the Copilot CLI sign-in in Settings › Setup › Agent backend.'
-              : 'No OpenRouter model is available. Add a key, or allow a model, in Settings › Setup › Agent backend.'}
+              ? 'No Copilot model is available. Check the Copilot CLI sign-in in Settings › Setup › Agentic Backend.'
+              : 'No OpenRouter model is available. Add a key, or allow a model, in Settings › Setup › Agentic Backend.'}
           </p>
         {:else}
           <Field label="Model" hint="Only the models this backend allows are listed.">

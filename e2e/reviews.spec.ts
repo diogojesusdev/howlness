@@ -70,8 +70,8 @@ test('shows the GitHub account display name in settings', async ({ page }) => {
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Agent backend' })).toContainText('Example Alice · h.example'); // two-word names read as "Surname Given" and swap (2eeb06b)
-  await expect(page.getByRole('region', { name: 'Agent backend' })).not.toContainText('alice@example.com');
+  await expect(page.getByRole('region', { name: 'Agentic Backend' })).toContainText('Example Alice · h.example'); // two-word names read as "Surname Given" and swap (2eeb06b)
+  await expect(page.getByRole('region', { name: 'Agentic Backend' })).not.toContainText('alice@example.com');
 });
 
 test('switching sections keeps the workspace and review state without reloading the diff or threads', async ({ page }) => {

@@ -51,7 +51,7 @@ describe('checkOpenRouterKey', () => {
 
   it('says where to replace it, in the one sentence every surface uses', () => {
     expect(openRouterKeyProblemText({ what: 'a GitHub token', prefix: 'ghp_' })).toBe(
-      'That looks like a GitHub token, not an OpenRouter key. OpenRouter keys start with "sk-or-". Replace it in Settings → Setup → Agent backend.',
+      'That looks like a GitHub token, not an OpenRouter key. OpenRouter keys start with "sk-or-". Replace it in Settings → Setup → Agentic Backend.',
     );
     const shape = checkOpenRouterKey('sk-ant-api03-abcdef');
     if (!shape.ok) expect(shape.reason).toBe(openRouterKeyProblemText(shape.foreign));

@@ -258,7 +258,7 @@ async function chooseModel(item: ModelInfo) {
       <div class="hl-picker-pop" role="menu" use:floating>
         <Input placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
         {#if store.picks.model && !store.pickerModels.some((item) => `${item.provider}/${item.id}` === store.picks.model)}
-          <div class="hl-picker-item"><small>This session runs on {shortModel(store.picks.model)}, which Settings › Setup › Agent backend does not allow: it keeps running there, and this list only offers the allowed models.</small></div>
+          <div class="hl-picker-item"><small>This session runs on {shortModel(store.picks.model)}, which Settings › Setup › Agentic Backend does not allow: it keeps running there, and this list only offers the allowed models.</small></div>
         {/if}
         {#each models as item (`${item.provider}/${item.id}`)}
           <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
@@ -267,7 +267,7 @@ async function chooseModel(item: ModelInfo) {
             <small>{item.id}{item.contextWindow ? ` · ${fmtContext(item.contextWindow)} ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
           </button>
         {/each}
-        {#if models.length === 0}<div class="hl-picker-item"><small>{store.app?.openrouterKeyProblem?.text ?? 'No models. Finish the backend setup in Settings, or allow a model in Settings › Setup › Agent backend.'}</small></div>{/if}
+        {#if models.length === 0}<div class="hl-picker-item"><small>{store.app?.openrouterKeyProblem?.text ?? 'No models. Finish the backend setup in Settings, or allow a model in Settings › Setup › Agentic Backend.'}</small></div>{/if}
       </div>
     {/if}
   </div>
