@@ -832,6 +832,19 @@ export interface LocalEnvService {
   namespace: string | null;
   deployment: string | null;
   feature: string | null;
+  /**
+   * Set while the code or the setting this service was started from has moved on: a quiet marker on the row and a
+   * Reload button. Never acted on by the app: restarting a dev server mid-thought is the user's call.
+   */
+  stale?: LocalEnvStale | null;
+}
+
+/** Why a local service is no longer what it started as, and since when it ran. */
+export interface LocalEnvStale {
+  /** One sentence: what changed (the checkout's HEAD, or the setting it reads). */
+  reason: string;
+  /** When the service was started. */
+  since: string;
 }
 
 /** A setting that makes one service call another: a git-ignored file key, or a ConfigMap key in a cluster. */

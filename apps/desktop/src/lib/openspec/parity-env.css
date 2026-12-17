@@ -51,6 +51,8 @@
    words instead of an outline. Padding and the mono size stay, so the "Triage" button beside it never shifts. */
 .os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); padding: 0 5px; background: transparent; color: var(--warn); cursor: pointer; }
 .os-pr-count:hover { color: var(--accent); }
+/* A service that no longer runs what it started from: a word, not a chip — it marks drift, not a state. */
+.os-env-stale { color: var(--warn); }
 .os-pr-flag { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); white-space: nowrap; }
 .os-pr-flag.err { color: var(--error); }
 .os-pr-flag.warn { color: var(--warn); }

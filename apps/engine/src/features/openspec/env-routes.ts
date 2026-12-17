@@ -106,7 +106,9 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     const { scope, files, repos } = await load(id, change);
     const dir = deps.runner.envFolder(scope.id, files.name);
     const description = await readManifest(dir);
-    const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos), { clusterChecks: false, description });
+    // The panel polls this every 20 s while the Workspace tab is open: a cluster link is read on each tick, so the row
+    // says what the ConfigMap holds now rather than only after a Read press.
+    const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, dir, checkoutsOf(repos), { clusterChecks: true, description });
     deps.clusterLinks.attach(scope.id, files.name, repos.branch, current.links, description.manifest?.links ?? [], files.archived);
     // Nothing is kept until an environment has been set up: sessions of a change without one hear nothing about it.
     if (current.manifest) snapshots.set(snapshotKey(scope.id, files.name), localEnvText(current));

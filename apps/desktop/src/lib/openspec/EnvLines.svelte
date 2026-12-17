@@ -208,6 +208,11 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
         <!-- A local service with a Stop / Start button needs no "running" or "stopped" beside it: the button says it. Everything else is written. -->
         {#if !(!service.remote && ((service.status === 'running' && service.canStop) || (service.status === 'stopped' && service.canStart)))}<span class={`os-env-state ${service.status}`}>{statusText[service.status]}</span>{/if}
+        <!-- It has moved on since it started: one quiet word, its reason in the tooltip, and the Reload that would fix it.
+             The app never restarts a dev server on its own. -->
+        {#if service.stale}
+          <span class="os-env-stale" role="status" data-tip={`Started ${service.stale.since}: ${service.stale.reason}. Reload it to run the current code — nothing restarts by itself.`}>stale</span>
+        {/if}
         <span class="grow"></span>
         <!-- Actions are always visible and outline-free (see parity-env.css). -->
         <span class="os-svc-actions">
@@ -224,6 +229,10 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
             {/if}
           {:else if service.canStart}
             <IconButton quiet icon="play" label="Run its start command from env.json, in the background" disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.start(service)} />
+          {/if}
+          {#if service.stale}
+            <IconButton quiet icon="rotate-cw" label={`Reload ${service.name}: stop it and start it again`} title={`${service.stale.reason}: stop it and start it again so it runs the current code`}
+              disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.reload(service)} />
           {/if}
         {/if}
         </span>

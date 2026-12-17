@@ -6,6 +6,7 @@ import type {
   LocalEnvActionInput,
   LocalEnvLink,
   LocalEnvService,
+  LocalEnvStale,
   LocalEnvStatus,
   LocalServiceStatus,
 } from '@howlness/protocol';
@@ -234,6 +235,18 @@ export interface EnvCheckout {
   repo: string;
 }
 
+/** What a running service was started from, so a later status read can say whether it has moved on. */
+interface StartedFrom {
+  /** The checkout it ran in, and its short HEAD then (null when that was not a git repository). */
+  checkout: string | null;
+  head: string | null;
+  /** The setting file it reads, with the value it had then. */
+  setting: { file: string; key: string; value: string | null } | null;
+  since: string;
+}
+/** Where the started-from records live: inside the environment folder, next to what it describes. */
+const STARTED = 'started-services.json';
+
 const inside = (root: string, file: string) => {
   const rel = path.relative(root, file);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -338,6 +351,8 @@ export interface LocalEnvDeps {
   runScript: (file: string, cwd: string, timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>;
   /** Runs a read-only kubectl command to its end or the time limit (a null code means it timed out). */
   kubectl: (args: string[], timeoutMs: number) => Promise<{ code: number | null; stdout: string; stderr: string }>;
+  /** The short HEAD of a checkout, or null when it is not a git repository (then a service is never called stale). */
+  gitHead?: (dir: string) => Promise<string | null>;
   now: () => number;
 }
 
@@ -435,7 +450,14 @@ async function runKubectl(args: string[], timeoutMs: number): Promise<{ code: nu
   return { code: result.killed ? null : result.code, stdout: result.stdout, stderr: result.stderr };
 }
 
-export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, runScript, kubectl: runKubectl, now: () => Date.now() };
+/** The short HEAD of a checkout, or null when it is not a git repository: then a service is never called stale. */
+const gitHead = async (cwd: string): Promise<string | null> => {
+  const result = await exec('git', ['rev-parse', '--short', 'HEAD'], { cwd }).catch(() => null);
+  const value = result?.stdout?.trim() ?? '';
+  return result?.code === 0 && value ? value : null;
+};
+
+export const DEFAULT_LOCAL_ENV_DEPS: LocalEnvDeps = { portOpen, healthy, spawnDetached, runCommand, killPort, runScript, kubectl: runKubectl, gitHead, now: () => Date.now() };
 
 /** The last reading of a cluster link: the value it found, or why it failed, and when. `note` says what was not verified. */
 export interface CheckResult {
@@ -677,6 +699,11 @@ export class LocalEnvs {
     }
     const log = path.join(dir, logName(service.name));
     const hasLog = await fs.stat(log).then((stat) => stat.isFile(), () => false);
+    // A running service says whether the code or the setting it started from has moved on. Nothing restarts it: the row
+    // offers Reload and the user decides.
+    const stale = status === 'running' || status === 'unhealthy'
+      ? await this.#staleOf(dir, checkouts, (await this.#startedFrom(dir))[service.name] ?? null)
+      : null;
     return {
       ...base,
       repo: checkouts.find((checkout) => sameRepo(service.repo, checkout.repo))?.repo ?? service.repo,
@@ -691,6 +718,7 @@ export class LocalEnvs {
       stopCommand: service.stop?.command ?? null,
       stopsByPort: !service.stop && !!service.port,
       log: hasLog ? log : null,
+      ...(stale ? { stale } : {}),
     };
   }
 
@@ -864,6 +892,7 @@ export class LocalEnvs {
     if (action === 'stop' && !spec && service?.port) {
       await this.#deps.killPort(service.port);
       this.#starting.delete(`${key}|${service.name}`);
+      await this.#forgetStarted(dir, service.name);
       return;
     }
     if (!spec) throw fail(action === 'start' ? 'env.json says nothing about how to start it' : 'env.json says nothing about how to stop it');
@@ -876,12 +905,79 @@ export class LocalEnvs {
       const result = await this.#deps.runCommand(spec.command, cwd);
       if (result.code !== 0) throw fail(`Stop failed: ${result.output.slice(-300) || `exit ${result.code}`}`, 500);
       this.#starting.delete(`${key}|${service!.name}`);
+      await this.#forgetStarted(dir, service!.name);
       return;
     }
     await fs.mkdir(dir, { recursive: true });
     await this.#deps.spawnDetached(spec.command, cwd, path.join(dir, logName(service?.name ?? 'start')));
     const now = this.#deps.now();
-    for (const item of service ? [service] : manifest.services.filter((entry) => !entry.remote)) this.#starting.set(`${key}|${item.name}`, now);
+    const started = service ? [service] : manifest.services.filter((entry) => !entry.remote);
+    for (const item of started) this.#starting.set(`${key}|${item.name}`, now);
+    await this.#rememberStarted(dir, checkouts, manifest, started);
+  }
+
+  /** Keeps, next to the environment, what each service was started from: its checkout's HEAD and the setting it reads. */
+  async #rememberStarted(dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, started: ManifestService[]): Promise<void> {
+    const records = await this.#startedFrom(dir);
+    const since = new Date(this.#deps.now()).toISOString();
+    for (const item of started) {
+      const checkout = item.repo ? checkouts.find((entry) => entry.repo === item.repo)?.dir ?? null : null;
+      const head = checkout && this.#deps.gitHead ? await this.#deps.gitHead(checkout).catch(() => null) : null;
+      records[item.name] = { checkout, head, setting: await this.#settingOf(dir, checkouts, manifest, item), since };
+    }
+    await fs.writeFile(path.join(dir, STARTED), JSON.stringify(records), 'utf8').catch(() => undefined);
+  }
+
+  /** The first setting file this service reads (a file link that starts from it), with its value right now. */
+  async #settingOf(dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, service: ManifestService): Promise<StartedFrom['setting']> {
+    const link = manifest.links.find((item) => item.type === 'file' && item.from.toLowerCase() === service.name.toLowerCase());
+    if (!link) return null;
+    try {
+      const { full } = resolveInside(dir, checkouts, link.file);
+      const content = await fs.readFile(full, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : Promise.reject(error)));
+      return { file: full, key: link.key, value: readSetting(content ?? '', link.key) };
+    } catch {
+      return null;
+    }
+  }
+
+  async #startedFrom(dir: string): Promise<Record<string, StartedFrom>> {
+    const text = await fs.readFile(path.join(dir, STARTED), 'utf8').catch(() => null);
+    if (!text) return {};
+    try {
+      const data = JSON.parse(text) as Record<string, StartedFrom>;
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    } catch {
+      return {};
+    }
+  }
+
+  async #forgetStarted(dir: string, name: string): Promise<void> {
+    const records = await this.#startedFrom(dir);
+    if (!(name in records)) return;
+    delete records[name];
+    await fs.writeFile(path.join(dir, STARTED), JSON.stringify(records), 'utf8').catch(() => undefined);
+  }
+
+  /**
+   * Whether the service has moved on since it started: its checkout's HEAD changed, or the setting it reads no longer
+   * says what it did. Nothing is claimed without a record and a HEAD: unknown is not stale.
+   */
+  async #staleOf(dir: string, checkouts: EnvCheckout[], record: StartedFrom | null): Promise<LocalEnvStale | null> {
+    if (!record) return null;
+    const head = record.checkout && this.#deps.gitHead ? await this.#deps.gitHead(record.checkout).catch(() => null) : null;
+    if (record.head && head && record.head !== head) {
+      return { reason: `the checkout moved on: ${record.head} → ${head}`, since: record.since };
+    }
+    const setting = record.setting;
+    if (setting) {
+      const content = await fs.readFile(setting.file, 'utf8').catch(() => null);
+      if (content === null) return { reason: `${setting.key} is gone from the setting file since it started`, since: record.since };
+      if (readSetting(content, setting.key) !== setting.value) {
+        return { reason: `${setting.key} changed since it started`, since: record.since };
+      }
+    }
+    return null;
   }
 
   async #setLink(dir: string, checkouts: EnvCheckout[], manifest: EnvManifest, action: 'link' | 'unlink', body: Partial<LocalEnvActionInput>): Promise<{ restart: string | null }> {

@@ -23,8 +23,11 @@ import { contextFitting, contextSelectFields, contextSelectValue } from './stage
 const message = (failure: unknown) => (failure instanceof Error ? failure.message : String(failure));
 export const clusterKey = (link: LocalEnvLink): string => JSON.stringify([link.id, link.from, link.to, link.namespace, link.configmap, link.key, link.value, link.unlinkValue]);
 
-/** Services start and stop outside the app: probe again now and then. */
-const ENV_POLL_MS = 10_000;
+/**
+ * Services start and stop outside the app, and a cluster link is read again on each tick: 20 s keeps a row honest
+ * without spawning kubectl every few seconds.
+ */
+export const ENV_POLL_MS = 20_000;
 
 export type EnvDoc = {
   title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null; etag?: string; runbook?: boolean;
@@ -119,6 +122,15 @@ export class ChangeEnv {
     const command = service.stopCommand;
     if (command && !window.confirm(`Run this command on your computer?\n\n${command}\n\nIt comes from env.json, which an agent may have written.`)) return Promise.resolve();
     return this.act(`stop:${service.name}`, { action: 'stop', service: service.name, confirm: command ?? undefined });
+  }
+
+  /**
+   * Reload a service whose code or setting moved on: stop it and start it again through the existing paths. Nothing
+   * reloads by itself — the row's marker says it is needed and the user presses.
+   */
+  async reload(service: LocalEnvService): Promise<void> {
+    await this.act(`stop:${service.name}`, { action: 'stop', service: service.name, confirm: service.stopCommand ?? undefined });
+    await this.act(`start:${service.name}`, { action: 'start', service: service.name, confirm: service.startCommand ?? undefined });
   }
 
   /** Link or unlink by the link's state; `action` forces one (picking a target writes its value whatever was read). */

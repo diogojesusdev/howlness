@@ -189,6 +189,39 @@ describe('LocalEnvs.status', () => {
     expect(calls).toEqual([]);
   });
 
+  it('marks a running service stale when its checkout moved on, and never without a HEAD to compare', async () => {
+    write({ services: [{ name: 'api', repo: 'org/api', port: 8081, start: { command: 'run-api.cmd' } }] });
+    let head: string | null = 'aaaa111';
+    const env = envs({ gitHead: async () => head });
+    await env.act('k', dir, [{ dir: repoDir, repo: 'org/api' }], { action: 'start', service: 'api', confirm: 'run-api.cmd' });
+    // It came up outside the app: the port answers now.
+    open.add(8081);
+    // Nothing moved: the row says nothing.
+    expect((await env.status('k', 'c', dir, [{ dir: repoDir, repo: 'org/api' }])).services[0]!.stale).toBeUndefined();
+    head = 'bbbb222';
+    const stale = (await env.status('k', 'c', dir, [{ dir: repoDir, repo: 'org/api' }])).services[0]!.stale;
+    expect(stale?.reason).toBe('the checkout moved on: aaaa111 → bbbb222');
+    expect(stale?.since).toBe(new Date(now).toISOString());
+    // Unknown is not stale: no git repository means no claim, whatever changed on disk.
+    const unknown = envs({ gitHead: async () => null });
+    await unknown.act('k', dir, [{ dir: repoDir, repo: 'org/api' }], { action: 'stop', service: 'api', confirm: 'run-api.cmd' });
+    await unknown.act('k', dir, [{ dir: repoDir, repo: 'org/api' }], { action: 'start', service: 'api', confirm: 'run-api.cmd' });
+    expect((await unknown.status('k', 'c', dir, [{ dir: repoDir, repo: 'org/api' }])).services[0]!.stale).toBeUndefined();
+  });
+
+  it('marks a running service stale when the setting it reads changed since it started', async () => {
+    fs.writeFileSync(path.join(dir, 'settings.env'), 'API_URL=http://a.test\n');
+    write({
+      services: [{ name: 'ui', port: 3000, start: { command: 'run-ui.cmd' } }],
+      links: [{ from: 'ui', to: 'api', type: 'file', file: 'settings.env', key: 'API_URL', value: 'http://a.test', unlinkValue: 'http://b.test' }],
+    });
+    const env = envs();
+    await env.act('k', dir, [], { action: 'start', service: 'ui', confirm: 'run-ui.cmd' });
+    open.add(3000);
+    fs.writeFileSync(path.join(dir, 'settings.env'), 'API_URL=http://b.test\n');
+    expect((await env.status('k', 'c', dir, [])).services[0]!.stale?.reason).toBe('API_URL changed since it started');
+  });
+
   it('never runs a command the operator was not shown', async () => {
     write({ services: [{ name: 'api', port: 8081, start: { command: 'run-api.cmd' } }] });
     const env = envs();
