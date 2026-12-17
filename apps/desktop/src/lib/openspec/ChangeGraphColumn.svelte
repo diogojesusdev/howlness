@@ -156,7 +156,7 @@ async function runNext(): Promise<void> {
         {#if selected.actions.length}
           <div class="cg-actions">
             {#each selected.actions as action (action.label)}
-              <Button size={action.primary ? undefined : 'sm'} variant={action.primary ? 'primary' : 'default'} busy={busy === keyOf(action)} onclick={() => void run(action)}>{action.label}</Button>
+              <Button size="sm" variant={action.primary ? 'primary' : 'default'} busy={busy === keyOf(action)} onclick={() => void run(action)}>{action.label}</Button>
             {/each}
           </div>
         {/if}
@@ -182,23 +182,24 @@ async function runNext(): Promise<void> {
 </div>
 
 <style>
-  .cg-col { display: grid; gap: 8px; padding-top: 4px; }
+  /* The progress column's sizes: 12px here, 11px for what is said about a step, 10px for state words and headings. */
+  .cg-col { display: grid; gap: 8px; padding-top: 4px; font-size: 0.75rem; }
   .cg-pad { padding: 0 8px; }
   .cg-next { flex-wrap: nowrap; min-width: 0; }
   .cg-next-text { flex: none; font-weight: 600; color: var(--text); }
-  .cg-reason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
+  .cg-reason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; color: var(--faint); }
   /* The picked step: a stage card's shape (amber edge), one line of facts, then what it offers. */
   .cg-detail { display: grid; gap: 6px; margin: 0 8px; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--primary); background: var(--surface-panel); }
   .cg-detail-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .cg-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .cg-step-name { flex: none; font-weight: 600; }
-  .cg-state { margin-left: auto; flex: none; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
-  .cg-text { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+  .cg-state { margin-left: auto; flex: none; font-size: 0.625rem; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .cg-text { margin: 0; font-size: 0.6875rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .cg-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   /* The code checks of Apply: a row each, quiet; what a check says is in its name's tooltip. */
   .cg-checks { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
-  .cg-checks-title { color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
-  .cg-check { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+  .cg-checks-title { font-size: 0.625rem; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; }
+  .cg-check { display: flex; align-items: center; font-size: 0.6875rem; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
   .cg-check-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .cg-check-state { flex: 1; min-width: 0; color: var(--faint); }
   .cg-mark { flex: none; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--border-strong); }
