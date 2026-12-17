@@ -404,7 +404,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter or DeepSeek (PI), run <code>npx howlness --full</code>.</small>
     {/if}
 
-    {#if targetBackend === 'openrouter' || backend === 'openrouter'}
+    {#if targetBackend === 'openrouter'}
       <Field label="OpenRouter API key">
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" aria-label="OpenRouter API key" /></span>
@@ -432,7 +432,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       </Field>
     {/if}
 
-    {#if targetBackend === 'deepseek' || backend === 'deepseek'}
+    {#if targetBackend === 'deepseek'}
       <Field label="DeepSeek API key">
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={deepseekKey} placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key" /></span>

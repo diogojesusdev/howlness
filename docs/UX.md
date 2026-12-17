@@ -118,6 +118,8 @@ the thing being read get emphasis.
   and an action that cannot run yet stays listed with the whole sentence saying why beside it. Keep a `⋯` menu for rare
   secondary actions or a place too narrow to hold them, never for a panel's main actions (or its only one), and never
   offer the same action both as a button and in the menu.
+- **A settings control follows the pending choice.** In Agentic Backend, picking another backend changes the key field
+  and model list before Apply: show only the picked backend's key field, never the saved backend's field beside it.
 
 ## 5. Big, honest click targets
 
