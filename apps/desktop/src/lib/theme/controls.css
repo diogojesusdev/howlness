@@ -2,12 +2,12 @@
    sm = badges, tags, chips, pills, tiny and icon buttons; md = ordinary buttons and fields.
    Loaded last: it only sets height, vertical padding and alignment, never colour (except the PR chip below). */
 
-.pill, .pill.small, .ws-badge, .ws-tag, .ws-chip, .hl-chip, .chip, .kind-badge, .btn-small, .ws-btn-tiny,
+.pill, .pill.small, .ws-badge, .ws-count, .ws-tag, .ws-chip, .hl-chip, .chip, .kind-badge, .btn-small, .ws-btn-tiny,
 .icon-btn, .ws-btn-icon.ws-btn-tiny {
   box-sizing: border-box; height: var(--ctl-sm); min-height: var(--ctl-sm); padding-block: 0; line-height: 1;
   display: inline-flex; align-items: center; vertical-align: middle;
 }
-.ws-badge { justify-content: center; }
+.ws-badge, .ws-count { justify-content: center; }
 .icon-btn, .ws-btn-tiny.ws-btn-icon { width: var(--ctl-sm); min-width: var(--ctl-sm); }
 
 .btn, .ws-btn-small, .ws-btn-new, .ws-btn-ghost, .ws-btn-save {

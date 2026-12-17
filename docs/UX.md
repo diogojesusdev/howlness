@@ -44,6 +44,9 @@ the thing being read get emphasis.
   does not declare).
 - **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
   permission must stand out clearly (red or accent). Everything else stays muted.
+- **One row, one control height.** Controls sharing a row are the same height: a status chip pairs with a `size="sm"`
+  button, never an ordinary 30px one, and a count badge uses the same small height as a chip. A CLI or service that is
+  found is shown in green with a check icon (`ok`); missing is the warning tone with an alert icon (`warn`).
 - **Reply generation time is quiet at rest, on the reply's own last line.** How long the model took to write a reply is
   faint mono inline at the end of its last paragraph (or its last block's header), visible without hover and never on a
   new row over the text; older replies with no recorded time show nothing.

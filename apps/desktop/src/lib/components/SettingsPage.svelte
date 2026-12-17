@@ -524,21 +524,32 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </Card>
   {:else if setupTab === 'github'}
   <Card as="section" aria-label="GitHub hosts">
-    {#snippet actions()}
-<Chip variant="count">{hosts?.available.gh ? 'gh available' : 'gh not found'}</Chip>
-      <Button class={` ${saving === 'hosts' ? 'is-busy' : ''}`} disabled={saving === 'hosts'} onclick={refreshHosts}>
+    <div class="hl-row setup-status-row">
+      <span class="sub-title"><Icon name="terminal" size={13} />GitHub CLI</span>
+      <span class="grow"></span>
+      <Chip tone={hosts?.available.gh ? 'ok' : 'warn'}>
+        <Icon name={hosts?.available.gh ? 'circle-check' : 'circle-alert'} size={11} />
+        {hosts?.available.gh ? 'gh available' : 'gh not found'}
+      </Chip>
+      <Button size="sm" class={` ${saving === 'hosts' ? 'is-busy' : ''}`} disabled={saving === 'hosts'} onclick={refreshHosts}>
         {#if saving === 'hosts'}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={13} />{/if}
         Refresh
       </Button>
-{/snippet}
-    <div class="hl-chips">
-      {#each (hosts?.hosts ?? store.app?.settings.hosts ?? []) as host (host)}
-        <Chip tone="info"><Icon name="globe" size={11} />{host}</Chip>
-      {/each}
-      {#if (hosts?.hosts ?? []).length === 0}
-        <span class="ws-faint small">No hosts found. Sign in with <code>gh auth login</code>.</span>
-      {/if}
     </div>
+    <section class="backend-sub" aria-label="Hosts">
+      <div class="sub-head"><span class="sub-title"><Icon name="globe" size={13} />Hosts</span></div>
+      <div class="hl-chips">
+        {#each (hosts?.hosts ?? store.app?.settings.hosts ?? []) as host (host)}
+          <Chip tone="info" class="host-chip" data-tip={host}>
+            <Icon name="globe" size={11} />
+            <span class="host-name">{host}</span>
+          </Chip>
+        {/each}
+        {#if (hosts?.hosts ?? []).length === 0}
+          <span class="ws-faint small">No hosts found. Sign in with <code>gh auth login</code>.</span>
+        {/if}
+      </div>
+    </section>
   </Card>
   {:else}
   <Card as="section" aria-label="Jira defaults">
@@ -618,7 +629,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 <style>
   /* The Agentic Backend card's subsections: one heading row each, set off by a rule above, so the card reads as
      sections under the selected subtab instead of a stack of boxes inside a box. */
-  .backend-sub { display: grid; gap: 5px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
+  .backend-sub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
   .sub-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .sub-title { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text); }
   .sub-title :global(svg) { color: var(--muted); }
@@ -633,6 +644,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   .allowed-row :global(.allowed-only) { flex: none; opacity: 0; }
   .allowed-row:hover :global(.allowed-only), .allowed-row:focus-within :global(.allowed-only) { opacity: 1; }
   .allowed-meta { flex: none; max-width: 55%; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setup-status-row { gap: 8px; }
+  :global(.host-chip) { max-width: 100%; min-width: 0; }
+  .host-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* A compact page. The rows start at the top: this is a `display: grid` that fills the scroll area, and with the
      default `align-content` its rows stretched with the window height, so one 14px gap turned into 100px of dead space
