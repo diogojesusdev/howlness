@@ -350,7 +350,7 @@ const drawnTools = $derived.by(() => {
 /**
  * The strip repeats no step the thread draws, but while the turn runs its "now" line (what it is doing, for how long) always
  * stays: when the running call's card is on screen the strip is the only sign that the session is alive, and a stalled
- * call must show its seconds ticking.
+ * call must show its elapsed time ticking.
  */
 /** A turn held by a wait on another session (wait_for_session): the strip says what it waits for, not "Using wait_for_session". */
 const heldLine = $derived(session ? blockingWaitText(session, false) : '');
@@ -360,7 +360,7 @@ const strip = $derived.by(() => {
   const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { drawnTools });
   return { steps, earlier, label: heldLine || live.label };
 });
-const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.parse(live.since)) / 1000)) : null);
+const liveMs = $derived(live?.since ? Math.max(0, now - Date.parse(live.since)) : null);
 
 /** The frame that will pin the thread, if one is pending: several updates in one frame share it. */
 let pinFrame = 0;
@@ -1837,7 +1837,7 @@ const kindLabel = $derived(session && !lead && !stage
   {/if}
 
   <div class="hl-composer-wrap">
-    {#if strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={strip.label} seconds={liveSeconds} />{/if}
+    {#if strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={strip.label} elapsedMs={liveMs} />{/if}
     {#if pendingAsk && session}
       <div class="hl-ask-pinned">
         {#key `${session.id}:${pendingAsk[0].batchId ?? pendingAsk[0].id}`}

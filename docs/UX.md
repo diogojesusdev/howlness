@@ -51,6 +51,8 @@ the thing being read get emphasis.
 - **Reply generation time is quiet at rest, on the reply's own last line.** How long the model took to write a reply is
   faint mono inline at the end of its last paragraph (or its last block's header), visible without hover and never on a
   new row over the text; older replies with no recorded time show nothing.
+- **Durations read in hours, minutes and seconds.** A live timer or recorded duration over a minute is written as
+  `4m 54s` or `1h 2m 5s`, never as raw total seconds like `294s`; below a minute keep the short `9.3s` / `12s` form.
 
 ## 3. Compact, one line, use the width
 

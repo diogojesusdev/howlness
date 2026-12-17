@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextTiers, fmtContext, fmtCredits, fmtSpent, fmtTokens, fmtUsd, fmtUsdCents, preferredModel, shortModel } from './format';
+import { contextTiers, fmtContext, fmtCredits, fmtDuration, fmtSpent, fmtTokens, fmtUsd, fmtUsdCents, preferredModel, shortModel } from './format';
 
 describe('format helpers', () => {
   it('formats dollars at useful precision', () => {
@@ -95,5 +95,28 @@ describe('fmtSpent', () => {
     expect(fmtSpent({ usd: 3.456 })).toBe('$3.46');
     expect(fmtSpent({ usd: 0 })).toBe('');
     expect(fmtSpent(undefined)).toBe('');
+  });
+});
+
+describe('fmtDuration', () => {
+  it('shows hours, minutes and seconds once the duration is long enough', () => {
+    expect(fmtDuration(850)).toBe('850ms');
+    expect(fmtDuration(9_340)).toBe('9.3s');
+    expect(fmtDuration(12_340)).toBe('12s');
+    expect(fmtDuration(65_000)).toBe('1m 5s');
+    expect(fmtDuration(294_000)).toBe('4m 54s');
+    expect(fmtDuration(3_600_000)).toBe('1h 0m 0s');
+    expect(fmtDuration(3_725_000)).toBe('1h 2m 5s');
+  });
+
+  it('rolls rounded seconds into the next minute and hour', () => {
+    expect(fmtDuration(59_600)).toBe('1m 0s');
+    expect(fmtDuration(3_599_600)).toBe('1h 0m 0s');
+  });
+
+  it('is empty for unusable values', () => {
+    expect(fmtDuration(Number.NaN)).toBe('');
+    expect(fmtDuration(-1)).toBe('');
+    expect(fmtDuration(Infinity)).toBe('');
   });
 });
