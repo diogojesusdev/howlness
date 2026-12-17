@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, engineNext, focusNode, graphNext, linkId, menuStepOf, REPO_STEPS, stepPanelActions } from './changeGraph';
+import { changeGraph, engineNext, focusNode, graphNext, linkId, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -110,6 +110,8 @@ describe('changeGraph', () => {
     expect(apply.checks[2]!.actions).toEqual([]);
     expect(apply.checks[2]!.detail).toContain('Waits: no env is set up');
     expect(apply.checks[3]!.actions[0]).toMatchObject({ kind: 'session', sessionId: 'c3', label: 'Answer its question' });
+    expect(nodeTip(apply)).toContain('Code checks\n✓ Code Review · up to date');
+    expect(nodeTip(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Commit'))).not.toContain('Code checks');
     // Checks belong to the change, so every branch's Apply lists them; no other step does.
     expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a'), target('b')), checks }), 'b', 'Apply').checks).toHaveLength(4);
     expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks }), 'a', 'Commit').checks).toEqual([]);

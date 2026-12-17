@@ -1,5 +1,6 @@
 <script lang="ts">
-import { CHECK_MARK, CHECK_WORD, laneHue, linkId, repoId, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphNode } from './changeGraph';
+import type { Snippet } from 'svelte';
+import { laneHue, linkId, nodeTip, repoId, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -12,7 +13,7 @@ import { CHECK_MARK, CHECK_WORD, laneHue, linkId, repoId, STATE_WORD, TRACK_ID, 
  * It uses the width it gets: the columns shrink down to a minimum, and below that the graph alone scrolls sideways
  * rather than dropping dots or wrapping labels.
  */
-let { graph, selected, onPick, labelOf = null, anchor = $bindable(null) }: {
+let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHead = null }: {
   graph: ChangeGraph;
   selected: string | null;
   onPick: (id: string) => void;
@@ -20,6 +21,8 @@ let { graph, selected, onPick, labelOf = null, anchor = $bindable(null) }: {
   labelOf?: ((name: string) => string) | null;
   /** Where the picked item is across the panel (px from the drawing's left edge, after any sideways scroll). */
   anchor?: number | null;
+  /** The repo's own Code row, drawn above its branch instead of the bare lane name (the inline-lanes design). */
+  laneHead?: Snippet<[{ lane: GraphLane; index: number }]> | null;
 } = $props();
 
 const laneLabel = (name: string): string => labelOf?.(name) ?? name;
@@ -42,6 +45,10 @@ const TRUNK_Y = 24;
 const FIRST_LANE = 64;
 /** A branch: its name above the line, the dots, their labels under it ("Specs update" takes two lines in narrow columns). */
 const LANE_GAP = 56;
+/** With a repo's code row above its branch, the header needs its own line above the dots. */
+const HEAD_LANE_FIRST = 82;
+const HEAD_LANE_GAP = 82;
+const HEAD_ABOVE = 42;
 const STEPS = 8;
 /** The Link column: links between branches are drawn beside it. */
 const REPO_LINK = 5;
@@ -71,7 +78,9 @@ const x = $derived.by(() => {
 /** Where branch `index` leaves the trunk, and where it rises back into Sync. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
-const laneY = (index: number) => FIRST_LANE + index * LANE_GAP;
+const firstLane = $derived(laneHead ? HEAD_LANE_FIRST : FIRST_LANE);
+const laneGap = $derived(laneHead ? HEAD_LANE_GAP : LANE_GAP);
+const laneY = (index: number) => firstLane + index * laneGap;
 /** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
 const RELATED_GAP = 40;
 const relatedY = (index: number) => laneY(graph.lanes.length) - 8 + index * RELATED_GAP;
@@ -128,11 +137,7 @@ const point = $derived.by((): { x: number; y: number } | null => {
 });
 $effect(() => { anchor = point ? point.x - scrolled : null; });
 
-const tipOf = (item: GraphNode) => {
-  const head = `${item.label}: ${STATE_WORD[item.state]}${item.badge ? ` · ${item.badge.tip}` : ''}`;
-  if (!item.checks.length) return head;
-  return `${head}\nCode checks\n${item.checks.map((check) => `${CHECK_MARK[check.state]} ${check.name} · ${CHECK_WORD[check.state]}`).join('\n')}`;
-};
+const tipOf = nodeTip;
 </script>
 
 <div class="cg-scroll" bind:clientWidth={width} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft)}>
@@ -175,9 +180,16 @@ const tipOf = (item: GraphNode) => {
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
-      <button type="button" class="cg-lane" aria-pressed={selected === repoId(lane.name)} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
-        style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={`${lane.name}: its checkout, services and pull request`}
-        onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
+      {#if laneHead}
+        <div class="cg-lane-head" style:left={`${x.name - 8}px`} style:top={`${laneY(index) - HEAD_ABOVE}px`}
+          style:width={`${x.dots[STEPS - 1]! - x.name + 40}px`} style:--lane-hue={hue(index)}>
+          {@render laneHead({ lane, index })}
+        </div>
+      {:else}
+        <button type="button" class="cg-lane" aria-pressed={selected === repoId(lane.name)} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
+          style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={`${lane.name}: its checkout, services and pull request`}
+          onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
+      {/if}
     {/each}
     {#each links as link (link.id)}
       <button type="button" class="cg-link-hit" aria-pressed={selected === link.id} aria-label={link.tip} data-tip={`${link.tip}. Pick it to unlink.`}
@@ -242,6 +254,13 @@ const tipOf = (item: GraphNode) => {
   .cg-lane { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 3px; border: 1px solid transparent; background: transparent; font: inherit; font-size: 0.6875rem; font-weight: 600; line-height: 13px; cursor: pointer; }
   .cg-lane:hover { text-decoration: underline; }
   .cg-lane[aria-pressed="true"], .cg-track[aria-pressed="true"] { border-color: var(--primary); }
+  /* A repo's real Code row sits in the lane's slot, so its name, state and controls read as part of the branch.
+     The hue stays on the spine, keeping the row tied to the line that leaves it. */
+  .cg-lane-head { position: absolute; display: flex; justify-content: stretch; align-items: center; min-width: 0; }
+  .cg-lane-head :global(.os-repo) { flex: 1 1 auto; min-width: 0; gap: 0; }
+  .cg-lane-head :global(.os-repo-head .ws-env-repo-name) { color: var(--lane-hue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cg-lane-head :global(.os-repo-state) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cg-lane-head :global(.os-repo-head) { width: 100%; }
   .cg-related-name { color: var(--muted); font-weight: 400; }
   .cg-track { position: absolute; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; cursor: pointer; }
   .cg-track:hover { color: var(--text); }

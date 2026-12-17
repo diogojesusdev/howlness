@@ -606,6 +606,13 @@ export function focusNode(graph: ChangeGraph, nextStage: string | null): GraphNo
   return nodes.find((item) => item.state === 'todo') ?? nodes[0] ?? null;
 }
 
+/** What hovering a step says: its state, its badge and, for Apply, every code check nested in it. */
+export function nodeTip(item: GraphNode): string {
+  const head = `${item.label}: ${STATE_WORD[item.state]}${item.badge ? ` · ${item.badge.tip}` : ''}`;
+  if (!item.checks.length) return head;
+  return `${head}\nCode checks\n${item.checks.map((check) => `${CHECK_MARK[check.state]} ${check.name} · ${CHECK_WORD[check.state]}`).join('\n')}`;
+}
+
 /** The top-ranked next step, and the stage a click opens (null when it is not a stage the panel can start). */
 export interface GraphNext {
   label: string;

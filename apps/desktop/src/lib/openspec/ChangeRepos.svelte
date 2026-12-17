@@ -47,10 +47,17 @@ import { lastSeen, remember } from './lastSeen';
  * with unmatched services shown only when the change has a code repo. The
  * `top` snippet (the Checks) is drawn above that: checks, env, code.
  */
-let { scopeId, change, featureEnv = null, top, focus = null, hues = null }: {
+let { scopeId, change, featureEnv = null, top, focus = null, hues = null, embedded = false, onPick = null, picked = false, mode = $bindable('local') }: {
   scopeId: string; change: string; featureEnv?: StageAction | null; top?: Snippet; focus?: CodeFocus | null;
   /** Per repo name, the colour of its branch in the Change graph: its row carries the same spine there. */
   hues?: ReadonlyMap<string, string> | null;
+  /** The graph view brings its own repo rows: keep the shared Code toolbar and its setup, not a second list. */
+  embedded?: boolean;
+  /** A repo's name picks its branch: the lane header of the Change graph uses it. */
+  onPick?: (() => void) | null;
+  picked?: boolean;
+  /** The environment switch is shared by every embedded copy, so switching it moves all of them at once. */
+  mode?: 'local' | 'feature';
 } = $props();
 
 /** Branches move and pull requests open outside the app: look again now and then. */
@@ -108,7 +115,6 @@ $effect(() => {
 const env = new ChangeEnv();
 /** Local or Feature env: which environment's rows the Code section shows (remembered per change). */
 const modeKey = (name: string) => `howlness.openspec.env-mode.${scopeId}.${name}`;
-let mode = $state<'local' | 'feature'>('local');
 $effect(() => { mode = localStorage.getItem(modeKey(change)) === 'feature' ? 'feature' : 'local'; });
 function pickMode(next: 'local' | 'feature') {
   mode = next;
@@ -130,7 +136,11 @@ async function generateRunbook(repo: string, worktree: string | null): Promise<v
 }
 const prs = new ChangePrs();
 $effect(() => env.attach(scopeId, change));
-$effect(() => prs.attach(scopeId, change));
+$effect(() => {
+  // A lane's head is just the repo line: its pull-request comments belong to the full row and the PR step.
+  if (focus?.part === 'repo' && focus.show === 'head') return;
+  return prs.attach(scopeId, change);
+});
 
 /** Hidden until the Local env stage wrote something (or the Feature env stage is on for this folder). */
 const envShown = $derived(!!env.env && (env.env.manifest || !!env.env.error || env.env.runbook || !!featureEnv));
@@ -223,7 +233,7 @@ $effect(() => {
   const name = change;
   const id = scopeId;
   void suggestTick;
-  if (!repos || repos.single || !repos.hasProposal) {
+  if (focus || !repos || repos.single || !repos.hasProposal) {
     suggestions = [];
     unavailable = [];
     return;
@@ -414,30 +424,32 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           onclick={() => void prepare()}>Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}</Button>
       </div>
     {/if}
-    {#each focus ? [] : repos.repos as target (target.target ? targetKey(target.target) : target.name)}
-      <div class="os-repo" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
-        {@render repoHead(target)}
-        {#if envShown}
-          {@const group = groups.byRepo.get(target.name)}
-          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices />{/if}
-        {/if}
-        <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
-      </div>
-    {/each}
-    {#if !repos.repos.some((target) => target.self)}
-      {#if storeShown}
-        <div class="os-repo">
-          <div class="os-repo-head" title="This folder: the change's OpenSpec files">
-            <span class="ws-env-repo-name">this folder</span>
-            {#if env.env}
-              <span class="ws-env-repo-actions">
-                {@render runbookButton(repos!.store.repo ?? 'this folder', 'this folder', null)}
-              </span>
-            {/if}
-          </div>
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices />{/if}
-          <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
+    {#if !embedded}
+      {#each focus ? [] : repos.repos as target (target.target ? targetKey(target.target) : target.name)}
+        <div class="os-repo" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
+          {@render repoHead(target)}
+          {#if envShown}
+            {@const group = groups.byRepo.get(target.name)}
+            {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices />{/if}
+          {/if}
+          <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
         </div>
+      {/each}
+      {#if !repos.repos.some((target) => target.self)}
+        {#if storeShown}
+          <div class="os-repo">
+            <div class="os-repo-head" title="This folder: the change's OpenSpec files">
+              <span class="ws-env-repo-name">this folder</span>
+              {#if env.env}
+                <span class="ws-env-repo-actions">
+                  {@render runbookButton(repos!.store.repo ?? 'this folder', 'this folder', null)}
+                </span>
+              {/if}
+            </div>
+            {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices />{/if}
+            <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
+          </div>
+        {/if}
       {/if}
     {/if}
     {#if !repos.single}
@@ -497,7 +509,11 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         <!-- Line 1 is the repo: its name and state, then its own actions. Its services get their own lines under it, so
              a repo with two of them no longer turns this line into a strip of glyphs. -->
         <div class="os-repo-head" title={tooltip(target, repos!.branch)}>
-          <span class="ws-env-repo-name">{nameOf(target)}</span>{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
+          {#if onPick}
+            <button type="button" class="ws-env-repo-name os-repo-pick" aria-pressed={picked} onclick={onPick}>{nameOf(target)}</button>
+          {:else}
+            <span class="ws-env-repo-name">{nameOf(target)}</span>
+          {/if}{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
           {#if mark}<span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>{/if}
           {#if target.changed > 0}
             {@const uncommitted = `${target.changed} uncommitted file${target.changed === 1 ? '' : 's'}`}
@@ -616,6 +632,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   /* The repo's own line: its name and state on the left, its actions at the far end. Nothing else shares it. */
   .os-repo-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
   .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: none; }
+  .os-repo-pick { flex: 0 1 auto; padding: 0; border: 0; background: transparent; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+  .os-repo-pick:hover { text-decoration: underline; }
+  .os-repo-pick[aria-pressed="true"] { color: var(--primary-text); }
   /* Remove is destructive and its neighbours are used all the time: a wider gap keeps a slip of the hand harmless. */
   .os-repo-head :global(.os-repo-remove) { margin-left: 8px; }
   .os-repo-state { min-width: 0; overflow-wrap: anywhere; color: var(--faint); }
