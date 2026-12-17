@@ -24,7 +24,7 @@ import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte'
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
-import { blockingWaitText, launchedSessions, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
+import { blockingWaitText, launchedSessions, leadForgetNote, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
@@ -1153,8 +1153,8 @@ async function jumpToSubagent(childId: string): Promise<void> {
   if (subagentFlashTimer) clearTimeout(subagentFlashTimer);
   subagentFlashTimer = setTimeout(() => { subagentFlash = null; subagentFlashTimer = null; }, 1800);
 }
-const forgetNote = $derived(lead
-  ? `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${lead} opens from the current state of ${lead === 'change master' ? `the change${session?.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${lead} stays.`
+const forgetNote = $derived(lead && session
+  ? leadForgetNote(session, lead)
   : `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
 
 /**
@@ -2120,10 +2120,10 @@ const kindLabel = $derived(session && !lead && !stage
      answer form is tall, so it never takes the whole window. */
   .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; }
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
-  /* The context line and the verbose toggle sit above the composer's attach and Send buttons and take only their width:
-     the 0 width with a 100% minimum lets the block follow that width instead of widening it. */
-  /* Its own column beside the writing area, as wide as it needs: it used to fill the stacked column it sat in. */
-  .hl-meta { display: grid; gap: 2px; width: max-content; max-width: 100%; justify-items: stretch; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  /* The context line and the verbose toggle fill the composer's actions column, whose width the Composer caps at
+     Stop+Queue when both are shown. The single minmax column lets the bar take the width it is given and the readout
+     truncate instead of widening it. */
+  .hl-meta { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; max-width: 100%; justify-items: stretch; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
   .hl-meta :global(.ws-pop-wrap) { display: block; min-width: 0; }
   .hl-meta-ctx { width: 100%; padding: 2px 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; line-height: 16px; }
   /* The bar takes what is left between the percentage and the token count: the row ends where the attach button starts. */

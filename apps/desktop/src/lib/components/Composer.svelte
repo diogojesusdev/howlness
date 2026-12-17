@@ -201,35 +201,37 @@ function stored(name: string) {
   {/if}
 
   <!-- The writing area and the buttons share one grid, so a typed line wraps where the buttons start instead of running
-       over and under them; the pickers and the meta share the row below. -->
+       over and under them; the pickers take the full row below both. -->
   <div class="hl-composer-row">
     <div class="hl-composer-editor">
       <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued… type / to reference something' : placeholder} label="Message" onsubmit={() => void submit()} />
     </div>
 
     <!-- The buttons end the writing line, so a typed line wraps where they start; the meta (verbose, the context and
-         compaction readout) shares the row under it with the pickers, where it is read before the message goes. -->
-    <div class="hl-composer-end">
-      <div class="hl-composer-tools-row">
-        <div class="hl-composer-tools">
-          <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
-          <IconButton quiet class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
-          <SecretsButton disabled={sending} />
-        </div>
-        {#if busy && onStop}
-          <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
-            {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={11} />{/if}
-            {stopping ? 'Stopping…' : 'Stop'}
+         compaction readout) sits above Stop/Queue, in their column. The tools stay beside that stack. -->
+    <div class="hl-composer-end" class:has-stop={busy && !!onStop}>
+      <div class="hl-composer-tools">
+        <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
+        <IconButton quiet class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
+        <SecretsButton disabled={sending} />
+      </div>
+      <div class="hl-composer-actions-col">
+        {#if meta}<div class="hl-composer-meta">{@render meta()}</div>{/if}
+        <div class="hl-composer-actions">
+          {#if busy && onStop}
+            <Button variant="danger" size="md" class={`hl-composer-main ${stopping ? 'is-busy' : ''}`} title="Stop the turn" disabled={stopping} onclick={stop}>
+              {#if stopping}<Spinner size={11} />{:else}<Icon name="square" size={11} />{/if}
+              {stopping ? 'Stopping…' : 'Stop'}
+            </Button>
+          {/if}
+          <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+            {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
+            {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
           </Button>
-        {/if}
-        <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
-          {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
-          {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
-        </Button>
+        </div>
       </div>
     </div>
     {#if controls}<div class="hl-composer-pickers">{@render controls()}</div>{/if}
-    {#if meta}<div class="hl-composer-meta">{@render meta()}</div>{/if}
   </div>
   {#if leak}
     {#key leak.value}
@@ -241,24 +243,25 @@ function stored(name: string) {
 <style>
   .ws-composer { padding: 10px 8px 2px 4px; gap: 4px; }
 
-  /* Two rows: the writing area with the buttons ending its line (a typed line stops where the paperclip starts), then
-     the pickers on the left with the meta (verbose, context readout) at the right end. */
+  /* Two rows: the writing area with the tools and buttons ending its line (a typed line stops where the paperclip
+     starts), then the pickers on a full-width row. The right column right-aligns the attach/key buttons beside the
+     meta-over-actions stack. */
   .hl-composer-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'editor end' 'pickers meta';
+    grid-template-areas: 'editor end' 'pickers pickers';
     gap: 4px 8px; align-items: end;
   }
   .hl-composer-editor { grid-area: editor; min-width: 0; align-self: stretch; --prompt-editor-padding: 1px; }
   .hl-composer-pickers { grid-area: pickers; min-width: 0; display: flex; }
-  .hl-composer-end { grid-area: end; justify-self: end; display: flex; align-items: flex-end; flex: none; }
-  .hl-composer-tools-row { display: flex; align-items: center; gap: 6px; }
-  /* `min-width: 0` so a long readout truncates instead of widening the column; `.hl-meta` itself sizes by its content (ChatView). */
-  .hl-composer-meta { grid-area: meta; justify-self: end; min-width: 0; max-width: 100%; }
+  .hl-composer-end { grid-area: end; justify-self: end; display: flex; align-items: flex-end; gap: 6px; flex: none; min-width: 0; }
   .hl-composer-tools { display: flex; align-items: center; gap: 6px; flex: none; }
-  /* A composer too narrow for a meta beside the pickers: the pickers take the full width and the meta drops under them. */
-  @container (max-width: 560px) {
-    .hl-composer-row { grid-template-areas: 'editor end' 'pickers pickers' 'meta meta'; }
-  }
+  .hl-composer-actions-col { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; flex: none; }
+  /* Above Stop/Queue the meta column is exactly their width: a zero-width meta with a 100% minimum follows that column
+     instead of widening it, so the context bar gets the pair's room and no more. With only Send, the meta sizes to its
+     content so a long readout is not squeezed into one button's width. */
+  .hl-composer-meta { min-width: 0; max-width: 100%; }
+  .hl-composer-end.has-stop .hl-composer-meta { width: 0; min-width: 100%; }
+  .hl-composer-actions { display: flex; align-items: center; gap: 6px; flex: none; }
   /* A container so a picker's own width cap can read the composer's width (.hl-pickers.compact caps at 100cqw), and the
      box the hairline below is placed in. */
   .ws-composer { container-type: inline-size; position: relative; }

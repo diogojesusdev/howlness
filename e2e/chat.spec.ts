@@ -114,22 +114,24 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
-test('composer keeps attach and send ending the writing line, pickers below it', async ({ page }) => {
+test('composer keeps attach and send ending the writing line, meta above them and pickers below', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await openScope(page);
   await newSessionButton(page).click();
 
   const composer = page.getByRole('group', { name: 'Message composer' });
-  // The pickers live in the composer, under the writing area beside the meta, not in a row of their own above the box;
-  // the attach and send buttons end the writing line.
+  // The pickers live in the composer on a full row under the writing area and its buttons, not in a row of their own
+  // above the box; the attach and send buttons end the writing line, with the meta (verbose + context) above them.
   await expect(page.locator('.hl-pickers-line')).toHaveCount(0);
   await expect(composer.locator('.hl-composer-pickers .hl-pickers')).toHaveCount(1);
   const attachBox = await composer.getByRole('button', { name: 'Attach images or documents' }).boundingBox();
   const sendBox = await composer.getByRole('button', { name: 'Send', exact: true }).boundingBox();
   const pickersBox = await composer.locator('.hl-composer-pickers').boundingBox();
-  expect(attachBox && sendBox && pickersBox).toBeTruthy();
+  const metaBox = await composer.locator('.hl-meta').boundingBox();
+  expect(attachBox && sendBox && pickersBox && metaBox).toBeTruthy();
   expect(Math.abs((attachBox!.y + attachBox!.height / 2) - (sendBox!.y + sendBox!.height / 2))).toBeLessThanOrEqual(8);
   expect(pickersBox!.y).toBeGreaterThanOrEqual(sendBox!.y + sendBox!.height - 1);
+  expect(metaBox!.y + metaBox!.height).toBeLessThanOrEqual(sendBox!.y + 1);
 
   const model = page.getByRole('button', { name: /^model\s/i });
   await expect(model.locator('.hl-picker-value')).toBeVisible();
@@ -695,8 +697,20 @@ test('queues a prompt with a picture and sends it when the turn ends', async ({ 
   await startSession(page, '[slow] keep this turn going');
   const editor = page.locator('.ws-composer [data-prompt-editor]');
   const queue = page.locator('.hl-queue');
-  const send = page.locator('.ws-composer').getByRole('button', { name: /^(Queue|Send)$/ });
+  const composer = page.locator('.ws-composer');
+  const send = composer.getByRole('button', { name: /^(Queue|Send)$/ });
   await expect(send).toHaveText('Queue', { timeout: 30_000 });
+
+  // Above Stop/Queue the context meter takes exactly the two buttons' width: wider than its content, no wider than
+  // the pair gives it.
+  const metricsBox = await composer.locator('.hl-meta').boundingBox();
+  const stopBox = await composer.getByRole('button', { name: 'Stop', exact: true }).boundingBox();
+  const queueBox = await send.boundingBox();
+  expect(metricsBox && stopBox && queueBox).toBeTruthy();
+  const pairWidth = queueBox!.x + queueBox!.width - stopBox!.x;
+  expect(metricsBox!.width).toBeLessThanOrEqual(pairWidth + 1);
+  expect(metricsBox!.width).toBeGreaterThanOrEqual(pairWidth - 1);
+  expect(metricsBox!.y + metricsBox!.height).toBeLessThanOrEqual(stopBox!.y + 1);
 
   // A picture is attached while the agent is working: the composer shows its chip, as it does for an immediate send.
   await editor.click();

@@ -88,6 +88,15 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   const orchestratorCard = scopeNode.getByRole('button', { name: `Open the orchestrator of ${scopeName}` });
   await expect(orchestratorCard).toBeVisible({ timeout: 20_000 });
   await expect(scopeNode.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: /^Orchestrator$/ }) })).toHaveCount(0);
+  // A lead cannot be archived or deleted: its rail ⋯ menu carries Clear… and opens the same Clear dialog as the chat.
+  await orchestratorCard.hover();
+  await scopeNode.getByRole('button', { name: 'Actions for Orchestrator', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Clear…' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Clear…' }).click();
+  const clearLead = page.getByRole('dialog', { name: 'Clear this session' });
+  await expect(clearLead).toContainText('a fresh orchestrator opens');
+  await page.keyboard.press('Escape');
+  await expect(clearLead).toHaveCount(0);
   const railLaunched = scopeNode.locator('.ws-launched.lead-orchestrator');
   await expect(railLaunched).toContainText('Release notes');
   // What it launched is shown there and not again in the flat list.

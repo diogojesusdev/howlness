@@ -55,6 +55,9 @@ the thing being read get emphasis.
 
 - **Prefer one line.** Headers, rows and control groups go on a single line: the session header, the top bar (one
   small control tall), Capabilities rows, the composer's controls. Two stacked rows need a reason.
+- **The composer's readouts sit above its action buttons.** The verbose toggle and the context meter share the
+  right-hand button column, above Stop/Queue (or Send), not underneath the editor beside the pickers. Let the context
+  readout grow to the width of the Stop+Queue pair and no wider; with only Send, it sizes to its content.
 - **Text gets the room; controls take their size.** A title or name gets the whole row until hover reveals actions.
   Long names are cut with an ellipsis, paths in the middle, never wrapped into a second line of chrome. Show the full
   value in a tooltip or hover card.
@@ -97,6 +100,8 @@ the thing being read get emphasis.
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
+- **A permanent lead is cleared from its rail row too.** The orchestrator and change master cards' ⋯ menu carries
+  Clear… (the same Clear view / Delete history dialog as the chat menu): they cannot be archived or deleted.
 - **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
   backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.
 - **A panel with the room lists its actions; ⋯ is for limited room.** Where a surface has the space (a step's panel

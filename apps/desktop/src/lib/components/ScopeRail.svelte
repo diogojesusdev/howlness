@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadRole, nestLaunched, stateMark, subagentActivityBySpawner, waitingText } from '../orchestration';
+import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadForgetNote, leadRole, nestLaunched, stateMark, subagentActivityBySpawner, subagentsOf, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
@@ -28,6 +28,9 @@ import { showsPlanStale } from '../planStale';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import RepoPicker from './RepoPicker.svelte';
+import ClearSessionDialog from './ClearSessionDialog.svelte';
+import { setClearedAt } from '../clearedView.svelte';
+import { openChangeMaster } from '../openspec/openspec.svelte';
 import { untrack } from 'svelte';
 import { OTHER_GROUP } from '../openspec/rail.svelte';
 import { progressView } from '../openspec/progress.svelte';
@@ -58,6 +61,12 @@ let dragSession = $state<{ id: string; scopeId: string } | null>(null);
 let sessionDrop = $state<{ scopeId: string; rootId: string; side: 'before' | 'after' } | null>(null);
 /** A scope being opened or removed, or a session being archived: the answer can be a clone on disk. */
 let busyId = $state<string | null>(null);
+/** The lead whose Clear… dialog is open: only orchestrators and change masters have Clear in the rail menu. */
+let clearTarget = $state<SessionSummary | null>(null);
+const clearRole = $derived(clearTarget ? leadRole(clearTarget) : null);
+const clearLaunched = $derived(clearTarget ? launchedSessions(clearTarget, store.app?.sessions ?? []) : []);
+const clearSubagents = $derived(clearTarget ? subagentsOf(clearTarget.id, store.app?.sessions ?? []) : []);
+const clearNote = $derived(clearTarget && clearRole ? leadForgetNote(clearTarget, clearRole) : '');
 /** The session whose conversation is loading. */
 let openingId = $state<string | null>(null);
 /**
@@ -569,6 +578,47 @@ function toggleSessionUnread(session: SessionSummary) {
   else store.markSessionUnread(session);
 }
 
+/** Opens the Clear dialog for a lead card; ordinary sessions clear from their own chat menu. */
+function openClear(session: SessionSummary) {
+  menu = null;
+  if (!leadRole(session)) return;
+  clearTarget = session;
+}
+
+function clearLeadView() {
+  const target = clearTarget;
+  clearTarget = null;
+  if (!target) return;
+  setClearedAt(target.id, new Date().toISOString());
+  store.markSessionSeen(target);
+}
+
+/** Delete history for a lead: forget it, and reopen a fresh lead only when that lead was the open session. */
+async function forgetLead(options: { launched: boolean }) {
+  const target = clearTarget;
+  clearTarget = null;
+  const role = target ? leadRole(target) : null;
+  if (!target || !role) return;
+  const change = target.openspec?.change ?? null;
+  const wasOpen = store.sessionId === target.id;
+  const launchedIds = options.launched
+    ? launchedSessions(target, store.app?.sessions ?? []).map((item) => item.id)
+    : [];
+  busyId = target.id;
+  try {
+    if (launchedIds.length) await store.deleteSessions(launchedIds);
+    await store.forgetSession(target.id);
+    if (wasOpen) {
+      if (role === 'change master' && change) await openChangeMaster(target.scopeId, change);
+      else await store.openOrchestrator(target.scopeId);
+    }
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    if (busyId === target.id) busyId = null;
+  }
+}
+
 function startRename(id: string, label: string) {
   menu = null;
   renaming = id;
@@ -726,7 +776,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
   <span class="ws-head-menu hz-sess-menu">
     <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title}`}
-      title={kind === 'archived' ? 'Restore, copy id or delete' : leadRole(session) ? 'Open, copy id or mark as read' : session.openspec?.stage ? 'Open, copy id, archive or delete' : 'Open, copy id, rename, archive or delete'}
+      title={kind === 'archived' ? 'Restore, copy id or delete' : leadRole(session) ? 'Open, copy id, mark as read or clear' : session.openspec?.stage ? 'Open, copy id, archive or delete' : 'Open, copy id, rename, archive or delete'}
       aria-expanded={menu?.kind === kind && menu.id === session.id}
       onclick={() => toggleMenu(kind, session.id)}>
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
@@ -749,6 +799,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <Icon name="copy" size={14} />Copy session ID
           </MenuItem>
           {@render unreadMenuItem(session)}
+          {#if leadRole(session)}
+            <MenuItem title="Clear the view, or delete the history" onclick={() => openClear(session)}>
+              <Icon name="eraser" size={14} />Clear…
+            </MenuItem>
+          {/if}
           {#if rename !== null && !session.openspec?.stage && !leadRole(session)}
             <MenuItem onclick={() => startSessionRename(session, rename)}>
               <Icon name="pencil" size={14} />Rename…
@@ -1430,6 +1485,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     {/if}
   </ul>
 </div>
+
+<ClearSessionDialog open={!!clearTarget} title={clearTarget?.title ?? ''}
+  forgetNote={clearNote} launchedCount={clearLaunched.length} subagentCount={clearSubagents.length}
+  onClearView={clearLeadView} onForget={(options) => void forgetLead(options)} onCancel={() => (clearTarget = null)} />
 
 <style>
   /* The sessions that belong to no repo or folder: a dashed, muted section under the workspaces, so it reads as

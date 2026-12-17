@@ -19,6 +19,12 @@ export function leadRole(session: Pick<SessionSummary, 'kind' | 'openspec'>): Le
   return session.openspec.stage ? null : 'change master';
 }
 
+/** What "Delete history" does to a lead, in one sentence (the Clear dialog's confirmation). */
+export function leadForgetNote(session: Pick<SessionSummary, 'state' | 'openspec'>, role: LeadRole): string {
+  const running = session.state === 'running';
+  return `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${role} opens from the current state of ${role === 'change master' ? `the change${session.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${role} stays.`;
+}
+
 /** The workspace's orchestrator among `sessions` (not archived), or null before it was first used. */
 export const findOrchestrator = (sessions: SessionSummary[], scopeId: string): SessionSummary | null =>
   sessions.find((session) => session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'orchestrator') ?? null;
