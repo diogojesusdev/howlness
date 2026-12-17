@@ -46,7 +46,8 @@ the thing being read get emphasis.
   permission must stand out clearly (red or accent). Everything else stays muted.
 - **One row, one control height.** Controls sharing a row are the same height: a status chip pairs with a `size="sm"`
   button, never an ordinary 30px one, and a count badge uses the same small height as a chip. A CLI or service that is
-  found is shown in green with a check icon (`ok`); missing is the warning tone with an alert icon (`warn`).
+  found is shown in green with a check icon (`ok`); missing is the warning tone with an alert icon (`warn`). The
+  question wizard's Back, Next, Let the agent decide and Dismiss and stop buttons all use that one height.
 - **Reply generation time is quiet at rest, on the reply's own last line.** How long the model took to write a reply is
   faint mono inline at the end of its last paragraph (or its last block's header), visible without hover and never on a
   new row over the text; older replies with no recorded time show nothing.
@@ -117,6 +118,9 @@ the thing being read get emphasis.
 - **The whole row is the target.** A click anywhere on a workspace row toggles it, on the first click; a collapsed
   strip is clickable along its whole length; a panel's title collapses it, not only its arrow; the whole context
   readout opens the details.
+- **Enter takes Next in a question wizard.** In a batched question card, Enter on a choice or the question block does
+  the Next action while another question waits, or submits on the last one (it never just re-toggles the focused
+  choice); the note editor takes the same two actions, and Back and the other controls keep their own keys.
 - **Things that look like links are links.** A PR URL, a file in inline code, a session id: clickable, and they go to
   what they name. A hover card may preview it.
 - **Every icon has a label.** `IconButton`'s `label` is its tooltip and aria-label. Use the app's own tooltip, never a

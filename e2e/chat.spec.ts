@@ -340,6 +340,39 @@ test('long question choices scroll without leaving empty space below the answer 
   await expect(send).toBeEnabled();
 });
 
+test('a batched question takes Enter as Next, with one action height and quiet answer tools', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[ask-batch]');
+  const card = page.locator('.hl-ask');
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect(card).toContainText(/Question 1 of 3/i);
+  // The first choice takes focus; Enter means Next here, not just toggling that choice.
+  const first = card.getByRole('radio', { name: /The focused change/ });
+  await expect(first).toBeFocused();
+  await expect(first).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Enter');
+  await expect(card).toContainText(/Question 2 of 3/i);
+  await expect(card).toContainText('When should it ship?');
+  await expect(card.getByRole('radio', { name: /As soon as it is green/ })).toBeFocused();
+
+  // Back, Next, Let the agent decide and Dismiss and stop share one height.
+  const actions = card.locator('.hl-ask-actions > button');
+  await expect(actions).toHaveCount(4);
+  const heights = await actions.evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+
+  // The answer row's attach/settings icons and the choice's reword icon are quiet at rest.
+  await expect(card.getByRole('button', { name: /^Attach images or documents$/ })).toHaveClass(/ws-btn-quiet/);
+  await expect(card.getByRole('button', { name: /^Agent settings:/ })).toHaveClass(/ws-btn-quiet/);
+  for (const edit of await card.getByRole('button', { name: /^Reword this choice/ }).all()) {
+    await expect(edit).toHaveClass(/ws-btn-quiet/);
+  }
+  // Back keeps its own Enter action instead of being read as a question choice.
+  await card.getByRole('button', { name: 'Back', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(card).toContainText(/Question 1 of 3/i);
+});
+
 test('asks a question and continues after the answer', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[ask] Which approach should I take?');

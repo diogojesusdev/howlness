@@ -114,7 +114,7 @@ async function dismiss() {
         {#if busy === 'save'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
         {busy === 'save' ? 'Saving…' : 'Save secrets'}
       </Button>
-      <Button size="sm" class={` ${busy === 'dismiss' ? 'is-busy' : ''}`} disabled={busy !== null} title="Dismiss the request and stop this turn" onclick={dismiss}>
+      <Button class={` ${busy === 'dismiss' ? 'is-busy' : ''}`} disabled={busy !== null} title="Dismiss the request and stop this turn" onclick={dismiss}>
         {#if busy === 'dismiss'}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
         Dismiss and stop
       </Button>

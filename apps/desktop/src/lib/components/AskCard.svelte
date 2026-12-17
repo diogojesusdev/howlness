@@ -237,6 +237,23 @@ async function go(next: number): Promise<void> {
   wizard.step = target;
 }
 
+/**
+ * Enter on the question itself takes the primary forward action: Next while another question waits, Submit on the
+ * last one. The note editor owns its Enter (the same two actions), a rewording input commits on Enter, and every
+ * other control keeps its own key.
+ */
+function cardKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (single) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('input, textarea, [contenteditable="true"], .ws-menu, .ws-pop-wrap, .hl-pickers')) return;
+  if (target?.closest('button, a') && !target.closest('.hl-ask-choice-main')) return;
+  event.preventDefault();
+  if (step < total - 1) void go(step + 1);
+  else void submit();
+}
+
 async function decide() {
   const items = questions;
   const drafts = items.map((item) => answerDraft(sessionId, item.id));
@@ -268,8 +285,11 @@ async function dismiss() {
 }
 </script>
 
+<!-- The card's Enter shortcut is a wizard convenience; the controls inside keep their own keys. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="hl-ask" class:drag={dragOver} class:settled class:collapsed={collapsed && !settled} bind:this={card}
   role="group" aria-label={single ? 'Question from the agent' : `Questions from the agent (${step + 1} of ${total})`}
+  onkeydown={cardKeydown}
   ondragover={(event) => {
     if (settled) return;
     event.preventDefault();
@@ -382,7 +402,7 @@ async function dismiss() {
                   }}
                   onblur={commitEdit} />
               </span>
-              <IconButton icon="check" label="Use this wording (Enter); an empty box goes back to the original" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={commitEdit} />
+              <IconButton quiet icon="check" label="Use this wording (Enter); an empty box goes back to the original" onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={commitEdit} />
             {:else}
               <button type="button" role={multiple ? 'checkbox' : 'radio'} disabled={busy !== null} aria-checked={on} class="hl-ask-choice-main"
                 onclick={() => pick(index)}>
@@ -393,7 +413,7 @@ async function dismiss() {
                 </span>
                 {#if item.description}<small>{item.description}</small>{/if}
               </button>
-              <IconButton icon="pencil" label={edited ? 'Edit your wording of this choice' : 'Reword this choice before sending it'} disabled={busy !== null} onclick={() => startEdit(index)} />
+              <IconButton quiet icon="pencil" label={edited ? 'Edit your wording of this choice' : 'Reword this choice before sending it'} disabled={busy !== null} onclick={() => startEdit(index)} />
             {/if}
           </div>        {/each}
       </div>
@@ -416,9 +436,9 @@ async function dismiss() {
       </div>
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
-      <IconButton icon="paperclip" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
+      <IconButton quiet icon="paperclip" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
       <SecretsButton disabled={busy !== null} />
-      <IconButton icon="sliders" label={settingsOpen ? 'Hide the agent settings' : 'Agent settings: model, effort, mode…'} pressed={settingsOpen} onclick={() => (settingsOpen = !settingsOpen)} />
+      <IconButton quiet icon="sliders" label={settingsOpen ? 'Hide the agent settings' : 'Agent settings: model, effort, mode…'} pressed={settingsOpen} onclick={() => (settingsOpen = !settingsOpen)} />
     </div>
     {#if leak}
       {#key leak.value}
@@ -436,7 +456,7 @@ async function dismiss() {
           {#if busy === 'decide'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
           Let the agent decide
         </Button>
-        <Button size="sm" class={` ${busy === 'dismiss' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading} title="Dismiss and stop this turn" onclick={dismiss}>
+        <Button class={` ${busy === 'dismiss' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading} title="Dismiss and stop this turn" onclick={dismiss}>
           {#if busy === 'dismiss'}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
           Dismiss and stop
         </Button>
@@ -444,7 +464,7 @@ async function dismiss() {
     {:else}
       <div class="hl-ask-actions">
         {#if step > 0}
-          <Button size="sm" disabled={busy !== null || draft.uploading} title="Back to the previous question, keeping this answer" onclick={() => void go(step - 1)}>
+          <Button disabled={busy !== null || draft.uploading} title="Back to the previous question, keeping this answer" onclick={() => void go(step - 1)}>
             <Icon name="arrow-left" size={12} /> Back
           </Button>
         {/if}
@@ -465,7 +485,7 @@ async function dismiss() {
           {#if busy === 'decide'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
           Let the agent decide
         </Button>
-        <Button size="sm" class={` ${busy === 'dismiss' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading} title="Dismiss the questions and stop this turn" onclick={dismiss}>
+        <Button class={` ${busy === 'dismiss' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading} title="Dismiss the questions and stop this turn" onclick={dismiss}>
           {#if busy === 'dismiss'}<Spinner size={11} />{:else}<Icon name="x" size={12} />{/if}
           Dismiss and stop
         </Button>
