@@ -40,7 +40,7 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     </Tab>
     <Tab variant="top" selected={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
       <Icon name="git-pull-request" size={15} />
-      PR Reviews
+      PR Reviews (BETA)
     </Tab>
   </nav>
   <div class="hl-top-right">
