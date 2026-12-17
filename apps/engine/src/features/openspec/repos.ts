@@ -284,6 +284,9 @@ export interface RepoSettings {
   agentRepos(scopeId: string, change: string): string[];
   setChangeRepos(scopeId: string, change: string, repos: unknown, agentKeys?: string[]): unknown;
   pruneChangeRepos(scopeId: string, known: Set<string>): void;
+  /** The repos of this workspace that deploy on push, by target key. */
+  deployOnPush(scopeId: string): Record<string, boolean>;
+  setDeployOnPush(scopeId: string, target: RepoTarget, on: boolean): unknown;
 }
 
 /** What TargetRepos needs from the core. */
@@ -416,6 +419,22 @@ export class TargetRepos {
     return this.#deps.settings.changeRepos(scope.id, change);
   }
 
+  /** The repos of a change that deploy on push (by target key): the store's own folder for a plain OpenSpec root. */
+  deployTargets(scope: Scope, root: string, change: string): RepoTarget[] {
+    const flags = this.#deps.settings.deployOnPush(scope.id);
+    const picked = scope.openspec?.storeId ? this.selected(scope, change) : [{ kind: 'folder' as const, path: root }];
+    return picked.filter((target) => !!flags[repoTargetKey(target)]);
+  }
+
+  /** Marks (or unmarks) one repo target as deploying on push, then answers with the change's repos. */
+  async setDeployOnPush(scope: Scope, root: string, change: ChangeRef, target: unknown, on: unknown): Promise<ChangeRepos> {
+    const parsed = repoTarget(target);
+    if (!parsed) throw fail('Not a repo target (a folder path, or a host and owner/name).');
+    if (typeof on !== 'boolean') throw fail('deploysOnPush must be true or false.');
+    this.#deps.settings.setDeployOnPush(scope.id, parsed, on);
+    return this.resolve(scope, root, change);
+  }
+
   /** Why a store's change cannot work yet, or null: nothing picked, or the store itself only. */
   needsRepos(scope: Scope, change: string): string | null {
     if (!scope.openspec?.storeId) return null;
@@ -546,6 +565,8 @@ export class TargetRepos {
     ]);
     const storePr = prs ? await prSafe(this.#deps, remote.host, remote.repo, branch) : null;
     for (const target of repos) if (target.self) target.pr = storePr;
+    const flags = this.#deps.settings.deployOnPush(scope.id);
+    for (const target of repos) if (target.target && flags[repoTargetKey(target.target)]) target.deploysOnPush = true;
     const agentKeys = new Set(single ? [] : this.#deps.settings.agentRepos(scope.id, change.name));
     for (const target of repos) if (target.target && agentKeys.has(repoTargetKey(target.target))) target.agent = true;
     const hasProposal = fs.existsSync(path.join(change.dir, 'proposal.md'));

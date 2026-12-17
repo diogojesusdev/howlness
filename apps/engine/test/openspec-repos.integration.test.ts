@@ -103,6 +103,15 @@ describe('OpenSpec target repos (engine)', () => {
     expect(prs.changes['add-dark-mode']).toMatchObject({ branch: 'feat/add-dark-mode', pr: { number: 5 } });
   });
 
+  it('marks a repo as deploying on push and clears the flag again', async () => {
+    const target = { kind: 'folder' as const, path: app };
+    const marked = await harness.api<ChangeRepos>('PUT', `${base()}/changes/harden-auth/repos/deploy-on-push`, { target, deploysOnPush: true });
+    expect(marked.repos[0]).toMatchObject({ name: path.basename(app), deploysOnPush: true });
+    const cleared = await harness.api<ChangeRepos>('PUT', `${base()}/changes/harden-auth/repos/deploy-on-push`, { target, deploysOnPush: false });
+    expect(cleared.repos[0]!.deploysOnPush).toBeUndefined();
+    await expect(harness.api('PUT', `${base()}/changes/harden-auth/repos/deploy-on-push`, { target: { kind: 'nope' }, deploysOnPush: true })).rejects.toThrow(/Not a repo target/);
+  });
+
   it('detects candidates without picking them, honoring local overrides and remote fallbacks', async () => {
     const result = await harness.api<RepoCandidates>('GET', `${base()}/repo-candidates`);
     expect(result).toEqual({

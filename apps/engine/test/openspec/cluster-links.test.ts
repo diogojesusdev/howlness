@@ -176,6 +176,20 @@ describe('operator-approved Feature env links', () => {
     expect(f.writes.map(({ resource }) => resource)).toEqual(['configmap', 'deployment', 'configmap', 'deployment']);
   });
 
+  it('remembers when a cluster link was last set, for the deploy rule', async () => {
+    const f = fixture({ declaredContext: context });
+    expect(f.manager.lastLinkedAt('test', 'sprint-42')).toBeNull();
+    const approval = await f.approve();
+    // Approving reads the target but links nothing yet.
+    expect(f.manager.lastLinkedAt('test', 'sprint-42')).toBeNull();
+    expect(await f.manager.act(f.source, approval, 'link')).toMatchObject({ config: 'linked' });
+    const linkedAt = f.manager.lastLinkedAt('test', 'sprint-42');
+    expect(linkedAt).toBe(1_000_000);
+    // Unlinking does not move the time the links were last set; the deploy rule sees the old link time.
+    expect(await f.manager.act(f.source, f.approval()!, 'unlink')).toMatchObject({ config: 'unlinked' });
+    expect(f.manager.lastLinkedAt('test', 'sprint-42')).toBe(linkedAt);
+  });
+
   it.each([
     ['disabled policy', (f: ReturnType<typeof fixture>) => f.setMode('disabled')],
     ['read-only policy', (f: ReturnType<typeof fixture>) => f.setMode('read-only')],

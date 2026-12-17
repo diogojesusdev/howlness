@@ -53,6 +53,8 @@ export function stepScope(effect: NextEffect, sessionChange?: string): string {
       return 'another session';
     case 'open_url':
       return 'link';
+    case 'relink_services':
+      return 'k8s env';
     case 'capability':
       return 'setting';
   }

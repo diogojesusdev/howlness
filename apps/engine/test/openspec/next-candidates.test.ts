@@ -109,6 +109,25 @@ describe('next-step rule table', () => {
     expect(verify.map((item) => item.label)).toEqual(['Verify the change']);
   });
 
+  it('offers re-linking a deploying repo once CI passes, waiting for CI while it runs, and leaves failing CI to the Fix CI step', () => {
+    const detail = { artifacts: artifacts(['proposal', 'specs', 'tasks', 'verify'], ['proposal', 'specs', 'tasks']) } as CandidateInput['detail'];
+    const deploy = (state: Invalidation['state']) => fact('deploy', state, { repo: 'acme/api', cause: 'acme/api deploys on push and was pushed since the K8S env links were last set.' });
+    const ready = nextStepCandidates(input({ detail, invalidations: [deploy('stale'), fact('ci', 'fresh', { repo: 'acme/api' })] }));
+    expect(kinds(ready)[0]).toBe('openspec_relink_services');
+    expect(ready[0]).toMatchObject({ label: 'Re-link k8s services' });
+    const waiting = nextStepCandidates(input({ detail, invalidations: [deploy('unknown'), fact('ci', 'unknown', { repo: 'acme/api', cause: 'CI is still running on #21 in acme/api (2 pending).' })] }));
+    expect(waiting[0]).toMatchObject({ label: 'Wait for CI, then re-link k8s services' });
+    expect(waiting[0]!.action.kind).toBe('send_prompt');
+    const failing = nextStepCandidates(input({ detail, stage: 'Apply', role: 'stage', invalidations: [deploy('unknown'), fact('ci', 'stale', { repo: 'acme/api' })] }));
+    expect(kinds(failing)).toEqual(['send_prompt']);
+    expect(failing[0]!.label).toBe('Fix CI in acme/api');
+    const inApply = nextStepCandidates(input({ detail, stage: 'Apply', role: 'stage', invalidations: [deploy('stale')], acts: { Apply: { running: { sessionId: 'a', state: 'running' } } } }));
+    expect(kinds(inApply)).not.toContain('openspec_relink_services');
+    const fresh = nextStepCandidates(input({ detail, invalidations: [deploy('fresh')] }));
+    expect(kinds(fresh)).not.toContain('openspec_relink_services');
+    expect(kinds(fresh)).not.toContain('send_prompt');
+  });
+
   it('puts the next Sync or Archive up once a pull request changed state', () => {
     const detail = { next: { name: 'Sync', text: 'Sync the specs', enabled: true, waitText: null } } as CandidateInput['detail'];
     const score = (lastEvent: CandidateInput['lastEvent']) => nextStepCandidates(input({ acts: { 'Open PR': { enabled: false } }, detail, lastEvent })).find((item) => item.label === 'Sync specs')!.score;

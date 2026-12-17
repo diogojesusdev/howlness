@@ -32,6 +32,8 @@ interface Approval {
   deploymentUid: string;
   invalid?: boolean;
   result: FeatureLinkResult;
+  /** When the link was last set (or found already linked): what the deploy rule compares pushed work against. */
+  linkedAt?: string;
 }
 
 export interface ClusterLinkSource {
@@ -256,6 +258,16 @@ export class ClusterLinks {
     if (blocked) throw new KubeRefusal(blocked);
   }
 
+  /** When the change's last cluster link was set (or found already linked), ms; null when none was ever set here. */
+  lastLinkedAt(scopeId: string, change: string): number | null {
+    let at = 0;
+    for (const approval of Object.values(this.#load(scopeId, change))) {
+      const own = approval.linkedAt ? Date.parse(approval.linkedAt) || 0 : approval.result.config === 'linked' ? Date.parse(approval.result.at) || 0 : 0;
+      at = Math.max(at, own);
+    }
+    return at || null;
+  }
+
   async act(source: ClusterLinkSource, id: string, action: 'link' | 'unlink' | 'read'): Promise<FeatureLinkResult> {
     let next: Candidate;
     try {
@@ -309,7 +321,10 @@ export class ClusterLinks {
         const applied = await this.#kube.setValue(target, config, value);
         result = await this.#roll(source, approved, deployment, config, applied, value);
       }
-      if (this.#load(source.scopeId, source.change)[next.pair]?.id === id) this.#save(source, next.pair, { ...approved, id: randomUUID(), result });
+      if (this.#load(source.scopeId, source.change)[next.pair]?.id === id) {
+        const linkedAt = action === 'link' && result.config === 'linked' ? result.at : approved.linkedAt;
+        this.#save(source, next.pair, { ...approved, id: randomUUID(), result, ...(linkedAt ? { linkedAt } : {}) });
+      }
       return result;
     } catch (error) {
       const uncertain = startedWrite && !(error instanceof KubeWriteRejected);

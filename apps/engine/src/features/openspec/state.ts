@@ -41,6 +41,16 @@ function sanitizeAgentRepos(value: unknown): Record<string, string[]> {
   return out;
 }
 
+/** Repos flagged as deploying on push, by target key: only target keys with a true value. */
+function sanitizeDeployOnPush(value: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [key, flag] of Object.entries(value as Record<string, unknown>)) {
+    if (flag === true && /^(folder|repo):.+/.test(key)) out[key] = true;
+  }
+  return out;
+}
+
 const stringMap = (value: unknown, known: Set<string>): Record<string, string> => {
   const out: Record<string, string> = {};
   if (!value || typeof value !== 'object') return out;
@@ -68,6 +78,7 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
   // The merged check kept its place when it was renamed: an order saved under the old name now holds the new one.
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item).map(canonicalCheckName) : [];
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
+  const deployOnPush = sanitizeDeployOnPush(raw.deployOnPush);
   return {
     skills: stringMap(raw.skills, known),
     templates: stringMap(raw.templates, known),
@@ -77,6 +88,7 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
     ...(legacy.length ? { legacyRepos: legacy } : {}),
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
     agentRepos: sanitizeAgentRepos(raw.agentRepos),
+    ...(Object.keys(deployOnPush).length ? { deployOnPush } : {}),
     ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
     // Only when the user chose something, so settings saved before Phase 5.4 read back the same.
     ...(Object.keys(shipped).length ? { shippedStages: shipped } : {}),
@@ -237,6 +249,22 @@ export class OpenSpecState {
     if (agent.length) agentRepos[change] = agent;
     else delete agentRepos[change];
     return this.#save(scopeId, { ...current, changeRepos, agentRepos });
+  }
+
+  /** The repos of this workspace that deploy to their feature environment on push, by target key. */
+  deployOnPush(scopeId: string): Record<string, boolean> {
+    return this.get(scopeId).deployOnPush ?? {};
+  }
+
+  /** Marks (or unmarks) a repo target as deploying on push: remembered for every change of this workspace. */
+  setDeployOnPush(scopeId: string, target: RepoTarget, on: boolean): OpenSpecScopeSettings {
+    const key = repoTargetKey(target);
+    const current = this.get(scopeId);
+    const { deployOnPush: old, ...rest } = current;
+    const flags = { ...(old ?? {}) };
+    if (on) flags[key] = true;
+    else delete flags[key];
+    return this.#save(scopeId, { ...rest, ...(Object.keys(flags).length ? { deployOnPush: flags } : {}) });
   }
 
   /** The other pull requests a change tracks (the sidebar's Related PRs). */

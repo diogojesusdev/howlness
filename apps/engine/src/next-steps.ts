@@ -86,6 +86,10 @@ export function normalizeNextSteps(
       errors.push(`${at}: use request_capability to ask for a setting to be switched`);
       return;
     }
+    if (parsed.action.kind === 'openspec_relink_services') {
+      errors.push(`${at}: openspec_relink_services is made by the change's own state (the deploy rule), not proposed by you`);
+      return;
+    }
     if (options.refuseNewSession && parsed.action.kind === 'start_session') {
       errors.push(`${at}: starting a new session is for orchestrators; do the work in this session and offer a step that runs here (send_prompt, run_check, …)`);
       return;
@@ -143,6 +147,7 @@ function describe(action: NextAction): string {
     case 'message_session': return `Message the session: ${effect.text}`;
     case 'stage_next': return `Start the stage the change panel recommends next${effect.change ? ` for ${effect.change}` : ''}`;
     case 'open_change': return `Open the change${effect.change ? ` ${effect.change}` : ''}`;
+    case 'relink_services': return `Re-link the approved K8S env cluster settings${effect.change ? ` of ${effect.change}` : ''}`;
     case 'open_url': return isHttpUrl(effect.url) ? effect.url : '';
     case 'capability': return describeCapabilityChange(effect);
   }

@@ -460,6 +460,11 @@ export interface OpenSpecScopeSettings {
   changeRepos: Record<string, RepoTarget[]>;
   /** Of `changeRepos`, the repos an agent added (by target key): an agent may drop these again, never the user's picks. */
   agentRepos: Record<string, string[]>;
+  /**
+   * The repos that deploy to their feature environment on push, by target key. Remembered per workspace, so every
+   * change that touches a repo reads the same answer; absent means it does not deploy on push.
+   */
+  deployOnPush?: Record<string, boolean>;
   /** The other pull requests each change tracks (the sidebar's Related PRs); a change with none keeps the key absent. */
   relatedPrs?: Record<string, RelatedPr[]>;
 }
@@ -586,6 +591,8 @@ export interface TargetRepo {
   pr: PullRequest | null;
   /** An agent added this repo (the user may still remove it; an agent may remove only these). */
   agent?: boolean;
+  /** Pushed work here deploys to the feature environment: after CI passes the K8S services may need re-linking. */
+  deploysOnPush?: boolean;
 }
 
 /** The code repos of a change, its branch and the store's own pull request for it. */
@@ -719,7 +726,7 @@ export interface ReportRepo {
   pendingChecks: number;
   /** Open comments of other people (bots and the viewer's own left out), by author. */
   comments: { open: number; byAuthor: Array<{ author: string; count: number }>; sinceLastCommit: number } | null;
-  local: { changed: number; unpushed: number | null; behind: number } | null;
+  local: { changed: number; unpushed: number | null; behind: number; lastCommitAt?: string | null } | null;
   /** Empty when nothing needs attention. */
   flags: ReportFlag[];
 }

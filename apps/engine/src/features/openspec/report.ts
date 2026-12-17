@@ -168,7 +168,7 @@ export function buildReport(input: {
         ? item.facts.checks.filter((check) => !FAILED.includes(check.state.toLowerCase()) && !PENDING_OK.includes(check.state.toLowerCase())).length
         : pr?.checks?.pending ?? 0,
       comments: item.facts.comments ? commentSummary(item.facts.comments, item.facts.local?.lastCommitAt ?? null) : null,
-      local: item.facts.local ? { changed: item.facts.local.changed, unpushed: item.facts.local.unpushed, behind: item.facts.local.behind } : null,
+      local: item.facts.local ? { changed: item.facts.local.changed, unpushed: item.facts.local.unpushed, behind: item.facts.local.behind, lastCommitAt: item.facts.local.lastCommitAt } : null,
     };
     // A failing count from the PR list without names (the detail call failed) still has to be shown.
     if (pr?.checks?.failing && base.failingChecks.length === 0 && !item.facts.checks) base.failingChecks = [`${plural(pr.checks.failing, 'check')}`];

@@ -307,6 +307,11 @@ export async function saveChangeRepos(scopeId: string, change: string, repos: Re
   return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos`, { repos });
 }
 
+/** Marks one repo of the workspace as deploying on push (read by every change that touches it). */
+export async function saveDeployOnPush(scopeId: string, change: string, target: RepoTarget, deploysOnPush: boolean): Promise<ChangeRepos> {
+  return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/deploy-on-push`, { target, deploysOnPush });
+}
+
 /** The pull requests the change depends on, with their state; `fresh` skips the engine's short cache (the refresh button). */
 export async function fetchRelatedPrs(scopeId: string, change: string, fresh = false): Promise<RelatedPrs> {
   return api.get<RelatedPrs>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs${fresh ? '?fresh=1' : ''}`);

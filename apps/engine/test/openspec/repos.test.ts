@@ -53,6 +53,7 @@ const scopeFor = (target: RepoTarget, label?: string): Scope => (target.kind ===
 function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRepos: Record<string, RepoTarget[]> } } {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
+  const deploys = new Map<string, Record<string, boolean>>();
   const mapOf = (scopeId: string) => {
     const found = changes.get(scopeId);
     if (found) return found;
@@ -74,6 +75,14 @@ function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRe
       own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
+    deployOnPush: (scopeId) => deploys.get(scopeId) ?? {},
+    setDeployOnPush: (scopeId, target, on) => {
+      const map = deploys.get(scopeId) ?? {};
+      deploys.set(scopeId, map);
+      const key = repoTargetKey(target);
+      if (on) map[key] = true;
+      else delete map[key];
+    },
     all: (scopeId) => ({ changeRepos: mapOf(scopeId) }),
   };
 }
@@ -183,6 +192,29 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     const fresh = await repos.resolve(storeScope, store, await ref('fresh-one'), { prs: false });
     expect(fresh).toMatchObject({ branch: 'feat/fresh-one', branchSource: 'default', single: false, hasProposal: false, warning: null });
     expect(describeTargets(fresh, store)).toBeNull();
+  });
+
+  it('remembers a repo as deploying on push for every change of the workspace', async () => {
+    const harden = await ref();
+    pick([appTarget()]);
+    pick([otherTarget()], 'other-change');
+    const before = await repos.resolve(storeScope, store, harden, { prs: false });
+    expect(before.repos[0]!.deploysOnPush).toBeUndefined();
+    expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([]);
+    const marked = await repos.setDeployOnPush(storeScope, store, harden, appTarget(), true);
+    expect(marked.repos[0]!.deploysOnPush).toBe(true);
+    expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([appTarget()]);
+    // Another change of the workspace that touches the same repo reads the flag too.
+    pick([appTarget()], 'second-change');
+    const second = await repos.resolve(storeScope, store, { ...harden, name: 'second-change' }, { prs: false });
+    expect(second.repos[0]!.deploysOnPush).toBe(true);
+    const otherChange = await repos.resolve(storeScope, store, { ...harden, name: 'other-change' }, { prs: false });
+    expect(otherChange.repos[0]!.deploysOnPush).toBeUndefined();
+    await expect(repos.setDeployOnPush(storeScope, store, harden, { kind: 'nope' }, true)).rejects.toThrow(/Not a repo target/);
+    await expect(repos.setDeployOnPush(storeScope, store, harden, appTarget(), 'yes')).rejects.toThrow(/true or false/);
+    const cleared = await repos.setDeployOnPush(storeScope, store, harden, appTarget(), false);
+    expect(cleared.repos[0]!.deploysOnPush).toBeUndefined();
+    expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([]);
   });
 
   it('is the store itself, with no setup, for a plain OpenSpec root', async () => {

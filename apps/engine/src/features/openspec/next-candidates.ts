@@ -35,7 +35,9 @@ const S = {
   updateChange: 100,
   ciFailing: 90,
   editedOutsidePlan: 88,
+  relink: 84,
   staleCheck: 80,
+  waitCi: 76,
   verifyMissing: 72,
   neverCheckDone: 70,
   continueApply: 65,
@@ -107,6 +109,21 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
       add({ kind: 'send_prompt', prompt: `${fact.cause} Read the failing checks, fix what this change broke, and report what you changed. Do not push before I confirm.` }, `Fix CI in ${fact.repo}`, fact.cause, S.ciFailing + boost);
     } else if (role === 'change master') {
       add({ kind: 'send_prompt', prompt: `${fact.cause} Find out why, and delegate the fix to the session that fits (the Apply session for a code failure).` }, `Fix CI in ${fact.repo}`, fact.cause, S.ciFailing + boost);
+    }
+  }
+
+  // 2b. A repo that deploys on push: pushed work newer than the K8S env's links calls for re-linking them, once CI passes
+  // (while CI runs, the step is to wait for it; a failing CI is the Fix CI step above).
+  const ciStale = new Set(stale('ci').map((fact) => fact.repo ?? ''));
+  const ciPending = new Set(invalidations.filter((fact) => fact.artifact === 'ci' && fact.state === 'unknown').map((fact) => fact.repo ?? ''));
+  for (const fact of invalidations.filter((item) => item.artifact === 'deploy')) {
+    if (own('Apply')) continue;
+    const repo = fact.repo ?? '';
+    const boost = event && (event.kind === 'pushed' || event.kind === 'ci_changed' || event.kind === 'pr_changed') ? S.boost : 0;
+    if (fact.state === 'stale' && !ciStale.has(repo) && !ciPending.has(repo)) {
+      add({ kind: 'openspec_relink_services' }, 'Re-link k8s services', fact.cause, S.relink + boost);
+    } else if (fact.state === 'unknown' && ciPending.has(repo) && !ciStale.has(repo)) {
+      add({ kind: 'send_prompt', prompt: `${fact.cause} Watch the pull request's checks until they finish, then tell me the result: if they pass, I will re-link the K8S env services.` }, 'Wait for CI, then re-link k8s services', fact.cause, S.waitCi + boost);
     }
   }
 

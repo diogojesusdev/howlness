@@ -28,6 +28,7 @@ what an action can be: the registry in [`packages/protocol/src/next-actions.ts`]
 | `openspec_apply`, `_update_change`, `_code_review`, `_code_quality`, `_review`, `_open_pr`, `_sonarqube` | change? | starts that OpenSpec stage in a new session (`startStage`; gates and clashes still apply) |
 | `openspec_next_stage` | change? | starts the stage the change panel recommends next |
 | `openspec_open_change` | change? | opens the change in the OpenSpec panel |
+| `openspec_relink_services` | change? | re-links the change's approved K8S env cluster settings (the same call the K8S Env row's Link button makes); made by the deploy rule, not offered to the model |
 | `openspec_stage` | stage, change? | any stage by name (sync, archive, custom stages) |
 | `open_url` | url (http/https) | opens the link |
 
@@ -52,11 +53,18 @@ How it stays safe:
   engine puts up to `PINNED_STEPS_MAX` (2) steps that the change's state calls for in front of the model's own, drops the
   model's duplicates and stays within `MAX_NEXT_STEPS`; the model's grouped options are kept whole. The steps come from a
   pure rule table (`features/openspec/next-candidates.ts`) over what may be out of date (`invalidations.ts`: specs and
-  tasks against the code, review.md against the specs, verify.md and the code checks against the code, unpushed work, CI)
-  and what just happened (code edited this turn, a stage finished). It follows the stage gates and the STOP BEFORE APPLY
-  rule. An empty list from the model stays empty. `openspec_status` shows the same facts and ranking ("What may be out of
-  date", "Suggested next"), and `GET /api/scopes/:id/openspec/changes/:change/next-steps` serves them as data
-  (`ChangeNextSteps` in `packages/protocol/src/change-state.ts`).
+  tasks against the code, review.md against the specs, verify.md and the code checks against the code, unpushed work, CI,
+  and deploys) and what just happened (code edited this turn, a stage finished, a push, a PR or CI change). A finished
+  Apply turn counts as the specs matching the code its turn produced (a later drift is still stale). The rule follows
+  the stage gates and the STOP BEFORE APPLY rule. When a repo is marked as deploying on push (the Code row's upload
+  toggle, remembered per workspace for that repo target) and the change has K8S env cluster links set, pushed work newer
+  than the last link gives a ranked step: **Re-link k8s services** once CI passes, or **Wait for CI, then re-link k8s
+  services** while CI runs; a failing CI keeps the Fix CI step first. Nothing re-links on its own: the step is a button.
+  When no recent repo report exists, pinning reads GitHub within a short timeout (2.5 s) and goes on without the repo
+  facts if it has not answered. An empty list from the model stays empty. `openspec_status` shows the same facts and
+  ranking ("What may be out of date", "Suggested next"), and
+  `GET /api/scopes/:id/openspec/changes/:change/next-steps` serves them as data (`ChangeNextSteps` in
+  `packages/protocol/src/change-state.ts`).
 
 ## Selecting and running
 

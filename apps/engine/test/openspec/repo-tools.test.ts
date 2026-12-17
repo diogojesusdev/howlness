@@ -22,6 +22,7 @@ let settings: RepoSettings;
 function memorySettings(): RepoSettings {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
+  const deploys = new Map<string, Record<string, boolean>>();
   return {
     changeRepos: (scopeId, change) => changes.get(scopeId)?.[change] ?? [],
     allChangeRepos: (scopeId) => sanitizeRepoTargets(Object.values(changes.get(scopeId) ?? {}).flat()),
@@ -37,6 +38,14 @@ function memorySettings(): RepoSettings {
       own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
+    deployOnPush: (scopeId) => deploys.get(scopeId) ?? {},
+    setDeployOnPush: (scopeId, target, on) => {
+      const map = deploys.get(scopeId) ?? {};
+      deploys.set(scopeId, map);
+      const key = repoTargetKey(target);
+      if (on) map[key] = true;
+      else delete map[key];
+    },
   };
 }
 

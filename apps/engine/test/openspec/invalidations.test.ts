@@ -30,6 +30,8 @@ const input = (over: Partial<InvalidationInput> & { times?: Record<string, strin
     code: over.code ?? [],
     checks: over.checks ?? [],
     repos: over.repos ?? null,
+    ...(over.deploys ? { deploys: over.deploys } : {}),
+    ...(over.linkedAt !== undefined ? { linkedAt: over.linkedAt } : {}),
   };
 };
 
@@ -55,16 +57,18 @@ describe('change invalidations', () => {
     expect(changeInvalidations(input({ times, code, detail: { ...input().detail, archived: true } }))).toEqual([]);
   });
 
-  it('counts a finished Update change, Code quality or verify.md as bringing plan and code back in line', () => {
+  it('counts a finished Apply, Update change, Code quality or verify.md as bringing plan and code back in line', () => {
     const code = [place('acme/api', '11:00')];
     const times = { 'tasks.md': '10:00' };
     const update = changeInvalidations(input({ times, code, detail: { ...input().detail, sessions: [session('Update change', '11:01')] } }));
     expect(only(update, 'specs')[0]!.state).toBe('fresh');
     const quality = changeInvalidations(input({ times, code, detail: { ...input().detail, sessions: [session('Code quality', '11:00')] } }));
     expect(only(quality, 'specs')[0]!.state).toBe('fresh');
-    // An Apply run does not: a follow-up turn in the Apply session is exactly the drift this looks for.
+    // Apply's own turn end counts as its last edits landing where the tasks say; code newer than it still drifts.
     const apply = changeInvalidations(input({ times, code, detail: { ...input().detail, sessions: [session('Apply', '11:05')] } }));
-    expect(only(apply, 'specs')[0]!.state).toBe('stale');
+    expect(only(apply, 'specs')[0]!.state).toBe('fresh');
+    const later = changeInvalidations(input({ code: [place('acme/api', '11:10')], times, detail: { ...input().detail, sessions: [session('Apply', '11:05')] } }));
+    expect(only(later, 'specs')[0]!.state).toBe('stale');
   });
 
   it('cannot tell while Update change runs, or when the code time is unknown', () => {
@@ -122,5 +126,36 @@ describe('change invalidations', () => {
   it('falls back to uncommitted files from git when the repos were not read', () => {
     const facts = changeInvalidations(input({ code: [place('acme/api', '09:00', { dirty: 3 })], done: 1 }));
     expect(only(facts, 'push')).toEqual([{ artifact: 'push', state: 'stale', cause: 'acme/api: 3 uncommitted files.', since: at('09:00'), repo: 'acme/api' }]);
+  });
+
+  it('says a deploying repo needs its K8S services re-linked once its pushed work passed CI, per repo', () => {
+    const repo = (name: string, over: Partial<ReportRepo> = {}): ReportRepo => ({
+      name, self: false, host: 'github.com', repo: `acme/${name}`, branch: 'change/x', current: 'change/x', pr: null, failingChecks: [], pendingChecks: 0, comments: null, local: null, flags: [], ...over,
+    });
+    const pr = (number: number, state = 'OPEN') => ({ number, title: 't', url: `https://github.com/acme/x/pull/${number}`, state, draft: false, review: null });
+    const pushed = (hhmm: string) => ({ changed: 0, unpushed: 0, behind: 0, lastCommitAt: at(hhmm) });
+    const base = { done: 5, deploys: ['acme/api', 'acme/web', 'acme/portal'], linkedAt: T('10:00') };
+    const facts = changeInvalidations(input({
+      ...base,
+      repos: [
+        repo('api', { pr: pr(21), local: pushed('11:00') }),
+        repo('web', { pr: pr(7), pendingChecks: 2, local: pushed('11:00') }),
+        repo('portal', { pr: pr(9), failingChecks: ['unit'], local: pushed('11:00') }),
+        repo('old', { local: pushed('09:00') }),
+      ],
+    }));
+    expect(only(facts, 'deploy').map((fact) => [fact.repo, fact.state])).toEqual([['acme/api', 'stale'], ['acme/web', 'unknown'], ['acme/portal', 'unknown']]);
+    expect(only(facts, 'deploy')[0]).toMatchObject({ since: at('11:00') });
+    expect(only(facts, 'deploy')[0]!.cause).toMatch(/may need re-linking/);
+    expect(only(facts, 'deploy')[1]!.cause).toMatch(/CI is still running on #7/);
+    expect(only(facts, 'deploy')[2]!.cause).toMatch(/CI fails on #9/);
+    // Work pushed before the last link is fresh; nothing unpushed or without pushed commits is compared.
+    const fresh = changeInvalidations(input({ ...base, repos: [repo('api', { local: pushed('09:00') })] }));
+    expect(only(fresh, 'deploy')[0]!.state).toBe('fresh');
+    const unpushed = changeInvalidations(input({ ...base, repos: [repo('api', { local: { changed: 1, unpushed: 1, behind: 0, lastCommitAt: at('11:00') } })] }));
+    expect(only(unpushed, 'deploy')).toEqual([]);
+    // Without a set link time, or without the report, there is nothing to compare.
+    expect(only(changeInvalidations(input({ ...base, linkedAt: null, repos: [repo('api', { local: pushed('11:00') })] })), 'deploy')).toEqual([]);
+    expect(only(changeInvalidations(input({ ...base, repos: null })), 'deploy')).toEqual([]);
   });
 });

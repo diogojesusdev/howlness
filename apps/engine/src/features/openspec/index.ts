@@ -27,7 +27,7 @@ import { RelatedPrTracker } from './related-prs.js';
 import { registerRelatedPrRoutes } from './related-pr-routes.js';
 import type { PrStanding } from '../../github.js';
 import { gatherReport, registerReportRoute } from './report-gather.js';
-import { changeNextSteps, registerNextStepsRoute } from './next-steps-gather.js';
+import { changeNextSteps, registerNextStepsRoute, type NextStepSources } from './next-steps-gather.js';
 import { TargetRepos } from './repos.js';
 import { registerRoutes } from './routes.js';
 import { ENV_RUNBOOK_STAGE } from './env-stage.js';
@@ -126,6 +126,16 @@ export function registerOpenSpec(
   };
   const turns = new TurnTracker();
   const reportSources = { runner, repos, prComments: deps.prComments, prChecks: deps.prChecks, requiredApprovals: deps.requiredApprovals };
+  // The engine's one environment store and the cluster links: the next steps read when a change's K8S links were last set.
+  const envs = deps.envs ?? new LocalEnvs();
+  const clusterLinks = new ClusterLinks({ settings: () => deps.settings.get().cliTools });
+  /** Where the next steps read the change's report, repos and K8S links from. */
+  const nextSources: NextStepSources = {
+    runner,
+    report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
+    repos,
+    clusterLinks,
+  };
   const related = new RelatedPrTracker({
     state,
     sources: {
@@ -210,6 +220,7 @@ export function registerOpenSpec(
         env: (scopeId, change) => envSummaries?.summary(scopeId, change) ?? Promise.resolve(''),
         report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
         repos,
+        clusterLinks,
         related: { tracker: related, notify: (change) => publish(record.scopeId, change) },
         log: {
           log,
@@ -243,7 +254,7 @@ export function registerOpenSpec(
         const changeLogged = await changeLog(scope, root, tag.change).catch(() => null);
         const env = await envSummaries?.summary(scope.id, tag.change).catch(() => '');
         // What the finished stage left out of date, and what that calls for next, as the change master sees it.
-        const steps = await changeNextSteps({ runner }, scope, root, tag.change, { detail, checks, event: tag.stage ? { kind: 'stage_finished', stage: tag.stage } : null }).catch(() => null);
+        const steps = await changeNextSteps(nextSources, scope, root, tag.change, { detail, checks, event: tag.stage ? { kind: 'stage_finished', stage: tag.stage } : null }).catch(() => null);
         digest = changeDigest({
           detail, checks: checks.checks, code: checks.code, self: coordinator.id, log: changeLogged, env,
           invalidations: steps?.invalidations ?? null, reposRead: steps?.reposRead ?? false, candidates: steps?.candidates ?? null,
@@ -309,7 +320,7 @@ export function registerOpenSpec(
   });
   registerRepoRoutes(server, { scopes: deps.scopes, detector, repos, notify: publish });
   registerReportRoute(server, { scopes: deps.scopes, detector, sources: reportSources });
-  registerNextStepsRoute(server, { scopes: deps.scopes, detector, sources: { runner, report: (scope, root, change) => gatherReport(reportSources, scope, root, change) } });
+  registerNextStepsRoute(server, { scopes: deps.scopes, detector, sources: nextSources });
   registerRelatedPrRoutes(server, {
     scopes: deps.scopes,
     detector,
@@ -320,9 +331,6 @@ export function registerOpenSpec(
   });
   registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory: deps.memory, notify: publish });
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
-  // The engine's one store: a workspace's environment is a second caller of the same code.
-  const envs = deps.envs ?? new LocalEnvs();
-  const clusterLinks = new ClusterLinks({ settings: () => deps.settings.get().cliTools });
   envSummaries = registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, clusterLinks, prComments: deps.prComments, notify: publish });
 
   const dispose = () => {

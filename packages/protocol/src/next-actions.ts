@@ -136,6 +136,14 @@ export const NEXT_ACTION_SPECS = {
   openspec_open_pr: stageSpec('Open PR', 'git-pull-request', 'Start the Open PR stage: write the PR description and open the pull request.'),
   openspec_sonarqube: stageSpec('SonarQube', 'shield-check', 'Start the SonarQube analysis of the change (only when the folder turned that check on).'),
   openspec_next_stage: stageSpec('Next stage', 'arrow-right', 'Start whichever stage the change panel recommends next (use it when unsure which stage is next).'),
+  openspec_relink_services: {
+    label: 'Re-link k8s services',
+    icon: 'link-2',
+    summary: 'Re-link the change\'s approved K8S env cluster settings after a deploy (only targets the user already approved).',
+    params: CHANGE_PARAM,
+    // Made by the change's own state (the deploy rule), never proposed by a model.
+    internal: true,
+  },
   openspec_open_change: {
     label: 'Open the change',
     icon: 'file',
@@ -177,7 +185,7 @@ export type NextAction =
   | { kind: 'open_pr'; title?: string; draft?: boolean }
   | { kind: 'open_session'; session_id: string }
   | { kind: 'send_message'; session_id: string; text: string }
-  | { kind: OpenSpecStageActionKind | 'openspec_open_change'; change?: string }
+  | { kind: OpenSpecStageActionKind | 'openspec_open_change' | 'openspec_relink_services'; change?: string }
   | { kind: 'capability'; target: CapabilityTarget; name: string; state: string; scope_id?: string }
   | { kind: 'open_url'; url: string };
 
@@ -255,6 +263,8 @@ export type NextEffect =
   /** The stage the change panel recommends next. */
   | { type: 'stage_next'; change?: string }
   | { type: 'open_change'; change?: string }
+  /** Re-link the change's approved cluster links (K8S env) after a deploy. */
+  | { type: 'relink_services'; change?: string }
   | { type: 'open_session'; sessionId: string }
   | { type: 'message_session'; sessionId: string; text: string }
   | { type: 'capability'; target: CapabilityTarget; name: string; state: string; scopeId?: string }
@@ -304,6 +314,8 @@ export function resolveNextAction(action: NextAction): NextEffect {
       return { type: 'stage_next', ...(action.change ? { change: action.change } : {}) };
     case 'openspec_open_change':
       return { type: 'open_change', ...(action.change ? { change: action.change } : {}) };
+    case 'openspec_relink_services':
+      return { type: 'relink_services', ...(action.change ? { change: action.change } : {}) };
     case 'openspec_apply':
     case 'openspec_update_change':
     case 'openspec_code_review':

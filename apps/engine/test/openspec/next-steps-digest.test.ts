@@ -83,7 +83,7 @@ describe('openspec_status with what may be out of date and the suggested next st
     console.log(digest);
     expect(digest.length).toBeLessThanOrEqual(DIGEST_MAX);
     expect(digest).toContain('What may be out of date (from file, commit and run times; specs, review, verify, code checks, push and CI compared):');
-    expect(digest).toContain('- ✗ specs + tasks (acme/desk-web): The code in acme/desk-web changed (src/app/desk-card.component.ts, 2026-12-17 12:06) after the delta specs and tasks.md were last updated (2026-12-17 11:30): they may need Update change.');
+    expect(digest).toContain('- ✗ specs + tasks (acme/desk-web): The code in acme/desk-web changed (src/app/desk-card.component.ts, 2026-12-17 12:06) after the delta specs and tasks.md were last updated (2026-12-17 11:40): they may need Update change.');
     expect(digest).toContain('- ✗ CI: CI fails on #41 in acme/desk-api: integration.');
     expect(digest).not.toContain('(acme/desk-api): The code');
     const suggested = digest.slice(digest.indexOf('Suggested next'));

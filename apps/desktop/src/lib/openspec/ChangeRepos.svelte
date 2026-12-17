@@ -22,7 +22,7 @@ import Popover from '../ui/Popover.svelte';
 import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
-import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos } from './openspec.svelte';
+import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos, saveDeployOnPush } from './openspec.svelte';
 import { codeRepoName, groupEnv, prAttention, prEntryOf, shortRepoNames } from './repoGroups';
 import type { IconName } from '../icons';
 import './parity-env.css';
@@ -196,6 +196,19 @@ function openPair() {
 const entries = $derived(prs.prs?.prs ?? []);
 const storeEntry = $derived(entries.find((entry) => entry.store) ?? null);
 const storeShown = $derived(!!storeGroup || !!prAttention(repos?.store.pr ?? null, storeEntry));
+
+async function toggleDeploy(target: TargetRepo) {
+  if (!repos || !target.target || !!busy) return;
+  busy = `deploy:${target.name}`;
+  try {
+    const next = await saveDeployOnPush(scopeId, change, target.target, !target.deploysOnPush);
+    if (shown === change) repos = remember(`change-repos\n${scopeId}\n${change}`, next);
+  } catch (failure) {
+    store.toast('error', `Deploy on push: ${failure instanceof Error ? failure.message : String(failure)}`);
+  } finally {
+    busy = null;
+  }
+}
 
 async function prepare() {
   if (!repos || busy) return;
@@ -529,6 +542,13 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             <IconButton quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
             {#if target.pr}
               <IconButton quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
+            {/if}
+            {#if target.target}
+              <IconButton quiet icon="upload" active={!!target.deploysOnPush} pressed={!!target.deploysOnPush}
+                label={target.deploysOnPush
+                  ? `${nameOf(target)} deploys on push: its pushed work may need the K8S services re-linked once CI passes. Press to unmark.`
+                  : `Mark ${nameOf(target)} as deploying on push: pushed work may need the K8S services re-linked once CI passes`}
+                disabled={!!busy} onclick={() => void toggleDeploy(target)} />
             {/if}
             {#if env.env}
               {@render runbookButton(target.repo ?? target.name, nameOf(target), target.dir ?? target.worktree)}

@@ -18,6 +18,7 @@ describe('next-step action registry', () => {
     expect(ok({ kind: 'open_session', session_id: 's1' })).toEqual({ kind: 'open_session', session_id: 's1' });
     expect(ok({ kind: 'send_message', session_id: 's1', text: 'hi' })).toEqual({ kind: 'send_message', session_id: 's1', text: 'hi' });
     expect(ok({ kind: 'open_url', url: 'https://example.com/x' })).toEqual({ kind: 'open_url', url: 'https://example.com/x' });
+    expect(ok({ kind: 'openspec_relink_services', change: 'c1' })).toEqual({ kind: 'openspec_relink_services', change: 'c1' });
   });
 
   it('refuses unknown kinds, missing params, wrong types, shell-like checks and non-http links', () => {
@@ -42,6 +43,7 @@ describe('next-step action registry', () => {
     expect(resolveNextAction({ kind: 'open_pr', draft: true, title: 'T' })).toMatchObject({ type: 'message' });
     expect(resolveNextAction({ kind: 'run_check', check: 'verify' })).toMatchObject({ type: 'message' });
     expect(resolveNextAction({ kind: 'openspec_stage', stage: 'apply' })).toEqual({ type: 'stage', stage: 'apply' });
+    expect(resolveNextAction({ kind: 'openspec_relink_services', change: 'c1' })).toEqual({ type: 'relink_services', change: 'c1' });
   });
 
   it('gives a stage the same key whether it is named by kind or by stage name', () => {
@@ -53,12 +55,19 @@ describe('next-step action registry', () => {
 
   it('generates a schema that lists every kind and its params', () => {
     const schema = nextActionJsonSchema() as { properties: Record<string, { enum?: string[] }> };
-    expect(schema.properties.kind!.enum).toEqual(NEXT_ACTION_KINDS.filter((kind) => kind !== 'capability'));
+    // The internal kinds (another tool or the app's own state makes them) are not listed for the model.
+    expect(schema.properties.kind!.enum).toEqual(NEXT_ACTION_KINDS.filter((kind) => kind !== 'capability' && kind !== 'openspec_relink_services'));
     for (const name of ['prompt', 'check', 'session_id', 'url', 'stage', 'draft']) expect(schema.properties[name]).toBeTruthy();
   });
 });
 
 describe('normalizeNextSteps', () => {
+  it('refuses the step kinds only the app makes', () => {
+    const { steps, errors } = normalizeNextSteps([{ label: 'Re-link', action: { kind: 'openspec_relink_services' } }], { openspec: () => ({ enabled: true, change: 'c1' }) });
+    expect(steps).toEqual([]);
+    expect(errors[0]).toMatch(/openspec_relink_services is made by the change/);
+  });
+
   it('converts the older shape and keeps typed actions', () => {
     const { steps, errors } = normalizeNextSteps([
       { label: 'Here', prompt: 'do it', kind: 'here' },

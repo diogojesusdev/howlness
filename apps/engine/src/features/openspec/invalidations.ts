@@ -9,13 +9,17 @@ import { repoPlace } from './report-events.js';
  * what it depends on changed after it was last made, with `CHANGE_SLACK_MS` for writes that land just after a turn.
  *
  * The facts are deliberately few and checkable: no "local environment older than the code" (the stacks hot-reload),
- * and the specs-against-code fact is a heuristic, so it says "may".
+ * and the specs-against-code and deploy facts are heuristics, so they say "may".
  */
 
 /** Artifacts that are not the plan itself: review.md judges it, verify.md checks the code against it. */
 const NOT_PLANNING = new Set(['review', 'verify']);
-/** Stages whose finished run brings the plan and the code back in line (Code quality only tidies, it changes no behaviour). */
-const RECONCILING_STAGES = ['Update change', 'Code quality'];
+/**
+ * Stages whose finished turn brings the plan and the code back in line: Update change rewrites the specs, Code quality
+ * only tidies (it changes no behaviour), and Apply's own turn end counts as its last edits landing where the tasks say
+ * (a later drift is still newer than it).
+ */
+const RECONCILING_STAGES = ['Apply', 'Update change', 'Code quality'];
 
 export interface InvalidationInput {
   detail: Pick<ChangeDetail, 'step' | 'archived' | 'artifacts' | 'sessions' | 'taskList' | 'tasks'>
@@ -27,6 +31,10 @@ export interface InvalidationInput {
   checks: CheckState[];
   /** The code repos' report (pull request, CI, local work), when it was read. */
   repos?: ReportRepo[] | null;
+  /** Places (as the code and report name them) that deploy to their feature environment on push. */
+  deploys?: string[];
+  /** When the change's K8S env cluster links were last set (ms); absent or null: it has none set, so no deploy facts. */
+  linkedAt?: number | null;
 }
 
 const iso = (ms: number | null | undefined): string | null => (ms ? new Date(ms).toISOString() : null);
@@ -166,6 +174,32 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
     // Without the report, git still says what is not committed.
     for (const place of code) {
       if (place.dirty) facts.push({ artifact: 'push', state: 'stale', cause: `${place.name}: ${plural(place.dirty, 'uncommitted file')}.`, since: place.changedAt, repo: place.name });
+    }
+  }
+
+  // 6. Repos that deploy on push: pushed work newer than the K8S env's last link, only once the change has cluster links set.
+  const linkedAt = input.linkedAt ?? 0;
+  const deploys = new Set(input.deploys ?? []);
+  if (repos && linkedAt && deploys.size) {
+    for (const repo of repos) {
+      const place = repoPlace(repo);
+      if (!deploys.has(place) && !deploys.has(repo.name)) continue;
+      const local = repo.local;
+      if (!local || local.changed || local.unpushed) continue; // not pushed yet: the push fact says so
+      const head = Date.parse(local.lastCommitAt ?? '') || 0;
+      if (!head) continue;
+      if (head <= linkedAt + CHANGE_SLACK_MS) {
+        facts.push({ artifact: 'deploy', state: 'fresh', cause: `Nothing was pushed in ${place} since the K8S env links were last set (${clock(linkedAt)}).`, since: iso(linkedAt), repo: place });
+        continue;
+      }
+      const openPr = repo.pr && repo.pr.state === 'OPEN' ? repo.pr : null;
+      if (openPr && repo.failingChecks.length) {
+        facts.push({ artifact: 'deploy', state: 'unknown', cause: `CI fails on #${openPr.number} in ${place}: the pushed work has not deployed.`, since: iso(head), repo: place });
+      } else if (openPr && repo.pendingChecks) {
+        facts.push({ artifact: 'deploy', state: 'unknown', cause: `CI is still running on #${openPr.number} in ${place}: the pushed work has not deployed yet.`, since: iso(head), repo: place });
+      } else {
+        facts.push({ artifact: 'deploy', state: 'stale', cause: `${place} deploys on push, and the work pushed there (${clock(head)}) is newer than the K8S env links were last set (${clock(linkedAt)}): the services may need re-linking.`, since: iso(head), repo: place });
+      }
     }
   }
   return facts;

@@ -78,6 +78,20 @@ describe('OpenSpecState', () => {
     expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
   });
 
+  it('remembers which repos deploy on push per target, across changes, and forgets the flag when it is turned off', () => {
+    const state = new OpenSpecState({ dir: () => dir });
+    state.setChangeRepos('scope_a', 'one', [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }]);
+    state.setChangeRepos('scope_a', 'two', [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }, { kind: 'folder', path: 'C:/code/web' }]);
+    state.setDeployOnPush('scope_a', { kind: 'repo', host: 'GitHub.com', repo: 'acme/api' }, true);
+    const again = new OpenSpecState({ dir: () => dir });
+    expect(again.deployOnPush('scope_a')).toEqual({ 'repo:github.com/acme/api': true });
+    // A different workspace keeps its own answer.
+    expect(again.deployOnPush('scope_b')).toEqual({});
+    again.setDeployOnPush('scope_a', { kind: 'repo', host: 'github.com', repo: 'acme/api' }, false);
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).not.toHaveProperty('deployOnPush');
+    expect(sanitizeScopeSettings({ deployOnPush: { 'repo:github.com/acme/api': true, 'folder:C:/code/web': 'yes', nope: true, 'repo:x/y': false } })).toMatchObject({ deployOnPush: { 'repo:github.com/acme/api': true } });
+  });
+
   it('gives each existing change the old workspace-wide repo list once, then drops it', () => {
     fs.writeFileSync(path.join(dir, 'scope_m.json'), JSON.stringify({
       repos: [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }],

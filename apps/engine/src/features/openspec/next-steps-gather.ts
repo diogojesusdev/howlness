@@ -1,14 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChecksReport, NextStepEvent, Scope, SessionSummary } from '@howlness/protocol';
+import { readManifest } from '../../env/localenv.js';
 import { exec } from '../../exec.js';
 import { HttpError, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
+import type { ClusterLinks } from './cluster-links.js';
 import type { OpenSpecDetector } from './detect.js';
 import { changeInvalidations } from './invalidations.js';
 import { nextStepCandidates, type CandidateRole } from './next-candidates.js';
 import { recentReport, recentReportEvents } from './report-gather.js';
-import type { StageRunner } from './runner.js';
+import type { TargetRepos } from './repos.js';
+import { changeRef, type StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { stageFinished } from './stages.js';
 
@@ -95,9 +98,13 @@ const changeFilePaths = (detail: ChangeDetail): string[] => [...new Set([
 ])];
 
 export interface NextStepSources {
-  runner: Pick<StageRunner, 'detail' | 'checks'>;
+  runner: Pick<StageRunner, 'detail' | 'checks' | 'envFolder'>;
   /** Reads the repos' report now (GitHub and git); used only when `readRepos` asks for it. */
   report?: (scope: Scope, root: string, change: string) => Promise<ChangeReport>;
+  /** The change's code repos and which of them deploy on push (for the deploy facts). */
+  repos?: Pick<TargetRepos, 'deployTargets' | 'resolve'>;
+  /** When the change's K8S env cluster links were last set (for the deploy facts). */
+  clusterLinks?: Pick<ClusterLinks, 'lastLinkedAt'>;
 }
 
 export interface NextStepOptions {
@@ -106,6 +113,8 @@ export interface NextStepOptions {
   event?: NextStepEvent | null;
   /** Read the repos' pull requests and CI now when no recent read exists (slow: it asks GitHub). */
   readRepos?: boolean;
+  /** How long `readRepos` may wait for GitHub before the answer goes on without the repo facts. */
+  reportTimeoutMs?: number;
   /** Already read by the caller: skips reading them again. */
   detail?: ChangeDetail;
   checks?: ChecksReport;
@@ -117,9 +126,12 @@ export async function changeNextSteps(sources: NextStepSources, scope: Scope, ro
   const detail = options.detail ?? await sources.runner.detail(scope, root, schema, change);
   const checks = options.checks ?? await sources.runner.checks(scope, root, schema, detail.name);
   let report = recentReport(scope.id, detail.name, REPORT_REUSE_MS);
-  if (!report && options.readRepos && sources.report) report = await sources.report(scope, root, detail.name).catch(() => null);
+  if (!report && options.readRepos && sources.report) {
+    report = await withinMs(sources.report(scope, root, detail.name), options.reportTimeoutMs ?? 20_000).catch(() => null);
+  }
   const fileTimes = await readFileTimes(root, changeFilePaths(detail)).catch(() => ({}));
-  const invalidations = changeInvalidations({ detail, fileTimes, code: checks.code, checks: checks.checks, repos: report?.repos ?? null });
+  const deploy = await deployInput(sources, scope, root, detail);
+  const invalidations = changeInvalidations({ detail, fileTimes, code: checks.code, checks: checks.checks, repos: report?.repos ?? null, deploys: deploy.places, linkedAt: deploy.linkedAt });
   const stage = options.stage ?? null;
   const candidates = nextStepCandidates({
     stage,
@@ -130,6 +142,29 @@ export async function changeNextSteps(sources: NextStepSources, scope: Scope, ro
     lastEvent: options.event ?? (report ? recentReportEvents(scope.id, detail.name)[0] ?? null : null),
   });
   return { change: detail.name, readAt: (options.now ?? new Date()).toISOString(), stage, invalidations, candidates, reposRead: !!report, detail, checks };
+}
+
+const withinMs = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise<T>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('timed out')), ms);
+  timer.unref?.();
+  promise.then(resolve, reject).finally(() => clearTimeout(timer));
+});
+
+/**
+ * The repos that deploy on push (as the code and report name them) and when the change's K8S env cluster links were
+ * last set. Empty until a repo of the change is flagged and the change has cluster links set.
+ */
+async function deployInput(sources: NextStepSources, scope: Scope, root: string, detail: ChangeDetail): Promise<{ places: string[]; linkedAt: number | null }> {
+  if (!sources.repos || !sources.clusterLinks) return { places: [], linkedAt: null };
+  if (!sources.repos.deployTargets(scope, root, detail.name).length) return { places: [], linkedAt: null };
+  const manifest = await readManifest(sources.runner.envFolder(scope.id, detail.name)).catch(() => null);
+  const k8sLinks = manifest?.manifest?.links.filter((link) => link.type === 'configmap').length ?? 0;
+  if (!k8sLinks) return { places: [], linkedAt: null };
+  const linkedAt = sources.clusterLinks.lastLinkedAt(scope.id, detail.name);
+  if (!linkedAt) return { places: [], linkedAt: null };
+  const resolved = await sources.repos.resolve(scope, root, changeRef(root, detail), { prs: false }).catch(() => null);
+  const places = [...new Set((resolved?.repos ?? []).filter((item) => item.deploysOnPush).flatMap((item) => [item.name, ...(item.repo ? [item.repo] : [])]))];
+  return places.length ? { places, linkedAt } : { places: [], linkedAt: null };
 }
 
 /**

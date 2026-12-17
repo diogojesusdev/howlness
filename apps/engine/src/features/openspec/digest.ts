@@ -64,7 +64,7 @@ export function sessionLine(session: SessionSummary, self: string | null): strin
 const LOG_SHOWN = 6;
 const FACTS_SHOWN = 6;
 const STEPS_SHOWN = 4;
-const FACT_LABEL: Record<Invalidation['artifact'], string> = { specs: 'specs + tasks', review: 'review.md', verify: 'verify.md', 'code-check': 'check', push: 'not pushed', ci: 'CI' };
+const FACT_LABEL: Record<Invalidation['artifact'], string> = { specs: 'specs + tasks', review: 'review.md', verify: 'verify.md', 'code-check': 'check', push: 'not pushed', ci: 'CI', deploy: 'deploy' };
 
 /** "What may be out of date": the stale and undecidable facts (invalidations.ts), or one line saying nothing is. */
 export function invalidationLines(facts: Invalidation[] | null | undefined, reposRead = true): string[] {
@@ -73,7 +73,7 @@ export function invalidationLines(facts: Invalidation[] | null | undefined, repo
   const compared = `specs, review, verify, code checks${reposRead ? ', push and CI' : ' and uncommitted work (pull requests and CI were not read)'}`;
   if (!shown.length) return [`What may be out of date: nothing found (${compared} compared).`];
   const lines = shown.slice(0, FACTS_SHOWN).map((fact) => {
-    const what = `${FACT_LABEL[fact.artifact]}${fact.name ? ` ${fact.name}` : ''}${fact.repo && fact.artifact !== 'push' && fact.artifact !== 'ci' ? ` (${fact.repo})` : ''}`;
+    const what = `${FACT_LABEL[fact.artifact]}${fact.name ? ` ${fact.name}` : ''}${fact.repo && fact.artifact !== 'push' && fact.artifact !== 'ci' && fact.artifact !== 'deploy' ? ` (${fact.repo})` : ''}`;
     return `- ${fact.state === 'stale' ? '✗' : '?'} ${what}: ${oneLine(fact.cause, 220)}`;
   });
   return [`What may be out of date (from file, commit and run times; ${compared} compared):\n${lines.join('\n')}${shown.length > FACTS_SHOWN ? `\n- … ${shown.length - FACTS_SHOWN} more` : ''}`];

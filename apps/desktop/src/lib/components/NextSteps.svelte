@@ -8,6 +8,7 @@ import { applyCapability } from '../capabilityApply';
 import { nextStepsTitle, planSelection, planStep, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
 import { fetchChange, openStageDraft, startNext } from '../openspec/openspec.svelte';
+import { clusterLink, fetchEnv } from '../openspec/envApi';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -76,6 +77,32 @@ async function perform(step: NextStepItem, effect: NextEffect) {
     case 'open_change':
       openInternal({ kind: 'change', id: changeOf(effect) });
       return;
+    case 'relink_services': {
+      // Only the cluster links the user already approved: the same call the K8S Env row's Link button makes.
+      const change = changeOf(effect);
+      const scopeId = store.scopeId;
+      if (!scopeId) throw new Error('This step needs an OpenSpec workspace.');
+      const status = await fetchEnv(scopeId, change);
+      const links = status.links.filter((link) => link.type === 'configmap' && !!link.cluster?.approval && !link.cluster.blocked);
+      if (!links.length) {
+        store.toast('info', 'No approved cluster link to re-link.');
+        return;
+      }
+      let failed = 0;
+      for (const link of links) {
+        try {
+          const result = await clusterLink(scopeId, change, link, { action: 'link', approval: link.cluster!.approval! });
+          if (result.config !== 'linked') failed += 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      const ok = links.length - failed;
+      store.toast(failed ? 'warn' : 'info', failed
+        ? `Re-linked ${ok} of ${links.length} K8S env link${links.length === 1 ? '' : 's'}: the rest needs a look in the change's K8S Env.`
+        : `Re-linked ${ok} K8S env link${ok === 1 ? '' : 's'}.`);
+      return;
+    }
     case 'open_session':
       if (!store.session(effect.sessionId)) throw new Error('That session no longer exists.');
       await store.selectSession(effect.sessionId);

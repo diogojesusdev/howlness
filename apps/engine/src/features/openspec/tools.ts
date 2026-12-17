@@ -22,6 +22,8 @@ import { changeNextSteps, turnEvent } from './next-steps-gather.js';
 
 const NOTES_MAX = 4000;
 const JIRA_KEY = /^[A-Za-z][A-Za-z0-9]{1,9}-\d{1,9}$/;
+/** A change-tagged session's pinned steps wait this long for GitHub before going on without the repo facts. */
+const PIN_REPORT_TIMEOUT_MS = 2500;
 
 /** Which turn each session is in, so a session starts at most one stage per turn. */
 export class TurnTracker {
@@ -92,7 +94,9 @@ export function openspecBridge(deps: {
   /** The change's local environment as text (empty until one is set up), for the digest. */
   env?: (scopeId: string, change: string) => Promise<string>;
   /** The change's picks (`openspec_repos`) and what an agent added to them. */
-  repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve'>;
+  repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve' | 'deployTargets'>;
+  /** When a change's K8S env cluster links were last set (the deploy facts). */
+  clusterLinks?: { lastLinkedAt(scopeId: string, change: string): number | null };
   /** The other pull requests a change depends on (`openspec_related_pr_add/remove`), and how the UI is told of a change. */
   related?: { tracker: Pick<RelatedPrTracker, 'read' | 'add' | 'remove' | 'list'>; notify: (change: string) => void };
   /** Where the change's code repos stand (pull requests, CI, comments, unpushed work), for the digest. */
@@ -115,6 +119,8 @@ export function openspecBridge(deps: {
     if (!scope || !root) throw new Error('this folder is no longer an OpenSpec root');
     return { scope, root, schema: readSchema(root) };
   };
+  /** Where the next steps read the change's repos, report and K8S links from. */
+  const stepSources = () => ({ runner: deps.runner, report: deps.report, repos: deps.repos, clusterLinks: deps.clusterLinks });
   const active = async (root: string) => (await listChanges(root, readSchema(root))).changes;
   const unknownChange = async (root: string, change: string) => {
     const names = (await active(root)).map((item) => item.id).sort((a, b) => a.localeCompare(b));
@@ -134,7 +140,8 @@ export function openspecBridge(deps: {
         const checks = await deps.runner.checks(scope, root, schema, detail.name);
         const self = detail.sessions.find((session) => session.id === deps.sessionId) ?? null;
         const event = turnEvent({ self, stage, turnStartedAt: deps.turns.startedAt(deps.sessionId), code: checks.code, sessions: detail.sessions });
-        return (await changeNextSteps({ runner: deps.runner }, scope, root, detail.name, { stage, event, detail, checks })).candidates;
+        // Read the repos (GitHub and git) when no recent report exists, within the pin wait: without it CI and deploy facts are missing.
+        return (await changeNextSteps(stepSources(), scope, root, detail.name, { stage, event, detail, checks, readRepos: true, reportTimeoutMs: PIN_REPORT_TIMEOUT_MS })).candidates;
       },
     } : {}),
 
@@ -166,7 +173,7 @@ export function openspecBridge(deps: {
           : '';
         // Ranked for the asking session's stage when it asks about its own change, else as the change master sees it.
         const stage = detail.name === deps.change ? deps.stage ?? null : null;
-        const steps = await changeNextSteps({ runner: deps.runner }, scope, root, detail.name, { stage, detail, checks }).catch(() => null);
+        const steps = await changeNextSteps(stepSources(), scope, root, detail.name, { stage, detail, checks }).catch(() => null);
         return changeDigest({
           detail, checks: checks.checks, code: checks.code, self: deps.sessionId, log, env, report, related,
           invalidations: steps?.invalidations ?? null, reposRead: steps?.reposRead ?? false, candidates: steps?.candidates ?? null,
