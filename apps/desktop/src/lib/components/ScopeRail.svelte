@@ -315,7 +315,7 @@ function toggleReviews(key: string, open: boolean) {
   reviewsOpen = { ...reviewsOpen, [key]: open };
   if (open || query.trim()) return;
   const hidden = new Set((reviewsByScope.get(key) ?? []).map((session) => session.id));
-  if (hidden.size > 0) selected = selected.filter((id) => !hidden.has(id));
+  if (hidden.size > 0) setSelected(selected.filter((id) => !hidden.has(id)));
 }
 
 /** The checkbox that shows on a row's hover: multi-select, already holding that session. */
@@ -324,13 +324,19 @@ function startSelectingWith(scopeId: string, id: string) {
   selected = [id];
 }
 
+/** A selection that empties out ends the bulk mode: an empty bar has nothing to act on. */
+function setSelected(next: string[]) {
+  if (next.length === 0 && selected.length > 0) stopSelecting();
+  else selected = next;
+}
+
 function toggleSelected(id: string) {
-  selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
+  setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
 }
 
 function selectAllSessions(scopeId: string, sessions: SessionSummary[]) {
   if (selectingFor !== scopeId) return;
-  selected = selected.length === sessions.length ? [] : sessions.map((session) => session.id);
+  setSelected(selected.length === sessions.length ? [] : sessions.map((session) => session.id));
 }
 
 async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
@@ -1323,15 +1329,15 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, selectable)}>
               {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
             </button>
-            <button type="button" class="hz-bulk-archive" disabled={selected.length === 0 || bulkBusy === scope.id}
+            <button type="button" class="hz-bulk-archive" data-tip="Archive" aria-label="Archive" disabled={selected.length === 0 || bulkBusy === scope.id}
               onclick={() => void archiveSelected(scope, selectable)}>
-              <Icon name="archive" size={11} />Archive
+              <Icon name="archive" size={11} /><span class="hz-bulk-label">Archive</span>
             </button>
-            <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === scope.id}
+            <button type="button" class="hz-bulk-delete" data-tip="Delete" aria-label="Delete" disabled={selected.length === 0 || bulkBusy === scope.id}
               onclick={() => void deleteSelected(scope, selectable)}>
-              {#if bulkBusy === scope.id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}Delete
+              {#if bulkBusy === scope.id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}<span class="hz-bulk-label">Delete</span>
             </button>
-            <button type="button" class="hz-bulk-cancel" onclick={stopSelecting}>Cancel</button>
+            <button type="button" class="hz-bulk-cancel" data-tip="Cancel" aria-label="Cancel" onclick={stopSelecting}><span class="hz-bulk-label">Cancel</span><Icon name="x" size={12} class="hz-bulk-icon" /></button>
           </div>
         {/if}
       </li>
@@ -1408,15 +1414,15 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, selectable)}>
                 {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
               </button>
-              <button type="button" class="hz-bulk-archive" disabled={selected.length === 0 || bulkBusy === id}
+              <button type="button" class="hz-bulk-archive" data-tip="Archive" aria-label="Archive" disabled={selected.length === 0 || bulkBusy === id}
                 onclick={() => void archiveSelected(internalScope, selectable)}>
-                <Icon name="archive" size={11} />Archive
+                <Icon name="archive" size={11} /><span class="hz-bulk-label">Archive</span>
               </button>
-              <button type="button" class="hz-bulk-delete" disabled={selected.length === 0 || bulkBusy === id}
+              <button type="button" class="hz-bulk-delete" data-tip="Delete" aria-label="Delete" disabled={selected.length === 0 || bulkBusy === id}
                 onclick={() => void deleteSelected(internalScope, selectable)}>
-                {#if bulkBusy === id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}Delete
+                {#if bulkBusy === id}<Spinner size={10} />{:else}<Icon name="trash" size={11} />{/if}<span class="hz-bulk-label">Delete</span>
               </button>
-              <button type="button" class="hz-bulk-cancel" onclick={stopSelecting}>Cancel</button>
+              <button type="button" class="hz-bulk-cancel" data-tip="Cancel" aria-label="Cancel" onclick={stopSelecting}><span class="hz-bulk-label">Cancel</span><Icon name="x" size={12} class="hz-bulk-icon" /></button>
             </div>
           {/if}
         {/if}
@@ -1464,6 +1470,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-scope-list { container-type: inline-size; }
   @container (max-width: 215px) {
     .hz-scope-cost, .hz-scope-new, .hz-unread-badge, .hz-scope-marks { display: none; }
+  }
+  /* The bulk bar drops its text labels (Archive, Delete, Cancel) before it wraps; each button keeps its tooltip. */
+  :global(.hz-bulk-icon) { display: none; }
+  @container (max-width: 300px) {
+    .hz-bulk-label { display: none; }
+    :global(.hz-bulk-icon) { display: inline-block; }
+    .hz-bulk-archive, .hz-bulk-delete { padding: 2px 6px; }
   }
   /* A workspace and everything in it (its orchestrator, change masters, sessions) are set apart by the space between the
      blocks and one hairline, not by a tint: colour is left to the states that ask for it (hover, selection, unread). */
@@ -1518,7 +1531,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-card:hover .hz-new-tag, .hz-card:focus-within .hz-new-tag, .hz-card.menu-open .hz-new-tag { visibility: hidden; }
   .hz-card .hz-sess-menu { align-self: center; }
   .hz-card .hz-sess-more { width: 22px; opacity: 1; }
-  .hz-card .ws-card-title { font-size: 12.5px; }
+  .hz-card .ws-card-title { font-size: 11.5px; }
   .hz-restore { flex: none; padding: 1px 8px; font-size: 11px; }
   .hz-tag-ico { margin-right: 3px; }
   .hz-group-empty { padding: 2px 4px 4px 2px; list-style: none; }
@@ -1556,7 +1569,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-body { flex: 1; min-width: 0; display: grid; }
   .hz-sess-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .hz-sess-emoji { flex: none; font-size: 12px; line-height: 1.3; }
-  .hz-sess-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; line-height: 1.3; }
+  .hz-sess-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; line-height: 1.3; }
   /* The agent driving the session, one line under its name: quieter than the title */
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
