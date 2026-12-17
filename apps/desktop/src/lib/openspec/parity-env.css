@@ -47,8 +47,10 @@
 .os-env-kind.feature { color: var(--info); }
 .os-env-hint { margin: 0; }
 .os-pr-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 20px; font-size: 11.5px; color: var(--muted); min-width: 0; }
-.os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); padding: 0 5px; border: 1px solid var(--border-strong); background: transparent; color: var(--warn); cursor: pointer; }
-.os-pr-count:hover { border-color: var(--primary); }
+/* The comment warnings carry their own weight (colour, icon, count): no box on chrome, and the hover brightens the
+   words instead of an outline. Padding and the mono size stay, so the "Triage" button beside it never shifts. */
+.os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); padding: 0 5px; background: transparent; color: var(--warn); cursor: pointer; }
+.os-pr-count:hover { color: var(--accent); }
 .os-pr-flag { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); white-space: nowrap; }
 .os-pr-flag.err { color: var(--error); }
 .os-pr-flag.warn { color: var(--warn); }
