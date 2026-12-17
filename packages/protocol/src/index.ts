@@ -654,6 +654,8 @@ export interface RelatedPrState extends RelatedPr {
   approval: ReportFlag | null;
   /** Commits the base has that the PR branch lacks; null for a PR that is not open or when it could not be counted. */
   behindBy: number | null;
+  /** Merging it would conflict with its base; null for a PR that is not open or was not read. */
+  conflict: boolean | null;
   readAt: string;
   error: string | null;
 }
@@ -1527,6 +1529,9 @@ export interface PullRequest {
   approvers?: { login: string; name?: string | null }[];
   /** Whether at least one review comment is still open by Source control's rules. */
   hasOpenComments?: boolean;
+  /** Merging it would conflict with its base. Absent when GitHub says it merges cleanly, and when it has not worked
+   *  that out yet (it computes mergeability lazily, so a fresh read often answers UNKNOWN). */
+  conflict?: boolean;
   review?: 'approved' | 'changes_requested' | 'pending' | null;
 }
 
@@ -1553,6 +1558,8 @@ export interface PrRefInfo {
   state: string;
   draft: boolean;
   checks?: { passing: number; failing: number; pending: number };
+  /** Merging it would conflict with its base; absent when it merges cleanly or GitHub has not worked it out yet. */
+  conflict?: boolean;
   review?: 'approved' | 'changes_requested' | 'pending' | null;
 }
 

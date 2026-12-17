@@ -84,7 +84,7 @@ export async function readRelatedPr(ref: RelatedPr, sources: RelatedPrSources, o
   const readAt = (options.now ?? new Date()).toISOString();
   const empty: RelatedPrState = {
     ...ref, title: null, url: urlOf(ref), state: null, draft: false, base: null,
-    approvals: null, requiredApprovals: null, approval: null, behindBy: null, readAt, error: null,
+    approvals: null, requiredApprovals: null, approval: null, behindBy: null, conflict: null, readAt, error: null,
   };
   let standing: PrStanding;
   try {
@@ -115,6 +115,7 @@ export async function readRelatedPr(ref: RelatedPr, sources: RelatedPrSources, o
     requiredApprovals: required,
     approval,
     behindBy: open ? standing.behindBy : null,
+    conflict: open ? standing.conflict : null,
   };
 }
 
@@ -128,6 +129,8 @@ export function relatedPrsText(states: RelatedPrState[]): string {
     const bits = [(pr.state ?? 'unknown').toLowerCase()];
     if (pr.state === 'OPEN') {
       if (pr.draft) bits.push('draft');
+      // First of the open-PR facts: nothing else about it matters until the conflicts are resolved.
+      if (pr.conflict) bits.push(`conflicts with ${pr.base ?? 'its base'}`);
       if (pr.approval) bits.push(pr.approval.text);
       if (pr.behindBy) bits.push(`${pr.behindBy} behind ${pr.base ?? 'its base'}`);
       else if (pr.behindBy === 0) bits.push('up to date with its base');

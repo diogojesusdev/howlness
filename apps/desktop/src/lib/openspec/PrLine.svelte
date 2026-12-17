@@ -8,10 +8,10 @@ import PrCommentsModal from './PrCommentsModal.svelte';
 
 /**
  * One repo's pull request in a single line, only when it asks for something:
- * open review comments (click to peek, Triage opens a picker of the comments
- * to send to the read-only triage session),
- * failing checks, a change request. Replies, resolving and the full list stay
- * in the Source control tab.
+ * conflicts with its base, open review comments (click to peek, Triage opens a
+ * picker of the comments to send to the read-only triage session), failing
+ * checks, a change request. Replies, resolving and the full list stay in the
+ * Source control tab.
  */
 let { pr, entry, prs, label }: { pr: PullRequest | null; entry: ChangePrCommentsEntry | null; prs: ChangePrs; label: string } = $props();
 
@@ -25,6 +25,11 @@ const code = $derived(entry ? (file: string, from: number, to: number) => prs.co
 
 {#if attention}
   <div class="os-pr-line" role="group" aria-label={`Pull request of ${label}`}>
+    {#if attention.conflicting}
+      <span class="os-pr-flag err" title="Merging this pull request conflicts with its base branch: resolve the conflicts first (the checkout is in the Source control tab)">
+        <Icon name="triangle-alert" size={10} />conflicts
+      </span>
+    {/if}
     {#if attention.open > 0}
       <button type="button" class="os-pr-count" title="Show all the comments of this pull request" onclick={() => (showAll = true)}>
         <Icon name="message-square" size={10} />{attention.open} open

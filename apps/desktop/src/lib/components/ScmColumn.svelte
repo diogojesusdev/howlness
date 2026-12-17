@@ -95,6 +95,13 @@ async function rewrite() {
         <Icon name="git-pull-request" size={13} />{pr ? `PR #${pr.number}` : 'no PR'}
       </Button>
     {/if}
+    {#if pr?.conflict}
+      <!-- In the header, not in a sub-tab: a conflict is what stops this PR from merging, and the user may never open
+           the comments tab to find out. -->
+      <Chip tone="err" title="Merging this pull request conflicts with its base branch: pull the base into the branch and resolve the conflicts">
+        <Icon name="triangle-alert" size={13} />Conflicts
+      </Chip>
+    {/if}
     {#if repo}
       <Button class={busy ? 'is-busy' : ''} disabled={busy || !request?.enabled} onclick={rewrite} title={requestTitle}>
         {#if busy}<Spinner size={11} />{:else if request?.enabled && request.warnings.length}<Icon name="triangle-alert" size={13} />{:else}<Icon name="pencil" size={13} />{/if}

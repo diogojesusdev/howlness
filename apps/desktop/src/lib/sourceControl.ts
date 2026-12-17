@@ -66,6 +66,8 @@ export function sourceWarnings(columns: SourceColumn[]): SourceWarning[] {
   const open = columns.flatMap(({ pr }) => pr?.state.toUpperCase() === 'OPEN' ? [pr] : []);
   const checkouts = columns.flatMap(({ repo }) => repo && !repo.error ? [repo] : []);
   const warnings: SourceWarning[] = [];
+  // A conflict blocks the merge whatever the reviews and the checks say, so it comes first.
+  if (open.some((pr) => pr.conflict)) warnings.push({ icon: 'triangle-alert', label: 'Merge conflicts', tone: 'err' });
   if (open.some((pr) => pr.hasOpenComments)) warnings.push({ icon: 'message-square', label: 'Open review comments', tone: 'warn' });
   if (open.some((pr) => (pr.checks?.failing ?? 0) > 0)) warnings.push({ icon: 'circle-x', label: 'Failing CI checks', tone: 'err' });
   if (checkouts.some((repo) => repo.changed > 0)) warnings.push({ icon: 'circle-dot', label: 'Uncommitted changes', tone: 'warn' });
@@ -90,6 +92,9 @@ export function nextAction(repo: ScopeGitRepo): NextAction | null {
   const state = pr.state.toUpperCase();
   if (state === 'MERGED') return { key: 'merged', label: `PR #${pr.number} merged`, tone: 'ok' };
   if (state !== 'OPEN') return { key: 'closed', label: `PR #${pr.number} ${state.toLowerCase()}`, tone: 'muted' };
+  // Above failing checks: the PR cannot merge at all until the conflicts are resolved, and resolving them usually
+  // changes the tree the checks ran on (which can fix them or break them again).
+  if (pr.conflict) return { key: 'conflict', label: 'Resolve the merge conflicts', tone: 'err' };
   if ((pr.checks?.failing ?? 0) > 0) return { key: 'ci', label: 'Fix the failing checks', tone: 'err' };
   if (pr.review === 'changes_requested') return { key: 'changes', label: 'Changes requested', tone: 'warn' };
   if ((pr.unresolved ?? 0) > 0) return { key: 'comments', label: `${plural(pr.unresolved ?? 0, 'unresolved thread')}`, tone: 'warn' };

@@ -17,7 +17,7 @@ import { copyFixture } from './fixtures.js';
  */
 const standing = (patch: Partial<PrStanding> = {}): PrStanding => ({
   number: 7, title: 'Add the pricing client', url: 'https://github.com/acme/lib/pull/7', state: 'OPEN', draft: false,
-  base: 'main', approvals: 1, behindBy: 0, ...patch,
+  base: 'main', approvals: 1, behindBy: 0, conflict: false, ...patch,
 });
 
 function sources(by: Record<number, PrStanding | Error>, required: number | null = 2): RelatedPrSources & { reads: number[] } {
@@ -94,11 +94,18 @@ describe('the state of a tracked pull request', () => {
     expect((await readRelatedPr(ref, sources({ 7: standing({ behindBy: 0 }) }))).behindBy).toBe(0);
   });
 
-  it('has no approval flag or behind count once the PR is merged or closed', async () => {
+  it('has no approval flag, behind count or conflict once the PR is merged or closed', async () => {
     for (const closed of ['MERGED', 'CLOSED'] as const) {
-      const state = await readRelatedPr(ref, sources({ 7: standing({ state: closed, behindBy: 4 }) }));
-      expect(state).toMatchObject({ state: closed, behindBy: null, approval: null, requiredApprovals: null });
+      const state = await readRelatedPr(ref, sources({ 7: standing({ state: closed, behindBy: 4, conflict: true }) }));
+      expect(state).toMatchObject({ state: closed, behindBy: null, approval: null, requiredApprovals: null, conflict: null });
     }
+  });
+
+  it('carries the merge conflict of an open PR, and no answer at all for a read that failed', async () => {
+    expect((await readRelatedPr(ref, sources({ 7: standing({ conflict: true }) }))).conflict).toBe(true);
+    // GitHub says UNKNOWN until it has worked mergeability out: that is not a clean merge, and not a conflict either.
+    expect((await readRelatedPr(ref, sources({ 7: standing() }))).conflict).toBe(false);
+    expect((await readRelatedPr(ref, sources({ 7: new Error('boom') }))).conflict).toBeNull();
   });
 
   it('turns a failed read into an error on the row, and a missing admin right into the plain count', async () => {
@@ -154,6 +161,15 @@ describe('the text agents read', () => {
     expect(text).toContain('3 behind main');
     expect(text).toMatch(/: merged$/m);
     expect(text).toContain('could not be read (boom)');
+  });
+
+  it('says which base an open PR conflicts with, before anything else about it', async () => {
+    const conflicting = await readRelatedPr({ host: 'github.com', repo: 'acme/lib', number: 7 }, sources({ 7: standing({ conflict: true, base: 'develop', behindBy: 2 }) }));
+    const line = relatedPrsText([conflicting]).split('\n')[1]!;
+    expect(line).toContain(': open · conflicts with develop · Approved 1/2 · 2 behind develop');
+    // A PR that is not open says nothing about merges it can no longer have.
+    const merged = await readRelatedPr({ host: 'github.com', repo: 'acme/lib', number: 8 }, sources({ 8: standing({ number: 8, state: 'MERGED', conflict: true }) }));
+    expect(relatedPrsText([merged])).not.toContain('conflicts');
   });
 });
 

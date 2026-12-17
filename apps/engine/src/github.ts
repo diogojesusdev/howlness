@@ -10,6 +10,8 @@ export interface GhPr {
   headRefName?: string;
   baseRefName?: string;
   headRefOid?: string;
+  /** MERGEABLE, CONFLICTING or UNKNOWN: GitHub works mergeability out lazily, so a fresh PR often answers UNKNOWN. */
+  mergeable?: string;
   body?: string;
   additions?: number;
   deletions?: number;
@@ -113,7 +115,7 @@ export async function prForBranch({ host, repo, branch }: { host: string; repo: 
     '--head', branch,
     '--state', 'all',
     '--limit', '1',
-    '--json', 'number,title,url,isDraft,state,headRefName,baseRefName,statusCheckRollup,reviews',
+    '--json', 'number,title,url,isDraft,state,headRefName,baseRefName,mergeable,statusCheckRollup,reviews',
   ], { host });
   if (result.code !== 0) return null;
   let list: GhPr[] = [];
@@ -125,6 +127,9 @@ export async function prForBranch({ host, repo, branch }: { host: string; repo: 
   const pr = list[0];
   return pr ? toPullRequest(pr) : null;
 }
+
+/** True only when GitHub said so: UNKNOWN (it computes mergeability lazily) is not a clean merge. */
+const conflicts = (pr: GhPr): boolean => pr.mergeable?.toUpperCase() === 'CONFLICTING';
 
 export function toPullRequest(pr: GhPr): PullRequest {
   const checks = (pr.statusCheckRollup ?? []).reduce((acc, check) => {
@@ -152,6 +157,7 @@ export function toPullRequest(pr: GhPr): PullRequest {
     ...(pr.author?.login ? { author: { login: pr.author.login, name: pr.author.name ?? null } } : {}),
     checks,
     review,
+    ...(conflicts(pr) ? { conflict: true } : {}),
     ...(pr.reviews && { approvers: reviews
       .flatMap((entry) => entry.state === 'APPROVED'
         ? [{ login: entry.author.login, ...(entry.author.name && { name: entry.author.name }) }]
@@ -163,7 +169,7 @@ export async function prView({ host, repo, number }: { host: string; repo: strin
   return ghJson<GhPr>([
     'pr', 'view', String(number),
     '--repo', `${host}/${repo}`,
-    '--json', 'number,title,url,isDraft,state,author,assignees,headRefName,baseRefName,headRefOid,body,additions,deletions,files,statusCheckRollup,reviews,comments',
+    '--json', 'number,title,url,isDraft,state,author,assignees,headRefName,baseRefName,headRefOid,mergeable,body,additions,deletions,files,statusCheckRollup,reviews,comments',
   ], { host });
 }
 
@@ -172,10 +178,13 @@ export async function prSummary({ host, repo, number }: { host: string; repo: st
   const pr = await ghJson<GhPr>([
     'pr', 'view', String(number),
     '--repo', `${host}/${repo}`,
-    '--json', 'number,title,url,isDraft,state,statusCheckRollup,reviews',
+    '--json', 'number,title,url,isDraft,state,mergeable,statusCheckRollup,reviews',
   ], { host });
   const { checks, review } = toPullRequest(pr);
-  return { host, repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft, ...(checks ? { checks } : {}), review: review ?? null };
+  return {
+    host, repo, number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft,
+    ...(checks ? { checks } : {}), ...(conflicts(pr) ? { conflict: true } : {}), review: review ?? null,
+  };
 }
 
 /** What the sidebar's related pull requests show of one PR: its state, approvals and how far its branch is behind the base. */
@@ -189,13 +198,15 @@ export interface PrStanding {
   approvals: number;
   /** Commits the base has that the head lacks; null when the PR is not open or the comparison failed. */
   behindBy: number | null;
+  /** Merging it would conflict with its base. */
+  conflict: boolean;
 }
 
 export async function prStanding({ host, repo, number }: { host: string; repo: string; number: number }): Promise<PrStanding> {
   const pr = await ghJson<GhPr>([
     'pr', 'view', String(number),
     '--repo', `${host}/${repo}`,
-    '--json', 'number,title,url,isDraft,state,baseRefName,headRefOid,reviews',
+    '--json', 'number,title,url,isDraft,state,baseRefName,headRefOid,mergeable,reviews',
   ], { host });
   const { approvers } = toPullRequest(pr);
   let behindBy: number | null = null;
@@ -214,7 +225,7 @@ export async function prStanding({ host, repo, number }: { host: string; repo: s
   }
   return {
     number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.isDraft,
-    base: pr.baseRefName ?? null, approvals: approvers?.length ?? 0, behindBy,
+    base: pr.baseRefName ?? null, approvals: approvers?.length ?? 0, behindBy, conflict: conflicts(pr),
   };
 }
 
@@ -250,7 +261,7 @@ export async function listPullRequests({ host, repo }: { host: string; repo: str
   const list = await ghJson<GhPr[]>([
     'pr', 'list', '--repo', `${host}/${repo}`, '--state', 'open', '--limit', '100',
     // The author carries the profile name too: "who opened it" is shown by name, not by login.
-    '--json', 'number,title,url,isDraft,state,author,headRefName,baseRefName',
+    '--json', 'number,title,url,isDraft,state,author,headRefName,baseRefName,mergeable',
   ], { host });
   return list.map(toPullRequest);
 }

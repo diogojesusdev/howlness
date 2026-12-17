@@ -125,6 +125,8 @@ export interface PrAttention {
   unresolved: number;
   failing: number;
   changesRequested: boolean;
+  /** Merging it would conflict with its base: the one thing that blocks a merge whatever the reviews say. */
+  conflicting: boolean;
 }
 
 /** What a repo's pull request asks of the user; null when nothing (then no line is shown). */
@@ -136,5 +138,8 @@ export function prAttention(pr: PullRequest | null, entry: ChangePrCommentsEntry
   const unresolved = entry?.comments?.items.filter((item) => item.kind === 'thread' && !item.resolved).length ?? 0;
   const failing = source?.checks?.failing ?? 0;
   const changesRequested = source?.review === 'changes_requested';
-  return open > 0 || unresolved > 0 || failing > 0 || changesRequested ? { open, unresolved, failing, changesRequested } : null;
+  const conflicting = source?.conflict === true;
+  return open > 0 || unresolved > 0 || failing > 0 || changesRequested || conflicting
+    ? { open, unresolved, failing, changesRequested, conflicting }
+    : null;
 }

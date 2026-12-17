@@ -207,6 +207,7 @@
       {:else if pr.status === 'ok'}
         <p class="hl-refcard-text">{pr.data.title}</p>
         <div class="hl-refcard-facts">
+          {#if pr.data.conflict}<span class="bad"><Icon name="triangle-alert" size={11} />conflicts with its base</span>{/if}
           {#if pr.data.checks}
             {#if pr.data.checks.failing}<span class="bad"><Icon name="circle-x" size={11} />{pr.data.checks.failing} failing</span>{/if}
             {#if pr.data.checks.pending}<span class="warn"><Icon name="clock" size={11} />{pr.data.checks.pending} running</span>{/if}

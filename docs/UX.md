@@ -14,6 +14,10 @@ When you get a UI correction from the user that is not covered here, add it as a
   rows. A second way of doing the same job is a bug, even if it looks good on its own.
 - **Same thing, same name, same icon, everywhere.** If Source control calls it the Code repo, so does OpenSpec. Reuse
   the semantic icon from `lib/icons.ts` for the same action across screens.
+- **A fact about a pull request is shown wherever that pull request is.** A merge conflict (or a failing check, or a
+  change request) is not only in the panel the user happened to open: the OpenSpec column's PR line, the Related PRs
+  row and the Source control column each say it, with the same word ("Conflicts"). The most blocking one leads the next
+  action: a conflict outranks a failing check, which can only be judged again once the merge is clean.
 - **Use the theme tokens** in `app.css` (`--text`, `--muted`, `--faint`, `--surface*`, `--border*`, `--radius*`,
   `--ok`/`--warn`/`--error`/`--info`, `--accent`). No raw hex colours, no new shades.
 

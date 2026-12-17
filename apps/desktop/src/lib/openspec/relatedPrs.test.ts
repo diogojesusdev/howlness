@@ -5,7 +5,7 @@ import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, 
 const pr = (patch: Partial<RelatedPrState> = {}): RelatedPrState => ({
   host: 'github.com', repo: 'acme/lib', number: 7, title: 'Add the pricing client', url: 'https://github.com/acme/lib/pull/7',
   state: 'OPEN', draft: false, base: 'main', approvals: 1, requiredApprovals: 2, approval: { tone: 'info', text: 'Approved 1/2' },
-  behindBy: 0, readAt: '2026-01-01T00:00:00.000Z', error: null, ...patch,
+  behindBy: 0, conflict: null, readAt: '2026-01-01T00:00:00.000Z', error: null, ...patch,
 });
 
 describe('relatedChips', () => {
@@ -14,6 +14,16 @@ describe('relatedChips', () => {
     expect(relatedChips(pr()).find((chip) => chip.id === 'behind')).toMatchObject({ text: 'Up to date' });
     expect(relatedChips(pr({ behindBy: null, approval: null })).map((chip) => chip.id)).toEqual([]);
     expect(relatedChips(pr({ draft: true, approval: { tone: 'bad', text: 'Approvals 0/2' } })).map((chip) => [chip.id, chip.tone])).toEqual([['draft', ''], ['approval', 'err'], ['behind', '']]);
+  });
+
+  it('leads with a merge conflict, whatever else the row says', () => {
+    expect(relatedChips(pr({ conflict: true, base: 'develop', draft: true })).map((chip) => [chip.id, chip.text, chip.tone, chip.icon]))
+      .toEqual([['conflict', 'Conflicts', 'err', 'triangle-alert'], ['draft', 'Draft', '', undefined], ['approval', 'Approved 1/2', 'info', 'check'], ['behind', 'Up to date', '', 'git-branch']]);
+    expect(relatedChips(pr({ conflict: true })).find((chip) => chip.id === 'conflict')?.title).toContain('conflicts with main');
+    // Unknown (null) and a PR that is not open say nothing about conflicts.
+    expect(relatedChips(pr({ conflict: null })).some((chip) => chip.id === 'conflict')).toBe(false);
+    expect(relatedChips(pr({ conflict: true, state: 'MERGED' })).map((chip) => chip.id)).toEqual(['merged']);
+    expect(relatedChips(pr({ conflict: true, state: 'CLOSED' })).map((chip) => chip.id)).toEqual(['closed']);
   });
 
   it('says only merged or closed once the PR is done, and nothing for a row that could not be read', () => {

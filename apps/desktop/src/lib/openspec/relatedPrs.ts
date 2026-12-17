@@ -28,12 +28,19 @@ export interface RelatedChip {
 
 const toneOf = (tone: ReportTone): RelatedChip['tone'] => (tone === 'bad' ? 'err' : tone);
 
-/** The small status chips of one row: approvals, behind base, and merged / closed / draft. Nothing for a row that could not be read. */
+/**
+ * The small status chips of one row: conflicts, approvals, behind base, and merged / closed / draft. Nothing for a row
+ * that could not be read.
+ */
 export function relatedChips(pr: RelatedPrState): RelatedChip[] {
   if (pr.state === null) return [];
   if (pr.state === 'MERGED') return [{ id: 'merged', text: 'Merged', tone: 'ok', icon: 'git-merge', title: 'This pull request is merged' }];
   if (pr.state === 'CLOSED') return [{ id: 'closed', text: 'Closed', tone: 'err', icon: 'circle-x', title: 'This pull request was closed without merging' }];
   const chips: RelatedChip[] = [];
+  // First: until they are resolved, nothing else about the row can be acted on.
+  if (pr.conflict) {
+    chips.push({ id: 'conflict', text: 'Conflicts', tone: 'err', icon: 'triangle-alert', title: `Merging this pull request conflicts with ${pr.base ?? 'its base branch'}: resolve the conflicts in its checkout first` });
+  }
   if (pr.draft) chips.push({ id: 'draft', text: 'Draft', tone: '', title: 'A draft: not ready for review yet' });
   if (pr.approval) {
     const need = pr.requiredApprovals ? ` of the ${pr.requiredApprovals} the base branch requires` : '';

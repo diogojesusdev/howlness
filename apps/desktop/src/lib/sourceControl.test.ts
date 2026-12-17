@@ -42,6 +42,13 @@ describe('workspace source control warnings', () => {
     ], null))).toEqual([]);
   });
 
+  it('warns about a conflicting PR first, and never for a closed one', () => {
+    const conflicting = repo({ pr: pr({ conflict: true, hasOpenComments: true, checks: { passing: 0, failing: 1, pending: 0 } }) });
+    expect(sourceWarnings(sourceColumns('scope', [conflicting], null)).map((item) => [item.icon, item.label, item.tone]))
+      .toEqual([['triangle-alert', 'Merge conflicts', 'err'], ['message-square', 'Open review comments', 'warn'], ['circle-x', 'Failing CI checks', 'err']]);
+    expect(sourceWarnings(sourceColumns('scope', [repo({ pr: pr({ conflict: true, state: 'MERGED' }) })], null))).toEqual([]);
+  });
+
   it('includes an associated PR that has no local checkout and a specs checkout with local changes', () => {
     const changePr = pr({ hasOpenComments: true, approvers: [{ login: 'alex' }] });
     const columns = sourceColumns('scope', [repo({ sessionId: null, changed: 1 })], [{
@@ -75,6 +82,16 @@ describe('what to do next in a checkout', () => {
     expect(nextAction(repo({ pr: pr({ checks: { passing: 1, failing: 0, pending: 2 } }) }))?.key).toBe('waiting');
     expect(nextAction(repo({ pr: pr({ review: 'approved' }) }))?.key).toBe('merge');
     expect(nextAction(repo({ pr: pr() }))?.key).toBe('review');
+  });
+
+  it('asks for the merge conflicts first, before failing checks, reviews or a merge', () => {
+    expect(nextAction(repo({ pr: pr({ conflict: true }) }))).toMatchObject({ key: 'conflict', label: 'Resolve the merge conflicts', tone: 'err' });
+    // A conflict blocks the merge whatever the rest says: it also changes the tree the checks ran on.
+    expect(nextAction(repo({ pr: pr({ conflict: true, checks: { passing: 0, failing: 2, pending: 0 }, review: 'changes_requested', unresolved: 1, draft: true }) }))?.key).toBe('conflict');
+    expect(nextAction(repo({ pr: pr({ conflict: true, review: 'approved' }) }))?.key).toBe('conflict');
+    // A PR that merges cleanly or whose mergeability GitHub has not worked out yet keeps the usual path.
+    expect(nextAction(repo({ pr: pr({ conflict: undefined, review: 'approved' }) }))?.key).toBe('merge');
+    expect(nextAction(repo({ pr: pr({ state: 'MERGED', conflict: true }) }))?.key).toBe('merged');
   });
 
   it('puts a failing check before review comments, and reports merged and closed pull requests', () => {
