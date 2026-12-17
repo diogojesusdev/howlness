@@ -71,8 +71,10 @@ export function mergedRun(
 }
 
 /**
- * The finished sessions a new run of these checks supersedes: same change, one of those stages, not archived already.
- * A session that is running or waiting for the user is left alone (the strip queues behind it and says so).
+ * The finished sessions a new run of a stage supersedes: same change, that stage, not archived already. Every stage
+ * follows it, not only the code checks: a newest run is always kept, and a run is only superseded by a newer start of
+ * its own stage, never by finishing. A session that is running or waiting for the user is left alone (the engine
+ * refuses the start instead).
  */
 export function supersededSessions(sessions: SessionSummary[], change: string, stages: string[]): string[] {
   return sessions

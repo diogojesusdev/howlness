@@ -7,6 +7,10 @@ import type { SessionSummary } from '@howlness/protocol';
  *
  * "The same stage" is the same stage of the same change in the same workspace. Archived sessions and sub-agents
  * (workers of another session) are not stage runs of their own, so they neither supersede nor are superseded.
+ *
+ * The engine now archives the older finished run of a stage when a newer one starts, so a run it can still strike is
+ * one a newer start has not reached yet: two runs written before that rule (the rail keeps the record honest), or an
+ * older run that was working or waiting when the newer one started, which the engine refuses to start over.
  */
 export function supersededStageSessions(sessions: readonly SessionSummary[]): Set<string> {
   const newest = new Map<string, SessionSummary>();

@@ -71,7 +71,8 @@ export type StageSessionHost = Pick<SessionHost, 'create' | 'summaries'>;
 export interface RunnerDeps {
   sessions: StageSessionHost;
   /** Archives (or brings back) a session without the lead protection: a change master follows its change. */
-  archive?: (sessionId: string, archived: boolean) => void;
+  /** Archives or restores a session by the engine's own rule; `why` is kept with the record (`system:<rule>`). */
+  archive?: (sessionId: string, archived: boolean, why?: string) => void;
   /** Moves every session of a change to its new name (the change folder was renamed). */
   rebind?: (scopeId: string, from: string, to: string) => string[];
   state: OpenSpecState;
@@ -402,9 +403,11 @@ export class StageRunner {
     const env = this.envFolder(scope.id, plan.change);
     if (prompt.includes(env)) fs.mkdirSync(env, { recursive: true });
     const reviews = this.reviewFolder(scope.id, plan.change);
-    // A check run replaces the finished runs of the same check (a review, a quality pass, SonarQube …): they leave the
-    // rail once the new one exists. A run that is working or waits for the user is never touched.
-    const replaced = stage.check && this.#deps.archive
+    // Every stage follows one rule: a new run replaces the finished runs of the same stage of the same change, which
+    // leave the rail once the new one exists. Nothing is archived for merely finishing, the newest run is always kept,
+    // and a run that is working or waits for the user is never touched (it refuses this start instead). Computed before
+    // the new session exists, so it can never include it.
+    const replaced = this.#deps.archive
       ? supersededSessions(this.#deps.sessions.summaries().filter((session) => session.scopeId === scope.id), plan.change, [stage.name])
       : [];
     const writesReviews = prompt.includes(reviews);
@@ -426,7 +429,7 @@ export class StageRunner {
       launchedBy: input.launchedBy ?? (stage.check ? this.changeMasterOf(scope.id, plan.change)?.id ?? null : null),
       ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),
     });
-    for (const id of replaced) this.#deps.archive?.(id, true);
+    for (const id of replaced) this.#deps.archive?.(id, true, 'system:stage-superseded');
     if (readings) writeRun(reviews, { sessionId: created.summary.id, stage: stage.name, startedAt: created.summary.createdAt, code: readings.map(toCodeState) });
     return created.summary;
   }
@@ -470,7 +473,7 @@ export class StageRunner {
         const masters = this.#changeMasters(scope.id, files.name);
         const found = masters.find((session) => !session.archivedAt) ?? masters[0] ?? null;
         if (found?.archivedAt) {
-          this.#deps.archive?.(found.id, false);
+          this.#deps.archive?.(found.id, false, 'system:reconcile');
           return this.#changeMasters(scope.id, files.name)[0] ?? found;
         }
         return found;
@@ -534,7 +537,7 @@ export class StageRunner {
     // Only changes the folder did not have the last time it was read count as new; before that is known, a name has to extend the other.
     const appeared = before ? fresh.filter((name) => !before.has(name)) : fresh;
     for (const { from, to } of pairRenames(gone, appeared, !!before)) {
-      for (const session of all.filter((item) => item.openspec!.change === to)) this.#deps.archive?.(session.id, true);
+      for (const session of all.filter((item) => item.openspec!.change === to)) this.#deps.archive?.(session.id, true, 'system:reconcile');
       this.#deps.rebind(scopeId, from, to);
     }
   }
@@ -651,7 +654,7 @@ export class StageRunner {
     if (!this.#deps.archive) return [];
     const sessions = this.#deps.sessions.summaries().filter((session) => session.scopeId === scopeId);
     const ids = supersededSessions(sessions, change, stages);
-    for (const id of ids) this.#deps.archive(id, true);
+    for (const id of ids) this.#deps.archive(id, true, 'system:stage-superseded');
     return ids;
   }
 

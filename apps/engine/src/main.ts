@@ -1022,7 +1022,7 @@ async function main(): Promise<void> {
       return { ok: true };
     })
     .post('/api/sessions/:id/archive', async ({ params, body }) => {
-      await sessions.archive(params.id, jsonBody<{ archived: boolean }>(body).archived !== false);
+      await sessions.archive(params.id, jsonBody<{ archived: boolean }>(body).archived !== false, { why: 'user' });
       return { ok: true };
     })
     .delete('/api/sessions/:id', async ({ params }) => {

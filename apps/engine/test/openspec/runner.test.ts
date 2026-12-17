@@ -55,7 +55,11 @@ function makeRunner(options: { failCreate?: boolean; settings?: Record<string, u
     branch: async () => 'feature/harden-auth',
     envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
     reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
-    archive: (id) => { archived.push(id); },
+    archive: (id, isArchived) => {
+      archived.push(id);
+      const session = sessions.find((item) => item.id === id);
+      if (session) session.archivedAt = isArchived ? '2026-12-02T00:00:00Z' : null;
+    },
   });
 }
 
@@ -153,6 +157,23 @@ describe('StageRunner.start', () => {
     sessions.forEach((session) => { session.state = 'idle'; });
     await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
     expect(created[2]!.skills).toEqual([]);
+  });
+
+  it('archives the older finished run of a stage only when a newer run of that stage starts', async () => {
+    // Finishing archives nothing: the run stays in the rail until something replaces it.
+    await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
+    sessions.forEach((session) => { session.state = 'idle'; });
+    expect(archived).toEqual([]);
+    // A newer Apply starts: the older finished one goes, the newest stays visible.
+    await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
+    expect(archived).toEqual(['s1']);
+    expect(sessions.filter((session) => !session.archivedAt).map((session) => session.id)).toEqual(['s2']);
+    // Nothing newer after it: the newest run of the stage is kept, however long it has been finished.
+    sessions.forEach((session) => { session.state = 'idle'; });
+    expect(sessions.filter((session) => !session.archivedAt).map((session) => session.id)).toEqual(['s2']);
+    // A run of another stage of the same change is not touched by a start of this one.
+    await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
+    expect(archived).toEqual(['s1']);
   });
 
   it('refuses a clash or a closed gate with 409 and the reason', async () => {
@@ -265,13 +286,15 @@ describe('StageRunner.start: a check replaces the finished runs of the same chec
     expect(archived.sort()).toEqual(['old-error', 'old-idle']);
   });
 
-  it('leaves the older sessions alone when the new one cannot start, and archives nothing for other stages', async () => {
+  it('leaves the older sessions alone when the new one cannot start, and only the same stage replaces them', async () => {
     sessions.push(tagged('old-idle', 'Code review', 'idle'), tagged('applied', 'Apply', 'idle'));
     const failing = makeRunner({ failCreate: true });
     await failing.start(scope, root, schema(), 'harden-auth', 'Code review').catch(() => undefined);
     expect(archived).toEqual([]);
+    // A start of Apply replaces the finished Apply of this change, and leaves the Code review alone.
     await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
-    expect(archived).toEqual([]);
+    expect(archived).toEqual(['applied']);
+    expect(sessions.find((session) => session.id === 'old-idle')?.archivedAt).toBeUndefined();
   });
 });
 

@@ -280,6 +280,8 @@ export interface SessionRecord {
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;
+  /** Who archived it: `user`, `agent`, or `system:<the rule>`; kept so a mystery archive can be read back. */
+  archivedWhy?: string;
   costUsd: number;
   /** AI credits the Copilot CLI reported for this session; unset on other backends. */
   credits?: number | null;
@@ -5852,13 +5854,16 @@ export class SessionHost {
    * always kept: only the app itself (`system`: a change master follows its
    * change) may archive one.
    */
-  async archive(sessionId: string, archived: boolean, options: { system?: boolean } = {}): Promise<void> {
+  async archive(sessionId: string, archived: boolean, options: { system?: boolean; why?: string } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (archived && !options.system && leadRole(record)) throw fail(LEAD_KEPT, 409);
     if (!archived === !record.archivedAt) return;
     record.archivedAt = archived ? nowIso() : null;
+    // Who put it away, kept with the record: an unexplained archive costs a report like this one to find again.
+    record.archivedWhy = archived ? options.why ?? 'caller' : undefined;
     record.updatedAt = nowIso();
+    if (archived) console.debug(`[sessions] archived ${record.id} (${record.archivedWhy})`);
     this.#save();
     this.#publishSummary(record);
     if (archived) {
@@ -6303,7 +6308,7 @@ export class SessionHost {
               outcome.refused.push({ id, reason });
               continue;
             }
-            await this.archive(id, true);
+            await this.archive(id, true, { why: 'agent' });
             outcome.archived.push(id);
           }
           return outcome;
