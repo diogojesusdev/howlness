@@ -32,6 +32,7 @@ import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPr
 import { rootLabel, toolShowsRoot } from '../toolText';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
+import SecretCard from './SecretCard.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import BackendSwitchDialog from './BackendSwitchDialog.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
@@ -188,6 +189,7 @@ const folded = $derived.by(() => {
   const timeline = cutoff
     ? conversation.filter((item) => item.at > cutoff
       || (item.kind === 'question' && !item.question.answeredAt)
+      || (item.kind === 'secret' && !item.request.answeredAt)
       || (item.kind === 'approval' && !item.approval.decision))
     : conversation;
   const shown = timeline.filter((item) => !isQuietItem(item, density));
@@ -219,6 +221,14 @@ const pendingAsk = $derived.by(() => {
   return null;
 });
 const pendingAskIds = $derived(new Set((pendingAsk ?? []).map((question) => question.id)));
+/** The secret request the agent is waiting on, drawn above the composer like a question. */
+const pendingSecret = $derived.by(() => {
+  for (let index = visibleTimeline.length - 1; index >= 0; index -= 1) {
+    const item = visibleTimeline[index];
+    if (item.kind === 'secret' && !item.request.answeredAt && !item.request.dismissedAt) return item.request;
+  }
+  return null;
+});
 /**
  * The thread draws one card per ask_user call: `askFor` gives an item's questions (its whole batch),
  * and `askSkip` holds the later items of a batch, which that same card already shows.
@@ -1667,6 +1677,10 @@ const kindLabel = $derived(session && !lead && !stage
                   onDismiss={async () => { await store.abort(); }} />
               {/key}
             {/if}
+          {:else if item.kind === 'secret' && item.request.id !== pendingSecret?.id}
+            <SecretCard request={item.request}
+              onSubmit={(values) => store.answerSecrets(item.request.id, values)}
+              onDismiss={async () => { await store.abort(); }} />
           {:else if item.kind === 'approval'}
             <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
           {:else if item.kind === 'subagent'}
@@ -1831,6 +1845,15 @@ const kindLabel = $derived(session && !lead && !stage
             onSave={(answers) => store.saveAnswers(answers)}
             onSubmit={(answers) => store.submitAnswers(answers)}
             onDecide={() => store.decideQuestions(pendingAsk)}
+            onDismiss={async () => { await store.abort(); }} />
+        {/key}
+      </div>
+    {/if}
+    {#if pendingSecret}
+      <div class="hl-ask-pinned">
+        {#key `${session?.id ?? ''}:${pendingSecret.id}`}
+          <SecretCard request={pendingSecret}
+            onSubmit={(values) => store.answerSecrets(pendingSecret.id, values)}
             onDismiss={async () => { await store.abort(); }} />
         {/key}
       </div>

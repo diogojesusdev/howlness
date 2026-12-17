@@ -59,6 +59,15 @@ async function chat(id: string): Promise<{
     batchTotal?: number | null;
     draftAnswer?: string | null;
   }>;
+  secrets: Array<{
+    id: string;
+    ref: string;
+    entries: Array<{ name: string; description: string; existingAt?: string | null }>;
+    answeredAt?: string | null;
+    dismissedAt?: string | null;
+    saved?: string[];
+    skipped?: string[];
+  }>;
   queue: Array<{ id: string; text: string; clientId?: string; attachments?: Array<{ id: string; number?: number; name: string }> }>;
   steering: string[];
   plan: {
@@ -309,6 +318,50 @@ describe('engine and chat flows (mock provider)', () => {
       return data.questions.find((item) => item.id === question.id && item.answeredAt) ?? null;
     });
     expect(answered.answer).toBe('The focused change');
+  }, 60_000);
+
+  it('asks for a secret, stores it in the workspace and keeps the value out of the chat', async () => {
+    const scope = await createScope('secret-ask');
+    const session = await createSession(
+      '[call ask_user_secret {"secrets":[{"name":"e2e test password","description":"Test login password for the E2E check"}]}] Ask me for the test login',
+      {},
+      scope,
+    );
+    const pending = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.secrets.find((item) => !item.answeredAt && !item.dismissedAt) ?? null;
+    });
+    expect(pending.entries).toEqual([{ name: 'E2E_TEST_PASSWORD', description: 'Test login password for the E2E check' }]);
+    expect(pending.ref).toMatch(/^S-/);
+    const value = 's3cret-test-value-42';
+    await harness.api('POST', `/api/sessions/${session.id}/secrets/answer`, {
+      requestId: pending.id,
+      values: [{ name: 'E2E_TEST_PASSWORD', value }],
+    });
+    const tool = await waitForItem(harness, session.id, (item) => item.kind === 'tool' && item.name === 'ask_user_secret' && item.resultText !== undefined);
+    expect(tool.resultText).toContain('E2E_TEST_PASSWORD');
+    expect(tool.resultText).not.toContain(value);
+    const settled = await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.secrets.find((item) => item.answeredAt) ?? null;
+    });
+    expect(settled.saved).toEqual(['E2E_TEST_PASSWORD']);
+    expect(settled.skipped).toEqual([]);
+    // In the workspace's secrets for the user's eyes; never in the chat, the session files or the transcript.
+    const state = await harness.api<{ secrets: Array<{ name: string }> }>('GET', `/api/secrets?scope=${scope}`);
+    expect(state.secrets.map((item) => item.name)).toContain('E2E_TEST_PASSWORD');
+    expect(await harness.api<{ value: string }>('GET', `/api/secrets/E2E_TEST_PASSWORD/value?scope=${scope}`)).toEqual({ value });
+    expect(JSON.stringify(await chat(session.id))).not.toContain(value);
+    const offending: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of fs.readdirSync(dir)) {
+        const full = path.join(dir, name);
+        if (fs.statSync(full).isDirectory()) walk(full);
+        else if (fs.readFileSync(full, 'utf8').includes(value)) offending.push(full);
+      }
+    };
+    walk(path.join(harness.dataDir, 'sessions'));
+    expect(offending).toEqual([]);
   }, 60_000);
 
   it('asks a batch of questions and hands the agent one result when it is submitted', async () => {

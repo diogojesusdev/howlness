@@ -24,6 +24,8 @@ describe('notifyTitle', () => {
 
   it('keeps the generic titles for untagged or unknown sessions', () => {
     expect(notifyTitle('question', session({ id: 'p' }))).toBe('howlness — question for you');
+    expect(notifyTitle('secret', session({ id: 'p' }))).toBe('howlness — secret needed');
+    expect(notifyTitle('secret', session({ id: 's1', openspec: { change: 'harden-auth', stage: 'Review' } }))).toBe('howlness — harden-auth · Review needs you');
     expect(notifyTitle('approval', null)).toBe('howlness — approval needed');
     expect(notifyTitle('finished', undefined)).toBe('howlness — turn finished');
   });

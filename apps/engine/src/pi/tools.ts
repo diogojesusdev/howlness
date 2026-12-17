@@ -283,8 +283,29 @@ export interface AskUserRequest {
   ask?: 'user' | 'parent';
 }
 
+/** One secret the session asks the user for: the name it is stored under and what it is for. */
+export interface SecretAskInput {
+  name: string;
+  description: string;
+}
+
+/** What ask_user_secret asks: secrets the user types into a card and the engine stores for the workspace. */
+export interface AskSecretRequest {
+  entries: SecretAskInput[];
+}
+
+/** The tool result of ask_user_secret: only the names, never a value. */
+export interface AskSecretReply {
+  text: string;
+}
+
 export interface ToolHost extends ToolHostExtensions {
   askUser(input: AskUserRequest, signal?: AbortSignal): Promise<AskUserReply>;
+  /**
+   * Ask the user for secrets stored in the workspace. The user types them in a card; the
+   * engine saves them in the workspace's secrets and the tool result names them, never values.
+   */
+  askSecret(input: AskSecretRequest, signal?: AbortSignal): Promise<AskSecretReply>;
   /**
    * The session that started this one (a sub-agent's parent, or the session that launched
    * it), when one may ask it instead of the user (ask_user with ask="parent").
@@ -319,6 +340,8 @@ const schema = (properties: Record<string, unknown>, required: string[] = []) =>
 
 /** How many questions one ask_user call may put to the user at once. */
 const MAX_ASK_QUESTIONS = 4;
+/** How many secrets one ask_user_secret call may ask for at once. */
+const MAX_ASK_SECRETS = 5;
 
 /** One question of a call, from the batch `questions` or from the lone `question` a single call asks. */
 function askQuestion(raw: any): AskUserQuestion | null {
@@ -424,6 +447,54 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           ],
           details: {},
         };
+      },
+    },
+    {
+      name: 'ask_user_secret',
+      label: 'Ask the user for a secret',
+      // The turn must stop here, like ask_user: nothing else runs while the user types the secret.
+      executionMode: 'sequential',
+      description:
+        'Ask the user to provide one or more secrets (a password, a token, a test login) without the value ever reaching you. '
+        + 'The user types them in a card; the engine stores them in this workspace\'s secrets under the names you give and the tool '
+        + 'result only confirms which names are saved. Use them in shell commands as $NAME (or $env:NAME), never ask the user to '
+        + 'paste a secret into the chat. Ask for up to 5 at once, each with a short description saying what it is for.',
+      promptSnippet: 'ask_user_secret: ask the user for secrets (stored in the workspace; you never see the values).',
+      promptGuidelines: [
+        'Use ask_user_secret when you need a secret (a login, a token, a password): the user types it, you only ever get the name.',
+        'Never ask the user to paste a secret into the chat; call ask_user_secret instead.',
+      ],
+      parameters: schema({
+        secrets: {
+          type: 'array',
+          description: 'The secrets you need: a name (capital letters, digits and "_") and what each is for.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'The secret name as an environment variable, e.g. E2E_TEST_PASSWORD.' },
+              description: { type: 'string', description: 'What it is for and where it is used, one sentence.' },
+            },
+            required: ['name', 'description'],
+          },
+        },
+      }, ['secrets']),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        const raw = Array.isArray(params.secrets) ? params.secrets : [];
+        const entries = raw
+          .slice(0, MAX_ASK_SECRETS)
+          .map((item: any) => ({
+            name: typeof item?.name === 'string' ? item.name.trim() : '',
+            description: typeof item?.description === 'string' ? item.description.trim() : '',
+          }))
+          .filter((item: { name: string }) => item.name);
+        if (!entries.length) return text('Not asked: give 1–5 secrets, each with a name and a description, then call ask_user_secret again.');
+        const capped = raw.length > MAX_ASK_SECRETS;
+        try {
+          const reply = await host.askSecret({ entries }, signal);
+          return text(capped ? `${reply.text}\n\nAn ask_user_secret call asks at most ${MAX_ASK_SECRETS} secrets: the rest were not asked.` : reply.text);
+        } catch (error) {
+          return text(`Not asked: ${error instanceof Error ? error.message : String(error)}`);
+        }
       },
     },
     ...(host.answerQuestion

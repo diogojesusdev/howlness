@@ -6,10 +6,11 @@ import type { SessionSummary } from '@howlness/protocol';
  * so the notification is actionable without opening the app; other sessions
  * keep the generic titles. Pure, so it is unit-tested.
  */
-export type NotifyKind = 'question' | 'approval' | 'finished';
+export type NotifyKind = 'question' | 'secret' | 'approval' | 'finished';
 
 const GENERIC: Record<NotifyKind, string> = {
   question: 'howlness — question for you',
+  secret: 'howlness — secret needed',
   approval: 'howlness — approval needed',
   finished: 'howlness — turn finished',
 };

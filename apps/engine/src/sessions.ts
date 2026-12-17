@@ -31,6 +31,7 @@ import type {
   RequestSettings,
   RequestUsage,
   Scope,
+  SecretRequest,
   SessionKind,
   SessionMetrics,
   SessionMode,
@@ -73,7 +74,7 @@ import { safeJoin } from './files.js';
 import { notesForSession } from './notes.js';
 import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type HandoffSource } from './handoff.js';
 import { previousConversation } from './recap.js';
-import type { SecretStore } from './secrets.js';
+import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
@@ -89,6 +90,8 @@ import { classify, permissionExtension, type PermissionRequest } from './pi/perm
 import {
   createCustomTools,
   type ArchiveOutcome,
+  type AskSecretReply,
+  type AskSecretRequest,
   type AskUserReply,
   type AskUserRequest,
   type MessageDelivery,
@@ -315,6 +318,8 @@ function numberedAttachments(attachments: AttachmentRef[]): RefAttachment[] {
 
 interface SessionMeta {
   questions: Question[];
+  /** Secret requests of this session: names and what they are for, never a value. */
+  secrets: SecretRequest[];
   approvals: Approval[];
   subagents: SubagentInfo[];
   /** Messages waiting for the current turn to end, in the user's order. */
@@ -346,6 +351,12 @@ interface PendingQuestion {
   resolve: (reply: AskUserReply) => void;
   /** The caller wants the plain answer (elicitation), not the tool-result wrapper. */
   raw?: boolean;
+}
+
+/** A secret request waiting for the user: the request (names only) and the call it resolves. */
+interface PendingSecret {
+  request: SecretRequest;
+  resolve: (reply: AskSecretReply) => void;
 }
 
 interface LiveSession {
@@ -383,6 +394,8 @@ interface LiveSession {
    * (a batch) share `resolve`, so the tool call settles once when the batch is submitted.
    */
   questions: Map<string, PendingQuestion>;
+  /** The secret requests waiting for the user, by request id. */
+  secrets: Map<string, PendingSecret>;
   approvals: Map<string, { approval: Approval; resolve: (decision: ApprovalDecision) => void }>;
   unsubscribe: () => void;
   meta: SessionMeta;
@@ -845,7 +858,9 @@ export class SessionHost {
     this.#bootInterrupted = [...wasLive];
     for (const record of settleDead) {
       const meta = this.#meta(record);
-      if (meta.questions.some((item) => !item.answeredAt && !item.dismissedAt) || meta.approvals.some((item) => !item.decision)) {
+      if (meta.questions.some((item) => !item.answeredAt && !item.dismissedAt)
+        || meta.secrets.some((item) => !item.answeredAt && !item.dismissedAt)
+        || meta.approvals.some((item) => !item.decision)) {
         this.#settleWaiting(record, meta, nowIso());
       }
       // Tool calls a dead turn left open would count up forever: close them at the moment of the restart.
@@ -932,6 +947,7 @@ export class SessionHost {
     const legacyIds = new Set(legacy.map((item) => item.id));
     const meta: SessionMeta = {
       questions: stored.questions ?? [],
+      secrets: stored.secrets ?? [],
       approvals: stored.approvals ?? [],
       subagents: stored.subagents ?? [],
       queue: legacy.length ? queue.filter((item) => !isSessionDelivery(item)) : queue,
@@ -1426,6 +1442,7 @@ export class SessionHost {
     const live = this.#live.get(record.id);
     const meta = live?.meta ?? this.#meta(record);
     const pendingQuestions = meta.questions.filter((question) => !question.answeredAt && !question.dismissedAt).length;
+    const pendingSecrets = meta.secrets.filter((request) => !request.answeredAt && !request.dismissedAt).length;
     const pendingApprovals = meta.approvals.filter((approval) => !approval.decision).length;
     // A question the user is not asked: it went to the session that started this one, which answers it.
     const openQuestion = meta.questions.find((question) => !question.answeredAt && !question.dismissedAt);
@@ -1483,7 +1500,7 @@ export class SessionHost {
       ...(record.lastResult ? { lastResult: record.lastResult } : {}),
       ...(record.requestAt ? { requestAt: record.requestAt } : {}),
       ...(record.mcp?.length ? { mcp: record.mcp } : {}),
-      hasQuestions: pendingQuestions + pendingApprovals > 0,
+      hasQuestions: pendingQuestions + pendingSecrets + pendingApprovals > 0,
       ...(pendingApprovals > 0 ? { awaitsApproval: true } : {}),
       ...(questionFor ? { questionFor } : {}),
       ...this.#contactField(record),
@@ -1632,6 +1649,7 @@ export class SessionHost {
       items,
       metrics,
       questions: meta.questions,
+      secrets: meta.secrets,
       approvals: meta.approvals.filter((approval) => !approval.decision),
       subagents: meta.subagents,
       queue: meta.queue,
@@ -1833,7 +1851,7 @@ export class SessionHost {
     // A session created with skills (from its preset, or an orchestrator) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
+    this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
 
     let live: LiveSession;
     try {
@@ -1965,7 +1983,7 @@ export class SessionHost {
     if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
     this.#records.set(record.id, record);
     this.#timeline.seed(record.id, data.items);
-    this.#saveMeta(record, { questions: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
+    this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
     this.#save();
     this.#publishSummary(record);
     return this.summary(record);
@@ -2135,6 +2153,7 @@ export class SessionHost {
       sessionAllowed,
       taint,
       questions: new Map(),
+      secrets: new Map(),
       approvals: new Map(),
       unsubscribe: () => undefined,
       meta,
@@ -2208,6 +2227,7 @@ export class SessionHost {
         return state;
       })(),
       questions: new Map(),
+      secrets: new Map(),
       approvals: new Map(),
       unsubscribe: () => undefined,
       meta,
@@ -2617,6 +2637,7 @@ export class SessionHost {
     }
     const meta = open?.meta ?? this.#meta(record);
     if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt)
+      || meta.secrets.some((request) => !request.answeredAt && !request.dismissedAt)
       || meta.approvals.some((approval) => !approval.decision)) {
       throw fail('Answer or dismiss the pending question or approval before moving this session to another backend.', 409);
     }
@@ -2969,7 +2990,9 @@ export class SessionHost {
     const running = this.#live.get(sessionId);
     if (running?.running || running?.starting) throw fail('Stop the running turn before rewinding.', 409);
     const { meta } = this.#metaOf(sessionId);
-    if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt) || meta.approvals.some((approval) => !approval.decision)) {
+    if (meta.questions.some((question) => !question.answeredAt && !question.dismissedAt)
+      || meta.secrets.some((request) => !request.answeredAt && !request.dismissedAt)
+      || meta.approvals.some((approval) => !approval.decision)) {
       throw fail('Answer or dismiss the pending question or approval before rewinding.', 409);
     }
     const items = this.#timeline.list(sessionId);
@@ -3802,10 +3825,11 @@ export class SessionHost {
     const turn = this.#endTurn(live, aborted ? 'aborted' : 'done');
     const quiet = live.silentPlanTurn || (!aborted && (live.notificationReply || turn?.from === 'internal')
       && (!live.lastText.trim() || isQuietReply(live.lastText))
-      && !live.questions.size && !live.approvals.size && !live.turnWork?.offeredNextSteps);
+      && !live.questions.size && !live.secrets.size && !live.approvals.size && !live.turnWork?.offeredNextSteps);
     // A turn that is over cannot receive an answer: never leave its cards (and the locked composer) open.
-    if (live.questions.size || live.approvals.size) {
+    if (live.questions.size || live.secrets.size || live.approvals.size) {
       live.questions.clear();
+      live.secrets.clear();
       live.approvals.clear();
     }
     this.#settleWaiting(live.record, live.meta, nowIso());
@@ -3974,8 +3998,10 @@ export class SessionHost {
   /** Whether the agent asked the user something and is waiting: no reminder goes into that wait. */
   #waitingForUser(live: LiveSession): boolean {
     return live.questions.size > 0
+      || live.secrets.size > 0
       || live.approvals.size > 0
       || live.meta.questions.some((question) => !question.answeredAt && !question.dismissedAt)
+      || live.meta.secrets.some((request) => !request.answeredAt && !request.dismissedAt)
       || live.meta.approvals.some((approval) => !approval.decision);
   }
 
@@ -4054,6 +4080,7 @@ export class SessionHost {
     live.runId = null;
     this.#endTurn(live, 'error', message);
     live.questions.clear();
+    live.secrets.clear();
     live.approvals.clear();
     this.#settleWaiting(live.record, live.meta, nowIso());
     live.record.state = 'error';
@@ -4107,6 +4134,10 @@ export class SessionHost {
       pending.resolve({ text: 'The user dismissed the question and stopped the turn.', images: [] });
     }
     live.questions.clear();
+    for (const [, pending] of live.secrets) {
+      pending.resolve({ text: 'The user dismissed the secret request and stopped the turn.' });
+    }
+    live.secrets.clear();
     for (const [, pending] of live.approvals) {
       pending.resolve('deny');
     }
@@ -4155,6 +4186,11 @@ export class SessionHost {
       question.dismissedAt = at;
       this.#timeline.replace(record.id, { kind: 'question', id: `q_${question.id}`, at: question.createdAt, question });
       this.#hub.publish({ type: 'question.dismissed', sessionId: record.id, questionId: question.id });
+    }
+    for (const request of meta.secrets.filter((item) => !item.answeredAt && !item.dismissedAt)) {
+      request.dismissedAt = at;
+      this.#timeline.replace(record.id, { kind: 'secret', id: `s_${request.id}`, at: request.createdAt, request });
+      this.#hub.publish({ type: 'secret.dismissed', sessionId: record.id, requestId: request.id });
     }
     for (const approval of meta.approvals.filter((item) => !item.decision)) {
       approval.decision = 'deny';
@@ -5259,6 +5295,99 @@ export class SessionHost {
     });
   }
 
+  // ---------- secrets ----------
+
+  /**
+   * The `ask_user_secret` tool: asks the user for secrets in a card. The request carries names and
+   * what each is for, never a value; the user types the values in the app, the engine stores them
+   * in the workspace's secrets, and only the names come back (see answerSecrets).
+   */
+  async askSecret(live: LiveSession, input: AskSecretRequest, options: { signal?: AbortSignal } = {}): Promise<AskSecretReply> {
+    const raw = input.entries ?? [];
+    const entries: SecretRequest['entries'] = [];
+    const seen = new Set<string>();
+    for (const item of raw) {
+      const name = normalizeSecretName(item.name);
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const description = (item.description ?? '').trim();
+      if (!description) throw fail(`${name} needs a short description of what it is for`, 400);
+      const existing = this.#secrets.list(live.record.scopeId).find((secret) => secret.name === name);
+      entries.push({ name, description, ...(existing ? { existingAt: existing.updatedAt } : {}) });
+    }
+    if (!entries.length) throw fail('a secret request needs at least one secret', 400);
+    const request: SecretRequest = {
+      id: shortId('s'),
+      sessionId: live.record.id,
+      ref: `S-${shortId('r').slice(2, 8)}`,
+      entries,
+      createdAt: nowIso(),
+      answeredAt: null,
+    };
+    // No timeout: the turn waits for the user's card; stopping the turn settles it (abort / #settleWaiting).
+    return new Promise<AskSecretReply>((resolve) => {
+      let settled = false;
+      const settle = (reply: AskSecretReply) => {
+        if (settled) return;
+        settled = true;
+        live.secrets.delete(request.id);
+        resolve(reply);
+      };
+      live.secrets.set(request.id, { request, resolve: settle });
+      live.meta.secrets.push(request);
+      this.#timeline.append(live.record.id, { kind: 'secret', id: `s_${request.id}`, at: request.createdAt, request });
+      this.#hub.publish({ type: 'secret.asked', sessionId: live.record.id, request });
+      this.#saveMeta(live.record, live.meta);
+      live.record.state = 'needs';
+      live.record.updatedAt = nowIso();
+      this.#save();
+      this.#publishSummary(live.record);
+      options.signal?.addEventListener('abort', () => settle({ text: 'The user stopped the turn before saving the secrets.' }), { once: true });
+    });
+  }
+
+  /**
+   * The user submitted the secret card: values for the entries they filled (an empty or missing
+   * value skips that secret; an existing one left blank is kept). Values go straight into the
+   * workspace's SecretStore and are never written to the meta, the timeline or the event.
+   */
+  async answerSecrets(sessionId: string, requestId: string, values: Array<{ name: string; value: string }>): Promise<void> {
+    const live = this.#live.get(sessionId);
+    if (!live) throw fail('session is not open', 409);
+    const pending = live.secrets.get(requestId);
+    if (!pending) throw fail('that secret request is not waiting for an answer', 409);
+    const given = new Map<string, string>();
+    for (const item of values ?? []) {
+      const name = String(item?.name ?? '').trim().toUpperCase();
+      const value = typeof item?.value === 'string' ? item.value : '';
+      if (name && value.trim()) given.set(name, value);
+    }
+    const saved: string[] = [];
+    const skipped: string[] = [];
+    for (const entry of pending.request.entries) {
+      const value = given.get(entry.name);
+      if (value !== undefined) {
+        this.#secrets.set(entry.name, value, live.record.scopeId);
+        saved.push(entry.name);
+      } else if (entry.existingAt) {
+        saved.push(entry.name);
+      } else {
+        skipped.push(entry.name);
+      }
+    }
+    const at = nowIso();
+    const request: SecretRequest = { ...pending.request, answeredAt: at, saved, skipped };
+    live.meta.secrets = live.meta.secrets.map((item) => (item.id === request.id ? request : item));
+    this.#timeline.replace(live.record.id, { kind: 'secret', id: `s_${request.id}`, at: request.createdAt, request });
+    this.#hub.publish({ type: 'secret.answered', sessionId: live.record.id, requestId: request.id, saved, skipped });
+    this.#saveMeta(live.record, live.meta);
+    live.record.state = 'running';
+    live.record.updatedAt = at;
+    this.#save();
+    this.#publishSummary(live.record);
+    pending.resolve({ text: secretReplyText(request) });
+  }
+
   /**
    * The session that started `record` (its sub-agent parent, or the session that
    * launched it) and can answer its questions now, or null when only the user can:
@@ -6182,6 +6311,7 @@ export class SessionHost {
           });
         });
       },
+      askSecret: (input, signal) => this.askSecret(getLive(), input, { signal }),
       openspecContext: () => ({ enabled: !!record.openspec || !!scope()?.openspec, change: record.openspec?.change ?? null }),
       sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
       capabilities: {
@@ -6810,8 +6940,23 @@ const secretsGuidance = (names: string[]): string =>
   `The user stored these secrets in the app: ${names.map((name) => `\`${name}\``).join(', ')}. `
   + 'They are in the environment of your shell commands (`$NAME` in bash, `$env:NAME` in PowerShell). '
   + 'You never see their values and must not try to: never print, echo, log, write to a file or send them anywhere other than '
-  + 'the service the user asked you to call. If you need a secret that is not in this list, tell the user to add it with the '
-  + 'key button next to the message box, and never ask them to paste it in the chat.';
+  + 'the service the user asked you to call. If you need a secret that is not in this list, call `ask_user_secret`: the user '
+  + 'types it in a card, the engine stores it in this workspace\'s secrets, and you get only the name. Never ask the user to paste '
+  + 'a secret into the chat.';
+
+/** What the agent hears after the user saved secrets: the names and how to use them, never a value. */
+const secretReplyText = (request: SecretRequest): string => {
+  const saved = request.saved ?? [];
+  const skipped = request.skipped ?? [];
+  const parts: string[] = [];
+  if (saved.length) {
+    parts.push(`In this workspace's secrets now: ${saved.map((name) => `\`${name}\``).join(', ')}. `
+      + 'The value is in the environment of your shell commands (`$NAME` in bash, `$env:NAME` in PowerShell). '
+      + 'You never see it and must not try to: never print, echo, log, write it to a file or send it anywhere other than the service it is for.');
+  }
+  if (skipped.length) parts.push(`Not saved (the user left it empty): ${skipped.map((name) => `\`${name}\``).join(', ')}.`);
+  return parts.join(' ') || 'No secrets were saved.';
+};
 
 /**
  * The user's enabled MCP servers in the ACP `session/new` shape. Copilot CLI

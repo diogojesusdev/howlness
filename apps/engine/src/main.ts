@@ -1011,6 +1011,16 @@ async function main(): Promise<void> {
       await sessions.answerBatch(params.id, input.answers ?? [], { submit: input.submit === true });
       return { ok: true };
     })
+    // The secret card: values typed by the user go straight into the workspace's SecretStore;
+    // only the names are echoed back and kept (the request body is never logged).
+    .post('/api/sessions/:id/secrets/answer', async ({ params, body }) => {
+      const input = jsonBody<{ requestId?: string; values?: Array<{ name?: string; value?: string }> }>(body);
+      const values = (Array.isArray(input.values) ? input.values : [])
+        .filter((item): item is { name?: string; value?: string } => !!item && typeof item === 'object')
+        .map((item) => ({ name: String(item.name ?? ''), value: String(item.value ?? '') }));
+      await sessions.answerSecrets(params.id, String(input.requestId ?? ''), values);
+      return { ok: true };
+    })
     .post('/api/sessions/:id/approval', ({ params, body }) => {
       const input = jsonBody<{ approvalId: string; decision: ApprovalDecision }>(body);
       sessions.decide(params.id, input.approvalId, input.decision);

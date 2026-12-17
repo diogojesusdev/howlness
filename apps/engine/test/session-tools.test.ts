@@ -48,6 +48,31 @@ describe('session tools', () => {
     expect(findTool(createCustomTools(makeHost()), 'ask_user').executionMode).toBe('sequential');
   });
 
+  it('runs ask_user_secret alone and hands the names and descriptions to the host, capping the batch at five', async () => {
+    const asked: Array<{ entries: Array<{ name: string; description: string }> }> = [];
+    const host: ToolHost = {
+      ...makeHost(),
+      askSecret: async (input) => {
+        asked.push(input);
+        return { text: 'In this workspace\'s secrets now: `E2E_TEST_PASSWORD`.' };
+      },
+    };
+    const tool = findTool(createCustomTools(host), 'ask_user_secret');
+    expect(tool.executionMode).toBe('sequential');
+    expect(tool.description).toContain('never ask the user to paste a secret into the chat');
+    const entries = Array.from({ length: 6 }, (_, index) => ({ name: `SECRET_${index}`, description: `secret ${index}` }));
+    const reply = outputOf(await tool.execute('c', { secrets: entries }));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.entries).toEqual(entries.slice(0, 5));
+    expect(reply).toContain('In this workspace\'s secrets now: `E2E_TEST_PASSWORD`.');
+    expect(reply).toContain('at most 5 secrets');
+    expect(outputOf(await tool.execute('c2', { secrets: [] }))).toContain('Not asked');
+    expect(outputOf(await tool.execute('c3', { secrets: [{ name: '  ', description: 'x' }] }))).toContain('Not asked');
+    const refusing: ToolHost = { ...makeHost(), askSecret: async () => { throw new Error('TOKEN needs a short description of what it is for'); } };
+    expect(outputOf(await findTool(createCustomTools(refusing), 'ask_user_secret').execute('c4', { secrets: [{ name: 'TOKEN', description: '' }] })))
+      .toContain('Not asked: TOKEN needs a short description');
+  });
+
   describe('who a question goes to', () => {
     it('names the session that started this one and passes ask=parent through', async () => {
       const asked: Array<Record<string, unknown>> = [];

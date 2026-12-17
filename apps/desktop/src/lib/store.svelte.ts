@@ -46,6 +46,7 @@ import type {
   PostedReviewComment,
   RunState,
   Scope,
+  SecretRequest,
   ScopeCapabilities,
   ScopeCapabilityRequest,
   ScopeCapabilityResult,
@@ -114,6 +115,7 @@ interface ChatSnapshot {
   timeline: TimelineItem[];
   metrics: SessionMetrics;
   questions: Question[];
+  secrets: SecretRequest[];
   approvals: Approval[];
   subagents: SubagentInfo[];
   queueItems: QueuedMessage[];
@@ -205,6 +207,8 @@ class Store {
   timeline = $state<TimelineItem[]>([]);
   metrics = $state<SessionMetrics>({ ...EMPTY_METRICS });
   questions = $state<Question[]>([]);
+  /** Secret requests waiting for the user (names and what they are for; never a value). */
+  secrets = $state<SecretRequest[]>([]);
   approvals = $state<Approval[]>([]);
   subagents = $state<SubagentInfo[]>([]);
   streaming = $state<{ text: string; thinking: string }>({ text: '', thinking: '' });
@@ -625,6 +629,7 @@ class Store {
         if (isSelected) {
           this.streaming = { text: '', thinking: '' };
           this.questions = [];
+          this.secrets = [];
           this.approvals = [];
         }
         this.applyTray();
@@ -781,6 +786,41 @@ class Store {
         this.questions = this.questions.filter((q) => q.id !== event.questionId);
         const item = this.timeline.find((entry) => entry.kind === 'question' && entry.question.id === event.questionId);
         if (item && item.kind === 'question') item.question.dismissedAt = event.at;
+        return;
+      }
+      case 'secret.asked': {
+        if (isSelected) {
+          this.secrets = [...this.secrets.filter((request) => request.id !== event.request.id), event.request];
+          this.appendItem({ kind: 'secret', id: `s_${event.request.id}`, at: event.at, request: event.request });
+        }
+        const session = this.session(event.sessionId);
+        if (session) {
+          session.state = 'needs';
+          session.hasQuestions = true;
+          session.awaitsApproval = false;
+        }
+        this.applyTray();
+        const names = event.request.entries.map((entry) => entry.name).join(', ');
+        this.#notify(event.sessionId, notifyTitle('secret', session), names.slice(0, 200), true);
+        return;
+      }
+      case 'secret.answered': {
+        const apply = (request: SecretRequest) => {
+          request.answeredAt = event.at;
+          request.saved = event.saved;
+          request.skipped = event.skipped;
+        };
+        const request = this.secrets.find((item) => item.id === event.requestId);
+        if (request) apply(request);
+        this.secrets = this.secrets.filter((item) => item.id !== event.requestId);
+        const item = this.timeline.find((entry) => entry.kind === 'secret' && entry.request.id === event.requestId);
+        if (item && item.kind === 'secret') apply(item.request);
+        return;
+      }
+      case 'secret.dismissed': {
+        this.secrets = this.secrets.filter((item) => item.id !== event.requestId);
+        const item = this.timeline.find((entry) => entry.kind === 'secret' && entry.request.id === event.requestId);
+        if (item && item.kind === 'secret') item.request.dismissedAt = event.at;
         return;
       }
       case 'approval.asked': {
@@ -1358,6 +1398,7 @@ class Store {
     this.chat = null;
     this.metrics = { ...EMPTY_METRICS };
     this.questions = [];
+    this.secrets = [];
     this.approvals = [];
     this.subagents = [];
     this.queueItems = [];
@@ -1373,6 +1414,7 @@ class Store {
       timeline: this.timeline,
       metrics: this.metrics,
       questions: this.questions,
+      secrets: this.secrets,
       approvals: this.approvals,
       subagents: this.subagents,
       queueItems: this.queueItems,
@@ -1395,6 +1437,7 @@ class Store {
     this.timeline = cached.timeline;
     this.metrics = cached.metrics;
     this.questions = cached.questions;
+    this.secrets = cached.secrets ?? [];
     this.approvals = cached.approvals;
     this.subagents = cached.subagents;
     this.queueItems = cached.queueItems;
@@ -1411,6 +1454,7 @@ class Store {
     // A question asked while this payload is in flight is drawn from its event and not in the answer: keep it, or the
     // refresh takes an unanswered question off the screen while the turn waits for it.
     const askedBefore = this.questions;
+    const secretsBefore = this.secrets;
     try {
       let data: ChatPayload;
       let revision: number;
@@ -1433,6 +1477,13 @@ class Store {
         if (!this.questions.some((entry) => entry.id === question.id)) this.questions = [...this.questions, question];
         if (this.timeline.some((item) => item.kind === 'question' && item.question.id === question.id)) continue;
         this.timeline = [...this.timeline, { kind: 'question', id: `q_${question.id}`, at: question.createdAt, question }];
+      }
+      this.secrets = data.secrets ?? [];
+      for (const request of secretsBefore) {
+        if (request.answeredAt || request.dismissedAt) continue;
+        if (!this.secrets.some((entry) => entry.id === request.id)) this.secrets = [...this.secrets, request];
+        if (this.timeline.some((item) => item.kind === 'secret' && item.request.id === request.id)) continue;
+        this.timeline = [...this.timeline, { kind: 'secret', id: `s_${request.id}`, at: request.createdAt, request }];
       }
       this.approvals = data.approvals;
       this.subagents = data.subagents;
@@ -2164,6 +2215,17 @@ class Store {
     await api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: true });
     const answered = new Set(answers.map((item) => item.questionId));
     this.questions = this.questions.filter((question) => !answered.has(question.id));
+    this.followRequest += 1;
+  }
+
+  /**
+   * Saves the secrets the user typed in a secret card: the values go to the engine once and are
+   * never kept or shown again; only the names come back in the event and the request's record.
+   */
+  async answerSecrets(requestId: string, values: Array<{ name: string; value: string }>): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/secrets/answer`, { requestId, values });
+    this.secrets = this.secrets.filter((request) => request.id !== requestId);
     this.followRequest += 1;
   }
 

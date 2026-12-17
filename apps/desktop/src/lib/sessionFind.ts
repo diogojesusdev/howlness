@@ -27,6 +27,9 @@ export function itemSearchText(item: TimelineItem): string {
     case 'question':
       return [item.question.question, item.question.context ?? '', ...item.question.choices.map((choice) => `${choice.label ?? ''}\n${choice.description ?? ''}`), item.question.answer ?? '']
         .filter(Boolean).join('\n');
+    case 'secret':
+      return [item.request.entries.map((entry) => `${entry.name} ${entry.description}`).join('\n'), (item.request.saved ?? []).join(' ')]
+        .filter(Boolean).join('\n');
     case 'approval':
       return [item.approval.title, item.approval.reason ?? ''].filter(Boolean).join('\n');
     case 'subagent':

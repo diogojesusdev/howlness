@@ -17,7 +17,7 @@ import { HookRunStore, HookStore, hooksDir } from './store.js';
 /** The tools a hook's tool filter can name, besides each MCP server's `mcp__<server>__*`. */
 const KNOWN_TOOLS = [
   'bash', 'read', 'write', 'edit', 'grep', 'find', 'ls', 'delete', 'move', 'webfetch', 'web_fetch', 'web_search',
-  'task', 'ask_user', 'todo_write', 'todo_tick', 'set_goal', 'publish_artifact', 'start_session', 'message_session',
+  'task', 'ask_user', 'ask_user_secret', 'todo_write', 'todo_tick', 'set_goal', 'publish_artifact', 'start_session', 'message_session',
   'memory_save', 'ui_open', 'ui_act', 'ui_assert', 'ui_screenshot',
 ];
 

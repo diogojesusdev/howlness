@@ -9,7 +9,7 @@
 
 /** howlness's own tools: the names whose markup in a reply is a leaked call, never prose. */
 export const HOWLNESS_TOOL_NAMES: readonly string[] = [
-  'answer_question', 'archive_sessions', 'ask_user', 'configure_session', 'link_sessions', 'list_capabilities',
+  'answer_question', 'archive_sessions', 'ask_user', 'ask_user_secret', 'configure_session', 'link_sessions', 'list_capabilities',
   'list_sessions', 'memory_delete', 'memory_list', 'memory_save', 'memory_update', 'message_change_master',
   'message_orchestrator', 'message_session', 'openspec_new_change', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'openspec_repos', 'openspec_run_stage',
   'openspec_status', 'publish_artifact', 'read_my_notes', 'read_session', 'read_session_artifacts', 'record_correction',

@@ -2333,6 +2333,35 @@ export interface QuestionAnswer {
   attachments?: AttachmentRef[];
 }
 
+/** One secret a session asks the user for: the name it is stored under and what it is for. */
+export interface SecretAsk {
+  /** The workspace secret name, as an environment variable (for example `E2E_TEST_PASSWORD`). */
+  name: string;
+  /** What the secret is for, in the agent's words. */
+  description: string;
+  /** Set when the workspace already has a secret of this name: when it was last saved. The value never travels here. */
+  existingAt?: string | null;
+}
+
+/**
+ * A request from a session for one or more workspace secrets (the `ask_user_secret` tool).
+ * A request never holds a value: the user types them in the card, the engine stores them
+ * in the workspace's secrets, and only the names come back to the agent.
+ */
+export interface SecretRequest {
+  id: string;
+  sessionId: string;
+  ref: string;
+  entries: SecretAsk[];
+  createdAt: string;
+  answeredAt?: string | null;
+  dismissedAt?: string | null;
+  /** Names now available in the workspace's secrets (saved, or already there and kept). Never values. */
+  saved?: string[];
+  /** Names the user left without a value. */
+  skipped?: string[];
+}
+
 export type ApprovalDecision = 'allow_once' | 'allow_session' | 'allow_always' | 'deny';
 
 export interface Approval {
@@ -2442,6 +2471,7 @@ export type TimelineItem =
   | { kind: 'thinking'; id: string; at: string; text: string; }
   | { kind: 'tool'; id: string; at: string; callId: string; name: string; title: string; args?: unknown; resultText?: string; ok?: boolean; durationMs?: number; images?: ToolImage[]; }
   | { kind: 'question'; id: string; at: string; question: Question; }
+  | { kind: 'secret'; id: string; at: string; request: SecretRequest; }
   | { kind: 'approval'; id: string; at: string; approval: Approval; }
   | { kind: 'subagent'; id: string; at: string; childId: string; name: string; task: string; state: 'running' | 'done' | 'error' | 'interrupted'; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }
@@ -2484,6 +2514,8 @@ export interface ChatPayload {
   items: TimelineItem[];
   metrics: SessionMetrics;
   questions: Question[];
+  /** Secret requests of the session (the names and what they are for; never a value). */
+  secrets: SecretRequest[];
   approvals: Approval[];
   subagents: SubagentInfo[];
   /** Messages waiting for the current turn to end, in order. */
@@ -2679,6 +2711,12 @@ export type EngineEvent =
   | { type: 'question.answered'; sessionId: string; seq: number; at: string; questionId: string; answer: string; attachments?: AttachmentRef[]; answeredBy?: MessageSender | null; }
   /** The user stopped the turn before answering: the question is settled and waits for nothing. */
   | { type: 'question.dismissed'; sessionId: string; seq: number; at: string; questionId: string; }
+  /** A session asked for workspace secrets: the card shows the names and what they are for, never a value. */
+  | { type: 'secret.asked'; sessionId: string; seq: number; at: string; request: SecretRequest; }
+  /** The user saved (or kept) the secrets: only the names travel back. */
+  | { type: 'secret.answered'; sessionId: string; seq: number; at: string; requestId: string; saved: string[]; skipped: string[]; }
+  /** The user stopped the turn before answering: the request waits for nothing. */
+  | { type: 'secret.dismissed'; sessionId: string; seq: number; at: string; requestId: string; }
   | { type: 'approval.asked'; sessionId: string; seq: number; at: string; approval: Approval; }
   | { type: 'approval.resolved'; sessionId: string; seq: number; at: string; approvalId: string; decision: ApprovalDecision; }
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }

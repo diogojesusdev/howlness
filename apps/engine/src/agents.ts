@@ -47,6 +47,7 @@ const TOOL_ALIASES: Record<string, string> = {
   agent: 'task',
   ask: 'ask_user',
   ask_user: 'ask_user',
+  ask_user_secret: 'ask_user_secret',
   webfetch: 'web_fetch',
   web_fetch: 'web_fetch',
   websearch: 'web_search',
@@ -54,6 +55,7 @@ const TOOL_ALIASES: Record<string, string> = {
 };
 
 const CUSTOM_TOOLS = new Set([
+  'ask_user_secret',
   'suggest_next_steps',
   'report_outcome',
   'list_capabilities',
