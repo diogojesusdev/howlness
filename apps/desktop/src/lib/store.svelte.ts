@@ -70,7 +70,7 @@ import { notificationRef, notify, openNotification, setTrayCounts } from './noti
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
-import { drawnAttachments, keepPending, leftQueue, optimisticRowId, pendingClientId, queueRowFor } from './pendingRows';
+import { drawnAttachments, keepPending, leftQueue, optimisticRowId, pendingClientId, queueRowFor, userRowAttachments } from './pendingRows';
 import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen, type SessionsSeen } from './sessionsSeen';
 import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
@@ -970,10 +970,10 @@ class Store {
           // item in place (the thread keys the row by its clientId), so no node is removed and the view cannot clamp.
           const drawn = event.clientId ? this.timeline.findIndex((item) => item.id === optimisticRowId(event.clientId!)) : -1;
           const drawnRow = drawn >= 0 ? this.timeline[drawn] : event.clientId ? queueRowFor(this.queueItems, event.clientId) : undefined;
-          // `message.user` names no attachments: the row drawn for the send is the page's copy of them, and a prompt
-          // that was queued first has left the queue by the time this row arrives, so its files were kept aside.
-          // The engine stored the refs the send posted, so the prompt shows its pictures from the send itself, not
-          // only after the reply ends.
+          // The engine names the row's files, so a prompt that arrives after a reload, from another window or straight
+          // out of the queue draws its chips on its own. An engine older than that names none: the row this page drew
+          // for the send is the page's copy of them, and a prompt that was queued first has left the queue by the time
+          // this row arrives, so its files were kept aside.
           const carried = drawnAttachments(drawnRow) ?? (event.clientId ? this.#queueFiles.get(event.clientId) : undefined);
           if (event.clientId) this.#queueFiles.delete(event.clientId);
           const row: TimelineItem = {
@@ -981,7 +981,7 @@ class Store {
             id: `u_${event.seq}`,
             at: event.at,
             text: event.text,
-            attachments: carried,
+            attachments: userRowAttachments(event.attachments, carried),
             quotes: event.quotes,
             from: isOrigin(event.from) ? event.from : undefined,
             sender: event.sender ?? undefined,

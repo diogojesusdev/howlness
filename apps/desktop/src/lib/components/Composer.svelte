@@ -3,7 +3,7 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
 import type { AttachmentRef, PromptRef } from '@howlness/protocol';
-import { MAX_ATTACHMENTS } from '../attachments';
+import { knownAttachments, MAX_ATTACHMENTS } from '../attachments';
 import { dropAttachmentRefs } from '../promptRefs';
 import type { RefScope } from '../refInfo.svelte';
 import type { InputDraft } from '../drafts.svelte';
@@ -65,19 +65,17 @@ const found = $derived(findSecret(draft.text));
 const leak = $derived(found && found.value !== notSecret ? found : null);
 
 /**
- * Every attachment the prompt may point at: this draft's, and the ones sent earlier in the session (their numbers stay
- * the same, so a later prompt can still say "see image #1").
+ * Every attachment the prompt may point at: this draft's, the queued prompts' (they are not in the thread yet, but
+ * their numbers are final, so a later prompt can already say "see image #2"), and the ones sent earlier in the session
+ * (their numbers stay the same too).
  */
 const known = $derived.by(() => {
-  const seen = new Map<string, AttachmentRef>();
-  for (const file of draft.attachments) seen.set(file.id, file);
-  if (sessionId) {
-    for (const item of store.timeline) {
-      if (item.kind !== 'user') continue;
-      for (const file of item.attachments ?? []) if (file.number && !seen.has(file.id)) seen.set(file.id, file);
-    }
-  }
-  return [...seen.values()];
+  const mine = !!sessionId && store.sessionId === sessionId;
+  return knownAttachments(
+    draft.attachments,
+    mine ? store.queueItems.flatMap((item) => item.attachments ?? []) : [],
+    mine ? store.timeline.flatMap((item) => (item.kind === 'user' ? item.attachments ?? [] : [])) : [],
+  );
 });
 /** The prompts sent in this session, oldest first, for ArrowUp / ArrowDown in the box (a repeat is kept once). */
 const history = $derived.by(() => {

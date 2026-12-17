@@ -30,7 +30,7 @@ export function queueRowFor<T extends { id: string; clientId?: string | null }>(
 
 /**
  * The files of the queued prompts that an incoming queue event no longer holds: those rows are starting a turn of
- * their own, and `message.user` for them names no attachments, so the page keeps their files until that row arrives.
+ * their own, so the page keeps their files until that row arrives.
  */
 export function leftQueue<T extends { clientId?: string | null; attachments?: AttachmentRef[] }>(
   previous: readonly T[],
@@ -45,13 +45,21 @@ export function leftQueue<T extends { clientId?: string | null; attachments?: At
 }
 
 /**
- * The files the page drew with a prompt, for the engine's row that takes its place: `message.user` names no
- * attachments, so the drawn row is the page's only copy of them until a later payload refresh carries the engine's
- * row. The engine stored the refs the send posted, so the confirmed prompt keeps its pictures instead of losing them
- * for as long as the turn runs (and coming back when it ends).
+ * The files the page drew with a prompt, for the engine's row that takes its place: an engine that publishes no
+ * attachments with `message.user` leaves the drawn row as the page's only copy of them until a later payload refresh
+ * carries the engine's row, so the confirmed prompt keeps its pictures instead of losing them while the turn runs.
  */
 export function drawnAttachments(drawn: { id: string; attachments?: AttachmentRef[] } | undefined): AttachmentRef[] | undefined {
   return drawn?.attachments?.length ? drawn.attachments : undefined;
+}
+
+/**
+ * The files the thread row for a prompt shows: the ones the engine published with the row, which every window can
+ * trust (a reload, a second window, a prompt that started from the queue), and for an older engine that publishes
+ * none, the page's own copy from the row it drew or the queue row it kept aside.
+ */
+export function userRowAttachments(published: readonly AttachmentRef[] | undefined, carried: AttachmentRef[] | undefined): AttachmentRef[] | undefined {
+  return published?.length ? [...published] : carried;
 }
 
 /**

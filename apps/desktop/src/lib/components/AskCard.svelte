@@ -5,8 +5,8 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
 import Input from '../ui/Input.svelte';
-import type { AttachmentRef, Question, QuestionAnswer } from '@howlness/protocol';
-import { MAX_ATTACHMENTS } from '../attachments';
+import type { Question, QuestionAnswer } from '@howlness/protocol';
+import { knownAttachments, MAX_ATTACHMENTS } from '../attachments';
 import { answerDraft, questionWizard, type InputDraft } from '../drafts.svelte';
 import { findSecret } from '../secretDetect';
 import { splitQuestionBody } from '../questionBody';
@@ -50,24 +50,22 @@ const step = $derived(Math.max(0, Math.min(wizard.step, total - 1)));
 const current = $derived(questions[step]);
 const draft = $derived(answerDraft(sessionId, current.id));
 /**
- * Where references in an answer are looked up: this session's workspace, plus the files attached to this answer and the
- * ones sent earlier in the session (their numbers are the session's, so "#2" means the same file everywhere).
+ * Where references in an answer are looked up: this session's workspace, plus the files attached to this answer, the
+ * ones waiting in the queue and the ones sent earlier in the session (their numbers are the session's, so "#2" means
+ * the same file everywhere).
  */
-const knownAttachments = $derived.by(() => {
-  const seen = new Map<string, AttachmentRef>();
-  for (const file of draft.attachments) seen.set(file.id, file);
-  if (store.sessionId === sessionId) {
-    for (const item of store.timeline) {
-      if (item.kind !== 'user') continue;
-      for (const file of item.attachments ?? []) if (file.number && !seen.has(file.id)) seen.set(file.id, file);
-    }
-  }
-  return [...seen.values()];
+const known = $derived.by(() => {
+  const mine = store.sessionId === sessionId;
+  return knownAttachments(
+    draft.attachments,
+    mine ? store.queueItems.flatMap((item) => item.attachments ?? []) : [],
+    mine ? store.timeline.flatMap((item) => (item.kind === 'user' ? item.attachments ?? [] : [])) : [],
+  );
 });
 const refScope: RefScope = {
   get scopeId() { return store.scopeId; },
   get sessionId() { return sessionId; },
-  get attachments() { return knownAttachments; },
+  get attachments() { return known; },
 };
 const content = $derived(splitQuestionBody(current.question));
 // An answer can be attachments with no text, so the timestamp is the reliable flag.

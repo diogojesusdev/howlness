@@ -4465,6 +4465,9 @@ export class SessionHost {
       sender: sender ?? null,
       quotes: quotes?.length ? quotes : undefined,
       clientId: clientId ?? null,
+      // The row's files, so every window draws the prompt's `#n` chips: the page that sent it is not the only one
+      // showing the thread (a reload, a second window, a prompt that left the queue on another page).
+      attachments: attachments.length ? attachments : undefined,
     });
   }
 

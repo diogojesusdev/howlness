@@ -2632,7 +2632,8 @@ export type EngineEvent =
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }
   | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }
-  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; }
+  /** The prompt's files travel with the row, so a window that did not send it still draws its `#n` chips. */
+  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; attachments?: AttachmentRef[]; }
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }

@@ -7,6 +7,7 @@
 import { mount, unmount } from 'svelte';
 import { parsePrompt, type PromptRef } from '@howlness/protocol';
 import { refInfo, type RefScope } from '../refInfo.svelte';
+import { knownAttachments } from '../attachments';
 import { store } from '../store.svelte';
 import Markdown from './Markdown.svelte';
 import PromptChip from './PromptChip.svelte';
@@ -70,19 +71,15 @@ function placeChips(node: HTMLElement, list: PromptRef[]) {
   };
 }
 
-// Attachment numbers are the session's: the thread's own attachments (earlier prompts too) resolve a chip's `#2`.
+// Attachment numbers are the session's: this row's own files, and the thread's (earlier prompts too), resolve a
+// chip's `#2`.
 const scope: RefScope = {
   get scopeId() { return store.scopeId; },
   get sessionId() { return store.sessionId; },
   get attachments() {
-    const seen = new Map<string, import('@howlness/protocol').AttachmentRef>();
-    for (const file of attachments) seen.set(file.id, file);
-    if (hasRefs && text.includes('⟦att:')) {
-      for (const item of store.timeline) {
-        if (item.kind === 'user') for (const file of item.attachments ?? []) if (!seen.has(file.id)) seen.set(file.id, file);
-      }
-    }
-    return [...seen.values()];
+    if (!refs.some((ref) => ref.kind === 'att')) return attachments;
+    const thread = store.timeline.flatMap((item) => (item.kind === 'user' ? item.attachments ?? [] : []));
+    return knownAttachments(attachments, thread);
   },
 };
 

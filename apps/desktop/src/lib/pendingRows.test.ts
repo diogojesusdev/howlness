@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drawnAttachments, keepPending, leftQueue, pendingClientId, optimisticRowId, queueRowFor } from './pendingRows';
+import { drawnAttachments, keepPending, leftQueue, pendingClientId, optimisticRowId, queueRowFor, userRowAttachments } from './pendingRows';
 
 type Row = { id: string; clientId?: string | null; text: string };
 
@@ -57,5 +57,18 @@ describe('optimistic prompt rows', () => {
     expect(drawnAttachments({ id: 'opt_c1', attachments: [] })).toBeUndefined();
     expect(drawnAttachments({ id: 'opt_c1' })).toBeUndefined();
     expect(drawnAttachments(undefined)).toBeUndefined();
+  });
+
+  it('takes the files the engine published with the row, so a row from another window or after a reload is whole', () => {
+    expect(userRowAttachments([png], undefined)).toEqual([png]);
+    // The page's copy is only the fallback for an engine that publishes none.
+    expect(userRowAttachments([], [png])).toEqual([png]);
+    expect(userRowAttachments(undefined, [png])).toEqual([png]);
+    expect(userRowAttachments(undefined, undefined)).toBeUndefined();
+  });
+
+  it('does not hand out the engine row\'s own list to be mutated by the store', () => {
+    const published = [png];
+    expect(userRowAttachments(published, undefined)).not.toBe(published);
   });
 });
