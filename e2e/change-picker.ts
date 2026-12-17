@@ -1,19 +1,62 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-/** The "Change" row on the current workspace's card in the rail. */
-export const changeRow = (page: Page): Locator =>
-  page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') }).locator('.hz-change');
+/**
+ * Picking a change in the rail of an OpenSpec workspace.
+ *
+ * The old "Change <id> ▾" row with its dropdown is gone (c5703232): every open change is its own
+ * collapsible group under the workspace, and its header selects that change for the OpenSpec progress
+ * column (and folds the group). An archived change with no live session has no group, and the column
+ * falls back to the first open change when the picked one is archived or gone.
+ */
 
-/** Picks a change (open or archived) from the rail's Change selector. */
+/** One locator-safe literal: change names are folder names, but a regex must not read `.` as "any". */
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The active workspace's card in the rail. */
+export const activeScope = (page: Page): Locator =>
+  page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') });
+
+/** The OpenSpec progress column of the Sessions tab: where the picked change shows. */
+export const openspecPanel = (page: Page): Locator => page.getByRole('region', { name: 'OpenSpec progress', exact: true });
+
+/** Every change group of the active workspace, in rail order ("Other", the untagged sessions, included). */
+export const changeGroups = (page: Page): Locator => activeScope(page).locator('.hz-group-head');
+
+/** The group header of one change, matched on its whole label. */
+export const changeGroup = (page: Page, name: string): Locator =>
+  changeGroups(page).filter({ has: page.locator('.hz-group-label', { hasText: new RegExp(`^${literal(name)}$`) }) });
+
+/** The labels of the change groups on screen, without "Other" (which is not a change). */
+export async function changeLabels(page: Page): Promise<string[]> {
+  const labels = await activeScope(page).locator('.hz-group-label').allInnerTexts();
+  return labels.map((label) => label.trim()).filter((label) => label && label !== 'Other');
+}
+
+/** Opens the workspace's session list when it is folded: the change groups live inside it. */
+export async function showChangeGroups(page: Page): Promise<void> {
+  const scope = activeScope(page);
+  const caret = scope.locator('.hz-scope-caret');
+  // The caret's own state, not the presence of the list: a list that has nothing in it yet still renders nothing, and
+  // clicking the caret then folds it instead of opening it.
+  if ((await caret.getAttribute('aria-expanded')) !== 'true') await caret.click();
+  await expect(changeGroups(page).first()).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Picks a change for the OpenSpec progress column the way a person does: clicking its group's header. That
+ * click also folds the group, so the group is left opened again, where the change's sessions and its
+ * "Archived · N" row are.
+ */
 export async function pickChange(page: Page, name: string): Promise<void> {
-  const row = changeRow(page);
-  const button = row.locator('.hz-change-btn');
-  // Clicking the open folder again folds its card; the Change row lives inside it.
-  if (await row.count() === 0) {
-    await page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') }).getByRole('button', { name: /^Show sessions in / }).click();
-  }
-  await expect(button).toBeVisible({ timeout: 30_000 });
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click();
-  await row.getByRole('option').filter({ has: page.locator('.hz-change-name', { hasText: new RegExp(`^${name}$`) }) }).getByRole('button').click();
-  await expect(button).toContainText(name);
+  // The column only exists in the Sessions tab, and that is where the pick shows.
+  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
+  await showChangeGroups(page);
+  const group = changeGroup(page, name);
+  await expect(group, `a group for change ${name}`).toHaveCount(1);
+  const open = (await group.getAttribute('aria-expanded')) === 'true';
+  await group.click();
+  if (open) await group.click();
+  // The column names the change it shows, by the folder it reads: the pick landed.
+  await expect(openspecPanel(page).locator('.os-change-title'))
+    .toHaveAttribute('title', new RegExp(`changes/${literal(name)}(/|$)`), { timeout: 30_000 });
 }

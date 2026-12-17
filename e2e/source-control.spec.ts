@@ -259,12 +259,16 @@ test('change source control uses the Code repo names and keeps checkout and PR d
   await code.screenshot({ path: testInfo.outputPath('code-names.png') });
   const views = page.getByRole('navigation', { name: 'Scope views' });
   await views.getByRole('button', { name: 'Source control', exact: true }).click();
-  await expect(page.getByText('3 repos of change harden-auth')).toBeVisible();
+  // The change's own repos, plus the store's checkout: the store is not one of the change's targets, and its own
+  // warnings and pull request stay on the tab as their own column (sourceControl.ts, `· specs`).
+  await expect(page.getByText(`4 repos of change harden-auth`)).toBeVisible();
   const headings = page.locator('.scm-col-head').getByRole('heading', { level: 2 });
-  await expect(headings).toHaveText(names, { useInnerText: true });
-  await expect(headings.first()).toHaveAttribute('title', `Planning frontend checkout\n${remote}\n${ui}`);
+  await expect(headings).toHaveText([/ · specs$/, ...names], { useInnerText: true });
+  const uiColumn = page.locator('.scm-col').filter({ has: page.getByRole('heading', { name: 'ui', exact: true }) });
+  // The column's name carries the folder, its remote and its path: the heading's tooltip, not the header's.
+  await expect(uiColumn.getByRole('heading', { level: 2 })).toHaveAttribute('title', `Planning frontend checkout\n${remote}\n${ui}`);
   await expect(headings.last()).toHaveAttribute('title', /example-company\/equipment-planning-pricing-service/);
-  const first = page.locator('.scm-col').filter({ has: page.getByRole('heading', { name: 'ui', exact: true }) });
+  const first = uiColumn;
   const openFolder = first.getByRole('button', { name: `Open ${ui} in the file explorer`, exact: true });
   const openRequest = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/scopes/${uiScope}/open`);
   await openFolder.focus();

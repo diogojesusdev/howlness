@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expandWorkspaceTabs } from './tabs';
-import { changeRow, pickChange } from './change-picker';
+import { changeGroup, openspecPanel, pickChange } from './change-picker';
 import { pickCodeRepo } from './openspec-repos';
 
 /**
@@ -127,7 +127,7 @@ test('the change picker says "needs you" when a session of the change asks a que
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-needs-store');
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
+  const panel = openspecPanel(page);
   await pickChange(page, 'add-dark-mode');
   await expect(panel.locator('.os-needs-badge')).toHaveCount(0);
 
@@ -136,13 +136,11 @@ test('the change picker says "needs you" when a session of the change asks a que
   await api('POST', `${base}/changes/harden-auth/stages/Code%20quality`, { notes: '[ask]' });
   const other = panel.getByRole('group', { name: 'Other changes that need you' }).getByRole('button', { name: 'harden-auth needs you' });
   await expect(other).toBeVisible({ timeout: 60_000 });
-  const row = changeRow(page);
-  await row.locator('.hz-change-btn').click();
-  await expect(row.locator('.hz-change-opt', { hasText: 'harden-auth' }).locator('.state-q')).toHaveCount(1);
-  await page.keyboard.press('Escape');
+  // The rail's group for that change carries the same news, drawn in its header without opening anything.
+  await expect(changeGroup(page, 'harden-auth').locator('.state-q')).toHaveCount(1);
 
-  // Picking it shows the badge next to the picker.
+  // The chip picks that change for the column, which says it needs you.
   await other.click();
-  await expect(row.locator('.hz-change-btn')).toContainText('harden-auth');
+  await expect(panel.locator('.os-change-title')).toHaveAttribute('title', /changes\/harden-auth$/);
   await expect(panel.locator('.os-change-title .os-needs-badge')).toHaveText(/needs you/);
 });

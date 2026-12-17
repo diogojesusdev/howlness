@@ -55,9 +55,14 @@ export async function checkOrchestratorPulse(page: Page): Promise<void> {
     localStorage.setItem('howlness.rail.expanded', JSON.stringify({ [id]: true }));
   }, scope.id);
   await page.route('**/api/state', async (route) => {
-    const response = await route.fetch();
-    const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes: [scope], sessions: [lead, child] } });
+    // A poll the page cancelled (this helper reloads) has no response to read: the request ends, it does not fail.
+    const response = await route.fetch().catch(() => null);
+    const state = response ? await response.json().catch(() => null) as AppState | null : null;
+    if (!state) {
+      await route.abort().catch(() => undefined);
+      return;
+    }
+    await route.fulfill({ json: { ...state, scopes: [scope], sessions: [lead, child] } }).catch(() => undefined);
   });
   await routeFakeOrchestrators(page);
   await page.route(`**/api/scopes/${scope.id}/git`, (route) => route.fulfill({ json: { repos: [] } }));
@@ -298,9 +303,15 @@ export async function checkPendingWorkspaceSwitch(page: Page): Promise<void> {
     localStorage.setItem('howlness.rail.expanded', JSON.stringify({ 'pending-0': true, 'pending-1': true, 'pending-3': true }));
   });
   await page.route('**/api/state', async (route) => {
-    const response = await route.fetch();
-    const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes, sessions: pendingCreated ? [open, next, pending] : [open, next] } });
+    // The page cancels a state poll when it navigates (the test reloads): there is no response left to read then, and
+    // that is the poll's end, not a failure of the app or of this test.
+    const response = await route.fetch().catch(() => null);
+    const state = response ? await response.json().catch(() => null) as AppState | null : null;
+    if (!state) {
+      await route.abort().catch(() => undefined);
+      return;
+    }
+    await route.fulfill({ json: { ...state, scopes, sessions: pendingCreated ? [open, next, pending] : [open, next] } }).catch(() => undefined);
   });
   await routeFakeOrchestrators(page);
   await page.route(/\/api\/scopes\/pending-\d\/git$/, (route) => route.fulfill({ json: { repos: [] } }));

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { expandWorkspaceTabs } from './tabs';
-import { changeRow, pickChange } from './change-picker';
+import { changeGroup, changeLabels, openspecPanel, pickChange, showChangeGroups } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
@@ -161,25 +161,22 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(store).toContain('OpenSpec artifacts');
   expect(store).toContain('Retro');
 
-  // The OpenSpec progress column: every change (archived ones too) and every file of each.
+  // The OpenSpec progress column: every open change the rail groups, and every file of each. An archived change with no
+  // live session has no group of its own (c5703232), so that screen is reached the way the app still can: the column
+  // remembers the folder's last pick, and says the change is archived.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
+  const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
-  const row = changeRow(page);
-  // The rail fills its selector once it has read openspec/; wait for that instead of reading it mid-load.
-  await expect(row.locator('.hz-change-btn')).toBeVisible({ timeout: 30_000 });
-  await row.locator('.hz-change-btn').click();
-  await expect(row.locator('.hz-change-opt:not(.hz-change-new)')).not.toHaveCount(0, { timeout: 30_000 });
-  const changes = await row.locator('.hz-change-opt:not(.hz-change-new) .hz-change-name').allInnerTexts();
-  await page.keyboard.press('Escape');
+  // The rail fills its groups once it has read openspec/; wait for that instead of reading it mid-load.
+  await showChangeGroups(page);
+  const changes = await changeLabels(page);
   expect(changes.length).toBeGreaterThanOrEqual(2);
   for (const change of changes) {
-    await views(page).getByRole('button', { name: 'Sessions' }).click();
     await pickChange(page, change);
     await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
     await sane(page, `OpenSpec progress · ${change}`);
     const files = panel.getByRole('group', { name: 'Change files' });
-    if (await files.count() === 0) await panel.getByRole('button', { name: /Files \d+/ }).click();
+    if (await files.count() === 0) await panel.getByRole('button', { name: /\bArtifacts$/ }).click();
     // The file chips, not their reviewed ticks.
     const chips = files.locator('.ws-file-bubble');
     const count = await chips.count();
@@ -199,6 +196,21 @@ test('every screen of the app renders without errors, overflow or placeholder te
     await views(page).getByRole('button', { name: 'Retro' }).click();
     await sane(page, `Retro · ${change}`);
   }
+
+  // The archived change: no group of its own, but the column keeps showing it when it is the folder's remembered pick,
+  // and says it is archived.
+  const overviewResponse = await fetch(`${ENGINE}/api/scopes/${storeId}/openspec`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  expect(overviewResponse.ok).toBe(true);
+  const overview = await overviewResponse.json() as { archived: { id: string; name: string }[] };
+  const archived = overview.archived.find((change) => change.name === 'add-profile-photo');
+  expect(archived, 'the store fixture has an archived change').toBeTruthy();
+  expect(changes).not.toContain('add-profile-photo');
+  await page.evaluate(([key, id]) => localStorage.setItem(key, id), [`howlness.openspec.panel.change.${storeId}`, archived!.id]);
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
+  await expect(panel.locator('.os-archived-note')).toContainText('This change is archived');
+  await sane(page, 'OpenSpec progress · add-profile-photo (archived)');
+
   await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
   await page.getByRole('button', { name: 'Validate · Settings · Memory' }).click();
   const page$ = page.locator('.os-store');
@@ -233,7 +245,7 @@ test('the main screens still fit a small window', async ({ page }) => {
   await sane(page, 'small · home');
   await openScope(page, storeName);
   await views(page).getByRole('button', { name: 'Sessions' }).click();
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
+  const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');
   for (const name of ['OpenSpec artifacts', 'Retro']) {

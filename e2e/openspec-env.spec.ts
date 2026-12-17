@@ -80,6 +80,9 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   }
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: storeDir });
   const changeBase = `/api/scopes/${scope.id}/openspec/changes/harden-auth`;
+  // A retry runs on the same engine, where the previous attempt left the change's code repos picked: start from none,
+  // so every attempt walks the same path (the store folder is its own checkout, so "no code repo" is what it says).
+  await api('PUT', `${changeBase}/repos`, { repos: [] });
 
   // The Local env stage would write these; the test writes a one-service env.json with a tiny server.
   const { dir: envDir } = await api<{ dir: string }>('GET', `${changeBase}/env`);
@@ -114,12 +117,21 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   const actions: string[] = [];
   await page.route(`**${changeBase}/env`, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    const response = await route.fetch();
-    const status: LocalEnvStatus = await response.json();
-    const link = status.links.find((item) => item.type === 'configmap')!;
-    link.cluster = { approval, blocked: null, result };
-    if (result) link.status = result.config;
-    await route.fulfill({ response, json: status });
+    // The panel polls this while it is open, and the test's last navigation cancels one: a poll the page dropped is the
+    // request's end, not a failure (Playwright reports a disposed response as an error outside any test).
+    const response = await route.fetch().catch(() => null);
+    const status = response ? await response.json().catch(() => null) as LocalEnvStatus | null : null;
+    if (!status) {
+      await route.abort().catch(() => undefined);
+      return;
+    }
+    const link = status.links.find((item) => item.type === 'configmap');
+    if (link) {
+      link.cluster = { approval, blocked: null, result };
+      if (result) link.status = result.config;
+    }
+    // `response` was checked above; the route takes it as the base for the patched JSON.
+    await route.fulfill({ response: response!, json: status }).catch(() => undefined);
   });
   await page.route(`**${changeBase}/env/cluster-link`, async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
@@ -160,15 +172,17 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   // Start and Stop are the row's icon buttons, labelled by what they run (EnvLines).
   const start = row.getByRole('button', { name: /^Run its start command/ });
   const stop = row.getByRole('button', { name: /^(Run its stop command|Stop what listens on port)/ });
-  await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
+  // The row's own state attribute, not just a button: a service shows Stop while it is still starting (EnvLines), so the
+  // button alone does not say the server is up and has written its pid file.
+  await expect(row).toHaveAttribute('data-status', 'stopped', { timeout: 30_000 });
+  await expect(start).toBeVisible();
   // Start and Stop ask before they run a command from env.json (an agent may have written it): the test says yes.
   const confirms: string[] = [];
   page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
   await start.click();
-  await expect(row.locator('.os-env-state')).toHaveText('running', { timeout: 60_000 });
+  await expect(row).toHaveAttribute('data-status', 'running', { timeout: 60_000 });
   expect(confirms[0]).toContain('server.cjs');
   servicePid = Number(fs.readFileSync(path.join(envDir, 'server.pid'), 'utf8'));
-  await expect(stop).toBeVisible();
   const envBar = panel.getByRole('region', { name: 'Environment', exact: true });
   const other = envBar.getByRole('list', { name: 'Other services' });
   await expect(repos).toContainText('No code repo is picked');
@@ -179,7 +193,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(runbook.getByRole('textbox')).toContainText('Start the api with');
   await runbook.getByRole('button', { name: 'Close' }).click();
   await stop.click();
-  await expect(row.locator('.os-env-state')).toHaveText('stopped', { timeout: 30_000 });
+  await expect(row).toHaveAttribute('data-status', 'stopped', { timeout: 30_000 });
   await expect(start).toBeVisible();
 
   await panel.getByRole('tab', { name: /K8S Env/ }).click();
@@ -193,7 +207,8 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   const browserErrors: string[] = [];
   const captureError = (error: Error) => browserErrors.push(error.message);
   page.on('pageerror', captureError);
-  const reviewButton = cluster.getByRole('button', { name: 'Review target for ft-ui to ft-api' });
+  // Unreviewed, the cluster link's one button is the security gate (LinkAction): pressing it asks to review the target.
+  const reviewButton = cluster.getByRole('button', { name: 'Review the cluster target before linking ft-ui to ft-api' });
   await expect(reviewButton).toBeVisible({ timeout: 45_000 });
   await reviewButton.click();
   const review = page.getByRole('dialog', { name: 'Review cluster target' });
@@ -207,16 +222,18 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await review.screenshot({ path: testInfo.outputPath('env-cluster-approval.png') });
   await review.getByRole('button', { name: 'Approve target' }).click();
   await expect(review).toBeHidden();
-  const linkButton = cluster.getByRole('button', { name: 'Link ft-ui to ft-api in the cluster', exact: true });
+  // Approved, the same button switches the setting like a file link's.
+  const linkButton = cluster.getByRole('button', { name: 'Link ft-ui to ft-api', exact: true });
   await linkButton.click();
   await expect(cluster.getByRole('status')).toContainText('waiting for any rollout');
   await cluster.screenshot({ path: testInfo.outputPath('env-cluster-applying.png') });
   finishLink();
   await expect(cluster.getByRole('status')).toContainText('Rollout verified');
   await cluster.screenshot({ path: testInfo.outputPath('env-cluster-verified.png') });
-  await cluster.getByRole('button', { name: 'Unlink ft-ui to ft-api in the cluster', exact: true }).click();
+  await cluster.getByRole('button', { name: 'Unlink ft-ui from ft-api', exact: true }).click();
   await expect(cluster.getByRole('status')).toContainText('Rolled back');
-  await expect(cluster.locator('.os-env-state')).toHaveText('config linked');
+  // The config is still linked after the rollback, so its one action button offers Unlink again (LinkAction).
+  await expect(cluster.getByRole('button', { name: 'Unlink ft-ui from ft-api', exact: true })).toBeVisible();
   await cluster.screenshot({ path: testInfo.outputPath('env-cluster-rollback.png') });
   page.off('pageerror', captureError);
   expect(browserErrors).toEqual([]);
@@ -248,6 +265,9 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(picker.getByRole('heading', { name: /Open/ })).toBeVisible();
   await expect(picker).toContainText('2 of 2 comments selected');
   await picker.getByRole('button', { name: /^Triage 2 comments$/ }).click();
-  await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5', { timeout: 30_000 });
+  // The session opens tagged with the change; a stage session's one-line header names the stage, and the tag it carries
+  // names the change (its title, "Triage PR #5", is the session's name in the rail).
+  const triageHead = page.getByRole('group', { name: 'PR triage · harden-auth' });
+  await expect(triageHead.getByRole('heading', { name: 'PR triage', exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/Triage the review comments of pull request #5/).first()).toBeVisible({ timeout: 30_000 });
 });

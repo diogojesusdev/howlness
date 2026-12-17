@@ -4,7 +4,10 @@ test('expands outcome text only when it exceeds six displayed lines', async ({ p
   await page.goto('/');
   await page.evaluate(async () => {
     const load = new Function('path', 'return import(path)') as (path: string) => Promise<Record<string, unknown>>;
-    const { mount } = await load('/node_modules/.vite/deps/svelte.js') as {
+    // `/@id/<name>` is Vite's own escape for a bare module id: the dev server resolves it when it is asked for, so
+    // it follows the optimizer's cache wherever it lives and whatever hash it has. A hard path into
+    // `node_modules/.vite/deps` is only right until Vite re-optimizes, and 404s on a fresh checkout.
+    const { mount } = await load('/@id/svelte') as {
       mount: (component: unknown, options: { target: HTMLElement; props: { runId: string; onClose: () => void } }) => void;
     };
     const { default: Dialog } = await load('/src/lib/components/HookRunDialog.svelte');

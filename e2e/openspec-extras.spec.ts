@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { expandWorkspaceTabs } from './tabs';
 import type { ChangeDetail } from '@howlness/protocol';
-import { pickChange } from './change-picker';
+import { openspecPanel, pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
@@ -56,7 +56,7 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-extras-store');
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
+  const panel = openspecPanel(page);
   await pickChange(page, 'harden-auth');
 
   // The custom stage is a check of the Checks row, not an entry of its step's menu.
@@ -74,10 +74,14 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await expect(page.getByRole('menuitem', { name: /Quick archive/ })).toBeDisabled();
   await page.keyboard.press('Escape');
 
-  // Run only the custom check; its session asks a question, answered in the chat.
-  await lint.click();
+  // Run only the custom check: what never ran starts ticked (the strip offers what is due), so the merged Code Review
+  // row, ticked too, is dropped and the one ticked check is the custom one.
   await expect(lint).toHaveAttribute('aria-pressed', 'true');
-  await checks.getByRole('button', { name: /Start 1 session/ }).click();
+  const merged = checks.locator('.ws-run-bubble', { hasText: 'Code Review' });
+  await merged.click();
+  await expect(merged).toHaveAttribute('aria-pressed', 'false');
+  await expect(checks.getByRole('button', { name: /^Run 1 check/ })).toBeVisible();
+  await checks.getByRole('button', { name: /^Run 1 check/ }).click();
   await expect(page.getByRole('heading', { name: 'Lint check', exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('textbox', { name: 'Message' }).fill('[ask] Which linter?');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
