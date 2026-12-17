@@ -140,8 +140,9 @@ test('a session link opens the linked session, and the metrics line counts token
   await startSession(page, `[links] ${target.id}`);
   await verbose(page);
 
-  // The reply's related sessions are one card per session (RelatedSessions), not the old .hl-links row.
-  const links = page.getByRole('group', { name: 'Related sessions' });
+  // The reply's related sessions are one card per session (RelatedSessions), not the old .hl-links row. A turn that is
+  // still running draws its own group ("Related sessions · this turn so far"), so name the finished one exactly.
+  const links = page.getByRole('group', { name: 'Related sessions', exact: true });
   await expect(links).toBeVisible({ timeout: 30_000 });
   await waitForAssistant(page, 'tool call finished');
 
@@ -178,7 +179,8 @@ test('Source control lists the review comments of the pull request and triages t
   await expect(page.locator('.hl-git-next')).toContainText('Next: Publish the branch');
   await page.getByRole('navigation', { name: 'Repo views' }).getByRole('button', { name: /Review comments/ }).click();
 
-  const comments = page.getByRole('region', { name: 'Review comments' });
+  // The AI block below the list is named "AI assistance for review comments" too, so name this one exactly.
+  const comments = page.getByRole('region', { name: 'Review comments', exact: true });
   await expect(comments).toContainText('2 open · 0 handled · 1 resolved', { timeout: 30_000 });
   // Open first: the reviewer's thread and the general comment; the resolved thread is folded away.
   await expect(comments.locator('[data-comment="2"]')).toContainText('Please rename b to something clearer');
@@ -199,10 +201,10 @@ test('Source control lists the review comments of the pull request and triages t
 
   // Triage only the general comment: a read-only session with the pr-comment-triage skill opens.
   await comments.getByRole('checkbox', { name: 'Pick comment #3' }).check();
-  await expect(comments).toContainText('1 picked');
+  await expect(comments).toContainText('1 selected comment');
 
-  // "Edit prompt first" puts the hand-off in a composer (a new session here: the folder has no owning session).
-  await comments.getByRole('button', { name: 'Edit prompt first' }).click();
+  // "Prepare AI fix prompt" puts the hand-off in a composer (a new session here: the folder has no owning session).
+  await comments.getByRole('button', { name: 'Prepare AI fix prompt' }).click();
   const composer = page.getByRole('textbox', { name: 'Message' });
   await expect(composer).toHaveText(/^Address this review comment on pull request #5 \(Widgets\) of acme\/widgets, branch `feature\/widgets`/);
   await expect(composer).toHaveText(/Could you add a test for the widget\?/);
@@ -210,9 +212,9 @@ test('Source control lists the review comments of the pull request and triages t
   await page.getByRole('navigation', { name: 'Repo views' }).getByRole('button', { name: /Review comments/ }).click();
   await expect(comments).toContainText('2 open', { timeout: 30_000 });
   await comments.getByRole('checkbox', { name: 'Pick comment #3' }).check();
-  await expect(comments).toContainText('1 picked');
+  await expect(comments).toContainText('1 selected comment');
 
-  await comments.getByRole('button', { name: 'Triage with agent' }).click();
+  await comments.getByRole('button', { name: 'Analyze with AI' }).click();
   await expect(page.locator('.hl-session-title')).toHaveText('Triage PR #5 comments', { timeout: 30_000 });
   const first = page.locator('.ws-bubble').first();
   await expect(first).toContainText('pr-comment-triage skill');

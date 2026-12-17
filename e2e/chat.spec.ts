@@ -656,20 +656,23 @@ test('shows queued user messages but not automatic plan reminders', async ({ pag
   await openScope(page);
   await startSession(page, '[call todo_write {"todos":[{"content":"Review the release notes","status":"in_progress"}]}]'
     + ' [call ls] [call ls] [call ls] [call ask_user {"questions":[{"question":"Ready to continue?"}]}]');
-  // The seed turn writes a plan and then asks; wait for the card itself (earlier tests of the run leave other sessions
-  // waiting, so a bare "Waiting for your answer" is already on screen). A scripted turn gets 45 s elsewhere in this
-  // file, and a reload before the answer would only race the request that creates the session.
-  const card = page.locator('.hl-ask');
-  await expect(card).toContainText('Ready to continue?', { timeout: 45_000 });
+  // The seed turn writes a plan and then asks. What says it asked is the engine (the session waits for an answer), not
+  // the card: a run with several sessions holds the window's chat read behind the others, and an event that lands while
+  // that read is out leaves the card to the next load. A scripted turn gets 45 s elsewhere in this file.
+  const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
+  const sessions = async () => (await (await fetch(`${ENGINE}/api/state`, { headers })).json() as {
+    sessions: Array<{ id: string; title: string; hasQuestions?: boolean }>;
+  }).sessions;
+  const seedTitle = '[call todo_write';
+  await expect.poll(async () => (await sessions()).find(({ title }) => title.startsWith(seedTitle))?.hasQuestions, { timeout: 90_000 }).toBe(true);
+  const session = (await sessions()).find(({ title }) => title.startsWith(seedTitle));
+  expect(session).toBeDefined();
   // The question, like the plan, comes back from the engine on the next load.
   await page.reload({ waitUntil: 'domcontentloaded' });
+  const card = page.locator('.hl-ask');
   await expect(card).toContainText('Ready to continue?', { timeout: 45_000 });
   const queue = page.locator('.hl-queue');
   await expect(queue).toHaveCount(0);
-  const headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' };
-  const { sessions } = await (await fetch(`${ENGINE}/api/state`, { headers })).json() as { sessions: Array<{ id: string; title: string }> };
-  const session = sessions.find(({ title }) => title.startsWith('[call todo_write'));
-  expect(session).toBeDefined();
   const queued = await fetch(`${ENGINE}/api/sessions/${session!.id}/message`, {
     method: 'POST', headers, body: JSON.stringify({ text: 'Please include the migration notes.', mode: 'queue' }),
   });

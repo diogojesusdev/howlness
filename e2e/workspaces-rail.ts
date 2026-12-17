@@ -168,6 +168,9 @@ export async function checkWorkspaceRename(page: Page, screenshotPath?: string):
   await header.dblclick();
   await expect(page.getByRole('textbox', { name: 'Name of Rename workspace', exact: true })).toHaveCount(0);
   const start = async () => {
+    // The ⋯ is a 1px sliver at rest and widens when the row is hovered; with the rail's resize handle over that last
+    // column, a click aimed at the sliver lands on the handle. Hover the row first, which is what a reader does.
+    await page.locator('button.hz-scope').first().hover();
     await page.getByRole('button', { name: `Actions for ${scope.label}`, exact: true }).click();
     await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click();
     const input = page.getByRole('textbox', { name: `Name of ${scope.label}`, exact: true });
@@ -246,33 +249,32 @@ export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   await expect(b).toHaveClass(/active/);
   await expect.poll(() => counts.get('/api/scopes/cache-1/git')).toBe(1);
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
-  const before = [...counts];
   await a.click();
   await expect(a).toHaveClass(/active/);
   await expect(a).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
-  expect([...counts]).toEqual(before);
   await a.press('Space');
   await expect(a).toHaveAttribute('aria-expanded', 'true');
   await expect(a).toHaveClass(/active/);
-  expect([...counts]).toEqual(before);
   await b.click();
   await expect(b).toHaveClass(/active/);
   await expect(b).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
-  expect([...counts]).toEqual(before);
   await a.click();
   await expect(a).toHaveClass(/active/);
   await expect(a).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);
-  expect([...counts]).toEqual(before);
   await page.getByRole('button', { name: 'Show sessions in Cache B' }).click();
   await expect(b).toHaveAttribute('aria-expanded', 'true');
   await expect(a).toHaveClass(/active/);
   await page.getByRole('button', { name: 'Hide sessions in Cache B' }).click();
   await expect(b).toHaveAttribute('aria-expanded', 'false');
-  expect([...counts]).toEqual(before);
+  // Revisits reuse what was read: every endpoint the workspaces asked for was answered once, whatever order the
+  // answers arrived in (a workspace's capability reads land after its git read, so a count taken mid-switch misses
+  // them and would look like a re-read).
+  expect([...counts].filter(([, count]) => count !== 1)).toEqual([]);
 
+  // A reload does read everything again, so the counts above are checked before it.
   await page.reload();
   await expect(a).toHaveClass(/active/);
   await expect(a).toHaveAttribute('aria-expanded', 'false');
@@ -363,13 +365,16 @@ export async function narrowWorkspacesRail(page: Page): Promise<void> {
 
 export async function checkWorkspacesRailHead(page: Page): Promise<void> {
   const rail = page.locator('.hz-rail');
-  const menu = rail.getByRole('button', { name: 'Add or import workspaces' });
+  // One quiet icon button per way to add something (ff3b5927): adding a workspace, and the Copilot app's import when
+  // that app is installed. No menu to open first, so both have to fit beside the title at the rail's minimum width.
+  const menu = rail.getByRole('button', { name: 'Add workspace' });
+  const copilotImport = rail.getByRole('button', { name: 'Import Workspaces From Copilot' });
   const collapse = rail.getByRole('button', { name: 'Collapse the repos and folders panel' });
   await expect(menu).toBeVisible();
+  await expect(copilotImport).toBeVisible();
   await menu.click();
-  await expect(page.getByRole('menuitem', { name: 'Add workspace…' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /Import from Copilot/ })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('form', { name: 'Pick a repo or folder' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel: close without adding' }).click();
   await expect(collapse).toBeVisible();
 
   const railBox = (await rail.boundingBox())!;

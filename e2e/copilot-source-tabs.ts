@@ -28,18 +28,27 @@ export async function mockCopilotSources(page: Page): Promise<void> {
   });
 }
 
+/**
+ * The Copilot CLI's own groups (plugin and workspace resources) are source tabs beside Howlness's, not a second tab row
+ * inside a Copilot panel (5dc325cf put one row of source tabs on every list). What the nested row used to prove is the
+ * same here: an open group shows only its own rows, the filter covers every tab, and the Copilot backend offers no
+ * "Import from Copilot" (it reads those resources in place).
+ */
 export async function checkCopilotSourceTabs(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Customize', exact: true }).click();
-  for (const [section, noun, kind] of [
-    ['Skills', 'skills', 'skill'],
-    ['MCP servers', 'MCP servers', 'server'],
-  ]) {
+  for (const [section, tablist, filter, empty, kind] of [
+    ['Skills', 'Skills source', 'Filter skills', 'No skill matches', 'skill'],
+    ['MCP servers', 'MCP server source', 'Filter MCP servers', 'No MCP server matches', 'server'],
+  ] as const) {
     await page.getByRole('tab', { name: new RegExp(`^${section}`) }).click();
-    const tabs = page.getByRole('tablist', { name: `Copilot ${noun} source` });
+    const tabs = page.getByRole('tablist', { name: tablist });
     // Each tab counts what the filter keeps, so match the label and any count.
     const workspace = tabs.getByRole('tab', { name: /^Workspace \d+$/ });
     const plugin = tabs.getByRole('tab', { name: /^Plugin \d+$/ });
+
+    await workspace.click();
     await expect(workspace).toHaveAttribute('aria-selected', 'true');
+    await expect(workspace).toHaveClass(/active/);
     await expect(page.getByText(`workspace-${kind}`, { exact: true })).toBeVisible();
     await expect(page.getByText(`plugin-${kind}`, { exact: true })).toHaveCount(0);
     await plugin.click();
@@ -48,14 +57,17 @@ export async function checkCopilotSourceTabs(page: Page): Promise<void> {
     await expect(page.getByText(`plugin-${kind}`, { exact: true })).toBeVisible();
     await expect(page.getByText(`workspace-${kind}`, { exact: true })).toHaveCount(0);
 
-    const filter = page.getByRole('region', { name: `Copilot ${noun}` }).getByRole('textbox', { name: `Filter ${noun}` });
-    await filter.fill('no-match');
-    await expect(page.getByText(`No ${noun} match “no-match”.`)).toBeVisible();
+    // The filter counts every tab, not only the open one, and leaves the open tab open when nothing matches.
+    const filterBox = page.getByRole('textbox', { name: filter });
+    await filterBox.fill('no-match');
+    await expect(page.getByText(`${empty} “no-match”.`)).toBeVisible();
     await expect(plugin).toHaveAttribute('aria-selected', 'true');
+    await expect(workspace).toHaveClass(/rt-none/);
     await expect(tabs.getByRole('tab')).toHaveCount(kind === 'skill' ? 3 : 2);
-    await filter.fill('');
+    await filterBox.fill('');
 
     if (kind === 'skill') {
+      // Switched off from the group bar, the row offers Off (and Off is not on Howlness's own, which cannot be switched).
       await page.getByRole('button', { name: 'Disable all', exact: true }).click();
       await expect(plugin).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('button', { name: 'Off', exact: true })).toHaveAttribute('aria-pressed', 'false');
@@ -66,7 +78,7 @@ export async function checkCopilotSourceTabs(page: Page): Promise<void> {
       await plugin.click();
     }
     await expect(page.getByRole('button', { name: /Import from Copilot/ })).toHaveCount(0);
-    await page.getByRole('tab', { name: /^Agents/ }).click();
+    await page.getByRole('tab', { name: /^Personas/ }).click();
     await expect(page.getByRole('button', { name: /^copilot-agent / })).toBeVisible();
     await expect(page.getByRole('button', { name: /Import from Copilot/ })).toHaveCount(0);
     await page.getByRole('tab', { name: new RegExp(`^${section}`) }).click();

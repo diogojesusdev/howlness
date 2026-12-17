@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { changeRow } from './change-picker';
 import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
 import { checkGitHubNames } from './github-names';
 import { checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
@@ -193,16 +192,24 @@ test('configuration source tabs work in the desktop window', async ({}, testInfo
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.route((url) => url.pathname === '/api/agents', (route) => route.fulfill({ json: {
-    agents: ['project', 'copilot'].map((origin) => ({
-      id: `${origin}-agent`, name: `${origin}-agent`, description: 'Agent', origin, path: null,
-    })),
-  } }));
+  // The persona list starts as the presets of /api/state and Configure reads it again per working folder, so both
+  // answers carry the faked sources; the reload is what makes the window read them.
+  const personas = ['project', 'copilot'].map((origin) => ({
+    id: `${origin}-agent`, name: `${origin}-agent`, description: 'Agent', origin, path: null,
+  }));
+  await page.route('**/api/state', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ json: { ...await response.json(), presets: personas } });
+  });
+  // Configure reads the persona list again per working folder, which is the list it shows.
+  await page.route((url) => url.pathname === '/api/agents', (route) => route.fulfill({ json: { agents: personas } }));
+  await page.reload();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   await page.getByRole('button', { name: 'Customize', exact: true }).click();
-  await page.getByRole('tab', { name: /^Agents/ }).click();
-  const tabs = page.getByRole('tablist', { name: 'Agents source' });
-  const copilot = tabs.getByRole('tab', { name: /Copilot/ });
+  // An agent file is a persona in howlness, and its list is one row of source tabs (5dc325cf).
+  await page.getByRole('tab', { name: /^Personas/ }).click();
+  const tabs = page.getByRole('tablist', { name: 'Personas source' });
+  const copilot = tabs.getByRole('tab', { name: /^Copilot Personal \d+$/ });
   await expect(copilot).toHaveCSS('cursor', 'pointer');
   await expect(copilot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await page.screenshot({ path: testInfo.outputPath('configuration-tabs.png') });
@@ -468,9 +475,10 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.locator('.hz-scope-new').click();
-  await page.getByRole('button', { name: /^model / }).click();
+  // The pickers' two lines (label above value) read as one name, so they are found by what they say on hover.
+  await page.locator('.hl-pickers .hl-picker-btn[title^="Model"]').click();
   await page.getByRole('menuitem', { name: /^Mock Coder/ }).click();
-  const context = page.getByRole('button', { name: /^context / });
+  const context = page.locator('.hl-pickers .hl-picker-btn[title^="Context"]');
   await context.click();
   await page.getByRole('menuitem', { name: '32k tokens', exact: true }).click();
   await expect(context).toContainText('32k');
@@ -530,13 +538,14 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   await expect(row).toBeVisible();
   await row.locator('.hz-scope-new').click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true })).toBeVisible();
-  await expect(changeRow(page).locator('.hz-change-btn')).toBeVisible();
+  // One side panel holds OpenSpec progress and the session's artifacts as tabs (6c8205b), so the region is the panel.
+  const openspec = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'Side panel' });
+  await expect(openspec).toBeVisible();
+  await expect(openspec.getByRole('tab', { name: /OpenSpec progress/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.os-change-title')).toBeVisible();
-  const openspec = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec', exact: true });
   // A dock panel collapses from its arrow (or title) to a header row, and expands from that row (6c8205b).
-  await openspec.getByRole('button', { name: 'Collapse the OpenSpec progress panel' }).click();
-  const expand = page.getByRole('button', { name: 'Expand the OpenSpec progress panel' });
+  await openspec.getByRole('button', { name: 'Collapse the side panel' }).click();
+  const expand = page.getByRole('button', { name: 'Expand the side panel' });
   await expect(expand).toBeVisible();
   await expand.click();
   await expect(page.locator('.os-change-title')).toBeVisible();
@@ -576,10 +585,12 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   }
   await page.setViewportSize({ width: 700, height: 700 });
   await expect.poll(async () => page.evaluate(() => {
-    const progress = document.querySelector('.os-progress-col')!.getBoundingClientRect();
+    // A narrow window stacks the side panel above the conversation instead of beside it: the panel's content scrolls
+    // inside its own column, so what must hold is that the panel ends where the chat begins and both fit the window.
+    const dock = document.querySelector('[role="group"][aria-label="Side panels"]')!.getBoundingClientRect();
     const chat = document.querySelector('.ws-chat')!.getBoundingClientRect();
     const messages = document.querySelector('.ws-messages')!.getBoundingClientRect();
-    return progress.height > 0 && progress.bottom <= chat.top + 1 && messages.height > 100 && chat.bottom <= innerHeight;
+    return dock.height > 0 && dock.bottom <= chat.top + 1 && messages.height > 100 && chat.bottom <= innerHeight;
   })).toBe(true);
   const narrowScreenshot = test.info().outputPath('compact-700.png');
   await page.screenshot({ path: narrowScreenshot });

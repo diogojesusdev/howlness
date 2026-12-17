@@ -48,9 +48,10 @@ test('configuration source tabs look interactive and switch sources', async ({ p
     await expect(sectionTab).toHaveAttribute('aria-selected', 'true');
     await expect(sectionTab).toHaveClass(/(?:^|\s)on(?:\s|$)/);
     await expect(page.getByRole('tablist', { name: 'Resource type' }).locator('.hl-tab.on')).toHaveCount(1);
+    // One row of source tabs per list (5dc325cf): the workspace's own resources sit beside the Copilot folder's.
     const tabs = page.getByRole('tablist', { name: source });
-    const project = tabs.getByRole('tab', { name: /Current Session Workspace/ });
-    const copilot = tabs.getByRole('tab', { name: /Copilot/ });
+    const project = tabs.getByRole('tab', { name: /^Workspace \d+$/ });
+    const copilot = tabs.getByRole('tab', { name: /^Copilot Personal \d+$/ });
     await expect(project).toBeVisible();
     await expect(copilot).toHaveCSS('cursor', 'pointer');
     await expect(copilot).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');

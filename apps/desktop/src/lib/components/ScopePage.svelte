@@ -481,11 +481,11 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
   <!-- Icon-only tabs: the name is the accessible name and shows on hover and focus (data-label). The tabs on the right sit behind an
        expandable "more" button; the active one always stays visible. -->
   <nav class="ws-tabs hz-tabs" aria-label="Scope views">
-    <Tab class="hz-tab" selected={tab === 'sessions'} aria-label="Sessions" data-label="Sessions" onclick={() => (store.scopeView = 'sessions')}>
+    <Tab class="hz-tab" selected={tab === 'sessions'} aria-label="Sessions" data-label="Sessions" onclick={() => store.pickScopeView('sessions')}>
       <Icon name="messages" size={15} />
       {#if needing.length > 0}<span class="ws-tab-badge warn" title="Questions for you">{needing.length}</span>{/if}
     </Tab>
-    <Tab class="hz-tab" selected={tab === 'source'} aria-label="Source control" data-label="Source control" aria-description={warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined} onclick={() => (store.scopeView = 'source')}>
+    <Tab class="hz-tab" selected={tab === 'source'} aria-label="Source control" data-label="Source control" aria-description={warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined} onclick={() => store.pickScopeView('source')}>
       <Icon name="git-branch" size={15} />
       {#each warnings as warning (warning.icon)}
         <span class="scm-warning" class:ci={warning.tone === 'err'} title={warning.label} aria-hidden="true">
@@ -493,16 +493,16 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         </span>
       {/each}
     </Tab>
-    <Tab class="hz-tab" selected={tab === 'artifacts'} aria-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} data-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} aria-description={scope?.openspec ? 'The open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => (store.scopeView = 'artifacts')}>
+    <Tab class="hz-tab" selected={tab === 'artifacts'} aria-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} data-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} aria-description={scope?.openspec ? 'The open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => store.pickScopeView('artifacts')}>
       <Icon name="files" size={15} />
     </Tab>
-    <Tab class="hz-tab" selected={tab === 'repoArtifacts'} aria-label="Artifacts" data-label="Artifacts" aria-description="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => (store.scopeView = 'repoArtifacts')}>
+    <Tab class="hz-tab" selected={tab === 'repoArtifacts'} aria-label="Artifacts" data-label="Artifacts" aria-description="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => store.pickScopeView('repoArtifacts')}>
       <Icon name="artifact" size={15} />
       {#if artifactCount > 0}<span class="ws-tab-badge" title="Artifacts">{artifactCount}</span>{/if}
     </Tab>
     <span class="hz-tabs-more">
       {#each tabsView.visible as extra (extra.id)}
-        <Tab class="hz-tab" selected={tab === extra.id} aria-label={extra.label} data-label={extra.label} aria-description={extra.description} onclick={() => (store.scopeView = extra.id as typeof store.scopeView)}>
+        <Tab class="hz-tab" selected={tab === extra.id} aria-label={extra.label} data-label={extra.label} aria-description={extra.description} onclick={() => store.pickScopeView(extra.id as typeof store.scopeView)}>
           <Icon name={extra.icon} size={15} />
           {#each extra.badges as badge (badge.title)}
             <span class={`ws-tab-badge ${badge.tone}`.trim()} title={badge.title}>{badge.text}</span>

@@ -57,7 +57,10 @@ async function mountViewer(page: Page, module: string, props: Record<string, unk
     target.id = 'find-fixture';
     target.style.cssText = 'position:fixed;inset:80px 24px 24px;z-index:5000;background:var(--bg);overflow:auto;padding:16px';
     window.document.body.append(target);
-    const { mount } = await import('/node_modules/.vite/deps/svelte.js');
+    // `/@id/` asks Vite to resolve the bare package itself. The pre-bundled file used to live at
+    // /node_modules/.vite/deps/svelte.js, which a checkout that ran the app before apps/desktop/vite.config.ts moved
+    // its cache (a48d34fe) still carries and a fresh `npm ci` does not: on CI that import 404'd.
+    const { mount } = await import('/@id/svelte');
     const { default: component } = await import(module);
     mount(component, {
       target,

@@ -161,6 +161,19 @@ class Store {
     this.openCustomize(section);
   }
   scopeView = $state<Tab>('sessions');
+  /**
+   * Counts the views the user picked from the scope's tab row, and remembers the last one. Opening a workspace from the
+   * rail shows its Sessions view once the engine has made (or found) its orchestrator; a view picked while that was
+   * happening is newer than the click, so it wins. See `#openOrchestrator`.
+   */
+  #viewPicked = 0;
+  #viewPickedTab: Tab = 'sessions';
+  /** The view the user picked from the scope's tab row (not one the app chose for them). */
+  pickScopeView(view: Tab): void {
+    this.#viewPicked += 1;
+    this.#viewPickedTab = view;
+    this.scopeView = view;
+  }
   /** The Workspace settings tab's subtab; a folder without OpenSpec only has the last two (`ScopePage` picks those). */
   scopeSettingsSub = $state<'stages' | 'capabilities' | 'secrets'>('stages');
   /** A file a message linked to: the Artifacts tab opens it, then clears this. */
@@ -1129,9 +1142,14 @@ class Store {
 
   async #openOrchestrator(scopeId: string, railRequest?: { id: string }): Promise<SessionSummary> {
     const since = this.navEpoch;
+    const viewsPicked = this.#viewPicked;
     const open = async (session: SessionSummary) => {
       if (!railRequest || this.#railWorkspaceRequest === railRequest) {
         await this.openSession(scopeId, session.id, railRequest ? 'keep' : 'expand', since);
+        // Opening a row shows its workspace in the Sessions view. A workspace opened for the first time asks the engine
+        // for an orchestrator, and a view picked while that request was out is newer than the click that opened the
+        // row: a late arrival never moves the user, so that view is put back.
+        if (railRequest && this.#viewPicked !== viewsPicked && this.scopeId === scopeId) this.scopeView = this.#viewPickedTab;
       }
     };
     // The POST is only get-or-create. A known orchestrator opens without invalidating cached reads.
@@ -1381,6 +1399,9 @@ class Store {
   async refreshChat(): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
+    // A question asked while this payload is in flight is drawn from its event and not in the answer: keep it, or the
+    // refresh takes an unanswered question off the screen while the turn waits for it.
+    const askedBefore = this.questions;
     try {
       let data: ChatPayload;
       let revision: number;
@@ -1398,6 +1419,12 @@ class Store {
       this.timeline = keepPending(data.items, drawn);
       this.metrics = data.metrics;
       this.questions = data.questions;
+      for (const question of askedBefore) {
+        if (question.answeredAt || question.dismissedAt) continue;
+        if (!this.questions.some((entry) => entry.id === question.id)) this.questions = [...this.questions, question];
+        if (this.timeline.some((item) => item.kind === 'question' && item.question.id === question.id)) continue;
+        this.timeline = [...this.timeline, { kind: 'question', id: `q_${question.id}`, at: question.createdAt, question }];
+      }
       this.approvals = data.approvals;
       this.subagents = data.subagents;
       this.queueItems = keepPending(data.queue ?? [], drawnQueue);
