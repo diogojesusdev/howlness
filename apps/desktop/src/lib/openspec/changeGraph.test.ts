@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
+import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, engineNext, focusNode, graphNext, linkId, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions } from './changeGraph';
+import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -212,6 +212,42 @@ describe('graphNext', () => {
   it('shows a step it cannot start without offering it', () => {
     expect(graphNext(next('commit_and_push'), detail())?.stage).toBeNull();
     expect(graphNext(next('openspec_update_change'), detail({ actions: [action({ name: 'Update change', enabled: false })] }))?.stage).toBeNull();
+  });
+});
+
+describe('graphNextChoices', () => {
+  const candidate = (kind: string, label: string, reason: string, stage?: string): NextStepCandidate => ({
+    action: (stage ? { kind, stage } : { kind }) as never, label, reason, score: 10,
+  });
+  const ranked = (...candidates: NextStepCandidate[]): ChangeNextSteps => ({
+    change: 'desk-412', readAt: '', stage: null, reposRead: true, invalidations: [], candidates,
+  });
+
+  it('keeps the engine rank and caps the suggestions at four', () => {
+    const list = ranked(
+      candidate('openspec_update_change', 'Update change', 'The code moved on.'),
+      candidate('openspec_apply', 'Verify the change', 'verify.md is not written yet.'),
+      candidate('openspec_stage', 'Run Code Review', 'Code Review has not run yet.', 'Code Review'),
+      candidate('openspec_review', 'Re-run Review', 'The specs changed after review.md.'),
+      candidate('openspec_open_pr', 'Open PR', 'Nothing else is due.'),
+    );
+    expect(graphNextChoices(list, detail())).toEqual([
+      { label: 'Update change', reason: 'The code moved on.', stage: 'Update change', runsChecks: false },
+      { label: 'Verify the change', reason: 'verify.md is not written yet.', stage: 'Apply', runsChecks: false },
+      { label: 'Run Code Review', reason: 'Code Review has not run yet.', stage: 'Code Review', runsChecks: false },
+      { label: 'Re-run Review', reason: 'The specs changed after review.md.', stage: 'Review', runsChecks: false },
+    ]);
+  });
+
+  it('keeps non-stage suggestions visible without offering a stage', () => {
+    const list = ranked(
+      candidate('send_prompt', 'Fix CI in api', 'CI fails on #12 in api.'),
+      candidate('commit_and_push', 'Commit and push', '2 files changed and not committed.'),
+    );
+    expect(graphNextChoices(list, detail())).toEqual([
+      { label: 'Fix CI in api', reason: 'CI fails on #12 in api.', stage: null, runsChecks: false },
+      { label: 'Commit and push', reason: '2 files changed and not committed.', stage: null, runsChecks: false },
+    ]);
   });
 });
 

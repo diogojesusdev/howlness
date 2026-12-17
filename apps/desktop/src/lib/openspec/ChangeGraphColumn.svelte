@@ -6,6 +6,8 @@ import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
+import IconButton from '../ui/IconButton.svelte';
+import Popover from '../ui/Popover.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
@@ -15,8 +17,8 @@ import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
-  changeGraph, engineNext, focusNode, graphNext, laneHue, laneOf, linkId, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
-  type GraphAction, type GraphLane, type GraphState, type PanelAction,
+  changeGraph, engineNext, focusNode, graphNextChoices, laneHue, laneOf, linkId, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
+  type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
 import { changeOf } from './changeOf';
 import { pickedChange } from './changePick';
@@ -35,7 +37,8 @@ import './openspec.css';
 /**
  * The Change graph tab of the side panel: a change drawn as a git graph (one branch per code repo, the same steps on
  * every branch), meant to take over from OpenSpec progress with everything it does. On top are the change's title, the
- * changes that wait for you, Next with its reason written out, and the OpenSpec artifacts. The Code toolbar
+ * OpenSpec artifacts, and up to four ranked Next suggestions in short buttons; their reasons and warnings sit behind
+ * one compact help trigger. The Code toolbar
  * (environment switch, adding and preparing repos, Start all, setup, suggestions) opens the drawing, and each repo's
  * own Code row is the heading of its branch: name, state, actions, branch and the eight steps sit together in one
  * softly tinted lane band. Hovering an item says how it stands, picking it opens the step panel under the graph, a
@@ -180,7 +183,15 @@ $effect(() => {
 });
 
 const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env, checks, related }) : null);
-const nextStep = $derived(detail ? graphNext(next, detail) ?? engineNext(detail) : null);
+const nextChoices = $derived.by(() => {
+  if (!detail) return [];
+  const choices = graphNextChoices(next, detail);
+  if (choices.length) return choices;
+  const fallback = engineNext(detail);
+  return fallback ? [fallback] : [];
+});
+const nextStep = $derived(nextChoices[0] ?? null);
+const nextHasWarning = $derived(!!next?.invalidations.some((item) => item.state !== 'fresh'));
 
 /** Repos by the names the Code rows use (the shared hyphen prefix dropped); the graph lanes keep the full name inside. */
 const shortNames = $derived(shortRepoNames(repos?.repos ?? []));
@@ -292,17 +303,17 @@ async function run(action: GraphAction): Promise<void> {
   }
 }
 
-let startingNext = $state(false);
-async function runNext(): Promise<void> {
-  if (!detail || !nextStep || startingNext) return;
-  startingNext = true;
+let startingNext = $state<string | null>(null);
+async function runNext(option: GraphNext): Promise<void> {
+  if (!detail || startingNext) return;
+  startingNext = option.label;
   try {
-    if (nextStep.runsChecks) await startNext(scopeId, detail);
-    else if (nextStep.stage) await openStageDraft(scopeId, detail.id, nextStep.stage);
+    if (option.runsChecks) await startNext(scopeId, detail);
+    else if (option.stage) await openStageDraft(scopeId, detail.id, option.stage);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
-    startingNext = false;
+    startingNext = null;
   }
 }
 
@@ -389,20 +400,51 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         {#if detail.archived}<p class="ws-faint small os-archived-note"><span aria-hidden="true">✓</span> This change is archived</p>{/if}
       </div>
 
-      {#if nextStep && !detail.archived}
-        <div class="cg-next" role="group" aria-label="What to do next">
-          {#if nextStep.stage || nextStep.runsChecks}
-            <button type="button" class={`ws-next-btn os-next-btn ${startingNext ? 'is-running' : ''}`} disabled={startingNext} onclick={() => void runNext()}>
-              {#if startingNext}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {nextStep.label}
-            </button>
-          {:else}
-            <span class="cg-next-text">Next: {nextStep.label}</span>
-          {/if}
-          {#if nextStep.reason}<span class="cg-next-reason">{nextStep.reason}</span>{/if}
+      <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
+
+      {#if nextChoices.length && !detail.archived}
+        <div class="cg-next" role="group" aria-label="Suggested next steps">
+          {#each nextChoices as option, index (index)}
+            {@const starting = startingNext === option.label}
+            {#if index === 0}
+              {#if option.stage || option.runsChecks}
+                <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting ? 'is-running' : ''}`} disabled={!!startingNext}
+                  data-tip={option.reason || undefined} onclick={() => void runNext(option)}>
+                  {#if starting}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {option.label}
+                </button>
+              {:else}
+                <span class="cg-next-text cg-next-lead" data-tip={option.reason || undefined}>Next: {option.label}</span>
+              {/if}
+            {:else if option.stage || option.runsChecks}
+              <Button size="sm" quiet class="cg-next-alt" busy={starting} disabled={!!startingNext}
+                title={option.reason || undefined} onclick={() => void runNext(option)}>{option.label}</Button>
+            {:else}
+              <span class="cg-next-alt cg-next-text" data-tip={option.reason || undefined}>{option.label}</span>
+            {/if}
+            {#if index === 0 && nextChoices.some((entry) => entry.reason)}
+              <span class="cg-next-why" class:warn={nextHasWarning}>
+                <Popover label="Why these next steps" align="end">
+                  {#snippet trigger({ open, toggle })}
+                    <IconButton quiet size="sm" class="cg-next-help" icon={nextHasWarning ? 'triangle-alert' : 'circle-help'}
+                      label="Why these next steps" expanded={open} onclick={toggle} />
+                  {/snippet}
+                  <div class="cg-next-reasons">
+                    <span class="cg-next-reasons-title">Why these next steps</span>
+                    <ul class="cg-next-reason-list">
+                      {#each nextChoices as reasonFor, order (order)}
+                        <li>
+                          <strong>{reasonFor.label}</strong>
+                          {#if reasonFor.reason}<span>{reasonFor.reason}</span>{/if}
+                        </li>
+                      {/each}
+                    </ul>
+                  </div>
+                </Popover>
+              </span>
+            {/if}
+          {/each}
         </div>
       {/if}
-
-      <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
     </div>
 
     <div class="cg-merged">
@@ -524,17 +566,27 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 <style>
   .cg-col { display: grid; gap: 8px; padding-top: 2px; font-size: 0.75rem; }
   .cg-pad { padding: 0 10px; }
-  /* The top of the tab (title, Next, artifacts) shares one inset and one rhythm. */
-  .cg-top { display: grid; gap: 8px; min-width: 0; padding: 4px 10px 0; }
+  /* The top of the tab (title, artifacts, Next suggestions) shares one inset and one rhythm. */
+  .cg-top { display: grid; gap: 6px; min-width: 0; padding: 4px 10px 0; }
   /* Both the Code controls and the drawing live in one surface: a single rule separates them from the change head. */
   .cg-merged { display: grid; gap: 6px; min-width: 0; padding-top: 4px; border-top: 1px solid var(--border); }
   .cg-codebar { min-width: 0; padding: 0 10px; }
   .cg-graph { min-width: 0; padding-top: 0; border-top: 0; }
   .cg-title { display: grid; gap: 4px; min-width: 0; }
-  .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+  .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; }
+  .cg-next-lead, .cg-next :global(.cg-next-alt) { flex: none; }
+  .cg-next .cg-next-lead.ws-next-btn { padding: 2px 8px; font-size: 0.6875rem; line-height: 18px; }
+  .cg-next :global(.cg-next-alt.ws-btn-tiny) { min-height: 24px; padding: 2px 6px; font-size: 0.6875rem; line-height: 18px; }
   .cg-next-text { flex: none; font-weight: 600; color: var(--text); }
-  /* The whole sentence, wrapped when the panel is narrow: it says why Next is the one it is. */
-  .cg-next-reason { flex: 1 1 120px; min-width: 0; font-size: 0.6875rem; line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
+  /* The reasons live behind one compact help trigger instead of pushing the graph down at rest. */
+  .cg-next-why { display: inline-flex; align-items: center; }
+  .cg-next :global(.cg-next-why.warn .cg-next-help) { color: var(--warn); }
+  .cg-next-reasons { display: grid; gap: 6px; width: min(20rem, calc(100vw - 2rem)); }
+  .cg-next-reasons-title { font-size: 0.6875rem; font-weight: 600; color: var(--muted); }
+  .cg-next-reason-list { list-style: none; display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; }
+  .cg-next-reason-list li { display: grid; gap: 1px; min-width: 0; }
+  .cg-next-reason-list strong { font-size: 0.75rem; font-weight: 600; color: var(--text); }
+  .cg-next-reason-list span { font-size: 0.6875rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   /* The step panel: the progress column's own parts in a frame whose amber top edge and pointer tie it to the picked item. */
   .cg-zoom { position: relative; display: grid; margin: 0 10px 10px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface-panel); }
   .cg-caret { position: absolute; top: -8px; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 6px solid var(--primary); }

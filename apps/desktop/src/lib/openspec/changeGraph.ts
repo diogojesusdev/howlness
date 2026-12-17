@@ -15,7 +15,7 @@ import type {
   StageAction,
   TargetRepo,
 } from '@howlness/protocol';
-import { OPENSPEC_STAGE_ACTIONS } from '@howlness/protocol';
+import { MAX_NEXT_STEPS, OPENSPEC_STAGE_ACTIONS } from '@howlness/protocol';
 import { groupEnv, repoOfService, sameRepo } from './repoGroups';
 import { menuActions } from './steps';
 import { stageActionLabel } from './stageStyle';
@@ -613,7 +613,7 @@ export function nodeTip(item: GraphNode): string {
   return `${head}\nCode checks\n${item.checks.map((check) => `${CHECK_MARK[check.state]} ${check.name} · ${CHECK_WORD[check.state]}`).join('\n')}`;
 }
 
-/** The top-ranked next step, and the stage a click opens (null when it is not a stage the panel can start). */
+/** A ranked next step, and the stage a click opens (null when it is not a stage the panel can start). */
 export interface GraphNext {
   label: string;
   reason: string;
@@ -630,17 +630,26 @@ function stageOfAction(action: NextAction, detail: ChangeDetail): string | null 
   return mapped;
 }
 
+/** The ranked next steps for the graph header, capped to the same four the engine offers elsewhere. */
+export function graphNextChoices(next: ChangeNextSteps | null | undefined, detail: ChangeDetail, limit = MAX_NEXT_STEPS): GraphNext[] {
+  if (!next || detail.archived) return [];
+  return next.candidates.slice(0, limit).map((candidate): GraphNext => {
+    // The engine's Next standing for the due code checks: offered as one run of them, as OpenSpec progress's Next does.
+    const mapped = (OPENSPEC_STAGE_ACTIONS as Record<string, string>)[candidate.action.kind];
+    if (mapped === 'next' && detail.next?.checks && detail.next.enabled) {
+      return { label: candidate.label, reason: candidate.reason, stage: null, runsChecks: true };
+    }
+    const stage = stageOfAction(candidate.action, detail);
+    const action = stage ? actionOf(detail, stage) : null;
+    // A stage that cannot start now is shown, not offered.
+    const startable = !!stage && (!action || (action.enabled && !action.running));
+    return { label: candidate.label, reason: candidate.reason, stage: startable ? stage : null, runsChecks: false };
+  });
+}
+
+/** The top-ranked next step (kept for callers that only need the lead suggestion). */
 export function graphNext(next: ChangeNextSteps | null | undefined, detail: ChangeDetail): GraphNext | null {
-  const top = next?.candidates[0];
-  if (!top || detail.archived) return null;
-  // The engine's Next standing for the due code checks: offered as one run of them, as OpenSpec progress's Next does.
-  const mapped = (OPENSPEC_STAGE_ACTIONS as Record<string, string>)[top.action.kind];
-  if (mapped === 'next' && detail.next?.checks && detail.next.enabled) return { label: top.label, reason: top.reason, stage: null, runsChecks: true };
-  const stage = stageOfAction(top.action, detail);
-  const action = stage ? actionOf(detail, stage) : null;
-  // A stage that cannot start now is shown, not offered.
-  const startable = !!stage && (!action || (action.enabled && !action.running));
-  return { label: top.label, reason: top.reason, stage: startable ? stage : null, runsChecks: false };
+  return graphNextChoices(next, detail, 1)[0] ?? null;
 }
 
 /** The engine's own Next, for when the next-steps ranking has not been read yet (or says nothing). */
