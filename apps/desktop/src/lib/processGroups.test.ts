@@ -151,7 +151,7 @@ describe('groupTimeline', () => {
     expect(shape(groupTimeline(turn))).toEqual(['user', 'process:1', 'assistant', 'process:1']);
     // Real work keeps its group, bookkeeping calls beside it included; a failed bookkeeping call is still shown.
     expect(shape(groupTimeline([user(), tool(), book(), say('answer')], false, true))).toEqual(['user', 'process:2', 'assistant']);
-    const failed: TimelineItem = { ...book(), ok: false };
+    const failed: TimelineItem = { kind: 'tool', id: id(), at, callId: id(), name: 'suggest_next_steps', title: 'suggest_next_steps', ok: false };
     expect(shape(groupTimeline([user(), failed, say('answer')], false, true))).toEqual(['user', 'process:1', 'assistant']);
   });
 
