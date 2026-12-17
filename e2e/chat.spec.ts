@@ -114,23 +114,28 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
-test('composer keeps attach and send ending the writing line, meta above them and pickers below', async ({ page }) => {
+test('composer keeps the buttons on the picker line and the meta above them, below a full-width editor', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await openScope(page);
   await newSessionButton(page).click();
 
   const composer = page.getByRole('group', { name: 'Message composer' });
-  // The pickers live in the composer on a full row under the writing area and its buttons, not in a row of their own
-  // above the box; the attach and send buttons end the writing line, with the meta (verbose + context) above them.
+  // The editor takes the full row; under it the pickers start on the left and the attach and send buttons end the
+  // same line, with the meta (verbose + context) in their column above them.
   await expect(page.locator('.hl-pickers-line')).toHaveCount(0);
   await expect(composer.locator('.hl-composer-pickers .hl-pickers')).toHaveCount(1);
+  const composerBox = await composer.boundingBox();
   const attachBox = await composer.getByRole('button', { name: 'Attach images or documents' }).boundingBox();
   const sendBox = await composer.getByRole('button', { name: 'Send', exact: true }).boundingBox();
   const pickersBox = await composer.locator('.hl-composer-pickers').boundingBox();
   const metaBox = await composer.locator('.hl-meta').boundingBox();
-  expect(attachBox && sendBox && pickersBox && metaBox).toBeTruthy();
+  const editorBox = await composer.locator('.hl-composer-editor').boundingBox();
+  expect(composerBox && attachBox && sendBox && pickersBox && metaBox && editorBox).toBeTruthy();
+  expect(editorBox!.width).toBeGreaterThan(composerBox!.width * 0.9);
+  expect(pickersBox!.y).toBeGreaterThanOrEqual(editorBox!.y + editorBox!.height - 1);
+  expect(Math.abs((sendBox!.y + sendBox!.height) - (pickersBox!.y + pickersBox!.height))).toBeLessThanOrEqual(2);
+  expect(Math.abs((attachBox!.y + attachBox!.height) - (sendBox!.y + sendBox!.height))).toBeLessThanOrEqual(1);
   expect(Math.abs((attachBox!.y + attachBox!.height / 2) - (sendBox!.y + sendBox!.height / 2))).toBeLessThanOrEqual(8);
-  expect(pickersBox!.y).toBeGreaterThanOrEqual(sendBox!.y + sendBox!.height - 1);
   expect(metaBox!.y + metaBox!.height).toBeLessThanOrEqual(sendBox!.y + 1);
 
   const model = page.getByRole('button', { name: /^model\s/i });

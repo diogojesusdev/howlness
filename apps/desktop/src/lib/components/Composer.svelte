@@ -28,7 +28,7 @@ let {
   sessionId = null,
   /** Settings that belong to the next prompt (agent, model, permissions…), shown by the attach buttons. */
   controls,
-  /** The context meter and the verbose toggle: they sit above the buttons, in the same column, so text never runs behind them. */
+  /** The context meter and the verbose toggle: they sit above the action buttons, in the right-hand column ending the picker row. */
   meta,
   onSend,
   onStop,
@@ -200,15 +200,15 @@ function stored(name: string) {
     </div>
   {/if}
 
-  <!-- The writing area and the buttons share one grid, so a typed line wraps where the buttons start instead of running
-       over and under them; the pickers take the full row below both. -->
+  <!-- The writing area takes the full row, so a typed line never wraps around buttons. Under it the pickers sit on the
+       left and the meta-over-buttons column ends the line; the tools stay beside that stack. -->
   <div class="hl-composer-row">
     <div class="hl-composer-editor">
       <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued… type / to reference something' : placeholder} label="Message" onsubmit={() => void submit()} />
     </div>
 
-    <!-- The buttons end the writing line, so a typed line wraps where they start; the meta (verbose, the context and
-         compaction readout) sits above Stop/Queue, in their column. The tools stay beside that stack. -->
+    <!-- At the end of the picker row the meta (verbose, the context and compaction readout) sits above Stop/Queue, in
+         their column; the tools stay beside that stack. -->
     <div class="hl-composer-end" class:has-stop={busy && !!onStop}>
       <div class="hl-composer-tools">
         <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
@@ -243,12 +243,11 @@ function stored(name: string) {
 <style>
   .ws-composer { padding: 10px 8px 2px 4px; gap: 4px; }
 
-  /* Two rows: the writing area with the tools and buttons ending its line (a typed line stops where the paperclip
-     starts), then the pickers on a full-width row. The right column right-aligns the attach/key buttons beside the
-     meta-over-actions stack. */
+  /* Two rows: the writing area on a full-width row, then the pickers on the left with the meta-over-buttons column
+     ending the line. The right column right-aligns the attach/key buttons beside that stack. */
   .hl-composer-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'editor end' 'pickers pickers';
+    grid-template-areas: 'editor editor' 'pickers end';
     gap: 4px 8px; align-items: end;
   }
   .hl-composer-editor { grid-area: editor; min-width: 0; align-self: stretch; --prompt-editor-padding: 1px; }
