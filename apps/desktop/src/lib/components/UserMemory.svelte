@@ -14,7 +14,9 @@ import {
   addUserNote, clearUserMemory, deleteGlossaryEntry, deleteUserNote, fetchUserMemory, onUserMemoryChanged, parseAliases,
   setGlossaryEntry, updateGlossaryEntry, updateUserNote,
 } from '../userMemory';
+import { filterGlossary, filterNotes } from '../memoryFind';
 import Icon from './Icon.svelte';
+import MemoryFind from './MemoryFind.svelte';
 import Spinner from './Spinner.svelte';
 
 /**
@@ -38,6 +40,9 @@ let memory = $state<UserMemoryState | null>(null);
 let error = $state<string | null>(null);
 let busy = $state(false);
 let confirmClear = $state(false);
+/** What the find field holds, and the page it filters: Ctrl+F opens it only while this tab is on screen. */
+let query = $state('');
+let pageRoot = $state<HTMLElement>();
 /** Only the newest load may write the state. */
 let loadSeq = 0;
 
@@ -60,6 +65,9 @@ let noteEdit = $state('');
 let limitDraft = $state<Partial<Record<keyof UserMemoryLimits, string>>>({});
 
 const total = $derived((memory?.notes.length ?? 0) + (memory?.glossary.length ?? 0));
+/** The find keeps the notes and the terms it matches, in each list's own order: one query narrows both sections. */
+const foundNotes = $derived(filterNotes(memory?.notes ?? [], query));
+const foundTerms = $derived(filterGlossary(memory?.glossary ?? [], query));
 const budget = $derived(memory ? Math.min(100, Math.round((memory.injectedChars / memory.limits.maxInjectedChars) * 100)) : 0);
 const customised = $derived(!!memory && (Object.keys(memory.defaults) as Array<keyof UserMemoryLimits>).some((key) => memory!.limits[key] !== memory!.defaults[key]));
 const isNew = (item: { by: 'agent' | 'user'; updatedAt: string }) => item.by === 'agent' && Date.now() - Date.parse(item.updatedAt) < NEW_MS;
@@ -168,7 +176,12 @@ async function clearAll(): Promise<void> {
 }
 </script>
 
-<div class="you-page">
+<div class="you-page" bind:this={pageRoot}>
+  {#if memory && total > 0}
+    <div class="you-find">
+      <MemoryFind bind:query shown={foundNotes.length + foundTerms.length} total={total} root={pageRoot} label="Find a note or a glossary term" placeholder="Find a note or a glossary term" />
+    </div>
+  {/if}
   <Card as="section" aria-label="What agents know about you" icon="sparkles" title="What agents know about you">
     {#snippet actions()}
       {#if memory}
@@ -205,12 +218,16 @@ async function clearAll(): Promise<void> {
   {#if memory}
     <Card as="section" aria-label="Glossary" icon="quote" title="Glossary">
       {#snippet actions()}
-        <Chip variant="count" tone={memory!.glossary.length >= memory!.limits.maxGlossary ? 'warn' : ''}>{memory!.glossary.length}/{memory!.limits.maxGlossary}</Chip>
+        {#if query.trim()}
+          <Chip variant="count" title="Terms the find keeps">{foundTerms.length} of {memory!.glossary.length}</Chip>
+        {:else}
+          <Chip variant="count" tone={memory!.glossary.length >= memory!.limits.maxGlossary ? 'warn' : ''}>{memory!.glossary.length}/{memory!.limits.maxGlossary}</Chip>
+        {/if}
       {/snippet}
       <p class="ws-faint small">Words you use with a meaning an agent would not guess. One entry per term; an alias counts as the same term.</p>
-      {#if memory.glossary.length}
+      {#if foundTerms.length}
         <ul class="you-list" aria-label="Glossary terms">
-          {#each memory.glossary as entry (entry.term)}
+          {#each foundTerms as entry (entry.term)}
             <li class="you-row">
               {#if editingTerm === entry.term}
                 <div class="you-edit">
@@ -241,6 +258,8 @@ async function clearAll(): Promise<void> {
             </li>
           {/each}
         </ul>
+      {:else if memory.glossary.length}
+        <p class="ws-faint small">No term matches “{query.trim()}”.</p>
       {:else}
         <p class="ws-faint small">No terms yet. Agents add them when you explain a word, or add one below.</p>
       {/if}
@@ -259,12 +278,16 @@ async function clearAll(): Promise<void> {
 
     <Card as="section" aria-label="Notes" icon="sparkles" title="Notes">
       {#snippet actions()}
-        <Chip variant="count" tone={memory!.notes.length >= memory!.limits.maxNotes ? 'warn' : ''}>{memory!.notes.length}/{memory!.limits.maxNotes}</Chip>
+        {#if query.trim()}
+          <Chip variant="count" title="Notes the find keeps">{foundNotes.length} of {memory!.notes.length}</Chip>
+        {:else}
+          <Chip variant="count" tone={memory!.notes.length >= memory!.limits.maxNotes ? 'warn' : ''}>{memory!.notes.length}/{memory!.limits.maxNotes}</Chip>
+        {/if}
       {/snippet}
       <p class="ws-faint small">How you like things done, how you want agents to write, and background that changes how they should help. The newest come first.</p>
-      {#if memory.notes.length}
+      {#if foundNotes.length}
         <ul class="you-list" aria-label="Notes">
-          {#each memory.notes as note (note.id)}
+          {#each foundNotes as note (note.id)}
             <li class="you-row note">
               <Select options={memory.kinds.map((kind) => ({ value: kind, label: KIND_LABEL[kind] }))} value={note.kind} disabled={busy}
                 onchange={(next) => void act(() => updateUserNote(note.id, { kind: next as UserNoteKind }))} ariaLabel="Kind of note" />
@@ -290,6 +313,8 @@ async function clearAll(): Promise<void> {
             </li>
           {/each}
         </ul>
+      {:else if memory.notes.length}
+        <p class="ws-faint small">No note matches “{query.trim()}”.</p>
       {:else}
         <p class="ws-faint small">No notes yet. Agents save them as you work with them, or add one below.</p>
       {/if}
@@ -329,6 +354,7 @@ async function clearAll(): Promise<void> {
 
 <style>
   .you-page { display: grid; gap: 6px; }
+  .you-find { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .you-intro { margin: 0; max-width: 80ch; }
   .you-intro code { font: 11.5px var(--mono); color: var(--accent); }
   .you-error { padding: 5px 8px; border: 1px solid var(--error); border-radius: 6px; color: var(--error); }

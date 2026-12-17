@@ -11,6 +11,8 @@ import IconButton from '../ui/IconButton.svelte';
 import Spinner from './Spinner.svelte';
 import { store } from '../store.svelte';
 import { addMemory, clearMemory, deleteMemory, fetchMemory, onMemoryChanged, updateMemory } from '../openspec/parity';
+import { filterNotes } from '../memoryFind';
+import MemoryFind from './MemoryFind.svelte';
 import '../openspec/openspec.css';
 import '../openspec/parity.css';
 
@@ -39,6 +41,9 @@ let editing = $state<string | null>(null);
 let draft = $state('');
 let confirmClear = $state(false);
 let confirmEl = $state<HTMLElement | null>(null);
+/** What the find field holds, and the page it filters: Ctrl+F opens it only while this page is on screen. */
+let query = $state('');
+let pageRoot = $state<HTMLElement>();
 /** Only the newest load may write the state: switching scopes quickly must not show the old memory. */
 let loadSeq = 0;
 
@@ -65,6 +70,7 @@ $effect(() => {
     error = null;
     editing = null;
     text = '';
+    query = '';
   });
   void load(id);
   // A session that saves a note publishes memory.changed for the folder.
@@ -73,6 +79,8 @@ $effect(() => {
 
 /** The server keeps priority order; the other sorts are client-side. */
 const sorted = $derived(memory ? (sort === 'priority' ? memory.memories : [...memory.memories].sort(SORTS[sort]!.rank)) : []);
+/** The notes the find keeps, in the same order: sorting and everything else still work on the list as it was. */
+const found = $derived(filterNotes(sorted, query));
 
 async function act(run: () => Promise<AgentMemoryState>): Promise<boolean> {
   busy = true;
@@ -114,7 +122,7 @@ async function saveEdit(note: AgentMemory): Promise<void> {
 }
 </script>
 
-<div class="mem-page">
+<div class="mem-page" bind:this={pageRoot}>
   <header class="mem-head">
     <div class="mem-intro">
       <h2>Memory</h2>
@@ -126,6 +134,9 @@ async function saveEdit(note: AgentMemory): Promise<void> {
       </p>
     </div>
     <div class="mem-tools">
+      {#if memory && memory.memories.length > 0}
+        <MemoryFind bind:query shown={found.length} total={sorted.length} root={pageRoot} label="Find in this memory" placeholder="Find a note" />
+      {/if}
       {#if memory}
         <Chip tone={full ? 'warn' : ''} title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}><Icon name="sparkles" size={11} />{memory.memories.length}/{memory.max}</Chip>
         {#if memory.memories.length > 0}
@@ -144,9 +155,9 @@ async function saveEdit(note: AgentMemory): Promise<void> {
     {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
     {#if !memory}
       <p class="ws-faint small mem-loading"><Spinner size={12} /> opening the memory…</p>
-    {:else if sorted.length}
+    {:else if found.length}
       <ul class="os-mem-list mem-list" aria-label="Memories">
-        {#each sorted as note (note.id)}
+        {#each found as note (note.id)}
           <li class={`os-mem-row ${note.priority}`}>
             <Select options={memory.priorities.map((level) => ({ value: level, label: level }))} value={note.priority} onchange={(next) => void act(() => updateMemory(scopeId, note.id, { priority: next as MemoryPriority }))} disabled={busy} ariaLabel="Priority: the lowest ones are forgotten first" />
             <div class="os-mem-body">
@@ -169,6 +180,8 @@ async function saveEdit(note: AgentMemory): Promise<void> {
           </li>
         {/each}
       </ul>
+    {:else if sorted.length}
+      <p class="ws-faint small">No note matches “{query.trim()}”.</p>
     {:else}
       <p class="ws-faint small">Nothing yet. A session saves notes as you work with it, or add one below.</p>
     {/if}
