@@ -200,6 +200,8 @@ export async function checkReviewSessionSelection(page: Page, screenshotPath?: s
     } });
   });
   await routeFakeOrchestrators(page);
+  // These workspaces exist only in the faked state: the engine does not know them, and a read of one is a 404 toast.
+  await page.route(/\/api\/scopes\/[^/]+\/git$/, (route) => route.fulfill({ json: { repos: [] } }));
   await page.route(/\/api\/sessions\/[^/]+\/chat$/, (route) => route.fulfill({ json: EMPTY_CHAT }));
   page.on('dialog', (dialog) => void dialog.accept());
   await page.reload();
