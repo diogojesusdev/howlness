@@ -61,7 +61,7 @@ describe('the user row a window receives', () => {
         closeSession: async () => undefined,
         deleteSession: async () => undefined,
       } as never,
-      attachments: { textOf: async () => null, imageOf: async () => null } as never,
+      attachments: { textOf: async () => null, imageOf: async () => null, get: () => undefined } as never,
       secrets: { names: () => [] } as never,
     });
 
