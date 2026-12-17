@@ -26,7 +26,7 @@ const code = $derived(entry ? (file: string, from: number, to: number) => prs.co
 {#if attention}
   <div class="os-pr-line" role="group" aria-label={`Pull request of ${label}`}>
     {#if attention.conflicting}
-      <span class="os-pr-flag err" title="Merging this pull request conflicts with its base branch: resolve the conflicts first (the checkout is in the Source control tab)">
+      <span class="os-pr-flag err" data-tip="Merging this pull request conflicts with its base branch: resolve the conflicts first (the checkout is in the Source control tab)">
         <Icon name="triangle-alert" size={10} />conflicts
       </span>
     {/if}
