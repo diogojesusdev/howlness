@@ -6,10 +6,8 @@ import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
-import Tab from '../ui/Tab.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
-import ChangeGraphCards from './ChangeGraphCards.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
 import FilesRow from './FilesRow.svelte';
@@ -25,7 +23,6 @@ import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
 import { fetchEnv } from './envApi';
-import { GRAPH_CODE_DESIGNS, graphCodeDesignKey, graphCodeDesignOf, type GraphCodeDesign } from './graphCodeDesign';
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
 import {
@@ -38,15 +35,14 @@ import './openspec.css';
 /**
  * The Change graph tab of the side panel: a change drawn as a git graph (one branch per code repo, the same steps on
  * every branch), meant to take over from OpenSpec progress with everything it does. On top are the change's title, the
- * changes that wait for you, Next with its reason written out, the OpenSpec artifacts, and a switch between the three
- * ways to fold the Code rows into the drawing: inline Lanes (each repo's Code row on its branch), an Inspector (a
- * compact graph over one panel holding the picked step and its repo's Code row), and branch Cards (each repo's Code
- * row and steps together). All three share the Code toolbar (environment switch, adding and preparing repos, Start
- * all, setup, suggestions); a repo's row still carries its branch's colour. Hovering an item says how it stands,
- * picking it opens the step panel under the graph, a zoom on that one item built from OpenSpec progress's own parts
- * (the step rail's row, the task bar, the Checks, a repo's line, its services and links, its pull request line,
- * Related PRs), so they look and work the same. The panel lists its actions inline — the picked item's own, the other
- * stage actions of its step and Quick archive — with the whole reason beside one that cannot run yet; it has no ⋯ menu.
+ * changes that wait for you, Next with its reason written out, and the OpenSpec artifacts. The Code toolbar
+ * (environment switch, adding and preparing repos, Start all, setup, suggestions) opens the drawing, and each repo's
+ * own Code row is the heading of its branch: name, state, actions, branch and the eight steps sit together in one
+ * softly tinted lane band. Hovering an item says how it stands, picking it opens the step panel under the graph, a
+ * zoom on that one item built from OpenSpec progress's own parts (the step rail's row, the task bar, the Checks, a
+ * repo's line, its services and links, its pull request line, Related PRs), so they look and work the same. The panel
+ * lists its actions inline — the picked item's own, the other stage actions of its step and Quick archive — with the
+ * whole reason beside one that cannot run yet; it has no ⋯ menu.
  *
  * It picks the change the way OpenSpec progress does (the active session's change, else the last pick, else the newest)
  * and tells the scope the same, so either tab can be on screen alone. The facts that cost a read of GitHub or the
@@ -108,22 +104,7 @@ $effect(() => {
 const detail = $derived(watch.detail && watch.detail.id === change ? watch.detail : null);
 const featureEnv = $derived(detail?.actions.find((action) => action.name === 'Feature env') ?? null);
 
-// ---- The three ways to fold the Code rows into the drawing. ----
-let design = $state<GraphCodeDesign>('lanes');
-let designScope = $state<string | null>(null);
 let codeMode = $state<'local' | 'feature'>('local');
-$effect(() => {
-  const id = scopeId;
-  if (id === designScope) return;
-  designScope = id;
-  design = graphCodeDesignOf(localStorage.getItem(graphCodeDesignKey(id)));
-});
-const designOption = $derived(GRAPH_CODE_DESIGNS.find((option) => option.id === design) ?? GRAPH_CODE_DESIGNS[0]!);
-function pickDesign(next: GraphCodeDesign): void {
-  design = next;
-  anchor = null;
-  localStorage.setItem(graphCodeDesignKey(scopeId), next);
-}
 
 /** Sessions per change that wait for the user (a question or an approval). */
 const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
@@ -288,9 +269,6 @@ function zoomOf(id: string): Zoom | null {
 }
 
 const zoom = $derived(selectedId ? zoomOf(selectedId) : null);
-$effect(() => {
-  if (design === 'cards') anchor = null;
-});
 
 function pick(id: string): void {
   if (change) picked = { change, id };
@@ -372,20 +350,11 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 }
 </script>
 
-<!-- The repo's real Code row, with its controls, used as the header of its branch lane or card. -->
+<!-- The repo's real Code row, with its controls, used as the heading of its branch lane. -->
 {#snippet laneCode({ lane }: { lane: GraphLane })}
   {#if !detail!.archived}
     <ChangeRepos {scopeId} change={detail!.name} {featureEnv} hues={laneHues}
       focus={{ part: 'repo', repo: lane.name, show: 'head' }} onPick={() => pick(repoId(lane.name))}
-      picked={selectedId === repoId(lane.name)} bind:mode={codeMode} />
-  {/if}
-{/snippet}
-
-<!-- A branch card carries the whole Code row of its repo: checkout state, controls, services and PR. -->
-{#snippet cardCode({ lane }: { lane: GraphLane })}
-  {#if !detail!.archived}
-    <ChangeRepos {scopeId} change={detail!.name} {featureEnv} hues={laneHues}
-      focus={{ part: 'repo', repo: lane.name, show: 'all' }} onPick={() => pick(repoId(lane.name))}
       picked={selectedId === repoId(lane.name)} bind:mode={codeMode} />
   {/if}
 {/snippet}
@@ -436,18 +405,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
       <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
     </div>
 
-    <div class="cg-designs" role="group" aria-label="Graph code design">
-      <span class="cg-designs-label">Design</span>
-      {#each GRAPH_CODE_DESIGNS as option (option.id)}
-        <Tab variant="sub" selected={design === option.id} aria-pressed={design === option.id} aria-label={`Design ${option.index}: ${option.label}`}
-          onclick={() => pickDesign(option.id)}>
-          <span class="cg-design-num" aria-hidden="true">{option.index}</span>{option.label}
-        </Tab>
-      {/each}
-      <span class="cg-design-note">{designOption.summary}</span>
-    </div>
-
-    <div class="cg-merged" data-design={design}>
+    <div class="cg-merged">
       {#if !detail.archived}
         <div class="cg-codebar">
           {#key `${scopeId}\n${detail.name}`}
@@ -456,20 +414,11 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         </div>
       {/if}
 
-      {#if design === 'cards'}
-        <div class="cg-cards">
-          <ChangeGraphCards {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} code={cardCode} />
-          {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
-        </div>
-      {:else}
-        <!-- In the inline-lanes design every lane's heading is its repo's own Code row; in the inspector it stays a
-             compact map and the picked lane's Code row joins the inspector below. -->
-        <div class="cg-graph">
-          <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor
-            laneHead={design === 'lanes' && !detail.archived ? laneCode : null} />
-          {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
-        </div>
-      {/if}
+      <div class="cg-graph">
+        <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor
+          laneHead={!detail.archived ? laneCode : null} />
+        {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
+      </div>
 
     {#if zoom}
       {@const items = stepPanelActions(detail, zoom.step, zoom.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id))}
@@ -549,28 +498,17 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                 {#if dirty.count > dirty.files.length}<li class="ws-faint">and {dirty.count - dirty.files.length} more</li>{/if}
               </ul>
             {/if}
-            {#if zoom.lane && design !== 'inspector'}
+            {#if zoom.lane}
               {#key `${scopeId}\n${detail.name}\n${zoom.lane}`}
                 <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={{ part: 'repo', repo: zoom.lane, show: 'head' }} hues={laneHues} bind:mode={codeMode} />
               {/key}
             {/if}
           {:else if zoom.body === 'related'}
             {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}
-          {:else if zoom.body !== 'none' && design !== 'inspector'}
+          {:else if zoom.body !== 'none'}
             {#key `${scopeId}\n${detail.name}\n${selectedId}`}
               <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={zoom.body.code} hues={laneHues} bind:mode={codeMode} />
             {/key}
-          {/if}
-
-          {#if design === 'inspector' && zoom.lane}
-            <div class="cg-inspector-code">
-              <div class="cg-inspector-head">
-                <span class="cg-inspector-title">Code</span>
-              </div>
-              {#key `${scopeId}\n${detail.name}\n${zoom.lane}`}
-                <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={{ part: 'repo', repo: zoom.lane, show: 'all' }} hues={laneHues} bind:mode={codeMode} />
-              {/key}
-            </div>
           {/if}
         </div>
       </section>
@@ -588,22 +526,10 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-pad { padding: 0 10px; }
   /* The top of the tab (title, Next, artifacts) shares one inset and one rhythm. */
   .cg-top { display: grid; gap: 8px; min-width: 0; padding: 4px 10px 0; }
-  .cg-designs { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; padding: 0 10px; }
-  .cg-designs-label { margin-right: 2px; font-size: 0.625rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--faint); }
-  .cg-designs :global(.subtab) { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 2px 6px; border: 1px solid transparent; font-size: 0.6875rem; font-weight: 500; line-height: 16px; color: var(--muted); }
-  .cg-designs :global(.subtab:hover) { color: var(--text); background: color-mix(in srgb, var(--text-bright) 5%, transparent); border-color: transparent; border-bottom-color: var(--border-strong); }
-  .cg-designs :global(.subtab.active) { font-weight: 600; color: var(--text-bright); background: color-mix(in srgb, var(--primary) 24%, transparent); border-color: var(--border-strong); border-bottom-color: var(--primary); }
-  .cg-design-num { font: 0.625rem var(--mono); opacity: 0.65; }
-  .cg-design-note { flex-basis: 100%; font-size: 0.6875rem; line-height: 1.35; color: var(--faint); }
   /* Both the Code controls and the drawing live in one surface: a single rule separates them from the change head. */
   .cg-merged { display: grid; gap: 6px; min-width: 0; padding-top: 4px; border-top: 1px solid var(--border); }
   .cg-codebar { min-width: 0; padding: 0 10px; }
   .cg-graph { min-width: 0; padding-top: 0; border-top: 0; }
-  .cg-cards { min-width: 0; }
-  /* In the inspector design the picked step and its repo's Code row share one frame. */
-  .cg-inspector-code { display: grid; gap: 4px; min-width: 0; margin-top: 2px; padding-top: 6px; border-top: 1px solid var(--border); }
-  .cg-inspector-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .cg-inspector-title { font-size: 0.625rem; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--faint); }
   .cg-title { display: grid; gap: 4px; min-width: 0; }
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
   .cg-next-text { flex: none; font-weight: 600; color: var(--text); }

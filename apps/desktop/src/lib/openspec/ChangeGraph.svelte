@@ -10,8 +10,10 @@ import { laneHue, linkId, nodeTip, repoId, STATE_WORD, TRACK_ID, TRUNK_HUE, type
  * pull request can be picked too. The picked item gets an amber square and a dashed amber guide down to the bottom of
  * the drawing, and `anchor` says where it is across, so the step panel under the graph can point at it.
  *
- * It uses the width it gets: the columns shrink down to a minimum, and below that the graph alone scrolls sideways
- * rather than dropping dots or wrapping labels.
+ * Each repo's Code row, branch, and steps share a softly tinted, hue-edged band, so a lane reads as one repo's
+ * cluster rather than a line of dots below a heading. The trunk stays outside the bands. It uses the width it gets:
+ * the columns shrink down to a minimum, and below that the graph alone scrolls sideways rather than dropping dots or
+ * wrapping labels.
  */
 let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHead = null }: {
   graph: ChangeGraph;
@@ -21,7 +23,7 @@ let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHea
   labelOf?: ((name: string) => string) | null;
   /** Where the picked item is across the panel (px from the drawing's left edge, after any sideways scroll). */
   anchor?: number | null;
-  /** The repo's own Code row, drawn above its branch instead of the bare lane name (the inline-lanes design). */
+  /** The repo's own Code row, drawn above its branch; archived changes fall back to the bare lane name. */
   laneHead?: Snippet<[{ lane: GraphLane; index: number }]> | null;
 } = $props();
 
@@ -42,13 +44,17 @@ const ELBOW = 18;
 const MIN_GAP = 31;
 const MAX_GAP = 50;
 const TRUNK_Y = 24;
-const FIRST_LANE = 64;
-/** A branch: its name above the line, the dots, their labels under it ("Specs update" takes two lines in narrow columns). */
-const LANE_GAP = 56;
-/** With a repo's code row above its branch, the header needs its own line above the dots. */
-const HEAD_LANE_FIRST = 82;
-const HEAD_LANE_GAP = 82;
+/** With a repo's Code row and its band above the branch, the lane needs room for both the header and its labels. */
+const HEAD_LANE_FIRST = 88;
+const HEAD_LANE_GAP = 92;
 const HEAD_ABOVE = 42;
+/** The band's padding: its edge hugs the header, branch and labels without drawing a full card around them. */
+const BAND_ABOVE = 47;
+const BAND_BELOW = 38;
+/** A bare lane label (an archived change) is shorter than a Code row, so its band starts a little lower. */
+const PLAIN_LANE_FIRST = 68;
+const PLAIN_LANE_GAP = 72;
+const PLAIN_BAND_ABOVE = 27;
 const STEPS = 8;
 /** The Link column: links between branches are drawn beside it. */
 const REPO_LINK = 5;
@@ -78,9 +84,20 @@ const x = $derived.by(() => {
 /** Where branch `index` leaves the trunk, and where it rises back into Sync. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
-const firstLane = $derived(laneHead ? HEAD_LANE_FIRST : FIRST_LANE);
-const laneGap = $derived(laneHead ? HEAD_LANE_GAP : LANE_GAP);
+const bandAbove = $derived(laneHead ? BAND_ABOVE : PLAIN_BAND_ABOVE);
+const firstLane = $derived(laneHead ? HEAD_LANE_FIRST : PLAIN_LANE_FIRST);
+const laneGap = $derived(laneHead ? HEAD_LANE_GAP : PLAIN_LANE_GAP);
 const laneY = (index: number) => firstLane + index * laneGap;
+/** A band runs from just left of the fork to just past the last step's label, enclosing the repo's whole cluster. */
+const bandLeft = $derived(x.review - 12);
+const bandWidth = $derived(x.dots[STEPS - 1]! + 44 - bandLeft);
+const selectedLane = $derived.by(() => {
+  if (!selected) return -1;
+  return graph.lanes.findIndex((lane) =>
+    selected === repoId(lane.name)
+    || lane.nodes.some((item) => item.id === selected)
+    || lane.linkedTo.some((target) => linkId(lane.name, target) === selected));
+});
 /** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
 const RELATED_GAP = 40;
 const relatedY = (index: number) => laneY(graph.lanes.length) - 8 + index * RELATED_GAP;
@@ -142,6 +159,11 @@ const tipOf = nodeTip;
 
 <div class="cg-scroll" bind:clientWidth={width} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft)}>
   <div class="cg-canvas" style:width={`${x.total}px`} style:height={`${height}px`}>
+    {#each graph.lanes as lane, index (lane.name)}
+      <div class="cg-lane-band" class:on={selectedLane === index} aria-hidden="true"
+        style:left={`${bandLeft}px`} style:top={`${laneY(index) - bandAbove}px`} style:width={`${bandWidth}px`}
+        style:height={`${bandAbove + BAND_BELOW}px`} style:--lane-hue={hue(index)}></div>
+    {/each}
     <svg width={x.total} height={height} aria-hidden="true">
       <!-- The trunk: done up to Review, then the long dashed way to Sync and Archive above the branches. -->
       <path class="cg-line" class:cg-todo={!trunkDone} d={`M${x.propose} ${TRUNK_Y}H${x.review}`} style:stroke="var(--primary)" />
@@ -231,6 +253,9 @@ const tipOf = nodeTip;
   svg { position: absolute; inset: 0; overflow: visible; }
   .cg-line { fill: none; stroke-width: 2; }
   .cg-line.cg-todo { stroke-width: 1.25; stroke-dasharray: 3 3; opacity: .45; }
+  /* A repo's band is a little lift off the panel with its own hue at the edges: a group, not another control. */
+  .cg-lane-band { position: absolute; pointer-events: none; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--lane-hue) 26%, var(--border)); border-left: 2px solid color-mix(in srgb, var(--lane-hue) 72%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 6%, var(--surface)); }
+  .cg-lane-band.on { border-color: color-mix(in srgb, var(--lane-hue) 45%, var(--border)); border-left-color: color-mix(in srgb, var(--lane-hue) 88%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
   .cg-link { fill: none; stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 2 3; }
   .cg-link-end { fill: var(--info); }
   .cg-dot { fill: var(--bg); stroke: var(--border-strong); stroke-width: 1.5; }
@@ -254,12 +279,12 @@ const tipOf = nodeTip;
   .cg-lane { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 3px; border: 1px solid transparent; background: transparent; font: inherit; font-size: 0.6875rem; font-weight: 600; line-height: 13px; cursor: pointer; }
   .cg-lane:hover { text-decoration: underline; }
   .cg-lane[aria-pressed="true"], .cg-track[aria-pressed="true"] { border-color: var(--primary); }
-  /* A repo's real Code row sits in the lane's slot, so its name, state and controls read as part of the branch.
-     The hue stays on the spine, keeping the row tied to the line that leaves it. */
+  /* A repo's real Code row sits in its band, so its name, state and controls read as part of the branch. The outer
+     band carries the hue; the inner row drops its own spine to keep one marker per repo. */
   .cg-lane-head { position: absolute; display: flex; justify-content: stretch; align-items: center; min-width: 0; }
-  .cg-lane-head :global(.os-repo) { flex: 1 1 auto; min-width: 0; gap: 0; }
+  .cg-lane-head :global(.os-repo) { flex: 1 1 auto; min-width: 0; gap: 0; border-left-color: transparent; }
   .cg-lane-head :global(.os-repo-head .ws-env-repo-name) { color: var(--lane-hue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cg-lane-head :global(.os-repo-state) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cg-lane-head :global(.os-repo-state) { flex: 0 0 auto; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cg-lane-head :global(.os-repo-head) { width: 100%; }
   .cg-related-name { color: var(--muted); font-weight: 400; }
   .cg-track { position: absolute; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; cursor: pointer; }
