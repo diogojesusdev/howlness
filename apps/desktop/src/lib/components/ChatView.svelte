@@ -24,7 +24,7 @@ import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte'
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
-import { launchedSessions, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
+import { blockingWaitText, launchedSessions, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
@@ -342,11 +342,13 @@ const drawnTools = $derived.by(() => {
  * stays: when the running call's card is on screen the strip is the only sign that the session is alive, and a stalled
  * call must show its seconds ticking.
  */
+/** A turn held by a wait on another session (wait_for_session): the strip says what it waits for, not "Using wait_for_session". */
+const heldLine = $derived(session ? blockingWaitText(session, false) : '');
 const strip = $derived.by(() => {
   if (running && notificationTurn) return { steps: [], earlier: 0, label: 'Processing notification' };
   if (!live) return null;
   const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { drawnTools });
-  return { steps, earlier, label: live.label };
+  return { steps, earlier, label: heldLine || live.label };
 });
 const liveSeconds = $derived(live?.since ? Math.max(0, Math.round((now - Date.parse(live.since)) / 1000)) : null);
 

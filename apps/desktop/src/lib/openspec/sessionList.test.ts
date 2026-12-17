@@ -50,6 +50,19 @@ describe('ordering and the line under the name', () => {
     expect(cardLine(session('a'), all)).toEqual({ text: 'Idle', tone: '' });
   });
 
+  it('says what a turn held by wait_for_session waits for, instead of working or orchestrating', () => {
+    const orchestrator = session('orch', {
+      kind: 'orchestrator', state: 'running', openspec: { change: 'c1', stage: null },
+      waiting: { sessionId: 'dev', title: 'Developer', until: 'idle', reason: 'the landing status it must report', since: at(2) },
+    });
+    const dev = session('dev', { state: 'running', launchedBy: 'orch', openspec: { change: 'c1', stage: 'Apply' } });
+    const all = [orchestrator, dev];
+    // The wait is the reason it holds the turn: it reads better than "Orchestrating… Apply", and it is muted.
+    expect(cardLine(orchestrator, all)).toEqual({ text: 'Waiting on Developer — the landing status it must report', tone: '' });
+    expect(cardLine(session('a', { state: 'running', waiting: { sessionId: 'x', title: 'x', until: 'turn_end', since: at(2) } }), all))
+      .toEqual({ text: 'Waiting on x', tone: '' });
+  });
+
   it('shows an orchestrator that waits for the sessions it started as orchestrating, with a running dot', () => {
     const orchestrator = session('orch', { kind: 'orchestrator', openspec: { change: 'c1', stage: null } });
     const child = session('child', { state: 'running', launchedBy: 'orch', openspec: { change: 'c1', stage: 'Code review' } });

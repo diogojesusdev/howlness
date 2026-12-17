@@ -1610,6 +1610,23 @@ export interface SessionContact {
   with: string;
   reason: SessionContactReason;
 }
+/** What a blocking wait (wait_for_session) waits for. */
+export type SessionWaitUntil = 'idle' | 'turn_end' | 'text';
+/**
+ * Set while a session holds its turn on another one (wait_for_session): no other tool runs and the user cannot send
+ * anything until it ends, so the app says what it is waiting for and why instead of showing a plain "Working".
+ */
+export interface SessionWait {
+  /** The session it blocks on. */
+  sessionId: string;
+  title: string;
+  /** The condition: the session is idle, ends a turn, or writes a text. */
+  until: SessionWaitUntil;
+  /** Why the agent blocks, when it gave one (a wait above the tool's threshold must). */
+  reason?: string;
+  /** When it started blocking. */
+  since: string;
+}
 export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted';
 /** How freely the agent works: autopilot rarely stops, normal is the default, grill questions everything unclear. */
 export type SessionMode = 'autopilot' | 'normal' | 'grill';
@@ -1704,6 +1721,8 @@ export interface SessionSummary {
    * Absent when none remain.
    */
   contact?: SessionContact | null;
+  /** Set while this session's turn is held by a wait on another one (wait_for_session). Absent when it does not wait. */
+  waiting?: SessionWait | null;
   /** Set while the engine retries this session after a transient error, or after a failure was handed to a lead. */
   recovery?: SessionRecovery | null;
   temporary?: boolean;

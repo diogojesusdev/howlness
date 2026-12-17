@@ -124,6 +124,18 @@ export function waitingText(session: SessionSummary): string {
   return awaitsApproval(session) ? 'Waiting for you to allow a tool' : 'Waiting for your answer';
 }
 
+/**
+ * The line for a session whose turn is held by a wait on another one (wait_for_session): what it waits for, and the reason
+ * the agent gave for blocking. Empty when the session does not block. `withReason: false` is for the turn strip, which has
+ * one short line and no room for the reason.
+ */
+export function blockingWaitText(session: Pick<SessionSummary, 'waiting'>, withReason = true): string {
+  const wait = session.waiting;
+  if (!wait) return '';
+  const line = `Waiting on ${wait.title || 'a session'}`;
+  return withReason && wait.reason ? `${line} — ${wait.reason}` : line;
+}
+
 /** The line under a launched session's name (MAI's `subtitleOf`). */
 export function launchedLine(session: SessionSummary): { text: string; tone: '' | 'amber' | 'green' | 'red' } {
   switch (launchedState(session)) {

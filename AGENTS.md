@@ -42,6 +42,11 @@ running at the same time.
 
    No preamble, no recap of the request, no tables or headings. Anything not needed to understand the outcome stays out.
 
+9. **Never block on the work you handed over.** A session running a landing, a push, a build, a review or any other long
+   run reports back as a message: start or message it with `notify_me`, or `watch_session` it, end your turn, and act on
+   the message that arrives. `wait_for_session` holds the turn — nothing else runs, the user cannot talk to you, and a
+   long wait is refused without a `reason` — so it is only for an answer this very turn has to use.
+
 ## 1. Start a session
 
 The primary checkout (the folder containing this file) is the **integration checkout**: it stays on `main` and

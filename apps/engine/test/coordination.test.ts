@@ -34,6 +34,9 @@ import {
   TOO_MANY_ARCHIVES,
   TOO_MANY_MESSAGES,
   TOO_MANY_RENAMES,
+  heldFor,
+  waitCost,
+  waitReport,
   type CoordinatedSession,
 } from '../src/coordination.js';
 import { reportContribution } from '../src/features/openspec/tools.js';
@@ -446,5 +449,28 @@ describe('read_session diagnostics', () => {
     const items: TimelineItem[] = [{ kind: 'user', id: 'u1', at: at(0), text: 'Go' }];
     expect(diagnosticsText(items, { state: 'running', now: T0 + 5 * 60_000 })).toContain('running but nothing has been written for 5m 00s');
     expect(diagnosticsText(items, { state: 'idle', now: T0 + 5 * 60_000 })).not.toContain('nothing has been written');
+  });
+});
+
+describe('what a blocking wait costs the turn', () => {
+  it('writes the time it held in minutes and seconds', () => {
+    expect([0, 5, 59, 60, 227, 1862].map(heldFor)).toEqual(['0s', '5s', '59s', '1m00s', '3m47s', '31m02s']);
+  });
+
+  it('says what the wait bought, and points at the path that costs nothing', () => {
+    expect(waitCost(227)).toBe('Blocked 3m47s of this turn; nothing else could run meanwhile.');
+    expect(waitCost(0.4)).toBe('It returned at once, so this turn was not held.');
+    expect(waitCost(300, 'timeout')).toContain('The wait ended after 5m00s without an answer, so it bought nothing');
+    expect(waitCost(300, 'timeout')).toContain('its last message arrives as your next message');
+    expect(waitCost(12, 'stopped')).toContain('The wait was stopped after 12s, so it bought nothing');
+  });
+
+  it('reports the session, its state, the cost and its last message', () => {
+    const text = waitReport({
+      title: 'Slow worker', id: 's1', outcome: 'is idle', state: 'idle', last: 'Done.\nAll tests pass.', seconds: 227,
+    });
+    expect(text.split('\n')[0]).toBe('Session "Slow worker" (s1) is idle. State: idle.');
+    expect(text).toContain('Blocked 3m47s of this turn; nothing else could run meanwhile.');
+    expect(text).toContain('Its last message:\n> Done.\n> All tests pass.');
   });
 });

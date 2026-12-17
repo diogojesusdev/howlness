@@ -44,6 +44,8 @@ export const MAX_TURN_WAITS = 5;
 /** How long one wait_for_session may block, by default and at most. */
 export const WAIT_DEFAULT_SECONDS = 300;
 export const WAIT_MAX_SECONDS = 1800;
+/** Above this many seconds a wait_for_session must say why it blocks the turn; below it, a reason is optional. */
+export const WAIT_REASON_SECONDS = 120;
 /** Session names the coordinator gives are one short line. */
 export const SESSION_NAME_MAX = 60;
 
@@ -58,6 +60,8 @@ export const TOO_MANY_ARCHIVES = `${MAX_TURN_ARCHIVES} sessions were already arc
 export const TOO_MANY_CONFIGURES = `${MAX_TURN_CONFIGURES} sessions were already reconfigured in this turn, so this one was not. Carry on without changing more.`;
 export const TOO_MANY_WAITS = `${MAX_TURN_WAITS} waits were already made in this turn, so this one was not. End your turn and say what you are waiting for; `
   + 'ask to be told with notify_me (message_session) or watch_session instead.';
+export const WAIT_REASON_REQUIRED = `A wait above ${WAIT_REASON_SECONDS} s must give its reason, so this one was not made. Give it (what you need `
+  + 'from that session to write this turn) or end your turn: its last message arrives as your next message, and the user can talk to you meanwhile.';
 export const TOO_MANY_RENAMES = `${MAX_TURN_RENAMES} sessions were already renamed in this turn, so this one was not. Carry on without renaming more.`;
 
 export type CoordinationAction = 'start' | 'stage' | 'message' | 'rename' | 'archive' | 'configure' | 'wait';
@@ -80,6 +84,48 @@ export const oneLine = (value: unknown, max: number): string => {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 };
+
+/** How a wait ended: it met its condition, it timed out, or the user stopped the turn that was holding it. */
+export type WaitEnd = 'met' | 'timeout' | 'stopped';
+
+/** "0s", "45s", "3m47s", "31m02s": how long a wait held its turn. */
+export function heldFor(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  return minutes ? `${minutes}m${String(total % 60).padStart(2, '0')}s` : `${total}s`;
+}
+
+/**
+ * What a blocking wait did to the turn, appended to its result: the call looks free from inside the agent, so the result
+ * says what it cost. A wait that bought nothing points at the path that costs nothing (its message as your next message).
+ */
+export function waitCost(seconds: number, end: WaitEnd = 'met'): string {
+  if (end === 'timeout') {
+    return `The wait ended after ${heldFor(seconds)} without an answer, so it bought nothing and nothing else ran meanwhile. `
+      + 'End your turn: its last message arrives as your next message (notify_me or watch_session).';
+  }
+  if (end === 'stopped') {
+    return `The wait was stopped after ${heldFor(seconds)}, so it bought nothing. End your turn and act on the message that arrives.`;
+  }
+  return Math.max(0, Math.round(seconds)) < 1
+    ? 'It returned at once, so this turn was not held.'
+    : `Blocked ${heldFor(seconds)} of this turn; nothing else could run meanwhile.`;
+}
+
+/**
+ * One wait_for_session result: what the target met, how long the wait held the turn and what that cost, and the target's
+ * last message. Built here so every end of a wait reports the cost the same way.
+ */
+export function waitReport(input: {
+  title: string; id: string; outcome: string; state: string; last: string; seconds: number; end?: WaitEnd;
+}): string {
+  const quote = `Its last message:\n${input.last.split('\n').map((line) => `> ${line}`).join('\n')}`;
+  return [
+    `Session "${input.title}" (${input.id}) ${input.outcome}. State: ${input.state}.`,
+    waitCost(input.seconds, input.end),
+    quote,
+  ].join('\n');
+}
 
 /**
  * The counters behind the limits. A turn resets the per-turn ones; only a turn

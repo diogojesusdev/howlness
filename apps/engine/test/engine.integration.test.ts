@@ -1187,7 +1187,9 @@ describe('engine and chat flows (mock provider)', () => {
     // A turn whose one tool call has to wait for another session that is slow.
     const slowpoke = await createSession('[slow] take your time', { title: 'Slowpoke' });
     const worker = await createSession(`${call('wait_for_session', { session_id: slowpoke.id, until: 'idle', timeout_seconds: 60 })} Report back.`, { title: 'Slow worker' });
-    await waitForItem(harness, worker.id, (item) => item.kind === 'tool' && item.name === 'wait_for_session' && item.resultText !== undefined, 60_000);
+    const waited = await waitForItem(harness, worker.id, (item) => item.kind === 'tool' && item.name === 'wait_for_session' && item.resultText !== undefined, 60_000);
+    // The result says what the wait cost the turn, so the agent sees the price of a call that looks free from inside.
+    expect(waited.resultText ?? '').toMatch(/Blocked \S+ of this turn; nothing else could run meanwhile|It returned at once/);
     await waitForAssistant(worker.id);
 
     // A turn that runs a while, with a message queued behind it, then a turn the provider refuses.
@@ -1451,7 +1453,7 @@ describe('engine and chat flows (mock provider)', () => {
     expect(tools[0]!.resultText).toMatch(/^Message sent\. When that session ends the turn that handles your message/);
     // Other sessions' text arrives in the untrusted-data envelope.
     const unwrap = (text: string | undefined) => (text ?? '').replace(/^<<<UNTRUSTED-DATA[^\n]*\n/, '').replace(/\n<<<END-UNTRUSTED-DATA[^\n]*$/, '');
-    expect(unwrap(tools[2]!.resultText)).toMatch(new RegExp(`^Session "Helper" \\(${helper.id}\\) is idle after \\d+ s\\. State: idle\\.\\nIts last message:\\n> You said:`));
+    expect(unwrap(tools[2]!.resultText)).toMatch(new RegExp(`^Session "Helper" \\(${helper.id}\\) is idle\\. State: idle\\.\\nBlocked \\d+s of this turn; nothing else could run meanwhile\\.\\nIts last message:\\n> You said:`));
     expect(unwrap(tools[3]!.resultText)).toMatch(/session "Asker" \(\S+\): Summarise the folder please/);
     expect(tools[1]!.resultText).toMatch(/^Could not change that session: unknown effort "nonsense"; efforts: off, minimal/);
 

@@ -268,14 +268,35 @@ describe('session tools', () => {
 
     it('waits with a bounded timeout, and refuses until=text without text', async () => {
       const { bridge, tools } = full();
-      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2' }))).toBe('waited idle');
-      expect(bridge.waitForSession).toHaveBeenCalledWith({ sessionId: 's2', until: 'idle', text: undefined, timeoutSeconds: 300 }, undefined);
-      await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', until: 'turn_end', timeout_seconds: 99999 });
-      expect(bridge.waitForSession).toHaveBeenLastCalledWith({ sessionId: 's2', until: 'turn_end', text: undefined, timeoutSeconds: 1800 }, undefined);
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', timeout_seconds: 30 }))).toBe('waited idle');
+      expect(bridge.waitForSession).toHaveBeenCalledWith({ sessionId: 's2', until: 'idle', text: undefined, timeoutSeconds: 30, reason: undefined }, undefined);
+      await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', until: 'turn_end', timeout_seconds: 99999, reason: 'the report it must quote' });
+      expect(bridge.waitForSession).toHaveBeenLastCalledWith(
+        { sessionId: 's2', until: 'turn_end', text: undefined, timeoutSeconds: 1800, reason: 'the report it must quote' }, undefined,
+      );
       expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', until: 'text' }))).toMatch(/needs the text/);
       // Five waits per turn: the sixth is refused before it blocks anything.
-      for (let index = 0; index < 3; index += 1) await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2' });
-      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2' }))).toMatch(/^Not waited: 5 waits were already made/);
+      for (let index = 0; index < 3; index += 1) await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', timeout_seconds: 30 });
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', timeout_seconds: 30 }))).toMatch(/^Not waited: 5 waits were already made/);
+    });
+
+    it('refuses a long wait that does not say why, and takes a short one without a reason', async () => {
+      const { bridge, tools } = full();
+      // The default and any long timeout hold the turn for minutes: they need the reason, and are refused before the wait.
+      const refused = outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2' }));
+      expect(refused).toMatch(/^Not waited: A wait above 120 s must give its reason/);
+      expect(refused).toContain('end your turn');
+      expect(bridge.waitForSession).not.toHaveBeenCalled();
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', timeout_seconds: 120 }))).toBe('waited idle');
+      expect(bridge.waitForSession).toHaveBeenLastCalledWith({ sessionId: 's2', until: 'idle', text: undefined, timeoutSeconds: 120, reason: undefined }, undefined);
+      // A blank reason is no reason.
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', reason: '   ' }))).toMatch(/^Not waited: A wait above 120 s must give its reason/);
+      // A refused wait does not consume the turn's budget: the five waits it allows are still there.
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', reason: 'its verdict' }))).toBe('waited idle');
+      for (let index = 0; index < 3; index += 1) {
+        expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', reason: 'its verdict' }))).toBe('waited idle');
+      }
+      expect(outputOf(await findTool(tools, 'wait_for_session').execute('c', { session_id: 's2', reason: 'its verdict' }))).toMatch(/^Not waited: 5 waits were already made/);
     });
 
     it('messages any session with notify_me, and says how the answer comes back', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
+import { awaitsApproval, blockingWaitText, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -318,5 +318,16 @@ describe('inStageOrder', () => {
       make('sonar-1', 'SonarQube', 3), make('lint', 'Lint', 4), make('sonar-2', 'SonarQube', 6),
     ]);
     expect(order.map((session) => session.id)).toEqual(['review-new', 'review-old', 'quality', 'lint', 'sonar-2', 'sonar-1']);
+  });
+});
+
+describe('a turn held by a wait on another session', () => {
+  it('names the session and, when the agent gave one, the reason it blocks', () => {
+    const waiting = { sessionId: 'dev', title: 'Developer', until: 'idle' as const, reason: 'the report it must quote', since: at(1) };
+    expect(blockingWaitText(session('orch', { waiting }))).toBe('Waiting on Developer — the report it must quote');
+    // The turn strip has one short line: it names the session only.
+    expect(blockingWaitText(session('orch', { waiting }), false)).toBe('Waiting on Developer');
+    expect(blockingWaitText(session('orch', { waiting: { sessionId: 'dev', title: 'Developer', until: 'idle', since: at(1) } }))).toBe('Waiting on Developer');
+    expect(blockingWaitText(session('orch'))).toBe('');
   });
 });

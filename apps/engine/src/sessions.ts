@@ -40,6 +40,7 @@ import type {
   SessionSkills,
   SessionState,
   SessionContact,
+  SessionWait,
   SessionRecovery,
   SessionSummary,
   SkillInfo,
@@ -120,8 +121,10 @@ import {
   sessionAnswer,
   transcriptText,
   WaitGraph,
+  waitReport,
   type CoordinatedSession,
   type ReportContributor,
+  type WaitEnd,
 } from './coordination.js';
 import { mcpExtensionFactories } from './pi/mcp.js';
 import { canonicalMcpName, cleanMcpRequest, disabledMcpToolDenial, mcpServerOfTool, sessionDisabledMcpTools, sessionMcpConfig } from './mcp.js';
@@ -692,6 +695,8 @@ export class SessionHost {
   #disposed = false;
   /** Who waits on whom (wait_for_session), to refuse a wait cycle. */
   #waits = new WaitGraph();
+  /** The wait currently holding each session's turn, for the app's "Waiting on …" line (SessionWait). */
+  #waiting = new Map<string, SessionWait>();
   /** The `contact` last published per session, so only a change republishes a summary. */
   #contactSeen = new Map<string, string>();
   /** Sessions that were working when the engine last stopped: their leads hear that they were interrupted. */
@@ -1479,6 +1484,7 @@ export class SessionHost {
       ...(pendingApprovals > 0 ? { awaitsApproval: true } : {}),
       ...(questionFor ? { questionFor } : {}),
       ...this.#contactField(record),
+      ...this.#waitingField(record),
       ...this.#recoveryField(record),
       temporary: record.temporary === true,
       subagentsRunning,
@@ -1537,6 +1543,12 @@ export class SessionHost {
   #contactField(record: SessionRecord): { contact?: SessionContact } {
     const contact = this.#contactOf(record);
     return contact ? { contact } : {};
+  }
+
+  /** What the session's turn is held by right now (wait_for_session), so the app can say it instead of "Working…". */
+  #waitingField(record: SessionRecord): { waiting?: SessionWait } {
+    const waiting = this.#waiting.get(record.id);
+    return waiting ? { waiting } : {};
   }
 
   /** Republishes the summary of every session whose contact with its lead started or ended since the last look. */
@@ -6568,7 +6580,7 @@ export class SessionHost {
    */
   async #waitForSession(
     waiter: SessionRecord,
-    input: { sessionId: string; until: WaitCondition; text?: string; timeoutSeconds: number },
+    input: { sessionId: string; until: WaitCondition; text?: string; timeoutSeconds: number; reason?: string },
     signal?: AbortSignal,
   ): Promise<string> {
     const target = this.#records.get(input.sessionId);
@@ -6577,25 +6589,34 @@ export class SessionHost {
     if (refused) throw new Error(refused);
     const since = this.#timeline.list(target.id).length;
     const startedAt = Date.now();
+    const seconds = () => (Date.now() - startedAt) / 1000;
     const idle = () => {
       const live = this.#live.get(target.id);
       const meta = live?.meta ?? this.#meta(target);
       return !live?.running && !live?.starting && !meta.queue.length && !meta.inbox.length;
     };
-    const report = (outcome: string) => {
+    const report = (outcome: string, end: WaitEnd = 'met') => {
       const items = this.#timeline.list(target.id);
       const coordinated = this.#coordinated(target.id);
       const state = coordinated?.waitingOn ? `waiting for ${this.#waitingFor(coordinated)}` : coordinated?.running ? 'running' : target.state;
       const last = lastAssistantText(items.slice(since)) || lastAssistantText(items);
       const text = last ? (last.length > 2500 ? `${last.slice(0, 2500)}…` : last) : '(no message yet)';
-      return `Session "${sessionLabel(target)}" (${target.id}) ${outcome} after ${Math.round((Date.now() - startedAt) / 1000)} s. State: ${state}.\n`
-        + `Its last message:\n${text.split('\n').map((line) => `> ${line}`).join('\n')}`;
+      return waitReport({ title: sessionLabel(target), id: target.id, outcome, state, last: text, seconds: seconds(), end });
     };
     if (input.until === 'idle' && idle()) return report('is idle');
     if (target.archivedAt) return report('is archived, so it will not work again');
     const wanted = (input.text ?? '').toLowerCase();
+    const held: SessionWait = {
+      sessionId: target.id,
+      title: sessionLabel(target),
+      until: input.until,
+      ...(input.reason ? { reason: oneLine(input.reason, 200) } : {}),
+      since: new Date(startedAt).toISOString(),
+    };
     this.#waits.add(waiter.id, target.id);
+    this.#waiting.set(waiter.id, held);
     this.#refreshContacts();
+    this.#publishSummary(waiter);
     try {
       return await new Promise<string>((resolve) => {
         let turnEnded: string | null = null;
@@ -6632,15 +6653,20 @@ export class SessionHost {
         };
         // Polling keeps the conditions simple; the final assistant item lands a moment after run.end.
         const timer = setInterval(check, 300);
-        const timeout = setTimeout(() => finish(report(`did not meet the condition (${input.until}) within the ${input.timeoutSeconds} s timeout`)), input.timeoutSeconds * 1000);
+        const timeout = setTimeout(
+          () => finish(report(`did not meet the condition (${input.until}) within the ${input.timeoutSeconds} s timeout`, 'timeout')),
+          input.timeoutSeconds * 1000,
+        );
         timer.unref?.();
-        const onAbort = () => finish('The wait was stopped: the user stopped this turn.');
+        const onAbort = () => finish(report('was not reached (the user stopped this turn)', 'stopped'));
         if (signal?.aborted) return onAbort();
         signal?.addEventListener('abort', onAbort, { once: true });
       });
     } finally {
       this.#waits.remove(waiter.id);
+      this.#waiting.delete(waiter.id);
       this.#refreshContacts();
+      this.#publishSummary(waiter);
     }
   }
 

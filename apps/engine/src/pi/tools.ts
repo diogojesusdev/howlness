@@ -14,6 +14,8 @@ import {
   SESSION_NAME_MAX,
   WAIT_DEFAULT_SECONDS,
   WAIT_MAX_SECONDS,
+  WAIT_REASON_REQUIRED,
+  WAIT_REASON_SECONDS,
   oneLine,
   sessionIdOf,
   type CoordinationAction,
@@ -98,7 +100,7 @@ export interface SessionBridge {
   /** The text of one artifact of another session (or the list, without an id). */
   readSessionArtifact?(input: { sessionId: string; artifactId?: string; offset?: number; maxChars?: number }): Promise<string> | string;
   /** Blocks until the condition holds, the timeout passes or the turn is stopped; the text says which. */
-  waitForSession?(input: { sessionId: string; until: WaitCondition; text?: string; timeoutSeconds: number }, signal?: AbortSignal): Promise<string>;
+  waitForSession?(input: { sessionId: string; until: WaitCondition; text?: string; timeoutSeconds: number; reason?: string }, signal?: AbortSignal): Promise<string>;
   /** Subscribes to the next turn end of a session: its report arrives as this session's next message. */
   watchSession?(input: { sessionId: string }): Promise<string> | string;
   /** Leads only: stops hearing a watched session's failures. */
@@ -1585,20 +1587,28 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
       label: 'Wait for a session',
       description:
         'Block this turn until another session (any repo or folder) meets a condition, then return its state and last message. '
+        + 'It holds this turn: no other tool runs, the user cannot send you anything, and the session looks like it is working meanwhile. '
+        + "Use it only when its result is needed to write this turn's answer (a session you just asked a question, a decision the user waits for now). "
+        + 'For anything that takes minutes — a landing, a push, a build, a review, a long run — start or watch it, then end your turn: '
+        + 'its last message arrives as your next message (start_session / message_session with notify_me, or watch_session). '
         + 'until: idle (default: it is not working and has nothing queued; returns at once if it already is), turn_end (the next '
         + 'time one of its turns ends), text (a new message of it contains `text`). It returns early, saying so, when the session '
         + `stops to wait for the user, when the timeout passes (default ${WAIT_DEFAULT_SECONDS} s, at most ${WAIT_MAX_SECONDS} s) or when the `
-        + `user stops this turn. At most ${MAX_TURN_WAITS} per turn. Refused when that session is waiting for this one.`,
-      promptSnippet: 'wait_for_session: block until another session is idle, ends a turn or writes a text (with a timeout).',
+        + `user stops this turn. At most ${MAX_TURN_WAITS} per turn. Refused when that session is waiting for this one, and refused `
+        + `without reason when the timeout is above ${WAIT_REASON_SECONDS} s.`,
+      promptSnippet: 'wait_for_session: block this turn on another session (it holds the turn; prefer watch_session and ending your turn).',
       promptGuidelines: [
-        'After message_session or a background task, call wait_for_session when you need the answer in this turn; otherwise prefer notify_me and end your turn.',
+        'Use wait_for_session only when its result is needed to write this turn\'s answer: it holds the turn, so no other tool runs and the user cannot send anything until it ends. Its result says how long it blocked.',
+        'For work that takes minutes (a landing, a push, a build, a review, a long run): start or watch it, end your turn, and act on the message that arrives instead of blocking.',
+        `Give reason whenever the wait may pass ${WAIT_REASON_SECONDS} s: one line on what you need from that session for this turn. Without it a wait that long is refused.`,
         'Never wait on a session that waits for the user; tell the user instead.',
       ],
       parameters: schema({
-        session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
+        session_id: { type: 'string', description: 'The session id, or its link (howlness​://session/<id>).' },
         until: { type: 'string', enum: WAIT_CONDITIONS, description: 'The condition (default idle).' },
         text: { type: 'string', description: 'until=text: the words to wait for, case ignored.' },
         timeout_seconds: { type: 'number', description: `Give up after this long (default ${WAIT_DEFAULT_SECONDS}, at most ${WAIT_MAX_SECONDS}).` },
+        reason: { type: 'string', description: `Required above ${WAIT_REASON_SECONDS} s: one line on what you need from that session to write this turn.` },
       }, ['session_id']),
       async execute(_callId: string, params: any, signal?: AbortSignal) {
         const sessionId = idOf(params);
@@ -1609,10 +1619,13 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
         const timeoutSeconds = Number.isFinite(params.timeout_seconds)
           ? Math.max(1, Math.min(WAIT_MAX_SECONDS, Math.floor(params.timeout_seconds)))
           : WAIT_DEFAULT_SECONDS;
+        const reason = typeof params.reason === 'string' ? params.reason.trim() : '';
+        // A long block must state its reason: the turn it costs is invisible to the agent that pays it.
+        if (timeoutSeconds > WAIT_REASON_SECONDS && !reason) return text(`Not waited: ${WAIT_REASON_REQUIRED}`);
         const refused = bridge.claim?.('wait') ?? null;
         if (refused) return text(`Not waited: ${refused}`);
         try {
-          return text(await waitForSession({ sessionId, until, text: wanted || undefined, timeoutSeconds }, signal));
+          return text(await waitForSession({ sessionId, until, text: wanted || undefined, timeoutSeconds, reason: reason || undefined }, signal));
         } catch (error) {
           bridge.release?.('wait');
           return text(`Could not wait for that session: ${failure(error)}.`);

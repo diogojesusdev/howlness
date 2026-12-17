@@ -1,6 +1,6 @@
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtUsd } from '../format';
-import { launchedState, stateMark, waitingFor, waitingText } from '../orchestration';
+import { blockingWaitText, launchedState, stateMark, waitingFor, waitingText } from '../orchestration';
 import type { RailRowInfo } from '../railGroups';
 import { isJobStage, stageClass, stageIcon } from './stageStyle';
 
@@ -23,6 +23,10 @@ export function byAttention(sessions: SessionSummary[]): SessionSummary[] {
 /** The line under a card's name: what the session does now, or how it ended (MAI's `subtitleOf`). */
 export function cardLine(session: SessionSummary, all: SessionSummary[]): NonNullable<RailRowInfo['line']> {
   const state = launchedState(session);
+  // A turn held by a wait on another session says what it waits for: "Working…" / "Orchestrating…" would hide that it
+  // cannot act for minutes while it holds the turn.
+  const held = blockingWaitText(session);
+  if (held) return { text: held, tone: '' };
   const driving = session.kind === 'orchestrator' && state !== 'needs' ? waitingFor(session, all) : [];
   if (driving.length > 0) return { text: `Orchestrating… ${driving.map((item) => item.openspec?.stage ?? item.title).join(', ')}`, tone: 'green' };
   switch (state) {
