@@ -18,18 +18,18 @@ let width = $state(0);
 /** Propose's label starts at its dot and Archive's ends at it, so the edges need little room. */
 const PAD = 10;
 /** Propose (its label starting at the dot) and Review stand side by side with their whole names: never closer. */
-const START_MIN = 50;
+const START_MIN = 44;
 /** Sync and Archive (its label ending at the dot), likewise. */
-const END_MIN = 42;
+const END_MIN = 38;
 /** The elbow between where a branch leaves the trunk and its first dot. */
 const ELBOW = 18;
 /** Below this two neighbouring labels ("Specs", "Commit") would touch, and the drawing scrolls instead. */
-const MIN_GAP = 35;
-const MAX_GAP = 56;
-const TRUNK_Y = 30;
-const FIRST_LANE = 80;
+const MIN_GAP = 31;
+const MAX_GAP = 50;
+const TRUNK_Y = 24;
+const FIRST_LANE = 62;
 /** A branch: its name above the line, the dots, their labels under it. */
-const LANE_GAP = 54;
+const LANE_GAP = 46;
 const STEPS = 8;
 /** The Link column: links between branches are drawn beside it. */
 const REPO_LINK = 5;
@@ -49,7 +49,7 @@ const x = $derived.by(() => {
   const review = PAD + Math.max(START_MIN, Math.round(gap * 0.85));
   const first = review + bus + ELBOW;
   // The repo's name is written above its branch, from just before its first dot.
-  const name = first - 8;
+  const name = first - 6;
   const dots = Array.from({ length: STEPS }, (_, index) => first + index * gap);
   // Sync sits just past the last column, so the branches rise into it beside the Merge dots, not through them.
   const sync = dots[STEPS - 1]! + toSync;
@@ -60,7 +60,7 @@ const x = $derived.by(() => {
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
 const laneY = (index: number) => FIRST_LANE + index * LANE_GAP;
-const height = $derived(graph.lanes.length ? laneY(graph.lanes.length - 1) + 34 : TRUNK_Y + 44);
+const height = $derived(graph.lanes.length ? laneY(graph.lanes.length - 1) + 26 : TRUNK_Y + 36);
 const hue = laneHue;
 
 /** Up to where a branch has happened: solid to its last dot that is not `todo`, dashed after. */
@@ -111,8 +111,8 @@ const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${it
              one above, so neither the branches nor the repo names beside them ever cross. It rises into Sync the same way. -->
         {@const out = leave(index)}
         {@const back = rise(index)}
-        <path class="cg-line" d={`M${out} ${TRUNK_Y}V${y - 8}Q${out} ${y} ${out + 8} ${y}H${Math.max(solidTo, out + 8)}`} style:stroke={hue(index)} />
-        <path class="cg-line cg-todo" d={`M${Math.max(solidTo, out + 8)} ${y}H${back - 8}Q${back} ${y} ${back} ${y - 8}V${TRUNK_Y}`} style:stroke={hue(index)} />
+        <path class="cg-line" d={`M${out} ${TRUNK_Y}V${y - 6}Q${out} ${y} ${out + 6} ${y}H${Math.max(solidTo, out + 6)}`} style:stroke={hue(index)} />
+        <path class="cg-line cg-todo" d={`M${Math.max(solidTo, out + 6)} ${y}H${back - 6}Q${back} ${y} ${back} ${y - 6}V${TRUNK_Y}`} style:stroke={hue(index)} />
       {/each}
       {#each links as link, index (index)}
         <path class="cg-link" d={`M${link.x} ${link.from}V${link.to}`} />
@@ -120,26 +120,26 @@ const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${it
         <circle class="cg-link-end" cx={link.x} cy={link.to} r="2.5" />
       {/each}
       {#each placed as item (item.node.id)}
-        {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r="10" />{/if}
-        <circle class={`cg-dot ${item.node.state}`} cx={item.cx} cy={item.cy} r={item.node.state === 'current' || item.node.state === 'needs' ? 6.5 : 6} style:--hue={item.hue} />
-        {#if selected === item.node.id}<rect class="cg-sel" x={item.cx - 11} y={item.cy - 11} width="22" height="22" />{/if}
+        {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r="8" />{/if}
+        <circle class={`cg-dot ${item.node.state}`} cx={item.cx} cy={item.cy} r={item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
+        {#if selected === item.node.id}<rect class="cg-sel" x={item.cx - 8} y={item.cy - 8} width="16" height="16" />{/if}
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
-      <span class="cg-lane" style:left={`${x.name}px`} style:top={`${laneY(index) - 27}px`} style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={lane.name}>{lane.name}</span>
+      <span class="cg-lane" style:left={`${x.name}px`} style:top={`${laneY(index) - 21}px`} style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={lane.name}>{lane.name}</span>
     {/each}
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
       <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected === item.node.id}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
-        style:top={`${item.above ? item.cy - 26 : item.cy - 10}px`} style:width={`${span}px`}
+        style:top={`${item.above ? item.cy - 21 : item.cy - 8}px`} style:width={`${span}px`}
         aria-label={tipOf(item.node)} data-tip={tipOf(item.node)} onclick={() => onPick(item.node)}>
         <span class="cg-label">{item.node.label}</span>
       </button>
       {#if item.node.badge}
         <!-- Just after the dot, above the line: the step's label is under it, the repo's name higher up. -->
-        <span class={`cg-badge ${item.node.badge.tone}`} style:left={`${item.cx + 7}px`} style:top={`${item.cy - 13}px`} aria-hidden="true">{item.node.badge.text}</span>
+        <span class={`cg-badge ${item.node.badge.tone}`} style:left={`${item.cx + 5}px`} style:top={`${item.cy - 12}px`} aria-hidden="true">{item.node.badge.text}</span>
       {/if}
     {/each}
   </div>
@@ -150,17 +150,17 @@ const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${it
   .cg-scroll { overflow-x: auto; overflow-y: hidden; min-width: 0; }
   .cg-canvas { position: relative; }
   svg { position: absolute; inset: 0; overflow: visible; }
-  .cg-line { fill: none; stroke-width: 2.5; }
-  .cg-line.cg-todo { stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .45; }
+  .cg-line { fill: none; stroke-width: 2; }
+  .cg-line.cg-todo { stroke-width: 1.25; stroke-dasharray: 3 3; opacity: .45; }
   .cg-link { fill: none; stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 2 3; }
   .cg-link-end { fill: var(--info); }
   .cg-dot { fill: var(--bg); stroke: var(--border-strong); stroke-width: 1.5; }
   .cg-dot.done { fill: var(--hue); stroke: var(--hue); }
-  .cg-dot.current { stroke: var(--accent); stroke-width: 2.5; }
-  .cg-dot.stale { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 2.5 2; }
+  .cg-dot.current { stroke: var(--accent); stroke-width: 2; }
+  .cg-dot.stale { stroke: var(--warn); stroke-width: 1.75; stroke-dasharray: 2 1.75; }
   .cg-dot.failed { fill: var(--error-bright); stroke: var(--error-bright); }
-  .cg-dot.needs { stroke: var(--warn); stroke-width: 2.5; fill: color-mix(in srgb, var(--warn) 25%, var(--bg)); }
-  .cg-sel { fill: none; stroke: var(--primary); stroke-width: 1.5; }
+  .cg-dot.needs { stroke: var(--warn); stroke-width: 2; fill: color-mix(in srgb, var(--warn) 25%, var(--bg)); }
+  .cg-sel { fill: none; stroke: var(--primary); stroke-width: 1.25; }
   /* Motion means working: only a dot whose session runs now breathes. */
   .cg-pulse { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: 0; }
   @media (prefers-reduced-motion: no-preference) {
@@ -168,13 +168,13 @@ const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${it
   }
   @keyframes cg-breathe { 0%, 100% { opacity: 0; } 50% { opacity: .55; } }
 
-  .cg-lane { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; font-weight: 600; line-height: 14px; }
+  .cg-lane { position: absolute; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.6875rem; font-weight: 600; line-height: 13px; }
   /* A step is its dot and its label: one button, the label under the dot (above it on the trunk). */
-  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 36px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 30px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   .cg-step.above { justify-content: flex-start; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   /* A label may reach a little into its neighbours' room (their names are shorter) before it is cut. */
-  .cg-label { max-width: calc(100% + 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.625rem; line-height: 14px; padding: 0 1px; }
+  .cg-label { max-width: calc(100% + 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.5625rem; line-height: 12px; padding: 0 1px; }
   /* The first and last dot of the trunk sit at the edges: their labels start (end) at the dot instead of centring. */
   .cg-step.start { align-items: flex-start; }
   .cg-step.end { align-items: flex-end; }
@@ -187,7 +187,7 @@ const tipOf = (item: GraphNode) => `${item.label}: ${STATE_WORD[item.state]}${it
   .cg-step.stale .cg-label, .cg-step.needs .cg-label { color: var(--warn); }
   .cg-step.failed .cg-label { color: var(--error-bright); }
   .cg-step[aria-pressed="true"] .cg-label { color: var(--primary-text); }
-  .cg-badge { position: absolute; pointer-events: none; font-size: 0.625rem; font-weight: 700; line-height: 12px; white-space: nowrap; }
+  .cg-badge { position: absolute; pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
   .cg-badge.error { color: var(--error-bright); }
   .cg-badge.accent { color: var(--accent); }
