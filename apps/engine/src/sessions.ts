@@ -2233,7 +2233,10 @@ export class SessionHost {
           throw fail('The Copilot CLI backend cannot take steering text mid-turn. It can be queued instead.', 409);
         }
         const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
-        await live.session!.steer(prompt);
+        // A prompt with pictures steers them too: a text-only steer would hand the agent a reference to an image it
+        // never received, so a queued screenshot steered into the turn would be lost.
+        const images = attachments.length ? await this.#imagesOf(attachments) : [];
+        await live.session!.steer(prompt, images.length ? images.map((image) => ({ type: 'image' as const, ...image })) : undefined);
         this.#appendUser(live, text, attachments, options.from, options.quotes, options.sender);
         return { queued: false };
       }

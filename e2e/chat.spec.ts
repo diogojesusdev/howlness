@@ -689,6 +689,39 @@ test('shows queued user messages but not automatic plan reminders', async ({ pag
   expect(errors).toEqual([]);
 });
 
+test('queues a prompt with a picture and sends it when the turn ends', async ({ page }) => {
+  await openScope(page);
+  // The mock keeps this turn running, so the next prompt has to wait in the queue.
+  await startSession(page, '[slow] keep this turn going');
+  const editor = page.locator('.ws-composer [data-prompt-editor]');
+  const queue = page.locator('.hl-queue');
+  const send = page.locator('.ws-composer').getByRole('button', { name: /^(Queue|Send)$/ });
+  await expect(send).toHaveText('Queue', { timeout: 30_000 });
+
+  // A picture is attached while the agent is working: the composer shows its chip, as it does for an immediate send.
+  await editor.click();
+  await page.keyboard.type('look at ');
+  await pasteFiles(page, '.ws-composer [data-prompt-editor]', [{ name: 'queued-shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
+  const composerChip = page.locator('.ws-composer .hl-chips .att-num');
+  await expect(composerChip).toHaveText('#1');
+
+  await send.click();
+  // The queued row carries the file: the same chip the composer showed, under the words of the waiting prompt.
+  const row = queue.locator('.hl-queue-item').first();
+  await expect(row).toContainText('look at');
+  await expect(row.locator('.hl-chips .att-num')).toHaveText('#1');
+  await expect(row.locator('.hl-chips img')).toHaveCount(1);
+  // An attachment is part of the prompt, so an empty-looking row is not queued by accident: it is still one message.
+  await expect(queue.locator('.hl-queue-title')).toContainText('1 queued');
+
+  // When the slow turn ends the queue drains: the prompt is sent with its picture, drawn in the thread like any other.
+  const bubble = page.locator('.ws-bubble').last();
+  await expect(bubble).toContainText('look at', { timeout: 45_000 });
+  await expect(bubble.locator('.hl-chips .att-num')).toHaveText('#1');
+  await expect(bubble.locator('.hl-chips img')).toHaveCount(1);
+  await expect(queue).toHaveCount(0, { timeout: 45_000 });
+});
+
 test('starts session todos collapsed and expands them on request', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[plan] Check the release notes');

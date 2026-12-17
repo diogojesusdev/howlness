@@ -1768,7 +1768,7 @@ const kindLabel = $derived(session && !lead && !stage
               <span class="hl-queue-more">· {store.queueItems.length - 1} more</span>
             {/if}
           </button>
-          <span class="ws-faint">runs in order when the turn ends · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
+          <span class="hl-queue-hint ws-faint" title={`Queued messages run in order when the turn ends · ${canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}`}>runs in order when the turn ends · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
         </div>
         <div class="hl-queue-list" id="hl-queue-list" role="list" aria-label="Queued messages" bind:this={queueList}
           class:scrolling={queueOpen && queueRowHeight > 0 && store.queueItems.length > QUEUE_ROWS}
@@ -1798,9 +1798,15 @@ const kindLabel = $derived(session && !lead && !stage
                 onkeydown={(event) => void nudgeQueued(event, item.id, index)}>
                 <Icon name="grip" size={12} />
               </button>
-              <span class="hl-queue-text" title={item.text}><PromptText text={item.text} attachments={item.attachments ?? []} /></span>
+              <span class="hl-queue-body">
+                <span class="hl-queue-text" title={item.text}><PromptText text={item.text} attachments={item.attachments ?? []} /></span>
+                <!-- The prompt keeps the pictures it was queued with: the same chips the transcript draws for a sent one,
+                     so a screenshot waiting for the turn to end is recognisable at a glance (the inline #n stays in the text). -->
+                {#if item.attachments?.length}
+                  <span class="hl-chips hl-queue-files"><AttachmentChips files={item.attachments} /></span>
+                {/if}
+              </span>
               <span class="hl-queue-actions">
-                {#if item.attachments?.length}<Chip title="Attachments"><Icon name="paperclip" size={11} />{item.attachments.length}</Chip>{/if}
                 {#if canSteer}
                   <Button size="sm" class="hl-queue-send" title="Steer: add this message to the running turn without stopping it" onclick={() => void steerQueued(item)}>
                     {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="steer" size={12} />{/if} Steer
@@ -2035,10 +2041,12 @@ const kindLabel = $derived(session && !lead && !stage
   /* The queue sits right above the composer: it is the next thing the agent will do. */
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-input); display: grid; }
   .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-  .hl-queue-toggle { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
+  .hl-queue-toggle { flex: none; display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
   .hl-queue-toggle:hover { color: var(--text); }
   .hl-queue-toggle:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
   .hl-queue-more { color: var(--faint); text-transform: none; letter-spacing: 0; }
+  /* The hint gives way before the count does: cut it, never wrap the head into a second line in a narrow window. */
+  .hl-queue-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
   .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid color-mix(in srgb, var(--neutral) 8%, transparent); }
   .hl-queue-item:first-of-type { border-top: 0; }
@@ -2070,6 +2078,9 @@ const kindLabel = $derived(session && !lead && !stage
   }
   /* Read out only: the reorder announcement for screen readers. */
   .hl-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  /* The words and, under them, the files the queued prompt carries: one column, so a row with a picture keeps its height. */
+  .hl-queue-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .hl-queue-files { display: flex; flex-wrap: wrap; gap: 4px; }
   .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--chat); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
   :global(.hl-queue-send) { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }

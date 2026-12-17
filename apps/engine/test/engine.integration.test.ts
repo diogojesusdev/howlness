@@ -59,7 +59,7 @@ async function chat(id: string): Promise<{
     batchTotal?: number | null;
     draftAnswer?: string | null;
   }>;
-  queue: Array<{ id: string; text: string }>;
+  queue: Array<{ id: string; text: string; clientId?: string; attachments?: Array<{ id: string; number?: number; name: string }> }>;
   steering: string[];
   plan: {
     goal: { objective: string; status: string; doneWhen?: string | null } | null;
@@ -71,11 +71,35 @@ async function chat(id: string): Promise<{
 
 type QueueResult = { queued: boolean; item?: { id: string; text: string; clientId?: string } };
 
+/** The text a prompt carries for one inline reference (the brackets hold a zero-width space). */
+const token = (kind: string, id: string): string => `⟦​${kind}:${id}​⟧`;
+
 function privatePlanPrompts(): string[] {
   const dir = path.join(harness.dataDir, 'sessions', 'pi');
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir).filter((file) => file.endsWith('.jsonl')).flatMap((file) =>
     fs.readFileSync(path.join(dir, file), 'utf8').split('\n').filter((line) => line.includes('<internal_plan_reminder>')));
+}
+
+/**
+ * How many image blocks PI has been given: the transcripts it writes are the only place the provider's blocks show, so a
+ * prompt that carried a picture is one whose images really reached the agent (not just its text).
+ */
+function imageBlocksGiven(): number {
+  const dir = path.join(harness.dataDir, 'sessions', 'pi');
+  if (!fs.existsSync(dir)) return 0;
+  let count = 0;
+  for (const file of fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl'))) {
+    for (const line of fs.readFileSync(path.join(dir, file), 'utf8').split('\n')) {
+      if (!line.trim()) continue;
+      let entry: { type?: string; message?: { content?: unknown } };
+      try { entry = JSON.parse(line) as typeof entry; } catch { continue; }
+      const content = entry.message?.content;
+      if (entry.type !== 'message' || !Array.isArray(content)) continue;
+      count += content.filter((block: unknown) => (block as { type?: string }).type === 'image').length;
+    }
+  }
+  return count;
 }
 
 /** Pick a free port so two worktrees running the suite never collide. */
@@ -732,21 +756,39 @@ describe('engine and chat flows (mock provider)', () => {
     const session = await createSession('[ask] Hold on while I steer you');
     const question = await waitForQuestion(session.id);
 
-    const queued = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text: 'steered while working' });
+    // A screenshot rides the steer too: a text-only steer would leave the agent with a reference to an image it never
+    // got, so the queued prompt would lose its picture exactly when it joined the running turn.
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const upload = await fetch(`${harness.base}/api/attachments?session=${session.id}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'image/png', 'x-filename': encodeURIComponent('steered.png') },
+      body: png,
+    });
+    expect(upload.ok).toBe(true);
+    const shot = await upload.json() as { id: string; number?: number };
+    const imagesBefore = imageBlocksGiven();
+    const queued = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, {
+      text: `steered while working ${token('att', String(shot.number))}`,
+      attachments: [shot],
+    });
     expect(queued.queued).toBe(true);
 
     await harness.api('POST', `/api/sessions/${session.id}/queue/${queued.item!.id}/steer`, {});
     // It left the queue and is in the transcript at once, and the turn was not cancelled.
-    const shown = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.text === 'steered while working');
-    expect(shown.text).toBe('steered while working');
+    const shown = await waitForItem(harness, session.id, (item) => item.kind === 'user' && Boolean(item.text?.includes('steered while working')));
+    expect(shown.text).toContain('steered while working');
     let data = await chat(session.id) as Awaited<ReturnType<typeof chat>> & { steering?: string[] };
     expect(data.queue).toHaveLength(0);
     expect(data.items.some((item) => item.kind === 'cancelled')).toBe(false);
     expect(data.questions.find((item) => item.id === question.id)?.answeredAt).toBeFalsy();
 
+    expect(shown.attachments?.map((item) => item.number)).toEqual([shot.number]);
     // The turn goes on, and the model reads the steered text inside it.
     await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'Carry on' });
     await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && Boolean(item.text?.includes('steered while working')));
+    // PI hands a steer to the model at its next boundary, and the picture goes with it: an image block reaches the
+    // agent, not just the number in the text (the queued prompt would lose its screenshot otherwise).
+    await harness.waitFor(async () => (imageBlocksGiven() >= imagesBefore + 1 ? true : null), 20_000);
     data = await chat(session.id);
     expect(data.items.some((item) => item.kind === 'cancelled')).toBe(false);
 
@@ -757,6 +799,52 @@ describe('engine and chat flows (mock provider)', () => {
       body: '{}',
     });
     expect(again.status).toBe(404);
+  }, 60_000);
+
+  it('keeps a queued message’s files and sends them with it when the queue drains', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const session = await createSession('[ask] Hold on while I queue a screenshot');
+    const question = await waitForQuestion(session.id);
+    const upload = await fetch(`${harness.base}/api/attachments?session=${session.id}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${harness.token}`, 'content-type': 'image/png', 'x-filename': encodeURIComponent('queued.png') },
+      body: png,
+    });
+    expect(upload.ok).toBe(true);
+    const shot = await upload.json() as { id: string; name: string; number?: number };
+    expect(shot.number).toBe(1);
+    const imagesBefore = imageBlocksGiven();
+
+    const text = `[echo] look at ${token('att', String(shot.number))}`;
+    const queued = await harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text, attachments: [shot], clientId: 'page:shot' });
+    expect(queued.queued).toBe(true);
+    // The queue payload carries the files, so the panel can draw their chips while the turn runs.
+    let data = await chat(session.id);
+    expect(data.queue.map((item) => item.clientId)).toEqual(['page:shot']);
+    expect(data.queue[0]!.attachments?.map((item) => [item.id, item.number, item.name])).toEqual([[shot.id, 1, 'queued.png']]);
+
+    // Editing the words keeps the files: only the text is the user's edit.
+    await harness.api('PUT', `/api/sessions/${session.id}/queue/${queued.item!.id}`, { text: `${text} (edited)` });
+    data = await chat(session.id);
+    expect(data.queue[0]!.text).toContain('(edited)');
+    expect(data.queue[0]!.attachments).toHaveLength(1);
+
+    // Answering ends the turn, the queue drains, and the prompt starts the next turn with its picture: the agent gets
+    // the same blocks an immediate send would have given it.
+    await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'Carry on' });
+    const echoed = await harness.waitFor(async () => {
+      const next = await chat(session.id);
+      return next.items.find((item) => item.kind === 'assistant' && item.text?.includes('PROMPT-END')) ?? null;
+    }, 45_000);
+    const prompt = echoed.text ?? '';
+    expect(prompt).toContain('image #1 · queued.png');
+    expect(prompt).toContain('picture 1 of 1 attached to this message');
+    // The picture itself travelled: the turn that drained from the queue got the image block an immediate send gives.
+    await harness.waitFor(async () => (imageBlocksGiven() >= imagesBefore + 1 ? true : null), 15_000);
+    data = await chat(session.id);
+    expect(data.queue).toHaveLength(0);
+    const sent = data.items.find((item) => item.kind === 'user' && item.text?.includes('look at'));
+    expect(sent?.attachments?.map((item) => [item.id, item.number])).toEqual([[shot.id, 1]]);
   }, 60_000);
 
   it('continues a session on another model and on another backend from a hand-off summary', async () => {

@@ -152,7 +152,7 @@ export interface TimelineLike {
   /** The page's own id for a prompt, echoed back for the optimistic row it replaces. */
   clientId?: string;
   quotes?: string[];
-  attachments?: Array<{ name: string }>;
+  attachments?: Array<{ id?: string; name: string; kind?: string; number?: number }>;
   name?: string;
   resultText?: string;
   ok?: boolean;
