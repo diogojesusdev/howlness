@@ -507,19 +507,12 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row:last-child { border-bottom-width: 1px; }
 /* A follow-up stage (Review after Propose, Code review after Apply) is one step in under the stage it follows. */
 .ws-launched-row.nested { padding-left: calc(6px + var(--ws-depth, 0) * 10px); }
-.ws-launched-row.nested .ws-launched-pick { left: calc(5px + var(--ws-depth, 0) * 10px); }
-/* A launched row ticks like the session rows below it — same 12px box, same place over its state mark — on hover, on
-   keyboard focus, or while the workspace selects. The rail owns the selection; these rules only draw it. */
-.ws-launched-row .ws-launched-pick { position: absolute; left: calc(5px + var(--ws-depth, 0) * 9px); top: 3px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
+/* A launched row ticks like the session rows below it — the same 12px box in the same place over its state mark — on
+   hover, on keyboard focus, or while the workspace selects. The rail owns the selection; these rules only draw it.
+   The box sits in the row's own leading slot: its border and padding put the text at 7px, and a nesting step adds 10px. */
+.ws-launched-row .ws-launched-pick { position: absolute; left: calc(7px + var(--ws-depth, 0) * 10px); top: 0; z-index: 2; display: flex; align-items: center; justify-content: center; width: 12px; height: 18px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
 .ws-launched-row:hover > .ws-launched-pick, .ws-launched-row > .ws-launched-pick:focus-visible { opacity: 1; }
 .ws-launched-row:has(> .ws-launched-pick):hover .hz-sess-mark { visibility: hidden; }
-.ws-launched-row .ws-launched-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: var(--surface-panel); }
-/* Selecting: the tick is its own button (the row's body toggles too, but a checkbox has to be clickable). */
-.ws-launched-row .ws-launched-check-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
-.ws-launched-row .ws-launched-check-btn:hover > .ws-launched-check { border-color: var(--primary); }
-.ws-launched-row .ws-launched-check-btn:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
-.ws-launched-row .ws-launched-pick > .ws-launched-check { margin-top: 0; }
-.ws-launched-row .ws-launched-check.on { background: var(--primary); border-color: var(--primary); }
 .ws-launched-row.checked { border-color: var(--primary); background: var(--surface-chosen); }
 .ws-launched-row.checked .ws-launched-title { color: var(--text); }
 /* Setup panels (Prepare repos, Specs branch…) float next to their button instead of pushing the stage card down */

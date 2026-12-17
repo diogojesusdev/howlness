@@ -13,6 +13,7 @@ import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
 import { cardLine } from '../openspec/sessionList';
 import { stageClass, stageIcon } from '../openspec/stageStyle';
 import Icon from './Icon.svelte';
+import SelectionTick from './SelectionTick.svelte';
 import SubagentMark from './SubagentMark.svelte';
 import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
@@ -134,22 +135,18 @@ const activate = (item: SessionSummary) => {
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
         style={`--ws-depth: ${row.depth}`}>
         {#if selecting}
-          <!-- In selecting mode the tick is the checkbox, so it is a control of its own: a span there looked like a
-               checkbox and did nothing, which made every row but the first unselectable. -->
-          <button type="button" class="ws-launched-check-btn" aria-pressed={checked}
-            aria-label={`${checked ? 'Deselect' : 'Select'} ${item.title || 'Untitled session'}`}
-            title={checked ? 'Deselect this session' : 'Select this session'}
-            onclick={() => onToggleSelected?.(item.id)}>
-            <span class="ws-launched-check" class:on={checked} aria-hidden="true">{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
-          </button>
+          <!-- The tick is drawn in the state mark's slot and this row's own body is the checkbox: one control, the
+               same square the hover pick shows, and the title keeps its place. -->
+          <span class="ws-launched-tick" aria-hidden="true"><SelectionTick {checked} /></span>
         {:else if onPick}
           <button type="button" class="ws-launched-pick" aria-label={`Select ${item.title || 'Untitled session'}`} title="Select this session"
-            draggable="false" onclick={() => onPick(item.id)}><span class="ws-launched-check"></span></button>
+            draggable="false" onclick={() => onPick(item.id)}><SelectionTick /></button>
         {/if}
         <button type="button" class="ws-launched-open"
+          role={selecting ? 'checkbox' : undefined}
+          aria-checked={selecting ? checked : undefined}
           title={[item.title, cardLine(item, everySession).text, `Last active ${fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}`].join('\n')}
-          aria-label={`Open ${item.title || 'Untitled session'}`}
-          aria-pressed={selecting ? checked : undefined}
+          aria-label={selecting ? `${checked ? 'Deselect' : 'Select'} ${item.title || 'Untitled session'}` : `Open ${item.title || 'Untitled session'}`}
           aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
           onclick={() => activate(item)}>
           <span class="hz-sess-mark">
@@ -183,8 +180,12 @@ const activate = (item: SessionSummary) => {
   .ws-launched-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .ws-launched-open:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
-  /* A block row's leading slot holds the state mark; it is hidden under the tick on hover. */
-  .ws-launched-row .hz-sess-mark { width: auto; gap: 5px; }
+  /* A block row's leading slot holds the state mark; it is hidden under the tick on hover and in selecting mode.
+     The slot is as wide as the widest mark, so a row without one keeps the same title position as its neighbours. */
+  .ws-launched-row .hz-sess-mark { width: auto; min-width: 12px; gap: 5px; }
+  .ws-launched-row.selecting .hz-sess-mark { visibility: hidden; }
+  /* The selection tick takes the hover pick's slot (.ws-launched-pick), so the title does not move. */
+  .ws-launched-row > .ws-launched-tick { position: absolute; left: calc(7px + var(--ws-depth, 0) * 10px); top: 0; display: flex; align-items: center; justify-content: center; width: 12px; height: 18px; pointer-events: none; }
   .ws-launched-stage { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ws-launched-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
   .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }

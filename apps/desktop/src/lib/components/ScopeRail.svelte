@@ -22,6 +22,7 @@ import IconButton from '../ui/IconButton.svelte';
 import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
+import SelectionTick from './SelectionTick.svelte';
 import PlanStaleMark from './PlanStaleMark.svelte';
 import { showsPlanStale } from '../planStale';
 import OpenSpecTag from './OpenSpecTag.svelte';
@@ -830,10 +831,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     ondrop={(event) => { if (!drag) return; event.preventDefault(); drag.drop(); }}
     ondragend={() => endSessionDrag()}>
     {#if selecting}
-      <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked} aria-label={stage ? session.title : undefined}
+      <!-- The tick is drawn in the state mark's slot and the whole row is the checkbox: one control, and the title
+           keeps its place whether the row is being hovered, selected or neither. -->
+      <span class="hz-sess-tick" aria-hidden="true"><SelectionTick {checked} /></span>
+      <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked}
+        aria-label={`${checked ? 'Deselect' : 'Select'} ${session.title || 'Untitled session'}`}
         title={hoverTitle(session, session.title, stageTime ?? '')}
         onclick={() => toggleSelected(session.id)}>
-        <span class="hz-sess-check" class:on={checked}>{#if checked}<Icon name="check" size={10} stroke={3} />{/if}</span>
+        <span class="hz-sess-mark"></span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
             {#if stage}{@render stageTag(session)}{@render stageAge(session)}{:else}
@@ -859,7 +864,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         <button type="button" class="hz-sess-pick" aria-label={`Select ${session.title || 'Untitled session'}`}
           title="Select this session" draggable="false"
           onclick={(event) => { event.stopPropagation(); startSelectingWith(scopeId, session.id); }}>
-          <span class="hz-sess-check"></span>
+          <SelectionTick />
         </button>
       {/if}
       <button type="button" class="hz-sess-open" aria-label={stage ? session.title : undefined}
@@ -1570,16 +1575,16 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
      opacity would otherwise trap it (opacity makes a stacking context). Cards do the same. */
   .hz-sess.menu-open { z-index: 40; opacity: 1; }
 
-  /* Multi-select: a checkbox replaces the row's state mark, and the bar under the
+  /* Multi-select: a tick replaces the row's state mark, and the bar under the
      list acts on this repo/folder's sessions only */
-  .hz-sess-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; margin-top: 3px; border: 1px solid var(--border-strong); color: var(--surface-panel); }
-  /* The hover checkbox sits exactly where the selection checkbox appears, over the status mark, so the title never
-     moves when it shows; it stays tabbable while transparent and is revealed by hover or keyboard focus. */
-  .hz-sess-pick { position: absolute; left: 5px; top: 4px; z-index: 2; display: flex; align-items: center; width: 12px; height: 17px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
-  .hz-sess-pick > .hz-sess-check { margin-top: 0; }
+  /* The hover checkbox and the selection tick both sit in the state mark's slot, with the same numbers, over the
+     status mark, so the title never moves: the pick is a button (it starts selecting), the tick is drawn by the
+     row's own checkbox button. */
+  .hz-sess-pick, .hz-sess-tick { position: absolute; left: 5px; top: 4px; display: flex; align-items: center; justify-content: center; width: 12px; height: 17px; }
+  .hz-sess-pick { z-index: 2; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
+  .hz-sess-tick { pointer-events: none; }
   .hz-sess:hover > .hz-sess-pick, .hz-sess > .hz-sess-pick:focus-visible { opacity: 1; }
-  .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick):focus-within .hz-sess-mark { visibility: hidden; }
-  .hz-sess-check.on { background: var(--primary); border-color: var(--primary); }
+  .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick):focus-within .hz-sess-mark, .hz-sess-selecting .hz-sess-mark { visibility: hidden; }
   .hz-sess.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
   .hz-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0 2px 3px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
