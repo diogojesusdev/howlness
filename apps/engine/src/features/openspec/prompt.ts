@@ -37,6 +37,12 @@ const STAGE_STOPS_AT_PROPOSE = 'Your stage plans the change; it does not build i
  */
 export const APPLY_NEEDS_THE_USER = 'STOP BEFORE APPLY: by default take a change through the whole Propose step (Propose, then Review, until the review passes) and stop there: tell the user the change is ready for Apply and that starting it is theirs. Never start Apply, Update change, Code review or Code quality on your own initiative, and never because the review passed or a stage session suggested it. The only exception is a user message that plainly asks for the code: "implement it", "build it", "apply the change", "do it end to end" and the like. A request to create, propose, plan or spec a change is not one.';
 
+/**
+ * How a lead answers a session that the user stopped, or that failed: in prose, saying what the session had done, what it
+ * left behind and what is still open. A stop is a decision the user made, so its consequences are the answer.
+ */
+export const STOPPED_REPORT = 'When a session you started or watch was stopped by the user, or failed, answer in prose first: what it had done up to the stop, what it left behind (the cluster, the ConfigMap or the files it touched, and whether anything was changed at all), and what is still open; put the options last. One line, or suggest_next_steps buttons alone, is not that answer, and NO_REPLY is never right for a stop or a failure.';
+
 /** What a tagged session is told about the change's local environment (a snapshot taken when the session opened). */
 export const envGuidance = (env: string): string => `${env}
 Use this when the user asks how to run, test or call something locally: a service that is not running is started from the Local env section of the OpenSpec panel (or the user starts it), not guessed. It is a snapshot and may be out of date; openspec_status reads it again.`;
@@ -109,6 +115,7 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
     options.tools ? CHANGE_MASTER_TOOLS(change) : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     statusGuidance(change, options.tools),
+    STOPPED_REPORT,
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Refer to stage sessions by stage and change, not by id.',
   ];
   return lines.filter(Boolean).join('\n\n');
