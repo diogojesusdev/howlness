@@ -13,6 +13,7 @@ import { desktop } from '../boot';
 import { fmtContext, fmtUsd, shortModel } from '../format';
 import { githubNames } from '../githubNames.svelte';
 import { checkDeepSeekKey, checkOpenRouterKey } from '../keyShape';
+import { availableBackends } from '../backendChoice';
 import { store } from '../store.svelte';
 import { getViewPreference, openInBrowser, setViewPreference, type ViewPreference } from '../shell';
 import Icon from './Icon.svelte';
@@ -82,7 +83,7 @@ const isCopilot = $derived(backend === 'copilot');
 
 /** The backend the Agentic Backend card's controls point at: the saved one until another is picked, then the pending one. */
 let pendingBackend = $state<BackendId | null>(null);
-const targetBackend = $derived<BackendId>(pendingBackend ?? backend);
+const targetBackend = $derived<BackendId>(store.copilotOnly ? 'copilot' : pendingBackend ?? backend);
 const backendChanged = $derived(targetBackend !== backend);
 const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
 /** Why a backend's allowed-model list is empty: it has no catalogue until its own key (or Copilot sign-in) is there. */
@@ -227,11 +228,13 @@ const modes = [
   { id: 'ask', label: 'Ask', note: 'Every tool asks first', icon: 'message-circle-question' as const },
   { id: 'all', label: 'Allow all', note: 'Nothing asks except the deny list', icon: 'shield-alert' as const },
 ];
-const backendOptions = [
+const ALL_BACKEND_OPTIONS = [
   { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed by OpenRouter in USD.' },
   { id: 'deepseek' as const, label: 'DeepSeek', icon: 'key-round' as const, note: 'PI SDK, billed directly by DeepSeek in USD.' },
   { id: 'copilot' as const, label: 'GitHub Copilot CLI', icon: 'terminal' as const, note: 'Uses the Copilot CLI installed and signed in on this machine.' },
 ];
+/** What this edition can pick: the Copilot-only install never offers a PI provider (OpenRouter or DeepSeek). */
+const backendOptions = $derived(ALL_BACKEND_OPTIONS.filter((option) => availableBackends(store.copilotOnly).includes(option.id)));
 
 $effect(() => {
   void loadHosts();
@@ -426,7 +429,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter or DeepSeek (PI), run <code>npx howlness --full</code>.</small>
     {/if}
 
-    {#if targetBackend === 'openrouter'}
+    {#if !store.copilotOnly && targetBackend === 'openrouter'}
       <Field label="OpenRouter API key">
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" aria-label="OpenRouter API key" /></span>
@@ -454,7 +457,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       </Field>
     {/if}
 
-    {#if targetBackend === 'deepseek'}
+    {#if !store.copilotOnly && targetBackend === 'deepseek'}
       <Field label="DeepSeek API key">
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={deepseekKey} placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key" /></span>

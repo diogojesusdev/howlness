@@ -110,10 +110,10 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 
 `npx howlness --copilot-only` installs the **Copilot-only edition**: a separate payload package, `howlness-app-copilot`
 (same version number, same build), whose dependencies leave out the PI packages (`@earendil-works/*`). It has no
-OpenRouter backend at all: the engine forces the Copilot CLI backend, hides the backend picker, the OpenRouter key and the
-hand-off to OpenRouter, and never starts the PI runtime. `npx howlness --full` switches back (the installed versions are
-replaced; Electron and the user's data are kept). The choice is `edition` in `state.json`, so later starts, the shortcut
-and background updates stay on it.
+OpenRouter or DeepSeek backend at all: the engine forces the Copilot CLI backend, hides the backend picker, both PI
+keys and the hand-off to either of them, and never starts the PI runtime. `npx howlness --full` switches back (the
+installed versions are replaced; Electron and the user's data are kept). The choice is `edition` in `state.json`, so
+later starts, the shortcut and background updates stay on it.
 
 - **How the engine knows:** the payload's `package.json` carries `howlness.edition: "copilot"`; the shell (npm layout)
   reads it and sets `HOWLNESS_EDITION` for the engine (`apps/engine/src/edition.ts`). `AppState.edition` tells the page.

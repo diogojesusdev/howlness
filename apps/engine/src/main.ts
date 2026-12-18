@@ -235,11 +235,13 @@ async function main(): Promise<void> {
       edition: EDITION,
       terminal: terminalSupported(),
       openrouter: !COPILOT_ONLY && !!openRouterKey(),
-      openrouterKeyHint: openRouterKeyHint(),
+      // Both PI providers are absent from the Copilot-only install: their keys and key hints are not configuration
+      // this edition has.
+      openrouterKeyHint: COPILOT_ONLY ? null : openRouterKeyHint(),
       // A key that cannot be an OpenRouter key is never sent (see config.ts), so Settings is where it has to be said.
       openrouterKeyProblem: COPILOT_ONLY ? null : openRouterKeyProblem(),
       deepseek: !COPILOT_ONLY && !!deepSeekKey(),
-      deepseekKeyHint: deepSeekKeyHint(),
+      deepseekKeyHint: COPILOT_ONLY ? null : deepSeekKeyHint(),
       deepseekKeyProblem: COPILOT_ONLY ? null : deepSeekKeyProblem(),
       mock: FAKE_MODEL,
       bootId: BOOT_ID,
