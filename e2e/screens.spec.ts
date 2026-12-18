@@ -238,10 +238,12 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(page.getByRole('button', { name: 'Validate · Settings · Memory' })).toHaveCount(0);
   await sane(page, 'OpenSpec artifacts');
 
-  // The change's own rows in the column: the Code row with its Repos, and the Checks strip in the Apply step's panel.
+  // The change's own rows in the column: the Code region with the repo's lane, and the Checks strip in the Apply step's
+  // panel. (The Repos block under the drawing only shows when it has something to do: add a repo, prepare, a warning.)
   await views(page).getByRole('button', { name: 'Sessions' }).click();
   await pickChange(page, 'harden-auth');
-  await expect(panel.getByRole('region', { name: 'Repos' })).toBeVisible({ timeout: 30_000 });
+  await expect(panel.getByRole('region', { name: 'Code' })).toBeVisible({ timeout: 30_000 });
+  await expect(panel.getByRole('button', { name: /^Apply:/ })).toBeVisible({ timeout: 30_000 });
   await panel.getByRole('button', { name: /^Apply:/ }).click();
   await expect(panel.getByRole('group', { name: 'Checks of the code' })).toBeVisible({ timeout: 30_000 });
   await sane(page, 'Sessions · harden-auth');
