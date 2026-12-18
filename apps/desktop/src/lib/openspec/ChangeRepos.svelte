@@ -81,7 +81,6 @@ let adding = $state(false);
 /** Which form the + opened: a local folder or a remote repo. */
 let addKind = $state<'folder' | 'repo'>('folder');
 let addMenu = $state(false);
-let codeMenu = $state(false);
 /** What the proposal and REPOS.md name, merged, that the change does not have yet. */
 type Suggestion = { name: string; target: RepoTarget; from: string[] };
 let suggestions = $state<Suggestion[]>([]);
@@ -155,13 +154,6 @@ $effect(() => {
 
 /** Hidden until the Local env stage wrote something (or the Feature env stage is on for this folder). */
 const envShown = $derived(!!env.env && (env.env.manifest || !!env.env.error || env.env.runbook || !!featureEnv));
-/** What sits below the graph in the graph view: adding a repo or folder, preparing missing worktrees, and the warnings. */
-const repoFootShown = $derived(!!repos && !locked && (
-  !!repos.warning
-  || (!repos.repos.some((target) => !target.self) && !repos.hasProposal)
-  || repos.missing > 0
-  || !repos.single
-));
 /** The store's own repo when it is not one of the change's targets: its services and its PR go under "this folder". */
 const STORE = '\u0000store';
 const storeTarget = $derived.by((): TargetRepo | null => {
@@ -188,8 +180,8 @@ const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.typ
 const readable = $derived(clusterLinks.filter((link) => link.cluster?.approval && !link.cluster.blocked));
 const featureWorking = $derived(!!featureEnv?.running);
 const startAllShown = $derived(!!repos && !locked && !!envStatus?.canStartAll && mode !== 'feature');
-/** What the Code actions menu offers: the rare cluster and link jobs, only in the feature environment. One alone is a
- *  plain button in the header (a ⋯ menu holding a single entry hides it for nothing); several stay in the menu. */
+/** The Code actions the header shows: the rare cluster and link jobs, only in the feature environment. Each is its own
+ *  labelled button in the header row — no menu hides them behind a ⋯. */
 type CodeAction = { key: string; label: string; icon: IconName; title: string; disabled: boolean; run: () => void };
 const codeActions = $derived.by((): CodeAction[] => {
   // In the graph both environments are on show, so the cluster jobs are offered whenever they apply, not by a mode.
@@ -298,6 +290,15 @@ const newCandidates = $derived.by(() => {
   const existing = new Set(selection().map(targetKey));
   return suggestions.filter(({ target }) => !existing.has(targetKey(target)) && !dismissed.includes(targetKey(target)));
 });
+
+/** What sits below the graph in the graph view: the picker while adding, suggestions, missing worktrees and warnings. */
+const repoFootShown = $derived(!!repos && !locked && (
+  !!repos.warning
+  || (!repos.repos.some((target) => !target.self) && !repos.hasProposal)
+  || repos.missing > 0
+  || adding
+  || (!repos.single && newCandidates.length > 0)
+));
 const pickedCandidates = $derived(newCandidates.filter(({ target }) => !skipped.includes(targetKey(target))));
 const tooMany = $derived(selection().length + pickedCandidates.length > MAX_CHANGE_REPOS);
 
@@ -405,10 +406,11 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {/if}
       {#if locked}
         <span class="os-code-lock" data-tip-immediate data-tip="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
-      {:else if repos && !repos.single && !embedded}
+      {:else if repos && !repos.single}
+        <!-- Adding a repo lives here, beside the other Code actions, in the graph too: one row, no second add row below. -->
         <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
           {#snippet trigger({ open, toggle })}
-            <IconButton immediate quiet icon="plus" size="sm" label="Add a repo or folder" expanded={open} disabled={!!busy} onclick={toggle} />
+            <Button immediate size="sm" quiet icon="plus" aria-haspopup="dialog" aria-expanded={open} disabled={!!busy} onclick={toggle}>Add repo or folder</Button>
           {/snippet}
           <Menu>
             <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
@@ -416,21 +418,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           </Menu>
         </Popover>
       {/if}
-      {#if codeActions.length === 1}
-        {@const only = codeActions[0]!}
-        <Button immediate size="sm" quiet icon={only.icon} title={only.title} disabled={only.disabled} onclick={only.run}>{only.label}</Button>
-      {:else if codeActions.length > 1}
-        <Popover label="Code actions" align="end" bind:open={codeMenu}>
-          {#snippet trigger({ open, toggle })}
-            <IconButton immediate quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
-          {/snippet}
-          <Menu>
-            {#each codeActions as action (action.key)}
-              <MenuItem immediate disabled={action.disabled} title={action.title} onclick={() => { codeMenu = false; action.run(); }}><Icon name={action.icon} size={14} />{action.label}</MenuItem>
-            {/each}
-          </Menu>
-        </Popover>
-      {/if}
+      <!-- The rare cluster and link jobs are buttons of their own, not entries behind a ⋯: each says what it does. -->
+      {#each codeActions as action (action.key)}
+        <Button immediate size="sm" icon={action.icon} title={action.title} disabled={action.disabled} onclick={action.run}>{action.label}</Button>
+      {/each}
     </span>
   </div>
   {#if locked}
@@ -452,7 +443,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           {#if adding}
             {@render repoPicker()}
           {:else}
-            {@render addRow()}
             {@render suggestCard()}
           {/if}
         {/if}
@@ -661,19 +651,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/snippet}
 
 <!-- The add-repo row under the Change graph: the same menu the progress column's header opens. -->
-{#snippet addRow()}
-  <div class="os-repo-addrow">
-    <Popover label="Add a repo or folder" align="start" bind:open={addMenu}>
-      {#snippet trigger({ open, toggle })}
-        <Button immediate size="sm" quiet icon="plus" aria-haspopup="dialog" aria-expanded={open} disabled={!!busy} onclick={toggle}>Add repo or folder</Button>
-      {/snippet}
-      <Menu>
-        <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
-        <MenuItem onclick={() => openAdd('repo')}><Icon name="github" size={14} />Remote repo…</MenuItem>
-      </Menu>
-    </Popover>
-  </div>
-{/snippet}
 
 {#snippet repoWarning()}
   {#if repos?.warning}

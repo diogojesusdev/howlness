@@ -114,31 +114,25 @@ const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
 const detailEls: Record<string, HTMLElement | undefined> = {};
 let detailHeights = $state<Record<string, number>>({});
 let measureFrame = 0;
-$effect(() => {
-  const open = graph.lanes.filter((lane) => openDetails[lane.name]).map((lane) => lane.name);
-  const observers: ResizeObserver[] = [];
-  for (const name of open) {
-    const el = detailEls[name];
-    if (!el) continue;
-    const observer = new ResizeObserver(() => {
-      cancelAnimationFrame(measureFrame);
-      measureFrame = requestAnimationFrame(() => {
-        const next: Record<string, number> = {};
-        for (const key of open) {
-          const node = detailEls[key];
-          if (node) next[key] = Math.round(node.getBoundingClientRect().height);
-        }
-        detailHeights = { ...detailHeights, ...next };
-      });
-    });
-    observer.observe(el);
-    observers.push(observer);
-  }
-  return () => {
-    for (const observer of observers) observer.disconnect();
+/** Watches one lane's detail box (a Svelte action: mounted with it, gone with it). */
+function trackDetail(node: HTMLElement, name: string) {
+  detailEls[name] = node;
+  const observer = new ResizeObserver(() => {
     cancelAnimationFrame(measureFrame);
+    measureFrame = requestAnimationFrame(() => {
+      const next: Record<string, number> = {};
+      for (const [key, el] of Object.entries(detailEls)) if (el) next[key] = Math.round(el.getBoundingClientRect().height);
+      detailHeights = { ...detailHeights, ...next };
+    });
+  });
+  observer.observe(node);
+  return {
+    destroy() {
+      observer.disconnect();
+      if (detailEls[name] === node) delete detailEls[name];
+    },
   };
-});
+}
 /** How much taller than its steps a lane with an open detail is: the detail sits 26px under the steps and 8px above the band's bottom. */
 const extraOf = (index: number): number => {
   const lane = graph.lanes[index];
@@ -167,10 +161,13 @@ const selectedLane = $derived.by(() => {
     || lane.nodes.some((item) => selected.has(item.id))
     || lane.linkedTo.some((target) => selected.has(linkId(lane.name, target))));
 });
+/** The bottom of a lane's band: its steps, the env rows above them, and the detail it has open. */
+const laneBottom = (index: number): number => laneY(index) + BAND_BELOW + extraOf(index);
 /** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
 const RELATED_GAP = 40;
-const relatedY = (index: number) => laneY(graph.lanes.length) - 8 + index * RELATED_GAP;
-const trackY = $derived(graph.lanes.length ? relatedY(graph.related.length) - 14 : 0);
+const relatedY = (index: number) => laneBottom(graph.lanes.length - 1) + 14 + index * RELATED_GAP;
+/** The track row hangs just under the last band (or the last related row), not a lane gap below it. */
+const trackY = $derived(graph.lanes.length ? laneBottom(graph.lanes.length - 1) + 8 + graph.related.length * RELATED_GAP : 0);
 const height = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36);
 const PR = REPO_STEPS.indexOf('PR');
 const hue = laneHue;
@@ -319,7 +316,7 @@ const tipOf = nodeTip;
     {#if laneDetail}
       {#each graph.lanes as lane, index (lane.name)}
         {#if openDetails[lane.name]}
-          <div class="cg-lane-detail" bind:this={detailEls[lane.name]} style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + 26}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
+          <div class="cg-lane-detail" use:trackDetail={lane.name} style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + 26}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
             {@render laneDetail({ lane, index, id: openDetails[lane.name]! })}
           </div>
         {/if}
