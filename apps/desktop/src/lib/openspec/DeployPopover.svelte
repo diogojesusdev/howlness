@@ -41,9 +41,15 @@ let run = $state<DeployRun | null>(null);
 let dispatching = $state(false);
 let poll: ReturnType<typeof setInterval> | null = null;
 
+// Loaded the first time the panel opens (the popover's own `open` is the state the trigger flips).
+$effect(() => {
+  if (open && !loaded) void load();
+});
+
 const workflow = $derived((workflows ?? []).find((item) => item.path === chosen) ?? null);
 const fields = $derived(workflow ? deployFields(workflow, values) : []);
 const running = $derived(dispatching || (!!run && run.status !== 'completed'));
+const missing = $derived(deployInputs(fields).missing);
 
 function stopPolling(): void {
   if (poll) clearInterval(poll);
@@ -67,10 +73,6 @@ async function load(): Promise<void> {
   }
 }
 
-function toggle(): void {
-  open = !open;
-  if (open && !loaded) void load();
-}
 
 function setValue(field: string, value: string): void {
   values = { ...values, [field]: value };
@@ -121,13 +123,15 @@ async function start(): Promise<void> {
 </script>
 
 <Popover label={`Deploy ${name} manually`} align="end" bind:open>
-  {#snippet trigger({ open: expanded, toggle: flip })}
-    <Button immediate quiet size="sm" icon={deployControlIcon(false)} class="os-deploy-toggle" aria-expanded={expanded}
-      title={deployControlTip(name, false)} disabled={disabled} onclick={() => { flip(); toggle(); }}>{deployControlLabel(false)}</Button>
+  {#snippet trigger({ open: expanded, toggle })}
+    <Button immediate quiet size="sm" icon={deployControlIcon(false)} class="os-deploy-toggle" aria-haspopup="dialog" aria-expanded={expanded}
+      title={deployControlTip(name, false)} disabled={disabled} onclick={toggle}>{deployControlLabel(false)}</Button>
   {/snippet}
   <div class="os-deploy-pop">
     <strong>Deploy {name} manually</strong>
-    {#if workflows === null}
+    {#if error && (workflows === null || workflows.length === 0)}
+      <p class="os-banner err small" role="alert">{error}</p>
+    {:else if workflows === null}
       <p class="ws-faint small"><Spinner size={11} /> Reading the workflows…</p>
     {:else if reason}
       <p class="ws-faint small">{reason}</p>
@@ -158,8 +162,16 @@ async function start(): Promise<void> {
         </p>
       {/if}
       {#if error}<p class="os-banner err small" role="alert">{error}</p>{/if}
+    {/if}
+    <!-- The other state of the checkbox stays reachable even when nothing can be dispatched from here. -->
+    {#if workflows !== null && (reason || workflows.length === 0)}
       <div class="os-deploy-actions">
-        <Button immediate variant="primary" size="sm" busy={running} disabled={!workflow || running} onclick={() => void start()}>Run workflow</Button>
+        <Button immediate quiet size="sm" disabled={disabled} title={`Switch ${name} to deploying on push instead`} onclick={() => { open = false; onToggle(); }}>Deploys on push instead</Button>
+      </div>
+    {:else if workflows !== null}
+      <div class="os-deploy-actions">
+        <Button immediate variant="primary" size="sm" busy={running} disabled={!workflow || running || missing.length > 0}
+          title={missing.length ? `Fill the required inputs: ${missing.join(', ')}` : undefined} onclick={() => void start()}>Run workflow</Button>
         <Button immediate quiet size="sm" disabled={disabled} title={`Switch ${name} to deploying on push instead`} onclick={() => { open = false; onToggle(); }}>Deploys on push instead</Button>
       </div>
     {/if}
