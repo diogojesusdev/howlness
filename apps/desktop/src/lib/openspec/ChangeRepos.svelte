@@ -148,7 +148,7 @@ async function generateRunbook(repo: string, worktree: string | null, which: Run
 const prs = new ChangePrs();
 $effect(() => env.attach(scopeId, change));
 $effect(() => {
-  // A lane's box is only the repo's line and its env rows: its pull-request comments belong to the full row and the PR step.
+  // A lane's box is only the repo's line and its env rows: its pull-request comments belong to the lane's detail and the PR step.
   if (focus?.part === 'repo' && (focus.show === 'head' || focus.show === 'lane')) return;
   return prs.attach(scopeId, change);
 });
@@ -569,19 +569,19 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     {@const group = envShown ? groups.byRepo.get(target.name) ?? null : null}
     {@const shown = group && only.links ? { ...group, services: [], links: group.links.filter((link) => only.links!.includes(link.id)) } : group}
     <div class="os-repo os-repo-focus" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
-      {#if only.show === 'all' || only.show === 'head'}{@render repoHead(target)}{/if}
+      {#if only.show === 'head'}{@render repoHead(target)}{/if}
       {#if only.show === 'lane'}
         {@render repoHead(target, false)}
         {#if envShown}{@render laneEnv(target, group)}{/if}
       {/if}
-      {#if only.show === 'all' || only.show === 'env'}
+      {#if only.show === 'env' || only.show === 'rest'}
         {#if shown && (shown.services.length || shown.links.length)}
           <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} />
         {:else if only.show === 'env'}
           <p class="ws-faint small">{envShown ? 'No service or link of this repo in env.json.' : 'No environment yet: run Local env (in the Apply menu) to describe how this repo runs.'}</p>
         {/if}
       {/if}
-      {#if only.show === 'all' || only.show === 'pr'}
+      {#if only.show === 'pr' || only.show === 'rest'}
         <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
       {/if}
     </div>

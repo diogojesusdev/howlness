@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions } from './changeGraph';
+import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -110,7 +110,7 @@ describe('changeGraph', () => {
     expect(apply.checks[1]!.detail).toContain('desk-api changed after its last run');
     expect(apply.checks[2]!.actions).toEqual([]);
     expect(apply.checks[2]!.detail).toContain('Waits: no env is set up');
-    expect(apply.checks[3]!.actions[0]).toMatchObject({ kind: 'session', sessionId: 'c3', label: 'Answer its question' });
+    expect(apply.checks[3]!.actions[0]).toMatchObject({ kind: 'check', name: 'Security', sessionId: 'c3', label: 'Answer the Security question', running: true });
     expect(nodeTip(apply)).toContain('Code checks\n✓ Code Review · up to date');
     expect(nodeTip(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Commit'))).not.toContain('Code checks');
     // Checks belong to the change, so every branch's Apply lists them; no other step does.
@@ -245,7 +245,7 @@ describe('changeGraph', () => {
     });
     expect(stateOf(graph, 'a', 'Apply')).toMatchObject({ state: 'current', running: true });
     expect(graph.start[1]).toMatchObject({ state: 'needs', running: false });
-    expect(graph.start[1]!.actions[0]).toMatchObject({ kind: 'session', sessionId: 'r1', label: 'Answer its question' });
+    expect(graph.start[1]!.actions[0]).toMatchObject({ kind: 'stage', stage: 'Review', sessionId: 'r1', label: 'Answer the Review question', running: true });
   });
 
   it('never offers a stage that cannot start, and says what it waits for instead', () => {
@@ -365,6 +365,50 @@ describe('menuStepOf', () => {
   });
 });
 
+describe('a button whose session is already running', () => {
+  const started = (name: string, overrides: Partial<StageAction> = {}) => action({ name, enabled: true, ...overrides });
+
+  it('keeps the start button in place, marked running, with the session to open instead of none', () => {
+    // One rule, both kinds: pressed while a session works it opens that session.
+    expect(liveRunAction('stage', 'Apply', { sessionId: 'a9', state: 'running' }, true))
+      .toEqual({ kind: 'stage', stage: 'Apply', label: 'Open the running Apply', primary: true, running: true, sessionId: 'a9' });
+    expect(liveRunAction('stage', 'Apply', { sessionId: 'a9', state: 'needs' }))
+      .toEqual({ kind: 'stage', stage: 'Apply', label: 'Answer the Apply question', primary: false, running: true, sessionId: 'a9' });
+    expect(liveRunAction('check', 'Code Review', { sessionId: 'c9', state: 'running' }, true))
+      .toEqual({ kind: 'check', name: 'Code Review', label: 'Open the running Code Review', primary: true, running: true, sessionId: 'c9' });
+    expect(liveRunAction('stage', 'Apply', null)).toBeNull();
+  });
+
+  it('offers the running Apply as the button of the node, and of its step panel, instead of nothing', () => {
+    const running = detail({ actions: detail().actions.map((item) => (item.name === 'Apply' ? started('Apply', { running: { sessionId: 'a2', state: 'running' }, lastRun: { sessionId: 'a1', at: '2026-12-02T00:00:00Z' } }) : item)) });
+    const apply = stateOf(changeGraph({ detail: running, repos: repos(target('a')) }), 'a', 'Apply');
+    expect(apply.actions.map((item) => item.label)).toEqual(['Open the running Apply', 'Update change']);
+    expect(apply.actions[0]).toMatchObject({ kind: 'stage', stage: 'Apply', running: true, sessionId: 'a2', primary: true });
+    const panel = stepPanelActions(running, 'Apply', apply.actions, null);
+    expect(panel[0]).toMatchObject({ label: 'Open the running Apply', running: true, tip: 'Apply is running: open its session' });
+    // The same rule for a stage that is not a check: Update change is running beside a stopped Apply.
+    const updating = detail({ actions: detail().actions.map((item) => (item.name === 'Update change' ? started('Update change', { running: { sessionId: 'u1', state: 'running' } }) : item)) });
+    const beside = stateOf(changeGraph({ detail: updating, repos: repos(target('a')) }), 'a', 'Apply');
+    expect(beside.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again', 'Open the running Update change']);
+    expect(beside.actions[2]).toMatchObject({ kind: 'stage', stage: 'Update change', running: true, sessionId: 'u1' });
+  });
+
+  it('keeps a running stage\'s Next option as a button that opens that run, and a stopped one as today', () => {
+    const running = detail({ actions: detail().actions.map((item) => (item.name === 'Apply' ? started('Apply', { running: { sessionId: 'a2', state: 'running' } }) : item)) });
+    const list = { change: 'desk-412', readAt: '', stage: null, reposRead: true, invalidations: [],
+      candidates: [{ kind: 'openspec_apply', label: 'Apply the remaining 4 tasks', reason: '', action: { kind: 'openspec_apply' } }] } as unknown as ChangeNextSteps;
+    expect(graphNextChoices(list, running)).toEqual([
+      { label: 'Apply the remaining 4 tasks', reason: '', stage: null, runsChecks: false, running: { sessionId: 'a2', stage: 'Apply' } },
+    ]);
+    expect(graphNextChoices(list, detail())).toEqual([
+      { label: 'Apply the remaining 4 tasks', reason: '', stage: 'Apply', runsChecks: false },
+    ]);
+    // The engine's own Next carries the same: its stage is running, so the button opens it.
+    expect(engineNext(detail({ ...running, next: { name: 'Apply', text: 'Continue Apply (4 left)', enabled: false, waitText: 'Apply is running' } })))
+      .toMatchObject({ label: 'Continue Apply (4 left)', stage: null, running: { sessionId: 'a2', stage: 'Apply' } });
+  });
+});
+
 describe('stepPanelActions', () => {
   it('lists the node\'s actions and the step\'s other stages inline, bringing Next forward and repeating nothing', () => {
     const d = detail();
@@ -384,9 +428,10 @@ describe('stepPanelActions', () => {
   it('does not offer a stage twice when the node\'s own action already covers it', () => {
     const running = detail({ actions: detail().actions.map((item) => (item.name === 'Review' ? { ...item, running: { sessionId: 'r1', state: 'running' as const } } : item)) });
     const review = changeGraph({ detail: running, repos: repos(target('a')) }).start[1]!;
-    expect(review.actions.map((item) => item.label)).toEqual(['Open the Review session']);
+    expect(review.actions.map((item) => item.label)).toEqual(['Open the running Review']);
     const actions = stepPanelActions(running, 'Propose', review.actions, null);
-    expect(actions[0]!.label).toBe('Open the Review session');
+    expect(actions[0]!.label).toBe('Open the running Review');
+    expect(actions[0]).toMatchObject({ running: true, action: { kind: 'stage', stage: 'Review', sessionId: 'r1', running: true } });
     expect(actions.filter((item) => /Review/.test(item.label))).toHaveLength(1);
     expect(actions.map((item) => item.label)).toContain('Run Propose again');
   });

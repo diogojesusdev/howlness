@@ -219,7 +219,7 @@ const selectedId = $derived.by(() => {
   if (!graph) return null;
   const own = picked && picked.change === change ? picked.id : null;
   if (own && (nodeById(graph, own) || zoomOf(own))) return own;
-  return focusNode(graph, nextStep?.stage ?? null)?.id ?? null;
+  return focusNode(graph, nextStep?.stage ?? nextStep?.running?.stage ?? null)?.id ?? null;
 });
 let anchor = $state<number | null>(null);
 
@@ -242,15 +242,16 @@ function zoomOf(id: string): Zoom | null {
   if (node) {
     const lane = laneOf(graph, id);
     const step = node.id.slice(node.id.indexOf(':') + 1);
-    const code = (show: 'env' | 'pr' | 'head') => (lane ? { code: { part: 'repo' as const, repo: lane.name, show } } : 'none' as const);
+    const code = (show: 'env' | 'pr') => (lane ? { code: { part: 'repo' as const, repo: lane.name, show } } : 'none' as const);
+    // A step's detail adds what its dot does not: Push (the unpushed commits, the action) draws nothing under its text,
+    // since the repo's line and its buttons are already the lane box the panel hangs under.
     const body: Zoom['body'] = id === 'trunk:Propose' ? 'propose'
       : id === 'trunk:Review' ? 'review'
         : step === 'Apply' ? 'apply'
           : step === 'Commit' ? 'commit'
             : step === 'Link' ? code('env')
               : step === 'PR' ? code('pr')
-                : step === 'Push' ? code('head')
-                  : 'none';
+                : 'none';
     return {
       where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE, label: node.label, state: node.state, running: node.running,
       text: node.detail, actions: node.actions, step: menuStepOf(id), body, lane: lane?.name ?? null,
@@ -265,7 +266,7 @@ function zoomOf(id: string): Zoom | null {
       where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state: current?.state ?? (ahead ? 'current' : 'done'), running: false,
       text: current ? `Now at ${current.label}: ${current.detail}` : ahead ? `Next on this branch: ${ahead.label}. ${ahead.detail}` : 'Every step of this branch is done.',
       actions: [], step: null,
-      body: { code: { part: 'repo', repo: lane.name, show: 'all' } }, lane: lane.name,
+      body: { code: { part: 'repo', repo: lane.name, show: 'rest' } }, lane: lane.name,
     };
   }
   for (const [index, lane] of graph.lanes.entries()) {
@@ -299,14 +300,30 @@ function pick(id: string): void {
 // ---- Actions. ----
 let busy = $state<string | null>(null);
 
+/**
+ * Opens the session a running button stands for. False when the reading is stale and that session is gone, so the
+ * caller falls back to starting the stage or the check as the button normally does.
+ */
+async function openRunning(sessionId: string | undefined): Promise<boolean> {
+  if (!sessionId) return false;
+  if (!store.app?.sessions?.some((session) => session.id === sessionId)) {
+    store.toast('info', 'That session is no longer running: starting a new one.');
+    return false;
+  }
+  await store.openSession(scopeId, sessionId);
+  return true;
+}
+
 async function run(action: GraphAction): Promise<void> {
   if (!change || !detail || busy) return;
   busy = action.label;
   try {
-    if (action.kind === 'stage') await openStageDraft(scopeId, change, action.stage);
-    else if (action.kind === 'session') await store.openSession(scopeId, action.sessionId);
+    if (action.kind === 'stage') {
+      // A button with a session already working on it opens that session instead of starting a second one.
+      if (!(action.running && await openRunning(action.sessionId))) await openStageDraft(scopeId, change, action.stage);
+    } else if (action.kind === 'session') await store.openSession(scopeId, action.sessionId);
     else if (action.kind === 'url') await openExternal(action.url);
-    else await startChecks(scopeId, detail, [action.name]);
+    else if (!(action.running && await openRunning(action.sessionId))) await startChecks(scopeId, detail, [action.name]);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -320,7 +337,9 @@ async function runNext(option: GraphNext): Promise<void> {
   nextWhyOpen = false;
   startingNext = option.label;
   try {
-    if (option.runsChecks) await startNext(scopeId, detail);
+    if (option.running) {
+      if (!(await openRunning(option.running.sessionId))) await openStageDraft(scopeId, detail.id, option.running.stage);
+    } else if (option.runsChecks) await startNext(scopeId, detail);
     else if (option.stage) await openStageDraft(scopeId, detail.id, option.stage);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
@@ -420,17 +439,18 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           {#each nextChoices as option, index (index)}
             {@const starting = startingNext === option.label}
             {#if index === 0}
-              {#if option.stage || option.runsChecks}
-                <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting ? 'is-running' : ''}`} disabled={!!startingNext}
-                  data-tip-immediate data-tip={option.reason || undefined} onclick={() => void runNext(option)}>
-                  {#if starting}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {option.label}
+              <!-- A stage already running keeps its button here, sheened like the Checks strip: pressing it opens that session. -->
+              {#if option.stage || option.runsChecks || option.running}
+                <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting || option.running ? 'is-running' : ''}`} disabled={!!startingNext}
+                  data-tip-immediate data-tip={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>
+                  {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {option.label}
                 </button>
               {:else}
                 <span class="cg-next-text cg-next-lead" data-tip-immediate data-tip={option.reason || undefined}>Next: {option.label}</span>
               {/if}
-            {:else if option.stage || option.runsChecks}
-              <Button immediate size="sm" class="cg-next-alt" busy={starting} disabled={!!startingNext}
-                title={option.reason || undefined} onclick={() => void runNext(option)}>{option.label}</Button>
+            {:else if option.stage || option.runsChecks || option.running}
+              <Button immediate size="sm" class={`cg-next-alt${option.running ? ' is-running' : ''}`} busy={starting} disabled={!!startingNext}
+                title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>{option.label}</Button>
             {:else}
               <span class="cg-next-alt cg-next-text" data-tip-immediate data-tip={option.reason || undefined}>{option.label}</span>
             {/if}
@@ -500,13 +520,14 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           {#if ready.length}
             <div class="cg-actions">
               {#each ready as entry (entry.key)}
+                {@const working = busy === entry.label || !!entry.running}
                 {#if entry.primary}
-                  <button type="button" class={`ws-next-btn os-next-btn ${busy === entry.label ? 'is-running' : ''}`} disabled={!!busy}
+                  <button type="button" class={`ws-next-btn os-next-btn ${working ? 'is-running' : ''}`} disabled={!!busy}
                     data-tip-immediate data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
-                    {#if busy === entry.label}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if} {entry.label}
+                    {#if working}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if} {entry.label}
                   </button>
                 {:else}
-                  <Button immediate size="sm" busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
+                  <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
                 {/if}
               {/each}
             </div>
@@ -549,11 +570,6 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                 {#each dirty.files as file (file)}<li>{file}</li>{/each}
                 {#if dirty.count > dirty.files.length}<li class="ws-faint">and {dirty.count - dirty.files.length} more</li>{/if}
               </ul>
-            {/if}
-            {#if zoom.lane}
-              {#key `${scopeId}\n${detail.name}\n${zoom.lane}`}
-                <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={{ part: 'repo', repo: zoom.lane, show: 'head' }} hues={laneHues} bind:mode={codeMode} />
-              {/key}
             {/if}
           {:else if zoom.body === 'related'}
             {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}

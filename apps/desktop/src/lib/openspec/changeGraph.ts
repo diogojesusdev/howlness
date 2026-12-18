@@ -55,12 +55,17 @@ export interface GraphBadge {
   icon?: IconName;
 }
 
+/**
+ * One action of a node or of the step panel. A `stage` or `check` action with `running` is the button whose session is
+ * already working (or waits for the user): it keeps the place of the start button, shows the running sheen, and
+ * pressing it opens `sessionId` instead of starting a second session.
+ */
 export type GraphAction =
-  | { kind: 'stage'; stage: string; label: string; primary?: boolean }
+  | { kind: 'stage'; stage: string; label: string; primary?: boolean; running?: boolean; sessionId?: string }
   | { kind: 'session'; sessionId: string; label: string; primary?: boolean }
   | { kind: 'url'; url: string; label: string; primary?: boolean }
   /** Runs a code check (as the Checks strip does): a session of its own, apart from the one that wrote the code. */
-  | { kind: 'check'; name: string; label: string; primary?: boolean };
+  | { kind: 'check'; name: string; label: string; primary?: boolean; running?: boolean; sessionId?: string };
 
 /** One code check nested in Apply: it is shown when the Apply dot is hovered or picked, not as a dot of its own. */
 export interface GraphCheck {
@@ -142,14 +147,41 @@ function node(id: string, label: string, state: GraphState, detail: string, acti
   return { id, label, state, running: false, badge: null, detail, actions, checks: [], ...extra };
 }
 
-/** A stage the user can start now, or nothing (its wait text then goes into the dot's detail). */
-function stageAction(stage: StageAction | null, label: string, primary = false): GraphAction[] {
-  return stage?.enabled && !stage.running ? [{ kind: 'stage', stage: stage.name, label, primary }] : [];
+/** What a button says while a session of the stage (or check) it starts is working or waits for the user. */
+const liveLabel = (name: string, state: 'running' | 'needs'): string =>
+  state === 'needs' ? `Answer the ${stageActionLabel(name)} question` : `Open the running ${stageActionLabel(name)}`;
+
+/**
+ * The one rule for a control that starts a session — a stage or a code check: while a session of it is working (or
+ * waits for the user) the button stays, labelled for that state, marked `running` and carrying the session to open,
+ * so a control that starts a session never quietly disappears while that session runs. Null when nothing runs.
+ */
+export function liveRunAction(
+  kind: 'stage' | 'check',
+  name: string,
+  running: { sessionId: string; state: 'running' | 'needs' } | null | undefined,
+  primary = false,
+): GraphAction | null {
+  if (!running) return null;
+  const label = liveLabel(name, running.state);
+  return kind === 'stage'
+    ? { kind: 'stage', stage: name, label, primary, running: true, sessionId: running.sessionId }
+    : { kind: 'check', name, label, primary, running: true, sessionId: running.sessionId };
 }
 
-/** Open the session of a stage: the one working on it, else the last one. */
+/**
+ * The stage's start button: the action that starts the stage when it can start now, the running one when a session of
+ * it already works (or waits for the user), and nothing when it cannot start (its wait text then goes into the dot).
+ */
+function stageAction(stage: StageAction | null, label: string, primary = false): GraphAction[] {
+  if (!stage) return [];
+  if (stage.running) return [liveRunAction('stage', stage.name, stage.running, primary)!];
+  return stage.enabled ? [{ kind: 'stage', stage: stage.name, label, primary }] : [];
+}
+
+/** Open the last session of a stage (the session working now is the button `stageAction` keeps showing). */
 function sessionAction(stage: StageAction | null, primary = false): GraphAction[] {
-  if (stage?.running) return [{ kind: 'session', sessionId: stage.running.sessionId, label: stage.running.state === 'needs' ? 'Answer its question' : `Open the ${stage.name} session`, primary: true }];
+  if (stage?.running) return [];
   if (stage?.lastRun) return [{ kind: 'session', sessionId: stage.lastRun.sessionId, label: `Open the last ${stage.name} session`, primary }];
   return [];
 }
@@ -172,7 +204,7 @@ function proposeNode(detail: ChangeDetail): GraphNode {
   const live = liveState(stage);
   const written = detail.artifacts.some((artifact) => artifact.id === 'proposal' && artifact.present);
   const past = detail.step !== 'Propose' || detail.archived;
-  if (live) return node('trunk:Propose', 'Propose', live.state, 'Propose is writing the proposal, design and delta specs.', sessionAction(stage), { running: live.running });
+  if (live) return node('trunk:Propose', 'Propose', live.state, 'Propose is writing the proposal, design and delta specs.', stageAction(stage, 'Start Propose', true), { running: live.running });
   if (past || written) {
     const files = detail.artifacts.filter((artifact) => artifact.present && artifact.id !== 'review' && artifact.id !== 'verify').map((artifact) => artifact.id);
     return node('trunk:Propose', 'Propose', 'done', `Written: ${files.join(', ') || 'the proposal'}.`, [...sessionAction(stage), ...stageAction(stage, 'Run Propose again')]);
@@ -183,7 +215,7 @@ function proposeNode(detail: ChangeDetail): GraphNode {
 function reviewNode(detail: ChangeDetail, facts: Invalidation[]): GraphNode {
   const stage = actionOf(detail, 'Review');
   const live = liveState(stage);
-  if (live) return node('trunk:Review', 'Review', live.state, 'Review is reading the proposal and specs.', sessionAction(stage), { running: live.running });
+  if (live) return node('trunk:Review', 'Review', live.state, 'Review is reading the proposal and specs.', stageAction(stage, 'Start Review', true), { running: live.running });
   const review = detail.review;
   if (!review) {
     if (!stage) return node('trunk:Review', 'Review', detail.step === 'Propose' ? 'todo' : 'done', 'This workflow has no review step.');
@@ -209,7 +241,7 @@ function endNodes(detail: ChangeDetail, lanes: GraphLane[], related: GraphRelate
   ];
   const syncLive = liveState(sync);
   const syncNode = syncLive
-    ? node('trunk:Sync', 'Sync', syncLive.state, 'Sync is merging the delta specs into openspec/specs/.', sessionAction(sync), { running: syncLive.running })
+    ? node('trunk:Sync', 'Sync', syncLive.state, 'Sync is merging the delta specs into openspec/specs/.', stageAction(sync, 'Start Sync', true), { running: syncLive.running })
     : sync?.lastRun || detail.archived
       ? node('trunk:Sync', 'Sync', 'done', 'The delta specs were merged into openspec/specs/.', sessionAction(sync))
       : node('trunk:Sync', 'Sync', 'todo',
@@ -219,7 +251,7 @@ function endNodes(detail: ChangeDetail, lanes: GraphLane[], related: GraphRelate
   const archiveNode = detail.archived
     ? node('trunk:Archive', 'Archive', 'done', `Archived${detail.archivedOn ? ` on ${detail.archivedOn}` : ''}.`)
     : archiveLive
-      ? node('trunk:Archive', 'Archive', archiveLive.state, 'Archive is moving the change to openspec/changes/archive/.', sessionAction(archive), { running: archiveLive.running })
+      ? node('trunk:Archive', 'Archive', archiveLive.state, 'Archive is moving the change to openspec/changes/archive/.', stageAction(archive, 'Start Archive', true), { running: archiveLive.running })
       : node('trunk:Archive', 'Archive', 'todo', `Moves the change to openspec/changes/archive/.${waits(archive, ' Waits for Sync.')}`, stageAction(archive, 'Start Archive', true));
   return [syncNode, archiveNode];
 }
@@ -239,7 +271,7 @@ function checkOf(check: CheckState): GraphCheck {
     return {
       name: check.name, state: needs ? 'needs' : 'current', running: !needs, enabled: check.enabled,
       detail: needs ? 'Its session waits for you.' : 'A session is working on it.',
-      actions: [{ kind: 'session', sessionId: check.running.sessionId, label: needs ? 'Answer its question' : 'Open its session', primary: true }],
+      actions: [liveRunAction('check', check.name, check.running, true)!],
     };
   }
   const state: GraphState = run.kind === 'fresh' ? 'done' : run.kind === 'stale' ? 'stale' : 'todo';
@@ -294,7 +326,7 @@ function applyNode(detail: ChangeDetail, lane: string, report: ChecksReport | nu
   const id = `${lane}:Apply`;
   const extra = { badge, checks };
   const running = !!live?.running || checks.some((check) => check.running);
-  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}${roundNote}`, [...sessionAction(stage), ...update], { ...extra, running });
+  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...update], { ...extra, running });
   if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).${checked}${roundNote}`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again'), ...update], { ...extra, running });
   if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage), ...update], { ...extra, running });
   return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Start Apply', true), ...update], { ...extra, running });
@@ -304,7 +336,7 @@ function specsNode(detail: ChangeDetail, lane: string, facts: Invalidation[]): G
   const fact = facts.find((item) => item.artifact === 'specs' && sameName(item.repo, lane));
   const live = liveState(stage);
   const id = `${lane}:Specs update`;
-  if (live) return node(id, 'Specs update', live.state, 'Update change is bringing the specs in line with the code.', sessionAction(stage), { running: live.running });
+  if (live) return node(id, 'Specs update', live.state, 'Update change is bringing the specs in line with the code.', stageAction(stage, 'Update change', true), { running: live.running });
   if (fact?.state === 'stale') return node(id, 'Specs update', 'stale', fact.cause, [...stageAction(stage, 'Update change', true), ...sessionAction(stage)]);
   if (fact?.state === 'fresh') return node(id, 'Specs update', 'done', fact.cause, [...sessionAction(stage), ...stageAction(stage, 'Update change')]);
   if (fact) return node(id, 'Specs update', 'todo', fact.cause, stageAction(stage, 'Update change'));
@@ -315,7 +347,8 @@ function commitNode(lane: string, target: TargetRepo | null, repo: ReportRepo | 
   const id = `${lane}:Commit`;
   const changed = repo?.local?.changed ?? target?.changed ?? 0;
   const committed = !!repo?.pr || (repo?.local?.unpushed ?? 0) > 0;
-  const open = sessionAction(apply, true);
+  // The Commit step points at the session that is working on the code: the running one, else the last one.
+  const open = apply?.running ? stageAction(apply, 'Continue Apply', true) : sessionAction(apply, true);
   if (changed > 0) {
     return node(id, 'Commit', 'current', `${plural(changed, 'file')} changed and not committed${committed ? ' (on top of earlier commits)' : ''}.`, open,
       { badge: { text: String(changed), tone: 'warn', tip: `${plural(changed, 'uncommitted file')}` } });
@@ -392,7 +425,7 @@ function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null
   const pr = reported ?? listed;
   if (!pr) {
     const live = liveState(openPr);
-    if (live) return node(id, 'PR', live.state, 'Open PR is writing the description and opening the pull request.', sessionAction(openPr), { running: live.running });
+    if (live) return node(id, 'PR', live.state, 'Open PR is writing the description and opening the pull request.', stageAction(openPr, 'Start Open PR', true), { running: live.running });
     return node(id, 'PR', 'todo', `No pull request yet.${waits(openPr, '')}`, stageAction(openPr, 'Start Open PR', true));
   }
   const web: GraphAction = { kind: 'url', url: pr.url, label: `Open #${pr.number} on GitHub` };
@@ -547,18 +580,27 @@ export interface PanelAction {
   primary: boolean;
   /** The tooltip: what pressing it does, or what it waits for. */
   tip: string | null;
+  /** A session of this action is already working: the button shows the running sheen and opens that session. */
+  running?: boolean;
   action: GraphAction | { kind: 'quickArchive' };
 }
 
-const nodeEntry = (action: GraphAction): PanelAction => ({
-  key: `node:${action.kind}:${action.kind === 'stage' ? action.stage : action.kind === 'session' ? action.sessionId : action.kind === 'url' ? action.url : action.name}:${action.label}`,
-  label: action.label, reason: null, disabled: false, primary: !!action.primary, tip: null, action,
-});
+const nodeEntry = (action: GraphAction): PanelAction => {
+  const running = (action.kind === 'stage' || action.kind === 'check') && action.running === true;
+  const name = action.kind === 'stage' ? stageActionLabel(action.stage) : action.kind === 'check' ? action.name : '';
+  return {
+    key: `node:${action.kind}:${action.kind === 'stage' ? action.stage : action.kind === 'session' ? action.sessionId : action.kind === 'url' ? action.url : action.kind === 'check' ? action.name : ''}:${action.label}`,
+    label: action.label, reason: null, disabled: false, primary: !!action.primary,
+    tip: running ? `${name} is ${action.label.startsWith('Answer the') ? 'waiting for you' : 'running'}: open its session` : null,
+    ...(running ? { running: true } : {}),
+    action,
+  };
+};
 
 /** What a stage action's button says: what happens, in the app's words ("Run Review again", "Start Apply"). */
 function stageLabelFor(stage: StageAction): string {
   const label = stageActionLabel(stage.name);
-  if (stage.running) return stage.running.state === 'needs' ? `Answer the ${label} question` : `Open the ${label} session`;
+  if (stage.running) return liveLabel(stage.name, stage.running.state);
   // What cannot run yet keeps its plain stage name beside the sentence that says what it waits for.
   if (!stage.enabled) return label;
   // The Summary stage's own wording is already a verb phrase ("Generate Human Summary"): it is not prefixed with Start.
@@ -567,15 +609,16 @@ function stageLabelFor(stage: StageAction): string {
 }
 
 function stageEntry(stage: StageAction): PanelAction {
-  const label = stageLabelFor(stage);
-  if (stage.running) {
-    const needs = stage.running.state === 'needs';
+  const live = liveRunAction('stage', stage.name, stage.running);
+  if (live) {
+    const needs = stage.running!.state === 'needs';
     return {
-      key: `stage:${stage.name}`, label, reason: null, disabled: false, primary: false,
+      key: `stage:${stage.name}`, label: live.label, reason: null, disabled: false, primary: false, running: true,
       tip: `${stageActionLabel(stage.name)} is ${needs ? 'waiting for you' : 'running'}: open its session`,
-      action: { kind: 'session', sessionId: stage.running.sessionId, label },
+      action: live,
     };
   }
+  const label = stageLabelFor(stage);
   const wait = stage.waitText ?? 'not available yet';
   return {
     key: `stage:${stage.name}`, label, reason: stage.enabled ? null : wait, disabled: !stage.enabled, primary: false,
@@ -685,6 +728,11 @@ export interface GraphNext {
   stage: string | null;
   /** The top step is the engine's own Next that runs the due code checks (as one run, like the Checks strip). */
   runsChecks: boolean;
+  /**
+   * A session of the option's stage is already working (or waits for the user): the button keeps its place, shows the
+   * running sheen, and a click opens that session instead of starting another.
+   */
+  running?: { sessionId: string; stage: string } | null;
 }
 
 function stageOfAction(action: NextAction, detail: ChangeDetail): string | null {
@@ -706,9 +754,10 @@ export function graphNextChoices(next: ChangeNextSteps | null | undefined, detai
     }
     const stage = stageOfAction(candidate.action, detail);
     const action = stage ? actionOf(detail, stage) : null;
-    // A stage that cannot start now is shown, not offered.
+    // A stage that cannot start now is shown, not offered — unless it is already running: then the button opens that run.
+    const live = stage && action?.running ? { sessionId: action.running.sessionId, stage: action.name } : null;
     const startable = !!stage && (!action || (action.enabled && !action.running));
-    return { label: candidate.label, reason: candidate.reason, stage: startable ? stage : null, runsChecks: false };
+    return { label: candidate.label, reason: candidate.reason, stage: startable ? stage : null, runsChecks: false, ...(live ? { running: live } : {}) };
   });
 }
 
@@ -721,9 +770,12 @@ export function graphNext(next: ChangeNextSteps | null | undefined, detail: Chan
 export function engineNext(detail: ChangeDetail): GraphNext | null {
   const next = detail.next;
   if (!next || detail.archived) return null;
-  const startable = next.enabled && !actionOf(detail, next.name)?.running;
+  const action = actionOf(detail, next.name);
+  const startable = next.enabled && !action?.running;
+  const live = action?.running ? { sessionId: action.running.sessionId, stage: action.name } : null;
   return {
     label: next.text, reason: next.enabled ? '' : next.waitText ?? '',
     stage: startable && !next.checks ? next.name : null, runsChecks: startable && !!next.checks,
+    ...(live ? { running: live } : {}),
   };
 }

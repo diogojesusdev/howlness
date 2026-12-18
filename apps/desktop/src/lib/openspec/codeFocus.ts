@@ -12,11 +12,13 @@ export type CodeFocus =
     /** The repo's name, as the change's repos give it. */
     repo: string;
     /**
-     * `head`: its line (name, VS Code, folder, GitHub, runbook, remove); `env`: its services and links; `pr`: its pull
-     * request line; `lane`: the Change graph's lane box — its line without the runbook, then its Local Env and K8S Env
-     * rows (both at once, with their start/stop popovers and a runbook per environment).
+     * `env`: its services and links; `pr`: its pull request line; `lane`: the Change graph's lane box — its line
+     * without the runbook, then its Local Env and K8S Env rows (both at once, with their start/stop popovers and a
+     * runbook per environment); `rest`: what the lane box does not draw of the repo — its full env rows and its pull
+     * request comments — without its line again. The detail panel of a graph item adds what the item does not show.
+     * `head` is the repo's line alone, the lane box of a repo whose env.json says nothing.
      */
-    show: 'all' | 'head' | 'env' | 'pr' | 'lane';
+    show: 'env' | 'pr' | 'lane' | 'rest' | 'head';
     /** Only these links of its env (by id): the line the graph draws between two branches. */
     links?: Array<LocalEnvLink['id']>;
   };

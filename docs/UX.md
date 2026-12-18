@@ -92,6 +92,10 @@ the thing being read get emphasis.
   Starting or stopping a service asks in a small popover that names the service and shows the env.json command it runs:
   the popover is the confirmation. The env-wide switch and Start all stay in the OpenSpec progress column, and adding a
   repo or folder sits under the graph, not in its Code header.
+- **A graph node's detail adds what the node does not.** Its panel hangs under the row it belongs to, so it never draws
+  that row again: the repo's name and its buttons are on the lane box above, and the detail holds only what the box
+  leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it
+  twice": repeating the row costs height and reads as a second, separate repo.
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec

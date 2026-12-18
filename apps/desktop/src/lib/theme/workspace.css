@@ -350,7 +350,7 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-spinner-tiny { width: 8px; height: 8px; margin-left: 5px; border-width: 1.5px; }
 /* An action Copilot works on right now: a moving sheen over the button, with its spinner */
 @keyframes ws-running-sheen { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-.ws-next-btn.is-running, .ws-run-bubble.is-running { background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 28%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: ws-running-sheen 2.2s linear infinite; }
+.ws-next-btn.is-running, .ws-run-bubble.is-running, .ws-btn-small.is-running, .ws-btn-tiny.is-running { background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 28%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: ws-running-sheen 2.2s linear infinite; }
 .ws-next-btn.is-running:disabled { opacity: 1; cursor: default; border-color: var(--primary); }
 .ws-run-bubble.is-running:disabled { opacity: 1; cursor: default; }
 .ws-menu-item .ws-spinner-tiny { margin-left: 0; margin-right: 3px; }
