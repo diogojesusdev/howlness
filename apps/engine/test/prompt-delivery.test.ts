@@ -105,7 +105,7 @@ describe('Copilot prompt delivery', () => {
     expect(await mcp.call('web_fetch', { url: 'http://127.0.0.1:8787/api/sessions' })).toMatch(/not a public website/);
     expect(names).not.toContain('ask_user');
     expect(names).not.toContain('wait_for_session');
-    expect(await mcp.call('list_sessions', {})).toContain('Backends: openrouter, copilot');
+    expect(await mcp.call('list_sessions', {})).toContain('Backends: openrouter, deepseek, copilot');
     await expect(mcp.call('ask_user', {})).rejects.toThrow(/Unknown tool/);
   }, 30_000);
 });
