@@ -68,7 +68,7 @@ export function registerOpenSpec(
     /** The checks of a pull request by name (`GitHubHosts.prChecks`): which CI check fails, for the change report. */
     prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
     /** The approving reviews a base branch requires (`GitHubHosts.requiredApprovals`), for the change report. */
-    requiredApprovals?: (host: string, repo: string, base: string) => Promise<number | null>;
+    requiredApprovals?: (host: string, repo: string, base: string) => Promise<{ count: number | null; readable: boolean }>;
     /** One pull request's standing (`GitHubHosts.prStanding`), for the sidebar's related pull requests. */
     prStanding?: (host: string, repo: string, number: number, fresh?: boolean) => Promise<PrStanding>;
     /** The open pull requests of a repo (`GitHubHosts.openPrs`), to pick a related one from. */

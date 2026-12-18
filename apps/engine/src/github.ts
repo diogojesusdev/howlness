@@ -230,11 +230,13 @@ export async function prStanding({ host, repo, number }: { host: string; repo: s
 }
 
 /**
- * The approving reviews a base branch requires, from its branch protection and its rulesets (the larger wins).
- * `known` is false when a read failed for a reason other than missing access (network, timeout), so the caller
- * does not remember it. No access (403/404) or no rule is a settled answer: `count` is null then.
+ * The approving reviews a base branch requires, from its classic branch protection and its rulesets (the larger wins).
+ * `known` is false when a read failed for a reason other than missing access (network, timeout), so the caller does
+ * not remember it. `readable` is false when the answer is a settled "could not read": a protected branch whose classic
+ * protection is unreadable (403/404 without repo admin) and whose rulesets name no requirement — the branch may well
+ * require reviews that this token cannot see, so the caller must not say "none required".
  */
-export async function requiredApprovals({ host, repo, base }: { host: string; repo: string; base: string }): Promise<{ count: number | null; known: boolean }> {
+export async function requiredApprovals({ host, repo, base }: { host: string; repo: string; base: string }): Promise<{ count: number | null; known: boolean; readable: boolean }> {
   const branch = encodeURI(base).replace(/[?#]/g, (char) => encodeURIComponent(char));
   const [protection, rules] = await Promise.all([
     gh(['api', `repos/${repo}/branches/${branch}/protection/required_pull_request_reviews`], { host }),
@@ -254,7 +256,17 @@ export async function requiredApprovals({ host, repo, base }: { host: string; re
     } catch { known = false; }
   } else if (!settled(rules)) known = false;
   const most = Math.max(0, ...counts.filter(Number.isFinite));
-  return { count: most > 0 ? most : null, known };
+  if (most > 0) return { count: most, known, readable: true };
+  if (!known) return { count: null, known: false, readable: false };
+  // No rule was read. Both settings read cleanly: the branch genuinely requires none.
+  if (protection.code === 0 && rules.code === 0) return { count: null, known: true, readable: true };
+  // One of them could not be read (403/404 without admin): an unprotected branch has nothing hidden, so ask the cheap way.
+  const branchRead = await gh(['api', `repos/${repo}/branches/${branch}`], { host }).catch(() => ({ code: 1, stdout: '', stderr: '' }));
+  let isProtected: boolean | null = null;
+  if (branchRead.code === 0) {
+    try { isProtected = (JSON.parse(branchRead.stdout) as { protected?: boolean }).protected === true; } catch { isProtected = null; }
+  }
+  return { count: null, known: true, readable: isProtected === false };
 }
 
 export async function listPullRequests({ host, repo }: { host: string; repo: string }): Promise<PullRequest[]> {

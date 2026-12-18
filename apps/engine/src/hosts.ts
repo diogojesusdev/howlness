@@ -19,7 +19,7 @@ export class GitHubHosts {
   #standingCache = new Map<string, { at: number; value: PrStanding }>();
   #standingTtl = 20_000;
   #checksCache = new Map<string, { at: number; value: { name: string; state: string; url?: string }[] }>();
-  #requiredCache = new Map<string, { at: number; value: number | null }>();
+  #requiredCache = new Map<string, { at: number; value: { count: number | null; readable: boolean } }>();
   #requiredTtl = 60 * 60_000;
   #repoCache = new Map<string, { at: number; value: RepoSuggestions }>();
   #repoTtl = 60_000;
@@ -113,14 +113,19 @@ export class GitHubHosts {
     return listPullRequests({ host, repo });
   }
 
-  /** Approving reviews a base branch requires, or null when none or unreadable. Settings rarely change, so a settled answer is kept for an hour. */
-  async requiredApprovals(host: string, repo: string, base: string): Promise<number | null> {
+  /**
+   * Approving reviews a base branch requires: `count` null when none or unreadable, and `readable` false when the
+   * settings could not be read (so the app does not claim "none required"). Settings rarely change, so a readable
+   * answer is kept for an hour; an unreadable one is asked again (admin access may have been granted since).
+   */
+  async requiredApprovals(host: string, repo: string, base: string): Promise<{ count: number | null; readable: boolean }> {
     const key = `${host}/${repo}@${base}`;
     const cached = this.#requiredCache.get(key);
     if (cached && Date.now() - cached.at < this.#requiredTtl) return cached.value;
-    const { count, known } = await requiredApprovals({ host, repo, base });
-    if (known) this.#requiredCache.set(key, { at: Date.now(), value: count });
-    return count;
+    const { count, known, readable } = await requiredApprovals({ host, repo, base });
+    const value = { count, readable };
+    if (known && readable) this.#requiredCache.set(key, { at: Date.now(), value });
+    return value;
   }
 
   /** The checks of one pull request by name, for a change report; failures are thrown, never cached. */

@@ -66,7 +66,7 @@ export function parseRelatedPr(text: string, defaultHost: string | null): Relate
 
 export interface RelatedPrSources {
   standing: (host: string, repo: string, number: number, fresh?: boolean) => Promise<PrStanding>;
-  requiredApprovals?: (host: string, repo: string, base: string) => Promise<number | null>;
+  requiredApprovals?: (host: string, repo: string, base: string) => Promise<{ count: number | null; readable: boolean }>;
 }
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message.split('\n').find((line) => line.trim()) ?? 'read failed' : String(error)).trim().slice(0, 160);
@@ -94,14 +94,18 @@ export async function readRelatedPr(ref: RelatedPr, sources: RelatedPrSources, o
   }
   const open = standing.state === 'OPEN';
   let required: number | null = null;
-  // Missing admin access is not a problem to report: the row then shows the plain approval count.
+  let requiredKnown = false;
+  // Missing admin access is not a problem to report, but it is not "none required" either: the row then says the
+  // settings could not be read.
   if (open && standing.base && sources.requiredApprovals) {
-    required = await within(sources.requiredApprovals(ref.host, ref.repo, standing.base), 'Reading the review rules').catch(() => null);
+    const rules = await within(sources.requiredApprovals(ref.host, ref.repo, standing.base), 'Reading the review rules').catch(() => null);
+    required = rules?.count ?? null;
+    requiredKnown = rules?.readable === true;
   }
   const approval = open
     ? approvalFlag({
       number: standing.number, title: standing.title, url: standing.url, state: standing.state, draft: standing.draft,
-      review: null, approvals: standing.approvals, requiredApprovals: required,
+      review: null, approvals: standing.approvals, requiredApprovals: required, requiredApprovalsKnown: requiredKnown,
     })
     : null;
   return {
@@ -113,6 +117,7 @@ export async function readRelatedPr(ref: RelatedPr, sources: RelatedPrSources, o
     base: standing.base,
     approvals: standing.approvals,
     requiredApprovals: required,
+    requiredApprovalsKnown: requiredKnown,
     approval,
     behindBy: open ? standing.behindBy : null,
     conflict: open ? standing.conflict : null,

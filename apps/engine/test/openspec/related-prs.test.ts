@@ -31,7 +31,7 @@ function sources(by: Record<number, PrStanding | Error>, required: number | null
       if (value instanceof Error) throw value;
       return value;
     },
-    requiredApprovals: async () => required,
+    requiredApprovals: async () => ({ count: required, readable: true }),
   };
 }
 
@@ -112,8 +112,11 @@ describe('the state of a tracked pull request', () => {
     expect(await readRelatedPr(ref, sources({ 7: new Error('gh: rate limited\nmore') }))).toMatchObject({ error: 'gh: rate limited', state: null, title: null, url: 'https://github.com/acme/lib/pull/7' });
     const noRules = { ...sources({ 7: standing({ approvals: 1 }) }), requiredApprovals: async () => { throw new Error('403'); } };
     const state = await readRelatedPr(ref, noRules);
-    expect(state).toMatchObject({ error: null, requiredApprovals: null });
+    expect(state).toMatchObject({ error: null, requiredApprovals: null, requiredApprovalsKnown: false });
     expect(state.approval?.text).toMatch(/1 approval/i);
+    // A protected branch whose classic protection could not be read: unknown, not "none required".
+    const protectedUnreadable = { ...sources({ 7: standing({ approvals: 2 }) }), requiredApprovals: async () => ({ count: null, readable: false }) };
+    expect(await readRelatedPr(ref, protectedUnreadable)).toMatchObject({ requiredApprovals: null, requiredApprovalsKnown: false });
   });
 });
 

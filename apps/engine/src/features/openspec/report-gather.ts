@@ -23,7 +23,7 @@ export interface ReportSources {
   repos: Pick<TargetRepos, 'resolve'>;
   prComments?: PrCommentsService;
   prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
-  requiredApprovals?: (host: string, repo: string, base: string) => Promise<number | null>;
+  requiredApprovals?: (host: string, repo: string, base: string) => Promise<{ count: number | null; readable: boolean }>;
   /** How far an open pull request is behind its base (`GitHubHosts.prStanding`). */
   prStanding?: (host: string, repo: string, number: number) => Promise<PrStanding>;
 }
@@ -131,10 +131,11 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
       }
       const onBranch = input.current === repos.branch;
       if (pr.baseRef && sources.requiredApprovals) {
-        // Missing admin access is not a problem to report: the card then shows the plain approval count.
+        // Missing admin access is not a problem to report, but it is not "none required" either: the flag says the
+        // settings could not be read and the card shows the plain approval count.
         await within(sources.requiredApprovals(input.host, input.repo, pr.baseRef), 'Reading the review rules')
-          .then((count) => { found.requiredApprovals = count; })
-          .catch(() => { found.requiredApprovals = null; });
+          .then(({ count, readable }) => { found.requiredApprovals = count; found.requiredApprovalsKnown = readable; })
+          .catch(() => { found.requiredApprovals = null; found.requiredApprovalsKnown = false; });
       }
       if (sources.prComments && dir && onBranch) {
         await within(sources.prComments.comments({ path: dir, host: input.host, repo: input.repo }), 'Reading the comments')

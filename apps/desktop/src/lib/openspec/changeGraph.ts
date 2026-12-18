@@ -414,17 +414,26 @@ function linkNode(lane: string, links: GraphLinks): GraphNode {
  * the base branch requires approvals, "Approved" when the review approved but no count is known, and "1 approval" when
  * someone approved and the base requires none (so a review with one approval and no rule is not silently blank).
  */
-function approvalBadge(approvals: number | null, required: number | null, review: string | null | undefined, number: number): GraphBadge | null {
+function approvalBadge(approvals: number | null, required: number | null, review: string | null | undefined, number: number, known: boolean): GraphBadge | null {
   const given = approvals ?? (review === 'approved' ? null : 0);
   // Green only when the base branch requires approvals and has them: with no rule configured an approval is shown,
-  // never as a pass. The count always reads N/M, where M is the requirement or, with none, the approvals given.
-  if (given === null) return { text: 'Approved', tone: 'accent', tip: `#${number} is approved (none required)` };
+  // never as a pass. The count reads N/M where the requirement is known, and the plain count where it could not be
+  // read (classic branch protection needs repo admin) — never "none required" for a guess.
+  const unread = `the required number could not be read (classic branch protection needs admin)`;
+  if (given === null) {
+    return { text: 'Approved', tone: 'accent', tip: known ? `#${number} is approved (none required)` : `#${number} is approved; ${unread}` };
+  }
   if (required) {
     return {
       text: `${given}/${required}`,
       tone: given >= required ? 'ok' : 'accent',
       tip: `${given} of ${plural(required, 'required approval')}`,
     };
+  }
+  if (!known) {
+    return given > 0
+      ? { text: plural(given, 'approval'), tone: 'accent', tip: `${plural(given, 'approval')} on #${number}; ${unread}` }
+      : null;
   }
   return given > 0
     ? { text: `${given}/${given}`, tone: 'accent', tip: `${plural(given, 'approval')} on #${number}, none required` }
@@ -448,6 +457,9 @@ function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null
   const conflict = listed?.conflict === true;
   const approvals = reported?.approvals ?? listed?.approvers?.length ?? null;
   const required = reported?.requiredApprovals ?? null;
+  // Whether the requirement was readable: true when a rule was read (a count, or none); an older report without the
+  // flag is treated as unknown, so the badge never claims "none required" on a guess.
+  const requiredKnown = required !== null || reported?.requiredApprovalsKnown === true;
   const behind = reported?.behindBy ?? 0;
   const changesRequested = pr.review === 'changes_requested';
   const blockers = [
@@ -468,7 +480,7 @@ function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null
           ? { text: String(open), tone: 'error', icon: 'message-square', tip: plural(open, 'open review comment') }
           : pr.draft
             ? { text: 'draft', tone: 'accent', tip: 'This pull request is still a draft' }
-            : approvalBadge(approvals, required, pr.review, pr.number);
+            : approvalBadge(approvals, required, pr.review, pr.number, requiredKnown);
   const actions: GraphAction[] = [{ ...web, primary: true }];
   if (blockers.length) return node(id, 'PR', 'current', `#${pr.number}: ${blockers.join(', ')}.`, actions, { badge });
   return node(id, 'PR', 'done', `#${pr.number} has what it needs to merge.`, actions, { badge });
@@ -568,8 +580,10 @@ function relatedOf(pr: RelatedPrState): GraphRelated {
     ? { text: 'conflict', tone: 'error' as GraphTone, tip: 'Merging would conflict with its base' }
     : behind > 0
       ? { text: `${behind} behind`, tone: 'warn' as GraphTone, icon: 'git-branch', tip: `${plural(behind, 'commit')} behind its base branch` }
-      : approvalBadge(pr.approvals, pr.requiredApprovals, null, pr.number)
-        ?? (pr.approval ? { text: pr.approval.text, tone: 'accent' as GraphTone, tip: `${pr.approval.text} on #${pr.number}, none required` } : null);
+      : approvalBadge(pr.approvals, pr.requiredApprovals, null, pr.number, pr.requiredApprovalsKnown === true)
+        ?? (pr.approval
+          ? { text: pr.approval.text, tone: 'accent' as GraphTone, tip: pr.requiredApprovalsKnown === true ? `${pr.approval.text} on #${pr.number}, none required` : `${pr.approval.text} on #${pr.number}; the required number could not be read (classic branch protection needs admin)` }
+          : null);
   return { ...base, badge, state: 'current', detail: `${title}Open${needs.length ? `: ${needs.join(', ')}` : ', waiting to merge'}. Sync waits for it.` };
 }
 

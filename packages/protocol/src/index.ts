@@ -700,6 +700,8 @@ export interface RelatedPrState extends RelatedPr {
   approvals: number | null;
   /** Approving reviews the base branch requires; null when none is set or the settings could not be read. */
   requiredApprovals: number | null;
+  /** Whether that number was readable: false when the branch's protection settings could not be read. Absent on older engines. */
+  requiredApprovalsKnown?: boolean;
   /** The approval chip text ("Approved 1/2", "Approvals 0/2", "1 approval"), absent when there is nothing to say. */
   approval: ReportFlag | null;
   /** Commits the base has that the PR branch lacks; null for a PR that is not open or when it could not be counted. */
@@ -763,6 +765,11 @@ export interface ReportRepo {
     approvals?: number;
     /** Approving reviews the base branch requires; null when none is set or the settings could not be read. */
     requiredApprovals?: number | null;
+    /**
+     * Whether that number was readable: true when the rule was read (a count, or none at all), false when the settings
+     * could not be read (classic branch protection needs repo admin). Absent on older engines, which is treated as unknown.
+     */
+    requiredApprovalsKnown?: boolean;
     /** Commits the base branch has that the pull request branch lacks; null when not open or when it could not be counted. */
     behindBy?: number | null;
   } | null;

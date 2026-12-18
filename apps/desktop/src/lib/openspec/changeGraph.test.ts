@@ -206,23 +206,34 @@ describe('changeGraph', () => {
       .toMatchObject({ text: 'draft', tone: 'accent' });
     expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr() })).badge)
       .toMatchObject({ text: '0/2', tone: 'accent' });
-    // An approval with no required count reads N/N, in the neutral tone (green is only a met requirement).
-    const approved = prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null }) }));
+    // An approval with a readable "none required" reads N/N, in the neutral tone (green is only a met requirement).
+    const approved = prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null, requiredApprovalsKnown: true }) }));
     expect(approved.badge).toMatchObject({ text: '2/2', tone: 'accent' });
     expect(approved.badge?.tip).toContain('2 approvals on #88');
     expect(approved.badge?.tip).toContain('none required');
-    // A configured requirement that is met is green, in the same N/M shape; below it stays neutral.
+    // A requirement that could not be read (classic protection without admin) says the plain count, never "none required".
+    const unreadable = prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null, requiredApprovalsKnown: false }) }));
+    expect(unreadable.badge).toMatchObject({ text: '2 approvals', tone: 'accent' });
+    expect(unreadable.badge?.tip).toContain('2 approvals on #88');
+    expect(unreadable.badge?.tip).toContain('could not be read');
+    expect(unreadable.badge?.tip).not.toContain('none required');
+    // An older report without the flag is unknown too, not "none required".
+    const legacy = prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null }) }));
+    expect(legacy.badge).toMatchObject({ text: '2 approvals', tone: 'accent' });
+    // A configured requirement that is met is green, in the same N/M shape; below it stays neutral — even when the
+    // readable flag is absent, because the count itself says it was read.
     expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: 2 }) })).badge)
       .toMatchObject({ text: '2/2', tone: 'ok' });
     expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 1, requiredApprovals: 2 }) })).badge)
       .toMatchObject({ text: '1/2', tone: 'accent' });
-    // Nothing approved and nothing required stays blank.
-    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 0, requiredApprovals: null }) })).badge).toBeNull();
+    // Nothing approved stays blank, with a readable "none" and with an unreadable requirement alike.
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 0, requiredApprovals: null, requiredApprovalsKnown: true }) })).badge).toBeNull();
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 0, requiredApprovals: null, requiredApprovalsKnown: false }) })).badge).toBeNull();
     // An approved review with no count known says so, in the neutral tone rather than as a pass.
-    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: undefined, requiredApprovals: null, review: 'approved' }) })).badge)
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: undefined, requiredApprovals: null, review: 'approved', requiredApprovalsKnown: true }) })).badge)
       .toMatchObject({ text: 'Approved', tone: 'accent' });
     // A conflict still wins over the approval badge.
-    expect(prOf({ pr: listed({ conflict: true }) }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null }) })).badge)
+    expect(prOf({ pr: listed({ conflict: true }) }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null, requiredApprovalsKnown: true }) })).badge)
       .toMatchObject({ text: 'conflict', tone: 'error' });
     // A pull request already known from the repo list shows its conflict even before the report arrives.
     const early = prOf({ pr: listed({ conflict: true }) }, null);
