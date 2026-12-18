@@ -315,6 +315,11 @@ export async function saveDeployOnPush(scopeId: string, change: string, target: 
   return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/deploy-on-push`, { target, deploysOnPush });
 }
 
+/** Marks or clears a change's repo as manually deployed (covers the branch head pushed now). */
+export async function saveManualDeploy(scopeId: string, change: string, target: RepoTarget, deployed: boolean): Promise<ChangeRepos> {
+  return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/deployed`, { target, deployed });
+}
+
 /** The pull requests the change depends on, with their state; `fresh` skips the engine's short cache (the refresh button). */
 export async function fetchRelatedPrs(scopeId: string, change: string, fresh = false): Promise<RelatedPrs> {
   return api.get<RelatedPrs>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs${fresh ? '?fresh=1' : ''}`);

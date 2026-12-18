@@ -33,6 +33,8 @@ export interface InvalidationInput {
   repos?: ReportRepo[] | null;
   /** Places (as the code and report name them) that deploy to their feature environment on push. */
   deploys?: string[];
+  /** Places that do NOT deploy on push, mapped to the pushed head time (ms) marked deployed, or null when unmarked. */
+  manual?: Record<string, number | null>;
   /** When the change's K8S env cluster links were last set (ms); absent or null: it has none set, so no deploy facts. */
   linkedAt?: number | null;
 }
@@ -177,28 +179,41 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
     }
   }
 
-  // 6. Repos that deploy on push: pushed work newer than the K8S env's last link, only once the change has cluster links set.
+  // 6. Deploy facts: pushed work newer than the K8S env's last link, once the change has cluster links set. A repo
+  // flagged as deploying on push needs its services re-linked; any other repo needs a manual deploy and a mark.
   const linkedAt = input.linkedAt ?? 0;
   const deploys = new Set(input.deploys ?? []);
-  if (repos && linkedAt && deploys.size) {
+  const manual = input.manual ?? {};
+  if (repos && linkedAt && (deploys.size || Object.keys(manual).length)) {
     for (const repo of repos) {
       const place = repoPlace(repo);
-      if (!deploys.has(place) && !deploys.has(repo.name)) continue;
+      const flagged = deploys.has(place) || deploys.has(repo.name);
+      const manualPlace = !flagged && (place in manual || repo.name in manual);
+      if (!flagged && !manualPlace) continue;
       const local = repo.local;
       if (!local || local.changed || local.unpushed) continue; // not pushed yet: the push fact says so
       const head = Date.parse(local.lastCommitAt ?? '') || 0;
       if (!head) continue;
       if (head <= linkedAt + CHANGE_SLACK_MS) {
-        facts.push({ artifact: 'deploy', state: 'fresh', cause: `Nothing was pushed in ${place} since the K8S env links were last set (${clock(linkedAt)}).`, since: iso(linkedAt), repo: place });
+        facts.push({ artifact: 'deploy', state: 'fresh', cause: `Nothing was pushed in ${place} since the K8S env links were last set (${clock(linkedAt)}).`, since: iso(linkedAt), repo: place, ...(flagged ? {} : { manual: true }) });
         continue;
       }
       const openPr = repo.pr && repo.pr.state === 'OPEN' ? repo.pr : null;
+      if (!flagged) {
+        const marked = manual[place] ?? manual[repo.name] ?? null;
+        if (marked && head <= marked + CHANGE_SLACK_MS) {
+          facts.push({ artifact: 'deploy', state: 'fresh', cause: `Manually deployed after the last push (${clock(marked)}).`, since: iso(marked), repo: place, manual: true });
+          continue;
+        }
+      }
       if (openPr && repo.failingChecks.length) {
-        facts.push({ artifact: 'deploy', state: 'unknown', cause: `CI fails on #${openPr.number} in ${place}: the pushed work has not deployed.`, since: iso(head), repo: place });
+        facts.push({ artifact: 'deploy', state: 'unknown', cause: `CI fails on #${openPr.number} in ${place}: the pushed work has not deployed.`, since: iso(head), repo: place, ...(flagged ? {} : { manual: true }) });
       } else if (openPr && repo.pendingChecks) {
-        facts.push({ artifact: 'deploy', state: 'unknown', cause: `CI is still running on #${openPr.number} in ${place}: the pushed work has not deployed yet.`, since: iso(head), repo: place });
-      } else {
+        facts.push({ artifact: 'deploy', state: 'unknown', cause: `CI is still running on #${openPr.number} in ${place}: the pushed work has not deployed yet.`, since: iso(head), repo: place, ...(flagged ? {} : { manual: true }) });
+      } else if (flagged) {
         facts.push({ artifact: 'deploy', state: 'stale', cause: `${place} deploys on push, and the work pushed there (${clock(head)}) is newer than the K8S env links were last set (${clock(linkedAt)}): the services may need re-linking.`, since: iso(head), repo: place });
+      } else {
+        facts.push({ artifact: 'deploy', state: 'stale', cause: `${place} does not deploy on push: the work pushed there (${clock(head)}) is newer than the K8S env links were last set (${clock(linkedAt)}) and nothing was marked deployed since — deploy it yourself, then mark it deployed.`, since: iso(head), repo: place, manual: true });
       }
     }
   }

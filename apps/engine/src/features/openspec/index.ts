@@ -99,6 +99,7 @@ export function registerOpenSpec(
     ensureCwd: (scope) => deps.scopes.ensureCwd(scope),
     prFor: deps.prFor,
     settings: state,
+    linkedAt: (scopeId, change) => clusterLinks.lastLinkedAt(scopeId, change),
   });
   const removedCosts = new RemovedCosts();
   const runner = new StageRunner({

@@ -7,6 +7,7 @@ import type {
 import { exec } from '../../exec.js';
 import { detectDefaultBranch, remoteRepo } from '../../git.js';
 import { scopeIdOf } from '../../scopes.js';
+import { CHANGE_SLACK_MS } from './checks.js';
 
 /**
  * The code repos of an OpenSpec change, picked per change (Phase 4.1, redone
@@ -213,6 +214,14 @@ export async function checkoutState(dir: string): Promise<{ git: boolean; curren
   return { git: true, current: head.ok ? head.out : null, changed: status.out ? status.out.split('\n').filter(Boolean).length : 0 };
 }
 
+/** When the branch head was committed (ms), or null when that branch has no commit yet. */
+async function headCommitAt(source: string | null, branch: string): Promise<number | null> {
+  if (!source || !fs.existsSync(source)) return null;
+  const result = await git(source, ['log', '-1', '--format=%cI', branch]);
+  const at = result.ok ? Date.parse(result.out) : NaN;
+  return Number.isFinite(at) ? at : null;
+}
+
 /** The checkout of `repoDir` (itself or one of its worktrees) that has `branch` checked out, or null. */
 export async function worktreeWithBranch(repoDir: string, branch: string): Promise<string | null> {
   const { out } = await git(repoDir, ['worktree', 'list', '--porcelain']);
@@ -287,6 +296,9 @@ export interface RepoSettings {
   /** The repos of this workspace that deploy on push, by target key. */
   deployOnPush(scopeId: string): Record<string, boolean>;
   setDeployOnPush(scopeId: string, target: RepoTarget, on: boolean): unknown;
+  /** One change's manual deploy marks, by repo target key (the pushed head time each covers). */
+  manualDeploys(scopeId: string, change: string): Record<string, number>;
+  setManualDeploy(scopeId: string, change: string, target: RepoTarget, headAt: number | null, deployed: boolean): unknown;
 }
 
 /** What TargetRepos needs from the core. */
@@ -305,6 +317,8 @@ export interface TargetRepoDeps {
   prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
   /** The store's saved setup (the per-scope OpenSpec settings). */
   settings: RepoSettings;
+  /** When a change's K8S env cluster links were last set (ms), for the manual-deploy pending state. */
+  linkedAt?: (scopeId: string, change: string) => number | null;
 }
 
 export const worktreeSlug = (change: string) => `openspec-${change.replace(/[^\w.-]+/g, '-')}`;
@@ -435,6 +449,34 @@ export class TargetRepos {
     return this.resolve(scope, root, change);
   }
 
+  /** The manual deploy marks of one change, by repo target key. */
+  manualDeploys(scope: Scope, change: string): Record<string, number> {
+    return this.#deps.settings.manualDeploys(scope.id, change);
+  }
+
+  /**
+   * Marks (or unmarks) a repo of a change as manually deployed at its current branch head. Refused when the repo is
+   * flagged as deploying on push or the branch has no head commit to cover.
+   */
+  async setManualDeploy(scope: Scope, root: string, change: ChangeRef, target: unknown, deployed: unknown): Promise<ChangeRepos> {
+    const parsed = repoTarget(target);
+    if (!parsed) throw fail('Not a repo target (a folder path, or a host and owner/name).');
+    if (typeof deployed !== 'boolean') throw fail('deployed must be true or false.');
+    const resolved = await this.resolve(scope, root, change, { prs: false });
+    const key = repoTargetKey(parsed);
+    const row = resolved.repos.find((item) => item.target && repoTargetKey(item.target) === key);
+    if (deployed) {
+      if (!row) throw fail('That repo is not one of this change\'s repos.');
+      if (row.deploysOnPush) throw fail(`${row.name} deploys on push: re-link its K8S env services instead of marking it deployed.`, 409);
+      const headAt = row.headAt ?? null;
+      if (!headAt) throw fail(`${row.name} has no pushed commit to mark as deployed: commit and push the branch first.`, 409);
+      this.#deps.settings.setManualDeploy(scope.id, change.name, parsed, headAt, true);
+    } else {
+      this.#deps.settings.setManualDeploy(scope.id, change.name, parsed, null, false);
+    }
+    return this.resolve(scope, root, change);
+  }
+
   /** Why a store's change cannot work yet, or null: nothing picked, or the store itself only. */
   needsRepos(scope: Scope, change: string): string | null {
     if (!scope.openspec?.storeId) return null;
@@ -545,6 +587,7 @@ export class TargetRepos {
       if (remote) { base.host = remote.host; base.repo = remote.repo; }
     }
     if (prs && !planned.self) base.pr = await prSafe(this.#deps, base.host, base.repo, branch);
+    base.headAt = await headCommitAt(base.dir ?? scope?.path ?? (planned.target.kind === 'folder' ? planned.target.path : null), branch);
     return base;
   }
 
@@ -566,7 +609,18 @@ export class TargetRepos {
     const storePr = prs ? await prSafe(this.#deps, remote.host, remote.repo, branch) : null;
     for (const target of repos) if (target.self) target.pr = storePr;
     const flags = this.#deps.settings.deployOnPush(scope.id);
-    for (const target of repos) if (target.target && flags[repoTargetKey(target.target)]) target.deploysOnPush = true;
+    const marks = this.#deps.settings.manualDeploys(scope.id, change.name);
+    const linkedAt = this.#deps.linkedAt?.(scope.id, change.name) ?? null;
+    for (const target of repos) {
+      if (!target.target) continue;
+      const key = repoTargetKey(target.target);
+      if (flags[key]) target.deploysOnPush = true;
+      const marked = marks[key] ?? null;
+      target.manualDeployedAt = target.deploysOnPush ? null : marked;
+      target.manualDeployPending = !target.deploysOnPush && !!linkedAt && !!target.headAt && !!target.target
+        && target.headAt > linkedAt + CHANGE_SLACK_MS
+        && (!marked || target.headAt > marked + CHANGE_SLACK_MS);
+    }
     const agentKeys = new Set(single ? [] : this.#deps.settings.agentRepos(scope.id, change.name));
     for (const target of repos) if (target.target && agentKeys.has(repoTargetKey(target.target))) target.agent = true;
     const hasProposal = fs.existsSync(path.join(change.dir, 'proposal.md'));

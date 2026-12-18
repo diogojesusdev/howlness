@@ -39,6 +39,8 @@ export interface Invalidation {
   since: string | null;
   /** The code repo the fact is about (as the change's code places and report name it). */
   repo?: string;
+  /** A deploy fact for a repo that does not deploy on push: the user must deploy and mark it by hand. */
+  manual?: boolean;
 }
 
 /** What just happened, as far as the rule table cares: it moves the steps that answer it up. */

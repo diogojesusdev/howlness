@@ -83,6 +83,15 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       deps.notify(scope.id, files.name);
       return result;
     })
+    .put(`${BASE}/changes/:change/repos/deployed`, async ({ params, body }): Promise<ChangeRepos> => {
+      const { scope, root } = rootOf(params.id!);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      if (files.archived) throw new HttpError(409, 'The change is archived.');
+      const input = jsonBody<{ target?: unknown; deployed?: unknown }>(body);
+      const result = await deps.repos.setManualDeploy(scope, root, changeRef(root, files), input.target, input.deployed);
+      deps.notify(scope.id, files.name);
+      return result;
+    })
     .post(`${BASE}/changes/:change/repos/prepare`, async ({ params }): Promise<PrepareReposResult> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);

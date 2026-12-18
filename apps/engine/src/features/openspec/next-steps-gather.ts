@@ -10,7 +10,7 @@ import type { OpenSpecDetector } from './detect.js';
 import { changeInvalidations } from './invalidations.js';
 import { nextStepCandidates, type CandidateRole } from './next-candidates.js';
 import { recentReport, recentReportEvents } from './report-gather.js';
-import type { TargetRepos } from './repos.js';
+import { repoTargetKey, type TargetRepos } from './repos.js';
 import { changeRef, type StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
 import { stageFinished } from './stages.js';
@@ -110,8 +110,8 @@ export interface NextStepSources {
   runner: Pick<StageRunner, 'detail' | 'checks' | 'envFolder'>;
   /** Reads the repos' report now (GitHub and git); used only when `readRepos` asks for it. */
   report?: (scope: Scope, root: string, change: string) => Promise<ChangeReport>;
-  /** The change's code repos and which of them deploy on push (for the deploy facts). */
-  repos?: Pick<TargetRepos, 'deployTargets' | 'resolve'>;
+  /** The change's code repos, their deploy flags and manual deploy marks (for the deploy facts). */
+  repos?: Pick<TargetRepos, 'deployTargets' | 'resolve' | 'manualDeploys'>;
   /** When the change's K8S env cluster links were last set (for the deploy facts). */
   clusterLinks?: Pick<ClusterLinks, 'lastLinkedAt'>;
 }
@@ -140,9 +140,10 @@ export async function changeNextSteps(sources: NextStepSources, scope: Scope, ro
   }
   const fileTimes = await readFileTimes(root, changeFilePaths(detail)).catch(() => ({}));
   const deploy = await deployInput(sources, scope, root, detail);
-  const invalidations = changeInvalidations({ detail, fileTimes, code: checks.code, checks: checks.checks, repos: report?.repos ?? null, deploys: deploy.places, linkedAt: deploy.linkedAt });
+  const invalidations = changeInvalidations({ detail, fileTimes, code: checks.code, checks: checks.checks, repos: report?.repos ?? null, deploys: deploy.places, manual: deploy.manual, linkedAt: deploy.linkedAt });
   const stage = options.stage ?? null;
   const candidates = nextStepCandidates({
+    change: detail.name,
     stage,
     role: options.role ?? (stage ? 'stage' : 'change master'),
     detail,
@@ -160,20 +161,31 @@ const withinMs = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise
 });
 
 /**
- * The repos that deploy on push (as the code and report name them) and when the change's K8S env cluster links were
- * last set. Empty until a repo of the change is flagged and the change has cluster links set.
+ * The repos that deploy on push (as the code and report name them), the non-flagged repos with their manual deploy
+ * marks, and when the change's K8S env cluster links were last set. Empty until the change has cluster links set.
  */
-async function deployInput(sources: NextStepSources, scope: Scope, root: string, detail: ChangeDetail): Promise<{ places: string[]; linkedAt: number | null }> {
-  if (!sources.repos || !sources.clusterLinks) return { places: [], linkedAt: null };
-  if (!sources.repos.deployTargets(scope, root, detail.name).length) return { places: [], linkedAt: null };
+async function deployInput(sources: NextStepSources, scope: Scope, root: string, detail: ChangeDetail): Promise<{ places: string[]; manual: Record<string, number | null>; linkedAt: number | null }> {
+  if (!sources.repos || !sources.clusterLinks) return { places: [], manual: {}, linkedAt: null };
   const manifest = await readManifest(sources.runner.envFolder(scope.id, detail.name)).catch(() => null);
   const k8sLinks = manifest?.manifest?.links.filter((link) => link.type === 'configmap').length ?? 0;
-  if (!k8sLinks) return { places: [], linkedAt: null };
+  if (!k8sLinks) return { places: [], manual: {}, linkedAt: null };
   const linkedAt = sources.clusterLinks.lastLinkedAt(scope.id, detail.name);
-  if (!linkedAt) return { places: [], linkedAt: null };
+  if (!linkedAt) return { places: [], manual: {}, linkedAt: null };
   const resolved = await sources.repos.resolve(scope, root, changeRef(root, detail), { prs: false }).catch(() => null);
-  const places = [...new Set((resolved?.repos ?? []).filter((item) => item.deploysOnPush).flatMap((item) => [item.name, ...(item.repo ? [item.repo] : [])]))];
-  return places.length ? { places, linkedAt } : { places: [], linkedAt: null };
+  if (!resolved?.repos?.length) return { places: [], manual: {}, linkedAt: null };
+  const marks = sources.repos.manualDeploys(scope, detail.name);
+  const places: string[] = [];
+  const manual: Record<string, number | null> = {};
+  for (const item of resolved.repos) {
+    const names = [item.name, ...(item.repo ? [item.repo] : [])];
+    if (item.deploysOnPush) places.push(...names);
+    else {
+      const key = item.target ? repoTargetKey(item.target) : null;
+      const mark = key ? marks[key] ?? null : null;
+      for (const name of names) manual[name] = mark;
+    }
+  }
+  return { places: [...new Set(places)], manual, linkedAt };
 }
 
 /**

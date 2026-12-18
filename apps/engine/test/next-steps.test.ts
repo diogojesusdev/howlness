@@ -56,7 +56,7 @@ describe('next-step action registry', () => {
   it('generates a schema that lists every kind and its params', () => {
     const schema = nextActionJsonSchema() as { properties: Record<string, { enum?: string[] }> };
     // The internal kinds (another tool or the app's own state makes them) are not listed for the model.
-    expect(schema.properties.kind!.enum).toEqual(NEXT_ACTION_KINDS.filter((kind) => kind !== 'capability' && kind !== 'openspec_relink_services'));
+    expect(schema.properties.kind!.enum).toEqual(NEXT_ACTION_KINDS.filter((kind) => kind !== 'capability' && kind !== 'openspec_relink_services' && kind !== 'openspec_mark_deployed'));
     for (const name of ['prompt', 'check', 'session_id', 'url', 'stage', 'draft']) expect(schema.properties[name]).toBeTruthy();
   });
 });

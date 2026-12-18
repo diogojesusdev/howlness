@@ -16,6 +16,8 @@ import { MERGED_CHECK } from './stages.js';
 export type CandidateRole = 'change master' | 'stage';
 
 export interface CandidateInput {
+  /** The change id, for the typed step actions. */
+  change?: string;
   /** The asking session's stage, or null for the change master. */
   stage: string | null;
   role: CandidateRole;
@@ -65,6 +67,7 @@ export function checkAction(name: string): NextAction {
 
 export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
   const { detail, checks, invalidations, stage, role } = input;
+  const change = input.change ?? '';
   const event = input.lastEvent ?? null;
   if (detail.archived) return [];
   const out: NextStepCandidate[] = [];
@@ -121,9 +124,10 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     const repo = fact.repo ?? '';
     const boost = event && (event.kind === 'pushed' || event.kind === 'ci_changed' || event.kind === 'pr_changed') ? S.boost : 0;
     if (fact.state === 'stale' && !ciStale.has(repo) && !ciPending.has(repo)) {
-      add({ kind: 'openspec_relink_services' }, 'Re-link k8s services', fact.cause, S.relink + boost);
+      if (fact.manual) add({ kind: 'openspec_mark_deployed', repo, change }, `Mark ${repo} as deployed`, fact.cause, S.relink + boost);
+      else add({ kind: 'openspec_relink_services' }, 'Re-link k8s services', fact.cause, S.relink + boost);
     } else if (fact.state === 'unknown' && ciPending.has(repo) && !ciStale.has(repo)) {
-      add({ kind: 'send_prompt', prompt: `${fact.cause} Watch the pull request's checks until they finish, then tell me the result: if they pass, I will re-link the K8S env services.` }, 'Wait for CI, then re-link k8s services', fact.cause, S.waitCi + boost);
+      add({ kind: 'send_prompt', prompt: `${fact.cause} Watch the pull request's checks until they finish, then tell me the result: if they pass, ${fact.manual ? `I will mark ${repo} as deployed.` : 'I will re-link the K8S env services.'}` }, fact.manual ? `Wait for CI, then mark ${repo} as deployed` : 'Wait for CI, then re-link k8s services', fact.cause, S.waitCi + boost);
     }
   }
 

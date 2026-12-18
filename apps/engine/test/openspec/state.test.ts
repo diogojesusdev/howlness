@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Settings } from '@howlness/protocol';
+import { repoTargetKey } from '../../src/features/openspec/repos.js';
 import { OpenSpecState, sanitizeScopeSettings, type OpenSpecGlobalSettings } from '../../src/features/openspec/state.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -157,6 +158,24 @@ describe('OpenSpecState', () => {
     again.setDeployOnPush('scope_a', { kind: 'repo', host: 'github.com', repo: 'acme/api' }, false);
     expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).not.toHaveProperty('deployOnPush');
     expect(sanitizeScopeSettings({ deployOnPush: { 'repo:github.com/acme/api': true, 'folder:C:/code/web': 'yes', nope: true, 'repo:x/y': false } })).toMatchObject({ deployOnPush: { 'repo:github.com/acme/api': true } });
+  });
+
+  it('remembers manual deploy marks per change and target, and forgets them when cleared', () => {
+    const dir = tempDir('openspec-manual-');
+    const state = new OpenSpecState({ dir: () => dir });
+    const target = { kind: 'folder', path: 'C:/code/web' } as const;
+    expect(state.manualDeploys('scope_a', 'harden-auth')).toEqual({});
+    const marked = state.setManualDeploy('scope_a', 'harden-auth', target, 1_700_000_000_000, true);
+    const key = repoTargetKey(target);
+    expect(marked.manualDeploys?.['harden-auth']).toEqual({ [key]: 1_700_000_000_000 });
+    expect(state.manualDeploys('scope_a', 'harden-auth')).toEqual({ [key]: 1_700_000_000_000 });
+    expect(state.manualDeploys('scope_a', 'other-change')).toEqual({});
+    const cleared = state.setManualDeploy('scope_a', 'harden-auth', target, null, false);
+    expect(cleared).not.toHaveProperty('manualDeploys');
+    expect(() => state.setManualDeploy('scope_a', 'harden-auth', target, null, true)).toThrow(/no pushed commit/);
+    expect(sanitizeScopeSettings({ manualDeploys: { 'harden-auth': { 'folder:c:/code/web': 123, bad: 'x', neg: -1 }, '../evil': { a: 1 }, empty: {} } }))
+      .toMatchObject({ manualDeploys: { 'harden-auth': { 'folder:c:/code/web': 123 } } });
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('gives each existing change the old workspace-wide repo list once, then drops it', () => {

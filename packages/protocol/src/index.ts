@@ -496,6 +496,11 @@ export interface OpenSpecScopeSettings {
    * change that touches a repo reads the same answer; absent means it does not deploy on push.
    */
   deployOnPush?: Record<string, boolean>;
+  /**
+   * Manual deploy marks: per change, by repo target key, the pushed head time (ms) the user marked as deployed. A
+   * newer push is not covered and needs another manual deploy; absent means nothing was marked.
+   */
+  manualDeploys?: Record<string, Record<string, number>>;
   /** The other pull requests each change tracks (the sidebar's Related PRs); a change with none keeps the key absent. */
   relatedPrs?: Record<string, RelatedPr[]>;
 }
@@ -624,6 +629,12 @@ export interface TargetRepo {
   agent?: boolean;
   /** Pushed work here deploys to the feature environment: after CI passes the K8S services may need re-linking. */
   deploysOnPush?: boolean;
+  /** When the branch head was committed (ms), null when the branch has no head or no checkout. */
+  headAt?: number | null;
+  /** When the user marked this repo deployed for this change (ms, the push it covered), when it does not deploy on push. */
+  manualDeployedAt?: number | null;
+  /** Pushed work is newer than the K8S links and not covered by a manual deploy mark. */
+  manualDeployPending?: boolean;
 }
 
 /** The code repos of a change, its branch and the store's own pull request for it. */

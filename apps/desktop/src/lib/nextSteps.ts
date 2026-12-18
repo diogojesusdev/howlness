@@ -55,6 +55,8 @@ export function stepScope(effect: NextEffect, sessionChange?: string): string {
       return 'link';
     case 'relink_services':
       return 'k8s env';
+    case 'mark_deployed':
+      return 'manual deploy';
     case 'capability':
       return 'setting';
   }

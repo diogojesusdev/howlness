@@ -24,12 +24,13 @@ import Popover from '../ui/Popover.svelte';
 import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
-import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos, saveDeployOnPush } from './openspec.svelte';
+import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos, saveDeployOnPush, saveManualDeploy } from './openspec.svelte';
 import { codeRepoName, groupEnv, prAttention, prEntryOf, shortEnvName, shortRepoNames, type EnvGroup } from './repoGroups';
 import type { IconName } from '../icons';
 import './parity-env.css';
 import type { CodeFocus } from './codeFocus';
 import { lastSeen, remember } from './lastSeen';
+import { deployControlLabel, deployControlTip, showsMarkDeployed } from './deployControl';
 
 /**
  * The Code row of the OpenSpec progress column, per repo: the change's branch,
@@ -216,6 +217,20 @@ async function toggleDeploy(target: TargetRepo) {
     if (shown === change) repos = remember(`change-repos\n${scopeId}\n${change}`, next);
   } catch (failure) {
     store.toast('error', `Deploy on push: ${failure instanceof Error ? failure.message : String(failure)}`);
+  } finally {
+    busy = null;
+  }
+}
+
+async function markDeployed(target: TargetRepo) {
+  if (!repos || !target.target || !!busy) return;
+  busy = `deployed:${target.name}`;
+  try {
+    const next = await saveManualDeploy(scopeId, change, target.target, true);
+    if (shown === change) repos = remember(`change-repos\n${scopeId}\n${change}`, next);
+    store.toast('info', `${nameOf(target)} marked as deployed for this push.`);
+  } catch (failure) {
+    store.toast('error', `Mark deployed: ${failure instanceof Error ? failure.message : String(failure)}`);
   } finally {
     busy = null;
   }
@@ -528,11 +543,16 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               <IconButton immediate quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
             {/if}
             {#if target.target}
-              <IconButton immediate quiet icon="upload" active={!!target.deploysOnPush} pressed={!!target.deploysOnPush}
-                label={target.deploysOnPush
-                  ? `${nameOf(target)} deploys on push: its pushed work may need the K8S services re-linked once CI passes. Press to unmark.`
-                  : `Mark ${nameOf(target)} as deploying on push: pushed work may need the K8S services re-linked once CI passes`}
-                disabled={!!busy} onclick={() => void toggleDeploy(target)} />
+              <Button immediate quiet size="sm" icon="upload" pressed={!!target.deploysOnPush} class="os-deploy-toggle"
+                title={deployControlTip(nameOf(target), !!target.deploysOnPush)}
+                disabled={!!busy} onclick={() => void toggleDeploy(target)}>
+                {deployControlLabel(!!target.deploysOnPush)}
+              </Button>
+              {#if showsMarkDeployed(target)}
+                <Button immediate size="sm" icon="check" busy={busy === `deployed:${target.name}`} disabled={!!busy}
+                  title={`Mark ${nameOf(target)} as deployed after pushing its latest work; a newer push goes out of date again`}
+                  onclick={() => void markDeployed(target)}>Mark deployed</Button>
+              {/if}
             {/if}
             {#if withRunbook && env.env}
               {@render runbookButton(target.repo ?? target.name, nameOf(target), target.dir ?? target.worktree, runbookEnv)}

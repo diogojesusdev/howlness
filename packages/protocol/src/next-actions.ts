@@ -144,6 +144,16 @@ export const NEXT_ACTION_SPECS = {
     // Made by the change's own state (the deploy rule), never proposed by a model.
     internal: true,
   },
+  openspec_mark_deployed: {
+    label: 'Mark as deployed',
+    icon: 'upload',
+    summary: 'Mark a repo as manually deployed after deploying pushed work (made by the manual deploy rule only).',
+    params: {
+      ...CHANGE_PARAM,
+      repo: { type: 'string', required: true, max: 200, description: 'The repo the deploy fact is about.' },
+    },
+    internal: true,
+  },
   openspec_open_change: {
     label: 'Open the change',
     icon: 'file',
@@ -186,6 +196,7 @@ export type NextAction =
   | { kind: 'open_session'; session_id: string }
   | { kind: 'send_message'; session_id: string; text: string }
   | { kind: OpenSpecStageActionKind | 'openspec_open_change' | 'openspec_relink_services'; change?: string }
+  | { kind: 'openspec_mark_deployed'; repo: string; change?: string }
   | { kind: 'capability'; target: CapabilityTarget; name: string; state: string; scope_id?: string }
   | { kind: 'open_url'; url: string };
 
@@ -265,6 +276,8 @@ export type NextEffect =
   | { type: 'open_change'; change?: string }
   /** Re-link the change's approved cluster links (K8S env) after a deploy. */
   | { type: 'relink_services'; change?: string }
+  /** Mark a repo of the change as manually deployed after its pushed work went out. */
+  | { type: 'mark_deployed'; repo: string; change?: string }
   | { type: 'open_session'; sessionId: string }
   | { type: 'message_session'; sessionId: string; text: string }
   | { type: 'capability'; target: CapabilityTarget; name: string; state: string; scopeId?: string }
@@ -316,6 +329,8 @@ export function resolveNextAction(action: NextAction): NextEffect {
       return { type: 'open_change', ...(action.change ? { change: action.change } : {}) };
     case 'openspec_relink_services':
       return { type: 'relink_services', ...(action.change ? { change: action.change } : {}) };
+    case 'openspec_mark_deployed':
+      return { type: 'mark_deployed', repo: action.repo, ...(action.change ? { change: action.change } : {}) };
     case 'openspec_apply':
     case 'openspec_update_change':
     case 'openspec_code_review':

@@ -94,7 +94,7 @@ export function openspecBridge(deps: {
   /** The change's local environment as text (empty until one is set up), for the digest. */
   env?: (scopeId: string, change: string) => Promise<string>;
   /** The change's picks (`openspec_repos`) and what an agent added to them. */
-  repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve' | 'deployTargets'>;
+  repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve' | 'deployTargets' | 'manualDeploys'>;
   /** When a change's K8S env cluster links were last set (the deploy facts). */
   clusterLinks?: { lastLinkedAt(scopeId: string, change: string): number | null };
   /** The other pull requests a change depends on (`openspec_related_pr_add/remove`), and how the UI is told of a change. */

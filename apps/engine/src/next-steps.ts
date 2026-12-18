@@ -86,8 +86,8 @@ export function normalizeNextSteps(
       errors.push(`${at}: use request_capability to ask for a setting to be switched`);
       return;
     }
-    if (parsed.action.kind === 'openspec_relink_services') {
-      errors.push(`${at}: openspec_relink_services is made by the change's own state (the deploy rule), not proposed by you`);
+    if (parsed.action.kind === 'openspec_relink_services' || parsed.action.kind === 'openspec_mark_deployed') {
+      errors.push(`${at}: ${parsed.action.kind} is made by the change's own state (the deploy rule), not proposed by you`);
       return;
     }
     if (options.refuseNewSession && parsed.action.kind === 'start_session') {
@@ -148,6 +148,7 @@ function describe(action: NextAction): string {
     case 'stage_next': return `Start the stage the change panel recommends next${effect.change ? ` for ${effect.change}` : ''}`;
     case 'open_change': return `Open the change${effect.change ? ` ${effect.change}` : ''}`;
     case 'relink_services': return `Re-link the approved K8S env cluster settings${effect.change ? ` of ${effect.change}` : ''}`;
+    case 'mark_deployed': return `Mark ${effect.repo} as deployed${effect.change ? ` for ${effect.change}` : ''}`;
     case 'open_url': return isHttpUrl(effect.url) ? effect.url : '';
     case 'capability': return describeCapabilityChange(effect);
   }

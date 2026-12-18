@@ -128,6 +128,16 @@ describe('next-step rule table', () => {
     expect(kinds(fresh)).not.toContain('send_prompt');
   });
 
+  it('offers marking a manually deployed repo, and waiting for CI before it', () => {
+    const detail = { artifacts: artifacts(['proposal', 'specs', 'tasks', 'verify'], ['proposal', 'specs', 'tasks']) } as CandidateInput['detail'];
+    const manual = (state: Invalidation['state']) => fact('deploy', state, { repo: 'acme/api', manual: true, cause: 'acme/api does not deploy on push: deploy it yourself, then mark it deployed.' });
+    const ready = nextStepCandidates(input({ change: 'desk-booking', detail, invalidations: [manual('stale'), fact('ci', 'fresh', { repo: 'acme/api' })] }));
+    expect(ready[0]).toMatchObject({ label: 'Mark acme/api as deployed', action: { kind: 'openspec_mark_deployed', repo: 'acme/api', change: 'desk-booking' } });
+    const waiting = nextStepCandidates(input({ change: 'desk-booking', detail, invalidations: [manual('unknown'), fact('ci', 'unknown', { repo: 'acme/api' })] }));
+    expect(waiting[0]).toMatchObject({ label: 'Wait for CI, then mark acme/api as deployed' });
+    expect(waiting[0]!.action.kind).toBe('send_prompt');
+  });
+
   it('puts the next Sync or Archive up once a pull request changed state', () => {
     const detail = { next: { name: 'Sync', text: 'Sync the specs', enabled: true, waitText: null } } as CandidateInput['detail'];
     const score = (lastEvent: CandidateInput['lastEvent']) => nextStepCandidates(input({ acts: { 'Open PR': { enabled: false } }, detail, lastEvent })).find((item) => item.label === 'Sync specs')!.score;

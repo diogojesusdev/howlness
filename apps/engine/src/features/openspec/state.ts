@@ -47,6 +47,21 @@ function sanitizeAgentRepos(value: unknown): Record<string, string[]> {
   return out;
 }
 
+/** Manual deploy marks: per change, by repo target key, the pushed head time (ms) marked deployed. */
+function sanitizeManualDeploys(value: unknown): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [change, marks] of Object.entries(value as Record<string, unknown>)) {
+    if (!CHANGE_NAME.test(change) || !marks || typeof marks !== 'object' || Array.isArray(marks)) continue;
+    const kept: Record<string, number> = {};
+    for (const [key, at] of Object.entries(marks as Record<string, unknown>)) {
+      if (key.length <= 400 && typeof at === 'number' && Number.isSafeInteger(at) && at > 0) kept[key] = at;
+    }
+    if (Object.keys(kept).length) out[change] = kept;
+  }
+  return out;
+}
+
 /** Repos flagged as deploying on push, by target key: only target keys with a true value. */
 function sanitizeDeployOnPush(value: unknown): Record<string, boolean> {
   const out: Record<string, boolean> = {};
@@ -91,6 +106,7 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item).map(canonicalCheckName) : [];
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
   const deployOnPush = sanitizeDeployOnPush(raw.deployOnPush);
+  const manualDeploys = sanitizeManualDeploys(raw.manualDeploys);
   return {
     reviewOverrides: [...new Set(overrides)],
     checkOrder: [...new Set(order)].slice(0, 50),
@@ -98,6 +114,7 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
     agentRepos: sanitizeAgentRepos(raw.agentRepos),
     ...(Object.keys(deployOnPush).length ? { deployOnPush } : {}),
+    ...(Object.keys(manualDeploys).length ? { manualDeploys } : {}),
     ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
     ...(Object.keys(stageSettings).length ? { stageSettings } : {}),
     ...(Object.keys(stageSettingsByBackend).length ? { stageSettingsByBackend } : {}),
@@ -374,6 +391,30 @@ export class OpenSpecState {
     if (on) flags[key] = true;
     else delete flags[key];
     return this.#save(scopeId, { ...rest, ...(Object.keys(flags).length ? { deployOnPush: flags } : {}) });
+  }
+
+  /** The manual deploy marks of one change, by repo target key: the pushed head time (ms) each mark covers. */
+  manualDeploys(scopeId: string, change: string): Record<string, number> {
+    return this.get(scopeId).manualDeploys?.[change] ?? {};
+  }
+
+  /** Records (or clears) that a repo of one change was manually deployed at `headAt` (the pushed head it covers). */
+  setManualDeploy(scopeId: string, change: string, target: RepoTarget, headAt: number | null, deployed: boolean): OpenSpecScopeSettings {
+    if (!CHANGE_NAME.test(change)) throw fail(`Invalid change name: ${change}`);
+    const key = repoTargetKey(target);
+    const current = this.get(scopeId);
+    const { manualDeploys: old, ...rest } = current;
+    const all = { ...(old ?? {}) };
+    const marks = { ...(all[change] ?? {}) };
+    if (deployed) {
+      if (typeof headAt !== 'number' || !Number.isSafeInteger(headAt) || headAt <= 0) {
+        throw fail('There is no pushed commit to mark as deployed: commit and push the branch first.', 409);
+      }
+      marks[key] = headAt;
+    } else delete marks[key];
+    if (Object.keys(marks).length) all[change] = marks;
+    else delete all[change];
+    return this.#save(scopeId, { ...rest, ...(Object.keys(all).length ? { manualDeploys: all } : {}) });
   }
 
   /** The other pull requests a change tracks (the sidebar's Related PRs). */

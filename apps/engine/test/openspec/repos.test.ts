@@ -25,6 +25,7 @@ import {
 import { changeRef, StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import { changeDetail } from '../../src/features/openspec/changes.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
+import { registerRepoRoutes } from '../../src/features/openspec/repo-routes.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
 import { committedRepo } from '../helpers/git-repo.js';
 import { tempDir, repoRoot } from '../helpers/tmp.js';
@@ -54,6 +55,7 @@ function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRe
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
   const deploys = new Map<string, Record<string, boolean>>();
+  const manual = new Map<string, Record<string, Record<string, number>>>();
   const mapOf = (scopeId: string) => {
     const found = changes.get(scopeId);
     if (found) return found;
@@ -82,6 +84,17 @@ function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRe
       const key = repoTargetKey(target);
       if (on) map[key] = true;
       else delete map[key];
+    },
+    manualDeploys: (scopeId, change) => manual.get(scopeId)?.[change] ?? {},
+    setManualDeploy: (scopeId, change, target, headAt, deployed) => {
+      const all = manual.get(scopeId) ?? {};
+      manual.set(scopeId, all);
+      const marks = { ...(all[change] ?? {}) };
+      const key = repoTargetKey(target);
+      if (deployed && headAt) marks[key] = headAt;
+      else delete marks[key];
+      if (Object.keys(marks).length) all[change] = marks;
+      else delete all[change];
     },
     all: (scopeId) => ({ changeRepos: mapOf(scopeId) }),
   };
@@ -142,6 +155,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   let scopes: Scope[];
   let settings: ReturnType<typeof memorySettings>;
   let repos: TargetRepos;
+  let linkedAt: number | null;
 
   const ref = async (change = 'harden-auth') => changeRef(store, await changeDetail(store, readSchema(store), change));
   const addScope = (target: RepoTarget): Scope => {
@@ -161,6 +175,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     ensureCwd: async (scope) => scope.path,
     ...(prFor ? { prFor } : {}),
     settings,
+    linkedAt: () => linkedAt,
   });
   const pick = (targets: RepoTarget[], change = 'harden-auth') => settings.setChangeRepos(storeScope.id, change, targets);
   const appTarget = (): RepoTarget => ({ kind: 'folder', path: app });
@@ -174,6 +189,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     storeScope = folderScope('f-store', store, { label: 'store', openspec: { root: store, storeId: 'fixture-store', schema: 'tdd-workflow', activeChanges: 2, cli: null } });
     scopes = [storeScope, scopeFor({ kind: 'folder', path: app }, 'fixture-app')];
     settings = memorySettings();
+    linkedAt = null;
     repos = build();
   });
 
@@ -215,6 +231,75 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     const cleared = await repos.setDeployOnPush(storeScope, store, harden, appTarget(), false);
     expect(cleared.repos[0]!.deploysOnPush).toBeUndefined();
     expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([]);
+  });
+
+  it('marks a non-flagged repo deployed for its pushed head, clears it, refuses no head and refuses a flagged repo', async () => {
+    const harden = await ref();
+    git(app, ['checkout', '-b', 'feat/harden-auth']);
+    git(app, ['commit', '--allow-empty', '-m', 'pushed work'], '2026-02-01T00:00:00Z');
+    pick([appTarget()]);
+    const before = await repos.resolve(storeScope, store, harden, { prs: false });
+    const headAt = before.repos[0]!.headAt;
+    expect(headAt).toBe(Date.parse('2026-02-01T00:00:00Z'));
+    linkedAt = headAt! - 60_000;
+    expect((await repos.resolve(storeScope, store, harden, { prs: false })).repos[0]!.manualDeployPending).toBe(true);
+    const marked = await repos.setManualDeploy(storeScope, store, harden, appTarget(), true);
+    expect(marked.repos[0]).toMatchObject({ manualDeployedAt: headAt, manualDeployPending: false });
+    expect(repos.manualDeploys(storeScope, 'harden-auth')).toEqual({ [repoTargetKey(appTarget())]: headAt });
+    const cleared = await repos.setManualDeploy(storeScope, store, harden, appTarget(), false);
+    expect(cleared.repos[0]!.manualDeployedAt).toBeNull();
+    expect(cleared.repos[0]!.manualDeployPending).toBe(true);
+    expect(repos.manualDeploys(storeScope, 'harden-auth')).toEqual({});
+    // A repo flagged as deploying on push keeps the re-link path and cannot be marked manual.
+    await repos.setDeployOnPush(storeScope, store, harden, appTarget(), true);
+    await expect(repos.setManualDeploy(storeScope, store, harden, appTarget(), true)).rejects.toThrow(/deploys on push/);
+    await repos.setDeployOnPush(storeScope, store, harden, appTarget(), false);
+    // A repo with no branch head (nothing pushed) is refused.
+    const empty = tempDir('empty-target-');
+    try {
+      const emptyScope = folderScope('f-empty', empty, { label: 'empty' });
+      scopes.push(emptyScope);
+      pick([{ kind: 'folder', path: empty }]);
+      await expect(repos.setManualDeploy(storeScope, store, harden, { kind: 'folder', path: empty }, true)).rejects.toThrow(/no pushed commit/);
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
+    }
+    await expect(repos.setManualDeploy(storeScope, store, harden, { kind: 'nope' }, true)).rejects.toThrow(/Not a repo target/);
+    await expect(repos.setManualDeploy(storeScope, store, harden, appTarget(), 'yes')).rejects.toThrow(/true or false/);
+  });
+
+  it('exposes the deployed mark through the repo route: mark, unmark, and refuse a branch with no head', async () => {
+    const harden = await ref();
+    git(app, ['checkout', '-b', 'feat/harden-auth']);
+    git(app, ['commit', '--allow-empty', '-m', 'pushed work'], '2026-02-01T00:00:00Z');
+    pick([appTarget()]);
+    const handlers = new Map<string, (request: { params: Record<string, string>; body: unknown }) => Promise<unknown>>();
+    const server = new Proxy({}, {
+      get: (_target, method: string) => (route: string, handler: never) => {
+        handlers.set(`${method} ${route}`, handler);
+        return server;
+      },
+    });
+    registerRepoRoutes(server as never, {
+      scopes: { get: (id: string) => (id === storeScope.id ? storeScope : null) } as never,
+      detector: { rootOf: () => store } as never,
+      repos,
+      notify: () => undefined,
+    });
+    const route = handlers.get('put /api/scopes/:id/openspec/changes/:change/repos/deployed')!;
+    const call = (body: unknown) => route({ params: { id: storeScope.id, change: 'harden-auth' }, body }) as Promise<{ repos: Array<{ manualDeployedAt?: number | null }> }>;
+    const marked = await call({ target: appTarget(), deployed: true });
+    expect(marked.repos[0]!.manualDeployedAt).toBe(Date.parse('2026-02-01T00:00:00Z'));
+    const unmarked = await call({ target: appTarget(), deployed: false });
+    expect(unmarked.repos[0]!.manualDeployedAt).toBeNull();
+    const empty = tempDir('empty-route-target-');
+    try {
+      scopes.push(folderScope('f-empty-route', empty, { label: 'empty' }));
+      pick([{ kind: 'folder', path: empty }]);
+      await expect(call({ target: { kind: 'folder', path: empty }, deployed: true })).rejects.toMatchObject({ status: 409 });
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
+    }
   });
 
   it('is the store itself, with no setup, for a plain OpenSpec root', async () => {

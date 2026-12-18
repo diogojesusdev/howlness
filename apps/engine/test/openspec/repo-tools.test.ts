@@ -23,6 +23,7 @@ function memorySettings(): RepoSettings {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
   const deploys = new Map<string, Record<string, boolean>>();
+  const manual = new Map<string, Record<string, Record<string, number>>>();
   return {
     changeRepos: (scopeId, change) => changes.get(scopeId)?.[change] ?? [],
     allChangeRepos: (scopeId) => sanitizeRepoTargets(Object.values(changes.get(scopeId) ?? {}).flat()),
@@ -45,6 +46,17 @@ function memorySettings(): RepoSettings {
       const key = repoTargetKey(target);
       if (on) map[key] = true;
       else delete map[key];
+    },
+    manualDeploys: (scopeId, change) => manual.get(scopeId)?.[change] ?? {},
+    setManualDeploy: (scopeId, change, target, headAt, deployed) => {
+      const all = manual.get(scopeId) ?? {};
+      manual.set(scopeId, all);
+      const marks = { ...(all[change] ?? {}) };
+      const key = repoTargetKey(target);
+      if (deployed && headAt) marks[key] = headAt;
+      else delete marks[key];
+      if (Object.keys(marks).length) all[change] = marks;
+      else delete all[change];
     },
   };
 }

@@ -31,6 +31,7 @@ const input = (over: Partial<InvalidationInput> & { times?: Record<string, strin
     checks: over.checks ?? [],
     repos: over.repos ?? null,
     ...(over.deploys ? { deploys: over.deploys } : {}),
+    ...(over.manual ? { manual: over.manual } : {}),
     ...(over.linkedAt !== undefined ? { linkedAt: over.linkedAt } : {}),
   };
 };
@@ -157,5 +158,34 @@ describe('change invalidations', () => {
     // Without a set link time, or without the report, there is nothing to compare.
     expect(only(changeInvalidations(input({ ...base, linkedAt: null, repos: [repo('api', { local: pushed('11:00') })] })), 'deploy')).toEqual([]);
     expect(only(changeInvalidations(input({ ...base, repos: null })), 'deploy')).toEqual([]);
+  });
+
+  it('warns a non-deploying repo for a manual deploy, trusts a mark until a newer push, and keeps CI gating it', () => {
+    const repo = (name: string, over: Partial<ReportRepo> = {}): ReportRepo => ({
+      name, self: false, host: 'github.com', repo: `acme/${name}`, branch: 'change/x', current: 'change/x', pr: null, failingChecks: [], pendingChecks: 0, comments: null, local: null, flags: [], ...over,
+    });
+    const pr = (number: number, state = 'OPEN') => ({ number, title: 't', url: `https://github.com/acme/x/pull/${number}`, state, draft: false, review: null });
+    const pushed = (hhmm: string) => ({ changed: 0, unpushed: 0, behind: 0, lastCommitAt: at(hhmm) });
+    const base = { done: 5, manual: { 'acme/api': null as number | null, 'acme/web': null as number | null }, linkedAt: T('10:00') };
+    // Not flagged, pushed after the links and not marked: a manual deploy is needed, with the cause naming it.
+    const stale = only(changeInvalidations(input({ ...base, repos: [repo('api', { pr: pr(21), local: pushed('11:00') })] })), 'deploy');
+    expect(stale).toHaveLength(1);
+    expect(stale[0]).toMatchObject({ repo: 'acme/api', state: 'stale', manual: true, since: at('11:00') });
+    expect(stale[0]!.cause).toMatch(/does not deploy on push/);
+    expect(stale[0]!.cause).toMatch(/deploy it yourself, then mark it deployed/);
+    // Marked for this push: fresh, and the mark's time is the since.
+    const marked = only(changeInvalidations(input({ ...base, manual: { 'acme/api': T('11:05') }, repos: [repo('api', { local: pushed('11:00') })] })), 'deploy');
+    expect(marked[0]).toMatchObject({ state: 'fresh', manual: true, since: at('11:05') });
+    expect(marked[0]!.cause).toMatch(/Manually deployed after the last push/);
+    // A newer push (11:30) is past the mark (11:05): stale again.
+    const newer = only(changeInvalidations(input({ ...base, manual: { 'acme/api': T('11:05') }, repos: [repo('api', { local: pushed('11:30') })] })), 'deploy');
+    expect(newer[0]).toMatchObject({ state: 'stale', manual: true, since: at('11:30') });
+    // CI pending or failing holds the manual warning back, same as the deploying-on-push path.
+    expect(only(changeInvalidations(input({ ...base, repos: [repo('api', { pr: pr(7), pendingChecks: 2, local: pushed('11:00') })] })), 'deploy')[0]).toMatchObject({ state: 'unknown', manual: true });
+    expect(only(changeInvalidations(input({ ...base, repos: [repo('api', { pr: pr(9), failingChecks: ['unit'], local: pushed('11:00') })] })), 'deploy')[0]).toMatchObject({ state: 'unknown', manual: true });
+    // Flagged repos stay on the re-link path and are never marked manual.
+    const flagged = only(changeInvalidations(input({ done: 5, deploys: ['acme/api'], manual: {}, linkedAt: T('10:00'), repos: [repo('api', { local: pushed('11:00') })] })), 'deploy');
+    expect(flagged[0]).toMatchObject({ state: 'stale' });
+    expect(flagged[0]!.manual).toBeUndefined();
   });
 });

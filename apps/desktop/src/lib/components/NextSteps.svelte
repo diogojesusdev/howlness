@@ -7,7 +7,7 @@ import { api } from '../api';
 import { applyCapability } from '../capabilityApply';
 import { nextStepsTitle, planSelection, planStep, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
-import { fetchChange, openStageDraft, startNext } from '../openspec/openspec.svelte';
+import { fetchChange, fetchRepos, openStageDraft, saveManualDeploy, startNext } from '../openspec/openspec.svelte';
 import { clusterLink, fetchEnv } from '../openspec/envApi';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
@@ -101,6 +101,17 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       store.toast(failed ? 'warn' : 'info', failed
         ? `Re-linked ${ok} of ${links.length} K8S env link${links.length === 1 ? '' : 's'}: the rest needs a look in the change's K8S Env.`
         : `Re-linked ${ok} K8S env link${ok === 1 ? '' : 's'}.`);
+      return;
+    }
+    case 'mark_deployed': {
+      const change = changeOf(effect);
+      const scopeId = store.scopeId;
+      if (!scopeId) throw new Error('This step needs an OpenSpec workspace.');
+      const current = await fetchRepos(scopeId, change);
+      const row = current.repos.find((item) => item.name === effect.repo || item.repo === effect.repo);
+      if (!row?.target) throw new Error(`No repo ${effect.repo} in ${change}.`);
+      await saveManualDeploy(scopeId, change, row.target, true);
+      store.toast('info', `${row.name} marked as deployed.`);
       return;
     }
     case 'open_session':
