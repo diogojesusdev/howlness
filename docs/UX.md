@@ -89,6 +89,10 @@ the thing being read get emphasis.
   opens its panel; the badge shares the step's hit area and is not a second control.
 - **A repo lane is one visual group.** In OpenSpec Overview, its Code row, controls, branch and every step share one
   subtly hue-tinted band; the shared trunk steps stay outside, so it is clear at rest what belongs to that repo.
+- **Green means complete.** In OpenSpec Overview a finished step is a green dot (`--ok`), on the trunk and inside every
+  repo lane alike; a lane's hue only identifies the lane (its band, its name, its branch line) and never says "done".
+  The other states keep their own colours (current accent, stale and needs amber, failed error, not yet a hollow dot),
+  and a picked finished dot stays green under its primary ring.
 - **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked
   Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
   floating panel over the graph.

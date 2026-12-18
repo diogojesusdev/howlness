@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
-import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode, type GraphState, type LinkEnv } from './changeGraph';
+import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, STATE_WORD, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode, type GraphState, type LinkEnv } from './changeGraph';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -225,25 +225,25 @@ const links = $derived.by(() => {
   return out;
 });
 
-type Placed = { node: GraphNode; cx: number; cy: number; above: boolean; hue: string; group: string; big?: boolean };
+type Placed = { node: GraphNode; cx: number; cy: number; above: boolean; group: string; big?: boolean };
 const placed = $derived.by(() => {
   const out: Placed[] = [
-    { node: graph.start[0]!, cx: x.propose, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
-    { node: graph.start[1]!, cx: x.review, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
-    { node: graph.end[0]!, cx: x.sync, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
-    { node: graph.end[1]!, cx: x.archive, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
+    { node: graph.start[0]!, cx: x.propose, cy: TRUNK_Y, above: true, group: 'trunk' },
+    { node: graph.start[1]!, cx: x.review, cy: TRUNK_Y, above: true, group: 'trunk' },
+    { node: graph.end[0]!, cx: x.sync, cy: TRUNK_Y, above: true, group: 'trunk' },
+    { node: graph.end[1]!, cx: x.archive, cy: TRUNK_Y, above: true, group: 'trunk' },
   ];
   const apply = graph.start.find((item) => item.id === APPLY_NODE_ID);
-  if (apply) out.push({ node: apply, cx: x.apply, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk', big: true });
+  if (apply) out.push({ node: apply, cx: x.apply, cy: TRUNK_Y, above: true, group: 'trunk', big: true });
   const specs = graph.start.find((item) => item.id === SPECS_NODE_ID);
-  if (specs) out.push({ node: specs, cx: x.specs, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk', big: true });
+  if (specs) out.push({ node: specs, cx: x.specs, cy: TRUNK_Y, above: true, group: 'trunk', big: true });
   // A lane's two Link dots sit in the one Link column, stacked around the branch line.
   graph.lanes.forEach((lane, index) => {
     const y = laneY(index);
     for (const item of lane.nodes) {
       out.push({
         node: item, cx: x.dots[columnOf(item)]!, cy: item.linkEnv ? y + LINK_DOT[item.linkEnv] : y,
-        above: false, hue: hue(index), group: lane.name,
+        above: false, group: lane.name,
       });
     }
   });
@@ -304,7 +304,7 @@ const tipOf = nodeTip;
         <path class="cg-related" d={`M${out} ${TRUNK_Y}V${y - 6}Q${out} ${y} ${out + 6} ${y}H${back - 6}Q${back} ${y} ${back} ${y - 6}V${TRUNK_Y}`} />
         {@const on = selected.has(pr.id)}
         {#if on}<circle class="cg-halo" cx={x.dots[PR]} cy={y} r="10.5" />{/if}
-        <circle class={`cg-dot ${pr.state}`} class:selected={on} cx={x.dots[PR]} cy={y} r={on ? 6.5 : pr.state === 'current' ? 5 : 4.5} style:--hue="var(--muted)" />
+        <circle class={`cg-dot ${pr.state}`} class:selected={on} cx={x.dots[PR]} cy={y} r={on ? 6.5 : pr.state === 'current' ? 5 : 4.5} />
       {/each}
       {#each links as link (link.id)}
         <path class={`cg-link ${link.state}`} d={`M${link.x} ${link.from}V${link.to}`} />
@@ -319,7 +319,7 @@ const tipOf = nodeTip;
         {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r={item.big ? 10 : 8} />{/if}
         {#if on}<circle class="cg-halo" cx={item.cx} cy={item.cy} r={item.big ? 13.5 : 10.5} />{/if}
         <circle class={`cg-dot ${item.node.state}`} class:selected={on} class:big={item.big} class:dim={dim && hovered !== item.node.id}
-          cx={item.cx} cy={item.cy} r={on ? (item.big ? 8 : 6.5) : item.big ? 6 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
+          cx={item.cx} cy={item.cy} r={on ? (item.big ? 8 : 6.5) : item.big ? 6 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} />
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
@@ -424,7 +424,9 @@ const tipOf = nodeTip;
   .cg-link-end.done { fill: var(--ok); }
   .cg-link-end.current { fill: var(--warn); }
   .cg-dot { fill: var(--bg); stroke: var(--border-strong); stroke-width: 1.5; }
-  .cg-dot.done { fill: var(--hue); stroke: var(--hue); }
+  /* A finished step is green on the trunk and in every lane: the lane's hue stays in its band, its name and its branch
+     line, so "done" reads as complete rather than as the lane's colour. */
+  .cg-dot.done { fill: var(--ok); stroke: var(--ok); }
   .cg-dot.current { stroke: var(--accent); stroke-width: 2; }
   .cg-dot.stale { stroke: var(--warn); stroke-width: 1.75; stroke-dasharray: 2 1.75; }
   .cg-dot.failed { fill: var(--error-bright); stroke: var(--error-bright); }
