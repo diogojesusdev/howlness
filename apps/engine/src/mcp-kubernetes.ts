@@ -116,8 +116,8 @@ export const NPM_MISSING = 'npm was not found: howlness looked next to its own N
 
 /** Where a Node install keeps npm's script, relative to the folder holding `node` (Windows) or `bin/` (Unix). */
 const NPM_CLI = [
-  path.join('node_modules', 'npm', 'bin', 'npm-cli.js'),
-  path.join('..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ['node_modules', 'npm', 'bin', 'npm-cli.js'],
+  ['..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'],
 ];
 
 /**
@@ -133,15 +133,19 @@ export function findNpmCli(options: {
 } = {}): string | null {
   const exists = options.exists ?? fs.existsSync;
   const env = options.env ?? process.env;
-  const dirs: string[] = [path.dirname(options.execPath ?? process.execPath)];
-  if (env.HOWLNESS_NODE?.trim()) dirs.push(path.dirname(env.HOWLNESS_NODE.trim()));
-  const names = (options.platform ?? process.platform) === 'win32' ? ['npm.cmd', 'npm.exe', 'npm'] : ['npm'];
-  for (const dir of (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean)) {
-    if (names.some((name) => exists(path.join(dir, name)))) dirs.push(dir);
+  const platform = options.platform ?? process.platform;
+  // The given platform picks the path rules and the PATH separator, not the host's: a Windows layout is read the same
+  // from macOS or Linux, and a Unix one from Windows, so the search never depends on where the engine happens to run.
+  const sep = platform === 'win32' ? path.win32 : path.posix;
+  const dirs: string[] = [sep.dirname(options.execPath ?? process.execPath)];
+  if (env.HOWLNESS_NODE?.trim()) dirs.push(sep.dirname(env.HOWLNESS_NODE.trim()));
+  const names = platform === 'win32' ? ['npm.cmd', 'npm.exe', 'npm'] : ['npm'];
+  for (const dir of (env.PATH ?? env.Path ?? '').split(sep.delimiter).filter(Boolean)) {
+    if (names.some((name) => exists(sep.join(dir, name)))) dirs.push(dir);
   }
   for (const dir of dirs) {
     for (const relative of NPM_CLI) {
-      const file = path.join(dir, relative);
+      const file = sep.join(dir, ...relative);
       if (exists(file)) return file;
     }
   }

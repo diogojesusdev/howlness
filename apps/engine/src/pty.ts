@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import type { TerminalClientMessage, TerminalInfo, TerminalProfile, TerminalProfiles, TerminalServerMessage } from '@howlness/protocol';
 import type { IPty } from 'node-pty';
@@ -92,6 +93,36 @@ export function detectShells(): Shell[] {
  * where it cannot load still boots, and the tab says why instead.
  */
 /**
+ * node-pty 1.1.0's npm tarball ships its macOS `spawn-helper` without the execute bit (microsoft/node-pty#850), so
+ * every `spawn` there fails with "posix_spawnp failed.": the kernel refuses to run a 644 helper. Before the first
+ * terminal starts, give the helper node-pty will run its execute bit, looking where node-pty looks for its native
+ * module (`package.json` main is `lib/index.js`, so `entry` is that folder's `../`). Throws when a helper is found and
+ * cannot be made executable (a read-only install), so the tab reports why instead of failing every spawn.
+ */
+export function ensureSpawnHelperExecutable(
+  entry: string,
+  platform: string = process.platform,
+  arch: string = process.arch,
+  io: { access?: (file: string, mode: number) => void; chmod?: (file: string, mode: number) => void } = {},
+): void {
+  if (platform !== 'darwin') return;
+  const root = path.resolve(path.dirname(entry), '..');
+  const helper = [
+    path.join(root, 'build', 'Release', 'spawn-helper'),
+    path.join(root, 'build', 'Debug', 'spawn-helper'),
+    path.join(root, 'prebuilds', `darwin-${arch}`, 'spawn-helper'),
+  ].find((file) => fs.existsSync(file));
+  if (!helper) return;
+  const access = io.access ?? fs.accessSync;
+  const chmod = io.chmod ?? fs.chmodSync;
+  try {
+    access(helper, fs.constants.X_OK);
+  } catch {
+    chmod(helper, 0o755);
+  }
+}
+
+/**
  * Whether the Terminal tab is offered on a platform: Windows and macOS, where node-pty ships prebuilt binaries. On Linux
  * it would have to compile, which the published app's install (`--ignore-scripts`) never does, so the tab is not shown.
  */
@@ -117,6 +148,22 @@ export class TerminalManager {
         const loaded = await import('node-pty');
         // CommonJS through an ESM import: the functions sit on `default` under some loaders.
         this.#pty = (loaded as PtyModule & { default?: PtyModule }).default ?? loaded;
+        if (process.platform === 'darwin') {
+          let entry: string | null = null;
+          try {
+            entry = createRequire(import.meta.url).resolve('node-pty');
+          } catch {
+            // Its own resolution worked a moment ago; without the package entry the spawn will say what is wrong.
+          }
+          if (entry) {
+            try {
+              ensureSpawnHelperExecutable(entry);
+            } catch (error) {
+              this.#pty = null;
+              this.#loadError = `The terminal is not available on this machine: ${error instanceof Error ? error.message : String(error)}`;
+            }
+          }
+        }
       } catch (error) {
         this.#loadError = `The terminal is not available on this machine: ${error instanceof Error ? error.message : String(error)}`;
       }

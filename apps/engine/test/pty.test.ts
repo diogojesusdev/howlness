@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { TerminalServerMessage } from '@howlness/protocol';
 import type { WebSocket } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
-import { detectShells, TerminalManager, terminalSupported } from '../src/pty.js';
+import { detectShells, ensureSpawnHelperExecutable, TerminalManager, terminalSupported } from '../src/pty.js';
 
 /** Just enough of a `ws` socket for the manager: it sends JSON and listens for messages and close. */
 class FakeSocket extends EventEmitter {
@@ -57,6 +57,80 @@ describe('terminalSupported', () => {
     expect(terminalSupported('win32')).toBe(true);
     expect(terminalSupported('darwin')).toBe(true);
     expect(terminalSupported('linux')).toBe(false);
+  });
+});
+
+describe('ensureSpawnHelperExecutable', () => {
+  const helperMode = (file: string) => fs.statSync(file).mode & 0o777;
+  const packageAt = (files: Record<string, number>) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'howl-pty-helper-'));
+    for (const [relative, mode] of Object.entries(files)) {
+      const file = path.join(root, relative);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '');
+      fs.chmodSync(file, mode);
+    }
+    return root;
+  };
+
+  it('gives the macOS spawn-helper the execute bit the node-pty tarball leaves out', () => {
+    const root = packageAt({ 'prebuilds/darwin-arm64/spawn-helper': 0o644 });
+    try {
+      ensureSpawnHelperExecutable(path.join(root, 'lib', 'index.js'), 'darwin', 'arm64');
+      if (process.platform !== 'win32') expect(helperMode(path.join(root, 'prebuilds/darwin-arm64/spawn-helper')) & 0o111).toBe(0o111);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('takes the helper from build/Release when a local build put it there', () => {
+    const root = packageAt({ 'build/Release/spawn-helper': 0o644, 'prebuilds/darwin-x64/spawn-helper': 0o644 });
+    try {
+      ensureSpawnHelperExecutable(path.join(root, 'lib', 'index.js'), 'darwin', 'x64');
+      if (process.platform !== 'win32') {
+        expect(helperMode(path.join(root, 'build', 'Release', 'spawn-helper')) & 0o111).toBe(0o111);
+        // The prebuild node-pty does not use stays as it was.
+        expect(helperMode(path.join(root, 'prebuilds', 'darwin-x64', 'spawn-helper')) & 0o111).toBe(0);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('chmods the helper to 755 exactly when it is not executable, and says why when it cannot', () => {
+    const root = packageAt({ 'prebuilds/darwin-arm64/spawn-helper': 0o644 });
+    const entry = path.join(root, 'lib', 'index.js');
+    const helper = path.join(root, 'prebuilds', 'darwin-arm64', 'spawn-helper');
+    try {
+      // Same decision on every host: the test hands the function the answer a Mac would give.
+      const needed: Array<[string, number]> = [];
+      ensureSpawnHelperExecutable(entry, 'darwin', 'arm64', {
+        access: () => { throw Object.assign(new Error('not executable'), { code: 'EACCES' }); },
+        chmod: (file, mode) => { needed.push([file, mode]); },
+      });
+      expect(needed).toEqual([[helper, 0o755]]);
+      const already: Array<[string, number]> = [];
+      ensureSpawnHelperExecutable(entry, 'darwin', 'arm64', { access: () => undefined, chmod: (file, mode) => { already.push([file, mode]); } });
+      expect(already).toEqual([]);
+      expect(() => ensureSpawnHelperExecutable(entry, 'darwin', 'arm64', {
+        access: () => { throw new Error('EACCES'); },
+        chmod: () => { throw new Error('EROFS: read-only file system'); },
+      })).toThrow(/read-only/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does nothing on another platform, when the helper is already executable, or when there is none', () => {
+    const root = packageAt({ 'prebuilds/darwin-arm64/spawn-helper': 0o644 });
+    try {
+      ensureSpawnHelperExecutable(path.join(root, 'lib', 'index.js'), 'win32', 'x64');
+      ensureSpawnHelperExecutable(path.join(root, 'lib', 'index.js'), 'linux', 'x64');
+      if (process.platform !== 'win32') expect(helperMode(path.join(root, 'prebuilds', 'darwin-arm64', 'spawn-helper')) & 0o111).toBe(0);
+      expect(() => ensureSpawnHelperExecutable(path.join(root, 'lib', 'index.js'), 'darwin', 'x64')).not.toThrow();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

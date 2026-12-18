@@ -142,21 +142,43 @@ describe('finding npm', () => {
   });
 
   it('finds it through an npm.cmd on PATH when the running binary is Electron (no npm beside it)', () => {
-    const electron = path.join('C:', 'Apps', 'howlness', 'howlness.exe');
-    const nodeDir = path.join('C:', 'Program Files', 'nodejs');
+    // A real Windows PATH and Windows layout, written out: the platform decides the separator, never the host running
+    // the test (path.delimiter would be ':' on macOS and Linux and split this into nonsense).
+    const electron = 'C:\\Apps\\howlness\\howlness.exe';
+    const script = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js';
     const found = findNpmCli({
       execPath: electron,
-      env: { PATH: ['C:\\Windows', nodeDir].join(path.delimiter) },
+      env: { PATH: 'C:\\Windows;C:\\Program Files\\nodejs' },
       platform: 'win32',
-      exists: (file) => file === path.join(nodeDir, 'npm.cmd') || file === cli(nodeDir),
+      exists: (file) => file === 'C:\\Program Files\\nodejs\\npm.cmd' || file === script,
     });
-    expect(found).toBe(cli(nodeDir));
+    expect(found).toBe(script);
   });
 
   it('finds the Unix layout, with npm under ../lib next to bin/', () => {
-    const script = path.join('/usr', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
-    const found = findNpmCli({ execPath: path.join('/usr', 'bin', 'node'), env: {}, platform: 'linux', exists: (file) => path.normalize(file) === path.normalize(script) });
-    expect(path.normalize(found ?? '')).toBe(path.normalize(script));
+    const script = '/usr/lib/node_modules/npm/bin/npm-cli.js';
+    const found = findNpmCli({ execPath: '/usr/bin/node', env: {}, platform: 'linux', exists: (file) => file === script });
+    expect(found).toBe(script);
+  });
+
+  it('reads a Unix PATH and layout from the given platform, whatever the host', () => {
+    const found = findNpmCli({
+      execPath: '/usr/local/bin/electron',
+      env: { PATH: '/usr/bin:/usr/local/bin:/opt/node/bin' },
+      platform: 'linux',
+      exists: (file) => file === '/opt/node/bin/npm' || file === '/opt/node/lib/node_modules/npm/bin/npm-cli.js',
+    });
+    expect(found).toBe('/opt/node/lib/node_modules/npm/bin/npm-cli.js');
+  });
+
+  it('finds a macOS Homebrew layout when asked for darwin from another host', () => {
+    const found = findNpmCli({
+      execPath: '/opt/homebrew/bin/electron',
+      env: { PATH: '/usr/bin:/bin' },
+      platform: 'darwin',
+      exists: (file) => file === '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js',
+    });
+    expect(found).toBe('/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js');
   });
 
   it('returns null when there is no npm, and the install says what is missing', async () => {

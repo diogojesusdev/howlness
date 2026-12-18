@@ -88,6 +88,28 @@ describe('taint rules', () => {
     expect(insideWritable('C:/work/repo2/a', 'C:/work/repo')).toBe(false);
     expect(insideWritable('D:/x', 'C:/work/repo', ['D:/x'])).toBe(true);
   });
+
+  it('judges Windows and POSIX folders the same way on every host', () => {
+    // Windows-style folders: a sibling whose name merely starts with the root's is outside.
+    expect(insideWritable('c:\\work\\repo\\src\\a.ts', 'C:/work/repo')).toBe(true);
+    expect(insideWritable('C:/work/repo2/a', 'C:/work/repo')).toBe(false);
+    expect(insideWritable('src/a.ts', 'C:/work/repo')).toBe(true);
+    expect(insideWritable('../repo2/a', 'C:/work/repo')).toBe(false);
+    // POSIX-style folders: never resolved against the host's drive or cwd.
+    expect(insideWritable('/work/repo/a', '/work/repo')).toBe(true);
+    expect(insideWritable('/work/repo2/a', '/work/repo')).toBe(false);
+    expect(insideWritable('/work/repo/a', 'C:/work/repo')).toBe(false);
+    expect(insideWritable('C:/work/repo/a', '/work/repo')).toBe(false);
+    // The rules say the same thing for a POSIX session folder.
+    const posix = { cwd: '/work/repo' };
+    expect(taintReason('write', { path: '/work/repo/src/a.ts' }, tainted(), posix)).toBeNull();
+    expect(taintReason('write', { path: 'src/a.ts' }, tainted(), posix)).toBeNull();
+    expect(taintReason('write', { path: '/etc/motd' }, tainted(), posix)).toMatch(/outside the session's folder/);
+    expect(taintReason('edit', { path: '../other/x.ts' }, tainted(), posix)).toMatch(/outside the session's folder/);
+    expect(taintReason('read', { path: '.env' }, tainted(), posix)).toMatch(/secret/);
+    expect(taintReason('bash', { command: 'cd "/work/repo" && npm test' }, tainted(), posix)).toBeNull();
+    expect(taintReason('bash', { command: 'echo hi > /tmp/out.log' }, tainted(), posix)).toMatch(/outside the session's folder/);
+  });
 });
 
 // The harness keeps every session's cwd in the app data folder, at repos/worktrees/<id>/<TASK-slug>, and a shell command

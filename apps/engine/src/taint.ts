@@ -1,4 +1,3 @@
-import path from 'node:path';
 import type { ApprovalMode } from '@howlness/protocol';
 
 /**
@@ -67,14 +66,51 @@ const USER_MEMORY_WRITE_TOOLS = new Set(['user_memory_save', 'user_memory_update
 const WRITE_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
 const SHELL = new Set(['bash', 'powershell']);
 
-const norm = (value: string) => path.resolve(value).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const slashes = (value: string) => String(value ?? '').replace(/\\/g, '/');
+
+/**
+ * A path in the one form the rules compare: forward slashes, lower case, `.` and `..` collapsed, no trailing slash. A
+ * Windows drive (`C:/…`) and a POSIX path (`/…`) are both read on every host — the host's own idea of what an absolute
+ * path is never decides — and a relative path is taken from `base` (the session's folder), else the process's folder.
+ * The rules therefore judge the same fixture paths identically whether the engine runs on Windows, macOS or Linux.
+ */
+export function normalizeTaintPath(value: string, base?: string): string {
+  const raw = slashes(value);
+  const drive = /^([a-z]):/i.exec(raw);
+  let prefix: string;
+  let full: string;
+  if (drive) {
+    prefix = `${drive[1]!.toLowerCase()}:`;
+    full = raw.slice(2);
+  } else if (raw.startsWith('/')) {
+    prefix = '/';
+    full = raw;
+  } else {
+    const from = normalizeTaintPath(base ?? process.cwd());
+    const baseDrive = /^([a-z]):/.exec(from);
+    prefix = baseDrive ? `${baseDrive[1]}:` : '/';
+    full = `${baseDrive ? from.slice(2) : from}/${raw}`;
+  }
+  const segments: string[] = [];
+  for (const part of full.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (segments.length) segments.pop();
+      continue;
+    }
+    segments.push(part.toLowerCase());
+  }
+  const tail = segments.join('/');
+  if (prefix === '/') return `/${tail}`.replace(/\/+$/, '') || '/';
+  return tail ? `${prefix}/${tail}` : prefix;
+}
 
 /** Whether `target` is inside one of the folders the session may write (its work folder and extra writable ones). */
 export function insideWritable(target: string, cwd: string, writableDirs: readonly string[] = []): boolean {
-  const resolved = norm(path.isAbsolute(target) ? target : path.join(cwd, target));
+  const resolved = normalizeTaintPath(target, cwd);
   return [cwd, ...writableDirs].filter(Boolean).some((dir) => {
-    const root = norm(dir);
-    return resolved === root || resolved.startsWith(`${root}/`);
+    const root = normalizeTaintPath(dir);
+    return resolved === root || resolved.startsWith(root === '/' ? '/' : `${root}/`);
   });
 }
 
@@ -112,7 +148,7 @@ const ownFolderPattern = (dir: string) => {
  */
 export function withoutOwnFolders(text: string, context: TaintContext): string {
   let out = text;
-  for (const dir of new Set([context.cwd, ...(context.writableDirs ?? [])].filter(Boolean).map((dir) => path.resolve(dir)))) {
+  for (const dir of new Set([context.cwd, ...(context.writableDirs ?? [])].filter(Boolean).map((dir) => normalizeTaintPath(dir)))) {
     out = out.replace(ownFolderPattern(dir), '<session folder>');
   }
   return out;
