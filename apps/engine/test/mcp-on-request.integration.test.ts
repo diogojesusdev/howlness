@@ -6,7 +6,7 @@ import type { McpPresetInfo, McpPresetInstallResult, SessionSummary } from '@how
 import { repoRoot, startEngine, type Harness } from './helpers/engine.js';
 import { sessionMcpConfig } from '../src/mcp.js';
 
-// A stand-in for the downloaded server: the install route uses it instead of npm,
+// A stand-in for the npx program (HOWLNESS_KUBERNETES_MCP_BINARY): the preset starts it instead of npx,
 // so the test never downloads anything nor needs a cluster.
 const fakeRoot = path.join(repoRoot, '.test-tmp');
 fs.mkdirSync(fakeRoot, { recursive: true });

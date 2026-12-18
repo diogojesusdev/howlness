@@ -49,7 +49,7 @@ import { readCopilotFile, restoreCopilotFile, revertCopilotFile, saveCopilotFile
 import { importFromCopilot } from './copilot/import.js';
 import { resourceOrigins, toggleResources } from './resource-toggle.js';
 import { bulkInstallAgents, bulkInstallSkills } from './bulk-import.js';
-import { installKubernetesPreset } from './mcp-kubernetes.js';
+import { installKubernetesPreset, migrateKubernetesPresetEntry } from './mcp-kubernetes.js';
 import { installJiraPreset } from './mcp-jira.js';
 import { JiraRefs } from './jira-refs.js';
 import { mcpPresets } from './mcp-presets.js';
@@ -80,6 +80,9 @@ async function main(): Promise<void> {
   else if (moved.copied.length) console.error(`[engine] copied ${moved.copied.join(', ')} to ${customizeDir()}`);
   ensureBuiltinSkills();
   migrateLegacyPresets();
+  // A Kubernetes MCP entry an earlier version pointed at the program it shipped or installed in the data folder, now
+  // gone: rewrite it to the npx entry (a working or hand-made entry is left alone).
+  migrateKubernetesPresetEntry();
   ensureKeyEnv();
   stage('dirs');
 

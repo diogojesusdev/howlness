@@ -17,7 +17,6 @@
     "@earendil-works/pi-mcp": "1.8.0",
     "@howlness/protocol": "*",
     "jszip": "^3.10.2",
-    "kubernetes-mcp-server": "0.2.0",
     "mammoth": "^1.13.1",
     "node-pty": "1.1.0",
     "pdfjs-dist": "^6.5.438",

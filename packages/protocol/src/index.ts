@@ -2389,9 +2389,9 @@ export interface McpPresetInfo {
   id: string;
   name: string;
   description: string;
-  /** The pinned version it installs. */
+  /** The pinned version it starts (Jira) or downloads on first use (Kubernetes through npx). */
   version: string;
-  /** The program is on disk. */
+  /** What starts the server is on disk: its launcher on PATH (uvx, npx), or the override binary. */
   installed: boolean;
   /** The user's mcp.json has the entry. */
   configured: boolean;
@@ -2400,7 +2400,7 @@ export interface McpPresetInfo {
   disabledTools: string[];
   /** The kubeconfig file it is given, when one is picked. */
   kubeconfig: string | null;
-  /** Why it cannot be installed here (unsupported platform), or null. */
+  /** Why it cannot be installed here (its launcher is missing, a setting is unset), or null. */
   unavailable: string | null;
 }
 

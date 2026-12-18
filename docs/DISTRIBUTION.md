@@ -130,9 +130,9 @@ later starts, the shortcut and background updates stay on it.
 
 - **Payload:** `scripts/package-npm.mjs` (`--version`, `--out`, `--smoke [--engine-only]`), helpers and tests in
   `scripts/lib/npm-payload.*`. 8.3 MB before dependencies, about 310 MB of production dependencies once installed
-  (PI and its tree, plus the Kubernetes MCP server: `kubernetes-mcp-server` is an engine dependency and ships this
-  platform's ~88 MB program, so the preset works on the first session with no install click and no network); Electron
-  is separate.
+  (PI and its tree; the Kubernetes MCP server is not shipped: its preset runs `npx -y kubernetes-mcp-server@0.2.0`,
+  which fetches the package and this platform's ~88 MB build on the first start, so the payload stays small and the
+  first Kubernetes session needs the network); Electron is separate.
 - **Shell:** `detectLayout()` in `apps/desktop/electron/logic.ts` (installer / npm / dev) and `--check-boot`.
   `UpdateManager` (`electron/updates.ts`) reads the launcher's `state.json`, starts the 6-hourly background check and
   restarts through the launcher; the page shows `UpdateBanner.svelte`.

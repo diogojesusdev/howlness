@@ -1,21 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { tempDir } from './helpers/tmp.js';
 import {
-  bundledServerBinary,
-  ensureKubernetesMcp,
-  findNpmCli,
-  NPM_MISSING,
   installKubernetesPreset,
   KUBERNETES_DISABLED_TOOLS,
+  KUBERNETES_SERVER_VERSION,
   kubeconfigFile,
   kubernetesPresetInfo,
   kubernetesServerConfig,
-  serverBinary,
-  type Runner,
+  migrateKubernetesPresetEntry,
+  NPX_COMMAND,
 } from '../src/mcp-kubernetes.js';
+import { npxBinary, uvxOnPath } from '../src/path-bins.js';
 import { copilotMcpServers } from '../src/sessions.js';
+import { getMcpServer, listMcpServers } from '../src/mcp.js';
 
 let root = '';
 let cwd = '';
@@ -33,16 +32,35 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('Kubernetes MCP preset', () => {
-  it('finds the program the npm package ships for each platform', () => {
-    const dir = path.join('x', 'tools');
-    expect(serverBinary(dir, 'win32', 'x64')).toBe(path.join(dir, 'node_modules', 'kubernetes-mcp-server-windows-amd64', 'bin', 'kubernetes-mcp-server-windows-amd64.exe'));
-    expect(serverBinary(dir, 'darwin', 'arm64')).toBe(path.join(dir, 'node_modules', 'kubernetes-mcp-server-darwin-arm64', 'bin', 'kubernetes-mcp-server-darwin-arm64'));
-    expect(serverBinary(dir, 'linux', 'x64')).toBe(path.join(dir, 'node_modules', 'kubernetes-mcp-server-linux-amd64', 'bin', 'kubernetes-mcp-server-linux-amd64'));
-    expect(serverBinary(dir, 'linux', 'ia32')).toBeNull();
-    expect(serverBinary(dir, 'aix', 'x64')).toBeNull();
+/** A folder holding a stand-in launcher (`npx`, or `npx.cmd` on Windows) to put on PATH. */
+function launcher(name = 'npx'): { dir: string; file: string } {
+  const dir = path.join(root, 'bin');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, '');
+  return { dir, file };
+}
+
+describe('npx and uvx on PATH', () => {
+  it('finds npx under its Windows names there, and plain npx elsewhere', () => {
+    const cmd = launcher('npx.cmd');
+    expect(npxBinary('win32', { PATH: cmd.dir })).toBe(cmd.file);
+    expect(npxBinary('win32', { PATH: path.join(root, 'nowhere') })).toBeNull();
+    const plain = launcher('npx');
+    expect(npxBinary('linux', { PATH: plain.dir })).toBe(plain.file);
+    expect(npxBinary('linux', { PATH: path.join(root, 'nowhere') })).toBeNull();
   });
 
+  it('finds uvx the same way', () => {
+    const exe = launcher('uvx.exe');
+    expect(uvxOnPath('win32', { PATH: exe.dir })).toBe(exe.file);
+    const plain = launcher('uvx');
+    expect(uvxOnPath('darwin', { PATH: plain.dir })).toBe(plain.file);
+    expect(uvxOnPath('linux', { PATH: path.join(root, 'nowhere') })).toBeNull();
+  });
+});
+
+describe('Kubernetes MCP preset (through npx)', () => {
   it('picks one kubeconfig: HOWLNESS_KUBECONFIG, then KUBECONFIG, then ~/.kube/config', () => {
     const home = path.join('h');
     const homeConfig = path.join(home, '.kube', 'config');
@@ -54,71 +72,69 @@ describe('Kubernetes MCP preset', () => {
     expect(kubeconfigFile({}, home, () => false)).toBeNull();
   });
 
-  it('configures an on-request server with the destructive tools disabled', () => {
-    const config = kubernetesServerConfig({ binary: 'kube.exe', kubeconfig: 'k.yaml' });
-    expect(config).toMatchObject({ type: 'local', command: 'kube.exe', args: [], tools: ['*'], onRequest: true, env: { KUBECONFIG: 'k.yaml' } });
+  it('configures an on-request npx server for the pinned version, with the destructive tools disabled', () => {
+    const config = kubernetesServerConfig({ kubeconfig: 'k.yaml' });
+    expect(config).toMatchObject({
+      type: 'local',
+      command: NPX_COMMAND,
+      args: ['-y', `kubernetes-mcp-server@${KUBERNETES_SERVER_VERSION}`],
+      tools: ['*'],
+      onRequest: true,
+      env: { KUBECONFIG: 'k.yaml' },
+    });
+    expect(config.args).toEqual(['-y', 'kubernetes-mcp-server@0.2.0']);
     expect(config.disabledTools).toEqual(KUBERNETES_DISABLED_TOOLS);
     expect(KUBERNETES_DISABLED_TOOLS).toEqual(['pods_delete', 'pods_exec', 'pods_run', 'resources_create_or_update', 'resources_delete', 'resources_scale']);
-    expect(kubernetesServerConfig({ binary: 'kube.exe', kubeconfig: null })).not.toHaveProperty('env');
+    expect(kubernetesServerConfig({ kubeconfig: null })).not.toHaveProperty('env');
   });
 
-  it('installs the pinned package with the injected runner', async () => {
-    const dir = path.join(root, 'tools');
-    const binary = serverBinary(dir, 'linux', 'x64')!;
-    const run = vi.fn<Runner>(async () => {
-      fs.mkdirSync(path.dirname(binary), { recursive: true });
-      fs.writeFileSync(binary, '');
-      return { code: 0, stdout: '', stderr: '' };
+  it('starts the override binary instead of npx when one is named', () => {
+    const config = kubernetesServerConfig({ binary: 'C:/tools/kube-mcp.exe', kubeconfig: null });
+    expect(config).toMatchObject({ command: 'C:/tools/kube-mcp.exe', args: [], onRequest: true });
+    expect(config.disabledTools).toEqual(KUBERNETES_DISABLED_TOOLS);
+    expect(kubernetesServerConfig({ binary: '', kubeconfig: null })).toMatchObject({ command: 'npx', args: ['-y', 'kubernetes-mcp-server@0.2.0'] });
+  });
+
+  it('reports installed when npx is on PATH, and says what is missing when it is not', () => {
+    const { dir, file } = launcher('npx');
+    const ready = kubernetesPresetInfo({ platform: 'linux', env: { PATH: dir }, home: root });
+    expect(ready).toMatchObject({ id: 'kubernetes', version: '0.2.0', installed: true, configured: false, unavailable: null, kubeconfig: null });
+    expect(ready.binary).toBe(file);
+    expect(ready.description).toContain('npx');
+
+    const missing = kubernetesPresetInfo({ platform: 'linux', env: { PATH: path.join(root, 'nowhere') }, home: root });
+    expect(missing).toMatchObject({ installed: false, configured: false, binary: null, unavailable: 'npx is not installed' });
+  });
+
+  it('takes the HOWLNESS_KUBERNETES_MCP_BINARY override as the installed program', () => {
+    const binary = path.join(root, 'kube-mcp.exe');
+    fs.writeFileSync(binary, '');
+    expect(kubernetesPresetInfo({ binary, platform: 'linux', env: { PATH: path.join(root, 'nowhere') }, home: root }))
+      .toMatchObject({ installed: true, binary, unavailable: null });
+    // Named but gone: not installed, and no launcher problem is reported for a path the user picked.
+    expect(kubernetesPresetInfo({ binary: path.join(root, 'gone.exe'), platform: 'linux', env: {}, home: root }))
+      .toMatchObject({ installed: false, binary: path.join(root, 'gone.exe'), unavailable: null });
+  });
+
+  it('installs by saving the npx entry only: nothing is downloaded and no network is used', async () => {
+    const { dir } = launcher('npx');
+    const result = await installKubernetesPreset({ platform: 'linux', env: { PATH: dir }, home: root });
+    expect(result.preset).toMatchObject({ installed: true, configured: true });
+    expect(result.server).toMatchObject({
+      name: 'kubernetes', origin: 'user', onRequest: true,
+      disabledTools: KUBERNETES_DISABLED_TOOLS,
+      config: { command: 'npx', args: ['-y', 'kubernetes-mcp-server@0.2.0'] },
     });
-    expect(await ensureKubernetesMcp({ dir, run, bundle: null, platform: 'linux', arch: 'x64' })).toBe(binary);
-    expect(run).toHaveBeenCalledTimes(1);
-    const args = run.mock.calls[0]![1].join(' ');
-    expect(args).toContain(`install kubernetes-mcp-server@0.2.0 --prefix ${dir}`);
-
-    // Already installed: nothing runs.
-    expect(await ensureKubernetesMcp({ dir, run, bundle: null, platform: 'linux', arch: 'x64' })).toBe(binary);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(getMcpServer('', 'kubernetes').config).toMatchObject({ command: 'npx', args: ['-y', 'kubernetes-mcp-server@0.2.0'] });
   });
 
-  it('uses the program the app ships, without starting npm at all', async () => {
-    const dir = path.join(root, 'tools');
-    const shipped = path.join(root, 'app', 'node_modules', 'kubernetes-mcp-server-linux-amd64', 'bin', 'kubernetes-mcp-server-linux-amd64');
-    fs.mkdirSync(path.dirname(shipped), { recursive: true });
-    fs.writeFileSync(shipped, '');
-    const never = vi.fn<Runner>();
-    expect(await ensureKubernetesMcp({ dir, run: never, bundle: shipped, platform: 'linux', arch: 'x64' })).toBe(shipped);
-    expect(never).not.toHaveBeenCalled();
-    // And the nearest node_modules on the way up from the engine holds it: this is how the payload finds its own copy.
-    expect(bundledServerBinary({ from: path.join(root, 'app', 'engine'), platform: 'linux', arch: 'x64', exists: (file) => file === shipped })).toBe(shipped);
-    expect(bundledServerBinary({ from: root, platform: 'aix', arch: 'x64' })).toBeNull();
+  it('refuses to install without npx, and with an override that names a missing file', async () => {
+    await expect(installKubernetesPreset({ platform: 'linux', env: { PATH: path.join(root, 'nowhere') }, home: root })).rejects.toThrow('npx is not installed');
+    process.env.HOWLNESS_KUBERNETES_MCP_BINARY = path.join(root, 'gone.exe');
+    await expect(installKubernetesPreset({ platform: 'linux', env: { PATH: launcher('npx').dir }, home: root })).rejects.toThrow(/HOWLNESS_KUBERNETES_MCP_BINARY names a file that does not exist/);
   });
 
-  it('returns null when the install fails or leaves no program', async () => {
-    const dir = path.join(root, 'tools');
-    const logs: string[] = [];
-    const failing: Runner = async () => ({ code: 1, stdout: '', stderr: 'npm ERR! offline\nmore' });
-    expect(await ensureKubernetesMcp({ dir, run: failing, bundle: null, log: (text) => logs.push(text), platform: 'linux', arch: 'x64' })).toBeNull();
-    expect(logs.at(-1)).toContain('npm ERR! offline');
-    const silent: Runner = async () => ({ code: 0, stdout: '', stderr: '' });
-    expect(await ensureKubernetesMcp({ dir, run: silent, bundle: null, platform: 'linux', arch: 'x64' })).toBeNull();
-    const never = vi.fn<Runner>();
-    expect(await ensureKubernetesMcp({ dir, run: never, bundle: null, platform: 'aix', arch: 'x64' })).toBeNull();
-    expect(never).not.toHaveBeenCalled();
-  });
-
-  it('reports install state and refuses an unsupported platform', () => {
-    const info = kubernetesPresetInfo({ dir: path.join(root, 'tools'), platform: 'linux', arch: 'x64', bundle: null, env: {}, home: root });
-    expect(info).toMatchObject({ id: 'kubernetes', version: '0.2.0', installed: false, configured: false, unavailable: null, kubeconfig: null });
-    // The build shipped with the app counts as installed: nothing has to be fetched before the first session.
-    const shipped = path.join(root, 'app', 'node_modules', 'kubernetes-mcp-server-linux-amd64', 'bin', 'kubernetes-mcp-server-linux-amd64');
-    fs.mkdirSync(path.dirname(shipped), { recursive: true });
-    fs.writeFileSync(shipped, '');
-    expect(kubernetesPresetInfo({ dir: path.join(root, 'tools'), platform: 'linux', arch: 'x64', bundle: shipped, env: {}, home: root }))
-      .toMatchObject({ installed: true, binary: shipped });
-    expect(kubernetesPresetInfo({ platform: 'aix', arch: 'x64' }).unavailable).toMatch(/aix/);
-  });
-
-  it('saves the user entry and attaches it only to sessions that ask for it', async () => {
+  it('saves the override as the entry and attaches it only to sessions that ask for it', async () => {
     const binary = path.join(root, 'kube-mcp.exe');
     fs.writeFileSync(binary, '');
     process.env.HOWLNESS_KUBERNETES_MCP_BINARY = binary;
@@ -130,59 +146,33 @@ describe('Kubernetes MCP preset', () => {
     const asked = copilotMcpServers(cwd, ['kubernetes']);
     expect(asked).toEqual([expect.objectContaining({ name: 'kubernetes', command: binary, args: [] })]);
   });
-});
 
-describe('finding npm', () => {
-  const cli = (dir: string) => path.join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
-
-  it('finds the script next to a plain Node binary', () => {
-    const dir = path.join('C:', 'node');
-    const found = findNpmCli({ execPath: path.join(dir, 'node.exe'), env: { PATH: '' }, exists: (file) => file === cli(dir) });
-    expect(found).toBe(cli(dir));
+  it('repairs an entry an earlier version wrote for the program it shipped or installed, once that file is gone', () => {
+    const dataMcp = path.join(root, 'data', 'mcp.json');
+    const gone = path.join(root, 'data', 'tools', 'kubernetes-mcp-server', 'node_modules', 'kubernetes-mcp-server-windows-amd64', 'bin', 'kubernetes-mcp-server-windows-amd64.exe');
+    fs.mkdirSync(path.dirname(dataMcp), { recursive: true });
+    fs.writeFileSync(dataMcp, JSON.stringify({ mcpServers: { kubernetes: { command: gone, args: [], onRequest: true, tools: ['*'], disabledTools: KUBERNETES_DISABLED_TOOLS } } }));
+    expect(migrateKubernetesPresetEntry()).toBe(true);
+    const migrated = listMcpServers('').find((server) => server.name === 'kubernetes');
+    expect(migrated?.config).toMatchObject({ command: 'npx', args: ['-y', 'kubernetes-mcp-server@0.2.0'] });
+    // Nothing left to repair the second time.
+    expect(migrateKubernetesPresetEntry()).toBe(false);
   });
 
-  it('finds it through an npm.cmd on PATH when the running binary is Electron (no npm beside it)', () => {
-    // A real Windows PATH and Windows layout, written out: the platform decides the separator, never the host running
-    // the test (path.delimiter would be ':' on macOS and Linux and split this into nonsense).
-    const electron = 'C:\\Apps\\howlness\\howlness.exe';
-    const script = 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js';
-    const found = findNpmCli({
-      execPath: electron,
-      env: { PATH: 'C:\\Windows;C:\\Program Files\\nodejs' },
-      platform: 'win32',
-      exists: (file) => file === 'C:\\Program Files\\nodejs\\npm.cmd' || file === script,
-    });
-    expect(found).toBe(script);
-  });
+  it('leaves a working copy and a hand-made or unrelated entry alone', () => {
+    const dataMcp = path.join(root, 'data', 'mcp.json');
+    // A copy of the old program that is still on disk keeps working as it was.
+    const present = path.join(root, 'data', 'tools', 'kubernetes-mcp-server', 'node_modules', 'x', 'kubernetes-mcp-server.exe');
+    fs.mkdirSync(path.dirname(present), { recursive: true });
+    fs.writeFileSync(present, '');
+    fs.mkdirSync(path.dirname(dataMcp), { recursive: true });
+    fs.writeFileSync(dataMcp, JSON.stringify({ mcpServers: { kubernetes: { command: present, args: [] } } }));
+    expect(migrateKubernetesPresetEntry()).toBe(false);
+    expect(listMcpServers('').find((server) => server.name === 'kubernetes')?.config.command).toBe(present);
 
-  it('finds the Unix layout, with npm under ../lib next to bin/', () => {
-    const script = '/usr/lib/node_modules/npm/bin/npm-cli.js';
-    const found = findNpmCli({ execPath: '/usr/bin/node', env: {}, platform: 'linux', exists: (file) => file === script });
-    expect(found).toBe(script);
-  });
-
-  it('reads a Unix PATH and layout from the given platform, whatever the host', () => {
-    const found = findNpmCli({
-      execPath: '/usr/local/bin/electron',
-      env: { PATH: '/usr/bin:/usr/local/bin:/opt/node/bin' },
-      platform: 'linux',
-      exists: (file) => file === '/opt/node/bin/npm' || file === '/opt/node/lib/node_modules/npm/bin/npm-cli.js',
-    });
-    expect(found).toBe('/opt/node/lib/node_modules/npm/bin/npm-cli.js');
-  });
-
-  it('finds a macOS Homebrew layout when asked for darwin from another host', () => {
-    const found = findNpmCli({
-      execPath: '/opt/homebrew/bin/electron',
-      env: { PATH: '/usr/bin:/bin' },
-      platform: 'darwin',
-      exists: (file) => file === '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js',
-    });
-    expect(found).toBe('/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js');
-  });
-
-  it('returns null when there is no npm, and the install says what is missing', async () => {
-    expect(findNpmCli({ execPath: 'C:\\x\\app.exe', env: { PATH: '' }, exists: () => false })).toBeNull();
-    expect(NPM_MISSING).toMatch(/Install Node\.js/);
+    // A hand-made entry (another program, another name) is the user's: reinstalling the preset replaces it, not a migration.
+    fs.writeFileSync(dataMcp, JSON.stringify({ mcpServers: { kubernetes: { command: path.join(root, 'my-kube-mcp.exe'), args: ['--stdio'] }, other: { command: path.join(root, 'tools', 'kubernetes-mcp-server', 'gone.exe') } } }));
+    expect(migrateKubernetesPresetEntry()).toBe(false);
+    expect(listMcpServers('').find((server) => server.name === 'kubernetes')?.config.command).toBe(path.join(root, 'my-kube-mcp.exe'));
   });
 });

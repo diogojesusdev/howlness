@@ -938,15 +938,18 @@ detail): Code reviews, PR comments, then Local env.
   refused in both permission paths (`disabledMcpToolDenial`, matching `mcp__s__t`, `s-t`, `s(t)`, `s/t` and a generic
   Copilot tool whose title names the tool) — MAI's `--deny-tool` flags.
 - **Preset** (`mcp-kubernetes.ts`): `GET /api/mcp-presets`, `POST /api/mcp-presets/kubernetes/install` writes the
-  user-level `kubernetes` entry: the platform binary, `onRequest: true`, MAI's six destructive tools disabled
-  (`pods_delete`, `pods_exec`, `pods_run`, `resources_create_or_update`, `resources_delete`, `resources_scale`), and
-  `KUBECONFIG` = `HOWLNESS_KUBECONFIG`, else the first `KUBECONFIG` path, else `~/.kube/config` when present (MAI's team
-  kubeconfig name dropped). **The server ships with the app:** `kubernetes-mcp-server` is an engine dependency, so the
-  payload install puts this platform's program in its own `node_modules` (`bundledServerBinary` finds it by walking up
-  from the engine), and the preset reports it installed with nothing to click and no network. Only a build without it
-  (an older checkout, an edition that prunes it) falls back to `npm install kubernetes-mcp-server@0.2.0` into
-  `<dataDir>/tools/kubernetes-mcp-server`; a copy already there wins. `HOWLNESS_KUBERNETES_MCP_BINARY` skips everything
-  (tests). The MCP servers screen has a Presets row with Install and an "on request" badge.
+  user-level `kubernetes` entry: `npx -y kubernetes-mcp-server@0.2.0`, `onRequest: true`, MAI's six destructive tools
+  disabled (`pods_delete`, `pods_exec`, `pods_run`, `resources_create_or_update`, `resources_delete`,
+  `resources_scale`), and `KUBECONFIG` = `HOWLNESS_KUBECONFIG`, else the first `KUBECONFIG` path, else `~/.kube/config`
+  when present (MAI's team kubeconfig name dropped). **Nothing ships with the app:** `npx` fetches the npm package (a
+  small Node wrapper) and this platform's ~88 MB build on the first start, so installing the preset only saves the entry
+  (no download, no network) and the first Kubernetes session downloads it (tools may connect after the turn begins; a
+  download that outlives the connect wait works on retry). The preset reports `installed` when `npx` is on PATH
+  (`unavailable: npx is not installed` otherwise). An entry an earlier version wrote for the program that used to ship
+  or live in `<dataDir>/tools/kubernetes-mcp-server`, once that file is gone, is rewritten to the npx entry at start-up
+  (`migrateKubernetesPresetEntry`); a working or hand-made entry is left alone and Reinstall replaces it.
+  `HOWLNESS_KUBERNETES_MCP_BINARY` points the preset at a local program instead of npx (tests, development). The MCP
+  servers screen has a Presets row with Install and an "on request" badge.
 - **Who gets it:** a custom or shipped stage may list `mcp` (`CustomStage.mcp`, validated names, at most 5); the
   runner passes it to `create`. K8s env lists `kubernetes`; nothing else does, and no session gets it globally.
 - **Gaps:** `start_session` does not pass `mcp` (an orchestrator's children get their preset's list only); clicking

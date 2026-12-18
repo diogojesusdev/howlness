@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import type { McpPresetInfo, McpPresetInstallResult, McpServerConfig } from '@howlness/protocol';
 import { AssetError } from './assets.js';
 import { listMcpServers, saveMcpServer } from './mcp.js';
+import { uvxOnPath } from './path-bins.js';
 
 /**
  * The Jira MCP preset: a one-click install of the pinned PyPI package
@@ -61,17 +61,7 @@ export function uvxBinary(
   platform: string = process.platform,
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  const name = platform === 'win32' ? 'uvx.exe' : 'uvx';
-  const dirs = (env.PATH ?? env.Path ?? '').split(path.delimiter).filter(Boolean);
-  for (const dir of dirs) {
-    const candidate = path.join(dir, name);
-    try {
-      if (fs.statSync(candidate).isFile()) return candidate;
-    } catch {
-      // not in this folder
-    }
-  }
-  return null;
+  return uvxOnPath(platform, env);
 }
 
 /**
