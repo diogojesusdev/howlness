@@ -25,6 +25,8 @@ export interface CandidateInput {
     & Partial<Pick<ChangeDetail, 'next'>>;
   checks: CheckState[];
   invalidations: Invalidation[];
+  /** A Sync session has finished: the code checks and a re-run Review are behind the change. */
+  synced?: boolean;
   lastEvent?: NextStepEvent | null;
 }
 
@@ -70,6 +72,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
   const { detail, checks, invalidations, stage, role } = input;
   const change = input.change ?? '';
   const event = input.lastEvent ?? null;
+  const synced = !!input.synced;
   if (detail.archived) return [];
   const out: NextStepCandidate[] = [];
   const add = (action: NextAction, label: string, reason: string, score: number) => out.push({ action, label, reason, score });
@@ -132,9 +135,10 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     }
   }
 
-  // 3. Code checks that are out of date, or never ran.
+  // 3. Code checks that are out of date, or never ran. Once Sync has finished they are behind the change: the Checks
+  // strip still shows their state, but Archive is what is left to do.
   const checkBoost = event?.kind === 'code_edited' || finished === 'Apply' || finished === 'Update change' ? S.boost : 0;
-  for (const check of checks) {
+  for (const check of synced ? [] : checks) {
     if (!check.enabled || check.running || own(check.name) || (check.stages ?? []).some(own)) continue;
     if (check.run.kind === 'stale') add(checkAction(check.name), `Run ${check.name}`, `The code changed after ${check.name} last ran.`, S.staleCheck + checkBoost);
     else if (check.run.kind === 'never') add(checkAction(check.name), `Run ${check.name}`, `${check.name} has not run on this change yet.`, (allDone ? S.neverCheckDone : S.neverCheckOpen) + checkBoost);
@@ -152,9 +156,9 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     }
   }
 
-  // 5. The review no longer covers the specs (after Update change, say).
+  // 5. The review no longer covers the specs (after Update change, say); moot once the change is synced.
   const review = stale('review')[0];
-  if (review && can('Review') && !own('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.reviewInApply + (finished === 'Update change' ? S.boost : 0));
+  if (!synced && review && can('Review') && !own('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.reviewInApply + (finished === 'Update change' ? S.boost : 0));
 
   // 6. Work that is not on the remote: only a session that writes the code commits it.
   const push = stale('push');

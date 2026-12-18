@@ -386,7 +386,7 @@ export function nextStepText(stage: StageDef, change: StageChange): string {
 
 /** What the Next button needs to know besides the change's files. */
 export interface NextFacts {
-  /** The code checks and how each stands, when known: one that never ran or is out of date comes before Sync and Archive. */
+  /** The code checks and how each stands, when known: one that never ran or is out of date comes before Sync, and before Archive while the change still has to sync. */
   checks?: CheckState[];
   /** A Sync session has finished. */
   synced?: boolean;
@@ -404,7 +404,9 @@ export const checkPending = (check: CheckState): boolean => !!check.running || c
  * verify (Apply covers the verification). After that come the code checks that
  * never ran or are out of date (`checks` names them, they run as one check run),
  * then Sync when the change has delta specs, and Archive last: the main specs
- * are brought up to date before the change moves away.
+ * are brought up to date before the change moves away. Once Sync has finished
+ * the change is past its code checks (and a re-run Review): Archive is next,
+ * while the Checks strip and the stage dots still show their real state.
  */
 export function nextAction(change: StageChange | null, facts: NextFacts = {}): { name: string; text: string; checks?: string[] } | null {
   const index = nextStageIndex(change);
@@ -412,12 +414,14 @@ export function nextAction(change: StageChange | null, facts: NextFacts = {}): {
   const stage = STAGES[index]!;
   if (change.step === 4 && schemaHas(change, 'verify') && !present(change, 'verify')) return { name: 'Apply', text: 'Verify the change' };
   if (stage.name === 'Archive') {
-    const pending = (facts.checks ?? []).filter(checkPending);
+    // Only a change that had a Sync (delta specs) can be past it: a schema without specs never syncs, so its checks still come first.
+    const synced = needsSync(change) && !!facts.synced;
+    const pending = synced ? [] : (facts.checks ?? []).filter(checkPending);
     if (pending.length) {
       const lead = pending.find((check) => check.running) ?? pending.find((check) => check.enabled) ?? pending[0]!;
       return { name: lead.name, text: pending.length === 1 ? `Run ${lead.name}` : 'Run code checks', checks: pending.map((check) => check.name) };
     }
-    if (needsSync(change) && !facts.synced) return { name: 'Sync', text: nextStepText(STAGES[STAGES.findIndex((item) => item.name === 'Sync')]!, change) };
+    if (needsSync(change) && !synced) return { name: 'Sync', text: nextStepText(STAGES[STAGES.findIndex((item) => item.name === 'Sync')]!, change) };
   }
   return { name: stage.name, text: nextStepText(stage, change) };
 }
@@ -714,6 +718,10 @@ export const stageFinished = (session: SessionSummary): boolean => {
   return kind !== 'running' && kind !== 'needs' && kind !== 'error' && kind !== 'interrupted';
 };
 
+/** A Sync session has finished: the change is past its code checks and a re-run Review, so Archive is next (the Checks strip still shows their real state). */
+export const hasSynced = (sessions: SessionSummary[]): boolean =>
+  sessions.some((session) => session.openspec?.stage === 'Sync' && stageFinished(session));
+
 /**
  * The Next button for what `nextAction` chose, from the stage buttons: it can start when its stage can, or, for
  * checks, when one of them can; otherwise it carries the first reason that one waits.
@@ -788,7 +796,7 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
       followUp: stageFollowUp(stage.name, change, counts.get(stage.name) ?? 0),
     };
   });
-  const synced = sessions.some((session) => session.openspec?.stage === 'Sync' && stageFinished(session));
+  const synced = hasSynced(sessions);
   const nextRaw = nextAction(change, { checks: checkStates, synced });
   const next: StageNext | null = nextRaw ? nextOf(nextRaw, actions) : null;
   const activity: StepActivity[] = [...stepActivity(items, change, stages)].map(([index, item]) => ({

@@ -331,8 +331,9 @@ export interface StageNext {
   enabled: boolean;
   waitText: string | null;
   /**
-   * Set when Next stands for the code checks that never ran or went out of date (they come before Sync and
-   * Archive): the names, in the order they run. Starting Next runs these as one check run, not the stage `name`.
+   * Set when Next stands for the code checks that never ran or went out of date (they come before Sync, and before
+   * Archive while the change still has to sync; once Sync has finished, Archive is next and `checks` is absent): the
+   * names, in the order they run. Starting Next runs these as one check run, not the stage `name`.
    */
   checks?: string[];
 }

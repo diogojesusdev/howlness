@@ -212,6 +212,14 @@ describe('Next: checks, then Sync, then Archive', () => {
     expect(nextAction({ step: 4, files: [{ id: 'verify', present: true }] })?.name).toBe('Archive');
   });
 
+  it('archives a synced change even when a check never ran or went out of date, and keeps the checks first without specs', () => {
+    const pending = [check('Code review', never), check('Code quality', stale)];
+    expect(nextAction(ready, { checks: pending, synced: true })).toEqual({ name: 'Archive', text: 'Archive the change' });
+    // A schema without specs never syncs: the checks still come before Archive.
+    const noSpecs: StageChange = { step: 4, files: [{ id: 'verify', present: true }] };
+    expect(nextAction(noSpecs, { checks: pending, synced: true })).toEqual({ name: 'Code review', text: 'Run code checks', checks: ['Code review', 'Code quality'] });
+  });
+
   it('verifies first, and the checks wait for the code: tasks left means Apply', () => {
     expect(nextAction({ step: 4, files: [] }, { checks: [check('Code review', never)] })?.name).toBe('Apply');
     expect(nextAction({ step: 3, tasks: { done: 1, total: 2 } }, { checks: [check('Code review', never)] })?.name).toBe('Apply');
@@ -229,6 +237,9 @@ describe('Next: checks, then Sync, then Archive', () => {
     expect(stageView(ready, [session('a', 'error')], STAGES, [], fine).next?.name).toBe('Sync');
     expect(stageView(ready, [session('b', 'running')], STAGES, [], fine).next).toMatchObject({ name: 'Sync', enabled: false });
     expect(stageView(ready, [session('c', 'idle')], STAGES, [], fine).next?.name).toBe('Archive');
+    const syncedPending = stageView(ready, [session('c', 'idle')], STAGES, [], [check('Code review', never), check('Code quality', never)]).next;
+    expect(syncedPending?.name).toBe('Archive');
+    expect(syncedPending?.checks).toBeUndefined();
   });
 });
 

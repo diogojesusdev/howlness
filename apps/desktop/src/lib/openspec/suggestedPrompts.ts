@@ -216,16 +216,20 @@ export function changeMasterSuggestions(input: {
     openPrReady ? { label: 'Open / update PR', prompt: 'Start Open PR to open or update the pull request for this change.', icon: 'git-pull-request' as const } : null,
   ];
 
-  // Ready to archive (verify written or schema has no verify step): the checks, then Sync, then Archive.
-  if (detail.next?.name === 'Archive' || detail.next?.name === 'Sync' || (!!detail.next?.checks && allTasksDone)) {
+  // Ready to archive (verify written or schema has no verify step): before Sync the checks, then Sync, then Archive;
+  // once Archive is next (Sync finished, or no Sync to do and no check due) the checks are behind the change.
+  const archiveNext = detail.next?.name === 'Archive';
+  if (archiveNext || detail.next?.name === 'Sync' || (!!detail.next?.checks && allTasksDone)) {
+    const archive: SuggestedPrompt | null = syncDone && archiveAction?.enabled && !archiveAction.running
+      ? { label: 'Archive change', prompt: 'Start the Archive stage to archive this change.', icon: 'archive' }
+      : null;
     return collect([
       ...urgent,
-      checksPrompt(),
+      archiveNext ? archive : null,
+      archiveNext ? null : checksPrompt(),
       mergePrompt,
       syncPrompt,
-      syncDone && archiveAction?.enabled && !archiveAction.running
-        ? { label: 'Archive change', prompt: 'Start the Archive stage to archive this change.', icon: 'archive' }
-        : null,
+      archiveNext ? null : archive,
       STATUS_UPDATE,
       ...extras,
       finished.length >= 2 ? { label: 'Archive finished sessions', prompt: 'Archive the finished stage sessions for this change.', icon: 'archive' } : null,

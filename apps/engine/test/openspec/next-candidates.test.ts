@@ -109,6 +109,28 @@ describe('next-step rule table', () => {
     expect(review).toEqual([]);
   });
 
+  it('puts Archive first with no check or Review step once Sync has finished, and keeps the checks before Sync', () => {
+    const detail = { next: { name: 'Archive', text: 'Archive the change', enabled: true, waitText: null } } as CandidateInput['detail'];
+    const synced = nextStepCandidates(input({
+      synced: true,
+      detail,
+      checks: [check('SonarQube', 'never'), check('E2E Validation', 'never'), check('Code Review', 'stale')],
+      invalidations: [fact('review', 'stale')],
+    }));
+    expect(synced.map((item) => [item.label, item.action.kind])).toEqual([['Archive change', 'openspec_next_stage']]);
+    // Archive cannot start yet: nothing is offered (the graph still shows Archive, not offered), never a check after Sync.
+    const blocked = nextStepCandidates(input({
+      synced: true,
+      detail: { next: { name: 'Archive', text: 'Archive the change', enabled: false, waitText: 'Archive is already running' } } as CandidateInput['detail'],
+      checks: [check('SonarQube', 'never')],
+      invalidations: [fact('review', 'stale')],
+    }));
+    expect(blocked).toEqual([]);
+    // Before Sync the pending checks lead and Archive is not offered.
+    const before = nextStepCandidates(input({ checks: [check('SonarQube', 'never'), check('E2E Validation', 'never')] }));
+    expect(before.map((item) => item.label)).toEqual(['Run SonarQube', 'Run E2E Validation']);
+  });
+
   it('moves on to the pull request, then Sync and Archive, once nothing is due', () => {
     const ready = nextStepCandidates(input({ checks: [check('Code Review', 'fresh')], invalidations: [fact('specs', 'fresh')] }));
     expect(ready.map((item) => item.label)).toEqual(['Open PR']);

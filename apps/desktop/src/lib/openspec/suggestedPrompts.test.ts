@@ -202,21 +202,56 @@ describe('changeMasterSuggestions', () => {
     expect(out.map((item) => item.label)).toEqual(['Verify the change', 'Status update', 'Run code checks']);
   });
 
-  it('proposes Archive when ready to archive, prioritising outdated checks first', () => {
+  it('proposes Archive first once it is next, offering no code check after Sync', () => {
     const out = changeMasterSuggestions({
       detail: makeDetail({
         label: 'Ready to archive',
         tasks: { done: 12, total: 12 },
         actions: [
+          makeAction({ name: 'Sync', step: 'Archive', enabled: true, lastRun: { sessionId: 's', at: '2026-01-01T00:00:00Z' } }),
           makeAction({ name: 'Archive', step: 'Archive', enabled: true }),
           makeAction({ name: 'Local env', step: 'Apply', enabled: true }),
         ],
-        next: { name: 'Archive', text: 'Archive', enabled: true, waitText: null },
+        next: { name: 'Archive', text: 'Archive the change', enabled: true, waitText: null },
       }),
-      checks: makeChecks([{ name: 'Code review', kind: 'fresh' }]),
+      checks: makeChecks([{ name: 'Code review', kind: 'never' }, { name: 'Code quality', kind: 'stale' }]),
       sessions: [],
     });
     expect(out.map((item) => item.label)).toEqual(['Archive change', 'Status update', 'Start Local env']);
+  });
+
+  it('offers no code check after Sync when Archive cannot start yet', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        label: 'Ready to archive',
+        tasks: { done: 12, total: 12 },
+        actions: [
+          makeAction({ name: 'Archive', step: 'Archive', enabled: false, running: { sessionId: 'a', state: 'running' } }),
+        ],
+        next: { name: 'Archive', text: 'Archive the change', enabled: false, waitText: 'Archive is already running' },
+      }),
+      checks: makeChecks([{ name: 'SonarQube', kind: 'never' }]),
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Status update']);
+  });
+
+  it('keeps the outdated checks before Sync and Archive while the change still has to sync', () => {
+    const out = changeMasterSuggestions({
+      detail: makeDetail({
+        label: 'Ready to archive',
+        tasks: { done: 12, total: 12 },
+        actions: [
+          makeAction({ name: 'Sync', step: 'Archive', enabled: true }),
+          makeAction({ name: 'Archive', step: 'Archive', enabled: false, waitText: 'Sync first' }),
+        ],
+        next: { name: 'Code review', text: 'Run code checks', enabled: true, waitText: null, checks: ['Code review'] },
+      }),
+      checks: makeChecks([{ name: 'Code review', kind: 'stale' }]),
+      repos: { repos: [] } as never,
+      sessions: [],
+    });
+    expect(out.map((item) => item.label)).toEqual(['Run Code review', 'Sync specs', 'Status update']);
   });
 
   it('surfaces failed and user-waiting sessions ahead of routine steps while capping at 5', () => {

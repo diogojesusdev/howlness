@@ -13,7 +13,7 @@ import { recentReport, recentReportEvents } from './report-gather.js';
 import { repoTargetKey, type TargetRepos } from './repos.js';
 import { changeRef, type StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
-import { stageFinished } from './stages.js';
+import { hasSynced, stageFinished } from './stages.js';
 
 /**
  * Reads what the pure invalidation and rule-table modules compare (file times, code changes, the repos' report) and
@@ -149,6 +149,7 @@ export async function changeNextSteps(sources: NextStepSources, scope: Scope, ro
     detail,
     checks: checks.checks,
     invalidations,
+    synced: hasSynced(detail.sessions),
     lastEvent: options.event ?? (report ? recentReportEvents(scope.id, detail.name)[0] ?? null : null),
   });
   return { change: detail.name, readAt: (options.now ?? new Date()).toISOString(), stage, invalidations, candidates, reposRead: !!report, detail, checks };
