@@ -25,7 +25,7 @@ import { shortEnvName } from './repoGroups';
  * the services used to sit inline on the repo's own line, where a repo with two
  * of them turned that line into a strip of eight glyphs.
  */
-let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all', repo = null, shown = '', quiet = false, targetsOnly = false }: {
+let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all', repo = null, shown = '', quiet = false, targetsOnly = false, incoming = null, passive = null }: {
   env: ChangeEnv;
   group: EnvGroup;
   featureEnv?: StageAction | null;
@@ -48,6 +48,10 @@ let { env, group: all, featureEnv = null, named = false, nameServices = false, m
   shortNames?: ReadonlyMap<string, string>;
   /** A detail that already names the calling repo: each link row names only its target, not `from → to`. */
   targetsOnly?: boolean;
+  /** Incoming links of the lane (by id): their rows name the caller (`from → to`), not only the target. */
+  incoming?: ReadonlySet<LocalEnvLink['id']> | null;
+  /** Links already listed with their controls in another open detail: shown without a second control. */
+  passive?: ReadonlySet<LocalEnvLink['id']> | null;
 } = $props();
 
 const remoteNames = $derived(new Set(all.services.filter((service) => service.remote).map((service) => service.name)));
@@ -103,6 +107,8 @@ const defaultOf = (row: Extract<LinkRow, { kind: 'choice' }>) => {
   return { value, via, key: via.key, on: !row.selected && row.current.endsWith(`= ${value}`) };
 };
 const fromOf = (row: LinkRow) => (row.kind === 'choice' ? row.from : row.link.from);
+const rowIncoming = (row: LinkRow): boolean => (row.kind === 'choice' ? row.targets.some((target) => !!incoming?.has(target.link.id)) : !!incoming?.has(row.link.id));
+const rowPassive = (row: LinkRow): boolean => (row.kind === 'choice' ? row.targets.every((target) => !!passive?.has(target.link.id)) : !!passive?.has(row.link.id));
 /** The links that start from a service drawn in this list hang under it; the rest (their service is elsewhere) stand alone, with both names. */
 const childrenOf = (name: string) => rows.filter((row) => fromOf(row) === name);
 const loose = $derived(part === 'all' ? rows.filter((row) => !group.services.some((service) => service.name === fromOf(row))) : rows);
@@ -120,30 +126,35 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
       <span class="os-env-linkname">
         <span class="os-env-name os-env-target">{attached ? shortEnvName(row.dependency, shortNames) : `${shortEnvName(row.from, shortNames)} → ${shortEnvName(row.dependency, shortNames)}`}</span>
       </span>
-      {#if !row.selected && !fallback?.on}<span class="os-env-chip" data-tip-immediate data-tip={row.current}>other</span>{/if}
-      <span class="grow"></span>
-      <!-- Compact picker: the current target on the row, the choices in a popover (was a row of tabs). -->
-      <Popover label={`Where ${row.from} sends its calls to ${row.dependency}`} align="end" class="os-link-pop">
-        {#snippet trigger({ open, toggle })}
-          <button type="button" class="os-link-pick" aria-haspopup="dialog" aria-expanded={open} disabled={!!env.busy} data-tip-immediate data-tip={row.current} onclick={toggle}>
-            {#if env.busy?.startsWith('link:')}<Spinner size={10} />{:else if row.selected?.local}<span class={`os-env-dot ${row.selected.local.status}`} aria-hidden="true"></span>{:else if row.selected}<Icon name="globe" size={10} />{/if}
-            {row.selected ? row.selected.label : fallback?.on ? 'default' : 'other'}<Icon name="chevron-down" size={10} />
-          </button>
-        {/snippet}
-        <div class="os-env-targets" role="group" aria-label={`Where ${row.from} sends its calls to ${row.dependency}`}>
-          {#each row.targets as target (target.link.id)}
-            <Tab variant="panel" immediate selected={row.selected === target} aria-pressed={row.selected === target} title={targetTip(target)} disabled={!!env.busy} onclick={() => choose(row, target)}>
-              {#if env.busy === `link:${target.link.id}`}<Spinner size={10} />{:else if target.local}<span class={`os-env-dot ${target.local.status}`} aria-hidden="true"></span>{:else}<Icon name="globe" size={10} />{/if}
-              {target.label}
-            </Tab>
-          {/each}
-          {#if fallback}
-            <Tab variant="panel" immediate selected={fallback.on} aria-pressed={fallback.on} title={`Not linked: ${fallback.key} = ${fallback.value}`} disabled={!!env.busy} onclick={() => { if (!fallback.on) env.toggle(fallback.via, 'unlink'); }}>
-              default
-            </Tab>
-          {/if}
-        </div>
-      </Popover>
+      {#if rowPassive(row)}
+        <span class="grow"></span>
+        <span class="os-env-linkstate" class:on={!!row.selected} data-tip-immediate data-tip={row.current}>{row.selected ? row.selected.label : fallback?.on ? 'default' : 'other'}</span>
+      {:else}
+        {#if !row.selected && !fallback?.on}<span class="os-env-chip" data-tip-immediate data-tip={row.current}>other</span>{/if}
+        <span class="grow"></span>
+        <!-- Compact picker: the current target on the row, the choices in a popover (was a row of tabs). -->
+        <Popover label={`Where ${row.from} sends its calls to ${row.dependency}`} align="end" class="os-link-pop">
+          {#snippet trigger({ open, toggle })}
+            <button type="button" class="os-link-pick" aria-haspopup="dialog" aria-expanded={open} disabled={!!env.busy} data-tip-immediate data-tip={row.current} onclick={toggle}>
+              {#if env.busy?.startsWith('link:')}<Spinner size={10} />{:else if row.selected?.local}<span class={`os-env-dot ${row.selected.local.status}`} aria-hidden="true"></span>{:else if row.selected}<Icon name="globe" size={10} />{/if}
+              {row.selected ? row.selected.label : fallback?.on ? 'default' : 'other'}<Icon name="chevron-down" size={10} />
+            </button>
+          {/snippet}
+          <div class="os-env-targets" role="group" aria-label={`Where ${row.from} sends its calls to ${row.dependency}`}>
+            {#each row.targets as target (target.link.id)}
+              <Tab variant="panel" immediate selected={row.selected === target} aria-pressed={row.selected === target} title={targetTip(target)} disabled={!!env.busy} onclick={() => choose(row, target)}>
+                {#if env.busy === `link:${target.link.id}`}<Spinner size={10} />{:else if target.local}<span class={`os-env-dot ${target.local.status}`} aria-hidden="true"></span>{:else}<Icon name="globe" size={10} />{/if}
+                {target.label}
+              </Tab>
+            {/each}
+            {#if fallback}
+              <Tab variant="panel" immediate selected={fallback.on} aria-pressed={fallback.on} title={`Not linked: ${fallback.key} = ${fallback.value}`} disabled={!!env.busy} onclick={() => { if (!fallback.on) env.toggle(fallback.via, 'unlink'); }}>
+                default
+              </Tab>
+            {/if}
+          </div>
+        </Popover>
+      {/if}
     </li>
   {:else}
     {@const link = row.link}
@@ -167,7 +178,9 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         <IconButton immediate icon="rotate-cw" bare class="os-env-retry" label={link.checkFailed ? 'Try reading the cluster again' : 'Read the cluster again'} disabled={!!env.busy && env.busy !== 'check'} busy={env.busy === 'check'} onclick={() => void env.act('check', { action: 'check' })} />
       {/if}
       <span class="grow"></span>
-      {#if link.cluster || toggles || (link.canToggle && link.status === 'linked')}
+      {#if rowPassive(row)}
+        <span class="os-env-linkstate" class:on={link.status === 'linked'} class:unknown={link.status === 'unknown'}>{link.status === 'linked' ? 'Linked' : link.status === 'unknown' ? 'Unknown' : 'Not linked'}</span>
+      {:else if link.cluster || toggles || (link.canToggle && link.status === 'linked')}
         <!-- One action for both environments: the same word, icon and states. A cluster link reviews its target first (LinkAction). -->
         <LinkAction {env} {link} working={featureWorking} />
       {:else if link.auto}
@@ -258,7 +271,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
     {/each}
     {/if}
     {#if part !== 'services'}
-      {#each loose as row (row.kind === 'choice' ? row.id : row.link.id)}{@render linkRow(row, targetsOnly)}{/each}
+      {#each loose as row (row.kind === 'choice' ? row.id : row.link.id)}{@render linkRow(row, targetsOnly && !rowIncoming(row))}{/each}
     {/if}
   </ul>
 {/if}

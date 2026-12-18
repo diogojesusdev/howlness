@@ -583,7 +583,11 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     <p class="ws-faint small">{only.repo} is not one of this change's repos any more.</p>
   {:else}
     {@const group = envShown ? groups.byRepo.get(target.name) ?? null : null}
-    {@const shown = group && only.links ? { ...group, services: [], links: group.links.filter((link) => only.links!.includes(link.id)) } : group}
+    {@const ownIds = new Set((group?.links ?? []).map((link) => link.id))}
+    {@const picked = only.links ? (envShown ? env.env!.links : []).filter((link) => only.links!.includes(link.id)) : []}
+    {@const shown = group && only.links ? { ...group, services: [], links: picked } : group}
+    {@const incoming = new Set(picked.filter((link) => !ownIds.has(link.id)).map((link) => link.id))}
+    {@const passive = new Set(only.passiveLinks ?? [])}
     <div class="os-repo os-repo-focus" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
       {#if only.show === 'head'}{@render repoHead(target)}{/if}
       {#if only.show === 'lane'}
@@ -592,7 +596,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {/if}
       {#if only.show === 'env' || only.show === 'rest'}
         {#if shown && (shown.services.length || shown.links.length)}
-          <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} repo={target.repo ?? target.name} shown={nameOf(target)} quiet={only.show === 'env'} targetsOnly={only.show === 'env'} />
+          <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} repo={target.repo ?? target.name} shown={nameOf(target)} quiet={only.show === 'env'} targetsOnly={only.show === 'env'} {incoming} {passive} />
         {:else if only.show === 'env'}
           <p class="ws-faint small">{envShown ? 'No service or link of this repo in env.json.' : 'No environment yet: run Local env (in the Apply menu) to describe how this repo runs.'}</p>
         {/if}

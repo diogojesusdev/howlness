@@ -93,5 +93,9 @@
 /* The word on a link's button is its state: green when linked. */
 .os-env-link .os-env-linkbtn { flex: none; }
 .os-env-link .os-env-linkbtn.on { color: var(--ok); }
+/* A link already listed with its controls in another open detail keeps its state word here, without a second control. */
+.os-env-linkstate { flex: none; padding: 2px 4px; font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; color: var(--muted); }
+.os-env-linkstate.on { color: var(--ok); }
+.os-env-linkstate.unknown { color: var(--warn); }
 .os-cluster-result { flex: 1 0 100%; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .os-cluster-result.warn { color: var(--warn); }

@@ -25,7 +25,7 @@ import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
 import { fetchEnv, envSession } from './envApi';
-import { linkDotId, linkPairInput, linkPairLabel, type LinkDot, type LinkDotRef } from './linkFlow';
+import { linkDotId, linkDotOf, linkPairInput, linkPairLabel, type LinkDot, type LinkDotRef } from './linkFlow';
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
 import {
@@ -353,6 +353,35 @@ const openDetails = $derived.by(() => {
   return out;
 });
 let anchor = $state<number | null>(null);
+
+/** The link ids a lane's open detail lists: its Link dot, a drawn line between lanes, or the repo's own env rows. */
+function linkIdsShown(laneName: string, id: string): Array<LocalEnvStatus['links'][number]['id']> {
+  const lane = graph?.lanes.find((item) => item.name === laneName);
+  if (!lane) return [];
+  const dot = linkDotOf(id);
+  if (dot && dot.lane === laneName) return lane.linkIds[dot.env];
+  const line = graph!.lanes.flatMap((item) => item.links).find((item) => item.id === id);
+  if (line) return line.ids;
+  if (id === repoId(laneName)) {
+    const incoming = new Set([...lane.incomingIds.local, ...lane.incomingIds.k8s]);
+    return [...lane.linkIds.local, ...lane.linkIds.k8s].filter((linkId) => !incoming.has(linkId));
+  }
+  return [];
+}
+/** Incoming links of this lane another lane's open detail already shows with its controls: listed here without a second control. */
+function passiveLinksFor(laneName: string, id: string): Array<LocalEnvStatus['links'][number]['id']> {
+  const lane = graph?.lanes.find((item) => item.name === laneName);
+  const dot = linkDotOf(id);
+  if (!lane || !dot || dot.lane !== laneName) return [];
+  const incoming = lane.incomingIds[dot.env];
+  if (!incoming.length) return [];
+  const elsewhere = new Set<string>();
+  for (const [otherLane, otherId] of Object.entries(openDetails)) {
+    if (otherLane === laneName) continue;
+    for (const linkId of linkIdsShown(otherLane, otherId)) elsewhere.add(String(linkId));
+  }
+  return incoming.filter((linkId) => elsewhere.has(String(linkId)));
+}
 
 type Zoom = {
   /** The picked item this panel describes (a node, a lane, a link line, a related PR or the track row). */
@@ -710,7 +739,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {/if}
 </div>
 
-{#snippet stepDetail(z: Zoom, slot: string, detail: ChangeDetail, floating = true)}
+{#snippet stepDetail(z: Zoom, slot: string, detail: ChangeDetail, floating = true, passive: Array<LocalEnvStatus['links'][number]['id']> = [])}
   {#if z}
     {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id), menuStagesOf(z.id))}
     {@const ready = items.filter((entry) => !entry.disabled)}
@@ -795,8 +824,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         {:else if z.body === 'related'}
           {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}
         {:else if z.body !== 'none'}
+          {@const focus = passive.length ? { ...z.body.code, passiveLinks: passive } : z.body.code}
           {#key `${scopeId}\n${detail.name}\n${z.id}`}
-            <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={z.body.code} hues={laneHues} allEnvs bind:mode={codeMode} />
+            <ChangeRepos {scopeId} change={detail.name} {featureEnv} {focus} hues={laneHues} allEnvs bind:mode={codeMode} />
           {/key}
         {/if}
       </div>
@@ -811,7 +841,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 
 {#snippet laneStepDetail(lane: { lane: GraphLane; index: number; id: string })}
   {@const inner = zoomOf(lane.id)}
-  {#if inner && detail}{@render stepDetail(inner, lane.lane.name, detail, false)}{/if}
+  {#if inner && detail}{@render stepDetail(inner, lane.lane.name, detail, false, passiveLinksFor(lane.lane.name, lane.id))}{/if}
 {/snippet}
 
 {#if artifact && detail}

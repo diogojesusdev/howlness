@@ -98,7 +98,7 @@ export interface GraphNode {
   actions: GraphAction[];
   /** The code checks nested in this step (Apply only), in the order they run. */
   checks: GraphCheck[];
-  /** The environment of a Link dot (the Link column stacks Local over K8S): both carry their own state and line. */
+  /** The environment of a Link dot (the Link column stacks Local Svc over K8S Svc): both carry their own state and line. */
   linkEnv?: LinkEnv;
   /** The state word when the generic one does not fit (a Link dot reads linked / not linked / unknown). */
   word?: string;
@@ -108,7 +108,7 @@ export interface GraphNode {
 export type LinkEnv = 'local' | 'k8s';
 /** Local first, K8S second: the order the two Link dots stack in. */
 export const LINK_ENV_ORDER: readonly LinkEnv[] = ['local', 'k8s'];
-export const LINK_ENV_LABEL: Record<LinkEnv, string> = { local: 'Local', k8s: 'K8S' };
+export const LINK_ENV_LABEL: Record<LinkEnv, string> = { local: 'Local Svc', k8s: 'K8S Svc' };
 
 /** Which environment a link belongs to: a cluster setting (or a remote feature service) is K8S, everything else local. */
 export const linkEnv = (link: Pick<LocalEnvLink, 'type' | 'toRemote'>): LinkEnv => (link.type === 'configmap' || link.toRemote ? 'k8s' : 'local');
@@ -138,8 +138,10 @@ export interface GraphLane {
   nodes: GraphNode[];
   /** The drawn links to other lanes, one per target lane and environment (local ↔ local, k8s ↔ k8s). */
   links: GraphLink[];
-  /** Per environment, the env links (by id) that start from this repo's services: the rows of its two Link dots. */
+  /** Per environment, the env links (by id) the lane's Link dot covers: its own outgoing links plus incoming ones, once each. */
   linkIds: Record<LinkEnv, Array<LocalEnvStatus['links'][number]['id']>>;
+  /** Per environment, the incoming links (by id) that point at this repo's services from another repo or service. */
+  incomingIds: Record<LinkEnv, Array<LocalEnvStatus['links'][number]['id']>>;
 }
 
 /**
@@ -463,19 +465,20 @@ const linkStateOf = (links: readonly LocalEnvLink[]): GraphState => {
   return 'todo';
 };
 
-/** One Link dot: the lane's links of one environment (the Link column stacks Local over K8S, each with its own state). */
-function linkNode(lane: string, env: LinkEnv, own: readonly LocalEnvLink[]): GraphNode {
+/** One Link dot: every link of one environment that touches this lane, outgoing or incoming (the Link column stacks
+ * Local Svc over K8S Svc, each with its own state). */
+function linkNode(lane: string, env: LinkEnv, links: readonly LocalEnvLink[]): GraphNode {
   const id = `${lane}:Link:${env}`;
   const label = LINK_ENV_LABEL[env];
   // Linking and unlinking are the env rows of the picked step (and of the drawn line), not buttons of the dot.
   const show: GraphAction[] = [];
-  const extra = { linkEnv: env, word: linkStateWord(linkStateOf(own)) };
-  if (!own.length) return node(id, label, 'todo', `No ${env === 'local' ? 'local' : 'K8S'} link of this repo.`, show, extra);
-  const state = linkStateOf(own);
-  const names = own.map((link) => `${link.from} → ${link.to}`).join(', ');
+  const extra = { linkEnv: env, word: linkStateWord(linkStateOf(links)) };
+  if (!links.length) return node(id, label, 'todo', `No ${env === 'local' ? 'local' : 'K8S'} link of this repo.`, show, extra);
+  const state = linkStateOf(links);
+  const names = links.map((link) => `${link.from} → ${link.to}`).join(', ');
   if (state === 'done') return node(id, label, 'done', `Linked: ${names}.`, show, extra);
   if (state === 'current') return node(id, label, 'current', `Could not read every link: ${names}.`, show, extra);
-  return node(id, label, 'todo', `Not linked: ${own.filter((link) => link.status !== 'linked').map((link) => `${link.from} → ${link.to}`).join(', ')}.`, show, extra);
+  return node(id, label, 'todo', `Not linked: ${links.filter((link) => link.status !== 'linked').map((link) => `${link.from} → ${link.to}`).join(', ')}.`, show, extra);
 }
 
 /**
@@ -569,15 +572,29 @@ function mergeNode(lane: string, target: TargetRepo | null, repo: ReportRepo | n
 interface GraphLinks {
   /** Per lane, the links that start from one of its services (all environments). */
   own: Map<string, LocalEnvLink[]>;
+  /** Per lane, the links from another repo or service that point at one of its services (all environments). */
+  incoming: Map<string, LocalEnvLink[]>;
   /** Per lane, the links to another lane: one entry per target lane and environment (local ↔ local, k8s ↔ k8s). */
   between: Map<string, GraphLink[]>;
 }
 
 function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined): GraphLinks {
   const own = new Map<string, LocalEnvLink[]>();
+  const incoming = new Map<string, LocalEnvLink[]>();
   const between = new Map<string, GraphLink[]>();
-  if (!env) return { own, between };
+  if (!env) return { own, incoming, between };
   const groups = groupEnv(targets, env.services, env.links);
+  // Which lane each service belongs to, so a link's target lane is matched the same way as its target service.
+  const serviceLane = new Map<string, string | null>();
+  for (const service of env.services) serviceLane.set(service.name.toLowerCase(), repoOfService(service, targets)?.name ?? null);
+  const laneOfTarget = (link: LocalEnvLink): string | null => {
+    const name = link.to.toLowerCase();
+    return serviceLane.has(name) ? serviceLane.get(name) ?? null : repoOfService({ name: link.to, repo: null }, targets)?.name ?? null;
+  };
+  const laneOfSource = (link: LocalEnvLink): string | null => {
+    const name = link.from.toLowerCase();
+    return serviceLane.has(name) ? serviceLane.get(name) ?? null : repoOfService({ name: link.from, repo: link.repo }, targets)?.name ?? null;
+  };
   for (const [name, group] of groups.byRepo) {
     const links = group.links.filter((link) => !link.auto);
     if (!links.length) continue;
@@ -585,11 +602,10 @@ function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined):
     // Per target lane, its links split by environment: each becomes its own line to the matching dot of that lane.
     const to = new Map<string, Map<LinkEnv, LocalEnvLink[]>>();
     for (const link of links) {
-      const service = env.services.find((item) => item.name.toLowerCase() === link.to.toLowerCase());
-      const target = service ? repoOfService(service, targets) : repoOfService({ name: link.to, repo: null }, targets);
-      if (!target || target.name === name) continue;
-      const byEnv = to.get(target.name) ?? new Map<LinkEnv, LocalEnvLink[]>();
-      to.set(target.name, byEnv);
+      const target = laneOfTarget(link);
+      if (!target || target === name) continue;
+      const byEnv = to.get(target) ?? new Map<LinkEnv, LocalEnvLink[]>();
+      to.set(target, byEnv);
       const key = linkEnv(link);
       byEnv.set(key, [...(byEnv.get(key) ?? []), link]);
     }
@@ -603,7 +619,16 @@ function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined):
     }
     between.set(name, lines);
   }
-  return { own, between };
+  // Incoming links: another lane's (or an unmatched service's) link to a service of this lane. A repo's own link to its
+  // own service stays with its outgoing links, never listed twice.
+  for (const link of env.links) {
+    if (link.auto) continue;
+    const source = laneOfSource(link);
+    const target = laneOfTarget(link);
+    if (!target || target === source) continue;
+    incoming.set(target, [...(incoming.get(target) ?? []), link]);
+  }
+  return { own, incoming, between };
 }
 
 export function changeGraph(input: GraphInput): ChangeGraph {
@@ -623,12 +648,19 @@ export function changeGraph(input: GraphInput): ChangeGraph {
     const pr = prNode(name, target, repo, openPr);
     const ci = ciNode(name, repo);
     const own = links.own.get(name) ?? [];
+    const inLinks = links.incoming.get(name) ?? [];
     const byEnv: Record<LinkEnv, LocalEnvLink[]> = { local: [], k8s: [] };
-    for (const link of own) byEnv[linkEnv(link)].push(link);
+    const incomingByEnv: Record<LinkEnv, LocalEnvLink[]> = { local: [], k8s: [] };
+    for (const link of inLinks) incomingByEnv[linkEnv(link)].push(link);
+    for (const link of [...own, ...inLinks]) {
+      const key = linkEnv(link);
+      if (!byEnv[key].some((item) => item.id === link.id)) byEnv[key].push(link);
+    }
     return {
       name,
       links: links.between.get(name) ?? [],
       linkIds: { local: byEnv.local.map((link) => link.id), k8s: byEnv.k8s.map((link) => link.id) },
+      incomingIds: { local: incomingByEnv.local.map((link) => link.id), k8s: incomingByEnv.k8s.map((link) => link.id) },
       nodes: [
         commitNode(name, target, repo, apply),
         pushNode(name, repo, openPr),

@@ -96,7 +96,7 @@ the thing being read get emphasis.
   and a picked finished dot stays green under its primary ring.
 - **A service link is made by dragging from one Link dot to another.** In OpenSpec Overview, hovering a lane's Link
   dot shows the hint "Drag onto another lane's dot to link" and lights up the dots it can link to with the primary ring
-  (a Local dot only targets other lanes' local services, a K8S dot only their cluster ones); the rings clear when the
+  (a Local Svc dot only targets other lanes' local services, a K8S Svc dot only their cluster ones); the rings clear when the
   pointer leaves. Dragging from the source dot past a few pixels draws the dashed preview line following the pointer,
   and releasing on a valid target dot opens one small popover at the source dot: `shortName(from) → shortName(to)`,
   Start / Cancel. Releasing anywhere else cancels with no popover. Enter starts, Esc and a click away close the
@@ -137,10 +137,13 @@ the thing being read get emphasis.
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it
   twice": repeating the row costs height and reads as a second, separate repo.
 - **A repo's Link step is one dot per environment, and its detail names each thing once.** In OpenSpec Overview the
-  Link column stacks a Local dot over a K8S dot, each with its own state word (linked / not linked / unknown), tooltip
-  and drawn line to the matching dot of the linked lane (solid green linked, dashed muted not linked, amber unknown).
-  Picking one shows only that environment's link rows, naming each target once and keeping its actions, live and
-  cluster result; an environment with no link says so in one sentence instead of repeating what a row already says.
+  Link column stacks a Local Svc dot over a K8S Svc dot, each with its own state word (linked / not linked / unknown),
+  tooltip and drawn line to the matching dot of the linked lane (solid green linked, dashed muted not linked, amber
+  unknown); a lane's link line runs from dot to dot around the lane heads in a gutter beside them, never behind a head,
+  and its dot and detail cover the links that start from it and the incoming ones that point at it (an incoming row
+  names its caller, e.g. planning-ui → aggregator). Picking one shows only that environment's link rows, naming each
+  thing once and keeping its actions, live and cluster result; an environment with no link says so in one sentence
+  instead of repeating what a row already says.
 - **Change-wide steps live on the trunk; a lane keeps only its repo's own steps.** In OpenSpec Overview, Apply and
   Update Specs act on every repo, so they are slightly larger trunk dots between Review and Sync; lanes carry Commit,
   Push, PR, CI, Link and Merge only. A step detail goes straight to its actions and checks: it never restates the

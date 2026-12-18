@@ -19,6 +19,8 @@ export type CodeFocus =
      * `head` is the repo's line alone, the lane box of a repo whose env.json says nothing.
      */
     show: 'env' | 'pr' | 'lane' | 'rest' | 'head';
-    /** Only these links of its env (by id): the line the graph draws between two branches. */
+    /** Only these links (by id): the rows a lane's Link dot or the line the graph draws between two branches shows. */
     links?: Array<LocalEnvLink['id']>;
+    /** Links already shown with their controls in another lane's open detail: listed for context, without a second control. */
+    passiveLinks?: Array<LocalEnvLink['id']>;
   };
