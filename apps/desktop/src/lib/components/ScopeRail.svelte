@@ -1562,7 +1562,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* A workspace and everything in it (its orchestrator, change masters, sessions) are set apart by the space between the
      blocks and one hairline, not by a tint: colour is left to the states that ask for it (hover, selection, unread). */
   .hz-scope-node { padding-bottom: 3px; }
-  .hz-scope-node + .hz-scope-node { padding-top: 4px; border-top: 1px solid var(--border); }
+  .hz-scope-node + .hz-scope-node { padding-top: 3px; border-top: 1px solid var(--border); }
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. */
   .hz-group { list-style: none; margin-top: 3px; }

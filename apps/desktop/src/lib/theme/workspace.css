@@ -491,6 +491,10 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-result-link:hover { border-color: var(--primary); }
 .ws-earlier-head { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .ws-launched { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0 0 2px 4px; padding-left: 10px; --launched-line: rgba(240, 169, 59, 0.6); }
+/* A change master's launched rows read as the change group's ordinary session rows: no guide line, no stub and no
+   gutter. The stage order (and a follow-up stage one step in) still says which stage a row follows. */
+.ws-launched.lead-master { margin-left: 10px; padding-left: 0; }
+.ws-launched.lead-master .ws-launched-row::before, .ws-launched.lead-master .ws-launched-row::after { content: none; }
 .ws-launched-row { position: relative; min-width: 0; }
 .ws-launched-row::before { content: ""; position: absolute; left: -10px; top: -1px; bottom: -1px; width: 2px; background: var(--launched-line); }
 .ws-launched-row::after { content: ""; position: absolute; left: -10px; top: 50%; width: 8px; height: 2px; background: var(--launched-line); }
@@ -545,7 +549,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-card.ws-lead.selected.needs { border-color: var(--warn); background: #1e1a10; }
 .ws-lead-name { color: var(--lead-text); }
 .ws-launched.lead-orchestrator { --launched-line: color-mix(in srgb, var(--lead-orchestrator) 70%, transparent); }
-.ws-launched.lead-master { --launched-line: color-mix(in srgb, var(--lead-master) 70%, transparent); }
 .ws-stage-tag.ws-lead-tag { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 65%, transparent); background: color-mix(in srgb, var(--lead-orchestrator) 14%, transparent); }
 .ws-stage-tag.ws-lead-tag.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 65%, transparent); background: color-mix(in srgb, var(--lead-master) 14%, transparent); }
 .ws-clear-confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 6px; border: 1px solid var(--error); background: #181113; }
@@ -1297,7 +1300,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 6px; min-width: 0; min-height: 0; padding: 6px 8px 8px; }
 .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; }
 .hz-scopes { gap: 6px; grid-template-columns: minmax(0, 1fr); }
-.hz-scope-list { list-style: none; margin: 0; padding: 1px 0; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.hz-scope-list { list-style: none; margin: 0; padding: 1px 0; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .hz-scope-row { min-width: 0; display: flex; align-items: stretch; border: 1px solid var(--border-strong); background: var(--surface-panel); position: relative; }
 .hz-scope-row:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transparent); }
 .hz-scope-row:active { cursor: grabbing; }
@@ -1309,7 +1312,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 }
 .hz-scope-row.drop-before::after { top: -3px; }
 .hz-scope-row.drop-after::after { bottom: -3px; }
-.hz-scope { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px 7px; color: inherit; text-decoration: none; background: transparent; border: 0; cursor: pointer; text-align: left; font: inherit; }
+.hz-scope { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 2px 7px; color: inherit; text-decoration: none; background: transparent; border: 0; cursor: pointer; text-align: left; font: inherit; }
 .hz-scope-menu { flex: none; display: flex; }
 .hz-scope-input { flex: 1; min-width: 0; padding: 3px 6px; font: inherit; font-size: 13px; font-weight: 600; color: inherit; background: var(--surface-panel); border: 1px solid var(--primary); border-radius: 0; }
 /* the ··· stays out of the way until the row is hovered or focused (or its menu is open); it keeps its place, so nothing shifts */
