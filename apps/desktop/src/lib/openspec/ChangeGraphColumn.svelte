@@ -21,6 +21,7 @@ import {
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
 import { changeOf } from './changeOf';
+import { changeLinks } from './changeLinks';
 import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
@@ -190,6 +191,8 @@ $effect(() => {
 });
 
 const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env, checks, related }) : null);
+/** The header's icon links: the change's Jira issue and the specs repo's pull request, each only when it exists. */
+const headerLinks = $derived(changeLinks({ change: detail?.id ?? change ?? '', jiraBase: store.app?.settings.jiraBaseUrl ?? null, specsPr: repos?.store.pr ?? null }));
 const nextChoices = $derived.by(() => {
   if (!detail) return [];
   const choices = graphNextChoices(next, detail);
@@ -492,6 +495,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
     <div class="cg-top">
       <div class="cg-title">
         <div class="cg-title-row">
+          {#each headerLinks as link (link.icon)}
+            <IconButton immediate quiet size="sm" class="cg-title-link" icon={link.icon} label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
+          {/each}
           <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
           {#if questions.length > 0}
             <!-- Clarify's questions and answers, at rest as OpenSpec progress had them on its Propose row: the chat gives
@@ -718,6 +724,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-graph { min-width: 0; padding-top: 0; border-top: 0; }
   .cg-title { display: grid; gap: 4px; min-width: 0; }
   .cg-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+  /* The Jira and specs-PR links sit just before the change name, quiet header icons beside the title. */
+  .cg-title-row :global(.cg-title-link) { flex: none; }
+  .cg-title-row :global(.cg-title-link + .cg-title-link) { margin-left: -4px; }
   .cg-archived-checks { padding: 0 10px; }
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; }
   .cg-next-lead, .cg-next :global(.cg-next-alt), .cg-next-why { flex: none; }

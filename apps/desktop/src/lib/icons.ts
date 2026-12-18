@@ -125,6 +125,7 @@ import {
 } from '@lucide/svelte';
 import GithubMark from './components/GithubMark.svelte';
 import CopilotMark from './components/CopilotMark.svelte';
+import JiraMark from './components/JiraMark.svelte';
 
 export const ICONS = {
   activity: Activity,
@@ -188,6 +189,8 @@ export const ICONS = {
   copilot: CopilotMark,
   /** Open something on GitHub (the pull request of a repo). */
   github: GithubMark,
+  /** The Jira issue of a thing (a change named after its key). */
+  jira: JiraMark,
   globe: Globe,
   /** The handle that drags a row into another place in its list (a queued prompt). */
   grip: GripVertical,
