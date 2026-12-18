@@ -7,9 +7,10 @@ import type { EnvGroup } from './repoGroups';
 /**
  * What is environment-wide in the Code section, under its header: the services and
  * links that match no repo ("Other services"), hints and the env.json problems.
- * Linking two services is the graph's own flow (a Link dot and its target dot, or
- * the "Link to…" chips in a Link dot's detail), not a form here. The controls
- * (Start all, Find deployment, Read cluster) live in the Code header.
+ * Linking two services is the graph's own flow (drag a Link dot onto another
+ * lane's target dot, then confirm in the popover at the source dot), not a form
+ * here. The controls (Start all, Find deployment, Read cluster) live in the
+ * Code header.
  */
 let { env, other, showOther = false, featureEnv = null, mode = null, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; showOther?: boolean; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; shortNames?: ReadonlyMap<string, string> } = $props();
 

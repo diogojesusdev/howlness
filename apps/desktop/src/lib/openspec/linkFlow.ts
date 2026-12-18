@@ -1,9 +1,12 @@
 import type { LinkEnv } from './changeGraph';
 
 /**
- * The graph's "link two services" flow: which Link dot is the source, which dots of the other lanes are its targets, and
- * the request the confirm popover sends. Pure (no store, no DOM), so the matching and the payload are unit-tested.
+ * The graph's "link two services" flow: which Link dots a source dot can link to, what the hover hint says, and the
+ * request the confirm popover sends. Pure (no store, no DOM), so the matching and the payload are unit-tested.
  */
+
+/** The hint a Link dot shows on hover: linking is drag-and-drop only. */
+export const LINK_DRAG_HINT = "Drag onto another lane's dot to link";
 
 /** One Link dot of a lane: the lane's local services or its cluster (K8S) ones. */
 export interface LinkDotRef {

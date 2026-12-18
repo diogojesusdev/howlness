@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkTargetsOf, type LinkDot } from './linkFlow';
+import { LINK_DRAG_HINT, linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkTargetsOf, type LinkDot } from './linkFlow';
 
 const dots: LinkDot[] = [
   { lane: 'equipment-planning-ui', env: 'local', service: 'equipment-planning-ui', label: 'planning-ui' },
@@ -26,6 +26,10 @@ describe('link dots', () => {
     // A lane never links to itself, and a lane with no service of that environment is no target.
     expect(linkTargetsOf({ lane: 'equipment-aggregator', env: 'local' }, dots).map((dot) => dot.lane)).toEqual(['equipment-planning-ui']);
     expect(linkTargetsOf({ lane: 'equipment-planning-ui', env: 'local' }, dots.filter((dot) => dot.lane !== 'equipment-aggregator'))).toEqual([]);
+  });
+
+  it('hints that a link is made by dragging from one dot to another', () => {
+    expect(LINK_DRAG_HINT).toBe("Drag onto another lane's dot to link");
   });
 
   it('sends the link-services payload with the services\' own names', () => {

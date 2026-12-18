@@ -25,7 +25,7 @@ import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
 import { fetchEnv, envSession } from './envApi';
-import { linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
+import { linkDotId, linkPairInput, linkPairLabel, type LinkDot, type LinkDotRef } from './linkFlow';
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
 import {
@@ -219,9 +219,7 @@ function repoLabel(name: string): string {
 /** Each branch's colour, the same one its repo row carries in the Code list. */
 const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, laneHue(index)])));
 
-// ---- Linking two services from the graph: pick a Link dot, then its target dot, then confirm in the popover at the dot. ----
-/** The Link dot picking a target (its lane and environment). */
-let linkPick = $state<LinkDotRef | null>(null);
+// ---- Linking two services from the graph: drag a Link dot onto a target dot, then confirm in the popover at the dot. ----
 /** The pair whose confirm popover is open. */
 let linkConfirm = $state<{ from: LinkDot; to: LinkDot } | null>(null);
 /** The pair being started (or just started): its preview line shows it is working until the link lands or its session ends. */
@@ -244,13 +242,11 @@ const linkDots = $derived.by((): LinkDot[] => {
   return dots;
 });
 const dotOf = (ref: LinkDotRef | null): LinkDot | null => (ref ? linkDots.find((dot) => linkDotId(dot) === linkDotId(ref)) ?? null : null);
-const linkTargets = $derived(linkPick ? new Set(linkTargetsOf(linkPick, linkDots).map(linkDotId)) : null);
 const linkLine = $derived(linkConfirm ? { from: linkConfirm.from, to: linkConfirm.to } : linkRunning ? { from: linkRunning.from, to: linkRunning.to } : null);
 
-// The pick, the popover and the running pair belong to the change they were made for.
+// The popover and the running pair belong to the change they were made for.
 $effect(() => {
   void detailId;
-  linkPick = null;
   linkConfirm = null;
   linkRunning = null;
 });
@@ -267,24 +263,14 @@ $effect(() => {
   if (session && session.state !== 'running' && session.state !== 'needs') linkRunning = null;
 });
 
-function pickLink(dot: LinkDotRef): void {
-  const id = linkDotId(dot);
-  if (linkPick && linkDotId(linkPick) === id) { cancelLink(); return; }
-  // Open the dot's detail (where the pick's one line lives), unless it is already the picked step: picking is a toggle.
-  if (!selectedIds.has(id)) pick(id);
-  linkConfirm = null;
-  linkPick = dot;
-}
-/** Opens the confirm popover for a source dot and a target dot (a clicked target, a dropped drag or a "Link to…" chip). */
+/** Opens the confirm popover for the pair a drag was dropped on. */
 function confirmLink(from: LinkDotRef, to: LinkDotRef): void {
   const source = dotOf(from);
   const target = dotOf(to);
   if (!source || !target) return;
-  linkPick = null;
   linkConfirm = { from: source, to: target };
 }
 function cancelLink(): void {
-  linkPick = null;
   linkConfirm = null;
 }
 /** The popover asks to be focused when it opens, so Esc and Enter work at once and Tab walks its controls. */
@@ -292,15 +278,15 @@ function focusPop(node: HTMLElement): void {
   node.focus();
 }
 function windowKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape' || (!linkPick && !linkConfirm)) return;
+  if (event.key !== 'Escape' || !linkConfirm) return;
   event.preventDefault();
   cancelLink();
 }
-/** A click anywhere but a Link dot or the popover closes the pick (Esc does the same). */
+/** A click anywhere but the confirm popover closes it (Esc does the same). */
 function windowPointerDown(event: PointerEvent): void {
-  if (!linkPick && !linkConfirm) return;
+  if (!linkConfirm) return;
   const el = event.target as Element | null;
-  if (el?.closest('.cg-link-dot, .cg-link-pop')) return;
+  if (el?.closest('.cg-link-pop')) return;
   cancelLink();
 }
 async function startLink(): Promise<void> {
@@ -703,8 +689,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                 <ChangeGraph {graph} selected={selectedIds} active={activeId} openDetails={openDetails} laneDetail={laneStepDetail}
                   openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor
                   laneHead={laneCode} lanesWithEnv={envRowsShown}
-                  {linkPick} {linkTargets} {linkLine} linkRunning={!!linkRunning} {linkConfirm} {linkPopover}
-                  onLinkPick={pickLink} onLinkTarget={(dot) => { if (linkPick) confirmLink(linkPick, dot); }} onLinkCancel={cancelLink} />
+                  {linkDots} {linkLine} linkRunning={!!linkRunning} {linkConfirm} {linkPopover} onLinkConfirm={confirmLink} />
                 {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
               </div>
             {/snippet}
@@ -730,11 +715,6 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
     {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id), menuStagesOf(z.id))}
     {@const ready = items.filter((entry) => !entry.disabled)}
     {@const waiting = items.filter((entry) => entry.disabled)}
-    {@const pickedDot = linkDotOf(z.id)}
-    {@const picking = !!pickedDot && !!linkPick && linkDotId(linkPick) === z.id}
-    {@const dotTargets = pickedDot ? linkTargetsOf(pickedDot, linkDots) : []}
-    {@const dotLinked = pickedDot ? (graph?.lanes.find((lane) => lane.name === pickedDot.lane)?.linkIds[pickedDot.env].length ?? 0) : 0}
-    {@const pickedDotService = dotOf(pickedDot)?.label ?? ''}
     <!-- The step panel: a z on the picked item. Its head is the step rail's row; its pointer sits under the item. -->
     <section class="cg-zoom" class:cg-inline={!floating} aria-label={`${z.where}: ${z.label}`}>
       {#if floating && anchor !== null}<span class="cg-caret" style:left={`${Math.max(6, anchor - 14)}px`} aria-hidden="true"></span>{/if}
@@ -756,9 +736,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         </li>
       </ol>
       <div class="cg-zoom-body">
-        <!-- The Apply detail goes straight to its actions and Checks: the prose stays in the dot's tooltip. A Link dot being
-             picked says in one line what to do next instead of repeating its state. -->
-        {#if z.text && z.body !== 'apply' && !picking}<p class="cg-text">{z.text}</p>{/if}
+        <!-- The Apply detail goes straight to its actions and Checks: the prose stays in the dot's tooltip. -->
+        {#if z.text && z.body !== 'apply'}<p class="cg-text">{z.text}</p>{/if}
         {#if ready.length}
           <div class="cg-actions">
             {#each ready as entry (entry.key)}
@@ -786,19 +765,6 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               </li>
             {/each}
           </ul>
-        {/if}
-        {#if picking && pickedDot}
-          <p class="cg-link-hint" role="status">Pick what it calls: click a highlighted {LINK_ENV_LABEL[pickedDot.env]} dot on another lane. <button type="button" class="os-link small" onclick={cancelLink}>Cancel</button></p>
-        {:else if pickedDot && !dotLinked && dotTargets.length}
-          <!-- Nothing linked from this repo's services yet: the keyboard path and the fallback to pick a target here. -->
-          <div class="cg-link-to" role="group" aria-label="Link to another repo's service">
-            <span class="ws-faint small">Link to…</span>
-            {#each dotTargets as target (target.lane)}
-              <button type="button" class="hl-chip cg-link-chip" data-tip-immediate data-tip={`Link ${pickedDotService} → ${target.label}, on another lane's ${LINK_ENV_LABEL[target.env]} dot`} onclick={() => confirmLink(pickedDot, target)}>
-                <span class="os-env-dot" aria-hidden="true"></span>{target.label}
-              </button>
-            {/each}
-          </div>
         {/if}
         {#if z.step === 'Archive'}<QuickArchive {scopeId} {detail} bind:asking={quickArchive} />{/if}
 
@@ -913,13 +879,6 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
     font-size: 0.6875rem; line-height: 1.15; align-items: center; justify-content: center;
   }
   .cg-actions .ws-next-btn { padding: 0 8px; }
-  /* Linking from a Link dot: one short hint while picking, then (when nothing is linked yet) a quiet row of target chips. */
-  .cg-link-hint { margin: 0; font-size: 0.6875rem; line-height: 1.4; color: var(--primary-text); overflow-wrap: anywhere; }
-  .cg-link-to { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
-  .cg-link-to > .ws-faint { flex: none; }
-  /* A clickable chip: the kit's hl-chip look on a real button, with its env dot before the service name. */
-  .cg-link-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: 0.6875rem; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-  .cg-link-chip:hover, .cg-link-chip:focus-visible { border-color: var(--primary); color: var(--primary-text); background: color-mix(in srgb, var(--primary) 12%, transparent); }
   /* The confirm popover (drawn by ChangeGraph at the source dot): the pair's names, Start/Cancel. */
   .cg-link-form { display: grid; gap: 6px; outline: 0; }
   .cg-link-pair { margin: 0; font-size: 0.75rem; font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
