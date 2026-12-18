@@ -30,11 +30,18 @@ export function modelBackend(reference: string | null | undefined): BackendId {
 
 const own = (value: object | null | undefined, key: string): boolean => !!value && Object.prototype.hasOwnProperty.call(value, key);
 
+/** Whether a model reference belongs to `backend`. The fake-mode `mock` provider stands in for either PI backend. */
+export function modelBelongsTo(reference: string | null | undefined, backend: BackendId): boolean {
+  if (!reference) return false;
+  if (reference.startsWith('mock/')) return backend === 'openrouter' || backend === 'deepseek';
+  return modelBackend(reference) === backend;
+}
+
 /** A model reference only when it is non-empty and belongs to `backend`. */
 function modelFor(reference: unknown, backend: BackendId): string | null {
   if (typeof reference !== 'string') return null;
   const value = reference.trim();
-  return value && modelBackend(value) === backend ? value : null;
+  return value && modelBelongsTo(value, backend) ? value : null;
 }
 
 /** The valid context fields of a choice, or null when it carries none. */
@@ -151,7 +158,7 @@ export function updateBackendRunbookGenerator(
 /** One stage choice, only when its model (if any) belongs to `backend`. */
 function choiceFor(choice: OpenSpecStageChoice | null | undefined, backend: BackendId): OpenSpecStageChoice | undefined {
   if (!choice) return undefined;
-  if (typeof choice.model === 'string' && choice.model.trim() && modelBackend(choice.model) !== backend) return undefined;
+  if (typeof choice.model === 'string' && choice.model.trim() && !modelBelongsTo(choice.model, backend)) return undefined;
   return choice;
 }
 
@@ -220,7 +227,7 @@ export function stageDefaultsFor(settings: GlobalSettingsSource | null | undefin
     const out: Partial<OpenSpecStageDefaults> = {};
     for (const key of ['strong', 'normal'] as const) {
       const tier = stored[key];
-      if (tier && (!tier.model || modelBackend(tier.model) === backend)) out[key] = tier as OpenSpecStageTier;
+      if (tier && (!tier.model || modelBelongsTo(tier.model, backend))) out[key] = tier as OpenSpecStageTier;
     }
     return out;
   }
@@ -229,7 +236,7 @@ export function stageDefaultsFor(settings: GlobalSettingsSource | null | undefin
   const out: Partial<OpenSpecStageDefaults> = {};
   for (const key of ['strong', 'normal'] as const) {
     const tier = legacy[key];
-    if (tier && (!tier.model || modelBackend(tier.model) === backend)) out[key] = tier as OpenSpecStageTier;
+    if (tier && (!tier.model || modelBelongsTo(tier.model, backend))) out[key] = tier as OpenSpecStageTier;
   }
   return out;
 }

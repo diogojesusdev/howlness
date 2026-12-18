@@ -78,6 +78,10 @@ describe('per-backend Settings picks', () => {
     const settings = { defaults: { openrouter: { model: 'copilot/gpt-5', thinking: 'low' } } };
     expect(backendDefaults(settings, 'openrouter')).toEqual({ model: null, thinking: 'low', context: null });
     expect(backendDefaults(settings, 'copilot')).toEqual({ model: null, thinking: null, context: null });
+    // The fake-mode mock provider stands in for either PI backend, but never for Copilot.
+    const mock = { defaults: { deepseek: { model: 'mock/mock-alt' }, copilot: { model: 'mock/mock-alt' } } };
+    expect(backendDefaults(mock, 'deepseek').model).toBe('mock/mock-alt');
+    expect(backendDefaults(mock, 'copilot').model).toBeNull();
   });
 
   it('writes one backend without touching the other, seeding from the legacy pick on first write', () => {
