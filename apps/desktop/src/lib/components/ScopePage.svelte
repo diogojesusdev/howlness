@@ -486,8 +486,8 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     <Tab class="hz-tab" selected={tab === 'source'} aria-label="Source control" data-label="Source control" aria-description={warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined} onclick={() => store.pickScopeView('source')}>
       <Icon name="git-branch" size={15} />
       {#each warnings as warning (warning.icon)}
-        <span class="scm-warning" class:ci={warning.tone === 'err'} title={warning.label} aria-hidden="true">
-          <Icon name={warning.icon} size={13} />
+        <span class="scm-warning" class:ci={warning.tone === 'err'} data-tip={warning.label} aria-hidden="true">
+          <Icon name={warning.icon} size={11} />
         </span>
       {/each}
     </Tab>

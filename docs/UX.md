@@ -170,6 +170,10 @@ the thing being read get emphasis.
   overlay carries a quiet two-part switch (Runbook | env.json) beside its subtitle, shows the chosen file in the same
   editable body with its own Save and its own unsaved state, and keeps the other file's draft while you look, asking
   once on close if either is unsaved. Never a second dialog for the sibling file.
+- **An overlay scrolls its document, never the modal.** A modal (a runbook, a log, an artifact) is a fixed frame: its
+  head and the file's own head (path, unsaved mark, Save) stay put, and the document inside is the one scroller — the
+  code area for a text file, the rendered surface for Markdown. A wheel anywhere over the overlay, including the
+  header, padding or gutter, scrolls that document; the frame itself never scrolls and nested scrollers never chain.
 - **A log opens over the chat, never instead of it.** Reading a history — a change's Clarify questions and
   answers, a pull request's comments — is a modal over the page (centred, its own header with the copy and close
   actions, the list scrolling inside), so the session the question came from stays behind it and is still there
@@ -223,6 +227,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   optional-stage switches serve every OpenSpec workspace from the **Stages Configuration** card; there is no
   per-folder / library split. The workspace's OpenSpec artifacts tab keeps only files (no Validate / Settings / Memory
   tools): validation lives in the same Settings tab, and a workspace's memories stay in its own Memories tab.
+- **A tab's warnings tuck under its icon.** The workspace Source control tab's marks (uncommitted, unpushed, open
+  comments…) are smaller than the tab's own icon, sit low right beside it and close together, never growing the
+  tab's height or pushing its neighbours. The tab's description lists them all and each mark has its own tooltip.
 
 ## 5. Big, honest click targets
 

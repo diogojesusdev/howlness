@@ -382,7 +382,8 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .hz-tabs .hz-tab:hover, .hz-tabs .hz-tab:focus-visible { color: var(--text); background: transparent; }
 .hz-tabs .hz-tab.active { background: transparent; color: var(--accent); border-bottom-color: var(--primary); }
 .hz-tabs .hz-tab .ws-tab-badge { position: absolute; top: -2px; right: -2px; margin: 0; min-width: 14px; padding: 0 3px; font-size: 10px; line-height: 13px; background: var(--surface-solid); }
-.hz-tabs .hz-tab .scm-warning { margin-left: 3px; }
+/* The Source control tab's warnings are small marks tucked under the branch icon, beside each other: not a second row of tab-sized icons. */
+.hz-tabs .hz-tab .scm-warning { align-self: flex-end; margin: 0 0 -2px -4px; }
 .hz-tabs-more { margin-left: auto; display: inline-flex; align-items: stretch; gap: 2px; }
 .hz-tabs-more .hz-more { position: relative; }
 .hz-more-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }

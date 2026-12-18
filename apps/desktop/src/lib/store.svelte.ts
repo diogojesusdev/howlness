@@ -76,6 +76,7 @@ import { drawnAttachments, keepPending, leftQueue, optimisticRowId, pendingClien
 import { isUnread, markSeen, markUnread, sameSeen, SeenCache, writeSeen, type SessionsSeen } from './sessionsSeen';
 import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
+import { isVisibleSession, sessionReturn, visitSession, type SessionPlace } from './sessionReturn';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { focusOwner, focusRequest, readFocusRequests, recordFocus, withoutFocus, writeFocusRequests, type FocusRequests } from './artifactFocus';
 import { ChatCache } from './chatCache';
@@ -192,6 +193,11 @@ class Store {
   scopeRailSelection: ScopeRailSelection = 'expand';
   #railWorkspaceRequest: { id: string } | null = null;
   sessionId = $state<string | null>(null);
+  /**
+   * The sessions the user was in, newest first: deleting or archiving the open session returns to the previous one
+   * (see `sessionReturn`), so the user is never left on an empty "Loading…" pane.
+   */
+  #sessionHistory: SessionPlace[] = [];
   /**
    * One-step "came from" record: set only when a session card (Related sessions or an in-reply session link) opens
    * another session, never by the rail or other navigation, which clear it.
@@ -1434,6 +1440,8 @@ class Store {
     this.stageDraft = null;
     if (!id) {
       this.draft = null;
+      // Nothing is open here: do not remember a session that may be gone when the workspace is opened again.
+      if (this.scopeId) localStorage.removeItem(`howlness.session.${this.scopeId}`);
       this.resetChat();
       return;
     }
@@ -1442,6 +1450,7 @@ class Store {
     // A hook's session has no row in the rail: it is not the one to come back to when the scope is opened again.
     if (this.scopeId && !this.session(id)?.hookRun) localStorage.setItem(`howlness.session.${this.scopeId}`, id);
     const session = this.session(id);
+    if (session && isVisibleSession(session)) this.#sessionHistory = visitSession(this.#sessionHistory, { id, scopeId: session.scopeId });
     if (session) {
       this.picks = {
         presetId: session.presetId ?? 'default',
@@ -2365,16 +2374,20 @@ class Store {
     await api.post(`/api/sessions/${id}/rename`, { title });
     await this.refreshState();
   }
+  /** Opens the session the user was in before `removed` (else the workspace's most recently active one), or none. */
+  async #returnAfter(removed: string[]): Promise<void> {
+    const next = sessionReturn({ history: this.#sessionHistory, removed, sessions: this.app?.sessions ?? [], scopeId: this.scopeId });
+    if (next) await this.openSession(next.scopeId, next.id);
+    else await this.selectSession(null);
+  }
+
   async archiveSession(id: string, archived: boolean): Promise<void> {
     const worktree = archived ? this.session(id)?.worktree ?? null : null;
     await api.post(`/api/sessions/${id}/archive`, { archived });
     await this.refreshState();
     // A request to focus something in a session the user put away can never be honoured the way it was asked.
     if (archived) this.dropFocus(id);
-    if (archived && this.sessionId === id) {
-      const next = this.workSessions[0] ?? this.orchestrator ?? null;
-      await this.selectSession(next?.id ?? null);
-    }
+    if (archived && this.sessionId === id) await this.#returnAfter([id]);
     // MAI's rule: archiving a worktree session offers to remove its worktree, with the same safety check.
     if (worktree && window.confirm('Remove its worktree from disk too? Only when nothing is uncommitted and every commit is on the remote; the branch and the chat stay.')) {
       await this.removeWorktree(id);
@@ -2401,8 +2414,7 @@ class Store {
     }
     await this.refreshState();
     if (this.sessionId && unique.includes(this.sessionId)) {
-      const next = this.workSessions[0] ?? this.orchestrator ?? null;
-      await this.selectSession(next?.id ?? null);
+      await this.#returnAfter(unique);
     }
     return archived;
   }
@@ -2441,7 +2453,8 @@ class Store {
     if (unique.length === 0) return;
     for (const id of unique) await api.del(`/api/sessions/${id}`);
     for (const id of unique) this.dropFocus(id);
-    if (this.sessionId && unique.includes(this.sessionId)) await this.selectSession(null);
+    // The sessions are already gone on the engine; the state still lists them, so pick the next open before reloading.
+    if (this.sessionId && unique.includes(this.sessionId)) await this.#returnAfter(unique);
     for (const id of unique) this.#chats.delete(id);
     await this.refreshState();
   }

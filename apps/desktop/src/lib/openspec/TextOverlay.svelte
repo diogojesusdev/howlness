@@ -44,12 +44,31 @@ function show(next: View): void {
   view = next;
   if (next === 'env' && !manifest?.loading && (!manifest || manifest.error)) void onManifest?.();
 }
+
+/**
+ * One scroller: the shown document. A wheel anywhere over the overlay (its head, the body's padding,
+ * the gutter or the file itself) scrolls the file, never the modal.
+ */
+function onWheel(event: WheelEvent): void {
+  if (event.defaultPrevented || event.ctrlKey) return;
+  const modal = event.currentTarget as HTMLElement;
+  const target = event.target instanceof Element ? event.target : null;
+  const shown = (el: HTMLElement) => el.getClientRects().length > 0;
+  // The shown file's own scroller (its text area or Markdown surface), or the pane holding a read-only text.
+  const scroller = [...modal.querySelectorAll<HTMLElement>('.os-doc-pane .ce-text, .os-doc-pane .os-md-surface')].find(shown)
+    ?? [...modal.querySelectorAll<HTMLElement>('.os-doc-pane')].find(shown);
+  if (!scroller || (target && scroller.contains(target))) return;
+  if (scroller.scrollHeight <= scroller.clientHeight && scroller.scrollWidth <= scroller.clientWidth) return;
+  event.preventDefault();
+  scroller.scrollTop += event.deltaY;
+  scroller.scrollLeft += event.deltaX;
+}
 </script>
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
 
 <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-  <div class="hl-modal os-dialog os-artifact-overlay" role="dialog" aria-modal="true" aria-label={title} use:fileFind={{ key: title, content: '.hl-modal-body' }}>
+  <div class="hl-modal os-dialog os-artifact-overlay os-doc-overlay" role="dialog" aria-modal="true" aria-label={title} use:fileFind={{ key: title, content: '.hl-modal-body' }} onwheel={onWheel}>
     <header class="hl-modal-head">
       <Icon name="file-text" size={14} />
       <h2>{title}{#if subtitle} <span class="os-id">{subtitle}{#if edit && view === 'env'} · env.json{/if}</span>{/if}</h2>
@@ -65,15 +84,15 @@ function show(next: View): void {
     </header>
     <div class="hl-modal-body">
       {#if loading}
-        <p class="ws-faint small"><Spinner size={11} /> Reading…</p>
+        <div class="os-doc-pane"><p class="ws-faint small"><Spinner size={11} /> Reading…</p></div>
       {:else if error}
-        <div class="os-banner err" role="alert">{error}</div>
+        <div class="os-doc-pane"><div class="os-banner err" role="alert">{error}</div></div>
       {:else if edit}
         <!-- Both files stay mounted so a draft in one survives a look at the other; only the shown one takes the room. -->
-        <div style:display={view === 'runbook' ? null : 'none'}>
+        <div class="os-doc-pane" style:display={view === 'runbook' ? null : 'none'}>
           <ArtifactDoc doc={{ path: title, text, etag: edit.etag, editable: true }} {markdown} saver={edit.save} onConflict={edit.reload} onDirty={(value) => (unsavedRunbook = value)} />
         </div>
-        <div style:display={view === 'env' ? null : 'none'}>
+        <div class="os-doc-pane" style:display={view === 'env' ? null : 'none'}>
           {#if manifest?.loading || (!manifest && view === 'env')}
             <p class="ws-faint small"><Spinner size={11} /> Reading env.json…</p>
           {:else if manifest?.error}
@@ -83,9 +102,9 @@ function show(next: View): void {
           {/if}
         </div>
       {:else if markdown}
-        <Markdown {text} />
+        <div class="os-doc-pane"><Markdown {text} /></div>
       {:else}
-        <pre class="os-log-text">{text}</pre>
+        <div class="os-doc-pane"><pre class="os-log-text">{text}</pre></div>
       {/if}
     </div>
   </div>
