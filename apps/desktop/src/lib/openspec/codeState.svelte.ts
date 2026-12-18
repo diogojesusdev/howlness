@@ -1,7 +1,7 @@
 import type { ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalEnvLink, LocalEnvService, LocalEnvSessionInput, LocalEnvStatus, PrCodeWindow } from '@howlness/protocol';
 import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import { clusterLink, envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
+import { clusterLink, envAction, envSession, fetchEnv, fetchManifest, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveManifest, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
 import { ENV_LABEL, linkSubject, regenerateRunbookPrompt, runbookSubject } from './repoRunbook';
 import { regenerateLinkPrompt } from './linkAction';
 
@@ -30,10 +30,18 @@ export const clusterKey = (link: LocalEnvLink): string => JSON.stringify([link.i
  */
 export const ENV_POLL_MS = 20_000;
 
+/** env.json beside a runbook, as the overlay's env.json view edits it: its text, the version it started from, and its load state. */
+export type EnvManifestDoc = { text: string; etag: string; loading: boolean; error: string | null };
+
 export type EnvDoc = {
   title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null; etag?: string; runbook?: boolean;
   /** A repo's runbook of one environment: which repo, its checkout, and where the text came from (its own file, or not written yet). */
   repo?: string; worktree?: string | null; runbookEnv?: RunbookEnv; source?: 'repo' | 'new';
+  /**
+   * The env.json beside this runbook, once the overlay asked for it: the same file for the change's own runbook and
+   * every repo's runbook (env.json is one per change env folder).
+   */
+  manifest?: EnvManifestDoc | null;
 };
 
 export class ChangeEnv {
@@ -232,6 +240,30 @@ export class ChangeEnv {
     }
     void this.#openDoc(title, change, true, () => fetchRepoRunbook(this.#scopeId, change, repo, env)).then(() => { if (this.doc?.title === title) this.doc = { ...this.doc, source: 'repo', ...meta }; });
   }
+
+  /** Reads env.json for the runbook overlay's env.json view (the change's env folder holds the one file). */
+  loadManifest = async (): Promise<void> => {
+    const change = this.#change;
+    const doc = this.doc;
+    if (!change || !doc?.runbook) return;
+    this.doc = { ...doc, manifest: { text: '', etag: '', loading: true, error: null } };
+    try {
+      const result = await fetchManifest(this.#scopeId, change);
+      if (this.doc?.runbook) this.doc = { ...this.doc, manifest: { text: result.text, etag: result.etag, loading: false, error: null } };
+    } catch (failure) {
+      if (this.doc?.runbook) this.doc = { ...this.doc, manifest: { text: '', etag: '', loading: false, error: message(failure) } };
+    }
+  };
+
+  /** Saves env.json from the runbook overlay; the env is read again so the Code rows follow the edit at once. */
+  saveManifestDoc = async (text: string, etag: string, force: boolean): Promise<{ etag: string }> => {
+    const change = this.#change;
+    if (!change) throw new Error('No change is open');
+    const result = await saveManifest(this.#scopeId, change, text, etag, force);
+    if (this.doc?.manifest) this.doc = { ...this.doc, manifest: { ...this.doc.manifest, text, etag: result.etag, loading: false, error: null } };
+    void this.load();
+    return result;
+  };
 
   /** Saves the runbook the overlay is editing. */
   saveRunbook = async (text: string, etag: string, force: boolean): Promise<{ etag: string }> => {

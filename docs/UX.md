@@ -129,6 +129,10 @@ the thing being read get emphasis.
 - **A prompt that starts a session is edited in that session's composer, never in a modal.** The engine composes it,
   the composer holds it, and the user edits and sends it there; a dialog that exists only to edit the prompt is a
   second composer. A check or stage that offers "Edit prompt first" opens the draft composer, not a form.
+- **The files of one folder share one modal.** A runbook and the env.json it describes are the same folder's files: the
+  overlay carries a quiet two-part switch (Runbook | env.json) beside its subtitle, shows the chosen file in the same
+  editable body with its own Save and its own unsaved state, and keeps the other file's draft while you look, asking
+  once on close if either is unsaved. Never a second dialog for the sibling file.
 - **A log opens over the chat, never instead of it.** Reading a history — a change's Clarify questions and
   answers, a pull request's comments — is a modal over the page (centred, its own header with the copy and close
   actions, the list scrolling inside), so the session the question came from stays behind it and is still there

@@ -67,6 +67,16 @@ export async function saveRepoRunbook(scopeId: string, change: string, repo: str
   return api.put<{ etag: string }>(repoRunbookUrl(scopeId, change, repo, env), { text, etag: etag || undefined, force });
 }
 
+/** The change's env.json (the manifest of its env folder), as text with its version, for the runbook's env.json view. */
+export async function fetchManifest(scopeId: string, change: string): Promise<{ text: string; at: string; path: string; etag: string }> {
+  return api.get<{ text: string; at: string; path: string; etag: string }>(`${changeBase(scopeId, change)}/env/manifest`);
+}
+
+/** Saves env.json; the engine validates it with the reader the app uses (400 with the reason) and a 409 says it changed on disk. */
+export async function saveManifest(scopeId: string, change: string, text: string, etag: string, force: boolean): Promise<{ etag: string }> {
+  return api.put<{ etag: string }>(`${changeBase(scopeId, change)}/env/manifest`, { text, etag, force });
+}
+
 export async function fetchServiceLog(scopeId: string, change: string, service: string): Promise<{ text: string; path: string }> {
   return api.get<{ text: string; path: string }>(`${changeBase(scopeId, change)}/env/log?service=${encodeURIComponent(service)}`);
 }

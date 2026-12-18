@@ -157,6 +157,45 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     fs.rmSync(path.join(envDir, 'RUNBOOK.md'));
   }, 60_000);
 
+  it('reads and saves the change\'s env.json as text, with the runbook\'s etag rules and the app\'s own validation', async () => {
+    const url = `${base()}/changes/harden-auth/env/manifest`;
+    const file = path.join(envDir, 'env.json');
+    // Its own env.json, so the test does not depend on the order the others run in.
+    fs.mkdirSync(envDir, { recursive: true });
+    const before = JSON.stringify({ services: [{ name: 'api', repo: 'acme/specs', port: 8081 }], links: [] }, null, 2);
+    fs.writeFileSync(file, before);
+    const read = await harness.api<{ text: string; etag: string; path: string }>('GET', url);
+    expect(read).toMatchObject({ text: before, path: file });
+    expect(read.etag).toBeTruthy();
+
+    // A malformed file is refused with the reader's reason, and what is on disk stays as it was.
+    await expect(harness.api('PUT', url, { text: '{"services": [}', etag: read.etag })).rejects.toThrow(/400/);
+    await expect(harness.api('PUT', url, { text: '{"services": [}', etag: read.etag })).rejects.toThrow(/env\.json is not valid/);
+    await expect(harness.api('PUT', url, { text: '{"services": "nope"}', etag: read.etag })).rejects.toThrow(/400/);
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+
+    // A save with the current etag writes the text, returns its new etag, and the status reads the saved services.
+    const next = JSON.stringify({ ...JSON.parse(before), services: [...JSON.parse(before).services.filter((service: { name: string }) => service.name === 'api'), { name: 'added', port: 8123 }] }, null, 2);
+    const saved = await harness.api<{ etag: string }>('PUT', url, { text: next, etag: read.etag });
+    expect(saved.etag).not.toBe(read.etag);
+    expect(fs.readFileSync(file, 'utf8')).toBe(next);
+    expect((await env()).services.map((service) => service.name)).toContain('added');
+
+    // Someone else wrote it meanwhile: a stale etag is a 409, force overwrites.
+    fs.writeFileSync(file, before);
+    await expect(harness.api('PUT', url, { text: next, etag: saved.etag })).rejects.toThrow(/409/);
+    await harness.api('PUT', url, { text: next, etag: saved.etag, force: true });
+    expect(fs.readFileSync(file, 'utf8')).toBe(next);
+
+    // Missing (no env.json yet) and too large are told apart from a conflict.
+    fs.rmSync(file);
+    await expect(harness.api('GET', url)).rejects.toThrow(/404/);
+    await expect(harness.api('PUT', url, { text: next, etag: saved.etag })).rejects.toThrow(/404/);
+    await harness.api('PUT', url, { text: next });
+    await expect(harness.api('PUT', url, { text: `{"pad":"${'x'.repeat(512 * 1024)}"}`, etag: saved.etag, force: true })).rejects.toThrow(/413/);
+    fs.writeFileSync(file, before);
+  }, 60_000);
+
   it('Code review gets the change\'s review folder; the reviews route lists and reads what it wrote', async () => {
     const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Code review`, {});
     const folder = path.join(harness.dataDir, 'openspec', 'reviews', scope.id, 'harden-auth');

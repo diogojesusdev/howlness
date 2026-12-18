@@ -748,7 +748,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 
 {#if env.doc}
   <TextOverlay title={env.doc.title} subtitle={env.doc.subtitle} text={env.doc.text} markdown={env.doc.markdown} loading={env.doc.loading} error={env.doc.error}
-    edit={env.doc.runbook && env.doc.etag !== undefined ? { etag: env.doc.etag, save: env.saveRunbook, reload: env.reloadRunbook } : null} onClose={() => (env.doc = null)}>
+    edit={env.doc.runbook && env.doc.etag !== undefined ? { etag: env.doc.etag, save: env.saveRunbook, reload: env.reloadRunbook } : null}
+    manifest={env.doc.runbook ? env.doc.manifest ?? null : null} onManifest={env.loadManifest} saveManifest={env.saveManifestDoc} onClose={() => (env.doc = null)}>
     {#snippet actions()}
       {#if env.doc?.repo && !env.doc.loading}
         <Button immediate size="sm" icon="sparkles" title="Opens a new session with a prompt to write this runbook: you edit it before it is sent" onclick={() => env.regenerateRunbook()}>Regenerate with AI</Button>

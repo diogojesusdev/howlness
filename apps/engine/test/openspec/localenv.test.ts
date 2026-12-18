@@ -9,6 +9,7 @@ import {
   linkState,
   localEnvText,
   netstatPids,
+  parseManifest,
   portOpen,
   readSetting,
   resolveInside,
@@ -316,5 +317,20 @@ describe('LocalEnvs.act: only what env.json says, only where it may', () => {
     await expect(envs().act('k', dir, checkouts, { action: 'link', link: 2, from: 'api', to: 'ui' })).rejects.toThrow(/env\.json itself/);
     await expect(envs().act('k', dir, checkouts, { action: 'link', link: 3, from: 'ft-ui', to: 'ft-api' })).rejects.toThrow(/approved Feature env cluster action/);
     await expect(envs().act('k', dir, checkouts, { action: 'unlink', link: 1, from: 'ui', to: 'api' })).rejects.toThrow(/no value to go back to/);
+  });
+});
+
+describe('parseManifest', () => {
+  it('reads an env.json the app accepts (a BOM is fine), and refuses one it could not read with the reason', () => {
+    const good = parseManifest('\uFEFF{"services":[{"name":"api","port":8081}],"links":[]}');
+    expect(good.error).toBeNull();
+    expect(good.manifest?.services[0]).toMatchObject({ name: 'api', port: 8081 });
+    const bad = parseManifest('{"services": [}');
+    expect(bad.manifest).toBeNull();
+    expect(bad.error).toMatch(/^env\.json is not valid: /);
+    // The schema's own refusal comes through as the reason too.
+    const wrong = parseManifest('{"services":"nope"}');
+    expect(wrong.manifest).toBeNull();
+    expect(wrong.error).toMatch(/^env\.json is not valid: /);
   });
 });

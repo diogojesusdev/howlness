@@ -184,6 +184,18 @@ export function cleanManifest(data: unknown): EnvManifest {
 }
 
 /** env.json and the runbooks of an env folder: the cleaned manifest, or why there is none. `runbooks` are the repos with their own file. */
+/**
+ * Whether `text` is an env.json the app will read: the manifest it parses to, or the reason it is refused — the same
+ * words `readManifest` shows. A file that fails this is never written back over the good one.
+ */
+export function parseManifest(text: string): { manifest: EnvManifest; error: null } | { manifest: null; error: string } {
+  try {
+    return { manifest: cleanManifest(JSON.parse(text.replace(/^\uFEFF/, ''))), error: null };
+  } catch (error) {
+    return { manifest: null, error: `${MANIFEST} is not valid: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
 export async function readManifest(dir: string): Promise<{ manifest: EnvManifest | null; error: string | null; runbook: boolean; runbooks: string[]; k8sRunbooks: string[] }> {
   const runbook = await fs.stat(path.join(dir, RUNBOOK)).then((stat) => stat.isFile(), () => false);
   const [runbooks, k8sRunbooks] = await Promise.all([listRepoRunbooks(dir, 'local'), listRepoRunbooks(dir, 'k8s')]);
@@ -195,11 +207,8 @@ export async function readManifest(dir: string): Promise<{ manifest: EnvManifest
   } catch {
     return { manifest: null, error: null, runbook, runbooks, k8sRunbooks };
   }
-  try {
-    return { manifest: cleanManifest(JSON.parse(raw.replace(/^\uFEFF/, ''))), error: null, runbook, runbooks, k8sRunbooks };
-  } catch (error) {
-    return { manifest: null, error: `${MANIFEST} is not valid: ${error instanceof Error ? error.message : String(error)}`, runbook, runbooks, k8sRunbooks };
-  }
+  const parsed = parseManifest(raw);
+  return { manifest: parsed.manifest, error: parsed.error, runbook, runbooks, k8sRunbooks };
 }
 
 /** `{env folder}/runbooks/<repo>.<env>.md`, or null when the repo name leaves no safe file name. */

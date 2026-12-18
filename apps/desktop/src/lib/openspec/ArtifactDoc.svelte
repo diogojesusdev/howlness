@@ -136,7 +136,7 @@ async function save(force = false) {
     conflict = /changed on disk/i.test(message);
     error = message;
     // Load the version on disk so "load theirs" shows what is really there.
-    if (conflict) await (scopeId ? onConflict?.() : openspec.refresh());
+    if (conflict) await (onConflict ? onConflict() : openspec.refresh());
   } finally {
     saving = false;
   }

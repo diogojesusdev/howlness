@@ -26,7 +26,7 @@ import { changeDetail, etagOf } from './changes.js';
 import { readCodeWindow } from './code-window.js';
 import type { OpenSpecDetector } from './detect.js';
 import { FEATURE_ENV_STAGE } from './feature-env.js';
-import { localEnvText, readManifest, repoRunbookFile, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
+import { localEnvText, MANIFEST, parseManifest, readManifest, repoRunbookFile, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
 import { linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remote-env.js';
 import type { ClusterLinkSource, ClusterLinks } from './cluster-links.js';
 import { KubeRefusal } from './feature-kube.js';
@@ -267,6 +267,40 @@ export function registerEnvRoutes(server: ApiServer, deps: {
         throw new HttpError(409, 'This runbook changed on disk since it was opened. Reload it to see the new version.');
       }
       await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, input.text, 'utf8');
+      return { etag: etagOf(input.text) };
+    })
+    // The change's env.json (the manifest of `{env folder}/env.json`), as text for the editor: the same etag, conflict
+    // and size rules as the runbooks. A save is judged by the app's own reader, so a file it cannot read never lands.
+    .get(`${BASE}/changes/:change/env/manifest`, async ({ params }): Promise<{ text: string; at: string; path: string; etag: string }> => {
+      const { scope, root } = rootOf(params.id!);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      const file = path.join(deps.runner.envFolder(scope.id, files.name), MANIFEST);
+      const stat = await fs.stat(file).catch(() => null);
+      if (!stat?.isFile()) throw new HttpError(404, 'There is no env.json yet: the Local env stage writes it.');
+      if (stat.size > MAX_RUNBOOK) throw new HttpError(413, 'env.json is too large to show');
+      const text = await fs.readFile(file, 'utf8');
+      return { text, at: stat.mtime.toISOString(), path: file, etag: etagOf(text) };
+    })
+    .put(`${BASE}/changes/:change/env/manifest`, async ({ params, body }): Promise<{ etag: string }> => {
+      const input = jsonBody<{ text?: unknown; etag?: unknown; force?: unknown }>(body);
+      if (typeof input.text !== 'string') throw new HttpError(400, 'text is required');
+      if (input.text.length > MAX_RUNBOOK) throw new HttpError(413, 'env.json is too large');
+      const { scope, root } = rootOf(params.id!);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      if (files.archived) throw new HttpError(409, 'The change is archived.');
+      const dir = deps.runner.envFolder(scope.id, files.name);
+      const file = path.join(dir, MANIFEST);
+      const current = await fs.readFile(file, 'utf8').catch(() => null);
+      if (current === null) {
+        if (input.etag) throw new HttpError(404, 'env.json is gone: reload to see what is on disk.');
+      } else if (input.force !== true && input.etag !== etagOf(current)) {
+        throw new HttpError(409, 'env.json changed on disk since it was opened. Reload it to see the new version.');
+      }
+      // The app's reader is the judge: a malformed file is refused with its reason, and the one on disk stays as it was.
+      const parsed = parseManifest(input.text);
+      if (!parsed.manifest) throw new HttpError(400, parsed.error);
+      await fs.mkdir(dir, { recursive: true });
       await fs.writeFile(file, input.text, 'utf8');
       return { etag: etagOf(input.text) };
     })
