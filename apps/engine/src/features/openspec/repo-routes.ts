@@ -11,6 +11,7 @@ import { openTarget } from '../../open-target.js';
 import { readTextFile } from '../../files.js';
 import { findInCodeRoots, type CodeRoot } from './code-files.js';
 import { readProposalRepoCandidates, readRepoCandidates } from './repo-candidates.js';
+import { localDispatchableWorkflows } from './workflows.js';
 
 const BASE = '/api/scopes/:id/openspec';
 /** gh is asked once per change for the list: keep a big store from fanning out forever. */
@@ -47,12 +48,12 @@ export function registerRepoRoutes(server: ApiServer, deps: {
   /** gh's own line for a refusal, with no token in it. */
   const ghLine = (error: unknown): string => (error instanceof Error ? error.message.split('\n').map((line) => line.trim()).find(Boolean) ?? 'gh failed' : String(error));
 
-  /** The GitHub repo behind a change's repo row (`name`), or a 409 when it has none. */
-  const deployTargetOf = async (scope: Scope, root: string, files: Awaited<ReturnType<typeof changeDetail>>, name: string | null): Promise<{ host: string; repo: string; branch: string }> => {
+  /** The GitHub repo behind a change's repo row (`name`), or a 409 when it has none, and its local checkout when one exists. */
+  const deployTargetOf = async (scope: Scope, root: string, files: Awaited<ReturnType<typeof changeDetail>>, name: string | null): Promise<{ host: string; repo: string; branch: string; dir: string | null }> => {
     const resolved = await deps.repos.resolve(scope, root, changeRef(root, files), { prs: false });
     const row = resolved.repos.find((item) => (item.name === name || item.repo === name) && item.host && item.repo);
     if (!row?.host || !row.repo) throw new HttpError(409, 'This repo has no GitHub remote: a manual deploy needs a GitHub Actions workflow in it.');
-    return { host: row.host, repo: row.repo, branch: resolved.branch };
+    return { host: row.host, repo: row.repo, branch: resolved.branch, dir: row.dir ?? row.worktree ?? null };
   };
 
   server
@@ -120,11 +121,14 @@ export function registerRepoRoutes(server: ApiServer, deps: {
     })
     // The manual deploy workflow of a repo of this change: the workflows that can be dispatched by hand on the change's
     // branch (with their inputs as that branch has them), the dispatch itself (on the same branch), and one run's status
-    // for the popover to follow.
+    // for the popover to follow. The change's checkout is on that same branch, so its `.github/workflows` files answer
+    // straight away; GitHub is asked only when there is no checkout with workflows to read.
     .get(`${BASE}/changes/:change/repos/workflows`, async ({ params, url }): Promise<{ workflows: DeployWorkflow[]; reason: string | null }> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       const target = await deployTargetOf(scope, root, files, url.searchParams.get('name'));
+      const local = localDispatchableWorkflows(target.dir);
+      if (local !== null) return { workflows: local, reason: null };
       if (!deps.workflows) return { workflows: [], reason: 'GitHub is not available in this engine.' };
       try {
         return { workflows: await deps.workflows(target.host, target.repo, target.branch), reason: null };

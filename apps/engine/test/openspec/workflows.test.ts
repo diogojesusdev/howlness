@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { parseWorkflowDispatch } from '../../src/features/openspec/workflows.js';
+import { localDispatchableWorkflows, parseWorkflowDispatch } from '../../src/features/openspec/workflows.js';
 import { dispatchableWorkflows, dispatchWorkflow, workflowRun } from '../../src/github.js';
 import { tempDir } from '../helpers/tmp.js';
 
@@ -103,6 +103,61 @@ if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org
   out({ workflow_runs: [] });
 } else { notFound(); }
 `;
+
+describe('localDispatchableWorkflows', () => {
+  it('reads the dispatchable workflows and their inputs straight from a checkout, without gh', () => {
+    const checkout = tempDir('local-workflows-');
+    const dir = path.join(checkout, '.github', 'workflows');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'z-deploy.yml'), [
+      'name: Deploy',
+      'on:',
+      '  workflow_dispatch:',
+      '    inputs:',
+      '      env:',
+      '        type: choice',
+      '        options: [staging, prod]',
+      '        required: true',
+      '      tag:',
+      '        type: string',
+      '',
+    ].join('\n'));
+    fs.writeFileSync(path.join(dir, 'a-checks.yml'), 'name: Checks\non: [push]\n');
+    fs.writeFileSync(path.join(dir, 'release.yaml'), 'on: workflow_dispatch\n');
+    fs.writeFileSync(path.join(dir, 'notes.txt'), 'not a workflow\n');
+    const savedStub = process.env.HOWLNESS_GH_STUB;
+    const marker = path.join(checkout, 'gh-was-called');
+    // A gh stub that would leave a marker if anything spawned it.
+    fs.writeFileSync(path.join(checkout, 'fail-gh.mjs'), `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(marker)}, 'called'); process.exit(1);\n`);
+    process.env.HOWLNESS_GH_STUB = path.join(checkout, 'fail-gh.mjs');
+    try {
+      expect(localDispatchableWorkflows(checkout)).toEqual([
+        { id: 0, name: 'Deploy', path: '.github/workflows/z-deploy.yml', inputs: [
+          { name: 'env', type: 'choice', required: true, default: null, options: ['staging', 'prod'], description: null },
+          { name: 'tag', type: 'string', required: false, default: null, options: [], description: null },
+        ] },
+        // A workflow without `name:` takes its file name, and a dispatch trigger without inputs is still dispatchable.
+        { id: 0, name: 'release', path: '.github/workflows/release.yaml', inputs: [] },
+      ]);
+      expect(fs.existsSync(marker)).toBe(false);
+    } finally {
+      if (savedStub === undefined) delete process.env.HOWLNESS_GH_STUB; else process.env.HOWLNESS_GH_STUB = savedStub;
+      fs.rmSync(checkout, { recursive: true, force: true });
+    }
+  });
+
+  it('is null when there is no checkout or no readable workflows folder, so the API can answer', () => {
+    expect(localDispatchableWorkflows(null)).toBeNull();
+    expect(localDispatchableWorkflows(undefined)).toBeNull();
+    const empty = tempDir('no-workflows-');
+    try {
+      expect(localDispatchableWorkflows(empty)).toBeNull();
+      expect(localDispatchableWorkflows(path.join(empty, 'missing'))).toBeNull();
+    } finally {
+      fs.rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('GitHub manual-deploy workflows', () => {
   let log = '';

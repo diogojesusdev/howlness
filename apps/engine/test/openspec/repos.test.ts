@@ -378,6 +378,60 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     }
   });
 
+  it('reads the workflows and their inputs from the change\'s local checkout when there is one, without gh', async () => {
+    const local = tempDir('local-workflow-repo-');
+    try {
+      makeRepo(local, '2026-01-01T00:00:00Z', 'https://github.atc.bmwgroup.net/org/aggregator.git');
+      fs.mkdirSync(path.join(local, '.github/workflows'), { recursive: true });
+      fs.writeFileSync(path.join(local, '.github/workflows/deploy.yml'), [
+        'name: Deploy',
+        'on:',
+        '  workflow_dispatch:',
+        '    inputs:',
+        '      env:',
+        '        type: string',
+        '        required: true',
+        '',
+      ].join('\n'));
+      fs.writeFileSync(path.join(local, '.github/workflows/checks.yml'), 'name: Checks\non: [push]\n');
+      git(local, ['checkout', '-b', 'feat/harden-auth']);
+      git(local, ['add', '-A']);
+      git(local, ['commit', '-m', 'workflows']);
+      const target: RepoTarget = { kind: 'folder', path: local };
+      scopes.push(folderScope(scopeIdOfTarget(target), local, { label: 'aggregator-local' }));
+      pick([target]);
+      const handlers = new Map<string, (request: { params: Record<string, string>; url: URL }) => Promise<unknown>>();
+      const server = new Proxy({}, {
+        get: (_target, method: string) => (route: string, handler: never) => {
+          handlers.set(`${method} ${route}`, handler);
+          return server;
+        },
+      });
+      let asked = false;
+      registerRepoRoutes(server as never, {
+        scopes: { get: (id: string) => (id === storeScope.id ? storeScope : null) } as never,
+        detector: { rootOf: () => store } as never,
+        repos,
+        notify: () => undefined,
+        workflows: async () => {
+          asked = true;
+          return [];
+        },
+      });
+      const route = handlers.get('get /api/scopes/:id/openspec/changes/:change/repos/workflows')!;
+      const answer = await route({ params: { id: storeScope.id, change: 'harden-auth' }, url: new URL('http://localhost/?name=aggregator-local') });
+      expect(answer).toEqual({
+        workflows: [{ id: 0, name: 'Deploy', path: '.github/workflows/deploy.yml', inputs: [
+          { name: 'env', type: 'string', required: true, default: null, options: [], description: null },
+        ] }],
+        reason: null,
+      });
+      expect(asked).toBe(false);
+    } finally {
+      fs.rmSync(local, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
+
   it('is the store itself, with no setup, for a plain OpenSpec root', async () => {
     const plain = folderScope('f-plain', store, { openspec: { root: store, storeId: null, schema: 'tdd-workflow', activeChanges: 2, cli: null } });
     const result = await repos.resolve(plain, store, await ref(), { prs: false });
