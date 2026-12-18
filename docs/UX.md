@@ -111,6 +111,10 @@ the thing being read get emphasis.
 - **A prompt that starts a session is edited in that session's composer, never in a modal.** The engine composes it,
   the composer holds it, and the user edits and sends it there; a dialog that exists only to edit the prompt is a
   second composer. A check or stage that offers "Edit prompt first" opens the draft composer, not a form.
+- **A log opens over the chat, never instead of it.** Reading a history — a change's Clarify questions and
+  answers, a pull request's comments — is a modal over the page (centred, its own header with the copy and close
+  actions, the list scrolling inside), so the session the question came from stays behind it and is still there
+  when the modal closes. Swapping the middle pane for a log loses the chat and the draft the user was writing.
 - **A link's unlink asks first, in the row's own popover.** Linking is one press (it names its value in the tooltip);
   unlinking writes a value back and may restart a deployment, so the press opens the row's facts and one sentence
   saying exactly what it will write (and the restart it causes) with a confirm. Never `window.confirm`, never a modal,

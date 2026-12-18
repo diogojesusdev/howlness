@@ -1,10 +1,22 @@
 <script lang="ts">
+import { onMount } from 'svelte';
 import Button from '../ui/Button.svelte';
+import IconButton from '../ui/IconButton.svelte';
+import Icon from '../components/Icon.svelte';
 import type { ClarifyQuestion } from './clarifyQuestions';
 import { store } from '../store.svelte';
+import { modalFocus } from '../ui/modalFocus';
 
+/**
+ * The Clarify questions and answers of a change, in a modal over the page (the same frame as
+ * `PrCommentsModal`): the chat the question came from is still there behind it, so reading the
+ * answers never replaces the session log. Escape, the backdrop and the ✕ close it; focus goes
+ * into the dialog on open and back to the bubble that opened it.
+ */
 let { questions, onClose }: { questions: ClarifyQuestion[]; onClose: () => void } = $props();
 let copied = $state(false);
+let dialog = $state<HTMLElement | null>(null);
+onMount(() => modalFocus(() => dialog));
 
 async function copy() {
   try {
@@ -20,29 +32,35 @@ async function copy() {
 
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') onClose(); }} />
 
-<div class="ws-qa-pane">
-  <div class="ws-setup ws-qa" role="region" aria-label="Clarify questions and answers">
-    <div class="ws-qa-head">
-      <span class="ws-block-label">CLARIFY · {questions.length} QUESTION{questions.length === 1 ? '' : 'S'} ANSWERED</span>
+<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  <div class="hl-modal qa-modal" role="dialog" aria-modal="true" aria-label="Clarify questions and answers" tabindex="-1" bind:this={dialog}>
+    <header class="hl-modal-head">
+      <span><Icon name="messages" size={14} /> Clarify · {questions.length} question{questions.length === 1 ? '' : 's'} answered</span>
       <span class="grow"></span>
       <Button size="sm" onclick={() => void copy()} title="Copy the questions and answers as Markdown">{copied ? 'Copied' : 'Copy as Markdown'}</Button>
-      <Button size="sm" onclick={onClose} aria-label="Close">✕</Button>
+      <IconButton icon="x" label="Close" onclick={onClose} />
+    </header>
+    <div class="hl-modal-body">
+      <ol class="ws-qa-list">
+        {#each questions as { question, answer }}
+          <li>
+            <div class="ws-qa-q">{question}</div>
+            <div class="ws-qa-a">
+              <span aria-hidden="true">↳</span>
+              <span class="ws-qa-answer">{answer}</span>
+            </div>
+          </li>
+        {/each}
+      </ol>
     </div>
-    <ol class="ws-qa-list">
-      {#each questions as { question, answer }}
-        <li>
-          <div class="ws-qa-q">{question}</div>
-          <div class="ws-qa-a">
-            <span aria-hidden="true">↳</span>
-            <span class="ws-qa-answer">{answer}</span>
-          </div>
-        </li>
-      {/each}
-    </ol>
   </div>
 </div>
 
 <style>
+  .qa-modal { display: flex; flex-direction: column; min-height: 0; }
+  .qa-modal .hl-modal-body { overflow-y: auto; }
+  .qa-modal .ws-qa-list { max-height: none; overflow: visible; }
+  /* Long answers get the whole width here, wrapped, not cut to one line as in the progress column. */
+  .qa-modal .ws-qa-q, .qa-modal .ws-qa-answer { white-space: pre-wrap; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
   .ws-qa-list > li { padding: 8px 2px; font-size: 14px; }
-  .ws-qa-q, .ws-qa-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

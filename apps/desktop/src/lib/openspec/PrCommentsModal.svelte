@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onMount } from 'svelte';
 import type { PrCodeWindow, PrCommentItem } from '@howlness/protocol';
 import Chip from '../ui/Chip.svelte';
 import Icon from '../components/Icon.svelte';
@@ -8,6 +9,7 @@ import IconButton from '../ui/IconButton.svelte';
 import PrCommentCode from '../components/PrCommentCode.svelte';
 import { openExternal } from '../shell';
 import { HANDLED_LABELS, sortComments, userLabel } from '../sourceControl';
+import { modalFocus } from '../ui/modalFocus';
 
 /**
  * Every review comment of one pull request, grouped as open, handled and resolved. Read-only: replies stay in Source control.
@@ -51,6 +53,9 @@ const jump = (key: string) => document.getElementById(`pcm-${key}`)?.scrollIntoV
 const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ?? '?'}${item.line ? `:${item.line}` : ''}` : 'Conversation');
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '');
 
+let dialog = $state<HTMLElement | null>(null);
+onMount(() => modalFocus(() => dialog));
+
 /** Folded comments show one line (author and the start of the comment), so the rest of the list fits on screen. */
 let folded = $state<Record<string, boolean>>({});
 const listed = $derived(groups.flatMap((group) => group.list));
@@ -65,7 +70,7 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
 <svelte:window onkeydown={(event) => { if (event.key === 'Escape') onClose(); }} />
 
 <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-  <div class="hl-modal pcm" role="dialog" aria-modal="true" aria-label={triage ? `Triage the comments of ${label}` : `Review comments of ${label}`}>
+  <div class="hl-modal pcm" role="dialog" aria-modal="true" tabindex="-1" bind:this={dialog} aria-label={triage ? `Triage the comments of ${label}` : `Review comments of ${label}`}>
     <header class="hl-modal-head">
       <span><Icon name={triage ? 'scan-search' : 'message-square'} size={14} /> {triage ? 'Triage comments' : 'Review comments'} · {label}</span>
       <IconButton icon="x" label="Close" onclick={onClose} />

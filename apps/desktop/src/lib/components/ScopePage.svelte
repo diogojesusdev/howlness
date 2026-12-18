@@ -285,7 +285,7 @@ async function refreshSource() {
 }
 
 const qa = $derived(scope && progressView.openQa?.scopeId === scope.id ? progressView.openQa : null);
-// Opening a session (or a draft) brings the chat back, as in MAI.
+// Opening another session (or a draft) closes the questions modal: the reader moved on.
 let qaSession: string | null | undefined;
 $effect(() => {
   const key = store.draft ? 'draft' : store.sessionId;
@@ -519,9 +519,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     {#if tab === 'sessions'}
       <div class="hz-sessions-row">
       <div class="ws-main hz-chat-pane">
-        {#if qa}
-          <QuestionLog questions={qa.questions} onClose={() => (progressView.qa = null)} />
-        {:else if store.draft}
+        {#if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
           {#if scope?.openspec}<ChatView head={openspecHead} beforeComposer={openspecSuggestions} />{:else}<ChatView />{/if}
@@ -595,6 +593,12 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
 
 {#if jiraNewChange}
   <NewChangeDialog baseUrl={jiraBase} onClose={() => (jiraNewChange = false)} onConfirm={confirmNewChange} />
+{/if}
+
+<!-- The Clarify questions and answers open over the page, never in place of the chat: the session stays readable
+     behind the modal, and closing it brings the reader back to the same conversation. -->
+{#if qa}
+  <QuestionLog questions={qa.questions} onClose={() => (progressView.qa = null)} />
 {/if}
 
 <style>
