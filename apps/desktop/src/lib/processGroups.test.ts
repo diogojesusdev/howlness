@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
+import { withoutInternalTurns } from './internalTurns';
 import { focusView, groupTimeline, leadLine, isGroupFolded, processHeader, processSummary, splitTurn, toggleGroupFold } from './processGroups';
 
 let counter = 0;
@@ -142,6 +143,24 @@ describe('groupTimeline', () => {
     expect(shape(groupTimeline([user(), tool(), book, next(), tool(), say('answer'), user('again')])))
       .toEqual(['user', 'process:3', 'assistant', 'next', 'user']);
     expect(shape(groupTimeline([user(), tool(), next(), say('so far')], true))).toEqual(['user', 'process:2']);
+  });
+
+  it('draws one next block after the answer when a hidden internal turn revised it, and still draws one only it offered', () => {
+    const steps = (label: string) => [{ label, hint: label, prompt: label, action: { kind: 'send_prompt' as const, prompt: label } }];
+    const revised: TimelineItem = { kind: 'next', id: 'n_revised', at, steps: steps('Revised') };
+    const internal: TimelineItem = { kind: 'user', id: 'u_internal', at, text: '', from: 'internal' };
+    const items: TimelineItem[] = [
+      user(), say('answer'), { kind: 'next', id: 'n_first', at, steps: steps('First') },
+      internal, say('ack'), revised,
+    ];
+    const entries = groupTimeline(withoutInternalTurns(items));
+    expect(shape(entries)).toEqual(['user', 'assistant', 'next']);
+    const shown = entries[2]!.kind === 'item' && entries[2]!.item.kind === 'next' ? entries[2]!.item : null;
+    expect(shown).toMatchObject({ id: 'n_first', steps: steps('Revised') });
+
+    const sole = groupTimeline(withoutInternalTurns([user(), say('answer'), internal, { kind: 'next', id: 'n_only', at, steps: steps('Only') }]));
+    expect(shape(sole)).toEqual(['user', 'assistant', 'next']);
+    expect(sole[2]!.kind === 'item' && sole[2]!.item.id).toBe('n_only');
   });
 
   it('draws no step group for a run of only bookkeeping calls unless asked to show them', () => {

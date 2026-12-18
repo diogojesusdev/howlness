@@ -10,14 +10,39 @@ const KEPT = new Set<TimelineItem['kind']>(['question', 'approval', 'next', 'err
 export const isInternalMessage = (item: Pick<QueuedMessage, 'from'> | TimelineItem): boolean =>
   'from' in item && item.from === 'internal';
 
-/** The timeline without internal messages and the work of the turns they started (up to the next message). */
+/** Whether a next-steps item is a capability card: a control the user must click, never the block a model revises. */
+const isCapabilityCard = (item: TimelineItem): boolean =>
+  item.kind === 'next' && item.steps.length > 0 && item.steps.every((step) => step.action?.kind === 'capability');
+
+/**
+ * The timeline without internal messages and the work of the turns they started (up to the next message).
+ *
+ * A hidden turn's `next` item is not a second block: the engine replaces the prompt's block in place, but an older
+ * engine (and a timeline it saved) appended another one. Collapse it into the last visible next-steps block of the
+ * same prompt — the hidden turn's call is the latest, so its steps win, at the position the user already saw. The
+ * block keeps that item's id. A prompt with no visible block yet keeps the hidden turn's item (so steps shown only by
+ * an internal turn still appear), and a message from outside starts a new prompt, so its block is left alone.
+ */
 export function withoutInternalTurns(items: TimelineItem[]): TimelineItem[] {
   if (!items.some(isInternalMessage)) return items;
   const out: TimelineItem[] = [];
   let hiding = false;
+  /** Index in `out` of the prompt's visible next-steps block, when a hidden turn may still revise it. */
+  let blockAt = -1;
   for (const item of items) {
-    if (item.kind === 'user') hiding = isInternalMessage(item);
+    if (item.kind === 'user') {
+      hiding = isInternalMessage(item);
+      if (!hiding) blockAt = -1;
+    }
     if (hiding && !KEPT.has(item.kind)) continue;
+    if (hiding && item.kind === 'next' && !isCapabilityCard(item)) {
+      const block = blockAt >= 0 ? out[blockAt] : undefined;
+      if (block?.kind === 'next' && !isCapabilityCard(block)) {
+        out[blockAt] = { ...block, at: item.at, steps: item.steps };
+        continue;
+      }
+    }
+    if (item.kind === 'next' && !isCapabilityCard(item)) blockAt = out.length;
     out.push(item);
   }
   return out;

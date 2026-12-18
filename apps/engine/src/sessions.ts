@@ -524,6 +524,8 @@ interface TurnWork {
   offeredNextSteps?: boolean;
   /** The suggest_next_steps item this turn already wrote: a later call replaces it instead of appending another. */
   nextStepsItemId?: string;
+  /** The turn was started by an internal message (howlness's own nudge, hidden from the thread). */
+  internal?: boolean;
 }
 
 /**
@@ -533,6 +535,10 @@ interface TurnWork {
  */
 const canPlanWith = (preset: Preset): boolean => !preset.tools?.length
   || preset.tools.includes('set_goal') || preset.tools.includes('todo_write') || preset.tools.includes('todo_tick');
+
+/** Whether a next-steps item is a capability card (request_capability): a control the user must click, not the model's list. */
+const isCapabilityCard = (steps: NextStep[]): boolean =>
+  steps.length > 0 && steps.every((step) => step.action?.kind === 'capability');
 
 /**
  * A preset's tool list with the siblings that cannot be left out: read_artifacts came after publish_artifact, and a
@@ -3772,7 +3778,7 @@ export class SessionHost {
     });
     live.turn = clock;
     live.turnFrom = start?.from;
-    live.turnWork = { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false };
+    live.turnWork = { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false, internal: start?.from === 'internal' };
     live.turnDenials = [];
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
     if (start?.from !== 'app' && start?.from !== 'internal') {
@@ -6395,19 +6401,38 @@ export class SessionHost {
   /**
    * The buttons under the agent's reply (suggest_next_steps, and the card of request_capability). A later
    * suggest_next_steps call in the same turn replaces the block already written, same id and position, so a revised
-   * list is the only one the user sees. The capability card is kept apart (`replaceInTurn` false): it is a control the
-   * user must click, not a list the model can revise.
+   * list is the only one the user sees. A turn started by an internal message (howlness's own nudge, hidden from the
+   * thread) revises the block of the prompt it follows the same way: the last call wins for the prompt, not just for
+   * one turn. A new message from outside starts a new prompt, so its block is appended fresh. The capability card is
+   * kept apart (`replaceInTurn` false): it is a control the user must click, not a list the model can revise.
    */
   #showNextSteps(sessionId: string, steps: NextStep[], replaceInTurn = true): void {
     const work = this.#live.get(sessionId)?.turnWork;
     if (work) work.offeredNextSteps = true;
-    const replaceId = replaceInTurn ? work?.nextStepsItemId : undefined;
+    const replaceId = replaceInTurn
+      ? work?.nextStepsItemId ?? (work?.internal ? this.#promptNextStepsId(sessionId) : undefined)
+      : undefined;
     const id = replaceId ?? timelineItemId('n');
     const item: TimelineItem = { kind: 'next', id, at: nowIso(), steps };
     if (replaceId) this.#timeline.replace(sessionId, item);
     else this.#timeline.append(sessionId, item);
-    if (replaceInTurn && work && !replaceId) work.nextStepsItemId = id;
+    if (replaceInTurn && work) work.nextStepsItemId = id;
     this.#hub.publish({ type: 'next_steps', sessionId, steps, itemId: id });
+  }
+
+  /**
+   * The next-steps block of the prompt the session is on: the last `next` item written since the last message that
+   * was not internal. A capability card is not a block the model proposes (the user must click it), so it is skipped:
+   * an internal turn's steps never overwrite a card the user still has to answer.
+   */
+  #promptNextStepsId(sessionId: string): string | undefined {
+    const items = this.#timeline.list(sessionId);
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index]!;
+      if (item.kind === 'user' && item.from !== 'internal') return undefined;
+      if (item.kind === 'next' && !isCapabilityCard(item.steps)) return item.id;
+    }
+    return undefined;
   }
 
   #toolHost(record: SessionRecord): import('./pi/tools.js').ToolHost {
