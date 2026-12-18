@@ -260,9 +260,20 @@ test('Copilot Skills and MCP source tabs work in the desktop window', async ({},
 });
 
 test('a narrow Workspaces rail keeps its collapse button in the desktop window', async ({}, testInfo) => {
-  const { page } = await launch();
+  const { app: shell, page } = await launch();
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  // The workspace puts the rail beside the chat above 1100 CSS px and stacks it full-width below that (workspace.css),
+  // where the rail's remembered width does not apply. A small display (a 1024px CI runner) clamps the window under
+  // that, so size the window for the side-by-side layout — and if the display still clamps it, zoom out until the
+  // page's CSS viewport is wide enough, as the browser spec's 1280px viewport is.
+  await shell.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 800));
+  await page.waitForTimeout(300);
+  const inner = await page.evaluate(() => innerWidth);
+  if (inner < 1200) {
+    await shell.evaluate(({ BrowserWindow }, zoom) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(zoom), inner / 1280);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThan(1100);
+  }
   await narrowWorkspacesRail(page);
   await page.reload();
   await page.screenshot({ path: testInfo.outputPath('workspaces-rail-narrow.png') });

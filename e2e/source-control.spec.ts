@@ -74,8 +74,16 @@ test('source control shows inline code, remembers folds, and explains AI actions
   await page.goto('/');
   const source = page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control', exact: true });
   await expect(source).toHaveAccessibleDescription('Open review comments, Failing CI checks, Uncommitted changes');
-  await expect(source.getByTitle('Open review comments')).toHaveCount(1);
+  // The marks are quiet, aria-hidden glyphs beside the branch icon, and the app's own tooltip (data-tip) names each one.
+  const commentsMark = source.locator('.scm-warning[data-tip="Open review comments"]');
+  await expect(source.locator('.scm-warning')).toHaveCount(3);
+  await expect(commentsMark).toHaveCount(1);
+  await expect(commentsMark).toHaveAttribute('aria-hidden', 'true');
   await capture(page, 'source-alerts');
+  await commentsMark.hover();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await expect(page.getByRole('tooltip')).toHaveText('Open review comments');
+  await page.mouse.move(0, 0);
   await source.focus();
   await page.keyboard.press('Enter');
   const approvals = page.getByRole('group', { name: 'Approvals for PR #130' });
@@ -195,8 +203,9 @@ test('source control combines warnings across checkouts and updates them on refr
   const source = page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Source control', exact: true });
   await expect(source).toHaveAccessibleDescription('Open review comments, Failing CI checks, Uncommitted changes, Unpushed changes');
   for (const label of ['Open review comments', 'Failing CI checks', 'Uncommitted changes', 'Unpushed changes']) {
-    await expect(source.getByTitle(label)).toHaveCount(1);
+    await expect(source.locator(`.scm-warning[data-tip="${label}"]`)).toHaveCount(1);
   }
+  await expect(source.locator('.scm-warning')).toHaveCount(4);
   await source.click();
   await expect(page.getByRole('group', { name: 'Approvals for PR #130' })).toContainText('0 approvals');
   const approved = page.getByRole('group', { name: 'Approvals for PR #78' });
