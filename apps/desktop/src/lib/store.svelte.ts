@@ -1882,7 +1882,9 @@ class Store {
       throw error;
     }
     this.upsertSession(session);
-    void this.refreshState();
+    // Selecting before the state refresh lands lets that refresh race the new session's subscription, and its live
+    // items (approvals, questions, tools) never render; the draft row already shows the session from the upsert.
+    await this.refreshState();
     // The draft the message was typed in is done with either way; the new session is only opened if the user stayed put.
     if (since === this.navEpoch) {
       this.draftChange = null;

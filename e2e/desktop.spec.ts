@@ -543,13 +543,13 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   const openspec = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'Side panel' });
   await expect(openspec).toBeVisible();
   await expect(openspec.getByRole('tab', { name: 'OpenSpec Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.os-change-title')).toBeVisible();
+  await expect(openspec.getByRole('tabpanel', { name: 'OpenSpec Overview' }).locator('.os-change-title')).toBeVisible();
   // A dock panel collapses from its arrow (or title) to a header row, and expands from that row (6c8205b).
   await openspec.getByRole('button', { name: 'Collapse the side panel' }).click();
   const expand = page.getByRole('button', { name: 'Expand the side panel' });
   await expect(expand).toBeVisible();
   await expand.click();
-  await expect(page.locator('.os-change-title')).toBeVisible();
+  await expect(openspec.getByRole('tabpanel', { name: 'OpenSpec Overview' }).locator('.os-change-title')).toBeVisible();
 
   for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 700 }]) {
     await page.setViewportSize(size);

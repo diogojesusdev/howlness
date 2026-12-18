@@ -217,7 +217,10 @@ test('file diffs search full context without matching their line-number gutters'
 
 test('embedded source snippets exclude line numbers and keep session highlights separate', async ({ page }) => {
   await mountViewer(page, '/src/lib/components/FileSnippet.svelte', {
-    snippet: { status: 'ok', path: 'example.ts', from: 18, lines: ['const needle = 1;', 'const NEEDLE = 2;'], total: 19 }, limit: 1,
+    snippet: {
+      status: 'ok', path: 'example.ts', from: 18, to: 19, total: 19, clamped: false,
+      lines: ['const needle = 1;', 'const NEEDLE = 2;'], all: [], referenced: { from: 18, to: 19 },
+    }, limit: 1,
   });
   await page.locator('#find-fixture .fs-t').first().click();
   await page.keyboard.press('Control+f');

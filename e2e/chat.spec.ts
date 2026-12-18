@@ -772,18 +772,19 @@ test('queues a prompt with a picture and sends it when the turn ends', async ({ 
   await expect(queue).toHaveCount(0, { timeout: 45_000 });
 });
 
-test('starts session todos collapsed and expands them on request', async ({ page }) => {
+// The plan opens expanded and the reader's open or folded choice follows them to the next session (bf2c8902).
+test('opens session todos expanded and keeps a fold across sessions', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[plan] Check the release notes');
   const plan = page.locator('.hl-plan').getByRole('button', { name: /^Ship it: Check the release notes/ });
   const steps = page.locator('.hl-plan-todos');
 
   await expect(plan).toContainText('1/3');
-  await expect(plan).toHaveAttribute('aria-expanded', 'false');
-  await expect(steps).toHaveCount(0);
-  await plan.press('Enter');
   await expect(plan).toHaveAttribute('aria-expanded', 'true');
   await expect(steps.getByText('Make the change')).toBeVisible();
+  await plan.press('Enter');
+  await expect(plan).toHaveAttribute('aria-expanded', 'false');
+  await expect(steps).toHaveCount(0);
 
   await waitForAssistant(page, 'mock provider');
   await startSession(page, '[plan] Prepare the release checklist');
