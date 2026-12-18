@@ -83,6 +83,7 @@ the thing being read get emphasis.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
+- **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's orchestrator, else the most recently updated session the user can call their own, and only when nothing else is left a session an orchestrator launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
 - **OpenSpec workspaces open on OpenSpec Overview.** The side panel's first tab is OpenSpec Overview (the change
   graph), left of OpenSpec progress; a tab the user explicitly picked stays selected for that workspace.
 - **A drawn progress shows every step, done or not.** In a graph or timeline (OpenSpec Overview), each step is a dot

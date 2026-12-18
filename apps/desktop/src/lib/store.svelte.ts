@@ -1369,9 +1369,9 @@ class Store {
     localStorage.setItem('howlness.scope', id);
     this.loading = false;
     this.scopeView = 'sessions';
-    const sessions = this.scopeSessions.filter((session) => !session.archivedAt && session.kind !== 'temporary' && !session.parentId);
-    // Only the session the user last had open comes back; never the newest one (see `sessionToRestore`).
-    const pick = sessionToRestore(sessions, localStorage.getItem(`howlness.session.${id}`));
+    // The session the user last had open comes back; otherwise the most relevant one on offer, never simply the
+    // newest one (see `sessionToRestore`). `sessionToRestore` leaves out archived, temporary, review and child rows.
+    const pick = sessionToRestore(this.scopeSessions, localStorage.getItem(`howlness.session.${id}`));
     if (pick) await this.selectSession(pick.id);
     else this.resetChat();
     void this.loadGit(id).catch((error) => this.toast('error', error instanceof Error ? error.message : String(error)));

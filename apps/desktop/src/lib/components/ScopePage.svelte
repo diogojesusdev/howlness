@@ -10,6 +10,7 @@ import { fmtUsd } from '../format';
 import { openExternal } from '../shell';
 import ChatView from './ChatView.svelte';
 import Icon from './Icon.svelte';
+import Card from '../ui/Card.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
@@ -525,13 +526,14 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         {:else if store.activeSession}
           {#if scope?.openspec}<ChatView head={openspecHead} beforeComposer={openspecSuggestions} />{:else}<ChatView />{/if}
         {:else}
-          <!-- No session yet: the pane shows only that something is coming. Starting one is the rail's and the
-               header's job (`+ New session` in the workspace row, `New change…`), so the pane carries no buttons. -->
+          <!-- A workspace with no session to open says so, in the app's empty-pane card (`hl-empty`): nothing is
+               loading, so nothing spins. Starting one is the rail's and the header's job (`+ New session` in the
+               workspace row, `New change…`), so the card carries no buttons. -->
           <div class="ws-chat ws-chat-empty">
-            <div class="hz-wait" role="status">
-              <Spinner size={22} />
-              <span class="ws-faint small">Loading…</span>
-            </div>
+            <Card variant="empty">
+              <h2>No session yet</h2>
+              <p>Start one with <strong>+ New session</strong> in the workspace row on the left{scope?.openspec ? ', or a new change with New change… above' : ''}.</p>
+            </Card>
           </div>
         {/if}
       </div>
@@ -621,10 +623,9 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
   .hz-settings-nav { align-self: flex-start; margin: 12px 16px 0; }
   .hz-settings-body { padding: 12px 16px; overflow: auto; min-height: 0; }
   .ws-panes { min-height: 0; }
-  /* A pane with nothing to show yet: one quiet spinner in the middle of it, and what is coming under it. The pane's
-     one row takes the height the chat would, so the waiting mark sits in the middle and never at the top. */
-  .ws-chat-empty { grid-template-rows: minmax(0, 1fr); }
-  .hz-wait { display: grid; justify-items: center; gap: 8px; }
+  /* A workspace with no session to open: the app's empty-pane card in the middle of the pane. The pane's one row
+     takes the height the chat would, so the card sits in the middle and never at the top. */
+  .ws-chat-empty { grid-template-rows: minmax(0, 1fr); place-items: center; padding: 20px; }
   /* The chat, and in an OpenSpec folder the OpenSpec Overview column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; overflow-x: clip; }

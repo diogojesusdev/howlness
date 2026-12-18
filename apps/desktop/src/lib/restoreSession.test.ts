@@ -2,7 +2,7 @@ import type { SessionSummary } from '@howlness/protocol';
 import { describe, expect, it } from 'vitest';
 import { sessionToRestore } from './restoreSession';
 
-const session = (id: string, updatedAt: string): SessionSummary => ({
+const session = (id: string, updatedAt: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
   id,
   scopeId: 's-1',
   title: id,
@@ -25,21 +25,110 @@ const session = (id: string, updatedAt: string): SessionSummary => ({
   compactions: 0,
   lastTurnEndedAt: null,
   lastResult: null,
+  ...extra,
 }) as unknown as SessionSummary;
 
-const sessions = [session('oldest', '2026-01-01T10:00:00.000Z'), session('newest', '2026-01-01T12:00:00.000Z')];
+const at = (hour: number) => `2026-01-01T${String(hour).padStart(2, '0')}:00:00.000Z`;
+const orchestrator = (updatedAt: string) => session('orch', updatedAt, { kind: 'orchestrator' });
 
-describe('sessionToRestore', () => {
-  it('restores the session the user last had open, not the newest one', () => {
+describe('sessionToRestore: the remembered session', () => {
+  const sessions = [session('oldest', at(10)), session('newest', at(12)), orchestrator(at(11))];
+
+  it('restores the session the user last had open, not the newest or the best-ranked one', () => {
     expect(sessionToRestore(sessions, 'oldest')?.id).toBe('oldest');
   });
 
-  it('opens nothing when the remembered session is gone, rather than the newest session', () => {
-    expect(sessionToRestore(sessions, 'archived-away')).toBeNull();
+  it('opens the ranked fallback when the remembered session is gone', () => {
+    expect(sessionToRestore(sessions, 'archived-away')?.id).toBe('orch');
   });
 
-  it('opens nothing when the workspace never remembered a session', () => {
-    expect(sessionToRestore(sessions, null)).toBeNull();
+  it('ignores a remembered session that is no longer on offer', () => {
+    const archived = session('remembered', at(13), { archivedAt: at(13) });
+    expect(sessionToRestore([...sessions, archived], 'remembered')?.id).toBe('orch');
+  });
+});
+
+describe('sessionToRestore: the ranked fallback', () => {
+  it('opens the workspace orchestrator when the workspace never remembered a session', () => {
+    expect(sessionToRestore([session('plain', at(10)), orchestrator(at(9))], null)?.id).toBe('orch');
+  });
+
+  it('prefers the orchestrator over an ordinary session and over one it launched', () => {
+    const sessions = [
+      session('newest-worker', at(13), { launchedBy: 'orch' }),
+      session('ordinary', at(12)),
+      orchestrator(at(8)),
+    ];
+    expect(sessionToRestore(sessions, null)?.id).toBe('orch');
+  });
+
+  it('opens a session waiting on the user before the orchestrator', () => {
+    const sessions = [
+      orchestrator(at(12)),
+      session('needs-me', at(9), { state: 'needs' }),
+      session('plain', at(13)),
+    ];
+    expect(sessionToRestore(sessions, null)?.id).toBe('needs-me');
+  });
+
+  it('opens a session with a question open on a running turn before the orchestrator', () => {
+    const sessions = [
+      orchestrator(at(12)),
+      session('asking', at(9), { state: 'running', hasQuestions: true }),
+    ];
+    expect(sessionToRestore(sessions, null)?.id).toBe('asking');
+  });
+
+  it('does not count a question asked of a parent session as waiting on the user', () => {
+    const sessions = [
+      orchestrator(at(8)),
+      session('child', at(13), { state: 'needs', launchedBy: 'orch', questionFor: { sessionId: 'orch', title: 'Orchestrator' } }),
+    ];
+    expect(sessionToRestore(sessions, null)?.id).toBe('orch');
+  });
+
+  it('lets a launched session that waits on the user win over the orchestrator', () => {
+    const sessions = [orchestrator(at(12)), session('blocked-worker', at(9), { state: 'needs', launchedBy: 'orch' })];
+    expect(sessionToRestore(sessions, null)?.id).toBe('blocked-worker');
+  });
+
+  it('prefers the most recently updated ordinary session over an older one', () => {
+    const sessions = [session('older', at(9)), session('newer', at(11))];
+    expect(sessionToRestore(sessions, null)?.id).toBe('newer');
+  });
+
+  it('does not pick a session the orchestrator launched over one the user can call their own', () => {
+    const sessions = [session('launched', at(13), { launchedBy: 'orch' }), session('mine', at(9))];
+    expect(sessionToRestore(sessions, null)?.id).toBe('mine');
+  });
+
+  it('opens a launched session when it is the only one left', () => {
+    const sessions = [session('only-worker', at(9), { launchedBy: 'orch' })];
+    expect(sessionToRestore(sessions, null)?.id).toBe('only-worker');
+  });
+
+  it('treats a change master as an ordinary session, not the workspace orchestrator', () => {
+    const master = session('master', at(8), { kind: 'orchestrator', openspec: { change: 'c1', stage: null } });
+    const sessions = [session('plain', at(9)), master];
+    expect(sessionToRestore(sessions, null)?.id).toBe('plain');
+  });
+});
+
+describe('sessionToRestore: nothing to open', () => {
+  it('returns null for an empty workspace', () => {
     expect(sessionToRestore([], null)).toBeNull();
+    expect(sessionToRestore([], 'remembered')).toBeNull();
+  });
+
+  it('leaves out archived, temporary, review, child and hook-run sessions', () => {
+    const excluded = [
+      session('archived', at(13), { archivedAt: at(13) }),
+      session('temporary', at(13), { kind: 'temporary' }),
+      session('review', at(13), { kind: 'review' }),
+      session('child', at(13), { parentId: 'orch' }),
+      session('hook', at(13), { hookRun: true }),
+    ];
+    expect(sessionToRestore(excluded, null)).toBeNull();
+    expect(sessionToRestore(excluded, 'archived')).toBeNull();
   });
 });
