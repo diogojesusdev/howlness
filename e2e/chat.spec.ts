@@ -1364,3 +1364,57 @@ test('drops and pastes attachments into a question answer', async ({ page }) => 
   await expect(card.locator('.hl-chip')).toContainText('notes.txt');
   await waitForAssistant(page, 'mock provider');
 });
+
+test('keeps a hovered tooltip up while the thread streams, and drops it when the target scrolls away', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, 'Say hello first.');
+  await waitForAssistant(page, 'mock provider');
+
+  // A slow turn grows the thread and pins the scroller to its end on every append.
+  await page.getByRole('textbox', { name: 'Message' }).fill('[slow] keep streaming under the pointer');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stop).toBeVisible({ timeout: 20_000 });
+
+  // A composer control: its tip comes up and stays up while the log below the thread scrolls.
+  await stop.hover();
+  const tip = page.locator('.hl-tooltip');
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveText('Stop the turn');
+  const scroller = page.locator('.ws-messages');
+  const scrolling = await scroller.evaluate((el) => el.scrollTop);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop), { timeout: 20_000 }).toBeGreaterThan(scrolling);
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveText('Stop the turn');
+
+  // A control that carries a native `title` (the session heading): the label is lifted while it is up and stays up
+  // through the stream, sitting right under the heading.
+  const title = page.locator('.hl-session-title');
+  const titleText = await title.getAttribute('title');
+  expect(titleText).toBeTruthy();
+  await title.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText('Double-click to rename');
+  await expect(title).not.toHaveAttribute('title', /./);
+  const before = await scroller.evaluate((el) => el.scrollTop);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop), { timeout: 20_000 }).toBeGreaterThan(before);
+  await expect(tip).toBeVisible();
+  const box = await title.boundingBox();
+  const tipBox = await tip.boundingBox();
+  expect(box && tipBox).toBeTruthy();
+  expect(tipBox!.y - (box!.y + box!.height)).toBeGreaterThan(0);
+  expect(tipBox!.y - (box!.y + box!.height)).toBeLessThan(20);
+  // Leaving hands the native title back.
+  await page.mouse.move(4, 4);
+  await expect(tip).toBeHidden();
+  await expect(title).toHaveAttribute('title', titleText!);
+
+  // Once the turn is over, a tip on a row inside the thread goes when that row slides out from under the pointer.
+  await expect(stop).toHaveCount(0, { timeout: 45_000 });
+  const replied = page.locator('.hl-reply-time').last();
+  await expect(replied).toBeVisible();
+  await replied.hover();
+  await expect(tip).toBeVisible();
+  await scroller.evaluate((el) => { el.scrollTop -= 80; });
+  await expect(tip).toBeHidden();
+});

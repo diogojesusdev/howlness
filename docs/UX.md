@@ -198,6 +198,10 @@ the thing being read get emphasis.
   dense screen of glyphs (the OpenSpec Overview) says `data-tip-immediate` (or `immediate` on a kit control) and the
   label lands with the pointer. A disabled control still shows its tip — the tooltip resolves what is under the
   pointer, because a disabled element fires no `mouseover` — so a disabled action is never left unexplained.
+- **A tip stays up while the page moves under it.** A streaming log scrolls itself and a re-render can re-apply a
+  `title` or replace the node: while the target is still under the pointer and on screen its tip stays, placed
+  against its new position. It goes only when the target slides out from under the pointer, leaves the page, or the
+  pointer leaves.
 
 ## 6. The user stays in control of the view
 
