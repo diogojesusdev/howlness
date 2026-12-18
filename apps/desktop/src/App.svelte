@@ -5,6 +5,7 @@ import Button from './lib/ui/Button.svelte';
   import Icon from './lib/components/Icon.svelte';
   import Lazy from './lib/components/Lazy.svelte';
   import TopBar from './lib/components/TopBar.svelte';
+  import EngineLoading from './lib/components/EngineLoading.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import RefHover from './lib/components/RefHover.svelte';
   import Toasts from './lib/components/Toasts.svelte';
@@ -56,7 +57,7 @@ import Button from './lib/ui/Button.svelte';
         </Card>
       </div>
     {:else if store.loading}
-      <div class="hl-empty"><Card variant="empty"><span class="ws-spinner"></span><p>Starting the engine…</p></Card></div>
+      <EngineLoading />
     {:else}
       <div class="page-view" hidden={store.tab !== 'workspace'}>
         <WorkspacePage />
