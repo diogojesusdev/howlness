@@ -1,7 +1,6 @@
 <script lang="ts">
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
-import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import type { ChangeGitColumn, JiraRefInfo, OpenSpecOverview, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { untrack } from 'svelte';
@@ -210,19 +209,6 @@ async function stopRun() {
 function openSession(id: string) {
   store.scopeView = 'sessions';
   void store.selectSession(id);
-}
-
-function newSession() {
-  store.newSessionDraft();
-}
-
-async function openOrchestrator() {
-  if (!scope) return;
-  try {
-    await store.openOrchestrator(scope.id);
-  } catch (error) {
-    store.toast('error', error instanceof Error ? error.message : String(error));
-  }
 }
 
 // The header's run state comes with /api/state: while something is starting, catch up on its own.
@@ -540,23 +526,12 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         {:else if store.activeSession}
           {#if scope?.openspec}<ChatView head={openspecHead} beforeComposer={openspecSuggestions} />{:else}<ChatView />{/if}
         {:else}
+          <!-- No session yet: the pane shows only that something is coming. Starting one is the rail's and the
+               header's job (`+ New session` in the workspace row, `New change…`), so the pane carries no buttons. -->
           <div class="ws-chat ws-chat-empty">
-            <div class="hl-empty" style="height:auto">
-              <Card variant="empty">
-                <h2>{scope?.internal ? 'No workspace' : scope?.label}</h2>
-                <p>No session selected. Start one with <strong>New session</strong>, or pick one from the list on the left.</p>
-                <div class="hl-keys">
-                  <Button variant="primary" onclick={() => newSession()}>
-                    <Icon name="plus" size={14} />New session
-                  </Button>
-                  <!-- A session with no workspace has nothing to orchestrate: no Orchestrator button here. -->
-                  {#if !scope?.internal}
-                    <Button onclick={() => void openOrchestrator()}>
-                      <Icon name="workflow" size={14} />Orchestrator
-                    </Button>
-                  {/if}
-                </div>
-              </Card>
+            <div class="hz-wait" role="status">
+              <Spinner size={22} />
+              <span class="ws-faint small">Loading…</span>
             </div>
           </div>
         {/if}
@@ -639,6 +614,10 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
   .hz-settings-nav { align-self: flex-start; margin: 12px 16px 0; }
   .hz-settings-body { padding: 12px 16px; overflow: auto; min-height: 0; }
   .ws-panes { min-height: 0; }
+  /* A pane with nothing to show yet: one quiet spinner in the middle of it, and what is coming under it. The pane's
+     one row takes the height the chat would, so the waiting mark sits in the middle and never at the top. */
+  .ws-chat-empty { grid-template-rows: minmax(0, 1fr); }
+  .hz-wait { display: grid; justify-items: center; gap: 8px; }
   /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; overflow-x: clip; }

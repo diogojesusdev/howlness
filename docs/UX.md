@@ -160,6 +160,9 @@ the thing being read get emphasis.
   arrived late or a turn finished. Keep scroll position per thread and fold state as the user left it.
 - **Never blank on refresh.** A panel keeps its old content while it reloads; an empty response that looks like
   "everything is gone" is ignored until confirmed. A remounted card keeps its last state.
+- **A pane with nothing to show yet waits with the spinner.** No session selected, a view still loading: the pane
+  shows the app's spinner, quiet in its middle, never an empty-state card with action buttons — those live in the
+  header or the rail, so the pane never flashes a choice the reader did not ask for.
 - **A refresh is quiet.** Coming back to the window (alt+tab) reloads what an open reader or modal shows in the
   background: no "Reading…", and the view is touched only when the content really differs. Key effects on the
   identity of what is shown (scope, change, check), never on an object the app re-creates on every refresh.
