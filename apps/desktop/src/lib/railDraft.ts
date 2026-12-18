@@ -15,10 +15,13 @@ export interface DraftPlace {
 /**
  * The place of the draft row inside one workspace of the rail, or null when the draft is not in that workspace.
  * A draft opened from a change belongs in that change's group; with no such group (or none opened from a change)
- * it sits at the top, so the row is always where the reader looks for the session being composed.
+ * it sits in the group a plain session lands in (`untaggedKey`) when there is one, else at the top, so the row is
+ * already where the final session appears.
  */
-export function draftPlace(state: DraftState, scopeId: string, groupKeys: readonly string[]): DraftPlace | null {
+export function draftPlace(state: DraftState, scopeId: string, groupKeys: readonly string[], untaggedKey: string | null = null): DraftPlace | null {
   if (!state.draft || state.draft.scopeId !== scopeId) return null;
   const change = state.draftChange?.change ?? (state.stageDraft?.scopeId === scopeId ? state.stageDraft.change : null);
-  return { group: change && groupKeys.includes(change) ? change : null };
+  if (change && groupKeys.includes(change)) return { group: change };
+  if (!change && untaggedKey && groupKeys.includes(untaggedKey)) return { group: untaggedKey };
+  return { group: null };
 }

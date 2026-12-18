@@ -160,6 +160,10 @@ the thing being read get emphasis.
   something failed, say why in one sentence, in the row where it failed.
 - **Optimistic and immediate.** A sent prompt appears at once, before the engine confirms it. A click reacts in the
   same frame (pressed state, spinner via `busy`).
+- **A new session's draft row becomes the session, in place.** While a session is being composed the rail's "New
+  session" row stands where the session will appear (its change's group, Other, or the top of the list). Sending its
+  first prompt turns that same row into the real session row; while the engine creates it there is never a second
+  copy beside it.
 
 ## 7. Words
 

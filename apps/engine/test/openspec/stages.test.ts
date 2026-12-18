@@ -382,9 +382,9 @@ describe('prompts', () => {
     expect(composeStagePrompt(stageByName('Apply')!, { skill: null, vars: bare })).not.toMatch(/branch/i);
   });
 
-  it('Review is a fresh context that ends by writing the tasks that unlock Apply', () => {
+  it('Review writes the review and the tasks that unlock Apply', () => {
     const prompt = composeStagePrompt(stageByName('Review')!, { skill: null, vars });
-    expect(prompt).toMatch(/fresh context on purpose/);
+    expect(prompt).toMatch(/Review add-rounding from what is on disk/);
     expect(prompt).toMatch(/review\.md[\s\S]*VERDICT[\s\S]*CHANGES_APPLIED/);
     expect(prompt).toMatch(/tasks\.md/);
     expect(stepOfStage('Review', at(2))).toBe(0);
@@ -393,7 +393,12 @@ describe('prompts', () => {
 
   it('Propose asks first with ask_user, and Code review only reports', () => {
     expect(composeStagePrompt(stageByName('Propose')!, { skill: null, vars })).toMatch(/ask_user[\s\S]*Affected repos/);
-    expect(composeStagePrompt(stageByName('Code review')!, { skill: null, vars })).toMatch(/fresh context[\s\S]*Do not change any code/);
+    expect(composeStagePrompt(stageByName('Code review')!, { skill: null, vars })).toMatch(/Do not change any code/);
+  });
+
+  it('leaves no step for the user to complete in the prompt itself', () => {
+    expect(stageByName('Update change')!.task).toMatch(/Bring \{change\} up to date with the code/);
+    for (const stage of STAGES) expect(`${stage.task} ${stage.context}`).not.toMatch(/ask me|my notes below/i);
   });
 
   it('a stage that already ran gets a follow-up prompt with only the context', () => {
@@ -403,11 +408,11 @@ describe('prompts', () => {
     expect(stageFollowUp('Apply', at(4), 1)?.reason).toBe('Apply is already done for this change, and 1 earlier Apply session exists');
     const followUp = stageFollowUp('Apply', at(4), 0)!;
     const text = composeFollowUpPrompt(stageByName('Apply')!, { skill: null, vars, followUp });
-    expect(text).toMatch(/^Work on change add-rounding \("Add price rounding"\)\.\nApply already ran: Apply is already done for this change\. Do not redo it from the start/);
+    expect(text).toMatch(/^Work on change add-rounding \("Add price rounding"\)\.\nApply already ran: Apply is already done for this change\. Read what is on disk and continue from it; do not start over\./);
     expect(text).toMatch(/tasks\.md \(6 left\)/);
     expect(text).toMatch(/work on that branch/);
     expect(text).not.toMatch(/Apply the 6 remaining tasks/);
-    expect(text).toMatch(/\nIf it is not clear what I want, ask me\.$/);
+    expect(text).not.toMatch(/ask me/i);
   });
 });
 

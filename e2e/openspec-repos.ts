@@ -50,8 +50,8 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 type ChatItem = { kind: string; question?: { id: string; choices: Array<{ label: string }>; answeredAt?: string | null; dismissedAt?: string | null } };
 
 /**
- * Runs Apply of a change to its end, so the Checks row shows (12d2e19: it waits for one finished Apply). The stage's
- * prompt says "ask me", so the mock model asks a question first: this answers it with its first choice.
+ * Runs Apply of a change to its end, so the Checks row shows (12d2e19: it waits for one finished Apply). Answers the
+ * mock model's question with its first choice when it asks one.
  */
 export async function finishApply(scopeId: string, change: string): Promise<string> {
   const { session } = await call<{ session: { id: string } }>('POST', `/api/scopes/${scopeId}/openspec/changes/${encodeURIComponent(change)}/stages/Apply`, {});

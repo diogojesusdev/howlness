@@ -163,10 +163,13 @@ $effect(() => {
 let renamingSession = $state<string | null>(null);
 let renameSessionText = $state('');
 
-/** The sessions the rail draws, counts and searches: the hidden sessions of agentic hooks are left out of every view. */
+/**
+ * The sessions the rail draws, counts and searches: the hidden sessions of agentic hooks are left out of every view.
+ * A draft that has become a real session is drawn once, in the draft's place, until the selection takes over.
+ */
 /** Sub-agents working or waiting for the user, by the session that spawned them: the mark on that session's row. */
 const subagentActivity = $derived(subagentActivityBySpawner(store.app?.sessions ?? []));
-const railList = $derived(railSessions(store.app?.sessions ?? []));
+const railList = $derived(railSessions(store.app?.sessions ?? []).filter((session) => session.id !== store.draftSession?.id));
 
 /**
  * The sessions under each scope, in the order the user put them in. A session the order does not know
@@ -870,26 +873,36 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     {/if}
 {/snippet}
 
-{#snippet draftRow(scopeId: string)}
-  <!-- The session being composed: it exists only here until its first prompt is sent, then the real row takes its place. -->
-  <li class="hz-sess on hz-sess-draft">
-    <button type="button" class="hz-sess-open" aria-current="true" title="This session starts when you send its first prompt"
-      onclick={() => { store.scopeView = 'sessions'; }}>
-      <span class="hz-sess-mark"><Icon name="message-square-plus" size={11} /></span>
-      <span class="hz-sess-body">
-        <span class="hz-sess-line"><span class="hz-sess-name">New session</span></span>
+{#snippet draftRow(scopeId: string, describe?: (session: SessionSummary) => RailRowInfo)}
+  {@const landing = store.draftSession}
+  <!-- The session being composed: the "New session" row until the engine knows the session, then that same row is the
+       session's real row while the selection catches up. It is never drawn a second time beside it. -->
+  {#if landing && landing.scopeId === scopeId}
+    {#if describe}
+      {@render sessionCard(scopeId, landing, describe(landing), false, true)}
+    {:else}
+      {@render sessionRow(scopeId, landing, false, false, null, true)}
+    {/if}
+  {:else}
+    <li class="hz-sess on hz-sess-draft">
+      <button type="button" class="hz-sess-open" aria-current="true" title="This session starts when you send its first prompt"
+        onclick={() => { store.scopeView = 'sessions'; }}>
+        <span class="hz-sess-mark"><Icon name="message-square-plus" size={11} /></span>
+        <span class="hz-sess-body">
+          <span class="hz-sess-line"><span class="hz-sess-name">New session</span></span>
+        </span>
+      </button>
+      <span class="hz-sess-pencil">
+        <IconButton bare icon="x" size="sm" label="Discard this new session"
+          onclick={() => { store.cancelDraft(); void store.selectScope(scopeId); }} />
       </span>
-    </button>
-    <span class="hz-sess-pencil">
-      <IconButton bare icon="x" size="sm" label="Discard this new session"
-        onclick={() => { store.cancelDraft(); void store.selectScope(scopeId); }} />
-    </span>
-  </li>
+    </li>
+  {/if}
 {/snippet}
 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false,
-  drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null)}
-  {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
+  drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null, landing = false)}
+  {@const active = landing || (!archived && store.scopeId === scopeId && store.sessionId === session.id)}
   {@const selecting = !archived && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   {@const mark = archived ? '' : stateMark(session)}
@@ -991,8 +1004,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 <!-- A session of a feature's group as MAI Workstation's session card: status dot, stage tag, cost, name, what it does now, age. -->
-{#snippet sessionCard(scopeId: string, session: SessionSummary, info: RailRowInfo, archived = false)}
-  {@const active = !archived && store.scopeId === scopeId && store.sessionId === session.id}
+{#snippet sessionCard(scopeId: string, session: SessionSummary, info: RailRowInfo, archived = false, landing = false)}
+  {@const active = landing || (!archived && store.scopeId === scopeId && store.sessionId === session.id)}
   {@const shown = info.title ?? (session.title || 'Untitled session')}
   {@const dot = archived ? '' : info.dot ?? ''}
   {@const tag = info.tag}
@@ -1141,7 +1154,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const showSessions = isOpen(scope)}
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       <!-- The session being composed has no engine session yet; its row stands where the real one will be. -->
-      {@const draftHere = draftPlace(store, scope.id, (groups ?? []).map((group) => group.key))}
+      {@const draftHere = draftPlace(store, scope.id, (groups ?? []).map((group) => group.key), OTHER_GROUP)}
       <li class="hz-scope-node" class:dragging={dragId === scope.id}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" title={rowNews(status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
@@ -1304,12 +1317,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                     </div>
                     {#if groupOpen}
                       <ul class="hz-group-list" class:hz-cards={!!describe} aria-label={`Sessions of ${group.label}`}>
-                        {#if draftHere?.group === group.key}{@render draftRow(scope.id)}{/if}                        {#if Lead}
+                        {#if Lead}
                           <li class="hz-group-lead">
                             <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
                               onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
                           </li>
                         {/if}
+                        <!-- The draft sits with the sessions, after the change master's card, where its final row will be. -->
+                        {#if draftHere?.group === group.key}{@render draftRow(scope.id, describe)}{/if}
                         {#each nestLaunched(groupRows) as row (row.session.id)}
                           {#if describe}
                             {@render sessionCard(scope.id, row.session, describe(row.session))}
@@ -1318,7 +1333,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                           {/if}
                         {/each}
                         <!-- Only with nothing of its own to list: what the lead's card draws is already on screen above this line. -->
-                        {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && groupDone.length === 0 && !query.trim()}
+                        {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && groupDone.length === 0 && draftHere?.group !== group.key && !query.trim()}
                           <li class="ws-faint small hz-group-empty">No session yet. Ask the change master, or start a stage.</li>
                         {/if}
                         <!-- Its archived sessions sit at the bottom of their own change, not in a block below every group. -->

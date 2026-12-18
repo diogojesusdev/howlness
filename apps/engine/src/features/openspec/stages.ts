@@ -73,66 +73,58 @@ export const JAVA_SKILL = 'java-conventions';
 export const STAGES: StageDef[] = [
   {
     name: 'Propose', step: 'Propose', kind: 'run', words: ['propose', 'proposal'], own: 'openspec-propose', tier: 'strong', branch: true,
-    task: 'Read what {change} is about and the specs and code it touches. If openspec/changes/{change} does not exist yet, create it (`openspec new change {change}`). '
-      + 'Before writing anything, ask me every open question, and every place where the request and the code disagree: one at a time with ask_user, with choices, until all are answered. Record my answers in the change.\n'
-      + 'Then write the artifacts of {change} in the order its schema asks for, up to the design (when the schema has a review, the tasks come after it).\n'
-      + 'Finally record the code repos this change touches with the `openspec_repos` tool (`action: "set"`), but only the ones you know with confidence, from our discussion and the code, that must be changed to implement THE CHANGE (not a repo that merely blocks it, relates to it or is read). '
-      + 'Take candidates from REPOS.md: they are almost always a subset of it. Ask me when you are unsure about a repo. Keep an "Affected repos" section in proposal.md in step with it, one `owner/name` per bullet, so the change reads on its own. '
-      + 'When the change depends on another pull request (one that must merge or release first), track it with the `openspec_related_pr_add` tool so the progress sidebar shows its state.',
+    task: 'Propose {change}: if its folder does not exist yet, create it with `openspec new change {change}`. Ask the open questions with ask_user, '
+      + 'then write the artifacts the schema asks for up to the design; when the schema has a review, leave test-plan.md and tasks.md to Review.\n'
+      + 'Record the code repos the change must edit with the `openspec_repos` tool (`action: "set"`): only repos that must change to implement it, never one that only blocks or is read. '
+      + 'Keep an "Affected repos" section in proposal.md in step with it. Track a pull request the change depends on with `openspec_related_pr_add`.',
     context: 'Its proposal, design and delta specs are in openspec/changes/{change}.',
   },
   {
     name: 'Review', step: 'Propose', kind: 'run', words: ['review'], own: 'openspec-review', tier: 'strong', branch: true,
-    task: 'This session is a fresh context on purpose: judge {change} only from what is on disk, not from the session that wrote it.\n'
-      + 'Read its proposal, design and delta specs critically. Check them against the existing specs and the code they touch. '
-      + 'Write review.md with your findings, blocking ones first, and fix the blocking ones in the artifacts. Ask me about anything that needs my decision, one question at a time, with choices.\n'
-      + 'End review.md with a `VERDICT: APPROVE | APPROVE_WITH_CHANGES | REVISE` line and a `CHANGES_APPLIED: yes | no | n/a` line, and keep them true.\n'
-      + 'Then write the remaining planning artifacts of {change} (such as test-plan.md and tasks.md) in the order its schema asks for. Do not write code. '
-      + 'Apply unlocks when tasks.md exists and the verdict is APPROVE (or APPROVE_WITH_CHANGES with CHANGES_APPLIED: yes).',
+    task: 'Review {change} from what is on disk: read its proposal, design and delta specs against the existing specs and the code they touch. '
+      + 'Write review.md with findings blocking first, fix the blocking ones in the artifacts, and end review.md with the lines '
+      + '`VERDICT: APPROVE | APPROVE_WITH_CHANGES | REVISE` and `CHANGES_APPLIED: yes | no | n/a`, keeping them true.\n'
+      + 'Then write the remaining planning artifacts of {change} in the order its schema asks for (such as test-plan.md and tasks.md). Do not write code: '
+      + 'Apply starts once tasks.md exists and the verdict is APPROVE (or APPROVE_WITH_CHANGES with CHANGES_APPLIED: yes).',
     context: 'Its review.md and tasks.md are in openspec/changes/{change}.',
   },
   {
     name: 'Open PR', step: 'Propose', kind: 'extra', words: ['open-pr', 'pr-description'], bundled: 'pr-description', tier: 'normal', branch: true, icon: '🔀',
-    task: 'Open the pull request of {change} from this folder, on branch {branch}. Check the branch for an open pull request first (`gh pr list --head {branch}`): update it instead of opening another.\n'
-      + 'Commit the change\'s OpenSpec files (openspec/changes/{change}) on {branch} and push it; when this folder is on another branch, switch to {branch} first (create it from the default branch when it does not exist) and never commit to the default branch. '
-      + 'Then create the pull request into the default branch with `gh`, with a title and description written from the real diff. Ask me for anything you cannot find; do not guess. Do not force-push. Finish with the pull request link.',
+    task: 'Open the pull request for {change} from branch {branch}: commit and push its OpenSpec files (openspec/changes/{change}) and open the PR with `gh`; '
+      + 'check for an open PR on the branch first and update it instead of opening another. Write the title and description from the real diff. Do not force-push. Finish with the link.',
     context: 'Its OpenSpec files are in openspec/changes/{change}, on branch {branch}. Check the branch for an open pull request first: update it instead of opening another.',
   },
   {
     name: 'Apply', step: 'Apply', kind: 'run', words: ['apply'], own: 'openspec-apply-change', tier: 'normal', branch: true,
-    task: 'Apply the {tasks left} remaining tasks in tasks.md of {change}, one at a time. Tick each when done (`- [x]`) and verify it against the specs.\n'
-      + 'The code is in {target repos}. Ask me before a task that is ambiguous, and before you push. If a task shows that another repo must be edited to implement the change, add it with the `openspec_repos` tool (`action: "add"`); remove a repo you added when the change no longer needs it. Only repos the change itself edits count, not ones that merely block it. When the change turns out to depend on another pull request, track it with `openspec_related_pr_add` (and `openspec_related_pr_remove` for one you added that no longer applies).\n'
-      + `You are the orchestrator: you ask me questions, tick tasks.md, run git and verify. Do not write the code yourself. Delegate it to the \`${DEVELOPER_PRESET}\` agent with the task tool `
-      + `(preset \`${DEVELOPER_PRESET}\`; when your task tool has no such agent, use its general coding agent), one task or one small group of related tasks per call. `
-      + 'It does not see this conversation, so give it the task text, the folder to work in, the relevant specs and design, my answers so far, and what to run to test. '
-      + 'It cannot commit, push or open pull requests: never delegate those. Read its report, check the result against the specs, then tick the task.\n'
-      + `For Java code (.java files), tell it to follow the ${JAVA_SKILL} skill; not for other languages.`,
+    task: 'Apply the {tasks left} remaining tasks in tasks.md of {change}, one at a time, and tick each when it is verified. The code is in {target repos}.\n'
+      + `You orchestrate: do not write the code yourself. Delegate it to the \`${DEVELOPER_PRESET}\` agent with the task tool (its preset is \`${DEVELOPER_PRESET}\`; when your task tool has no such agent, use its general coding agent), one task or a small related group per call. `
+      + 'It does not see this conversation, so give it the task text, the folder, the relevant specs and design, and how to test. It cannot commit or push. '
+      + 'Check its report against the specs, then tick the task.\n'
+      + 'Keep the code repos in step with `openspec_repos` (`action: "add"` or `"remove"`), and track a pull request the change depends on with `openspec_related_pr_add`. Ask before pushing.\n'
+      + `For Java code (.java files) only, have it follow the ${JAVA_SKILL} skill; not for other languages.`,
     context: 'The tasks are in openspec/changes/{change}/tasks.md ({tasks left} left). The code is in {target repos}.',
   },
   {
     name: 'Update change', step: 'Apply', kind: 'run', words: ['update-change', 'update'], own: 'openspec-update-change', tier: 'normal', branch: true,
-    task: 'Update {change} with what changed: adjust the proposal, design, specs and tasks, and keep them consistent, and keep the code repos of the change (`openspec_repos`) in step: add a repo that must now be edited to implement it, remove one you added that is no longer needed. If my notes below do not say what changed, ask me.',
+    task: 'Bring {change} up to date with the code: read the change\'s artifacts and code diff, update its proposal, design, specs and tasks to match, '
+      + 'and keep its code repos in step with `openspec_repos`: add a repo the change must now edit and remove one it no longer needs.',
     context: 'The proposal, design, specs and tasks are in openspec/changes/{change}.',
   },
   {
     name: 'Code review', step: 'Apply', kind: 'run', words: ['code-review'], preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, check: true, icon: '🔍',
-    task: 'Review the code written for {change}. This session is a fresh context on purpose: judge the code only from what is on disk, not from the session that wrote it.\n'
-      + 'The code is in {target repos}. Review its branch against the default branch, with commits and uncommitted changes. '
-      + 'Write your review of each repo to its own Markdown file in {review folder}, named after the repo\'s short name (`widgets.md` for `acme/widgets`; '
-      + 'the folder\'s own name when the code is in this folder), replacing an older file of the same name. That folder is outside every repo: it is the only place you write. '
-      + 'Also check the code against the proposal, design, delta specs and tasks of {change}.\n'
-      + 'Do not change any code. Report your findings, blocking ones first, each with its file and line, and say what you could not verify.\n'
-      + `For Java code (.java files), also check the new code against the ${JAVA_SKILL} skill and report violations by rule ID; not for other languages.`,
+    task: 'Review the code written for {change} in {target repos}: its branch against the default branch, committed and uncommitted, and against the proposal, design, delta specs and tasks.\n'
+      + 'Write each repo\'s review to its own Markdown file in {review folder}, named after the repo\'s short name (`widgets.md` for `acme/widgets`; the folder\'s own name when the code is in this folder), '
+      + 'replacing an older file of the same name. That folder is the only place you write. Do not change any code. '
+      + 'Report findings blocking first, each with its file and line, and say what you could not verify.\n'
+      + `For Java code (.java files) only, also check it against the ${JAVA_SKILL} skill and report violations by rule ID; not for other languages.`,
     context: 'The code is in {target repos}. Write the review of each repo to {review folder}/<repo short name>.md again, replacing the older file.',
   },
   {
     name: 'Code quality', step: 'Apply', kind: 'run', words: ['code-quality'], tier: 'normal', branch: true, check: true, icon: '✨',
-    task: 'Check the code quality of the code written for {change} and fix what you find. The code is in {target repos}.\n'
-      + 'In each repo, look only at what the branch changes against the default branch, committed or not. Run the repo\'s own linters, formatters, '
-      + 'static analysis and tests (as its README, build files or CI define them) and fix every problem the change introduced. Follow each repo\'s own conventions.\n'
-      + 'Keep behaviour the same, keep fixes inside the changed code, and run the tests again. Leave the fixes uncommitted so I can review them: '
-      + 'do not commit, push or open a pull request. Finish with what you fixed per repo, and what you left and why.\n'
-      + `For Java code (.java files), use the ${JAVA_SKILL} skill and fix every violation in the new code. Do not apply it to UI code (TypeScript, HTML, CSS) or other languages: follow their repo's own conventions.`,
+    task: 'Check and fix the code quality of the code written for {change} in {target repos}: in each repo look at what its branch changes against the default branch, committed or not. '
+      + 'Run the repo\'s own linters, formatters, static analysis and tests and fix what the change introduced, following its conventions. '
+      + 'Keep behaviour and run the tests again. Leave the fixes uncommitted: do not commit, push or open a pull request. Finish with what you fixed per repo and what you left and why.\n'
+      + `For Java code (.java files) only, use the ${JAVA_SKILL} skill and fix every violation in the new code; not for other languages.`,
     context: 'The code is in {target repos}.',
   },
   {
@@ -567,7 +559,7 @@ export function resolveStageSkill<T extends SkillLike>(stage: StageDef, skills: 
 
 export type StageVars = Record<string, string>;
 
-export const DEFAULT_TARGET_REPOS = 'the repos picked for this change (its Code row; ask me when one is missing)';
+export const DEFAULT_TARGET_REPOS = 'the repos picked for this change (its Code row)';
 
 /**
  * Whether a stage works in the change's code repos: it says so in its prompt
@@ -661,7 +653,7 @@ export function stageFollowUp(name: string, change: StageChange | null, sessions
 export function composeFollowUpPrompt(stage: StageDef, input: { skill?: { name: string } | null; vars: StageVars; followUp: StageFollowUp; picked?: boolean }): string {
   const context = stage.context ? ` ${fillTemplate(stage.context, input.vars)}` : '';
   return `${promptHead(input.skill, input.vars, input.picked ?? false)}\n${stage.name} already ran: ${input.followUp.reason}. `
-    + `Do not redo it from the start: read what is on disk first.${context}${branchLine(stage, input.vars)}\nIf it is not clear what I want, ask me.`;
+    + `Read what is on disk and continue from it; do not start over.${context}${branchLine(stage, input.vars)}`;
 }
 
 // ---------- the engine's view of a change ----------

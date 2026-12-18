@@ -379,6 +379,13 @@ export async function openStageDraft(scopeId: string, change: string, stage: str
     waitText: preview.waitText,
     // The stage's skill, so the composer shows the session will run with it rather than with "auto".
     skill: preview.skill,
+    // The stage's own session setup, so the new normal session starts on what the stage asks for (its persona is
+    // visible and can be changed in the composer, never the hidden preset of the session the button was clicked in).
+    presetId: preview.presetId,
+    model: preview.model,
+    thinking: preview.thinking,
+    contextTier: preview.contextTier,
+    contextLimit: preview.contextLimit,
   });
 }
 

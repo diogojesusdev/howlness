@@ -454,7 +454,7 @@ describe('StageRunner with target repos', { timeout: 60_000 }, () => {
     expect(detail.actions.find((action) => action.name === 'Open PR')).toMatchObject({ enabled: true, waitText: null });
     const preview = await fresh.preview(storeScope, store, readSchema(store), 'harden-auth', 'Open PR');
     expect(preview).toMatchObject({ enabled: true, skill: 'pr-description', skillMatchedBy: 'ships with howlness' });
-    expect(preview.prompt).toMatch(/on branch feat\/harden-auth\. Check the branch for an open pull request first/);
+    expect(preview.prompt).toMatch(/from branch feat\/harden-auth[\s\S]*check for an open PR on the branch first/);
   });
 
   it('reads code staleness from every repo the change picked and names the one that changed', async () => {

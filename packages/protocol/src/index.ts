@@ -383,6 +383,8 @@ export interface StageStartInput {
   notes?: string;
   /** The prompt as the user edited it (replaces the composed one). */
   prompt?: string;
+  /** The id the new session gets; the composer creates it before sending so the rail can adopt the session at once. */
+  sessionId?: string;
   presetId?: string | null;
   model?: string | null;
   thinking?: string | null;

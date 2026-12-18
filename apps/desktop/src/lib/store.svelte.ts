@@ -195,7 +195,11 @@ class Store {
   navEpoch = 0;
   /** The folder whose project skills/agents the pickers and library show. */
   cwd = $state('');
-  draft = $state<{ scopeId: string; prompt?: string; worktree?: boolean } | null>(null);
+  /**
+   * A session being composed. `sessionId` is the id the engine will give it (or has given it): the rail draws that
+   * real session in the draft's place as soon as it appears, so the "New session" row turns into it without a second row.
+   */
+  draft = $state<{ scopeId: string; prompt?: string; worktree?: boolean; sessionId?: string } | null>(null);
   /** A prompt waiting to land in a composer (see `prefillComposer`). */
   composerPrefill = $state<{ sessionId: string | null; text: string } | null>(null);
   /**
@@ -438,6 +442,12 @@ class Store {
       model,
       ...resolveContext({ settings: this.app?.settings, backend: this.backend, contextWindow }),
     };
+  }
+
+  /** The real session the open draft has become (it appeared in the state), or null while it is still only a draft. */
+  get draftSession(): SessionSummary | null {
+    const id = this.draft?.sessionId;
+    return id ? this.session(id) : null;
   }
 
   async loadModels(): Promise<void> {
@@ -1735,19 +1745,37 @@ class Store {
   } | null>(null);
 
   /**
-   * Opens the draft composer with a stage's composed prompt in it, ready to edit and send. The stage's skill comes
-   * pre-selected: a stage session runs with the skill the stage needs, so the picker shows it instead of "auto".
+   * Opens the draft composer with a stage's composed prompt in it, ready to edit and send. It is a new, normal session:
+   * its persona, model, effort, context and skill are the stage's own (from the preview), and the user can change them
+   * with the composer's pickers instead of carrying over the hidden lead preset of the session they came from.
    */
-  openStageDraft(input: { scopeId: string; change: string; stage: string; prompt: string; fullPrompt: string; followUp: string | null; enabled: boolean; waitText: string | null; skill: string | null }): void {
+  openStageDraft(input: {
+    scopeId: string; change: string; stage: string; prompt: string; fullPrompt: string; followUp: string | null; enabled: boolean; waitText: string | null; skill: string | null;
+    presetId: string; model: string | null; thinking: string; contextTier?: ContextTier | null; contextLimit?: number | null;
+  }): void {
     this.navEpoch++;
-    this.stageDraft = { ...input, full: false };
+    const { scopeId, change, stage, prompt, fullPrompt, followUp, enabled, waitText, skill, presetId, thinking } = input;
+    this.stageDraft = { scopeId, change, stage, prompt, fullPrompt, followUp, enabled, waitText, skill, full: false };
     this.draftChange = null;
-    this.draft = { scopeId: input.scopeId };
+    this.draft = { scopeId };
     this.sessionId = null;
     this.tab = 'workspace';
     this.scopeView = 'sessions';
-    this.picks = { ...this.picks, skills: input.skill ? [input.skill] : [] };
-    this.composerPrefill = { sessionId: null, text: input.prompt };
+    const settings = this.app?.settings;
+    const model = input.model ?? resolveModel({ settings, backend: this.backend, catalog: this.models });
+    const contextWindow = this.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow ?? null;
+    const fallback = resolveContext({ settings, backend: this.backend, contextWindow });
+    this.picks = {
+      presetId,
+      model,
+      thinking,
+      contextLimit: this.backend === 'copilot' ? null : input.contextLimit !== undefined ? input.contextLimit : fallback.contextLimit,
+      contextTier: this.backend === 'copilot' ? (input.contextTier !== undefined ? input.contextTier : fallback.contextTier) : null,
+      mode: 'normal',
+      skills: skill ? [skill] : [],
+      approvals: null,
+    };
+    this.composerPrefill = { sessionId: null, text: prompt };
   }
 
   /** The dialog's "Full prompt instead" switch, kept as a control on the marker. */
@@ -1771,19 +1799,29 @@ class Store {
     const prompt = text.trim();
     if (!prompt) return null;
     const since = this.navEpoch;
-    const { session } = await api.post<{ session: SessionSummary }>(
-      `/api/scopes/${encodeURIComponent(pending.scopeId)}/openspec/changes/${encodeURIComponent(pending.change)}/stages/${encodeURIComponent(pending.stage)}`,
-      {
-        prompt,
-        ...(pending.followUp && !pending.full ? { followUp: true } : {}),
-        // A stage runs one skill: the one picked in the composer, else the stage's own (the engine resolves it).
-        ...(this.picks.skills.length === 1 ? { skill: this.picks.skills[0] } : {}),
-        presetId: this.picks.presetId,
-        model: this.picks.model,
-        thinking: this.picks.thinking,
-        ...(this.backend === 'copilot' ? { contextTier: this.picks.contextTier } : { contextLimit: this.picks.contextLimit }),
-      },
-    );
+    const sessionId = newSessionId();
+    if (this.draft) this.draft = { ...this.draft, sessionId };
+    let session: SessionSummary;
+    try {
+      ({ session } = await api.post<{ session: SessionSummary }>(
+        `/api/scopes/${encodeURIComponent(pending.scopeId)}/openspec/changes/${encodeURIComponent(pending.change)}/stages/${encodeURIComponent(pending.stage)}`,
+        {
+          prompt,
+          sessionId,
+          ...(pending.followUp && !pending.full ? { followUp: true } : {}),
+          // A stage runs one skill: the one picked in the composer, else the stage's own (the engine resolves it).
+          ...(this.picks.skills.length === 1 ? { skill: this.picks.skills[0] } : {}),
+          presetId: this.picks.presetId,
+          model: this.picks.model,
+          thinking: this.picks.thinking,
+          ...(this.backend === 'copilot' ? { contextTier: this.picks.contextTier } : { contextLimit: this.picks.contextLimit }),
+        },
+      ));
+    } catch (error) {
+      // No session was created: the draft stays a plain "New session" row so it can be sent again.
+      if (this.draft?.sessionId === sessionId) this.draft = { scopeId: this.draft.scopeId };
+      throw error;
+    }
     this.upsertSession(session);
     void this.refreshState();
     if (since === this.navEpoch) {
@@ -1818,22 +1856,33 @@ class Store {
     // The saved default model is an OpenRouter ref; never send it to the Copilot backend.
     const backendModel = this.backend === 'copilot' && model && !model.startsWith('copilot/') ? null : model;
     const quotes = payload.quotes?.length ? await this.expandQuotes(payload.quotes) : payload.quotes;
-    const session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, {
-      ...payload,
-      quotes,
-      presetId: payload.presetId ?? this.picks.presetId,
-      model: backendModel,
-      thinking: payload.thinking ?? this.picks.thinking,
-      ...(this.backend === 'copilot'
-        ? { contextTier: this.picks.contextTier }
-        : { contextLimit: this.picks.contextLimit }),
-      mode: this.picks.mode,
-      skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
-      approvals: this.picks.approvals,
-      ...(this.draftChange ? { openspec: this.draftChange } : {}),
-      ...(this.draftMcp?.length ? { mcp: this.draftMcp } : {}),
-    });
-    await this.refreshState();
+    const sessionId = newSessionId();
+    if (this.draft) this.draft = { ...this.draft, sessionId };
+    let session: SessionSummary;
+    try {
+      session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, {
+        ...payload,
+        quotes,
+        sessionId,
+        presetId: payload.presetId ?? this.picks.presetId,
+        model: backendModel,
+        thinking: payload.thinking ?? this.picks.thinking,
+        ...(this.backend === 'copilot'
+          ? { contextTier: this.picks.contextTier }
+          : { contextLimit: this.picks.contextLimit }),
+        mode: this.picks.mode,
+        skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
+        approvals: this.picks.approvals,
+        ...(this.draftChange ? { openspec: this.draftChange } : {}),
+        ...(this.draftMcp?.length ? { mcp: this.draftMcp } : {}),
+      });
+    } catch (error) {
+      // No session was created: the draft stays a plain "New session" row so it can be sent again.
+      if (this.draft?.sessionId === sessionId) this.draft = { scopeId: this.draft.scopeId };
+      throw error;
+    }
+    this.upsertSession(session);
+    void this.refreshState();
     // The draft the message was typed in is done with either way; the new session is only opened if the user stayed put.
     if (since === this.navEpoch) {
       this.draftChange = null;
@@ -2834,6 +2883,15 @@ const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'se
 /** The page's own id for a prompt, so the engine's row can take the place of the one drawn before it answered. */
 function clientMessageId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** The id of a session the composer is about to create; the engine accepts it and the rail adopts it by that id. */
+function newSessionId(): string {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const value = Math.floor(Math.random() * 16);
+    return (char === 'x' ? value : (value & 0x3) | 0x8).toString(16);
+  });
 }
 
 /** `message.user` carries the origin as a plain string; only the known ones reach the transcript. */

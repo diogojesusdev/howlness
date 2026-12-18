@@ -60,6 +60,7 @@ function stageInput(body: unknown): StageStartInput {
   return {
     notes: text('notes'),
     prompt: text('prompt'),
+    sessionId: text('sessionId'),
     presetId: text('presetId') ?? null,
     model: text('model') ?? null,
     thinking: text('thinking') ?? null,

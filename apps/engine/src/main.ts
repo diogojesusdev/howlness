@@ -640,6 +640,8 @@ async function main(): Promise<void> {
         contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
         worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
         mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
+        /** A caller-chosen id, so the composer's draft becomes this session the moment it appears. */
+        sessionId?: string;
         /** The OpenSpec change this session belongs to (a UI action of that change starts it). */
         openspec?: { change?: string; stage?: string | null } | null;
       }>(body);
@@ -652,6 +654,7 @@ async function main(): Promise<void> {
         title: input.title || input.prompt.slice(0, 80),
         kind: input.kind === 'temporary' ? 'temporary' : 'work',
         prompt: input.prompt,
+        ...(input.sessionId ? { id: input.sessionId } : {}),
         presetId: input.presetId,
         model: input.model,
         thinking: input.thinking,

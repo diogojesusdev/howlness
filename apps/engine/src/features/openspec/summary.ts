@@ -31,10 +31,9 @@ export const SUMMARY_STAGE: StageDef = {
   own: SUMMARY_SKILL,
   tier: 'normal',
   icon: '📝',
-  task: 'Write the human summary of {change}: one Markdown file, openspec/changes/{change}/summary.md, that tells a reader what the change does, what it affects and what is left, '
-    + 'without reading every artifact. Read the change\'s artifacts, the main specs its delta specs change, and openspec/config.yaml.\n'
-    + 'Write only that file: do not change the artifacts, the specs or any code. Replace an earlier summary.md of this change.\n'
-    + 'End the file with this exact line, so the app can tell when the artifacts change after it: `<!-- sources: {summary sources} -->`',
+  task: 'Write the human summary of {change} to openspec/changes/{change}/summary.md: what the change does, what it affects and what is left. '
+    + 'Read the change\'s artifacts, the main specs its delta specs change, and openspec/config.yaml. Write only that file; do not change the artifacts, the specs or any code. Replace an earlier summary.md of this change. '
+    + 'End it with this exact line, so the app can tell when the artifacts change after it: `<!-- sources: {summary sources} -->`',
   context: 'The summary is openspec/changes/{change}/summary.md, written from the artifacts next to it. Update it to what they say now, and end it with the line `<!-- sources: {summary sources} -->`.',
 };
 

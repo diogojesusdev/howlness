@@ -415,6 +415,7 @@ export class StageRunner {
       scope,
       kind: 'work',
       prompt,
+      ...(input.sessionId ? { id: input.sessionId } : {}),
       presetId: plan.presetId,
       ...(input.userDefaults === true ? {} : {
         model: plan.model,

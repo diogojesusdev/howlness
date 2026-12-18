@@ -115,7 +115,10 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   for (const summary of changes) groups.push(make(summary.id, summary));
   const known = new Set(changes.map((summary) => summary.id));
   for (const name of byChange.keys()) if (!known.has(name)) groups.push(make(name, null));
-  if (other.length) {
+  // A plain new session lands in "Other": show that group for its draft too, so the draft is already where the row will be.
+  const plainDraft = !!store.draft && store.draft.scopeId === scope.id && !store.draftChange
+    && !(store.stageDraft && store.stageDraft.scopeId === scope.id);
+  if (other.length || plainDraft) {
     const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
     groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other) });
   }

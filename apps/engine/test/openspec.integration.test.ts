@@ -158,13 +158,16 @@ describe('OpenSpec (engine)', () => {
       try {
         const preview = await harness.api<StagePreview>('POST', `${base()}/changes/add-dark-mode/stages/Propose/preview`, {});
         expect(preview).toMatchObject({ change: 'add-dark-mode', stage: 'Propose', followUp: null, skill: 'openspec-propose', tier: 'strong', enabled: true });
-        const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/add-dark-mode/stages/Propose`, { notes: 'Keep it small.' });
+        // The composer picks the session id before sending: the stage starts with that id, so its draft row can become it.
+        const sessionId = '11111111-2222-4333-8444-555555555555';
+        const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/add-dark-mode/stages/Propose`, { notes: 'Keep it small.', sessionId });
+        expect(session.id).toBe(sessionId);
         expect(session.openspec).toEqual({ change: 'add-dark-mode', stage: 'Propose' });
         expect(session.title).toBe('Propose · add-dark-mode');
         expect(session.skills).toEqual(['openspec-propose']);
         const message = await waitForItem(harness, session.id, (item) => item.kind === 'user');
         expect(message.text).toBe(`${preview.prompt}\n\nKeep it small.`);
-        expect(message.text).toMatch(/^Work on change add-dark-mode \("Add a dark mode"\)\.\n.*Before writing anything, ask me every open question/s);
+        expect(message.text).toMatch(/^Work on change add-dark-mode \("Add a dark mode"\)\.\n.*Ask the open questions with ask_user/s);
         // The tag is persisted and comes back in the state and in the change detail.
         const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
         expect(state.sessions.find((item) => item.id === session.id)?.openspec).toEqual({ change: 'add-dark-mode', stage: 'Propose' });
@@ -179,9 +182,9 @@ describe('OpenSpec (engine)', () => {
     }, 60_000);
 
     it('refuses Archive (and a second Apply) while Apply runs, with 409 and the reason', async () => {
-      const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Apply`, {});
+      const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Apply`, { notes: '[ask]' });
       expect(session.openspec).toEqual({ change: 'harden-auth', stage: 'Apply' });
-      // The mock model asks a question for "ask me": the session stays at work.
+      // The mock model asks a question for "[ask]": the session stays at work.
       await harness.waitFor(async () => {
         const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
         return detail.actions.find((action) => action.name === 'Apply')?.running ? detail : null;

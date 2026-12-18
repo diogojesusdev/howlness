@@ -115,12 +115,12 @@ describe('StageRunner.start', () => {
 
   it('a revisited stage gets the follow-up prompt unless the full one is asked for; notes and an edited prompt are kept', async () => {
     await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { notes: 'Also cover SSO.' });
-    expect(created[0]!.prompt).toMatch(/Propose already ran: Propose is already done for this change\. Do not redo it/);
+    expect(created[0]!.prompt).toMatch(/Propose already ran: Propose is already done for this change\. Read what is on disk and continue/);
     expect(created[0]!.prompt).toMatch(/\n\nAlso cover SSO\.$/);
     expect(created[0]).toMatchObject({ model: 'test/strong-model', thinking: 'xhigh', skills: ['openspec-propose'] });
     sessions[0]!.state = 'idle';
     await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { followUp: false });
-    expect(created[1]!.prompt).toMatch(/Before writing anything, ask me every open question/);
+    expect(created[1]!.prompt).toMatch(/Ask the open questions with ask_user/);
     sessions[1]!.state = 'idle';
     await runner.start(scope, root, schema(), 'harden-auth', 'Propose', { prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skill: '' });
     expect(created[2]).toMatchObject({ prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skills: [] });

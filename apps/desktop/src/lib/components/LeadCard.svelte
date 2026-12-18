@@ -58,8 +58,8 @@ const line = $derived(session ? cardLine(session, everySession) : { text: '', to
 const launched = $derived(session ? launchedSessions(session, everySession) : []);
 /** Sub-agents working or waiting for the user, by spawner: the mark on the lead's card and on each launched row. */
 const subagentActivity = $derived(subagentActivityBySpawner(everySession));
-/** The block's rows: each session the lead launched. */
-const block = $derived(session ? leadBlockRows(session, everySession) : []);
+/** The block's rows: each session the lead launched, but not a draft's session that the rail is drawing in its place. */
+const block = $derived((session ? leadBlockRows(session, everySession) : []).filter((row) => row.session.id !== store.draftSession?.id));
 const label = $derived(master ? 'Change master' : 'Orchestrator');
 /** It finished a turn the user has not read: the card is louder, as an ordinary session row is. */
 const unread = $derived(!!session && isUnread(session, store.seenSessions(session.scopeId)));

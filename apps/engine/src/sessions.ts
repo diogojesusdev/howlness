@@ -1666,6 +1666,8 @@ export class SessionHost {
     scope: Scope;
     title?: string;
     kind?: SessionKind;
+    /** A caller-chosen id (a UUID): the page creates the draft's id so its rail row can adopt the session at once. */
+    id?: string;
     prompt?: string;
     presetId?: string | null;
     model?: string | null;
@@ -1704,6 +1706,9 @@ export class SessionHost {
     hookRun?: SessionRecord['hookRun'];
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
+    const id = input.id ?? uuid();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw fail('That session id is not a UUID.', 400);
+    if (this.#records.has(id)) throw fail('A session with that id already exists.', 409);
     const backend: BackendId = input.backend ?? this.#settings.get().backend ?? 'openrouter';
     if (isPiBackend(backend) && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
     if (backend === 'copilot') {
@@ -1807,7 +1812,7 @@ export class SessionHost {
     const mcp = cleanMcpRequest(input.mcp ?? preset.mcp ?? []);
 
     const record: SessionRecord = {
-      id: uuid(),
+      id,
       scopeId: scope.id,
       ...(!input.openspec?.stage ? { title: cleanTitle(input.title ?? '').slice(0, 120) || 'Session' } : {}),
       kind,
