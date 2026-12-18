@@ -24,6 +24,7 @@ import OpenSpecSettingsTab from '../openspec/OpenSpecSettingsTab.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
 import { backendDefaults, backendRunbookGenerator, updateBackendDefaults, updateBackendRunbookGenerator, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
 import { settingsTargetBackend } from '../settingsTarget';
+import { settingsHealth, settingsHealthFor, settingsHealthTip, type SettingsIssue, type SettingsSeverity, type SettingsSubTab } from '../settingsHealth';
 import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
@@ -42,7 +43,9 @@ let keyBusy = $state(false);
 let deepseekKey = $state('');
 let deepseekKeyBusy = $state(false);
 let saving = $state<string | null>(null);
-let hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
+/** The backend being saved right now: its radio button shows the busy spinner until the switch lands. */
+let busyBackend = $state<BackendId | null>(null);
+const hosts = $derived(store.hosts);
 let viewPreference = $state<ViewPreference | null>(null);
 
 /** Open this howlness in the default browser (desktop only; the top bar button moved here). */
@@ -71,10 +74,12 @@ const copilotSummary = $derived.by(() => {
   const account = copilot.signedIn ? (copilotAccount || 'signed in') : copilot.installed ? 'not ready (see Copilot settings)' : '';
   return [version, account].filter(Boolean).join(' · ');
 });
-/** The backend the Agentic Backend card's controls point at: the saved one until another is picked, then the pending one. */
-let pendingBackend = $state<BackendId | null>(null);
-const targetBackend = $derived<BackendId>(settingsTargetBackend({ saved: backend, pending: pendingBackend, copilotOnly: store.copilotOnly }));
-const backendChanged = $derived(targetBackend !== backend);
+/** The backend the Agentic Backend card's controls point at: clicking a radio saves it at once. */
+const targetBackend = $derived<BackendId>(settingsTargetBackend({ saved: backend, copilotOnly: store.copilotOnly }));
+const healthIssues = $derived(settingsHealth(store.app, store.hosts));
+const healthFor = (section: 'setup' | 'general' | 'openspec' | 'you', subTab?: SettingsSubTab) => settingsHealthFor(healthIssues, { section, ...(subTab ? { subTab } : {}) });
+const healthTip = (issues: SettingsIssue[]) => settingsHealthTip(issues);
+const healthIcon = (severity: SettingsSeverity): 'triangle-alert' | 'circle-alert' => (severity === 'error' ? 'triangle-alert' : 'circle-alert');
 const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
 /** Why a backend's allowed-model list is empty: it has no catalogue until its own key (or Copilot sign-in) is there. */
 function catalogueEmptyText(backend: BackendId): string {
@@ -269,11 +274,7 @@ async function chooseView(view: ViewPreference) {
 }
 
 async function loadHosts() {
-  try {
-    hosts = await api.get('/api/hosts');
-  } catch {
-    hosts = null;
-  }
+  await store.loadHosts();
 }
 
 async function saveKey() {
@@ -345,7 +346,7 @@ async function patch(patchValue: Record<string, unknown>, label: string) {
 
 async function refreshHosts() {
   await loadHosts();
-  await patch({ hosts: hosts?.hosts ?? [] }, 'hosts');
+  await patch({ hosts: store.hosts?.hosts ?? [] }, 'hosts');
 }
 
 /**
@@ -354,18 +355,14 @@ async function refreshHosts() {
  * accurate without needing the user to press "Check again".
  */
 async function chooseBackend(id: BackendId): Promise<void> {
-  await patch({ backend: id }, 'backend');
-  if (id === 'copilot') await store.checkCopilot();
-}
-
-/**
- * Apply commits the pending backend. It stays pending when the save failed (the failure is toasted), so Apply can be
- * pressed again without picking the backend anew.
- */
-async function applyBackend(): Promise<void> {
-  if (!pendingBackend || pendingBackend === backend) return;
-  await chooseBackend(pendingBackend);
-  if (store.app?.settings.backend === pendingBackend) pendingBackend = null;
+  if (id === backend || busyBackend) return;
+  busyBackend = id;
+  try {
+    await patch({ backend: id }, 'backend');
+    if (id === 'copilot') await store.checkCopilot();
+  } finally {
+    busyBackend = null;
+  }
 }
 
 const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns: [], alwaysAllow: [] });
@@ -383,8 +380,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </header>
 
   <div class="hl-row settings-tabs" role="tablist" aria-label="Settings sections">
-    <Tab variant="top" selected={section === 'setup'} role="tab" aria-selected={section === 'setup'} onclick={() => (section = 'setup')}>
+    <Tab variant="top" selected={section === 'setup'} role="tab" aria-selected={section === 'setup'} onclick={() => (section = 'setup')}
+      title={healthFor('setup') ? healthTip(healthFor('setup')!.issues) : undefined} immediate>
       <Icon name="bot" size={14} /> Setup
+      {#if healthFor('setup')}<span class={`settings-health-mark ${healthFor('setup')!.severity}`} aria-hidden="true"><Icon name={healthIcon(healthFor('setup')!.severity)} size={12} /></span>{/if}
     </Tab>
     <Tab variant="top" selected={section === 'general'} role="tab" aria-selected={section === 'general'} onclick={() => (section = 'general')}>
       <Icon name="sliders" size={14} /> General
@@ -400,7 +399,12 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   {#if section === 'setup'}
   <div class="subtabs settings-subtabs" role="tablist" aria-label="Setup sections">
     {#each setupTabs as tab (tab.id)}
-      <Tab variant="sub" role="tab" selected={setupTab === tab.id} aria-selected={setupTab === tab.id} onclick={() => (setupTab = tab.id)}>{tab.label}</Tab>
+      {@const mark = healthFor('setup', tab.id)}
+      <Tab variant="sub" role="tab" selected={setupTab === tab.id} aria-selected={setupTab === tab.id} onclick={() => (setupTab = tab.id)}
+        title={mark ? healthTip(mark.issues) : undefined} immediate>
+        {tab.label}
+        {#if mark}<span class={`settings-health-mark ${mark.severity}`} aria-hidden="true"><Icon name={healthIcon(mark.severity)} size={11} /></span>{/if}
+      </Tab>
     {/each}
   </div>
   {#if setupTab === 'backend'}
@@ -411,19 +415,15 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     {#if !store.copilotOnly}
     <div class="hl-row" role="radiogroup" aria-label="Agentic Backend">
       {#each backendOptions as option (option.id)}
-        <Button class={` ${targetBackend === option.id ? 'on' : ''}`} role="radio" aria-checked={targetBackend === option.id} title={option.note}
-          onclick={() => (pendingBackend = option.id)}>
-          <Icon name={option.icon} size={13} />
+        <Button class={` ${backend === option.id ? 'on' : ''}`} role="radio" aria-checked={backend === option.id} title={option.note}
+          disabled={busyBackend !== null} onclick={() => void chooseBackend(option.id)}>
+          {#if busyBackend === option.id}<Spinner size={13} />{:else}<Icon name={option.icon} size={13} />{/if}
           {option.label}
         </Button>
       {/each}
-      <Button variant="primary" class={` ${saving === 'backend' ? 'is-busy' : ''}`} disabled={!backendChanged || saving === 'backend'} onclick={() => void applyBackend()}>
-        {#if saving === 'backend'}<Spinner size={11} />{:else}<Icon name="check" size={13} />{/if}
-        Apply
-      </Button>
     </div>
     <small class="ws-faint">
-      Backend: {backendLabel(backend)}{#if backendChanged} · pick Apply to switch to {backendLabel(targetBackend)}{:else} · up to date{/if}.
+      Backend: {backendLabel(backend)}{#if busyBackend} · switching to {backendLabel(busyBackend)}…{:else} · up to date{/if}.
       New sessions use this backend; a session already open keeps its own and can be moved from its menu.
     </small>
     {:else}

@@ -3,6 +3,8 @@ import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
+import type { BackendId } from '@howlness/protocol';
+import { settingsHealth, settingsHealthTip, worstSeverity } from '../settingsHealth';
 
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
@@ -10,9 +12,20 @@ const copilot = $derived(store.app?.copilot ?? null);
 /** The backend new sessions get; an open session may still run on the one it started on. */
 const sessionRuntime = $derived(store.activeSession?.backend ?? backend);
 const runtimeName = (id: string) => (id === 'copilot' ? 'Copilot' : 'PI');
-const runtimeTitle = $derived(`New sessions run on ${backend === 'copilot'
+const runtimeDetail = (id: BackendId) => (id === 'copilot'
   ? 'the GitHub Copilot CLI'
-  : backend === 'deepseek' ? 'the PI agent loop (DeepSeek)' : 'the PI agent loop (OpenRouter)'}`);
+  : `the PI agent loop (${id === 'deepseek' ? 'DeepSeek' : 'OpenRouter'})`);
+const runtimeTitle = $derived(`New sessions run on ${runtimeDetail(backend)}`);
+const sessionRuntimeTitle = $derived(`The open session keeps the backend it started on: ${runtimeDetail(sessionRuntime)}`);
+const issues = $derived(settingsHealth(store.app, store.hosts));
+const settingsSeverity = $derived(worstSeverity(issues));
+const settingsTip = $derived(issues.length ? settingsHealthTip(issues) : 'Settings');
+$effect(() => {
+  void store.loadHosts();
+  const refresh = () => void store.loadHosts();
+  window.addEventListener('focus', refresh);
+  return () => window.removeEventListener('focus', refresh);
+});
 const keyReady = $derived(backend === 'deepseek' ? !!store.app?.deepseek : !!store.app?.openrouter);
 const keyProblem = $derived(backend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
 const keyBackend = $derived(backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter');
@@ -69,11 +82,11 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
       </span>
     {/if}
     <span class="hl-conn hl-runtime" title={runtimeTitle}>
-      <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}
+      <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
     </span>
     {#if store.tab === 'workspace' && store.activeSession && sessionRuntime !== backend}
-      <span class="hl-conn hl-runtime" title="The open session keeps the backend it started on">
-        <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}
+      <span class="hl-conn hl-runtime" title={sessionRuntimeTitle}>
+        <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}{#if sessionRuntime !== 'copilot'}<span class="hl-runtime-gate">({sessionRuntime})</span>{/if}
       </span>
     {/if}
     {#if store.runningCount > 0}
@@ -82,8 +95,9 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     <Button quiet class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Manage capabilities: skills, personas, MCP servers and agentic hooks">
       <Icon name="wrench" size={15} />Capabilities
     </Button>
-    <Button quiet class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title="Settings">
+    <Button quiet class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title={settingsTip} immediate>
       <Icon name="settings" size={15} />Settings
+      {#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
     </Button>
   </div>
 </header>

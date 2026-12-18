@@ -269,6 +269,8 @@ class Store {
 
   /** The catalog of the backend new sessions use. */
   models = $state<ModelInfo[]>([]);
+  /** GitHub hosts as `/api/hosts` returned them (null until read): the Settings health uses what gh reports. */
+  hosts = $state<{ hosts: string[]; available: { gh: boolean; hosts: string[] } } | null>(null);
   /** Catalogs of the other backend, fetched when an open session still runs on it. */
   otherModels = $state<Partial<Record<BackendId, ModelInfo[]>>>({});
   presets = $state<Preset[]>([]);
@@ -449,6 +451,15 @@ class Store {
   get draftSession(): SessionSummary | null {
     const id = this.draft?.sessionId;
     return id ? this.session(id) : null;
+  }
+
+  /** Re-reads which GitHub hosts gh knows and whether it is installed; keeps the last answer on failure. */
+  async loadHosts(): Promise<void> {
+    try {
+      this.hosts = await api.get<{ hosts: string[]; available: { gh: boolean; hosts: string[] } }>('/api/hosts');
+    } catch {
+      // Settings health keeps the last known answer
+    }
   }
 
   async loadModels(): Promise<void> {

@@ -164,8 +164,12 @@ the thing being read get emphasis.
   and an action that cannot run yet stays listed with the whole sentence saying why beside it. Keep a `⋯` menu for rare
   secondary actions or a place too narrow to hold them, never for a panel's main actions (or its only one), and never
   offer the same action both as a button and in the menu.
-- **A settings control follows the pending choice.** In Agentic Backend, picking another backend changes the key field
-  and model list before Apply: show only the picked backend's key field, never the saved backend's field beside it.
+- **Clicking a backend switches it at once.** In Agentic Backend, the radio saves immediately (the clicked button shows
+  busy while saving) and its key field, model list, defaults and stage table follow that backend; there is no Apply.
+- **A settings tab that needs attention carries a warning/error mark; the Settings button carries the worst.** The
+  owning section tab and Setup sub-tab show the mark (missing Jira URL is a warning; missing/invalid GitHub CLI,
+  unusable backend or no usable model is an error), and the TopBar Settings button shows the worst with every issue in
+  its tooltip. Healthy Settings show nothing.
 - **OpenSpec configuration is one app-wide list in Settings → OpenSpec.** Stage prompts, skills, custom stages and
   optional-stage switches serve every OpenSpec workspace from the **Stages Configuration** card; there is no
   per-folder / library split. The workspace's OpenSpec artifacts tab keeps only files (no Validate / Settings / Memory

@@ -58,6 +58,9 @@ body { overflow: hidden; }
 .hl-tab.on { color: var(--accent); border-bottom-color: var(--primary); }
 .hl-top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .hl-conn { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--muted); text-transform: uppercase; }
+.hl-runtime-gate { font-size: .85em; color: var(--faint); text-transform: none; letter-spacing: 0; }
+.hl-health-mark, .settings-health-mark { display: inline-flex; align-items: center; margin-left: 3px; color: var(--warn); }
+.hl-health-mark.error, .settings-health-mark.error { color: var(--error); }
 .hl-dot { width: 7px; height: 7px; display: inline-block; background: var(--faint); }
 .hl-dot.ok { background: var(--ok); }
 .hl-dot.warn { background: var(--warn); }
