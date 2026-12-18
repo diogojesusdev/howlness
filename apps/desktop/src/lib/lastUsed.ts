@@ -1,4 +1,4 @@
-import type { BackendId, ContextTier, Settings } from '@howlness/protocol';
+import { backendDefaults, type BackendId, type ContextTier, type Settings } from '@howlness/protocol';
 import { preferredModel } from './format';
 
 type Catalog = ReadonlyArray<{ provider: string; id: string }>;
@@ -23,7 +23,7 @@ function available(catalog: Catalog, value: string | null | undefined): value is
 export function resolveModel(input: {
   explicit?: string | null;
   session?: string | null;
-  settings?: Pick<Settings, 'defaultModel' | 'lastUsed'> | null;
+  settings?: Partial<Pick<Settings, 'defaultModel' | 'defaults' | 'lastUsed'>> | null;
   backend: BackendId;
   catalog: Catalog;
 }): string | null {
@@ -31,8 +31,8 @@ export function resolveModel(input: {
   const candidates = [
     input.explicit,
     input.session,
-    // The Settings choice is an OpenRouter ref; Copilot has its own list.
-    backend === 'copilot' ? null : settings?.defaultModel,
+    // The Settings choice of this backend; a legacy global one only when its model belongs to this backend.
+    backendDefaults(settings, backend).model,
     settings?.lastUsed?.[backend]?.model,
   ];
   for (const candidate of candidates) if (available(catalog, candidate)) return candidate;
@@ -43,10 +43,10 @@ export function resolveModel(input: {
 export function resolveThinking(input: {
   explicit?: string | null;
   session?: string | null;
-  settings?: Pick<Settings, 'defaultThinking' | 'lastUsed'> | null;
+  settings?: Partial<Pick<Settings, 'defaultThinking' | 'defaults' | 'lastUsed'>> | null;
   backend: BackendId;
 }): string {
-  return input.explicit || input.session || input.settings?.lastUsed?.[input.backend]?.thinking || input.settings?.defaultThinking || 'high';
+  return input.explicit || input.session || input.settings?.lastUsed?.[input.backend]?.thinking || backendDefaults(input.settings, input.backend).thinking || 'high';
 }
 
 /** What a context picker shows: a PI token cap, or the Copilot tier. One of them is null, per backend. */
@@ -62,15 +62,15 @@ export interface ContextChoice {
  */
 export function resolveContext(input: {
   session?: ContextChoice | null;
-  settings?: Pick<Settings, 'lastUsed' | 'defaultContext'> | null;
+  settings?: Partial<Pick<Settings, 'lastUsed' | 'defaultContext' | 'defaults'>> | null;
   backend: BackendId;
   /** The window of the model the picker shows, when it is known. */
   contextWindow?: number | null;
 }): ContextChoice {
   if (input.session) return { contextLimit: input.session.contextLimit ?? null, contextTier: input.session.contextTier ?? null };
   const last = input.settings?.lastUsed?.[input.backend];
-  // The Settings choice for new sessions beats what was last used.
-  const chosen = input.settings?.defaultContext;
+  // The Settings choice for new sessions beats what was last used (this backend's entry, or its legacy matching one).
+  const chosen = backendDefaults(input.settings, input.backend).context ?? undefined;
   if (input.backend === 'copilot') return { contextLimit: null, contextTier: chosen?.contextTier ?? last?.contextTier ?? null };
   const limit = chosen?.contextLimit !== undefined ? chosen.contextLimit : last?.contextLimit ?? null;
   const window = input.contextWindow;

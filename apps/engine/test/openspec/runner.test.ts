@@ -128,7 +128,9 @@ describe('StageRunner.start', () => {
 
   it('every stage, Local env and Feature env included, runs on its own choice and tier; the runbook generator is not consulted', async () => {
     state.setCustomStages(EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
-    state.setStageSettings(scope.id, { 'Feature env': { contextLimit: 45_000, contextTier: 'default' } });
+    for (const backend of ['openrouter', 'copilot'] as const) {
+      state.setStageSettings(scope.id, { 'Feature env': { contextLimit: 45_000, contextTier: 'default' } }, backend);
+    }
     const generator = { model: 'gen/model', thinking: 'low', contextLimit: 64_000, contextTier: 'long_context', presetId: 'explorer' };
 
     await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Feature env');

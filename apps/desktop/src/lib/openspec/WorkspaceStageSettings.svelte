@@ -23,9 +23,10 @@ $effect(() => {
 
 async function save(stage: string, choice: OpenSpecStageChoice | null) {
   const id = scopeId;
+  const backend = data?.backend ?? store.backend;
   busy = stage;
   try {
-    const next = await saveScopeStageSettings(id, { [stage]: choice });
+    const next = await saveScopeStageSettings(id, { [stage]: choice }, backend);
     if (id === scopeId) data = next;
   } catch (err) {
     store.toast('error', err instanceof Error ? err.message : String(err));
@@ -41,5 +42,5 @@ async function save(stage: string, choice: OpenSpecStageChoice | null) {
   <p class="ws-faint small"><Spinner size={11} /> Loading…</p>
 {:else}
   <p class="ws-faint small">The persona, model, effort and context each OpenSpec stage of this workspace starts with, such as Code review. A field left on "Global" follows the value Settings → Setup → Agentic Backend → OpenSpec stages holds for that stage.</p>
-  <StageSettingsTable stages={data.stages} global={data.stageSettings} local={data.scope.stageSettings ?? {}} {busy} onchange={(stage, choice) => void save(stage, choice)} />
+  <StageSettingsTable stages={data.stages} global={data.stageSettings} local={data.scopeStageSettings ?? {}} backend={data.backend ?? store.backend} models={store.models} {busy} onchange={(stage, choice) => void save(stage, choice)} />
 {/if}

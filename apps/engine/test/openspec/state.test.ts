@@ -58,7 +58,10 @@ describe('OpenSpecState', () => {
   it('applies a workspace patch and forgets a removed scope', () => {
     const state = new OpenSpecState({ dir: () => dir });
     state.update('scope_a', { checkOrder: ['Archive'], stageSettings: { Apply: { thinking: 'low' } } });
-    expect(state.get('scope_a')).toMatchObject({ checkOrder: ['Archive'], stageSettings: { Apply: { thinking: 'low' } } });
+    expect(state.get('scope_a')).toMatchObject({
+      checkOrder: ['Archive'],
+      stageSettingsByBackend: { openrouter: { Apply: { thinking: 'low' } } },
+    });
     expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(true);
     state.remove('scope_a');
     expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(false);

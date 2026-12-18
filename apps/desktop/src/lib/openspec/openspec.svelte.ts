@@ -1,4 +1,5 @@
 import type {
+  BackendId,
   ChangeDetail,
   ChangeLog,
   ChangeRepos,
@@ -93,24 +94,26 @@ export async function startChecks(scopeId: string, detail: ChangeDetail, checks:
   if (result.started[0]) await landOn(scopeId, result.started[0], since);
 }
 
-/** The global per-stage model, effort and context, and the stages they can be set for. */
-export async function fetchGlobalStageSettings(): Promise<OpenSpecGlobalStageSettings> {
-  return api.get<OpenSpecGlobalStageSettings>('/api/openspec/stage-settings');
+/** The global per-stage model, effort and context of one backend, and the stages they can be set for. */
+export async function fetchGlobalStageSettings(backend?: BackendId): Promise<OpenSpecGlobalStageSettings> {
+  const query = backend ? `?backend=${encodeURIComponent(backend)}` : '';
+  return api.get<OpenSpecGlobalStageSettings>(`/api/openspec/stage-settings${query}`);
 }
 
-/** Sets (or, with null, clears) the global choice of some stages. */
-export async function saveGlobalStageSettings(stageSettings: Record<string, OpenSpecStageChoice | null>): Promise<OpenSpecGlobalStageSettings> {
-  return api.put<OpenSpecGlobalStageSettings>('/api/openspec/stage-settings', { stageSettings });
+/** Sets (or, with null, clears) the global choice of some stages for one backend. */
+export async function saveGlobalStageSettings(stageSettings: Record<string, OpenSpecStageChoice | null>, backend?: BackendId): Promise<OpenSpecGlobalStageSettings> {
+  return api.put<OpenSpecGlobalStageSettings>('/api/openspec/stage-settings', { stageSettings, ...(backend ? { backend } : {}) });
 }
 
-/** One workspace's settings (its stage choices, and the global ones they fall back to). */
-export async function fetchScopeSettings(scopeId: string): Promise<OpenSpecSettingsPayload> {
-  return api.get<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`);
+/** One workspace's settings (its stage choices for one backend, and the global ones they fall back to). */
+export async function fetchScopeSettings(scopeId: string, backend?: BackendId): Promise<OpenSpecSettingsPayload> {
+  const query = backend ? `?backend=${encodeURIComponent(backend)}` : '';
+  return api.get<OpenSpecSettingsPayload>(`${base(scopeId)}/settings${query}`);
 }
 
-/** Sets (or, with null, clears) the choice of some stages for one workspace. */
-export async function saveScopeStageSettings(scopeId: string, stageSettings: Record<string, OpenSpecStageChoice | null>): Promise<OpenSpecSettingsPayload> {
-  return api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, { stageSettings });
+/** Sets (or, with null, clears) the choice of some stages for one workspace and backend. */
+export async function saveScopeStageSettings(scopeId: string, stageSettings: Record<string, OpenSpecStageChoice | null>, backend?: BackendId): Promise<OpenSpecSettingsPayload> {
+  return api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, { stageSettings, ...(backend ? { backend } : {}) });
 }
 
 /** "Apply anyway": stored per change, so the review gate stays open for it. */

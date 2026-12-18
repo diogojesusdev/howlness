@@ -22,7 +22,8 @@ import { screens } from '../screens';
 import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
 import OpenSpecSettingsTab from '../openspec/OpenSpecSettingsTab.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
-import type { BackendId, ContextTier, ModelInfo, Settings } from '@howlness/protocol';
+import { backendDefaults, backendRunbookGenerator, updateBackendDefaults, updateBackendRunbookGenerator, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
+import { settingsTargetBackend } from '../settingsTarget';
 import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
@@ -70,20 +71,9 @@ const copilotSummary = $derived.by(() => {
   const account = copilot.signedIn ? (copilotAccount || 'signed in') : copilot.installed ? 'not ready (see Copilot settings)' : '';
   return [version, account].filter(Boolean).join(' · ');
 });
-const modelOptions = $derived([
-  { value: '', label: 'Last used model' },
-  ...store.models.map((model) => ({
-    value: `${model.provider}/${model.id}`,
-    label: model.name,
-    hint: model.contextWindow ? fmtContext(model.contextWindow) : undefined,
-    keywords: `${model.provider}/${model.id}`,
-  })),
-]);
-const isCopilot = $derived(backend === 'copilot');
-
 /** The backend the Agentic Backend card's controls point at: the saved one until another is picked, then the pending one. */
 let pendingBackend = $state<BackendId | null>(null);
-const targetBackend = $derived<BackendId>(store.copilotOnly ? 'copilot' : pendingBackend ?? backend);
+const targetBackend = $derived<BackendId>(settingsTargetBackend({ saved: backend, pending: pendingBackend, copilotOnly: store.copilotOnly }));
 const backendChanged = $derived(targetBackend !== backend);
 const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
 /** Why a backend's allowed-model list is empty: it has no catalogue until its own key (or Copilot sign-in) is there. */
@@ -109,6 +99,9 @@ let allModels = $state<Partial<Record<BackendId, ModelInfo[]>>>({});
 let allowedFilter = $state('');
 const catalogue = $derived(allModels[targetBackend] ?? []);
 const allowedValues = $derived(settings?.allowedModels?.[targetBackend] ?? []);
+/** The models the selects may offer for the backend being picked: its catalogue cut to its allowed list. */
+const targetCatalogue = $derived(allModels[targetBackend]?.length ? allModels[targetBackend]! : (targetBackend === backend ? store.models : []));
+const targetModels = $derived(allowedValues.length ? targetCatalogue.filter((model) => allowedValues.includes(`${model.provider}/${model.id}`)) : targetCatalogue);
 const allowedIsAll = $derived(allowedValues.length === 0);
 const allowedShown = $derived.by(() => {
   const needle = allowedFilter.trim().toLowerCase();
@@ -193,36 +186,44 @@ function onlyAllowed(backend: BackendId, reference: string): Promise<void> {
   return allowedQueue;
 }
 const EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-const contextValue = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined) => contextSelectValue(choice ?? {}, isCopilot);
-/** Context choices of the backend in use, for the window of the model the setting is about (none: any). */
-const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string | null, current = contextValue(choice)) => contextChoiceOptions({
-  copilot: isCopilot,
-  contextWindow: store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow,
-  current,
-  emptyLabel,
-});
-/** The runbook generator with a new context choice; the other fields stay, the other backend's kind goes. */
-function withContext(generator: Settings['runbookGenerator'], value: string): NonNullable<Settings['runbookGenerator']> {
-  const { contextTier: _tier, contextLimit: _limit, ...rest } = generator ?? {};
-  return { ...rest, ...contextSelectFields(value, isCopilot) };
-}
-/** The runbook generator starts on the Defaults for new sessions values; a pick of its own wins where one is saved. */
-const runbookModel = $derived(settings?.runbookGenerator?.model || settings?.defaultModel || '');
-const runbookThinking = $derived(settings?.runbookGenerator?.thinking || settings?.defaultThinking || 'medium');
-const runbookContext = $derived(contextValue(settings?.runbookGenerator) || contextValue(settings?.defaultContext));
-/** A concrete pick list: "Last used model" is only a real choice while Defaults for new sessions names no model. */
-const runbookModelOptions = $derived([
-  ...(settings?.defaultModel ? [] : [{ value: '', label: 'Last used model' }]),
-  ...store.models.map((model) => ({
+const isTargetCopilot = $derived(targetBackend === 'copilot');
+const modelOptions = $derived([
+  { value: '', label: 'Last used model' },
+  ...targetModels.map((model) => ({
     value: `${model.provider}/${model.id}`,
     label: model.name,
     hint: model.contextWindow ? fmtContext(model.contextWindow) : undefined,
     keywords: `${model.provider}/${model.id}`,
   })),
-  ...(runbookModel && !store.models.some((model) => `${model.provider}/${model.id}` === runbookModel) ? [{ value: runbookModel, label: runbookModel }] : []),
+]);
+/** The picks of the backend being picked (not the saved one), read through the same protocol helper the engine uses. */
+const targetDefaults = $derived(backendDefaults(settings, targetBackend));
+const targetRunbook = $derived(backendRunbookGenerator(settings, targetBackend));
+const contextValue = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined) => contextSelectValue(choice ?? {}, isTargetCopilot);
+/** Context choices of the backend being picked, for the window of the model the setting is about (none: any). */
+const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string | null, current = contextValue(choice)) => contextChoiceOptions({
+  copilot: isTargetCopilot,
+  contextWindow: targetModels.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow,
+  current,
+  emptyLabel,
+});
+/** The runbook generator starts on the Defaults for new sessions values; a pick of its own wins where one is saved. */
+const runbookModel = $derived(targetRunbook.model || targetDefaults.model || '');
+const runbookThinking = $derived(targetRunbook.thinking || targetDefaults.thinking || 'medium');
+const runbookContext = $derived(contextValue(targetRunbook.context ?? {}) || contextValue(targetDefaults.context ?? {}));
+/** A concrete pick list: "Last used model" is only a real choice while Defaults for new sessions names no model. */
+const runbookModelOptions = $derived([
+  ...(targetDefaults.model ? [] : [{ value: '', label: 'Last used model' }]),
+  ...targetModels.map((model) => ({
+    value: `${model.provider}/${model.id}`,
+    label: model.name,
+    hint: model.contextWindow ? fmtContext(model.contextWindow) : undefined,
+    keywords: `${model.provider}/${model.id}`,
+  })),
+  ...(runbookModel && !targetModels.some((model) => `${model.provider}/${model.id}` === runbookModel) ? [{ value: runbookModel, label: runbookModel }] : []),
 ]);
 /** The context size the generator starts on; "Last used" is only offered while the default context is last used too. */
-const runbookContextOptions = $derived(contextOptions(settings?.runbookGenerator, runbookModel, runbookContext === '' ? 'Last used' : null, runbookContext));
+const runbookContextOptions = $derived(contextOptions(targetRunbook.context ?? {}, runbookModel, runbookContext === '' ? 'Last used' : null, runbookContext));
 const modes = [
   { id: 'safe', label: 'Safe', note: 'Reads and edits run; shell and unknown tools ask', icon: 'shield-check' as const },
   { id: 'ask', label: 'Ask', note: 'Every tool asks first', icon: 'message-circle-question' as const },
@@ -571,21 +572,21 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
           <span>Start on</span>
           <SearchSelect
             options={modelOptions}
-            value={settings?.defaultModel ?? ''}
+            value={targetDefaults.model ?? ''}
             placeholder="Last used model"
             searchPlaceholder="Filter models…"
             ariaLabel="Model new sessions start on"
-            onchange={(next) => patch({ defaultModel: next || null }, 'defaultModel')} />
+            onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { model: next || null }) }, 'defaultModel')} />
         </div>
         <Field label="First-run effort" style="min-width:160px">
-          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={settings?.defaultThinking ?? 'medium'} onchange={(next) => patch({ defaultThinking: next }, 'thinking')} ariaLabel="Effort" />
+          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={targetDefaults.thinking ?? 'medium'} onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { thinking: next }) }, 'thinking')} ariaLabel="Effort" />
         </Field>
         <Field label="Context" style="min-width:140px">
-          <Select options={contextOptions(settings?.defaultContext, settings?.defaultModel, 'Last used')} value={contextValue(settings?.defaultContext)} onchange={(next) => patch({ defaultContext: contextSelectFields(next, isCopilot) }, 'defaultContext')} ariaLabel="Context size new sessions start on" />
+          <Select options={contextOptions(targetDefaults.context ?? {}, targetDefaults.model, 'Last used')} value={contextValue(targetDefaults.context ?? {})} onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { context: contextSelectFields(next, isTargetCopilot) }) }, 'defaultContext')} ariaLabel="Context size new sessions start on" />
         </Field>
       </div>
-      {#if store.app?.settings.defaultModel}
-        <small class="ws-faint">Always starting on: {shortModel(store.app.settings.defaultModel)}</small>
+      {#if targetDefaults.model}
+        <small class="ws-faint">Always starting on: {shortModel(targetDefaults.model)}</small>
       {/if}
     </section>
 
@@ -601,20 +602,20 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
             placeholder="Last used model"
             searchPlaceholder="Filter models…"
             ariaLabel="Model of the runbook generator"
-            onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, model: next || null } }, 'runbookGenerator')} />
+            onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { model: next || null }) }, 'runbookGenerator')} />
         </div>
         <Field label="Effort" style="min-width:160px">
-          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={runbookThinking} onchange={(next) => patch({ runbookGenerator: { ...settings?.runbookGenerator, thinking: next } }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
+          <Select options={EFFORTS.map((level) => ({ value: level, label: level }))} value={runbookThinking} onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { thinking: next }) }, 'runbookGenerator')} ariaLabel="Effort of the runbook generator" />
         </Field>
         <Field label="Context" style="min-width:140px">
-          <Select options={runbookContextOptions} value={runbookContext} onchange={(next) => patch({ runbookGenerator: withContext(settings?.runbookGenerator, next) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
+          <Select options={runbookContextOptions} value={runbookContext} onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { context: contextSelectFields(next, isTargetCopilot) }) }, 'runbookGenerator')} ariaLabel="Context size of the runbook generator" />
         </Field>
       </div>
     </section>
 
     <section class="backend-sub" aria-label="OpenSpec stages">
       <div class="sub-head"><span class="sub-title"><Icon name="workflow" size={13} />OpenSpec stages</span></div>
-      <GlobalStageSettings />
+      <GlobalStageSettings backend={targetBackend} models={targetModels} />
     </section>
   </Card>
   {:else if setupTab === 'github'}

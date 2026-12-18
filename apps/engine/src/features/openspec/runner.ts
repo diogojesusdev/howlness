@@ -12,6 +12,7 @@ import type {
   StagePreview,
   StageStartInput,
 } from '@howlness/protocol';
+import { scopeStageSettingsFor, stageDefaultsFor, stageSettingsFor } from '@howlness/protocol';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
@@ -315,13 +316,14 @@ export class StageRunner {
     const fullPrompt = withState(composeStagePrompt(stage, { template, skill: resolved.skill, vars, picked }));
     const prompt = followUp && input.followUp !== false ? withState(composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked })) : fullPrompt;
     const settings = this.#deps.settings.get();
-    const defaults = stageDefaults(stage.name, normalizeStageDefaults(settings.openspec?.stageDefaults), [stage]);
+    const backend = settings.backend ?? 'openrouter';
+    const defaults = stageDefaults(stage.name, normalizeStageDefaults(stageDefaultsFor(settings, backend)), [stage]);
     // Every stage (Local env and Feature env included) runs on its own choice, then its tier default; the Settings
     // stage table shows exactly this. `runbookGenerator` is not consulted here: it belongs to the workspace Run and the
     // "Regenerate with AI" drafts, which are not stage sessions.
-    const picks = stageChoice(stage.name, settings.openspec?.stageSettings, saved.stageSettings);
+    const picks = stageChoice(stage.name, stageSettingsFor(settings, backend), scopeStageSettingsFor(saved, backend));
     // A session has one context kind: Copilot a tier, PI a token limit. The other one is dropped, not an error.
-    const copilot = settings.backend === 'copilot';
+    const copilot = backend === 'copilot';
     const contextTier = copilot ? (input.contextTier ?? picks.contextTier) : undefined;
     const contextLimit = copilot ? undefined : (input.contextLimit !== undefined ? input.contextLimit : picks.contextLimit);
     let refusal = this.refusal(stage, change, sessions, false, scope);

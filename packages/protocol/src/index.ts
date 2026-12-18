@@ -445,10 +445,14 @@ export type OpenSpecStageSettings = Record<string, OpenSpecStageChoice>;
 export interface OpenSpecSettings {
   /** The OpenSpec CLI binary, when it is not on PATH. */
   cliPath?: string | null;
-  /** Tier defaults, kept for older installs (no longer edited in Settings). */
+  /** Legacy tier defaults (before they were per backend); read through `stageDefaultsFor`. */
   stageDefaults?: OpenSpecStageDefaults;
-  /** The model, effort and context each OpenSpec stage starts with. */
+  /** Per-backend tier defaults (no longer edited in Settings). */
+  stageDefaultsByBackend?: Partial<Record<BackendId, OpenSpecStageDefaults>>;
+  /** Legacy global stage choices (before they were per backend); read through `stageSettingsFor`. */
   stageSettings?: OpenSpecStageSettings;
+  /** The model, effort and context each OpenSpec stage starts with, per backend. */
+  stageSettingsByBackend?: Partial<Record<BackendId, OpenSpecStageSettings>>;
   /** User-defined stages; every OpenSpec workspace can run them. */
   customStages?: CustomStage[];
   /** Edited prompt templates by stage name. An absent or empty entry uses the stage's built-in prompt. */
@@ -465,8 +469,10 @@ export interface OpenSpecScopeSettings {
   reviewOverrides: string[];
   /** The order of the code checks in the Checks strip (names; unknown ones are ignored). */
   checkOrder: string[];
-  /** This workspace's model, effort and context per stage; each field overrides the global choice. */
+  /** Legacy workspace stage choices (before they were per backend); read through `scopeStageSettingsFor`. */
   stageSettings?: OpenSpecStageSettings;
+  /** This workspace's model, effort and context per stage and backend; each field overrides the global choice. */
+  stageSettingsByBackend?: Partial<Record<BackendId, OpenSpecStageSettings>>;
   /**
    * The workspace-wide repo list of earlier versions. Read once to give the changes that existed then their own
    * picks, then dropped: code repos belong to a change, not to the workspace.
@@ -787,12 +793,18 @@ export interface ChecksRunResult {
 export interface OpenSpecGlobalStageSettings {
   stages: StageInfo[];
   stageSettings: OpenSpecStageSettings;
+  /** The backend these stage choices belong to. */
+  backend?: BackendId;
 }
 
 export interface OpenSpecSettingsPayload {
   scope: OpenSpecScopeSettings;
-  /** The global per-stage choices (`settings.openspec.stageSettings`), which `scope.stageSettings` overrides. */
+  /** The backend these resolved stage choices belong to. */
+  backend?: BackendId;
+  /** The global per-stage choices for `backend`, which the workspace's choices override. */
   stageSettings: OpenSpecStageSettings;
+  /** The workspace's own stage choices for `backend`. */
+  scopeStageSettings?: OpenSpecStageSettings;
   stages: StageInfo[];
 }
 
@@ -2856,6 +2868,23 @@ export interface AppState {
   settings: Settings;
 }
 
+/** One backend's picks for new sessions in Settings. A missing field is no saved choice. */
+export interface BackendDefaults {
+  /** "Start on": a model reference of this backend, or null for the model last used on it. */
+  model?: string | null;
+  /** Effort for the first session of this backend, before anything is remembered. */
+  thinking?: string | null;
+  /** The context size new sessions of this backend start on. */
+  context?: ContextSetting;
+}
+
+/** One backend's runbook generator picks (the new per-backend shape; the old flat `runbookGenerator` is still read). */
+export interface BackendRunbookGenerator {
+  model?: string | null;
+  thinking?: string | null;
+  context?: ContextSetting;
+}
+
 /** What the user last ran a session with on one backend: new sessions and dialogs start on it. */
 export interface LastUsedChoice {
   /** `provider/id`, as in the model picker. */
@@ -2868,12 +2897,14 @@ export interface LastUsedChoice {
 }
 
 export interface Settings {
-  /** Optional explicit choice ("always start on"); null means the last used model. */
+  /** Legacy global "always start on" (before per-backend defaults); read through `backendDefaults`. */
   defaultModel: string | null;
-  /** Effort for the first session, before anything is remembered. */
+  /** Legacy global effort (before per-backend defaults); read through `backendDefaults`. */
   defaultThinking: string;
-  /** The context size new sessions start on; none means the one last used on the backend. */
+  /** Legacy global context choice (before per-backend defaults); read through `backendDefaults`. */
   defaultContext?: ContextSetting;
+  /** The model, effort and context new sessions start on, per backend. */
+  defaults?: Partial<Record<BackendId, BackendDefaults>>;
   /** The model and effort last used, per backend. Written by the engine, never by the Settings page. */
   lastUsed?: Partial<Record<BackendId, LastUsedChoice>>;
   /**
@@ -2904,10 +2935,13 @@ export interface Settings {
   /** The user memory's limits and write switch (Settings > You); every field falls back to its default when missing. */
   userMemory?: UserMemorySettings;
   /**
+   * Legacy global runbook generator picks (before they were per backend); read through `backendRunbookGenerator`.
    * The model, effort and context size of the sessions that write a runbook and env.json: a workspace's Run, and an
    * OpenSpec change's Local env, Feature env and "Regenerate with AI". A missing field falls back to the stage's own choice.
    */
   runbookGenerator?: { model?: string | null; thinking?: string | null } & ContextSetting;
+  /** The runbook generator picks per backend. */
+  runbookGenerators?: Partial<Record<BackendId, BackendRunbookGenerator>>;
 }
 
 export interface ResilienceSettings {
@@ -3289,3 +3323,4 @@ export * from './cli-tools.js';
 export * from './capabilities.js';
 export * from './leaked-tools.js';
 export * from './hooks.js';
+export * from './settings-defaults.js';

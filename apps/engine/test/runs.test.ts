@@ -53,4 +53,25 @@ describe('a workspace Run (runbook generator)', () => {
     await manager({ backend: 'openrouter', defaultThinking: 'xhigh', runbookGenerator: { model: 'gen/model' } }).rediscover(scope());
     expect(created[1]).toMatchObject({ model: 'gen/model', thinking: 'xhigh', softContext: true });
   });
+
+  it('uses the runbook generator of the current backend, and never another backend\'s pick', async () => {
+    const settings = {
+      backend: 'copilot',
+      defaultThinking: 'high',
+      runbookGenerator: { model: 'openrouter/anthropic/claude-sonnet-5.5', thinking: 'low', contextLimit: 64_000 },
+      runbookGenerators: {
+        openrouter: { model: 'openrouter/anthropic/claude-sonnet-5.5', thinking: 'low', context: { contextLimit: 64_000 } },
+        copilot: { model: 'copilot/gpt-5', thinking: 'high', context: { contextTier: 'long_context' as const } },
+      },
+    };
+    await manager(settings).rediscover(scope());
+    expect(created[0]).toMatchObject({ model: 'copilot/gpt-5', thinking: 'high', contextTier: 'long_context', softContext: true });
+    expect(created[0]).not.toHaveProperty('contextLimit');
+
+    // A copilot session with only an OpenRouter generator saved ignores it instead of sending its model.
+    await manager({ backend: 'copilot', defaultThinking: 'high', runbookGenerator: settings.runbookGenerator }).rediscover(scope());
+    expect(created[1]).toMatchObject({ thinking: 'high', softContext: true });
+    expect(created[1]).not.toHaveProperty('model');
+    expect(created[1]).not.toHaveProperty('contextLimit');
+  });
 });

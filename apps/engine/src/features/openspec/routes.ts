@@ -1,4 +1,4 @@
-import type { ChangeLog, ChangeSummary, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecConfigPayload, OpenSpecGlobalStageSettings, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput, TaskRefInfo } from '@howlness/protocol';
+import { isBackendId, scopeStageSettingsFor, setGlobalStageSettings, stageSettingsFor, type BackendId, type ChangeLog, type ChangeSummary, type ChecksReport, type ChecksRunResult, type OpenSpecCliInfo, type OpenSpecConfigPayload, type OpenSpecGlobalStageSettings, type OpenSpecOverview, type OpenSpecSettingsPayload, type OpenSpecUpdateCheck, type OpenSpecUpdateResult, type OpenSpecVersions, type QuickArchiveResult, type Scope, type StageStartInput, type TaskRefInfo } from '@howlness/protocol';
 import path from 'node:path';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
@@ -81,16 +81,26 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     return { scope, root };
   };
 
-  const settingsPayload = (scope: Scope): OpenSpecSettingsPayload => ({
-    scope: deps.state.get(scope.id),
-    stageSettings: sanitizeStageSettings(deps.settings.get().openspec?.stageSettings),
-    stages: stageInfos(deps.state.stages(scope.id)),
-  });
+  const backendOf = (value: unknown, fallback: BackendId): BackendId => (isBackendId(value) ? value : fallback);
+  const currentBackend = (): BackendId => deps.settings.get().backend ?? 'openrouter';
 
-  /** The global per-stage model, effort and context, with the stages it can be set for. */
-  const globalStageSettings = (): OpenSpecGlobalStageSettings => ({
+  const settingsPayload = (scope: Scope, backend: BackendId = currentBackend()): OpenSpecSettingsPayload => {
+    const settings = deps.settings.get();
+    const scopeSettings = deps.state.get(scope.id);
+    return {
+      scope: scopeSettings,
+      backend,
+      stageSettings: sanitizeStageSettings(stageSettingsFor(settings, backend)),
+      scopeStageSettings: sanitizeStageSettings(scopeStageSettingsFor(scopeSettings, backend)),
+      stages: stageInfos(deps.state.stages(scope.id)),
+    };
+  };
+
+  /** The global per-stage model, effort and context of one backend, with the stages it can be set for. */
+  const globalStageSettings = (backend: BackendId = currentBackend()): OpenSpecGlobalStageSettings => ({
     stages: stageInfos(deps.state.globalStages()),
-    stageSettings: sanitizeStageSettings(deps.settings.get().openspec?.stageSettings),
+    stageSettings: sanitizeStageSettings(stageSettingsFor(deps.settings.get(), backend)),
+    backend,
   });
 
   /** Every skill that can run a stage in an OpenSpec workspace, for the app-wide stage editor. */
@@ -213,12 +223,13 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       deps.notify(params.id!, entry.name);
       return scopeSettings;
     })
-    .get(`${BASE}/settings`, ({ params }) => settingsPayload(rootOf(params.id!).scope))
+    .get(`${BASE}/settings`, ({ params, url }) => settingsPayload(rootOf(params.id!).scope, backendOf(url.searchParams.get('backend'), currentBackend())))
     .put(`${BASE}/settings`, ({ params, body }) => {
       const { scope } = rootOf(params.id!);
       const raw = objectBody(body);
-      deps.state.update(scope.id, { checkOrder: raw.checkOrder, stageSettings: raw.stageSettings });
-      return settingsPayload(scope);
+      const backend = backendOf(raw.backend, currentBackend());
+      deps.state.update(scope.id, { checkOrder: raw.checkOrder, stageSettings: raw.stageSettings, backend });
+      return settingsPayload(scope, backend);
     })
     .get('/api/openspec/config', () => configPayload())
     .put('/api/openspec/config', ({ body }) => {
@@ -233,19 +244,21 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       notifyConfig();
       return configPayload();
     })
-    .get('/api/openspec/stage-settings', () => globalStageSettings())
-    // A patch: a stage's choice replaces its entry, null (or nothing chosen) removes it.
+    .get('/api/openspec/stage-settings', ({ url }) => globalStageSettings(backendOf(url.searchParams.get('backend'), currentBackend())))
+    // A patch for one backend: a stage's choice replaces its entry, null (or nothing chosen) removes it.
     .put('/api/openspec/stage-settings', ({ body }) => {
-      const changes = objectBody(objectBody(body).stageSettings);
-      const current = deps.settings.get().openspec ?? {};
-      const next = sanitizeStageSettings(current.stageSettings);
+      const raw = objectBody(body);
+      const backend = backendOf(raw.backend, currentBackend());
+      const changes = objectBody(raw.stageSettings);
+      const settings = deps.settings.get();
+      const next = sanitizeStageSettings(stageSettingsFor(settings, backend));
       for (const [stage, value] of Object.entries(changes)) {
         const choice = sanitizeStageChoice(value);
         if (choice) next[stage] = choice;
         else delete next[stage];
       }
-      deps.settings.save({ openspec: { ...current, stageSettings: next } });
-      return globalStageSettings();
+      deps.settings.save({ openspec: setGlobalStageSettings(settings, backend, next) });
+      return globalStageSettings(backend);
     })
     .get(`${BASE}/changes/:change/log`, async ({ params }): Promise<ChangeLog> => {
       const { scope, root } = rootOf(params.id!);

@@ -53,7 +53,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
+import { backendDefaults, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
@@ -1751,9 +1751,10 @@ export class SessionHost {
     const preset = this.preset(input.presetId, cwd, scope.id);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] cwd ready: ${cwd} (${(performance.now() - startedAt).toFixed(0)}ms)`);
     const settingsNow = this.#settings.get();
-    // The Settings "Start on" choice is one model reference: only that backend's default applies to its sessions.
-    const defaultForBackend = settingsNow.defaultModel && backendOfModel(settingsNow.defaultModel) === backend ? settingsNow.defaultModel : null;
-    const wanted = input.model ?? defaultForBackend ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
+    // The Settings picks of the session's own backend: another backend's entry never applies here, and a legacy
+    // global pick only when its model belongs to this backend (the helper holds that rule).
+    const ownDefaults = backendDefaults(settingsNow, backend);
+    const wanted = input.model ?? ownDefaults.model ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
     // Never the model the user excluded (Settings > Setup > Agentic Backend), whichever way it arrived: a pick, the Settings
     // default, the one last used on this backend or a stage's own. Coercing to the first allowed model keeps the work
     // moving where a hard error would only block it, and the log says what was dropped.
@@ -1787,11 +1788,11 @@ export class SessionHost {
     }
     const resolved = model as { provider?: string; id?: string; contextWindow?: number };
     const modelId = `${resolved.provider ?? (backend === 'copilot' ? 'copilot' : '')}/${resolved.id ?? ''}`;
-    const thinkingRaw = input.thinking ?? settingsNow.lastUsed?.[backend]?.thinking ?? settingsNow.defaultThinking ?? preset.thinking ?? 'medium';
+    const thinkingRaw = input.thinking ?? settingsNow.lastUsed?.[backend]?.thinking ?? ownDefaults.thinking ?? preset.thinking ?? 'medium';
     const thinking = THINKING.has(thinkingRaw) ? thinkingRaw : 'medium';
     // Nothing picked for the context size: the Settings choice, else the one last used on this backend, like the model and effort.
     const remembered = settingsNow.lastUsed?.[backend];
-    const preferred = contextOfSetting(settingsNow.defaultContext, backend);
+    const preferred = contextOfSetting(ownDefaults.context, backend);
     const contextLimit = input.contextLimit === undefined
       ? (backend === 'copilot' ? null : usableContextLimit(resolved, preferred.contextLimit !== undefined ? preferred.contextLimit : remembered?.contextLimit))
       : input.softContext ? usableContextLimit(resolved, input.contextLimit) : input.contextLimit;
@@ -1945,7 +1946,7 @@ export class SessionHost {
     const { scope, data } = input;
     const settings = this.#settings.get();
     const preset = this.preset(null, scope.path, scope.id);
-    const thinkingRaw = settings.defaultThinking ?? preset.thinking ?? 'medium';
+    const thinkingRaw = backendDefaults(settings, 'copilot').thinking ?? preset.thinking ?? 'medium';
     const createdAt = data.createdAt ?? nowIso();
     const record: SessionRecord = {
       id: uuid(),
@@ -2584,7 +2585,7 @@ export class SessionHost {
     const refs = [
       targetModel,
       source.backend !== 'copilot' ? source.model : null,
-      settings.defaultModel,
+      ...PI_BACKENDS.map((backend) => backendDefaults(settings, backend).model),
       ...PI_BACKENDS.map((backend) => settings.lastUsed?.[backend]?.model ?? null),
       this.#models.defaultModelReference(catalog),
     ].filter((ref): ref is string => typeof ref === 'string' && Boolean(ref) && !ref.startsWith('copilot/'));
@@ -2684,12 +2685,12 @@ export class SessionHost {
       }
     }
     const remembered = settingsNow.lastUsed?.[backend];
-    const defaultForBackend = settingsNow.defaultModel && backendOfModel(settingsNow.defaultModel) === backend ? settingsNow.defaultModel : null;
+    const ownDefaults = backendDefaults(settingsNow, backend);
     const picked = pickAllowedModel({
       settings: settingsNow,
       backend,
       catalog: offered.map((entry) => `${entry.provider}/${entry.id}`),
-      wanted: asked ?? remembered?.model ?? defaultForBackend ?? null,
+      wanted: asked ?? remembered?.model ?? ownDefaults.model ?? null,
       fallback: backend === 'copilot' ? this.#copilot.defaultModelReference() : this.#models.defaultModelReference(offered),
     });
     if (picked.coercedFrom) console.warn(`[session] ${coercionNote(backend, picked)}`);
@@ -2713,7 +2714,7 @@ export class SessionHost {
 
     // The context size does not carry over: Copilot counts tiers and PI counts tokens, so the target picks its own from
     // what it last ran and the Settings default, and the other backend's field is cleared.
-    const preferred = contextOfSetting(settingsNow.defaultContext, backend);
+    const preferred = contextOfSetting(ownDefaults.context, backend);
     let contextLimit: number | null = null;
     if (backend === 'copilot') {
       record.contextTier = preferred.contextTier ?? remembered?.contextTier ?? null;

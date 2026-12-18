@@ -113,4 +113,27 @@ describe('the allowed-model whitelist', () => {
     expect(store.get().allowedModels).toEqual({ openrouter: [], copilot: ['copilot/auto'] });
     expect(JSON.parse(fs.readFileSync(paths.settings(), 'utf8')).allowedModels).toEqual({ openrouter: [], copilot: ['copilot/auto'] });
   });
+
+  it('keeps per-backend defaults and runbook generator picks across saves and restarts, and drops a disallowed default model', () => {
+    fs.writeFileSync(paths.settings(), JSON.stringify({ allowedModels: { openrouter: ['openrouter/a/b'], copilot: ['copilot/auto'] } }));
+    const store = new SettingsStore();
+    store.save({
+      defaults: {
+        openrouter: { model: 'openrouter/a/b', thinking: 'low', context: { contextLimit: 64_000 } },
+        copilot: { model: 'copilot/auto', thinking: 'high', context: { contextTier: 'long_context' } },
+      },
+      runbookGenerators: { copilot: { model: 'copilot/auto', thinking: 'high', context: { contextTier: 'long_context' } } },
+    });
+    // Saving one backend's map merges the other backend instead of replacing it.
+    store.save({ defaults: { copilot: { model: 'copilot/auto', thinking: 'medium', context: { contextTier: 'default' } } } });
+    const reloaded = new SettingsStore().get();
+    expect(reloaded.defaults?.openrouter).toEqual({ model: 'openrouter/a/b', thinking: 'low', context: { contextLimit: 64_000 } });
+    expect(reloaded.defaults?.copilot).toEqual({ model: 'copilot/auto', thinking: 'medium', context: { contextTier: 'default' } });
+    expect(reloaded.runbookGenerators?.copilot).toMatchObject({ model: 'copilot/auto', thinking: 'high' });
+
+    // Narrowing a backend's whitelist clears that backend's default model, leaving the other backend alone.
+    store.save({ allowedModels: { openrouter: ['openrouter/a/b'], copilot: ['copilot/other'] } });
+    expect(store.get().defaults?.copilot?.model).toBeNull();
+    expect(store.get().defaults?.openrouter?.model).toBe('openrouter/a/b');
+  });
 });

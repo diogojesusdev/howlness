@@ -100,9 +100,15 @@ export function dropDisallowedChoices(settings: Settings): boolean {
   for (const backend of [...PI_BACKENDS, 'copilot'] as const) {
     const allowed = narrow(backend);
     const last = settings.lastUsed?.[backend];
-    if (!allowed.length || !last?.model || allowed.includes(last.model)) continue;
-    settings.lastUsed = { ...settings.lastUsed, [backend]: { ...last, model: null } };
-    changed = true;
+    if (allowed.length && last?.model && !allowed.includes(last.model)) {
+      settings.lastUsed = { ...settings.lastUsed, [backend]: { ...last, model: null } };
+      changed = true;
+    }
+    const pick = settings.defaults?.[backend];
+    if (allowed.length && pick?.model && !allowed.includes(pick.model)) {
+      settings.defaults = { ...settings.defaults, [backend]: { ...pick, model: null } };
+      changed = true;
+    }
   }
   return changed;
 }

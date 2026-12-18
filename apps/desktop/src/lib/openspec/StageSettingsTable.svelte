@@ -1,7 +1,7 @@
 <script lang="ts">
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
-import type { OpenSpecStageChoice, OpenSpecStageSettings, StageInfo } from '@howlness/protocol';
+import { backendDefaults, stageDefaultsFor, type BackendId, type ModelInfo, type OpenSpecStageChoice, type OpenSpecStageSettings, type StageInfo } from '@howlness/protocol';
 import { shortModel } from '../format';
 import { contextSelectFields, contextSelectName, contextSelectValue, contextSelectValues } from './stageContext';
 import { store } from '../store.svelte';
@@ -14,10 +14,14 @@ import Spinner from '../components/Spinner.svelte';
  * Defaults for new sessions, and picking another saves it for the stage. Workspace (`local` set): what this workspace
  * changes; a field left on "Global" keeps the value the global table holds.
  */
-let { stages, global, local, busy = null, onchange }: {
+let { stages, global, local, backend, models, busy = null, onchange }: {
   stages: StageInfo[];
   global: OpenSpecStageSettings;
   local?: OpenSpecStageSettings;
+  /** The backend whose picks and catalogue this table shows. */
+  backend: BackendId;
+  /** The allowed models of `backend`. */
+  models: ModelInfo[];
   /** The stage whose save is running. */
   busy?: string | null;
   /** A stage's new choice, or null when it follows the global choice again (workspace table only). */
@@ -26,12 +30,12 @@ let { stages, global, local, busy = null, onchange }: {
 
 const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const workspace = $derived(local !== undefined);
-const copilot = $derived(store.backend === 'copilot');
+const copilot = $derived(backend === 'copilot');
 const own = (stage: string): OpenSpecStageChoice => (workspace ? local?.[stage] : global[stage]) ?? {};
 
 /** The tier defaults the engine runs a stage on (`DEFAULT_STAGE_DEFAULTS` in stages.ts, with the saved overrides). */
 const tierDefaults = $derived.by(() => {
-  const saved = store.app?.settings.openspec?.stageDefaults;
+  const saved = stageDefaultsFor(store.app?.settings, backend);
   const tier = (key: 'strong' | 'normal') => {
     const pick = saved?.[key];
     return {
@@ -44,7 +48,7 @@ const tierDefaults = $derived.by(() => {
 
 const contextOf = (choice: { contextTier?: OpenSpecStageChoice['contextTier'] | null; contextLimit?: number | null }) => contextSelectValue(choice, copilot);
 /** The Defaults for new sessions context size: what a stage without a context choice starts on ('' = last used). */
-const defaultContext = $derived(contextOf(store.app?.settings.defaultContext ?? {}));
+const defaultContext = $derived(contextOf(backendDefaults(store.app?.settings, backend).context ?? {}));
 
 /**
  * The concrete value the global table holds for a stage, and the value a workspace field on "Global" follows: the
@@ -91,7 +95,7 @@ const modelOptions = (stage: StageInfo) => {
   const empty = workspace ? [{ value: '', label: `Global: ${modelName(shown.model)}` }] : tierDefaults[stage.tier].model === null ? [{ value: '', label: 'Last used' }] : [];
   return withExtra([
     ...empty,
-    ...store.models.map((item) => ({ value: modelValue(item), label: shortModel(item.id) })),
+    ...models.map((item) => ({ value: modelValue(item), label: shortModel(item.id) })),
   ], [current, ...(workspace ? [] : [shown.model])], (value) => value);
 };
 const effortOptions = (stage: StageInfo) => {
@@ -105,7 +109,7 @@ const contextOptions = (stage: StageInfo) => {
   const choice = own(stage.name);
   const shown = resolved(stage);
   const model = choice.model || shown.model;
-  const values = contextSelectValues(copilot, store.models.find((item) => modelValue(item) === model)?.contextWindow);
+  const values = contextSelectValues(copilot, models.find((item) => modelValue(item) === model)?.contextWindow);
   const current = contextOf(choice) || (workspace ? '' : shown.context);
   // An empty value falls back to the default context, so "Last used" is only a real choice while that is last used too.
   const empty = workspace ? [{ value: '', label: `Global: ${contextName(shown.context)}` }] : shown.context === '' ? [{ value: '', label: 'Last used' }] : [];

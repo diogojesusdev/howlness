@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import type { RunState, Scope, Settings } from '@howlness/protocol';
+import { backendDefaults, backendRunbookGenerator, type RunState, type Scope, type Settings } from '@howlness/protocol';
 import { exec } from './exec.js';
 import { contextOfSetting } from './context-setting.js';
 import { paths } from './paths.js';
@@ -243,19 +243,21 @@ export class RunManager {
       + (note?.trim() ? `\n\nWhat the user wants looked at again: ${note.trim().slice(0, 2000)}\n` : '')
       + `\n\n${runInstruction(dir, scope)}`;
     const settings = this.#settings();
-    const generator = settings?.runbookGenerator;
+    const backend = settings?.backend ?? 'openrouter';
+    const generator = backendRunbookGenerator(settings, backend);
+    const defaults = backendDefaults(settings, backend);
     // A field the generator leaves unset starts on the Defaults for new sessions value the Settings picker shows for
     // it: effort is the default effort, and model and context size are left to the session host (default model, else
     // the last used one; default context, else the last used one).
-    const thinking = generator?.thinking || settings?.defaultThinking || 'medium';
-    const context = contextOfSetting(generator, settings?.backend ?? 'openrouter');
+    const thinking = generator.thinking || defaults.thinking || 'medium';
+    const context = contextOfSetting(generator.context, backend);
     await this.#sessions.create({
       scope,
       title: `Run ${scope.label}`,
       kind: 'temporary',
       prompt,
       presetId: 'default',
-      ...(generator?.model ? { model: generator.model } : {}),
+      ...(generator.model ? { model: generator.model } : {}),
       thinking,
       ...context,
       softContext: true,

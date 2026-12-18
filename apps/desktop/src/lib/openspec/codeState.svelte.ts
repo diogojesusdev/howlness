@@ -9,6 +9,7 @@ import { regenerateLinkPrompt } from './linkAction';
 export const KUBERNETES_MCP = 'kubernetes';
 import { onOpenSpecChanged } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
+import { backendDefaults, backendRunbookGenerator } from '@howlness/protocol';
 import { contextFitting, contextSelectFields, contextSelectValue } from './stageContext';
 
 /**
@@ -311,15 +312,16 @@ export class ChangeEnv {
    */
   #generatorPicks(): void {
     const settings = store.app?.settings;
-    const generator = settings?.runbookGenerator ?? {};
+    const generator = backendRunbookGenerator(settings, store.backend);
+    const defaults = backendDefaults(settings, store.backend);
     const copilot = store.backend === 'copilot';
     const model = generator.model || store.picks.model;
     const window = store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow;
-    const context = contextFitting(contextSelectFields(contextSelectValue(generator, copilot), copilot), window);
+    const context = contextFitting(contextSelectFields(contextSelectValue(generator.context ?? {}, copilot), copilot), window);
     store.picks = {
       ...store.picks,
       ...(generator.model ? { model: generator.model } : {}),
-      thinking: generator.thinking || settings?.defaultThinking || 'medium',
+      thinking: generator.thinking || defaults.thinking || 'medium',
       ...context,
     };
   }

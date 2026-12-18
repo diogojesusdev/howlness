@@ -38,6 +38,21 @@ describe('resolveModel', () => {
     const both = { ...settings, lastUsed: { ...settings.lastUsed, copilot: { model: 'copilot/gpt-5', thinking: 'high' } } };
     expect(resolveModel({ settings: both, backend: 'copilot', catalog: copilot })).toBe('copilot/gpt-5');
   });
+  it('uses the Settings pick of the backend, and a legacy global pick only when it belongs to it', () => {
+    const perBackend = {
+      defaultModel: null,
+      lastUsed: {},
+      defaults: {
+        openrouter: { model: 'openrouter/google/gemini-3' },
+        copilot: { model: 'copilot/gpt-5' },
+      },
+    };
+    const copilot = [{ provider: 'copilot', id: 'gpt-5' }, { provider: 'copilot', id: 'claude-sonnet-5-5' }];
+    expect(resolveModel({ settings: perBackend, backend: 'openrouter', catalog })).toBe('openrouter/google/gemini-3');
+    expect(resolveModel({ settings: perBackend, backend: 'copilot', catalog: copilot })).toBe('copilot/gpt-5');
+    // A legacy global OpenRouter pick never shows up as a Copilot choice.
+    expect(resolveModel({ settings: { defaultModel: 'openrouter/google/gemini-3', lastUsed: {} }, backend: 'copilot', catalog: copilot })).toBe('copilot/claude-sonnet-5-5');
+  });
 });
 
 describe('resolveThinking', () => {
@@ -85,5 +100,17 @@ describe('resolveContext', () => {
       .toEqual({ contextLimit: null, contextTier: 'long_context' });
     // An empty choice leaves the last used one.
     expect(resolveContext({ settings: { ...remembered, defaultContext: {} }, backend: 'openrouter', contextWindow: 200_000 }).contextLimit).toBe(64_000);
+  });
+  it('uses the context pick of its own backend, never the other kind or another backend\'s pick', () => {
+    const settings = {
+      lastUsed: {},
+      defaults: {
+        openrouter: { context: { contextLimit: 32_000 } },
+        copilot: { context: { contextTier: 'long_context' as const } },
+      },
+    };
+    expect(resolveContext({ settings, backend: 'openrouter', contextWindow: 200_000 })).toEqual({ contextLimit: 32_000, contextTier: null });
+    expect(resolveContext({ settings, backend: 'copilot' })).toEqual({ contextLimit: null, contextTier: 'long_context' });
+    expect(resolveContext({ settings, backend: 'deepseek', contextWindow: 200_000 })).toEqual({ contextLimit: null, contextTier: null });
   });
 });

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CustomStage, OpenSpecScopeSettings, OpenSpecSettings, RelatedPr, RepoTarget, Settings, ShippedStageInfo } from '@howlness/protocol';
+import { scopeStageSettingsFor, setScopeStageSettings, type BackendId, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
@@ -75,6 +75,15 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof OpenSpecScopeSettings, unknown>>;
   const overrides = Array.isArray(raw.reviewOverrides) ? raw.reviewOverrides.filter((item): item is string => typeof item === 'string' && !!item) : [];
   const stageSettings = sanitizeStageSettings(raw.stageSettings);
+  const stageSettingsByBackend: Partial<Record<BackendId, OpenSpecStageSettings>> = {};
+  const rawByBackend = raw.stageSettingsByBackend;
+  if (rawByBackend && typeof rawByBackend === 'object' && !Array.isArray(rawByBackend)) {
+    for (const backend of ['openrouter', 'deepseek', 'copilot'] as const) {
+      if (Object.prototype.hasOwnProperty.call(rawByBackend, backend)) {
+        stageSettingsByBackend[backend] = sanitizeStageSettings((rawByBackend as Record<string, unknown>)[backend]);
+      }
+    }
+  }
   // Files written before repos became per-change hold the workspace list under `repos`.
   const legacy = sanitizeRepoTargets(raw.legacyRepos ?? (raw as Record<string, unknown>).repos);
   // Check names are kept as saved: a custom check stage may not be defined right now and come back later.
@@ -91,6 +100,7 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
     ...(Object.keys(deployOnPush).length ? { deployOnPush } : {}),
     ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
     ...(Object.keys(stageSettings).length ? { stageSettings } : {}),
+    ...(Object.keys(stageSettingsByBackend).length ? { stageSettingsByBackend } : {}),
   };
 }
 
@@ -278,10 +288,14 @@ export class OpenSpecState {
     this.#saveGlobal({ ...this.#global(), skills });
   }
 
-  /** A stage's own model, effort and context for this workspace, or null to inherit the global choice again. */
-  setStageSettings(scopeId: string, changes: Record<string, unknown>): OpenSpecScopeSettings {
+  #defaultBackend(): BackendId {
+    return this.#settings?.get().backend ?? 'openrouter';
+  }
+
+  /** A stage's own model, effort and context for this workspace and backend, or null to inherit the global choice again. */
+  setStageSettings(scopeId: string, changes: Record<string, unknown>, backend: BackendId = this.#defaultBackend()): OpenSpecScopeSettings {
     const current = this.get(scopeId);
-    const next = { ...current.stageSettings };
+    const next = { ...scopeStageSettingsFor(current, backend) };
     for (const [stage, value] of Object.entries(changes)) {
       const choice = sanitizeStageChoice(value);
       if (choice) {
@@ -289,8 +303,7 @@ export class OpenSpecState {
         next[stage] = choice;
       } else delete next[stage];
     }
-    const { stageSettings: _old, ...rest } = current;
-    return this.#save(scopeId, { ...rest, ...(Object.keys(next).length ? { stageSettings: next } : {}) });
+    return this.#save(scopeId, setScopeStageSettings(current, backend, next));
   }
 
   /** An edited prompt template, or null to reset to the default. */
@@ -405,9 +418,12 @@ export class OpenSpecState {
   }
 
   /** Applies a settings patch from the workspace UI (only the fields it names). */
-  update(scopeId: string, patch: { checkOrder?: unknown; stageSettings?: unknown }): OpenSpecScopeSettings {
+  update(scopeId: string, patch: { checkOrder?: unknown; stageSettings?: unknown; backend?: unknown }): OpenSpecScopeSettings {
+    const backend: BackendId = patch.backend === 'openrouter' || patch.backend === 'deepseek' || patch.backend === 'copilot'
+      ? patch.backend
+      : this.#defaultBackend();
     if (patch.stageSettings && typeof patch.stageSettings === 'object' && !Array.isArray(patch.stageSettings)) {
-      this.setStageSettings(scopeId, patch.stageSettings as Record<string, unknown>);
+      this.setStageSettings(scopeId, patch.stageSettings as Record<string, unknown>, backend);
     }
     if (patch.checkOrder !== undefined) {
       const next = sanitizeScopeSettings({ ...this.get(scopeId), checkOrder: patch.checkOrder });

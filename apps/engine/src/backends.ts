@@ -1,4 +1,4 @@
-import type { BackendId } from '@howlness/protocol';
+import { modelBackend, type BackendId } from '@howlness/protocol';
 
 /**
  * The two backends that run in-process on PI. OpenRouter and DeepSeek share the agent loop and the model runtime; the
@@ -15,9 +15,7 @@ export function isPiBackend(backend: BackendId): backend is PiBackend {
 
 /** The backend a `provider/id` model reference belongs to. The mock provider stands in for PI in fake mode. */
 export function backendOfModel(reference: string | null | undefined): BackendId {
-  if (reference?.startsWith('copilot/')) return 'copilot';
-  if (reference?.startsWith('deepseek/')) return 'deepseek';
-  return 'openrouter';
+  return modelBackend(reference);
 }
 
 /** The full name a note in a conversation uses for a backend. */
