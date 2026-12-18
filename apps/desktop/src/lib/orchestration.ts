@@ -189,11 +189,9 @@ export function nestLaunched(sessions: SessionSummary[]): Array<{ session: Sessi
   return out;
 }
 
-/** One row of a lead's block in the rail: a session it launched, `depth` steps in. */
+/** One row of a lead's block in the rail: a session it launched. */
 export interface LeadBlockRow {
   session: SessionSummary;
-  /** Extra indent steps beyond the block's own rows: 0, or 1 for a follow-up stage drawn under the stage it follows. */
-  depth: number;
 }
 
 /**
@@ -229,11 +227,6 @@ export function subagentActivityBySpawner(sessions: readonly SessionSummary[]): 
 
 /** The OpenSpec stages in the order a change goes through them (the engine's STAGES): Propose first, Archive last. */
 const STAGE_ORDER = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality', 'Sync', 'Archive'];
-/** The stage each follow-up stage is drawn under (lower case). */
-const STAGE_PARENT: Record<string, string> = {
-  'review': 'propose', 'open pr': 'propose',
-  'update change': 'apply', 'e2e validation': 'apply', 'code review': 'apply', 'code quality': 'apply',
-};
 const stageRank = (session: SessionSummary): number => {
   const stage = session.openspec?.stage;
   if (!stage) return STAGE_ORDER.length + 1;
@@ -251,17 +244,11 @@ export function inStageOrder(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => stageRank(a) - stageRank(b) || stageName(a).localeCompare(stageName(b)) || time(b.createdAt) - time(a.createdAt));
 }
 
-/** The rows under a lead's card, in the order the rail draws them: each session it launched (a change master's in stage order). */
+/** The rows under a lead's card, in the order the rail draws them: each session it launched (a change master's in stage order), at one indentation. */
 export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]): LeadBlockRow[] {
   const launchedList = launchedSessions(lead, sessions);
-  const master = leadRole(lead) === 'change master';
-  const ordered = master ? inStageOrder(launchedList) : launchedList;
-  const present = new Set(ordered.map((item) => item.openspec?.stage?.toLowerCase()));
-  return ordered.map((launched) => {
-    // A follow-up stage sits one step in under the stage it follows, when that stage has a session.
-    const parent = master ? STAGE_PARENT[launched.openspec?.stage?.toLowerCase() ?? ''] : undefined;
-    return { session: launched, depth: parent && present.has(parent) ? 1 : 0 };
-  });
+  const ordered = leadRole(lead) === 'change master' ? inStageOrder(launchedList) : launchedList;
+  return ordered.map((session) => ({ session }));
 }
 
 /**

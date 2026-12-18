@@ -258,15 +258,15 @@ describe('subagentActivityBySpawner (the mark on the spawner\'s row)', () => {
 });
 
 describe('leadBlockRows (the block under a lead\'s card)', () => {
-  it('indents follow-up stages under the stage they follow, only when that stage has a session', () => {
+  it('lists a change master\'s rows in stage order, all at one indentation (no nested follow-up stages)', () => {
     const master = session('m', { kind: 'orchestrator', openspec: { change: 'c', stage: null } });
     const tagged = (id: string, stage: string, minute: number) => session(id, { launchedBy: 'm', createdAt: at(minute), openspec: { change: 'c', stage } });
-    const depths = (items: SessionSummary[]) => leadBlockRows(master, [master, ...items]).map((row) => `${row.session.id}:${row.depth}`);
-    expect(depths([tagged('cr', 'Code review', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)])).toEqual(['rev:0', 'apply:0', 'cr:1']);
+    const ids = (items: SessionSummary[]) => leadBlockRows(master, [master, ...items]).map((row) => row.session.id);
+    expect(ids([tagged('cr', 'Code review', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)])).toEqual(['rev', 'apply', 'cr']);
     // E2E Validation follows Apply like Code review, and is listed before it.
-    expect(depths([tagged('co', 'Code quality', 4), tagged('e2e', 'E2E Validation', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)]))
-      .toEqual(['rev:0', 'apply:0', 'e2e:1', 'co:1']);
-    expect(depths([tagged('prop', 'Propose', 1), tagged('rev', 'Review', 2)])).toEqual(['prop:0', 'rev:1']);
+    expect(ids([tagged('co', 'Code quality', 4), tagged('e2e', 'E2E Validation', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)]))
+      .toEqual(['rev', 'apply', 'e2e', 'co']);
+    expect(ids([tagged('prop', 'Propose', 1), tagged('rev', 'Review', 2)])).toEqual(['prop', 'rev']);
   });
 
   const lead = session('orch', { kind: 'orchestrator', requestAt: at(30) });
@@ -276,7 +276,7 @@ describe('leadBlockRows (the block under a lead\'s card)', () => {
 
   it('lists what the lead launched, and never its sub-agents', () => {
     const rows = leadBlockRows(lead, [lead, stage, ownWorker, stageWorker, session('mine')]);
-    expect(rows).toEqual([{ session: stage, depth: 0 }]);
+    expect(rows).toEqual([{ session: stage }]);
     expect(launchedSessions(lead, [lead, stage, ownWorker, stageWorker]).map((item) => item.id)).toEqual(['stage']);
   });
 });

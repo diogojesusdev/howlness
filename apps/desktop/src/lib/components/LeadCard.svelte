@@ -132,9 +132,8 @@ const activate = (item: SessionSummary) => {
       <!-- The row is a container, not a button: its checkbox and its ⋯ menu are real buttons of their own, and a
            button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
            opens the session and Enter/Space work from the keyboard. -->
-      <div class="ws-launched-row" class:nested={row.depth > 0} class:selecting class:checked={checked}
-        class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
-        style={`--ws-depth: ${row.depth}`}>
+      <div class="ws-launched-row" class:selecting class:checked={checked}
+        class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}>
         {#if selecting}
           <!-- The tick is drawn in the state mark's slot and this row's own body is the checkbox: one control, the
                same square the hover pick shows, and the title keeps its place. -->
@@ -186,7 +185,7 @@ const activate = (item: SessionSummary) => {
   .ws-launched-row .hz-sess-mark { width: auto; min-width: 12px; gap: 5px; }
   .ws-launched-row.selecting .hz-sess-mark { visibility: hidden; }
   /* The selection tick takes the hover pick's slot (.ws-launched-pick), so the title does not move. */
-  .ws-launched-row > .ws-launched-tick { position: absolute; left: calc(7px + var(--ws-depth, 0) * 10px); top: 0; display: flex; align-items: center; justify-content: center; width: 12px; height: 18px; pointer-events: none; }
+  .ws-launched-row > .ws-launched-tick { position: absolute; left: 7px; top: 0; display: flex; align-items: center; justify-content: center; width: 12px; height: 18px; pointer-events: none; }
   .ws-launched-stage { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ws-launched-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
   .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }

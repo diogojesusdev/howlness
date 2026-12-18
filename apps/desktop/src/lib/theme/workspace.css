@@ -498,7 +498,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-earlier-head { margin: 8px 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .ws-launched { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0 0 2px 4px; padding-left: 10px; --launched-line: rgba(240, 169, 59, 0.6); }
 /* A change master's launched rows read as the change group's ordinary session rows: no guide line, no stub and no
-   gutter. The stage order (and a follow-up stage one step in) still says which stage a row follows. */
+   gutter. The stage order still says which stage a row follows, and every row sits at one indentation. */
 .ws-launched.lead-master { margin-left: 10px; padding-left: 0; }
 .ws-launched.lead-master .ws-launched-row::before, .ws-launched.lead-master .ws-launched-row::after { content: none; }
 .ws-launched-row { position: relative; min-width: 0; }
@@ -515,12 +515,10 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row .ws-card-time { flex: none; line-height: 16px; }
 .ws-launched-row .ws-result-link { line-height: 14px; }
 .ws-launched-row:last-child { border-bottom-width: 1px; }
-/* A follow-up stage (Review after Propose, Code review after Apply) is one step in under the stage it follows. */
-.ws-launched-row.nested { padding-left: calc(6px + var(--ws-depth, 0) * 10px); }
 /* A launched row ticks like the session rows below it — the same 12px box in the same place over its state mark — on
    hover, on keyboard focus, or while the workspace selects. The rail owns the selection; these rules only draw it.
-   The box sits in the row's own leading slot: its border and padding put the text at 7px, and a nesting step adds 10px. */
-.ws-launched-row .ws-launched-pick { position: absolute; left: calc(7px + var(--ws-depth, 0) * 10px); top: 0; z-index: 2; display: flex; align-items: center; justify-content: center; width: 12px; height: 18px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
+   The box sits in the row's own leading slot: its border and padding put the text at 7px. */
+.ws-launched-row .ws-launched-pick { position: absolute; left: 7px; top: 0; z-index: 2; display: flex; align-items: center; justify-content: center; width: 12px; height: 18px; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
 .ws-launched-row:hover > .ws-launched-pick, .ws-launched-row > .ws-launched-pick:focus-visible { opacity: 1; }
 .ws-launched-row:has(> .ws-launched-pick):hover .hz-sess-mark { visibility: hidden; }
 .ws-launched-row.checked { border-color: var(--primary); background: var(--surface-chosen); }

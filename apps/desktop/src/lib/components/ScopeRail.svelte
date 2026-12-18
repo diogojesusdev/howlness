@@ -1332,11 +1332,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                         {/if}
                         <!-- The draft sits with the sessions, after the change master's card, where its final row will be. -->
                         {#if draftHere?.group === group.key}{@render draftRow(scope.id, describe)}{/if}
-                        {#each nestLaunched(groupRows) as row (row.session.id)}
+                        <!-- Inside a change every session sits at one indentation, in the group's order: no row is nested
+                             under the session that launched it. -->
+                        {#each groupRows as item (item.id)}
                           {#if describe}
-                            {@render sessionCard(scope.id, row.session, describe(row.session))}
+                            {@render sessionCard(scope.id, item, describe(item))}
                           {:else}
-                            {@render sessionRow(scope.id, row.session, false, row.nested)}
+                            {@render sessionRow(scope.id, item, false)}
                           {/if}
                         {/each}
                         <!-- Only with nothing of its own to list: what the lead's card draws is already on screen above this line. -->
