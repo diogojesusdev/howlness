@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Scope } from '@howlness/protocol';
+import { deepSeekKey } from '../src/config.js';
 import { tempDir } from './helpers/tmp.js';
 
 /**
@@ -105,7 +106,9 @@ describe('Copilot prompt delivery', () => {
     expect(await mcp.call('web_fetch', { url: 'http://127.0.0.1:8787/api/sessions' })).toMatch(/not a public website/);
     expect(names).not.toContain('ask_user');
     expect(names).not.toContain('wait_for_session');
-    expect(await mcp.call('list_sessions', {})).toContain('Backends: openrouter, deepseek, copilot');
+    // The line names what this machine can run: OpenRouter always, Copilot because its models are cached here, and
+    // DeepSeek only when a key is set (a CI runner has none, a developer machine usually has one).
+    expect(await mcp.call('list_sessions', {})).toContain(`Backends: openrouter${deepSeekKey() ? ', deepseek' : ''}, copilot`);
     await expect(mcp.call('ask_user', {})).rejects.toThrow(/Unknown tool/);
   }, 30_000);
 });
