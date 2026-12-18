@@ -7,7 +7,7 @@ import type {
   ChangeDetail,
   EngineEvent,
   OpenSpecOverview,
-  OpenSpecSettingsPayload,
+  OpenSpecConfigPayload,
   Scope,
   SessionSummary,
   StagePreview,
@@ -220,11 +220,11 @@ describe('OpenSpec (engine)', () => {
       expect(overview.changes.map((change) => change.id)).toContain('add-a-csv-export');
       expect(await status('POST', `${base()}/changes`, { description: '' })).toBe(400);
 
-      const settings = await harness.api<OpenSpecSettingsPayload>('PUT', `${base()}/settings`, { skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
-      expect(settings.scope).toMatchObject({ skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
+      const settings = await harness.api<OpenSpecConfigPayload>('PUT', '/api/openspec/config', { skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
+      expect(settings).toMatchObject({ skills: { Apply: '' }, templates: { Sync: 'Sync {change} now.' } });
       expect(settings.stages.map((stage) => stage.name)).toContain('Open PR');
       expect(settings.variables).toContain('target repos');
-      expect(await status('PUT', `${base()}/settings`, { skills: { Nope: 'x' } })).toBe(400);
+      expect(await status('PUT', '/api/openspec/config', { skills: { Nope: 'x' } })).toBe(400);
       await harness.api('POST', `${base()}/changes/add-dark-mode/review-override`, { on: true });
       expect((await harness.api<ChangeDetail>('GET', `${base()}/changes/add-dark-mode`)).reviewOverride).toBe(true);
     }, 60_000);

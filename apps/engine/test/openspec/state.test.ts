@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { OpenSpecState, sanitizeScopeSettings } from '../../src/features/openspec/state.js';
+import type { Settings } from '@howlness/protocol';
+import { OpenSpecState, sanitizeScopeSettings, type OpenSpecGlobalSettings } from '../../src/features/openspec/state.js';
 import { tempDir } from '../helpers/tmp.js';
 
-// Ported from MAI Workstation test/workspaceSessions.test.js ("the store keeps
-// removal and stage choices across restarts"): skill and prompt choices now
-// live per scope, together with the review overrides.
+// The stage templates, skills, custom stages and shipped-stage switches are app-wide
+// (settings.json → openspec). A scope keeps its review overrides, check order and stage settings.
 
 let dir = '';
 beforeEach(() => {
@@ -16,34 +16,53 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+function fakeSettings(initial: Partial<Settings> = {}): OpenSpecGlobalSettings {
+  let current = { openspec: {}, ...initial } as unknown as Settings;
+  return {
+    get: () => current,
+    save: (patch: Partial<Settings>) => {
+      current = { ...current, ...patch };
+      return current;
+    },
+  };
+}
+
 describe('OpenSpecState', () => {
-  it('keeps skill, template and review-override choices across restarts', () => {
-    const state = new OpenSpecState({ dir: () => dir });
-    state.setSkill('scope_a', 'Apply', 'my-apply');
-    state.setSkill('scope_a', 'Review', '');
-    state.setTemplate('scope_a', 'Apply', 'Do {change}');
+  it('keeps the global skill, template and shipped choices across restarts, and review overrides per scope', () => {
+    const settings = fakeSettings();
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    state.setSkill('Apply', 'my-apply');
+    state.setSkill('Review', '');
+    state.setTemplate('Apply', 'Do {change}');
+    state.setShipped('SonarQube', true);
     state.setReviewOverride('scope_a', 'harden-auth', true);
-    expect(() => state.setSkill('scope_a', 'Nope', 'x')).toThrow(/Unknown stage/);
-    expect(() => state.setTemplate('scope_a', 'Nope', 'x')).toThrow(/Unknown stage/);
+    expect(() => state.setSkill('Nope', 'x')).toThrow(/Unknown stage/);
+    expect(() => state.setTemplate('Nope', 'x')).toThrow(/Unknown stage/);
 
-    const again = new OpenSpecState({ dir: () => dir });
-    expect(again.get('scope_a')).toEqual({ skills: { Apply: 'my-apply', Review: '' }, templates: { Apply: 'Do {change}' }, reviewOverrides: ['harden-auth'], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
-    expect(again.get('scope_b')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
+    const again = new OpenSpecState({ dir: () => dir, settings });
+    expect(again.skills()).toEqual({ Apply: 'my-apply', Review: '' });
+    expect(again.templates()).toEqual({ Apply: 'Do {change}' });
+    expect(again.shipped().find((item) => item.name === 'SonarQube')).toMatchObject({ enabled: true });
+    expect(again.get('scope_a')).toEqual({ reviewOverrides: ['harden-auth'], checkOrder: [], changeRepos: {}, agentRepos: {} });
+    expect(again.get('scope_b')).toEqual({ reviewOverrides: [], checkOrder: [], changeRepos: {}, agentRepos: {} });
 
-    again.setSkill('scope_a', 'Apply', null);
-    again.setTemplate('scope_a', 'Apply', '   ');
+    again.setSkill('Apply', null);
+    again.setTemplate('Apply', '   ');
     again.setReviewOverride('scope_a', 'harden-auth', false);
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).toEqual({ skills: { Review: '' }, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
+    const third = new OpenSpecState({ dir: () => dir, settings });
+    expect(third.skills()).toEqual({ Review: '' });
+    expect(third.templates()).toEqual({});
+    expect(third.get('scope_a').reviewOverrides).toEqual([]);
   });
 
-  it('applies a UI patch and forgets a removed scope', () => {
+  it('applies a workspace patch and forgets a removed scope', () => {
     const state = new OpenSpecState({ dir: () => dir });
-    state.update('scope_a', { skills: { Apply: 'x', Sync: null }, templates: { Archive: 'Archive {change}' } });
-    expect(state.get('scope_a')).toMatchObject({ skills: { Apply: 'x' }, templates: { Archive: 'Archive {change}' } });
+    state.update('scope_a', { checkOrder: ['Archive'], stageSettings: { Apply: { thinking: 'low' } } });
+    expect(state.get('scope_a')).toMatchObject({ checkOrder: ['Archive'], stageSettings: { Apply: { thinking: 'low' } } });
     expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(true);
     state.remove('scope_a');
     expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(false);
-    expect(state.get('scope_a').skills).toEqual({});
+    expect(state.get('scope_a').checkOrder).toEqual([]);
     expect(() => state.get('../evil')).toThrow(/Invalid scope id/);
   });
 
@@ -58,13 +77,13 @@ describe('OpenSpecState', () => {
     expect(new OpenSpecState({ dir: () => dir }).get('scope_c')).toMatchObject({ checkOrder: ['Code quality', 'SonarQube'] });
     fs.writeFileSync(path.join(dir, 'scope_d.json'), JSON.stringify({ checkOrder: ['SonarQube'], checkSequential: true }));
     const old = new OpenSpecState({ dir: () => dir }).get('scope_d');
-    expect(old).toMatchObject({ checkOrder: ['SonarQube'], customStages: [] });
+    expect(old).toMatchObject({ checkOrder: ['SonarQube'] });
     expect(old).not.toHaveProperty('checkSequential');
   });
 
-  it('drops unknown stages and wrong types from a hand-edited file', () => {
-    expect(sanitizeScopeSettings({ skills: { Apply: 'a', Nope: 'b', Sync: 3 }, templates: 'x', reviewOverrides: ['c', 'c', 4, ''] }))
-      .toEqual({ skills: { Apply: 'a' }, templates: {}, reviewOverrides: ['c'], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
+  it('drops wrong types from a hand-edited per-scope file, including the old per-folder stage choices', () => {
+    expect(sanitizeScopeSettings({ reviewOverrides: ['c', 'c', 4, ''], skills: { Apply: 'a' }, templates: 'x', customStages: [] }))
+      .toEqual({ reviewOverrides: ['c'], checkOrder: [], changeRepos: {}, agentRepos: {} });
     expect(sanitizeScopeSettings({
       repos: [{ kind: 'repo', host: 'GitHub.com', repo: 'acme/api.git' }, { kind: 'repo', host: 'github.com', repo: 'acme/api' }, { kind: 'folder' }, 'x'],
       changeRepos: { 'harden-auth': [{ kind: 'folder', path: 'C:/code/app' }], '../evil': [{ kind: 'folder', path: 'C:/x' }], 'empty-one': [] },
@@ -75,7 +94,52 @@ describe('OpenSpecState', () => {
       agentRepos: { 'harden-auth': ['folder:c:/code/app'] },
     });
     fs.writeFileSync(path.join(dir, 'scope_x.json'), '{ not json');
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {} });
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ reviewOverrides: [], checkOrder: [], changeRepos: {}, agentRepos: {} });
+  });
+
+  it('drops unknown stages and invalid values from the global stage configuration', () => {
+    const settings = fakeSettings({
+      openspec: {
+        templates: { Apply: 'ok', Nope: 'x', Summary: 's', Broken: 4 },
+        skills: { Apply: 'a', Nope: 'b', Sync: 3 },
+        shippedStages: { SonarQube: 'on', Other: true },
+      },
+    });
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    expect(state.templates()).toEqual({ Apply: 'ok', Summary: 's' });
+    expect(state.skills()).toEqual({ Apply: 'a' });
+    expect(state.shipped().find((item) => item.name === 'SonarQube')).toMatchObject({ enabled: false });
+  });
+
+  it('moves the old per-folder stage choices into the app-wide settings once', () => {
+    const first = path.join(dir, 'scope_a.json');
+    const second = path.join(dir, 'scope_b.json');
+    fs.writeFileSync(first, JSON.stringify({
+      templates: { Apply: 'A {change}' }, skills: { Apply: 'skill-a' }, shippedStages: { SonarQube: true },
+      customStages: [{ name: 'Mine', task: 'Mine {change}' }], reviewOverrides: ['x'],
+    }));
+    fs.writeFileSync(second, JSON.stringify({
+      templates: { Apply: 'B {change}', Review: 'R {change}' }, skills: { Review: '' },
+      customStages: [{ name: 'Theirs', task: 'Theirs {change}' }],
+    }));
+    // The most recently written folder file wins a conflict.
+    const now = Date.now() / 1000;
+    fs.utimesSync(first, now - 10, now - 10);
+    fs.utimesSync(second, now, now);
+    const settings = fakeSettings();
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    expect(state.templates()).toEqual({ Apply: 'B {change}', Review: 'R {change}' });
+    expect(state.skills()).toEqual({ Apply: 'skill-a', Review: '' });
+    expect(state.library().map((stage) => stage.name)).toEqual(['Mine', 'Theirs']);
+    expect(state.shipped().find((item) => item.name === 'SonarQube')).toMatchObject({ enabled: true });
+    expect(state.get('scope_a').reviewOverrides).toEqual(['x']);
+    // The old choices are no longer in the folder's own settings.
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'scope_a.json'), 'utf8')).templates).toBeUndefined();
+    // A later load reads the app-wide maps and never migrates again.
+    settings.save({ openspec: { ...settings.get().openspec, templates: { Apply: 'new {change}' } } });
+    const again = new OpenSpecState({ dir: () => dir, settings });
+    expect(again.templates()).toEqual({ Apply: 'new {change}' });
+    void state;
   });
 
   it('remembers which repos deploy on push per target, across changes, and forgets the flag when it is turned off', () => {

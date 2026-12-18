@@ -7,13 +7,12 @@ import { STAGES, STEP_NAMES, type StageDef } from './stages.js';
  * starts a tagged session exactly like a built-in stage: same skill
  * resolution, template variables, follow-up prompt, gates and clash rules.
  * `check: true` makes it a code check (Checks strip, stale when the code
- * changes). They live in the settings library (`settings.openspec.customStages`,
- * every folder) and per folder (`OpenSpecScopeSettings.customStages`); a folder
- * stage replaces a library stage of the same name. Built-in names are reserved.
+ * changes). They live in the app-wide settings (`settings.openspec.customStages`)
+ * and serve every OpenSpec workspace; built-in names are reserved.
  *
- * MAI Workstation's SonarQube and Local env stages ship as importable
- * examples (`EXAMPLE_STAGES`), not built-ins: they encode one team's set-up.
- * SonarQube also ships as an optional check a folder can turn on (shipped.ts).
+ * MAI Workstation's SonarQube and Local env stages are the sources of the
+ * optional stages (`EXAMPLE_STAGES`); the stages that ship (shipped.ts) are
+ * turned on or off in Settings → OpenSpec.
  */
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
@@ -148,9 +147,8 @@ export function toStageDef(stage: CustomStage, origin: 'global' | 'scope'): Stag
 }
 
 /**
- * Every stage of a folder, in button order: the built-ins, the feature's own
- * extras (the Summary), then the library's custom stages and the folder's
- * (a folder stage replaces a library stage of the same name).
+ * Every stage, in button order: the built-ins, the feature's own extras (the
+ * Summary), then the custom stages.
  */
 export function mergeStages(library: CustomStage[], scope: CustomStage[], extras: StageDef[] = []): StageDef[] {
   const local = new Set(scope.map((stage) => stage.name.toLowerCase()));

@@ -6,6 +6,7 @@ import { SHIPPED_STAGES, shippedStageDefs } from '../../src/features/openspec/sh
 import { JAVA_SKILL, stageByName, STAGES } from '../../src/features/openspec/stages.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
 import { tempDir } from '../helpers/tmp.js';
+import { fakeGlobalSettings } from './global-settings.js';
 
 let dir = '';
 beforeAll(() => {
@@ -14,7 +15,7 @@ beforeAll(() => {
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const sonar = () => SHIPPED_STAGES.find((item) => item.stage.name === 'SonarQube')!;
-const checkNames = (state: OpenSpecState, scopeId: string) => state.stages(scopeId).filter((stage) => stage.check).map((stage) => stage.name);
+const checkNames = (state: OpenSpecState) => state.stages().filter((stage) => stage.check).map((stage) => stage.name);
 
 describe('shipped stages (5.4)', () => {
   it('ships SonarQube as an Apply check, off by default, with the local-only, non-intrusive template', () => {
@@ -31,46 +32,50 @@ describe('shipped stages (5.4)', () => {
   });
 
   it('runs SonarQube only where it is turned on, as a check of the Checks strip', () => {
-    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-a') });
-    expect(checkNames(state, 'scope_a')).toEqual(['Code review', 'Code quality']);
-    expect(state.shipped('scope_a')[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: false, defaultOn: false, replaced: false, check: true }));
+    const settings = fakeGlobalSettings();
+    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-a'), settings });
+    expect(checkNames(state)).toEqual(['Code review', 'Code quality']);
+    expect(state.shipped()[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: false, defaultOn: false, replaced: false, check: true }));
 
-    state.setShipped('scope_a', 'SonarQube', true);
-    expect(checkNames(state, 'scope_a')).toEqual(['Code review', 'Code quality', 'SonarQube']);
-    const def = stageByName('SonarQube', state.stages('scope_a'))!;
+    state.setShipped('SonarQube', true);
+    expect(checkNames(state)).toEqual(['Code review', 'Code quality', 'SonarQube']);
+    const def = stageByName('SonarQube', state.stages())!;
     expect(def).toMatchObject({ kind: 'run', check: true, branch: true });
     expect(def.custom).toBeUndefined();
-    // Other folders are not affected, and the choice survives a restart.
-    expect(checkNames(state, 'scope_b')).not.toContain('SonarQube');
-    expect(checkNames(new OpenSpecState({ dir: () => path.join(dir, 'state-a') }), 'scope_a')).toContain('SonarQube');
+    // The switch is app-wide, and survives a restart.
+    expect(checkNames(state)).toContain('SonarQube');
+    expect(checkNames(new OpenSpecState({ dir: () => path.join(dir, 'state-a'), settings }))).toContain('SonarQube');
     // Its template can be edited like any stage's.
-    state.setTemplate('scope_a', 'SonarQube', 'Only scan {change}.');
-    expect(state.get('scope_a').templates.SonarQube).toBe('Only scan {change}.');
+    state.setTemplate('SonarQube', 'Only scan {change}.');
+    expect(state.templates().SonarQube).toBe('Only scan {change}.');
 
-    state.setShipped('scope_a', 'SonarQube', false);
-    expect(checkNames(state, 'scope_a')).not.toContain('SonarQube');
-    expect(() => state.setShipped('scope_a', 'Nope', true)).toThrow('Unknown shipped stage');
-    expect(() => state.setShipped('scope_a', 'SonarQube', 'yes')).toThrow('enabled must be true or false');
+    state.setShipped('SonarQube', false);
+    expect(checkNames(state)).not.toContain('SonarQube');
+    expect(() => state.setShipped('Nope', true)).toThrow('Unknown shipped stage');
+    expect(() => state.setShipped('SonarQube', 'yes')).toThrow('enabled must be true or false');
   });
 
   it('gives way to a custom stage of the same name', () => {
-    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-c') });
-    state.setShipped('scope_c', 'SonarQube', true);
-    state.setCustomStages('scope_c', [{ ...sonar().stage, task: 'My own scan of {change}.' }]);
-    const matches = state.stages('scope_c').filter((stage) => stage.name === 'SonarQube');
+    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-c'), settings: fakeGlobalSettings() });
+    state.setShipped('SonarQube', true);
+    state.setCustomStages([{ ...sonar().stage, task: 'My own scan of {change}.' }]);
+    const matches = state.stages().filter((stage) => stage.name === 'SonarQube');
     expect(matches).toHaveLength(1);
-    expect(matches[0]).toMatchObject({ custom: 'scope', task: 'My own scan of {change}.' });
-    expect(state.shipped('scope_c')[0]).toMatchObject({ enabled: true, replaced: true });
-    expect(shippedStageDefs({ skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], shippedStages: { SonarQube: true } }, ['sonarqube'])).toEqual([]);
+    expect(matches[0]).toMatchObject({ custom: 'global', task: 'My own scan of {change}.' });
+    expect(state.shipped()[0]).toMatchObject({ enabled: true, replaced: true });
+    expect(shippedStageDefs({ shippedStages: { SonarQube: true } }, ['sonarqube'])).toEqual([]);
   });
 
-  it('drops unknown or malformed shipped choices from a hand-edited file', () => {
+  it('drops unknown or malformed shipped choices from the app-wide settings and ignores the old per-folder ones', () => {
+    const settings = fakeGlobalSettings({ shippedStages: { SonarQube: 'on', Other: true } as unknown as Record<string, boolean> });
+    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-d'), settings });
+    expect(state.shipped().find((item) => item.name === 'SonarQube')).toMatchObject({ enabled: false });
+    expect(checkNames(state)).not.toContain('SonarQube');
+
     const file = path.join(dir, 'state-d', 'scope_d.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ shippedStages: { SonarQube: 'on', Other: true } }));
-    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-d') });
-    expect(state.get('scope_d').shippedStages).toBeUndefined();
-    expect(checkNames(state, 'scope_d')).not.toContain('SonarQube');
+    fs.writeFileSync(file, JSON.stringify({ shippedStages: { SonarQube: true } }));
+    expect(checkNames(new OpenSpecState({ dir: () => path.join(dir, 'state-d') }))).not.toContain('SonarQube');
   });
 });
 
@@ -96,16 +101,16 @@ describe('java-conventions (5.4)', () => {
 
 describe('shipped stages (5.2): Local env and Feature env', () => {
   it('ships both off by default, as Apply extras (not checks); Feature env asks for the Kubernetes MCP', () => {
-    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-env') });
-    expect(state.shipped('scope_e').filter((item) => item.name !== 'SonarQube').map((item) => [item.name, item.enabled, item.check])).toEqual([
+    const state = new OpenSpecState({ dir: () => path.join(dir, 'state-env'), settings: fakeGlobalSettings() });
+    expect(state.shipped().filter((item) => item.name !== 'SonarQube').map((item) => [item.name, item.enabled, item.check])).toEqual([
       ['Local env', false, false], ['Feature env', false, false],
     ]);
-    expect(stageByName('Local env', state.stages('scope_e'))).toBeNull();
-    state.setShipped('scope_e', 'Local env', true);
-    state.setShipped('scope_e', 'Feature env', true);
-    expect(stageByName('Local env', state.stages('scope_e'))).toMatchObject({ kind: 'extra', step: 'Apply', branch: true });
-    expect(stageByName('Feature env', state.stages('scope_e'))).toMatchObject({ kind: 'extra', mcp: ['kubernetes'] });
-    expect(stageByName('Local env', state.stages('scope_e'))!.mcp).toBeUndefined();
-    expect(checkNames(state, 'scope_e')).toEqual(['Code review', 'Code quality']);
+    expect(stageByName('Local env', state.stages())).toBeNull();
+    state.setShipped('Local env', true);
+    state.setShipped('Feature env', true);
+    expect(stageByName('Local env', state.stages())).toMatchObject({ kind: 'extra', step: 'Apply', branch: true });
+    expect(stageByName('Feature env', state.stages())).toMatchObject({ kind: 'extra', mcp: ['kubernetes'] });
+    expect(stageByName('Local env', state.stages())!.mcp).toBeUndefined();
+    expect(checkNames(state)).toEqual(['Code review', 'Code quality']);
   });
 });

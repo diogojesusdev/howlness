@@ -410,9 +410,19 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
 |---|---|
 | Change files, specs, tasks, reviews | The scope folder (git), never copied |
 | Session ↔ change/stage tag | `SessionRecord.openspec` (sessions index) |
-| Per-scope settings: stage skill choice, edited templates, custom stages, review overrides, check order | `<dataDir>/openspec/<scopeId>.json` |
-| Global settings: CLI path, stage defaults, custom stage library | `settings.json` → `openspec` key |
+| Per-scope settings: review overrides, check order, this workspace's stage model choices, change repos, related PRs | `<dataDir>/openspec/<scopeId>.json` |
+| Global settings: CLI path, stage defaults, stage prompt templates and skills, custom stages, optional-stage switches | `settings.json` → `openspec` key |
 | Last run per stage (for "ran"/"stale" chips) | Derived from tagged sessions (`updatedAt` when they went idle); not stored |
+
+**Settings → OpenSpec (December 2026).** The app-wide OpenSpec configuration is the `settings.openspec` object:
+`templates` (edited prompts by stage), `skills`, `customStages`, `shippedStages`, `stageSettings` and the older
+`stageDefaults`. `OpenSpecScopeSettings` no longer holds prompts, skills or custom stages; its old copies are moved
+into the app-wide maps once at startup (the most recently written scope file wins a conflict). Settings → OpenSpec has
+the new **Validate** card (one OpenSpec workspace at a time) and **Stages Configuration** (the built-in and shipped
+stage prompts, optional-stage switches and custom stages, with no per-folder or per-library split). The workspace's
+OpenSpec artifacts tab has no Validate / Settings / Memory tools any more; the workspace's own Memories tab is
+unchanged. `GET/PUT /api/openspec/config` carries this app-wide configuration; `GET/PUT /scopes/:id/openspec/settings`
+now only carries the workspace's `stageSettings` and `checkOrder`.
 
 ### 4.8 API
 
@@ -431,7 +441,7 @@ registered by `features/openspec/index.ts`.
 | POST | `/validate` | `{ change? }` → `ValidationReport` |
 | POST | `/doctor` | `openspec doctor --json` → `OpenSpecDoctorReport` (added in Phase 1 for the Health button) |
 | POST | `/changes/:change/archive` | Quick CLI archive |
-| GET/PUT | `/settings` | Per-scope stage skills, templates, overrides |
+| GET/PUT | `/settings` | Per-scope stage settings and check order (`stageSettings`, `checkOrder`) |
 | GET | `/specs/:capability` | A main spec with parsed requirements |
 
 WS event: `{ type: 'openspec.changed', scopeId, change?: string | null, openspec: OpenSpecInfo | null }` (the info

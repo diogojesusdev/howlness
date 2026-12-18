@@ -85,7 +85,7 @@ export function registerOpenSpec(
     deps.hub.publish({ type: 'openspec.changed', sessionId: '', scopeId, change, openspec: scope?.openspec ?? null });
   };
   const detector = new OpenSpecDetector({ onChange: publish, cli: () => cli.cached });
-  const state = new OpenSpecState({ library: () => deps.settings.get().openspec?.customStages });
+  const state = new OpenSpecState({ settings: deps.settings });
   const log = new OpenSpecLog();
   const versions = new OpenSpecVersionService(cli);
   // A store's code repos (the explicit workspace setup) and each change's picks, through the core's own scope machinery.
@@ -332,7 +332,7 @@ export function registerOpenSpec(
     openPrs: deps.openPrs ?? (() => Promise.reject(new Error('GitHub is not available'))),
     notify: publish,
   });
-  registerParityRoutes(server, { scopes: deps.scopes, detector, state, memory: deps.memory, notify: publish });
+  registerParityRoutes(server, { scopes: deps.scopes, detector, memory: deps.memory, notify: publish });
   // The change's local environment, code-review documents and PR comments (Phase 5.2/5.5).
   envSummaries = registerEnvRoutes(server, { scopes: deps.scopes, detector, repos, runner, envs, clusterLinks, prComments: deps.prComments, notify: publish });
 

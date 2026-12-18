@@ -19,6 +19,7 @@ import Icon from './Icon.svelte';
 import Lazy from './Lazy.svelte';
 import { screens } from '../screens';
 import GlobalStageSettings from '../openspec/GlobalStageSettings.svelte';
+import OpenSpecSettingsTab from '../openspec/OpenSpecSettingsTab.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
 import type { BackendId, ContextTier, ModelInfo, Settings } from '@howlness/protocol';
 import SearchSelect from './SearchSelect.svelte';
@@ -26,7 +27,7 @@ import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
 
 /** Setup (Agentic Backend, GitHub hosts, Jira) opens first so a new install sees what it needs to connect. */
-let section = $state<'setup' | 'general' | 'you'>('setup');
+let section = $state<'setup' | 'general' | 'openspec' | 'you'>('setup');
 type SetupTab = 'backend' | 'github' | 'jira';
 let setupTab = $state<SetupTab>('backend');
 const setupTabs: Array<{ id: SetupTab; label: string }> = [
@@ -384,6 +385,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
     <Tab variant="top" selected={section === 'general'} role="tab" aria-selected={section === 'general'} onclick={() => (section = 'general')}>
       <Icon name="sliders" size={14} /> General
     </Tab>
+    <Tab variant="top" selected={section === 'openspec'} role="tab" aria-selected={section === 'openspec'} onclick={() => (section = 'openspec')}>
+      <Icon name="workflow" size={14} /> OpenSpec
+    </Tab>
     <Tab variant="top" selected={section === 'you'} role="tab" aria-selected={section === 'you'} onclick={() => (section = 'you')}>
       <Icon name="sparkles" size={14} /> You
     </Tab>
@@ -652,6 +656,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 
   {:else if section === 'you'}
   <Lazy load={screens.userMemory} props={{}} />
+
+  {:else if section === 'openspec'}
+  <OpenSpecSettingsTab />
 
   {:else}
   {#if viewPreference}

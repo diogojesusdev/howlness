@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeLog, ChecksReport, ChecksRunResult, OpenSpecSettingsPayload, Question, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeLog, ChecksReport, ChecksRunResult, OpenSpecConfigPayload, Question, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
 
@@ -62,15 +62,14 @@ describe('OpenSpec extras (engine)', () => {
     if (store) fs.rmSync(store, { recursive: true, force: true });
   });
 
-  it('runs a custom check stage from the Checks strip as a tagged session, and imports the examples', async () => {
-    const saved = await harness.api<OpenSpecSettingsPayload>('PUT', `${base()}/settings`, {
+  it('runs a custom check stage from the Checks strip as a tagged session', async () => {
+    const saved = await harness.api<OpenSpecConfigPayload>('PUT', '/api/openspec/config', {
       customStages: [{ name: 'Lint check', step: 'Apply', task: 'Lint the code of {change} in {target repos}.', check: true, icon: '🧹' }],
     });
-    expect(saved.scope.customStages.map((stage) => stage.name)).toEqual(['Lint check']);
-    expect(saved.stages.find((stage) => stage.name === 'Lint check')).toMatchObject({ custom: 'scope', check: true, step: 'Apply' });
-    expect(saved.examples.map((stage) => stage.name)).toEqual(['SonarQube', 'Local env', 'Feature env']);
+    expect(saved.customStages.map((stage) => stage.name)).toEqual(['Lint check']);
+    expect(saved.stages.find((stage) => stage.name === 'Lint check')).toMatchObject({ custom: 'global', check: true, step: 'Apply' });
 
-    await expect(harness.api('PUT', `${base()}/settings`, { customStages: [{ name: 'Apply', task: 'x' }] })).rejects.toThrow(/400.*built-in stage/);
+    await expect(harness.api('PUT', '/api/openspec/config', { customStages: [{ name: 'Apply', task: 'x' }] })).rejects.toThrow(/400.*built-in stage/);
 
     const report = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
     // The two built-in code checks are one row; a custom check stage keeps its own.
@@ -83,13 +82,8 @@ describe('OpenSpec extras (engine)', () => {
     const prompt = await waitForItem(harness, run.started[0]!.id, (item) => item.kind === 'user');
     expect(prompt.text).toMatch(/^Work on change harden-auth \("Harden authentication"\)\.\nLint the code of harden-auth in /);
 
-    // The stage button is there too, and the examples import into the folder.
+    // The stage button is there too.
     expect((await detail('harden-auth')).actions.find((action) => action.name === 'Lint check')).toMatchObject({ step: 'Apply', icon: '🧹' });
-    const example = saved.examples.find((stage) => stage.name === 'SonarQube')!;
-    const imported = await harness.api<OpenSpecSettingsPayload>('POST', `${base()}/stages/import`, {
-      json: JSON.stringify({ howlness: 'openspec-stages', version: 1, stages: [example] }), target: 'scope',
-    });
-    expect(imported.scope.customStages.map((stage) => stage.name)).toEqual(['Lint check', 'SonarQube']);
   }, 120_000);
 
   it('logs an answered question, and a decision and a correction recorded through the tools', async () => {

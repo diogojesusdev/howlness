@@ -14,7 +14,7 @@
   },
   "lib/components/Artifacts.svelte": {
     "colour": 1,
-    "fontSize": 17
+    "fontSize": 16
   },
   "lib/components/AskCard.svelte": {
     "fontSize": 2

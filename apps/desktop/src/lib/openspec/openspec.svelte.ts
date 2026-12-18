@@ -3,10 +3,10 @@ import type {
   ChangeLog,
   ChangeRepos,
   ChecksReport,
-  CustomStage,
   ChecksRunResult,
   EngineEvent,
-  OpenSpecDoctorReport,
+  OpenSpecConfigPatch,
+  OpenSpecConfigPayload,
   OpenSpecGlobalStageSettings,
   OpenSpecOverview,
   OpenSpecPrs,
@@ -14,7 +14,6 @@ import type {
   OpenSpecScopeSettings,
   OpenSpecSettingsPayload,
   OpenSpecStageChoice,
-  OpenSpecStageDefaults,
   OpenSpecUpdateCheck,
   OpenSpecUpdateResult,
   OpenSpecVersions,
@@ -31,7 +30,6 @@ import type {
   SpecDetail,
   StagePreview,
   StageStartInput,
-  ValidationReport,
 } from '@howlness/protocol';
 import { api } from '../api';
 import { findChangeMaster, waitingFor } from '../orchestration';
@@ -281,13 +279,15 @@ export async function updateCli(scopeId: string): Promise<OpenSpecUpdateResult> 
   return api.post<OpenSpecUpdateResult>(`${base(scopeId)}/versions/update-cli`, { confirm: true });
 }
 
-/** Imports custom stages (an export file's text) into this folder or the library of every folder. */
-export async function importStages(scopeId: string, json: string, target: 'scope' | 'library'): Promise<OpenSpecSettingsPayload> {
-  return api.post<OpenSpecSettingsPayload>(`${base(scopeId)}/stages/import`, { json, target });
+/** Settings → OpenSpec: the app-wide stage prompts, skills, custom stages and shipped stage switches. */
+export async function fetchOpenSpecConfig(): Promise<OpenSpecConfigPayload> {
+  return api.get<OpenSpecConfigPayload>('/api/openspec/config');
 }
 
-/** Custom stages as a file to share (the engine's import reads it back). */
-export const exportStagesJson = (stages: CustomStage[]): string => JSON.stringify({ howlness: 'openspec-stages', version: 1, stages }, null, 2);
+/** Saves a patch of the app-wide OpenSpec configuration and returns the whole configuration. */
+export async function saveOpenSpecConfig(patch: OpenSpecConfigPatch): Promise<OpenSpecConfigPayload> {
+  return api.put<OpenSpecConfigPayload>('/api/openspec/config', patch);
+}
 
 /** The change's code repos, its branch, their worktrees and pull requests (Phase 4.1). */
 export async function fetchRepos(scopeId: string, change: string): Promise<ChangeRepos> {
@@ -390,7 +390,7 @@ export async function openStageDraft(scopeId: string, change: string, stage: str
 }
 
 /** What the right side of the OpenSpec tab shows. */
-export type OpenSpecView = { kind: 'change'; id: string } | { kind: 'spec'; id: string } | { kind: 'validate' } | { kind: 'settings' } | null;
+export type OpenSpecView = { kind: 'change'; id: string } | { kind: 'spec'; id: string } | null;
 
 export const INSTALL_COMMAND = 'npm install -g @fission-ai/openspec@latest';
 
@@ -399,7 +399,7 @@ const viewKey = (scopeId: string) => `howlness.openspec.${scopeId}`;
 function readView(scopeId: string): OpenSpecView {
   try {
     const value = JSON.parse(localStorage.getItem(viewKey(scopeId)) ?? 'null') as OpenSpecView;
-    if (value && (value.kind === 'validate' || value.kind === 'settings' || ((value.kind === 'change' || value.kind === 'spec') && typeof value.id === 'string'))) return value;
+    if (value && (value.kind === 'change' || value.kind === 'spec') && typeof value.id === 'string') return value;
   } catch {
     // a broken entry just means no selection
   }
@@ -408,7 +408,7 @@ function readView(scopeId: string): OpenSpecView {
 
 /**
  * Client state of the OpenSpec tab for the active scope: the change list, the
- * open change (or spec, or validation), kept fresh by `openspec.changed`
+ * open change or spec, kept fresh by `openspec.changed`
  * events. The selection is remembered per scope.
  */
 class OpenSpecClient {
@@ -421,11 +421,6 @@ class OpenSpecClient {
   spec = $state<SpecDetail | null>(null);
   detailLoading = $state(false);
   detailError = $state<string | null>(null);
-  validation = $state<ValidationReport | null>(null);
-  validating = $state(false);
-  doctor = $state<OpenSpecDoctorReport | null>(null);
-  doctoring = $state(false);
-  settings = $state<OpenSpecSettingsPayload | null>(null);
   /** Bumped on every refresh so views that fetch on their own (the delta) reload too. */
   revision = $state(0);
 
@@ -440,9 +435,6 @@ class OpenSpecClient {
       this.overview = null;
       this.detail = null;
       this.spec = null;
-      this.validation = null;
-      this.doctor = null;
-      this.settings = null;
       this.view = readView(scopeId);
     }
     void this.load();
@@ -486,14 +478,6 @@ class OpenSpecClient {
     const scopeId = this.scopeId;
     const view = this.view;
     if (!scopeId || !view) return;
-    if (view.kind === 'validate') {
-      if (!this.validation && !this.validating) await this.validate(null);
-      return;
-    }
-    if (view.kind === 'settings') {
-      await this.loadSettings();
-      return;
-    }
     const same = (view.kind === 'change' && this.detail?.id === view.id) || (view.kind === 'spec' && this.spec?.id === view.id);
     this.detailLoading = !same;
     try {
@@ -518,65 +502,7 @@ class OpenSpecClient {
   async refresh(): Promise<void> {
     if (this.scopeId) api.invalidateReads(base(this.scopeId));
     this.revision += 1;
-    await Promise.all([this.load(), this.view?.kind === 'validate' || this.view?.kind === 'settings' ? Promise.resolve() : this.loadView()]);
-  }
-
-  // ---------- stages ----------
-
-
-  // ---------- settings ----------
-
-  async loadSettings(): Promise<void> {
-    const scopeId = this.scopeId;
-    if (!scopeId) return;
-    try {
-      const settings = await api.get<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`);
-      if (scopeId === this.scopeId) this.settings = settings;
-    } catch (error) {
-      if (scopeId === this.scopeId) this.detailError = message(error);
-    }
-  }
-
-  async saveSettings(patch: {
-    skills?: Record<string, string | null>;
-    templates?: Record<string, string | null>;
-    stageDefaults?: OpenSpecStageDefaults;
-    customStages?: CustomStage[];
-    library?: CustomStage[];
-  }): Promise<OpenSpecScopeSettings | null> {
-    const scopeId = this.scopeId;
-    if (!scopeId) return null;
-    const settings = await api.put<OpenSpecSettingsPayload>(`${base(scopeId)}/settings`, patch);
-    if (scopeId === this.scopeId) this.settings = settings;
-    return settings.scope;
-  }
-
-  async validate(change: string | null): Promise<void> {
-    const scopeId = this.scopeId;
-    if (!scopeId) return;
-    this.validating = true;
-    try {
-      const report = await api.post<ValidationReport>(`${base(scopeId)}/validate`, change ? { change } : {});
-      if (scopeId === this.scopeId) this.validation = report;
-    } catch (error) {
-      if (scopeId === this.scopeId) store.toast('error', message(error));
-    } finally {
-      this.validating = false;
-    }
-  }
-
-  async runDoctor(): Promise<void> {
-    const scopeId = this.scopeId;
-    if (!scopeId) return;
-    this.doctoring = true;
-    try {
-      const report = await api.post<OpenSpecDoctorReport>(`${base(scopeId)}/doctor`, {});
-      if (scopeId === this.scopeId) this.doctor = report;
-    } catch (error) {
-      store.toast('error', message(error));
-    } finally {
-      this.doctoring = false;
-    }
+    await Promise.all([this.load(), this.loadView()]);
   }
 
   /** Saves an artifact; throws with the engine's message (a 409 says the file changed on disk). */

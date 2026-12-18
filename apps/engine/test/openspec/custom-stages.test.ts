@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
 import { checkNames, checkStates } from '../../src/features/openspec/checks.js';
@@ -16,9 +15,10 @@ import {
   stepOfAction,
   type StageChange,
 } from '../../src/features/openspec/stages.js';
-import { OpenSpecState, sanitizeScopeSettings } from '../../src/features/openspec/state.js';
+import { OpenSpecState } from '../../src/features/openspec/state.js';
 import { SUMMARY_STAGE } from '../../src/features/openspec/summary.js';
 import { tempDir } from '../helpers/tmp.js';
+import { fakeGlobalSettings } from './global-settings.js';
 
 const T0 = Date.parse('2026-12-08T10:00:00Z');
 
@@ -149,59 +149,51 @@ describe('OpenSpecState with custom stages', () => {
     { name: 'Docs', step: 'Archive', task: 'Docs for {change}' },
   ];
 
-  it('offers the built-ins, the Summary, the valid library stages and the folder\'s own', () => {
-    const state = new OpenSpecState({ dir: () => dir, library });
+  it('offers the built-ins, the Summary and the valid app-wide custom stages in every folder', () => {
+    const state = new OpenSpecState({ dir: () => dir, settings: fakeGlobalSettings({ customStages: library() as never }) });
     expect(state.library().map((item) => item.name)).toEqual(['Lint', 'Docs']);
     expect(state.stages('scope_a').map((item) => item.name)).toEqual([...STAGES.map((item) => item.name), 'Summary', 'Lint', 'Docs']);
-    state.setCustomStages('scope_a', [{ name: 'LINT', task: 'Folder lint {change}' }, { name: 'Mine', task: 'Mine {change}' }]);
-    const merged = state.stages('scope_a').filter((item) => item.custom);
-    expect(merged.map((item) => [item.name, item.custom])).toEqual([['Docs', 'global'], ['LINT', 'scope'], ['Mine', 'scope']]);
-    expect(new OpenSpecState({ dir: () => dir, library }).get('scope_a').customStages.map((item) => item.name)).toEqual(['LINT', 'Mine']);
-    expect(state.stages('scope_b').map((item) => item.name)).toContain('Lint');
+    expect(state.stages('scope_b').map((item) => item.name)).toEqual(state.stages('scope_a').map((item) => item.name));
+    state.setCustomStages([{ name: 'LINT', task: 'Folder lint {change}' }, { name: 'Mine', task: 'Mine {change}' }]);
+    const merged = state.stages().filter((item) => item.custom);
+    expect(merged.map((item) => [item.name, item.custom])).toEqual([['LINT', 'global'], ['Mine', 'global']]);
   });
 
   it('keeps skills and templates for custom stages and the Summary, and refuses unknown stages', () => {
-    const state = new OpenSpecState({ dir: () => dir, library });
-    state.setCustomStages('scope_a', [{ name: 'Mine', task: 'Mine {change}' }]);
-    state.setSkill('scope_a', 'Summary', 'my-summary');
-    state.setSkill('scope_a', 'Lint', '');
-    state.setTemplate('scope_a', 'Mine', 'Mine again {change}');
-    state.setTemplate('scope_a', 'Docs', 'Docs {change}');
-    expect(() => state.setSkill('scope_a', 'Nope', 'x')).toThrow(/Unknown stage: Nope/);
-    expect(() => state.setTemplate('scope_a', 'Nope', 'x')).toThrow(/Unknown stage: Nope/);
-    const again = new OpenSpecState({ dir: () => dir, library }).get('scope_a');
-    expect(again).toMatchObject({ skills: { Summary: 'my-summary', Lint: '' }, templates: { Mine: 'Mine again {change}', Docs: 'Docs {change}' } });
-    // Without the library, its stages' choices are dropped from the file as it is read.
-    const bare = new OpenSpecState({ dir: () => dir }).get('scope_a');
-    expect(bare.skills).toEqual({ Summary: 'my-summary' });
-    expect(bare.templates).toEqual({ Mine: 'Mine again {change}' });
+    const settings = fakeGlobalSettings();
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    state.setCustomStages([{ name: 'Mine', task: 'Mine {change}' }]);
+    state.setSkill('Summary', 'my-summary');
+    state.setSkill('Mine', '');
+    state.setTemplate('Mine', 'Mine again {change}');
+    expect(() => state.setSkill('Nope', 'x')).toThrow(/Unknown stage: Nope/);
+    expect(() => state.setTemplate('Nope', 'x')).toThrow(/Unknown stage: Nope/);
+    const again = new OpenSpecState({ dir: () => dir, settings });
+    expect(again.skills()).toEqual({ Summary: 'my-summary', Mine: '' });
+    expect(again.templates()).toEqual({ Mine: 'Mine again {change}' });
+    expect(again.stages().map((item) => item.name)).toContain('Mine');
+    // The choices are app-wide: a second folder sees the same template and skill.
+    expect(again.templates().Mine).toBe('Mine again {change}');
+    expect(again.skills().Mine).toBe('');
   });
 
-  it('validates the custom stages of a patch before a template for them in the same patch', () => {
-    const state = new OpenSpecState({ dir: () => dir });
+  it('validates custom stages before a template or skill names them', () => {
+    const state = new OpenSpecState({ dir: () => dir, settings: fakeGlobalSettings() });
     const status = (() => {
       try {
-        state.update('scope_a', { customStages: [{ name: 'Apply', task: 'x' }] });
+        state.setCustomStages([{ name: 'Apply', task: 'x' }]);
       } catch (error) {
         return (error as { status?: number; message: string });
       }
       return null;
     })();
     expect(status).toMatchObject({ status: 400, message: 'Stage 1: "Apply" is a built-in stage: pick another name' });
-    expect(state.get('scope_a').customStages).toEqual([]);
-    expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(false);
-    const next = state.update('scope_a', { customStages: [{ name: 'Mine', task: 'Mine {change}' }], templates: { Mine: 'Edited {change}' }, skills: { Mine: 'mine-skill' } });
-    expect(next).toMatchObject({ customStages: [{ name: 'Mine', task: 'Mine {change}' }], templates: { Mine: 'Edited {change}' }, skills: { Mine: 'mine-skill' } });
-  });
-
-  it('sanitizes a hand-edited file: library stages passed by name and the file\'s own stages are known', () => {
-    const value = sanitizeScopeSettings({
-      templates: { Lib: 'a', Nope: 'b', Summary: 's', Own: 'o' },
-      skills: { Lib: 'x', Gone: 'y' },
-      customStages: [{ name: 'Own', task: 'Own {change}' }, { name: 'Review', task: 'x' }],
-    }, ['Lib']);
-    expect(value.templates).toEqual({ Lib: 'a', Summary: 's', Own: 'o' });
-    expect(value.skills).toEqual({ Lib: 'x' });
-    expect(value.customStages.map((item) => item.name)).toEqual(['Own']);
+    expect(state.library()).toEqual([]);
+    expect(() => state.setTemplate('Mine', 'x')).toThrow(/Unknown stage: Mine/);
+    state.setCustomStages([{ name: 'Mine', task: 'Mine {change}' }]);
+    state.setTemplate('Mine', 'Edited {change}');
+    state.setSkill('Mine', 'mine-skill');
+    expect(state.templates()).toEqual({ Mine: 'Edited {change}' });
+    expect(state.skills()).toEqual({ Mine: 'mine-skill' });
   });
 });

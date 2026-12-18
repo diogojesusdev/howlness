@@ -287,7 +287,7 @@ export class StageRunner {
   async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles, repos: ChangeRepos | null = null, root = scope.path, readings: CodeReading[] | null = null): Promise<StagePreview> {
     const saved = this.#deps.state.get(scope.id);
     const skills = this.#skills(scope.path);
-    const choice = typeof input.skill === 'string' ? input.skill : saved.skills[stage.name];
+    const choice = typeof input.skill === 'string' ? input.skill : this.#deps.state.skills()[stage.name];
     const resolved = resolveStageSkill(stage, skills, choice);
     const folderBranch = stage.branch ? (repos ? repos.store.current : await this.#branch(scope.path)) : null;
     const vars = stageVariables({
@@ -304,7 +304,7 @@ export class StageRunner {
       reviewFolder: this.reviewFolder(scope.id, change.name ?? ''),
     });
     vars['summary sources'] = summaryState(scope.openspec?.root ?? scope.path, files).sourceHash;
-    const template = saved.templates[stage.name] ?? null;
+    const template = this.#deps.state.templates()[stage.name] ?? null;
     const picked = !!resolved.skill;
     const earlier = sessions.filter((session) => !session.archivedAt && session.openspec?.stage === stage.name).length;
     const followUp = stageFollowUp(stage.name, change, earlier);

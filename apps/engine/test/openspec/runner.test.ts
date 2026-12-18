@@ -127,7 +127,7 @@ describe('StageRunner.start', () => {
   });
 
   it('every stage, Local env and Feature env included, runs on its own choice and tier; the runbook generator is not consulted', async () => {
-    state.setCustomStages(scope.id, EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
+    state.setCustomStages(EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
     state.setStageSettings(scope.id, { 'Feature env': { contextLimit: 45_000, contextTier: 'default' } });
     const generator = { model: 'gen/model', thinking: 'low', contextLimit: 64_000, contextTier: 'long_context', presetId: 'explorer' };
 
@@ -147,12 +147,12 @@ describe('StageRunner.start', () => {
   });
 
   it('uses the scope\'s edited template and skill choice', async () => {
-    state.setTemplate(scope.id, 'Apply', 'Do {change} in {store}, {tasks left} left.');
-    state.setSkill(scope.id, 'Apply', 'pr-review');
+    state.setTemplate('Apply', 'Do {change} in {store}, {tasks left} left.');
+    state.setSkill('Apply', 'pr-review');
     await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
     expect(created[0]!.prompt).toBe('Work on change harden-auth ("Harden authentication").\nDo harden-auth in fixture-store, 4 left.\nThis folder is on branch feature/harden-auth: work on that branch and do not create another one.');
     expect(created[0]!.skills).toEqual(['pr-review']);
-    state.setSkill(scope.id, 'Apply', '');
+    state.setSkill('Apply', '');
     await runner.start(scope, root, schema(), 'harden-auth', 'Code quality');
     sessions.forEach((session) => { session.state = 'idle'; });
     await runner.start(scope, root, schema(), 'harden-auth', 'Apply');
@@ -310,7 +310,7 @@ describe('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3
 
   it('the Local env stage gets the env folder and the change\'s code repos; Feature env asks for the Kubernetes MCP', async () => {
     const examples = (await import('../../src/features/openspec/custom.js')).EXAMPLE_STAGES;
-    state.setCustomStages(scope.id, examples.filter((stage) => stage.name === 'Local env' || stage.name === 'Feature env'));
+    state.setCustomStages(examples.filter((stage) => stage.name === 'Local env' || stage.name === 'Feature env'));
     await runner.start(scope, root, schema(), 'harden-auth', 'Local env');
     const env = path.join(stateDir, 'env', scope.id, 'harden-auth');
     expect(created[0]!.prompt).toContain(`${env}/runbooks/<repo>.local.md`);

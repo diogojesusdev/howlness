@@ -1,4 +1,4 @@
-import type { ChangeLog, ChangeSummary, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecGlobalStageSettings, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput, TaskRefInfo } from '@howlness/protocol';
+import type { ChangeLog, ChangeSummary, ChecksReport, ChecksRunResult, OpenSpecCliInfo, OpenSpecConfigPayload, OpenSpecGlobalStageSettings, OpenSpecOverview, OpenSpecSettingsPayload, OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions, QuickArchiveResult, Scope, StageStartInput, TaskRefInfo } from '@howlness/protocol';
 import path from 'node:path';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
@@ -7,12 +7,12 @@ import { listSkills } from '../../skills.js';
 import { findChange, listChanges, listSpecs, readDelta, readSpec, tickTask, writeArtifact } from './changes.js';
 import { quickArchive } from './archive.js';
 import type { OpenSpecCli } from './cli.js';
-import { EXAMPLE_STAGES, importStages, mergeImported, parseCustomStages } from './custom.js';
 import type { OpenSpecDetector } from './detect.js';
 import { findTask } from './parse.js';
 import type { StageRunner } from './runner.js';
 import { readSchema } from './schema.js';
-import { normalizeStageDefaults, sanitizeStageChoice, sanitizeStageSettings, STAGE_VARIABLES, stageInfos, stageSkillCandidates } from './stages.js';
+import { sanitizeStageChoice, sanitizeStageSettings, STAGE_VARIABLES, stageInfos, stageSkillCandidates } from './stages.js';
+import { sanitizeShipped } from './shipped.js';
 import type { OpenSpecState } from './state.js';
 import type { TargetRepos } from './repos.js';
 import type { OpenSpecVersionService } from './versions.js';
@@ -83,13 +83,8 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
 
   const settingsPayload = (scope: Scope): OpenSpecSettingsPayload => ({
     scope: deps.state.get(scope.id),
-    stageDefaults: normalizeStageDefaults(deps.settings.get().openspec?.stageDefaults),
     stageSettings: sanitizeStageSettings(deps.settings.get().openspec?.stageSettings),
     stages: stageInfos(deps.state.stages(scope.id)),
-    variables: STAGE_VARIABLES,
-    skillOptions: stageSkillCandidates(listSkills(scope.path)).map((skill) => skill.name).sort((a, b) => a.localeCompare(b)),
-    library: deps.state.library(),
-    examples: EXAMPLE_STAGES,
   });
 
   /** The global per-stage model, effort and context, with the stages it can be set for. */
@@ -98,11 +93,30 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     stageSettings: sanitizeStageSettings(deps.settings.get().openspec?.stageSettings),
   });
 
-  /** Saves the settings library of custom stages (every folder). */
-  const saveLibrary = (raw: unknown) => {
-    const customStages = parseCustomStages(raw);
-    const current = deps.settings.get().openspec ?? {};
-    deps.settings.save({ openspec: { ...current, customStages } });
+  /** Every skill that can run a stage in an OpenSpec workspace, for the app-wide stage editor. */
+  const skillOptions = (): string[] => {
+    const names = new Set<string>();
+    for (const scope of deps.scopes.list()) {
+      if (!scope.openspec) continue;
+      for (const skill of stageSkillCandidates(listSkills(scope.path))) names.add(skill.name);
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  };
+
+  /** Settings → OpenSpec: the app-wide stage configuration, validation's workspace list and template variables. */
+  const configPayload = (): OpenSpecConfigPayload => ({
+    templates: deps.state.templates(),
+    skills: deps.state.skills(),
+    customStages: deps.state.library(),
+    shippedStages: sanitizeShipped(deps.settings.get().openspec?.shippedStages),
+    stages: stageInfos(deps.state.stages()),
+    variables: STAGE_VARIABLES,
+    shipped: deps.state.shipped(),
+    skillOptions: skillOptions(),
+  });
+
+  const notifyConfig = () => {
+    for (const scope of deps.scopes.list()) if (scope.openspec) deps.notify(scope.id, null);
   };
 
   server
@@ -203,18 +217,21 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     .put(`${BASE}/settings`, ({ params, body }) => {
       const { scope } = rootOf(params.id!);
       const raw = objectBody(body);
-      const map = (value: unknown) => (value && typeof value === 'object' ? value as Record<string, string | null> : undefined);
-      // The library first: a template or skill in the same request may be for a stage it adds.
-      if (raw.library !== undefined) saveLibrary(raw.library);
-      deps.state.update(scope.id, {
-        customStages: raw.customStages, skills: map(raw.skills), templates: map(raw.templates), checkOrder: raw.checkOrder, stageSettings: raw.stageSettings,
-      });
-      if (raw.customStages !== undefined || raw.library !== undefined) deps.notify(scope.id, null);
-      if (raw.stageDefaults && typeof raw.stageDefaults === 'object') {
-        const current = deps.settings.get().openspec ?? {};
-        deps.settings.save({ openspec: { ...current, stageDefaults: normalizeStageDefaults(raw.stageDefaults as never) } });
-      }
+      deps.state.update(scope.id, { checkOrder: raw.checkOrder, stageSettings: raw.stageSettings });
       return settingsPayload(scope);
+    })
+    .get('/api/openspec/config', () => configPayload())
+    .put('/api/openspec/config', ({ body }) => {
+      const raw = objectBody(body);
+      const map = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined);
+      // Custom stages first: a template or skill in the same request may be for a stage it adds.
+      if (raw.customStages !== undefined) deps.state.setCustomStages(raw.customStages);
+      for (const [stage, value] of Object.entries(map(raw.templates) ?? {})) deps.state.setTemplate(stage, typeof value === 'string' ? value : null);
+      for (const [stage, value] of Object.entries(map(raw.skills) ?? {})) deps.state.setSkill(stage, typeof value === 'string' ? value : null);
+      const shipped = map(raw.shippedStages);
+      if (shipped) for (const [name, enabled] of Object.entries(shipped)) deps.state.setShipped(name, enabled);
+      notifyConfig();
+      return configPayload();
     })
     .get('/api/openspec/stage-settings', () => globalStageSettings())
     // A patch: a stage's choice replaces its entry, null (or nothing chosen) removes it.
@@ -229,15 +246,6 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       }
       deps.settings.save({ openspec: { ...current, stageSettings: next } });
       return globalStageSettings();
-    })
-    .post(`${BASE}/stages/import`, ({ params, body }) => {
-      const { scope } = rootOf(params.id!);
-      const raw = objectBody(body);
-      const imported = importStages(raw.json ?? raw.stages);
-      if (raw.target === 'library') saveLibrary(mergeImported(deps.state.library(), imported));
-      else deps.state.setCustomStages(scope.id, mergeImported(deps.state.get(scope.id).customStages, imported));
-      deps.notify(scope.id, null);
-      return settingsPayload(scope);
     })
     .get(`${BASE}/changes/:change/log`, async ({ params }): Promise<ChangeLog> => {
       const { scope, root } = rootOf(params.id!);

@@ -42,7 +42,7 @@ test('a launched custom stage shows just its stage tag in the rail and chat', as
   fs.cpSync(fixture, storeDir, { recursive: true });
   const name = path.basename(storeDir);
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: storeDir });
-  await api('PUT', `/api/scopes/${scope.id}/openspec/settings`, {
+  await api('PUT', '/api/openspec/config', {
     customStages: [{ name: 'Lint check', step: 'Apply', task: 'Lint the code of {change}.', check: true }],
   });
   await pickCodeRepo(scope.id, 'harden-auth', storeDir);
@@ -75,6 +75,8 @@ test('a launched custom stage shows just its stage tag in the rail and chat', as
   await expect(header.locator('.hl-session-title')).toHaveCount(0);
   await header.getByRole('button', { name: 'Archive or delete session' }).click();
   await expect(header.getByRole('menuitem', { name: /Rename/ })).toHaveCount(0);
+  // The custom stage is app-wide: put the shared configuration back for the tests that follow.
+  await api('PUT', '/api/openspec/config', { customStages: [] });
 });
 
 test('current and archived stage runs are tag-only and ordinary sessions can still be renamed', async ({ page }) => {

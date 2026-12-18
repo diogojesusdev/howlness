@@ -132,6 +132,10 @@ the thing being read get emphasis.
   offer the same action both as a button and in the menu.
 - **A settings control follows the pending choice.** In Agentic Backend, picking another backend changes the key field
   and model list before Apply: show only the picked backend's key field, never the saved backend's field beside it.
+- **OpenSpec configuration is one app-wide list in Settings → OpenSpec.** Stage prompts, skills, custom stages and
+  optional-stage switches serve every OpenSpec workspace from the **Stages Configuration** card; there is no
+  per-folder / library split. The workspace's OpenSpec artifacts tab keeps only files (no Validate / Settings / Memory
+  tools): validation lives in the same Settings tab, and a workspace's memories stay in its own Memories tab.
 
 ## 5. Big, honest click targets
 

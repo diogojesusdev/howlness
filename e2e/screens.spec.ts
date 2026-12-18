@@ -136,8 +136,8 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await sane(page, 'PR Reviews');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  // Settings has Setup (three subtabs: Agentic Backend with its model and effort settings, GitHub hosts, Jira defaults)
-  // and General (approvals, about). One Setup subtab's panel shows at a time.
+  // Settings has Setup (three subtabs: Agentic Backend with its model and effort settings, GitHub hosts, Jira defaults),
+  // General (approvals, about), OpenSpec (validate + the stage configuration) and You. One Setup subtab shows at a time.
   const settingsTabs = page.getByRole('tablist', { name: 'Settings sections' });
   const setupTabs = page.getByRole('tablist', { name: 'Setup sections' });
   await settingsTabs.getByRole('tab', { name: 'Setup' }).click();
@@ -157,6 +157,10 @@ test('every screen of the app renders without errors, overflow or placeholder te
     await expect(page.getByRole('region', { name: group }).first(), `Settings > General has ${group}`).toBeVisible();
   }
   await sane(page, 'Settings > General');
+  await settingsTabs.getByRole('tab', { name: 'OpenSpec' }).click();
+  await expect(page.getByRole('region', { name: 'Validate' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Stages Configuration' })).toBeVisible();
+  await sane(page, 'Settings > OpenSpec');
   await sections(page).getByRole('button', { name: /Workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 
@@ -224,15 +228,10 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await sane(page, 'OpenSpec progress · add-profile-photo (archived)');
 
   await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
-  await page.getByRole('button', { name: 'Validate · Settings · Memory' }).click();
-  const page$ = page.locator('.os-store');
-  const sectionsNav = page$.getByRole('group', { name: 'Store sections' });
-  for (const name of ['Validate', 'Settings', 'Memory']) {
-    await sectionsNav.getByRole('button', { name }).click();
-    await sane(page, `OpenSpec artifacts · ${name}`);
-  }
-  await sectionsNav.getByRole('button', { name: 'Settings' }).click();
-  await expect(page$.getByRole('region', { name: 'OpenSpec settings' })).toBeVisible();
+  // The old Validate · Settings · Memory tools are gone from the workspace's OpenSpec artifacts: validation and the
+  // stage configuration live in Settings → OpenSpec, and the workspace's own Memories view is untouched.
+  await expect(page.getByRole('button', { name: 'Validate · Settings · Memory' })).toHaveCount(0);
+  await sane(page, 'OpenSpec artifacts');
 
   // The change's own rows in the column: Checks and the Code row with its Repos.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
@@ -241,9 +240,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(panel.getByRole('region', { name: 'Repos' })).toBeVisible({ timeout: 30_000 });
   await sane(page, 'Sessions · harden-auth');
   await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
-  await page.getByRole('button', { name: 'Validate · Settings · Memory' }).click();
-  await sectionsNav.getByRole('button', { name: 'Memory' }).click();
-  await expect(page$.getByRole('region', { name: 'Memory' })).toBeVisible({ timeout: 30_000 });
+  await sane(page, 'OpenSpec artifacts · harden-auth files');
 });
 
 test('the main screens still fit a small window', async ({ page }) => {

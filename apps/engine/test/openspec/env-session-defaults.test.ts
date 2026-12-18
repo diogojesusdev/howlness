@@ -44,7 +44,7 @@ beforeEach(() => {
     { name: 'api', remote: false, port: 8082, url: 'http://localhost:8082' },
   ];
   state = new OpenSpecState({ dir: () => stateDir });
-  state.setCustomStages(scope.id, EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
+  state.setCustomStages(EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
   state.setStageSettings(scope.id, SCOPE_SETTINGS);
   const host = {
     summaries: () => [],

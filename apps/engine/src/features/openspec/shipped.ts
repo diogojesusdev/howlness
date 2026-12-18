@@ -1,4 +1,4 @@
-import type { CustomStage, OpenSpecScopeSettings, ShippedStageInfo } from '@howlness/protocol';
+import type { CustomStage, ShippedStageInfo } from '@howlness/protocol';
 import { EXAMPLE_STAGES, toStageDef } from './custom.js';
 import type { StageDef } from './stages.js';
 
@@ -8,8 +8,8 @@ import type { StageDef } from './stages.js';
  * (custom.ts `EXAMPLE_STAGES`). It is off by default because it needs Docker
  * and a local SonarQube container (`sonarqube-howlness` on 127.0.0.1:9099); it
  * never uses a remote server, never edits a tracked file and never echoes its
- * token. The choice is per folder (`OpenSpecScopeSettings.shippedStages`);
- * a custom stage of the same name (an imported, edited copy) runs instead.
+ * token. The choice is app-wide (`OpenSpecSettings.shippedStages`);
+ * a custom stage of the same name (an edited copy) runs instead.
  * Code quality is a built-in check (stages.ts), so it is not listed here.
  * Phase 5.2 adds MAI's Local env and its Feature env sessions the same way
  * (off by default: they start processes or reach a cluster).
@@ -20,6 +20,11 @@ export interface ShippedStage {
   description: string;
   needs: string | null;
   defaultOn: boolean;
+}
+
+/** The only global setting these helpers read: the on/off switch by stage name. */
+interface ShippedSwitches {
+  shippedStages?: Record<string, boolean>;
 }
 
 const example = (name: string): CustomStage => {
@@ -64,14 +69,14 @@ export function sanitizeShipped(raw: unknown): Record<string, boolean> {
   return out;
 }
 
-const enabled = (settings: OpenSpecScopeSettings, item: ShippedStage) => settings.shippedStages?.[item.stage.name] ?? item.defaultOn;
+const enabled = (settings: ShippedSwitches, item: ShippedStage) => settings.shippedStages?.[item.stage.name] ?? item.defaultOn;
 const replacedBy = (customNames: Iterable<string>) => {
   const names = new Set([...customNames].map((name) => name.toLowerCase()));
   return (item: ShippedStage) => names.has(item.stage.name.toLowerCase());
 };
 
 /** The shipped stages this folder runs: turned on and not replaced by a custom stage of the same name. */
-export function shippedStageDefs(settings: OpenSpecScopeSettings, customNames: Iterable<string>): StageDef[] {
+export function shippedStageDefs(settings: ShippedSwitches, customNames: Iterable<string>): StageDef[] {
   const replaced = replacedBy(customNames);
   return SHIPPED_STAGES.filter((item) => enabled(settings, item) && !replaced(item)).map((item) => {
     const { custom: _custom, ...def } = toStageDef(item.stage, 'global');
@@ -80,7 +85,7 @@ export function shippedStageDefs(settings: OpenSpecScopeSettings, customNames: I
 }
 
 /** Every shipped stage with its state in this folder, for the panel and the settings. */
-export function shippedInfos(settings: OpenSpecScopeSettings, customNames: Iterable<string>): ShippedStageInfo[] {
+export function shippedInfos(settings: ShippedSwitches, customNames: Iterable<string>): ShippedStageInfo[] {
   const replaced = replacedBy(customNames);
   return SHIPPED_STAGES.map((item) => ({
     name: item.stage.name,

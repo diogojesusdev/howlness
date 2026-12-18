@@ -437,20 +437,34 @@ export interface OpenSpecStageChoice {
 /** Stage name to its choice; a stage without an entry inherits everything. */
 export type OpenSpecStageSettings = Record<string, OpenSpecStageChoice>;
 
+/**
+ * The app-wide OpenSpec configuration (`settings.json` → `openspec`): the
+ * stage prompts, skills, custom stages and switches every OpenSpec workspace
+ * shares. Edited in Settings → OpenSpec.
+ */
+export interface OpenSpecSettings {
+  /** The OpenSpec CLI binary, when it is not on PATH. */
+  cliPath?: string | null;
+  /** Tier defaults, kept for older installs (no longer edited in Settings). */
+  stageDefaults?: OpenSpecStageDefaults;
+  /** The model, effort and context each OpenSpec stage starts with. */
+  stageSettings?: OpenSpecStageSettings;
+  /** User-defined stages; every OpenSpec workspace can run them. */
+  customStages?: CustomStage[];
+  /** Edited prompt templates by stage name. An absent or empty entry uses the stage's built-in prompt. */
+  templates?: Record<string, string>;
+  /** Skill per stage; '' means a plain session, absent means automatic. */
+  skills?: Record<string, string>;
+  /** Shipped stages turned on or off, by name. A missing name keeps the stage's default. */
+  shippedStages?: Record<string, boolean>;
+}
+
 /** Per-scope OpenSpec choices (`<dataDir>/openspec/<scopeId>.json`). */
 export interface OpenSpecScopeSettings {
-  /** Skill per stage; '' means a plain session. */
-  skills: Record<string, string>;
-  /** Edited prompt templates per stage. */
-  templates: Record<string, string>;
   /** Changes the user chose to "Apply anyway". */
   reviewOverrides: string[];
   /** The order of the code checks in the Checks strip (names; unknown ones are ignored). */
   checkOrder: string[];
-  /** Stages only this folder has (a stage of the same name in the settings library is replaced). */
-  customStages: CustomStage[];
-  /** Shipped stages turned on (true) or off (false) here; a missing name keeps its default. */
-  shippedStages?: Record<string, boolean>;
   /** This workspace's model, effort and context per stage; each field overrides the global choice. */
   stageSettings?: OpenSpecStageSettings;
   /**
@@ -777,17 +791,36 @@ export interface OpenSpecGlobalStageSettings {
 
 export interface OpenSpecSettingsPayload {
   scope: OpenSpecScopeSettings;
-  stageDefaults: OpenSpecStageDefaults;
   /** The global per-stage choices (`settings.openspec.stageSettings`), which `scope.stageSettings` overrides. */
   stageSettings: OpenSpecStageSettings;
   stages: StageInfo[];
+}
+
+/**
+ * GET/PUT `/api/openspec/config`: the app-wide stage configuration (Settings → OpenSpec).
+ * `templates` and `skills` only carry overrides; built-in defaults live on `stages`.
+ */
+export interface OpenSpecConfigPayload {
+  templates: Record<string, string>;
+  skills: Record<string, string>;
+  customStages: CustomStage[];
+  shippedStages: Record<string, boolean>;
+  /** Every stage any OpenSpec workspace can run, with its built-in prompt template. */
+  stages: StageInfo[];
+  /** Prompt template variables the engine fills in, in display order. */
   variables: string[];
-  /** Skills that can run a stage, for the per-stage picker. */
+  /** The stages that ship with howlness but only run where the user turns them on. */
+  shipped: ShippedStageInfo[];
+  /** Skills that can run a stage in at least one OpenSpec workspace. */
   skillOptions: string[];
-  /** The custom stages of every folder (`settings.openspec.customStages`). */
-  library: CustomStage[];
-  /** Ready-made custom stages to import (SonarQube, Local env). */
-  examples: CustomStage[];
+}
+
+/** A patch of the app-wide OpenSpec configuration: a null template/skill removes the override. */
+export interface OpenSpecConfigPatch {
+  templates?: Record<string, string | null>;
+  skills?: Record<string, string | null>;
+  customStages?: CustomStage[];
+  shippedStages?: Record<string, boolean>;
 }
 
 // ---------- OpenSpec Phase 4 extras ----------
@@ -1303,7 +1336,7 @@ export type TerminalClientMessage =
 
 /**
  * A stage that ships with howlness but runs only where the user turned it on
- * (`OpenSpecScopeSettings.shippedStages`), such as SonarQube, which needs Docker.
+ * (`OpenSpecSettings.shippedStages`), such as SonarQube, which needs Docker.
  */
 export interface ShippedStageInfo {
   name: string;
@@ -2858,8 +2891,8 @@ export interface Settings {
   backend: BackendId;
   /** GitHub Copilot CLI options. */
   copilot?: CopilotSettings;
-  /** OpenSpec feature options. */
-  openspec?: { cliPath?: string | null; stageDefaults?: OpenSpecStageDefaults; stageSettings?: OpenSpecStageSettings; customStages?: CustomStage[] };
+  /** OpenSpec feature options, shared by every OpenSpec workspace. */
+  openspec?: OpenSpecSettings;
   /** Web address of the Jira site (`https://jira.example.com`): lets a bare key in a message link to `/browse/KEY`. */
   jiraBaseUrl?: string | null;
   /** How the engine copes with failures; every field falls back to its default when missing. */

@@ -31,7 +31,6 @@ const passed = $derived(report?.items.filter((item) => item.valid) ?? []);
 <div class="os-validate">
   <header class="os-detail-head">
     <div class="os-detail-title">
-      <span class="ws-key">Validate</span>
       <h3>{report?.change ? report.change : 'All changes and specs'}</h3>
       {#if report && !report.error}
         <span class={`hl-chip ${report.ok ? 'ok' : 'err'}`}>{report.ok ? 'valid' : `${report.totals.failed} failed`}</span>

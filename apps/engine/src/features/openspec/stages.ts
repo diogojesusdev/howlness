@@ -147,7 +147,9 @@ export const STEPS: Array<{ name: OpenSpecStep; actions: string[]; extras: strin
 ];
 export const STEP_NAMES: OpenSpecStep[] = STEPS.map((step) => step.name);
 
-export const STAGE_VARIABLES = ['change', 'change title', 'tasks left', 'skill', 'branch', 'target repos', 'store', 'env folder', 'review folder'];
+/** What a prompt template can name, in the order the settings editor lists it. `summary sources` and
+ * `folder branch` are only filled for the stages that use them (the Summary; stages that work on a branch). */
+export const STAGE_VARIABLES = ['change', 'change title', 'tasks left', 'skill', 'branch', 'target repos', 'store', 'env folder', 'review folder', 'folder branch', 'summary sources'];
 
 /** The task checklist matters while one of these runs. */
 export const TASK_STAGES = ['Apply', 'Update change'];

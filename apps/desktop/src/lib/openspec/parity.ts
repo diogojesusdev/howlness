@@ -1,16 +1,13 @@
-import type { AgentMemoryState, MemoryPriority, ShippedStageInfo } from '@howlness/protocol';
+import type { AgentMemoryState, MemoryPriority } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 
 /**
- * The agent memory of a scope (5.1) and the OpenSpec stages it can turn on
- * (5.4). The memory is core — every repo or folder has one — while the shipped
- * stages only exist inside an OpenSpec root.
+ * The agent memory of a scope (5.1). The memory is core — every repo or folder
+ * has one.
  */
 
 const scopeBase = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}`;
-const openspecBase = (scopeId: string) => `${scopeBase(scopeId)}/openspec`;
-
 export const fetchMemory = (scopeId: string) => api.get<AgentMemoryState>(`${scopeBase(scopeId)}/memory`);
 
 export const addMemory = (scopeId: string, text: string, priority: MemoryPriority) =>
@@ -40,9 +37,4 @@ export function onMemoryChanged(scopeId: string, reload: () => void, delayMs = 2
     unsubscribe();
   };
 }
-
-export const fetchShippedStages = (scopeId: string) => api.get<ShippedStageInfo[]>(`${openspecBase(scopeId)}/shipped-stages`);
-
-export const setShippedStage = (scopeId: string, name: string, enabled: boolean) =>
-  api.put<ShippedStageInfo[]>(`${openspecBase(scopeId)}/shipped-stages`, { name, enabled });
 

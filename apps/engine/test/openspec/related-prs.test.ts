@@ -72,7 +72,7 @@ describe('saving the list', () => {
     expect(again.relatedPrs('scope_a', 'mine')).toEqual([{ host: 'github.com', repo: 'acme/lib', number: 7 }]);
     expect(again.relatedPrs('scope_a', 'unknown')).toEqual([]);
     // Another save keeps them: the settings are one file.
-    again.setSkill('scope_a', 'Apply', 'my-apply');
+    again.setSkill('Apply', 'my-apply');
     expect(new OpenSpecState({ dir: () => dir }).relatedPrs('scope_a', 'other')).toHaveLength(1);
 
     again.pruneChangeRepos('scope_a', new Set(['mine']));

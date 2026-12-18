@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AgentMemoryState, ChangeDetail, ChecksReport, Scope, SessionSummary, ShippedStageInfo } from '@howlness/protocol';
+import type { AgentMemoryState, ChangeDetail, ChecksReport, OpenSpecConfigPayload, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
 
@@ -76,22 +76,22 @@ describe('OpenSpec parity (engine)', () => {
     await expect(harness.api('DELETE', `${base()}/memory/M-000000`)).rejects.toThrow(/404/);
   }, 60_000);
 
-  it('puts SonarQube in the Checks strip once it is turned on for the folder', async () => {
-    const shipped = await harness.api<ShippedStageInfo[]>('GET', `${base()}/shipped-stages`);
-    expect(shipped[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: false, needs: 'Docker', check: true }));
+  it('puts SonarQube in the Checks strip once it is turned on', async () => {
+    const config = await harness.api<OpenSpecConfigPayload>('GET', '/api/openspec/config');
+    expect(config.shipped[0]).toEqual(expect.objectContaining({ name: 'SonarQube', enabled: false, needs: 'Docker', check: true }));
     const before = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
     expect(before.checks.map((check) => check.name)).toEqual(['Code Review']);
 
-    const on = await harness.api<ShippedStageInfo[]>('PUT', `${base()}/shipped-stages`, { name: 'SonarQube', enabled: true });
-    expect(on[0]).toMatchObject({ enabled: true });
+    const on = await harness.api<OpenSpecConfigPayload>('PUT', '/api/openspec/config', { shippedStages: { SonarQube: true } });
+    expect(on.shipped[0]).toMatchObject({ enabled: true });
     const after = await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`);
     expect(after.checks.map((check) => check.name)).toEqual(['Code Review', 'SonarQube']);
     expect(after.checks.find((check) => check.name === 'SonarQube')).toMatchObject({ icon: '📡', run: { kind: 'never' } });
     const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
     expect(detail.actions.find((action) => action.name === 'SonarQube')).toMatchObject({ step: 'Apply' });
 
-    await expect(harness.api('PUT', `${base()}/shipped-stages`, { name: 'Nope', enabled: true })).rejects.toThrow(/404/);
-    await harness.api('PUT', `${base()}/shipped-stages`, { name: 'SonarQube', enabled: false });
+    await expect(harness.api('PUT', '/api/openspec/config', { shippedStages: { Nope: true } })).rejects.toThrow(/404/);
+    await harness.api('PUT', '/api/openspec/config', { shippedStages: { SonarQube: false } });
     expect((await harness.api<ChecksReport>('GET', `${base()}/changes/harden-auth/checks`)).checks.map((check) => check.name)).not.toContain('SonarQube');
   }, 60_000);
 });

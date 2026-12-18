@@ -47,7 +47,7 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: storeDir });
   const base = `/api/scopes/${scope.id}/openspec`;
-  await api('PUT', `${base}/settings`, {
+  await api('PUT', '/api/openspec/config', {
     customStages: [{ name: 'Lint check', step: 'Apply', task: 'Lint the code of {change}.', check: true, icon: '🧹' }],
   });
   // The Checks row shows once Apply has run (12d2e19), and Apply needs the change's code repo picked (5024747).
@@ -121,4 +121,5 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await expect(panel.locator('.os-stage .os-cost')).toHaveCount(0);
   await expect(panel.getByRole('tab', { name: /Credits/ })).toHaveCount(0);
   await expect(panel.getByRole('region', { name: 'Credits' })).toHaveCount(0);
+  await api('PUT', '/api/openspec/config', { customStages: [] });
 });

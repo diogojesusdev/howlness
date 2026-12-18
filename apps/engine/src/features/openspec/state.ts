@@ -1,22 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { CustomStage, OpenSpecScopeSettings, RelatedPr, RepoTarget, ShippedStageInfo } from '@howlness/protocol';
+import type { CustomStage, OpenSpecScopeSettings, OpenSpecSettings, RelatedPr, RepoTarget, Settings, ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
 import { sanitizeRelatedPrs } from './related-prs.js';
 import { repoTargetKey, sanitizeChangeRepos, sanitizeRepoTargets } from './repos.js';
 import { sanitizeShipped, SHIPPED_STAGE_NAMES, shippedInfos, shippedStageDefs } from './shipped.js';
-import { canonicalCheckName, sanitizeStageChoice, sanitizeStageSettings, STAGES, stageByName, type StageDef } from './stages.js';
+import { canonicalCheckName, sanitizeStageChoice, sanitizeStageSettings, stageByName, type StageDef } from './stages.js';
 import { SUMMARY_STAGE } from './summary.js';
 
 /**
- * Per-scope OpenSpec choices, in `<dataDir>/openspec/<scopeId>.json`: the
- * skill chosen per stage ('' = plain session), edited stage prompt templates
- * and the changes the user chose to "Apply anyway". Never inside the scope
- * folder: these are the user's preferences, not the store's content.
+ * Per-scope OpenSpec choices, in `<dataDir>/openspec/<scopeId>.json`: which
+ * changes the user chose to "Apply anyway", the check order and the workspace's
+ * own stage model choices. The stage prompts, skills, custom stages and shipped
+ * stage switches are app-wide and live in `settings.json` → `openspec`.
  *
- * Since the repo setup became explicit, it also holds which code repos each change targets (`changeRepos`, and
+ * Since the repo setup became explicit, this also holds which code repos each change targets (`changeRepos`, and
  * `agentRepos` for the ones an agent added): the only source of truth for what a change works in.
  */
 
@@ -25,11 +25,17 @@ const MAX_TEMPLATE = 20_000;
 const CHANGE_NAME = /^[\w.-]{1,120}$/;
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
+/** The part of the core settings store the OpenSpec state needs. */
+export interface OpenSpecGlobalSettings {
+  get(): Settings;
+  save(patch: Partial<Settings>): unknown;
+}
+
 export const emptyScopeSettings = (): OpenSpecScopeSettings => ({
-  skills: {}, templates: {}, reviewOverrides: [], checkOrder: [], customStages: [], changeRepos: {}, agentRepos: {},
+  reviewOverrides: [], checkOrder: [], changeRepos: {}, agentRepos: {},
 });
 
-/** The per-change lists of repo keys an agent added; only well-named changes, no empty lists. */
+/** The per-scope lists of repo keys an agent added; only well-named changes, no empty lists. */
 function sanitizeAgentRepos(value: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
@@ -51,9 +57,10 @@ function sanitizeDeployOnPush(value: unknown): Record<string, boolean> {
   return out;
 }
 
+/** A string map whose keys are known stage names, cleaned of anything else. */
 const stringMap = (value: unknown, known: Set<string>): Record<string, string> => {
   const out: Record<string, string> = {};
-  if (!value || typeof value !== 'object') return out;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
   for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
     if (typeof item === 'string' && known.has(key)) out[key] = item;
   }
@@ -61,16 +68,12 @@ const stringMap = (value: unknown, known: Set<string>): Record<string, string> =
 };
 
 /**
- * Drops unknown stages and anything that is not a string, so a hand-edited
- * file cannot break the tab. Known stages: the built-ins, the Summary, the
- * file's own custom stages and `library` (the names of the settings' custom stages).
+ * Drops everything the per-scope file no longer owns and anything that is not the
+ * right shape, so a hand-edited file cannot break the tab.
  */
-export function sanitizeScopeSettings(value: unknown, library: string[] = []): OpenSpecScopeSettings {
+export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   const raw = (value && typeof value === 'object' ? value : {}) as Partial<Record<keyof OpenSpecScopeSettings, unknown>>;
-  const customStages = sanitizeCustomStages(raw.customStages);
-  const known = new Set([...STAGES.map((stage) => stage.name), SUMMARY_STAGE.name, ...SHIPPED_STAGE_NAMES, ...library, ...customStages.map((stage) => stage.name)]);
   const overrides = Array.isArray(raw.reviewOverrides) ? raw.reviewOverrides.filter((item): item is string => typeof item === 'string' && !!item) : [];
-  const shipped = sanitizeShipped(raw.shippedStages);
   const stageSettings = sanitizeStageSettings(raw.stageSettings);
   // Files written before repos became per-change hold the workspace list under `repos`.
   const legacy = sanitizeRepoTargets(raw.legacyRepos ?? (raw as Record<string, unknown>).repos);
@@ -80,76 +83,171 @@ export function sanitizeScopeSettings(value: unknown, library: string[] = []): O
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
   const deployOnPush = sanitizeDeployOnPush(raw.deployOnPush);
   return {
-    skills: stringMap(raw.skills, known),
-    templates: stringMap(raw.templates, known),
     reviewOverrides: [...new Set(overrides)],
     checkOrder: [...new Set(order)].slice(0, 50),
-    customStages,
     ...(legacy.length ? { legacyRepos: legacy } : {}),
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
     agentRepos: sanitizeAgentRepos(raw.agentRepos),
     ...(Object.keys(deployOnPush).length ? { deployOnPush } : {}),
     ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
-    // Only when the user chose something, so settings saved before Phase 5.4 read back the same.
-    ...(Object.keys(shipped).length ? { shippedStages: shipped } : {}),
     ...(Object.keys(stageSettings).length ? { stageSettings } : {}),
   };
 }
 
-const requireStage = (stage: string, stages: StageDef[]) => {
-  if (!stageByName(stage, stages)) throw fail(`Unknown stage: ${stage}`);
-};
-
 export class OpenSpecState {
   #dir: () => string;
-  #library: () => unknown;
+  #settings: OpenSpecGlobalSettings | null;
+  /** The global configuration of a state with no settings store (tests): never written anywhere. */
+  #memory: OpenSpecSettings = {};
   #cache = new Map<string, OpenSpecScopeSettings>();
 
-  /** `library`: the custom stages of the settings (`settings.openspec.customStages`, unchecked). */
-  constructor(options: { dir?: () => string; library?: () => unknown } = {}) {
+  constructor(options: { dir?: () => string; settings?: OpenSpecGlobalSettings } = {}) {
     this.#dir = options.dir ?? (() => path.join(paths.root(), 'openspec'));
-    this.#library = options.library ?? (() => []);
+    this.#settings = options.settings ?? null;
+    this.#migrateLegacyConfig();
   }
 
-  /** The custom stages of every folder, valid ones only. */
+  #global(): OpenSpecSettings {
+    return this.#settings?.get().openspec ?? this.#memory;
+  }
+
+  #saveGlobal(next: OpenSpecSettings): void {
+    if (this.#settings) this.#settings.save({ openspec: next });
+    else this.#memory = next;
+  }
+
+  /**
+   * One-time move of the old per-folder stage choices (templates, skills, custom
+   * stages, shipped switches) into the app-wide settings. A folder's value wins
+   * over another's when both set the same stage: the file touched most recently
+   * speaks for the user's latest intent. Marks itself done by writing the three
+   * new maps, even when there was nothing to move.
+   */
+  #migrateLegacyConfig(): void {
+    if (!this.#settings) return;
+    const current = this.#settings.get().openspec ?? {};
+    if (current.templates !== undefined && current.skills !== undefined && current.shippedStages !== undefined) return;
+    const templates: Record<string, string> = { ...(current.templates ?? {}) };
+    const skills: Record<string, string> = { ...(current.skills ?? {}) };
+    const shipped: Record<string, boolean> = sanitizeShipped(current.shippedStages);
+    const custom = sanitizeCustomStages(current.customStages);
+    let dir = '';
+    try {
+      dir = this.#dir();
+    } catch {
+      dir = '';
+    }
+    let files: string[] = [];
+    try {
+      files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith('.json')) : [];
+    } catch {
+      files = [];
+    }
+    // Oldest first, so the most recently written folder file is the one that stays.
+    files.sort((a, b) => {
+      try {
+        return fs.statSync(path.join(dir, a)).mtimeMs - fs.statSync(path.join(dir, b)).mtimeMs;
+      } catch {
+        return 0;
+      }
+    });
+    for (const file of files) {
+      const raw = readJson<Record<string, unknown> | null>(path.join(dir, file), null);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      if (raw.templates && typeof raw.templates === 'object') {
+        for (const [name, value] of Object.entries(raw.templates as Record<string, unknown>)) {
+          if (typeof value === 'string' && value.length <= MAX_TEMPLATE) templates[name] = value;
+        }
+      }
+      if (raw.skills && typeof raw.skills === 'object') {
+        for (const [name, value] of Object.entries(raw.skills as Record<string, unknown>)) {
+          if (typeof value === 'string') skills[name] = value;
+        }
+      }
+      if (raw.shippedStages && typeof raw.shippedStages === 'object') {
+        for (const [name, value] of Object.entries(sanitizeShipped(raw.shippedStages))) shipped[name] = value;
+      }
+      if (Array.isArray(raw.customStages)) {
+        for (const stage of sanitizeCustomStages(raw.customStages)) {
+          const at = custom.findIndex((item) => item.name.toLowerCase() === stage.name.toLowerCase());
+          if (at >= 0) custom[at] = stage;
+          else custom.push(stage);
+        }
+      }
+    }
+    this.#saveGlobal({
+      ...current,
+      templates,
+      skills,
+      shippedStages: shipped,
+      ...(custom.length || current.customStages !== undefined ? { customStages: custom } : {}),
+    });
+    // The folder files no longer own those keys: rewrite only the ones that still carry one.
+    for (const file of files) {
+      const raw = readJson<Record<string, unknown> | null>(path.join(dir, file), null);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      if (!('templates' in raw) && !('skills' in raw) && !('customStages' in raw) && !('shippedStages' in raw)) continue;
+      try {
+        writeJson(path.join(dir, file), sanitizeScopeSettings(raw));
+      } catch {
+        // The copied values are in the settings already; a read-only file just keeps its old keys.
+      }
+    }
+  }
+
+  /** The custom stages the app has (valid ones only): every folder can run them. */
   library(): CustomStage[] {
-    return sanitizeCustomStages(this.#library());
+    return sanitizeCustomStages(this.#global().customStages);
   }
 
-  /** Every stage this folder can run: built-ins, the Summary, the shipped stages it turned on, the library's custom stages and its own. */
-  stages(scopeId: string): StageDef[] {
-    const settings = this.get(scopeId);
-    const library = this.library();
-    const shipped = shippedStageDefs(settings, [...library, ...settings.customStages].map((stage) => stage.name));
-    return mergeStages(library, settings.customStages, [SUMMARY_STAGE, ...shipped]);
+  /** Every stage an OpenSpec workspace can run: built-ins, Summary, global custom stages and the shipped stages turned on. */
+  stages(_scopeId?: string): StageDef[] {
+    const custom = this.library();
+    const shipped = shippedStageDefs({ shippedStages: sanitizeShipped(this.#global().shippedStages) }, custom.map((stage) => stage.name));
+    return mergeStages(custom, [], [SUMMARY_STAGE, ...shipped]);
   }
 
   /** Every stage any folder may run, shipped ones included: what the global stage settings list. */
   globalStages(): StageDef[] {
-    const library = this.library();
+    const custom = this.library();
     const all = Object.fromEntries(SHIPPED_STAGE_NAMES.map((name) => [name, true]));
-    const shipped = shippedStageDefs({ ...emptyScopeSettings(), shippedStages: all }, library.map((stage) => stage.name));
-    return mergeStages(library, [], [SUMMARY_STAGE, ...shipped]);
+    const shipped = shippedStageDefs({ shippedStages: all }, custom.map((stage) => stage.name));
+    return mergeStages(custom, [], [SUMMARY_STAGE, ...shipped]);
   }
 
-  /** The shipped stages (SonarQube) with their state in this folder. */
-  shipped(scopeId: string): ShippedStageInfo[] {
-    const settings = this.get(scopeId);
-    return shippedInfos(settings, [...this.library(), ...settings.customStages].map((stage) => stage.name));
+  /** The shipped stages (SonarQube, Local env, Feature env) with their on/off state. */
+  shipped(_scopeId?: string): ShippedStageInfo[] {
+    return shippedInfos({ shippedStages: sanitizeShipped(this.#global().shippedStages) }, this.library().map((stage) => stage.name));
   }
 
-  /** Turns a shipped stage on or off in this folder. */
-  setShipped(scopeId: string, name: unknown, enabled: unknown): OpenSpecScopeSettings {
+  /** Turns a shipped stage on or off for every OpenSpec workspace. */
+  setShipped(name: unknown, enabled: unknown): void {
     if (typeof name !== 'string' || !SHIPPED_STAGE_NAMES.includes(name)) throw fail(`Unknown shipped stage: ${String(name)}`, 404);
     if (typeof enabled !== 'boolean') throw fail('enabled must be true or false');
-    const current = this.get(scopeId);
-    return this.#save(scopeId, { ...current, shippedStages: { ...current.shippedStages, [name]: enabled } });
+    this.#saveGlobal({ ...this.#global(), shippedStages: { ...sanitizeShipped(this.#global().shippedStages), [name]: enabled } });
   }
 
-  /** Replaces the folder's own custom stages (validated; throws 400 on the first invalid one). */
-  setCustomStages(scopeId: string, stages: unknown): OpenSpecScopeSettings {
-    const customStages = parseCustomStages(stages);
-    return this.#save(scopeId, { ...this.get(scopeId), customStages });
+  /** Replaces the app-wide custom stages (validated; throws 400 on the first invalid one). */
+  setCustomStages(stages: unknown): void {
+    this.#saveGlobal({ ...this.#global(), customStages: parseCustomStages(stages) });
+  }
+
+  /** The prompt-template overrides, by stage name; only stages that exist now. */
+  templates(): Record<string, string> {
+    return this.#stringConfig('templates', MAX_TEMPLATE);
+  }
+
+  /** The chosen skill per stage; '' means a plain session. */
+  skills(): Record<string, string> {
+    return this.#stringConfig('skills');
+  }
+
+  #stringConfig(key: 'templates' | 'skills', max = Infinity): Record<string, string> {
+    const raw = this.#global()[key];
+    const known = new Set(this.stages().map((stage) => stage.name));
+    const value = stringMap(raw, known);
+    if (max !== Infinity) for (const name of Object.keys(value)) if (value[name]!.length > max) delete value[name];
+    return value;
   }
 
   #file(scopeId: string): string {
@@ -160,7 +258,7 @@ export class OpenSpecState {
   get(scopeId: string): OpenSpecScopeSettings {
     const cached = this.#cache.get(scopeId);
     if (cached) return cached;
-    const value = sanitizeScopeSettings(readJson<unknown>(this.#file(scopeId), null), this.library().map((stage) => stage.name));
+    const value = sanitizeScopeSettings(readJson<unknown>(this.#file(scopeId), null));
     this.#cache.set(scopeId, value);
     return value;
   }
@@ -171,14 +269,13 @@ export class OpenSpecState {
     return value;
   }
 
-  /** The skill for a stage: a name, '' for a plain session, or null to go back to automatic. */
-  setSkill(scopeId: string, stage: string, skill: string | null): OpenSpecScopeSettings {
-    requireStage(stage, this.stages(scopeId));
-    const current = this.get(scopeId);
-    const skills = { ...current.skills };
+  /** A stage's skill choice: a name, '' for a plain session. */
+  setSkill(stage: string, skill: string | null): void {
+    requireStage(stage, this.stages());
+    const skills = { ...this.skills() };
     if (skill === null) delete skills[stage];
     else skills[stage] = skill.trim();
-    return this.#save(scopeId, { ...current, skills });
+    this.#saveGlobal({ ...this.#global(), skills });
   }
 
   /** A stage's own model, effort and context for this workspace, or null to inherit the global choice again. */
@@ -188,7 +285,7 @@ export class OpenSpecState {
     for (const [stage, value] of Object.entries(changes)) {
       const choice = sanitizeStageChoice(value);
       if (choice) {
-        requireStage(stage, this.stages(scopeId));
+        requireStage(stage, this.stages());
         next[stage] = choice;
       } else delete next[stage];
     }
@@ -197,14 +294,13 @@ export class OpenSpecState {
   }
 
   /** An edited prompt template, or null to reset to the default. */
-  setTemplate(scopeId: string, stage: string, template: string | null): OpenSpecScopeSettings {
-    requireStage(stage, this.stages(scopeId));
+  setTemplate(stage: string, template: string | null): void {
+    requireStage(stage, this.stages());
     if (template !== null && template.length > MAX_TEMPLATE) throw fail('The template is too long');
-    const current = this.get(scopeId);
-    const templates = { ...current.templates };
+    const templates = { ...this.templates() };
     if (template === null || !template.trim()) delete templates[stage];
     else templates[stage] = template;
-    return this.#save(scopeId, { ...current, templates });
+    this.#saveGlobal({ ...this.#global(), templates });
   }
 
   setReviewOverride(scopeId: string, change: string, on: boolean): OpenSpecScopeSettings {
@@ -308,23 +404,13 @@ export class OpenSpecState {
     this.#save(scopeId, { ...rest, changeRepos, agentRepos, ...(Object.keys(relatedKept).length ? { relatedPrs: relatedKept } : {}) });
   }
 
-  /** Applies a settings patch from the UI (only the fields it names). */
-  update(scopeId: string, patch: {
-    skills?: Record<string, string | null>;
-    templates?: Record<string, string | null>;
-    checkOrder?: unknown;
-    customStages?: unknown;
-    stageSettings?: unknown;
-  }): OpenSpecScopeSettings {
-    // Custom stages first: a template or skill in the same patch may be for a stage it adds.
-    if (patch.customStages !== undefined) this.setCustomStages(scopeId, patch.customStages);
+  /** Applies a settings patch from the workspace UI (only the fields it names). */
+  update(scopeId: string, patch: { checkOrder?: unknown; stageSettings?: unknown }): OpenSpecScopeSettings {
     if (patch.stageSettings && typeof patch.stageSettings === 'object' && !Array.isArray(patch.stageSettings)) {
       this.setStageSettings(scopeId, patch.stageSettings as Record<string, unknown>);
     }
-    for (const [stage, skill] of Object.entries(patch.skills ?? {})) this.setSkill(scopeId, stage, typeof skill === 'string' ? skill : null);
-    for (const [stage, template] of Object.entries(patch.templates ?? {})) this.setTemplate(scopeId, stage, typeof template === 'string' ? template : null);
     if (patch.checkOrder !== undefined) {
-      const next = sanitizeScopeSettings({ ...this.get(scopeId), checkOrder: patch.checkOrder }, this.library().map((stage) => stage.name));
+      const next = sanitizeScopeSettings({ ...this.get(scopeId), checkOrder: patch.checkOrder });
       this.#save(scopeId, next);
     }
     return this.get(scopeId);
@@ -340,3 +426,7 @@ export class OpenSpecState {
     }
   }
 }
+
+const requireStage = (stage: string, stages: StageDef[]) => {
+  if (!stageByName(stage, stages)) throw fail(`Unknown stage: ${stage}`);
+};

@@ -9,7 +9,6 @@ import { fileFind } from '../fileFind.svelte';
 import { SNIPPET_LIMIT, fileQuote, linesQuote } from '../fileQuote';
 import { readSize, writeSize } from '../layout';
 import { MAX_QUOTES, store } from '../store.svelte';
-import OpenSpecStore, { type StoreSection } from '../openspec/OpenSpecStore.svelte';
 import ArtifactDoc from '../openspec/ArtifactDoc.svelte';
 import FileDiff from './FileDiff.svelte';
 import { MARK_WORD, markOfStatus, type DiffMode } from '../fileDiff';
@@ -26,10 +25,6 @@ type Mark = 'M' | 'A' | 'D';
 interface FileDiffData { mode: DiffMode; against: string | null; status: string; patch: string }
 let branch = $state<{ base: string | null; files: Array<{ path: string; status: Mark }> }>({ base: null, files: [] });
 let changeFiles = $state<Entry[]>([]);
-/** The old OpenSpec artifacts tab's Validate / Settings / Memory, shown in the main pane. */
-let toolsOpen = $state(false);
-let toolsSection = $state<StoreSection>('validate');
-
 async function loadRelated(): Promise<void> {
   const id = scopeId;
   const [diffed, listed] = await Promise.all([
@@ -291,7 +286,6 @@ async function revealDir(entry: Entry): Promise<void> {
 async function open(path: string, keepView = false) {
   if (dirty && !keepView && !window.confirm('Discard your unsaved changes?')) return;
   opening = path;
-  toolsOpen = false;
   try {
     const data = await api.get<{ content: string; truncated: boolean; binary: boolean; etag?: string }>(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(path)}`);
     const same = selected === path;
@@ -320,7 +314,6 @@ function markOf(row: Row): Mark | undefined {
 /** A file that is gone from the working tree: there is nothing to read, so the pane shows what was removed. */
 async function openDeleted(path: string): Promise<void> {
   if (dirty && !window.confirm('Discard your unsaved changes?')) return;
-  toolsOpen = false;
   selected = path;
   deletedOpen = true;
   picked = null;
@@ -486,12 +479,7 @@ $effect(() => {
           <IconButton icon="x" label="Clear the filter" onclick={() => (filter = '')} />
         {/if}
       </div>
-      {#if isOpenspec}
-        <button type="button" class="hl-pin-tools" class:on={toolsOpen} title="Validate, OpenSpec settings and memory" onclick={() => (toolsOpen = !toolsOpen)}>
-          <Icon name="list-checks" size={12} />Validate · Settings · Memory
-        </button>
-        {#if branch.base}<p class="hl-base" title="Marks compare the working tree with the merge-base of this branch and its default branch">vs <code>{branch.base}</code></p>{/if}
-      {/if}
+      {#if isOpenspec && branch.base}<p class="hl-base" title="Marks compare the working tree with the merge-base of this branch and its default branch">vs <code>{branch.base}</code></p>{/if}
       {#if (changes.length > 0 || branch.files.length > 0) && !isOpenspec}
         <section class="hl-changes" aria-label="Changed files">
           <button type="button" class="hl-changes-head" aria-expanded={changesOpen} onclick={toggleChanges}>
@@ -576,9 +564,7 @@ $effect(() => {
     <ResizeHandle class="hl-split-div" value={splitWidth} min={200} max={520} label="Resize the files panel"
       onchange={(value) => { splitWidth = value; writeSize('artifacts', value); }} />
     <div class="hl-split-main">
-      {#if toolsOpen && isOpenspec}
-        <OpenSpecStore {scopeId} {change} bind:section={toolsSection} hideSpecs onOpenChange={(id) => onOpenChange?.(id)} />
-      {:else if opening}
+      {#if opening}
         <div class="hl-artifacts-loading"><Spinner size={18} /><span>Opening {opening}…</span></div>
       {:else if selected && deletedOpen}
         <section class="hl-deleted">
@@ -677,8 +663,6 @@ $effect(() => {
   .hl-deleted { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .hl-deleted-head { display: flex; align-items: center; gap: 8px; }
   .hl-deleted-path { font: 11.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-pin-tools { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); background: var(--surface-input); color: var(--muted); font: 600 11px var(--mono); cursor: pointer; text-align: left; }
-  .hl-pin-tools:hover, .hl-pin-tools.on { color: var(--text); border-color: var(--primary); }
   .hl-base { margin: 0; color: var(--faint); font: 10.5px var(--mono); }
   .hl-tree-row[data-ft] :global(.hl-ft-icon) { color: var(--ft); }
   .hl-tree-row[data-ft] .hl-file-path { color: color-mix(in srgb, var(--ft) 38%, var(--text)); }
