@@ -9,7 +9,7 @@ import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Popover from '../ui/Popover.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
-import type { BackendId, ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
+import type { ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
 import { insertToken } from '../promptRefs';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
@@ -24,6 +24,7 @@ import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte'
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
+import { switchTargetOf } from '../handoff';
 import { blockingWaitText, launchedSessions, leadForgetNote, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { visibleBack } from '../sessionBack';
@@ -1094,16 +1095,8 @@ function showCleared() {
 
 /** A lead (the workspace orchestrator, a change's change master) cannot be deleted or archived; "forgetting" it starts it over. */
 const lead = $derived(session ? leadRole(session) : null);
-/**
- * The backend a switch would move this session to: the one the app itself runs new sessions on, and only when that is
- * not the one this session already runs on. A sub-agent, a review, a lead and a hook's session stay where they are.
- */
-const switchTarget = $derived.by(() => {
-  if (!session || lead || session.kind !== 'work' || session.parentId || session.hookRun) return null;
-  const app = (store.app?.settings.backend ?? 'openrouter') as BackendId;
-  if ((session.backend ?? 'openrouter') === app) return null;
-  return { id: app, label: app === 'copilot' ? 'GitHub Copilot CLI' : app === 'deepseek' ? 'DeepSeek (PI)' : 'OpenRouter (PI)' };
-});
+/** The backend the session menu's "Switch this session to …" would move this session to (a lead moves too). */
+const switchTarget = $derived(session ? switchTargetOf(session, store.app?.settings.backend) : null);
 /** Whether a lead's launched sessions are unfolded: its toggle is on the role line, its rows in the strip below. */
 let launchedOpen = $state(false);
 /** What the header's strip would hold: the sessions this one launched (a lead only). Sub-agents are not here: they live in the thread's cards. */

@@ -2495,6 +2495,8 @@ export class SessionHost {
     const old = this.#records.get(sessionId);
     if (!old) throw fail('session not found', 404);
     if (old.parentId) throw fail('A sub-agent cannot be continued on its own: continue the session that started it.', 409);
+    // A hand-off starts a second session, and a workspace has one orchestrator and a change one change master: a lead
+    // moves in place instead (switchBackend).
     if (old.kind === 'review' || leadRole(old)) {
       throw fail('Only work sessions can be continued on another backend or model, not the orchestrator, a change master or a review.', 409);
     }
@@ -2629,6 +2631,9 @@ export class SessionHost {
   /**
    * Moves this same session to the other backend: same id, transcript, plan, artifacts, cost and token totals, preset,
    * skills, mode, approvals and folder. Only the runtime it runs on changes, and its next turn runs on the target one.
+   * A lead (the workspace orchestrator or a change master) moves the same way and stays the lead of its scope: it keeps
+   * its kind, its preset and its instruction, and on Copilot gets the harness block for a lead and its tools over the
+   * engine's MCP endpoint like any other session there. A review is the one kind that stays where it was made.
    *
    * The target runtime knows nothing of the chat that happened on the other backend, while the user still sees all of
    * it, so the switch primes the next prompt with the transcript: the same `<previous_conversation>` recap a lost
@@ -2649,9 +2654,7 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (record.parentId) throw fail('A sub-agent cannot move on its own: move the session that started it.', 409);
-    if (record.kind === 'review' || leadRole(record)) {
-      throw fail('Only a work session can move to another backend, not the orchestrator, a change master or a review.', 409);
-    }
+    if (record.kind === 'review') throw fail('A review cannot move to another backend.', 409);
     if (record.hookRun) throw fail('The run of an agentic hook cannot move to another backend.', 409);
     if (record.temporary) throw fail('A temporary session cannot move to another backend.', 409);
     if (record.cwd && !fs.existsSync(record.cwd)) {

@@ -7,7 +7,7 @@ import Select from '../ui/Select.svelte';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import { fmtContext } from '../format';
-import { defaultSwitchModel, modelRef } from '../handoff';
+import { BACKEND_LABELS, defaultSwitchModel, modelRef } from '../handoff';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -19,7 +19,6 @@ import Spinner from './Spinner.svelte';
  */
 let { open, session, onClose }: { open: boolean; session: SessionSummary; onClose: () => void } = $props();
 
-const LABELS: Record<BackendId, string> = { openrouter: 'OpenRouter (PI)', deepseek: 'DeepSeek (PI)', copilot: 'GitHub Copilot CLI' };
 /** The backend the app itself runs new sessions on: the one that differs from this session's own. */
 const target = $derived<BackendId>((store.app?.settings.backend ?? 'openrouter') as BackendId);
 
@@ -61,7 +60,7 @@ async function submit() {
   error = '';
   try {
     await store.switchBackend(session.id, { backend: to, model });
-    store.toast('info', `This session now runs on ${LABELS[to]} · ${model}`);
+    store.toast('info', `This session now runs on ${BACKEND_LABELS[to]} · ${model}`);
     onClose();
   } catch (failure) {
     error = failure instanceof Error ? failure.message : String(failure);
@@ -76,18 +75,18 @@ async function submit() {
 {#if open}
   <div class="hl-modal-backdrop" role="presentation"
     onclick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-    <div class="hl-modal bs-dialog" role="dialog" aria-modal="true" aria-label={`Switch this session to ${LABELS[target]}`}>
+    <div class="hl-modal bs-dialog" role="dialog" aria-modal="true" aria-label={`Switch this session to ${BACKEND_LABELS[target]}`}>
       <header class="hl-modal-head">
-        <span><Icon name="handoff" size={14} /> Switch this session to {LABELS[target]}</span>
+        <span><Icon name="handoff" size={14} /> Switch this session to {BACKEND_LABELS[target]}</span>
         <IconButton icon="x" label="Cancel" disabled={busy} onclick={onClose} />
       </header>
       <div class="hl-modal-body bs-body">
         <p class="bs-note">
           “<strong>{session.title}</strong>” keeps its chat, plan, artifacts and totals, and its next turn runs
-          on {LABELS[target]}. The new backend is told what was said so far.
+          on {BACKEND_LABELS[target]}. The new backend is told what was said so far.
         </p>
         {#if !catalog}
-          <div class="bs-loading"><Spinner size={12} /> Checking which models {LABELS[target]} allows…</div>
+          <div class="bs-loading"><Spinner size={12} /> Checking which models {BACKEND_LABELS[target]} allows…</div>
         {:else if !catalog.length}
           <p class="bs-note" role="status">
             {target === 'copilot'

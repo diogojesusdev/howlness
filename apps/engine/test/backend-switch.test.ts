@@ -158,21 +158,19 @@ const refusal = async (promise: Promise<unknown>) => {
 };
 
 describe('what cannot move to another backend', () => {
-  it('refuses a session that is part of something else: a sub-agent, a temporary one, a hook run, a review, a lead', async () => {
+  it('refuses a session that is part of something else: a sub-agent, a temporary one, a hook run, a review', async () => {
     const { host } = await harness({
       records: [
         record({ id: 's1', parentId: 'parent' }),
         record({ id: 's2', kind: 'temporary', temporary: true }),
         record({ id: 's3', hookRun: { hookId: 'h', hookName: 'Hook', sessionId: 'lead' } }),
         record({ id: 's4', kind: 'review' }),
-        record({ id: 's5', kind: 'orchestrator' }),
       ],
     });
     expect(await refusal(host.switchBackend('s1', { backend: 'copilot' }))).toMatch(/sub-agent/i);
     expect(await refusal(host.switchBackend('s2', { backend: 'copilot' }))).toMatch(/temporary/i);
     expect(await refusal(host.switchBackend('s3', { backend: 'copilot' }))).toMatch(/hook/i);
-    expect(await refusal(host.switchBackend('s4', { backend: 'copilot' }))).toMatch(/review|work session/i);
-    expect(await refusal(host.switchBackend('s5', { backend: 'copilot' }))).toMatch(/orchestrator|work session/i);
+    expect(await refusal(host.switchBackend('s4', { backend: 'copilot' }))).toMatch(/review/i);
     await host.dispose();
   });
 
@@ -290,6 +288,66 @@ describe('moving a session to the other backend', () => {
     expect(prompts[0]!.indexOf('<previous_conversation>')).toBeLessThan(prompts[0]!.indexOf('Go on.'));
     // Both flags are spent: the recap travels once, with the turn that needed it.
     expect(host.record('s1')).toMatchObject({ copilotGreeted: true, copilotRecap: false, piRecap: true });
+    await host.dispose();
+  });
+});
+
+describe('moving a lead to the other backend', () => {
+  it('moves the orchestrator and the change master in place, and on the Copilot CLI they stay leads with their own instructions and tools', async () => {
+    const { host, prompts } = await harness({
+      records: [
+        record({ id: 's1', kind: 'orchestrator', presetId: 'orchestrator', backend: 'openrouter', model: 'mock/mock-alt' }),
+        record({ id: 's2', kind: 'orchestrator', presetId: 'orchestrator', backend: 'openrouter', model: 'mock/mock-alt', openspec: { change: 'add-x', stage: null } }),
+      ],
+      items: [{ kind: 'user', id: 'u1', at: AT, text: 'Where does add-x stand?' }],
+    });
+    // The engine's OpenSpec feature contributes the lead's own instruction through a prompt contributor; the switch
+    // must not drop it on the target backend.
+    host.addPromptContributor(({ record: current }) => (current.kind === 'orchestrator' ? 'LEAD-INSTRUCTION-FOR-' + current.id : null));
+
+    const moved = await host.switchBackend('s1', { backend: 'copilot' });
+    expect(moved.session.id).toBe('s1');
+    expect(host.record('s1')).toMatchObject({
+      kind: 'orchestrator',
+      presetId: 'orchestrator',
+      backend: 'copilot',
+      model: 'copilot/model-a',
+      piFile: null,
+      copilotSessionId: null,
+      copilotGreeted: false,
+      copilotRecap: true,
+    });
+    // A change master moves the same way and keeps its change.
+    await host.switchBackend('s2', { backend: 'copilot' });
+    expect(host.record('s2')).toMatchObject({ kind: 'orchestrator', presetId: 'orchestrator', backend: 'copilot', openspec: { change: 'add-x', stage: null } });
+    expect(host.summary(host.record('s2')!).backend).toBe('copilot');
+
+    // Its first turn on the CLI gets the lead harness block (lead working principles, the orchestrator preset, the lead's
+    // own instruction) and the recap of the chat it never saw.
+    await host.message('s1', 'What is going on?');
+    expect(prompts).toHaveLength(1);
+    const first = prompts[0]!;
+    expect(first).toContain('<harness_instructions>');
+    expect(first).toContain('Delegate the change, do not make it');
+    expect(first).toContain('You coordinate the sessions of this repo or folder');
+    expect(first).toContain('LEAD-INSTRUCTION-FOR-s1');
+    expect(first).toContain('<previous_conversation>');
+    expect(first).toContain('Where does add-x stand?');
+    expect(host.record('s1')).toMatchObject({ copilotGreeted: true, copilotRecap: false });
+
+    // A lead on the CLI reaches its lead tools over the engine's MCP endpoint: the orchestrator messages change masters,
+    // the change master messages its orchestrator; both delegate, run stages and read sessions.
+    // A lead on the CLI reaches howlness's session tools over the engine's MCP endpoint, as it does on PI: delegation
+    // and the session management an orchestrator leads with. The OpenSpec feature's own tools (openspec_status,
+    // openspec_run_stage, message_change_master, message_orchestrator) come from the same tool host, which the switch
+    // leaves alone; this unit host has no OpenSpec feature registered, so they are not listed here.
+    const orchestratorTools = host.copilotMcpTools('s1').tools().map((tool) => tool.name);
+    expect(orchestratorTools).toEqual(expect.arrayContaining([
+      'start_session', 'message_session', 'list_sessions', 'read_session', 'watch_session', 'configure_session',
+      'rename_session', 'archive_sessions', 'link_sessions', 'suggest_next_steps',
+    ]));
+    expect(orchestratorTools).not.toContain('ask_user');
+    expect(host.copilotMcpTools('s2').tools().map((tool) => tool.name)).toEqual(expect.arrayContaining(['start_session', 'message_session']));
     await host.dispose();
   });
 });

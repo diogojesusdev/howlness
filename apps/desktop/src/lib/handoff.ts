@@ -1,5 +1,30 @@
 import type { BackendId, ModelInfo, SessionSummary } from '@howlness/protocol';
 
+/** What the session menu and the switch dialog call each backend. */
+export const BACKEND_LABELS: Record<BackendId, string> = {
+  openrouter: 'OpenRouter (PI)',
+  deepseek: 'DeepSeek (PI)',
+  copilot: 'GitHub Copilot CLI',
+};
+
+/** The backend "Switch this session to …" would move a session to. */
+export type SwitchTarget = { id: BackendId; label: string };
+
+/**
+ * The backend a switch would move `session` to: the one the app itself runs new sessions on, and only when that is not
+ * the one this session already runs on. A sub-agent (its parent moves it), a hook's run, a temporary session and a
+ * review stay where they are; the workspace orchestrator and a change master — the leads — move like any work session.
+ */
+export function switchTargetOf(
+  session: Pick<SessionSummary, 'kind' | 'parentId' | 'hookRun' | 'backend'>,
+  appBackend: BackendId | null | undefined,
+): SwitchTarget | null {
+  if (session.kind === 'review' || session.kind === 'temporary' || session.parentId || session.hookRun) return null;
+  const app = appBackend ?? 'openrouter';
+  if ((session.backend ?? 'openrouter') === app) return null;
+  return { id: app, label: BACKEND_LABELS[app] };
+}
+
 /** A catalog entry as the engine names models: `provider/id` (Copilot models are `copilot/id`). */
 export const modelRef = (info: ModelInfo): string => `${info.provider}/${info.id}`;
 
