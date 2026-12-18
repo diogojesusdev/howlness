@@ -34,7 +34,7 @@ function toggleTodos(session: SessionSummary): void {
 const sessions = $derived(store.app?.sessions ?? []);
 const shown = $derived(launchedSessions(orchestrator, sessions));
 
-const openOne = (session: SessionSummary) => void store.openSession(session.scopeId, session.id);
+const openOne = (session: SessionSummary) => void store.openSessionFromCard(session.scopeId, session.id);
 
 /** Open while this lead stays on screen; another lead's header starts folded. */
 let shownId: string | undefined;

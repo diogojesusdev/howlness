@@ -43,7 +43,7 @@ const tagOf = (info: { stage: string }, relation?: Relation) => [info.stage, rel
     {#if session && info}
       <LineRow title={nameOf(session)} hint={hintOf(info)} tag={compact ? '' : tagOf(info, ref.relation)}
         tone={info.state === 'running' || info.state === 'needs' || info.state === 'error' ? info.state : ''}
-        tip={tooltip(session.title, info, ref.relation)} onclick={() => store.openSession(session.scopeId, session.id)}>
+        tip={tooltip(session.title, info, ref.relation)} onclick={() => store.openSessionFromCard(session.scopeId, session.id)}>
         {#snippet lead()}
           <StateMark state={stateMark(session)} seed={session.id} approval={awaitsApproval(session)} />
         {/snippet}

@@ -28,12 +28,13 @@ export function openInternal(target: InternalTarget): void {
     return;
   }
   if (target.kind === 'session') {
-    if (!store.session(target.id)) {
+    const session = store.session(target.id);
+    if (!session) {
       store.toast('error', 'That session no longer exists.');
       return;
     }
     store.scopeView = 'sessions';
-    void store.selectSession(target.id);
+    void store.openSessionFromCard(session.scopeId, session.id);
     return;
   }
   if (!store.scopeId) return;

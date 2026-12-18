@@ -28,7 +28,7 @@ function openSession(id: string): void {
     return;
   }
   store.tab = 'workspace';
-  void store.openSession(known.scopeId, known.id);
+  void store.openSessionFromCard(known.scopeId, known.id);
 }
 </script>
 

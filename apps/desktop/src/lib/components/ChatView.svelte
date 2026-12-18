@@ -26,6 +26,7 @@ import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
 import { blockingWaitText, launchedSessions, leadForgetNote, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
+import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
@@ -1337,11 +1338,22 @@ const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length
 
 const hookReturn = $derived(session && store.app ? hookReturnTarget(session, store.app.sessions) : null);
 const parentLabel = $derived(parent ? `Back to ${parentLead ?? parent.session.title}` : '');
+/** The one-step "came from" session, only while the session the card click opened is on screen. */
+const cameFrom = $derived(visibleBack(store.sessionBack, session ? { id: session.id, scopeId: session.scopeId } : null));
+const cameFromSession = $derived(cameFrom ? store.session(cameFrom.id) : null);
 let sessionHeader: HTMLDivElement | undefined = $state();
 
 async function returnTo(target: SessionSummary, fromHook = false) {
   if (fromHook) void store.openSession(target.scopeId, target.id);
   else void store.selectSession(target.id);
+  await tick();
+  if (store.sessionId === target.id) sessionHeader?.focus({ preventScroll: true });
+}
+
+async function returnToCameFrom() {
+  const target = cameFromSession;
+  if (!target || !cameFrom) return;
+  await store.openSession(target.scopeId, target.id);
   await tick();
   if (store.sessionId === target.id) sessionHeader?.focus({ preventScroll: true });
 }
@@ -1392,10 +1404,16 @@ const kindLabel = $derived(session && !lead && !stage
       <div class="hz-id" bind:this={sessionHeader} tabindex="-1" role="group"
         aria-label={lead === 'orchestrator' ? 'Orchestrator' : lead === 'change master' ? `Change master: ${headTitle}` : headTitle}>
         <div class="hl-kind-stack">
-          {#if launcher}
+          {#if cameFrom && cameFromSession}
+            <Button quiet size="sm" icon="arrow-left" class="hl-return hl-back-to" aria-label={`Go back to ${cameFromSession.title}`}
+              title={`Go back to ${cameFromSession.title}, the session you came from`} onclick={() => void returnToCameFrom()}>
+              <span class="hl-return-context hl-back-context"><span>Go back to {cameFromSession.title}</span></span>
+            </Button>
+          {/if}
+          {#if launcher && launcher.id !== cameFrom?.id}
             <IconButton icon="arrow-left" class="hl-launcher" label={`Go to ${launcher.title}, the session this sub-agent works for`} onclick={() => void returnTo(launcher)} />
           {/if}
-          {#if hookReturn && hookReturn.id !== launcher?.id}
+          {#if hookReturn && hookReturn.id !== launcher?.id && hookReturn.id !== cameFrom?.id}
             <Button quiet size="sm" icon="arrow-left" class="hl-return" aria-label={`Back to ${hookReturn.title}`}
               title={`Back to ${hookReturn.title}, the session this hook ran for`} onclick={() => void returnTo(hookReturn, true)}>
               <span class="hl-return-context"><span>{hookReturn.title}</span></span>
@@ -1949,7 +1967,7 @@ const kindLabel = $derived(session && !lead && !stage
         <div class="hl-sr" role="status" aria-live="polite">{queueMoved}</div>
       </div>
     {/if}
-    {#if !draft && parent && parent.session.id !== launcher?.id && parent.session.id !== hookReturn?.id}
+    {#if !draft && parent && parent.session.id !== launcher?.id && parent.session.id !== hookReturn?.id && parent.session.id !== cameFrom?.id}
       <div class="hl-return-row">
         <Button size="sm" icon="arrow-left" class={`hl-return ${parentLead === 'orchestrator' ? 'orch' : parentLead === 'change master' ? 'master' : ''}`}
           aria-label={parentLabel} title={`Back to ${parent.session.title}`} onclick={() => void returnTo(parent.session)}>
@@ -2067,6 +2085,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-kind-stack :global(.hl-return) { flex: none; min-width: var(--ctl-sm); padding-inline: 4px; }
   .hl-return-context { display: inline-flex; align-items: center; gap: 4px; }
   .hl-return-context > span { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+  .hl-back-context > span { max-width: 26ch; }
   /* The kind of session is a quiet tag: its glyph and name in a colour, no filled block. */
   .ws-key.hl-kind-tag { gap: 5px; padding: 0 2px; background: transparent; color: var(--accent); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .09em; }
   .ws-key.hl-kind-tag.hl-worker-key { color: var(--info); background: transparent; }
@@ -2100,7 +2119,8 @@ const kindLabel = $derived(session && !lead && !stage
     .hl-lead-badge { padding: 2px 5px; }
     .hl-lead-badge.hl-lead-master { padding: 0 5px; }
   }
-  @container chat-head (max-width: 640px) { .hl-return-context { display: none; } }
+  @container chat-head (max-width: 640px) { .hl-return-context { display: none; } .hl-return-context.hl-back-context { display: inline-flex; } }
+  @container chat-head (max-width: 400px) { .hl-return-context.hl-back-context { display: none; } }
   @container chat-head (max-width: 600px) {
     .hl-head-chips > :global(.hl-cost) { display: none; }
     .hl-kind-stack > .ws-key { display: none; }

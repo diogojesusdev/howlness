@@ -161,7 +161,7 @@
     if (kind === 'task') openInternal({ kind: 'task', change: data.change || null, id: data.task ?? '' });
     // `openSession` rather than `openInternal`: a session named here may belong to another workspace, and opening it
     // has to switch the scope with it.
-    if (kind === 'session' && session) void store.openSession(session.scopeId, session.id);
+    if (kind === 'session' && session) void store.openSessionFromCard(session.scopeId, session.id);
     if (kind === 'file' && fileTarget) openInternal(snippet?.status === 'ok' && !snippet.artifact ? { ...fileTarget, path: snippet.path } : fileTarget);
     close();
   }

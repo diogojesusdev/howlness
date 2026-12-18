@@ -1,4 +1,5 @@
 import { picksFromSession } from './picks';
+import { withBack, type SessionBack } from './sessionBack';
 import type {
   AddressedStatus,
   MessageOrigin,
@@ -188,6 +189,13 @@ class Store {
   scopeRailSelection: ScopeRailSelection = 'expand';
   #railWorkspaceRequest: { id: string } | null = null;
   sessionId = $state<string | null>(null);
+  /**
+   * One-step "came from" record: set only when a session card (Related sessions or an in-reply session link) opens
+   * another session, never by the rail or other navigation, which clear it.
+   */
+  sessionBack = $state<SessionBack | null>(null);
+  /** Internal: true while a card navigation is calling openSession/selectSession, so they do not clear sessionBack. */
+  #keepBack = false;
   /**
    * Counts every move of the user's place (workspace, session, draft). A flow that starts something and opens it once the
    * engine answers reads this first and passes it back as `since`: if the user went somewhere else meanwhile, the
@@ -1310,6 +1318,7 @@ class Store {
   }
 
   async selectScope(id: string, rail: ScopeRailSelection = 'expand'): Promise<void> {
+    if (!this.#keepBack) this.sessionBack = null;
     this.navEpoch++;
     this.#selectScopeId(id, rail);
     this.sessionId = null;
@@ -1350,9 +1359,29 @@ class Store {
     }
   }
 
+  /**
+   * Opens a session from a session card or another in-reply session link, remembering the session the user came from
+   * so its header can offer "Go back to …". Clicking the already-open session is a no-op.
+   */
+  async openSessionFromCard(scopeId: string, sessionId: string): Promise<void> {
+    if (this.sessionId === sessionId) return;
+    const from = this.activeSession
+      ? { id: this.activeSession.id, scopeId: this.activeSession.scopeId }
+      : this.sessionId && this.scopeId ? { id: this.sessionId, scopeId: this.scopeId } : null;
+    const target = this.session(sessionId);
+    this.sessionBack = target ? withBack(this.sessionBack, from, { id: sessionId, scopeId: target.scopeId }) : null;
+    this.#keepBack = true;
+    try {
+      await this.openSession(scopeId, sessionId);
+    } finally {
+      this.#keepBack = false;
+    }
+  }
+
   /** `since`: the `navEpoch` from before the wait; when the user has moved on since, nothing is opened. */
   async openSession(scopeId: string, sessionId: string, rail: ScopeRailSelection = 'expand', since?: number): Promise<void> {
     if (since !== undefined && since !== this.navEpoch) return;
+    if (!this.#keepBack) this.sessionBack = null;
     this.navEpoch++;
     this.scopeView = 'sessions';
     const changed = this.scopeId !== scopeId;
@@ -1370,6 +1399,7 @@ class Store {
 
   async selectSession(id: string | null, since?: number): Promise<void> {
     if (since !== undefined && since !== this.navEpoch) return;
+    if (!this.#keepBack) this.sessionBack = null;
     this.navEpoch++;
     this.#railWorkspaceRequest = null;
     // A pending stage draft belongs to the draft composer: opening a session (or none) leaves it behind.
@@ -1535,6 +1565,7 @@ class Store {
 
   newSessionDraft(): void {
     if (!this.scopeId) return;
+    this.sessionBack = null;
     this.navEpoch++;
     this.stageDraft = null;
     this.draftChange = null;
@@ -1763,6 +1794,7 @@ class Store {
     scopeId: string; change: string; stage: string; prompt: string; fullPrompt: string; followUp: string | null; enabled: boolean; waitText: string | null; skill: string | null;
     presetId: string; model: string | null; thinking: string; contextTier?: ContextTier | null; contextLimit?: number | null;
   }): void {
+    this.sessionBack = null;
     this.navEpoch++;
     const { scopeId, change, stage, prompt, fullPrompt, followUp, enabled, waitText, skill, presetId, thinking } = input;
     this.stageDraft = { scopeId, change, stage, prompt, fullPrompt, followUp, enabled, waitText, skill, full: false };
@@ -2439,6 +2471,7 @@ class Store {
       else {
         this.#selectScopeId(null);
         this.sessionId = null;
+        this.sessionBack = null;
         this.resetChat();
       }
     }

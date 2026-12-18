@@ -52,7 +52,7 @@ const reply = $derived(item.text ? (item.text.length > 800 ? `${item.text.slice(
     <Chip variant="tag" class={`ws-sa-state ${badge.tone}`} title={badge.title}>{badge.text}</Chip>
     {#if elapsed > 0}<span class="ws-sa-elapsed" class:live={running} title={running ? 'Working for' : 'Took'}>{fmtDuration(elapsed)}</span>{/if}
     <span class="grow"></span>
-    <Button size="sm" title="Open the sub-agent's own session" onclick={() => void store.selectSession(item.childId)}>
+    <Button size="sm" title="Open the sub-agent's own session" onclick={() => { const child = store.session(item.childId); if (child) void store.openSessionFromCard(child.scopeId, child.id); }}>
       <Icon name="arrow-up-right" size={12} />Open
     </Button>
   </div>
