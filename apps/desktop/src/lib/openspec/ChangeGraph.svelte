@@ -79,9 +79,10 @@ const ELBOW = 18;
 /** Below this two neighbouring labels ("Specs", "Commit") or their status badges would touch, and the drawing scrolls instead. */
 const MIN_GAP = 36;
 const MAX_GAP = 50;
-const TRUNK_Y = 24;
+/** The trunk's dots sit low enough for a label over the dot and, when a step has trouble, its badge over the label. */
+const TRUNK_Y = 39;
 /** With a repo's Code row and its band above the branch, the lane needs room for both the header and its labels. */
-const HEAD_LANE_FIRST = 88;
+const HEAD_LANE_FIRST = 103;
 const HEAD_LANE_GAP = 92;
 /** The head sits 4px higher than it once did: that room is the badge's, which needs 2px of air above the dot. */
 const HEAD_ABOVE = 46;
@@ -93,7 +94,7 @@ const ENV_ROWS = 52;
 /** The narrowest a lane head with env rows may get before its service names start to give way (they cut with an ellipsis). */
 const HEAD_MIN_ENV = 200;
 /** A bare lane label (an archived change) is shorter than a Code row, so its band starts a little lower. */
-const PLAIN_LANE_FIRST = 68;
+const PLAIN_LANE_FIRST = 83;
 const PLAIN_LANE_GAP = 72;
 const PLAIN_BAND_ABOVE = 27;
 const STEPS = REPO_STEPS.length;
@@ -167,8 +168,8 @@ function trackDetail(node: HTMLElement, name: string) {
 }
 /** The key the trunk detail is tracked under (a lane name can never be it). */
 const TRUNK_KEY = '\u0000trunk';
-/** The trunk detail sits 38px down; the lanes start below it by its measured height (with room for the band's top). */
-const TRUNK_TOP = 38;
+/** The trunk detail sits 53px down; the lanes start below it by its measured height (with room for the band's top). */
+const TRUNK_TOP = 53;
 const trunkExtra = $derived(openTrunk && trunkDetail ? Math.max(0, (detailHeights[TRUNK_KEY] ?? 52) - 4) + 14 : 0);
 const firstLane = $derived((laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_FIRST) + trunkExtra);
 const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
@@ -497,7 +498,7 @@ const tipOf = nodeTip;
           class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
           aria-pressed={selected.has(item.node.id)}
           style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
-          style:top={`${item.above ? item.cy - (item.big ? 24 : 21) : item.cy - 20}px`} style:width={`${span}px`}
+          style:top={`${item.above ? item.cy - (item.big ? 37 : 34) : item.cy - 20}px`} style:width={`${span}px`}
           aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}
           onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
           onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
@@ -506,8 +507,9 @@ const tipOf = nodeTip;
       {/if}
       {#if item.node.badge}
         {@const badge = item.node.badge}
-        <!-- Centred above the dot, 2px clear of it and inside the step's hit area (which reaches up to it): the label is under the dot, the repo's line higher up. -->
-        <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.cy - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
+        <!-- Centred above the dot and inside the step's hit area (which reaches up to it): in a lane the label is under the
+             dot, and on the trunk the label is over the dot, so the badge sits above the label there. -->
+        <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.above ? item.cy - (item.big ? 37 : 34) : item.cy - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
       {/if}
     {/each}
     <!-- The trunk step's detail, under the trunk's line and above the first lane: the lanes make room for its height. -->
@@ -602,12 +604,12 @@ const tipOf = nodeTip;
   /* 6px wide, 6px apart: two neighbouring lines' targets never cover each other. */
   .cg-link-hit { position: absolute; width: 6px; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .cg-lane:focus-visible, .cg-track:focus-visible, .cg-link-hit:focus-visible { outline: 1px solid var(--primary); }
-  /* A step is its dot, badge and label: one button. The label stays under the dot and the badge sits inside the hit area. */
-  /* The padding keeps the label at the same height while the box reaches up over the badge above the dot. */
+  /* A step is its dot, badge and label: one button. A lane's label stays under its dot and the trunk's over it; the badge
+     sits above both, inside the hit area. The padding keeps the label at the same height while the box reaches over it. */
   .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 36px; padding: 29px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
-  .cg-step.above { height: 30px; padding: 0; }
+  .cg-step.above { height: 43px; padding: 13px 0 0; }
   /* Update Specs is the trunk's slightly bigger step: a larger dot (in the SVG) and a larger, semibold label. */
-  .cg-step.above.big { height: 36px; }
+  .cg-step.above.big { height: 49px; }
   .cg-step.big .cg-label { font-size: 0.6875rem; font-weight: 600; line-height: 14px; }
   /* The Link column's two dots (Local over K8S) carry their labels beside them, right-aligned against the dot. */
   .cg-step.cg-split { flex-direction: row; justify-content: flex-end; align-items: center; min-height: 0; }
