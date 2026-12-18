@@ -41,6 +41,9 @@ let docScope = $state('');
 /** The Markdown the current editor was created from; null while there is no editor. */
 let seed = $state<string | null>(null);
 let host = $state<HTMLDivElement | undefined>();
+/** What the user selected inside the notes, for the floating "Quote selection" button (as in the chat and an artifact). */
+let selection = $state('');
+let quotePos = $state<{ x: number; y: number } | null>(null);
 
 const scope = $derived(store.scope(scopeId));
 const dirty = $derived(loaded && content !== original);
@@ -106,6 +109,68 @@ $effect(() => {
   });
   return () => instance.destroy();
 });
+
+// Selecting text in the notes offers "Quote selection", the same floating action the chat and an artifact reader use
+// (`store.addQuote` puts it in the quotes row of the next message). The editor keeps its own state; the browser
+// selection over the rendered note is what the user highlighted, and it is gone when the selection collapses (a caret
+// while typing shows no button).
+$effect(() => {
+  const node = host;
+  if (!node || seed === null) {
+    selection = '';
+    quotePos = null;
+    return;
+  }
+  const update = () => {
+    const picked = window.getSelection();
+    const inside = picked && picked.rangeCount > 0 && picked.anchorNode && picked.focusNode
+      && node.contains(picked.anchorNode) && node.contains(picked.focusNode);
+    const text = inside && picked && !picked.isCollapsed ? picked.toString().trim() : '';
+    selection = text.length >= 2 ? text : '';
+    quotePos = null;
+    if (!selection || !picked) return;
+    const rect = picked.getRangeAt(0).getBoundingClientRect();
+    const bounds = node.getBoundingClientRect();
+    // A selection scrolled out of the notes box, or one with no box (an empty line): nothing to point at.
+    if (rect.width === 0 && rect.height === 0) return;
+    if (rect.bottom < bounds.top || rect.top > bounds.bottom) return;
+    quotePos = {
+      x: Math.max(80, Math.min(window.innerWidth - 80, rect.left + rect.width / 2)),
+      y: Math.max(bounds.top + 34, rect.top - 6),
+    };
+  };
+  const dismiss = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !selection) return;
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    selection = '';
+    quotePos = null;
+  };
+  document.addEventListener('selectionchange', update);
+  document.addEventListener('keydown', dismiss);
+  node.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  update();
+  return () => {
+    document.removeEventListener('selectionchange', update);
+    document.removeEventListener('keydown', dismiss);
+    node.removeEventListener('scroll', update);
+    window.removeEventListener('resize', update);
+  };
+});
+
+/** Puts the selected note passage in the quotes row of the next message (not cut at 600 chars). */
+function quote(): void {
+  if (!selection) return;
+  if (!store.addQuote(selection, 5000)) {
+    store.toast('warn', 'This message already has the most quotes it can carry.');
+    return;
+  }
+  store.toast('info', 'Selection quoted in the next message');
+  window.getSelection()?.removeAllRanges();
+  selection = '';
+  quotePos = null;
+}
 
 async function load(): Promise<void> {
   if (!scopeId) return;
@@ -243,6 +308,11 @@ onDestroy(() => {
       <p class="ws-faint small notes-loading">These notes could not be opened. Try another tab and come back.</p>
     {/if}
   </div>
+  {#if quotePos && selection}
+    <Button class="notes-quote-selection" icon="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
+      title="Quote only the selected text in the next message"
+      onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote}>Quote selection</Button>
+  {/if}
 </div>
 
 <style>
@@ -262,6 +332,9 @@ onDestroy(() => {
   .notes-surface { min-height: 0; overflow: auto; border: 1px solid var(--border); background: var(--surface-sunken); cursor: text; }
   .notes-surface:focus-within { border-color: var(--border-strong); }
   .notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  /* Fixed over the selection: no z-index needed here (the page's chrome is static and paints before the notes), so the
+     modal backdrop (z-index 100) still covers it. */
+  .notes :global(.notes-quote-selection) { position: fixed; transform: translate(-50%, -100%); background: var(--surface); border-color: var(--primary); color: var(--primary); box-shadow: var(--shadow-pop); white-space: nowrap; }
 
   /* The editor content is created by ProseMirror, so these rules are global. */
   :global(.notes-prose) { min-height: 100%; padding: 10px 12px; outline: none; }

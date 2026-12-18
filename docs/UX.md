@@ -227,6 +227,10 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   line (name bold, owner and description dim after it), never a two-line card per item.
 - **A stage session has no title.** Its row in the Workspaces rail is the stage tag and when it last did something
   ("5m ago"); a newer run of the same stage of the same change strikes the older ones through.
+- **Selecting text offers Quote selection wherever text is read.** The chat thread, an artifact reader, a check result
+  and My Notes all show the same floating `Quote selection` button over the highlighted text (nothing for a caret or a
+  one-letter selection), which puts the passage in the quotes row of the next message and says so in a toast; Esc clears
+  the selection. A new surface that shows readable text copies that pattern instead of adding its own quote control.
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
