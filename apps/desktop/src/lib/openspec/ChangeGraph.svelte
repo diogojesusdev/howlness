@@ -16,9 +16,12 @@ import { laneHue, linkId, nodeTip, repoId, REPO_STEPS, STATE_WORD, TRACK_ID, TRU
  * the columns shrink down to a minimum, and below that the graph alone scrolls sideways rather than dropping dots or
  * wrapping labels.
  */
-let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false }: {
+let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false, openDetails = {}, laneDetail = null }: {
   graph: ChangeGraph;
-  selected: string | null;
+  /** Every picked item, across the lanes and the trunk: each one is highlighted where it is drawn. */
+  selected: ReadonlySet<string>;
+  /** The item picked last: the guide line and the panel pointer follow it. */
+  active?: string | null;
   onPick: (id: string) => void;
   /** A branch's name as the Code rows write it; the full name stays in its tooltip. */
   labelOf?: ((name: string) => string) | null;
@@ -28,6 +31,10 @@ let { graph, selected, onPick, labelOf = null, anchor = $bindable(null), laneHea
   laneHead?: Snippet<[{ lane: GraphLane; index: number }]> | null;
   /** Every lane head also carries the repo's Local Env and K8S Env rows under its line, so a lane runs taller. */
   lanesWithEnv?: boolean;
+  /** The step whose detail is open inside each lane, by lane name: the lane's band and the lanes below it make room. */
+  openDetails?: Readonly<Record<string, string>>;
+  /** The detail of a lane's open step, drawn inside that lane's band under its steps. */
+  laneDetail?: Snippet<[{ lane: GraphLane; index: number; id: string }]> | null;
 } = $props();
 
 const laneLabel = (name: string): string => labelOf?.(name) ?? name;
@@ -98,7 +105,18 @@ const firstLane = $derived(laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0)
 const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
 /** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
 const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
-const laneY = (index: number) => firstLane + index * laneGap;
+/**
+ * Room a lane with an open step detail takes under its steps. The detail box is a fixed height and scrolls inside it, so
+ * the lane's steps and every lane below stay exactly where they are while its content changes (no measuring).
+ */
+const DETAIL_EXTRA = 224;
+const extraOf = (index: number): number => (graph.lanes[index] && openDetails[graph.lanes[index]!.name] ? DETAIL_EXTRA : 0);
+/** A lane sits one lane gap below the one before it, plus the room that one's open detail takes. */
+const laneY = (index: number): number => {
+  let y = firstLane;
+  for (let step = 0; step < index; step += 1) y += laneGap + extraOf(step);
+  return y;
+};
 /** A band runs from just left of the fork to just past the last step's label, enclosing the repo's whole cluster. */
 const bandLeft = $derived(x.review - 12);
 const bandWidth = $derived(x.dots[STEPS - 1]! + 44 - bandLeft);
@@ -109,11 +127,11 @@ const bandWidth = $derived(x.dots[STEPS - 1]! + 44 - bandLeft);
 const headLeft = $derived(envRows ? bandLeft + 6 : x.name - 8);
 const headWidth = $derived(envRows ? Math.min(bandWidth - 12, Math.max(HEAD_MIN_ENV, width - headLeft - 6)) : x.dots[STEPS - 1]! - x.name + 40);
 const selectedLane = $derived.by(() => {
-  if (!selected) return -1;
+  if (!selected.size) return -1;
   return graph.lanes.findIndex((lane) =>
-    selected === repoId(lane.name)
-    || lane.nodes.some((item) => item.id === selected)
-    || lane.linkedTo.some((target) => linkId(lane.name, target) === selected));
+    selected.has(repoId(lane.name))
+    || lane.nodes.some((item) => selected.has(item.id))
+    || lane.linkedTo.some((target) => selected.has(linkId(lane.name, target))));
 });
 /** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
 const RELATED_GAP = 40;
@@ -157,16 +175,13 @@ const placed = $derived.by(() => {
 /** What hovering a dot says; Apply also lists the code checks nested in it, one per line. */
 /** Where the picked item is: the guide starts under it and the panel's pointer sits across from it. */
 const point = $derived.by((): { x: number; y: number } | null => {
-  if (!selected) return null;
-  const dot = placed.find((item) => item.node.id === selected);
+  // Only the trunk's own panel hangs under the drawing now: a lane's detail is inside its band, with no guide to draw.
+  if (!active || selectedLane >= 0) return null;
+  const dot = placed.find((item) => item.node.id === active);
   if (dot) return { x: dot.cx, y: dot.cy + (dot.above ? 8 : 24) };
-  const lane = graph.lanes.findIndex((item) => repoId(item.name) === selected);
-  if (lane >= 0) return { x: x.name + 24, y: laneY(lane) - 6 };
-  const link = links.find((item) => item.id === selected);
-  if (link) return { x: link.x, y: Math.max(link.from, link.to) };
-  const related = graph.related.findIndex((item) => item.id === selected);
+  const related = graph.related.findIndex((item) => item.id === active);
   if (related >= 0) return { x: x.dots[PR]!, y: relatedY(related) + 24 };
-  if (selected === TRACK_ID) return { x: x.name + 30, y: trackY + 14 };
+  if (active === TRACK_ID) return { x: x.name + 30, y: trackY + 14 };
   return null;
 });
 $effect(() => { anchor = point ? point.x - scrolled : null; });
@@ -179,7 +194,7 @@ const tipOf = nodeTip;
     {#each graph.lanes as lane, index (lane.name)}
       <div class="cg-lane-band" class:on={selectedLane === index} aria-hidden="true"
         style:left={`${bandLeft}px`} style:top={`${laneY(index) - bandAbove}px`} style:width={`${bandWidth}px`}
-        style:height={`${bandAbove + BAND_BELOW}px`} style:--lane-hue={hue(index)}></div>
+        style:height={`${bandAbove + BAND_BELOW + extraOf(index)}px`} style:--lane-hue={hue(index)}></div>
     {/each}
     <svg width={x.total} height={height} aria-hidden="true">
       <!-- The trunk: done up to Review, then the long dashed way to Sync and Archive above the branches. -->
@@ -203,19 +218,19 @@ const tipOf = nodeTip;
         <!-- Another repo's pull request: no branch of this change, so a thin dashed lane with its one dot, rising into Sync. -->
         <path class="cg-related" d={`M${out} ${TRUNK_Y}V${y - 6}Q${out} ${y} ${out + 6} ${y}H${back - 6}Q${back} ${y} ${back} ${y - 6}V${TRUNK_Y}`} />
         <circle class={`cg-dot ${pr.state}`} cx={x.dots[PR]} cy={y} r={pr.state === 'current' ? 5 : 4.5} style:--hue="var(--muted)" />
-        {#if selected === pr.id}<rect class="cg-sel" x={x.dots[PR]! - 8} y={y - 8} width="16" height="16" />{/if}
+        {#if selected.has(pr.id)}<rect class="cg-sel" x={x.dots[PR]! - 8} y={y - 8} width="16" height="16" />{/if}
       {/each}
       {#each links as link (link.id)}
         <path class="cg-link" d={`M${link.x} ${link.from}V${link.to}`} />
         <circle class="cg-link-end" cx={link.x} cy={link.from} r="2.5" />
         <circle class="cg-link-end" cx={link.x} cy={link.to} r="2.5" />
-        {#if selected === link.id}<rect class="cg-sel" x={link.x - 5} y={Math.min(link.from, link.to) - 5} width="10" height={Math.abs(link.to - link.from) + 10} />{/if}
+        {#if selected.has(link.id)}<rect class="cg-sel" x={link.x - 5} y={Math.min(link.from, link.to) - 5} width="10" height={Math.abs(link.to - link.from) + 10} />{/if}
       {/each}
       {#if point}<path class="cg-guide" d={`M${point.x} ${point.y}V${height}`} />{/if}
       {#each placed as item (item.node.id)}
         {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r="8" />{/if}
         <circle class={`cg-dot ${item.node.state}`} cx={item.cx} cy={item.cy} r={item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
-        {#if selected === item.node.id}<rect class="cg-sel" x={item.cx - 8} y={item.cy - 8} width="16" height="16" />{/if}
+        {#if selected.has(item.node.id)}<rect class="cg-sel" x={item.cx - 8} y={item.cy - 8} width="16" height="16" />{/if}
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
@@ -227,20 +242,20 @@ const tipOf = nodeTip;
           {@render laneHead({ lane, index })}
         </div>
       {:else}
-        <button type="button" class="cg-lane" aria-pressed={selected === repoId(lane.name)} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
+        <button type="button" class="cg-lane" aria-pressed={selected.has(repoId(lane.name))} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
           style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip-immediate data-tip={`${lane.name}: its checkout, services and pull request`}
           onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
       {/if}
     {/each}
     {#each links as link (link.id)}
-      <button type="button" class="cg-link-hit" aria-pressed={selected === link.id} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to unlink.`}
+      <button type="button" class="cg-link-hit" aria-pressed={selected.has(link.id)} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to unlink.`}
         style:left={`${link.x - 5}px`} style:top={`${Math.min(link.from, link.to) + 6}px`} style:height={`${Math.abs(link.to - link.from) - 12}px`} onclick={() => onPick(link.id)}></button>
     {/each}
     {#each graph.related as pr, index (pr.id)}
       {@const y = relatedY(index)}
-      <button type="button" class="cg-lane cg-related-name" aria-pressed={selected === pr.id} style:left={`${x.name - 3}px`} style:top={`${y - 22}px`}
+      <button type="button" class="cg-lane cg-related-name" aria-pressed={selected.has(pr.id)} style:left={`${x.name - 3}px`} style:top={`${y - 22}px`}
         style:max-width={`${x.dots[PR]! - x.name - 2}px`} data-tip-immediate data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
-      <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected === pr.id} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 20}px`} style:width={`${gap}px`}
+      <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected.has(pr.id)} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 20}px`} style:width={`${gap}px`}
         aria-label={`${pr.label}: ${STATE_WORD[pr.state]}`} data-tip-immediate data-tip={`${pr.label}: ${STATE_WORD[pr.state]}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
       {#if pr.badge}
         {@const badge = pr.badge}
@@ -248,13 +263,13 @@ const tipOf = nodeTip;
       {/if}
     {/each}
     {#if graph.lanes.length}
-      <button type="button" class="cg-track" aria-pressed={selected === TRACK_ID} style:left={`${x.name - 3}px`} style:top={`${trackY}px`}
+      <button type="button" class="cg-track" aria-pressed={selected.has(TRACK_ID)} style:left={`${x.name - 3}px`} style:top={`${trackY}px`}
         data-tip-immediate data-tip="Track a pull request of another repo that this change waits for" onclick={() => onPick(TRACK_ID)}>+ Related PR</button>
     {/if}
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
-      <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected === item.node.id}
+      <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected.has(item.node.id)}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
         style:top={`${item.above ? item.cy - 21 : item.cy - 20}px`} style:width={`${span}px`}
         aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}>
@@ -266,6 +281,16 @@ const tipOf = nodeTip;
         <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.cy - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
       {/if}
     {/each}
+    <!-- The picked step's detail, inside its own lane under the steps: one box per lane, its own scroll for long content. -->
+    {#if laneDetail}
+      {#each graph.lanes as lane, index (lane.name)}
+        {#if openDetails[lane.name]}
+          <div class="cg-lane-detail" style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + 26}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
+            {@render laneDetail({ lane, index, id: openDetails[lane.name]! })}
+          </div>
+        {/if}
+      {/each}
+    {/if}
   </div>
 </div>
 
@@ -334,6 +359,9 @@ const tipOf = nodeTip;
   .cg-step.stale .cg-label, .cg-step.needs .cg-label { color: var(--warn); }
   .cg-step.failed .cg-label { color: var(--error-bright); }
   .cg-step[aria-pressed="true"] .cg-label { color: var(--primary-text); }
+  /* A step's detail inside its lane: no card of its own, a hairline in the lane's hue along the left, and its own scroll
+     (the box is a fixed height so the lane's steps and the lanes below it never move while it scrolls). */
+  .cg-lane-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); }
   .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
   .cg-badge.error { color: var(--error-bright); }

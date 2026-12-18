@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions } from './changeGraph';
+import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -470,5 +470,23 @@ describe('engineNext', () => {
       .toEqual({ label: 'Run the code checks', reason: '', stage: null, runsChecks: true });
     expect(engineNext(detail({ next: { name: 'Sync', text: 'Sync the specs', enabled: false, waitText: 'every PR must merge' } })))
       .toEqual({ label: 'Sync the specs', reason: 'every PR must merge', stage: null, runsChecks: false });
+  });
+});
+
+describe('the picked step per slot', () => {
+  it('opens one item per slot, replaces it with another of the same slot, and closes it on the same one again', () => {
+    // Lane A's CI, then lane B's PR: both stay open, each in its own slot.
+    const one = togglePick({}, 'aggregator', 'aggregator:CI');
+    const two = togglePick(one, 'planning-ui', 'planning-ui:PR');
+    expect(two).toEqual({ aggregator: 'aggregator:CI', 'planning-ui': 'planning-ui:PR' });
+    // Another step of lane A replaces lane A's detail; lane B is untouched.
+    const three = togglePick(two, 'aggregator', 'aggregator:Commit');
+    expect(three).toEqual({ aggregator: 'aggregator:Commit', 'planning-ui': 'planning-ui:PR' });
+    // Picking the same step again closes only that slot.
+    expect(togglePick(three, 'aggregator', 'aggregator:Commit')).toEqual({ 'planning-ui': 'planning-ui:PR' });
+    // A trunk item has its own slot and never closes a lane's.
+    expect(togglePick(two, 'trunk', 'trunk:Propose')).toEqual({ aggregator: 'aggregator:CI', 'planning-ui': 'planning-ui:PR', trunk: 'trunk:Propose' });
+    // The input map is left alone (plain data, replaced not mutated).
+    expect(one).toEqual({ aggregator: 'aggregator:CI' });
   });
 });

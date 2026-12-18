@@ -560,6 +560,18 @@ function relatedOf(pr: RelatedPrState): GraphRelated {
   return { ...base, badge, state: 'current', detail: `${title}Open${needs.length ? `: ${needs.join(', ')}` : ', waiting to merge'}. Sync waits for it.` };
 }
 
+/**
+ * The picked step per slot: a slot is a lane (any of its steps, it lane box or a link line between lanes), or `trunk`
+ * for the change's own steps and `other` for the related pull requests. Picking another item of the same slot
+ * replaces it; picking the same one again closes it. Returns a new map (the state stays plain data).
+ */
+export function togglePick(ids: Readonly<Record<string, string>>, slot: string, id: string): Record<string, string> {
+  const next = { ...ids };
+  if (next[slot] === id) delete next[slot];
+  else next[slot] = id;
+  return next;
+}
+
 /** The ids of what can be picked besides the dots: a repo's name, the line between two linked branches, tracking a related PR. */
 export const repoId = (name: string): string => `repo:${name}`;
 export const linkId = (from: string, to: string): string => `link:${from}>${to}`;

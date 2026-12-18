@@ -1,11 +1,12 @@
 <script lang="ts">
-import type { ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData } from '@howlness/protocol';
+import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData } from '@howlness/protocol';
 import { api } from '../api';
 import Spinner from '../components/Spinner.svelte';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
+import IconButton from '../ui/IconButton.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
@@ -15,7 +16,8 @@ import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
-  changeGraph, engineNext, focusNode, graphNextChoices, laneHue, laneOf, linkId, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
+  changeGraph, engineNext, graphNextChoices, laneHue,
+  togglePick, laneOf, linkId, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
 import { changeOf } from './changeOf';
@@ -213,17 +215,46 @@ const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lan
  */
 const envRowsShown = $derived(!!env && (!!env.manifest || !!env.error || env.runbook || !!featureEnv));
 
-// ---- The picked item: a dot, a repo's name, a link line or a related pull request. ----
-let picked = $state<{ change: string; id: string } | null>(null);
-const selectedId = $derived.by(() => {
-  if (!graph) return null;
-  const own = picked && picked.change === change ? picked.id : null;
-  if (own && (nodeById(graph, own) || zoomOf(own))) return own;
-  return focusNode(graph, nextStep?.stage ?? nextStep?.running?.stage ?? null)?.id ?? null;
+// ---- The picked items: one step (or lane, link, related PR) per lane, and one for the trunk's own items. ----
+// A lane's detail opens inside its band; the trunk and the related pull requests have no lane, so theirs hangs under the
+// drawing. Picking another item of the same lane replaces it; picking the same one again (or the ✕) closes it.
+let picked = $state<{ change: string; ids: Record<string, string>; last: string | null } | null>(null);
+const pickedIds = $derived(picked && picked.change === change ? picked.ids : {});
+/** Which selection slot an id belongs to: its lane's name, or 'trunk' (the change's own steps) / 'other' (related PRs). */
+function slotOf(id: string): string {
+  if (!graph) return 'trunk';
+  const lane = laneOf(graph, id);
+  if (lane) return lane.name;
+  const named = graph.lanes.find((item) => repoId(item.name) === id);
+  if (named) return named.name;
+  const linked = graph.lanes.find((item) => Object.values(item.linkIds).some((ids) => ids.includes(id)));
+  if (linked) return linked.name;
+  if (graph.start.some((item) => item.id === id) || graph.end.some((item) => item.id === id)) return 'trunk';
+  return 'other';
+}
+const selectedIds = $derived.by(() => {
+  const out = new Set<string>();
+  if (!graph) return out;
+  for (const id of Object.values(pickedIds)) if (nodeById(graph, id) || zoomOf(id)) out.add(id);
+  return out;
+});
+/** The guide line and the panel pointer follow the item picked last. */
+const activeId = $derived.by(() => {
+  const id = picked?.change === change ? picked.last : null;
+  return id && selectedIds.has(id) ? id : [...selectedIds][0] ?? null;
+});
+/** Each lane's open step detail: lane name -> the picked id (node, link line or the lane itself). */
+const openDetails = $derived.by(() => {
+  const out: Record<string, string> = {};
+  if (!graph) return out;
+  for (const [slot, id] of Object.entries(pickedIds)) if (graph.lanes.some((lane) => lane.name === slot)) out[slot] = id;
+  return out;
 });
 let anchor = $state<number | null>(null);
 
 type Zoom = {
+  /** The picked item this panel describes (a node, a lane, a link line, a related PR or the track row). */
+  id: string;
   where: string;
   hue: string;
   label: string;
@@ -253,7 +284,7 @@ function zoomOf(id: string): Zoom | null {
               : step === 'PR' ? code('pr')
                 : 'none';
     return {
-      where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE, label: node.label, state: node.state, running: node.running,
+      id, where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE, label: node.label, state: node.state, running: node.running,
       text: node.detail, actions: node.actions, step: menuStepOf(id), body, lane: lane?.name ?? null,
     };
   }
@@ -263,7 +294,7 @@ function zoomOf(id: string): Zoom | null {
     const current = lane.nodes.find((item) => item.state !== 'done' && item.state !== 'todo') ?? null;
     const ahead = lane.nodes.find((item) => item.state === 'todo') ?? null;
     return {
-      where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state: current?.state ?? (ahead ? 'current' : 'done'), running: false,
+      id, where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state: current?.state ?? (ahead ? 'current' : 'done'), running: false,
       text: current ? `Now at ${current.label}: ${current.detail}` : ahead ? `Next on this branch: ${ahead.label}. ${ahead.detail}` : 'Every step of this branch is done.',
       actions: [], step: null,
       body: { code: { part: 'repo', repo: lane.name, show: 'rest' } }, lane: lane.name,
@@ -273,17 +304,17 @@ function zoomOf(id: string): Zoom | null {
     for (const [to, ids] of Object.entries(lane.linkIds)) {
       if (linkId(lane.name, to) !== id) continue;
       return {
-        where: `${repoLabel(lane.name)} → ${repoLabel(to)}`, hue: laneHue(index), label: 'Link', state: 'done', running: false,
+        id, where: `${repoLabel(lane.name)} → ${repoLabel(to)}`, hue: laneHue(index), label: 'Link', state: 'done', running: false,
         text: `${lane.name} calls ${to} on this computer. Unlinking puts the setting back to what it was.`, actions: [], step: null,
         body: { code: { part: 'repo', repo: lane.name, show: 'env', links: ids } }, lane: lane.name,
       };
     }
   }
   const pr = graph.related.find((item) => item.id === id);
-  if (pr) return { where: pr.label, hue: 'var(--muted)', label: 'Related PR', state: pr.state, running: false, text: pr.detail, actions: [{ kind: 'url', url: pr.url, label: 'Open on GitHub' }], step: null, body: 'related', lane: null };
+  if (pr) return { id, where: pr.label, hue: 'var(--muted)', label: 'Related PR', state: pr.state, running: false, text: pr.detail, actions: [{ kind: 'url', url: pr.url, label: 'Open on GitHub' }], step: null, body: 'related', lane: null };
   if (id === TRACK_ID) {
     return {
-      where: 'Change', hue: TRUNK_HUE, label: 'Related PRs', state: 'todo', running: false,
+      id, where: 'Change', hue: TRUNK_HUE, label: 'Related PRs', state: 'todo', running: false,
       text: 'Pull requests of other repos this change waits for (a library or an API that must merge first). Sync waits for them too.',
       actions: [], step: null, body: 'related', lane: null,
     };
@@ -291,10 +322,24 @@ function zoomOf(id: string): Zoom | null {
   return null;
 }
 
-const zoom = $derived(selectedId ? zoomOf(selectedId) : null);
+/** The trunk's own panel (Propose, Review, Sync, Archive, a related pull request): the only one under the drawing. */
+const zoom = $derived.by(() => {
+  const slot = pickedIds.trunk ?? pickedIds.other ?? null;
+  return slot ? zoomOf(slot) : null;
+});
 
 function pick(id: string): void {
-  if (change) picked = { change, id };
+  if (!change) return;
+  const ids = togglePick(pickedIds, slotOf(id), id);
+  picked = { change, ids, last: id in ids ? id : null };
+}
+
+/** Closes one slot's detail (the ✕ in its header): the lane's, or the trunk's. */
+function closeDetail(slot: string): void {
+  if (!change || !(slot in pickedIds)) return;
+  const ids = { ...pickedIds };
+  delete ids[slot];
+  picked = { change, ids, last: picked?.last === pickedIds[slot] ? null : picked?.last ?? null };
 }
 
 // ---- Actions. ----
@@ -353,7 +398,7 @@ let quickArchive = $state(false);
 // The question belongs to the panel it was asked in: another change or another picked item starts closed.
 $effect(() => {
   void detailId;
-  void selectedId;
+  void picked;
   quickArchive = false;
 });
 
@@ -398,7 +443,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {#if !detail!.archived}
     <ChangeRepos {scopeId} change={detail!.name} {featureEnv} hues={laneHues}
       focus={{ part: 'repo', repo: lane.name, show: envRowsShown ? 'lane' : 'head' }} onPick={() => pick(repoId(lane.name))}
-      picked={selectedId === repoId(lane.name)} bind:mode={codeMode} />
+      picked={selectedIds.has(repoId(lane.name))} bind:mode={codeMode} />
   {/if}
 {/snippet}
 
@@ -486,113 +531,123 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           <ChangeRepos {scopeId} change={detail.name} {featureEnv} hues={laneHues} embedded bind:mode={codeMode}>
             {#snippet children()}
               <div class="cg-graph">
-                <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor
+                <ChangeGraph {graph} selected={selectedIds} active={activeId} openDetails={openDetails} laneDetail={laneStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor
                   laneHead={laneCode} lanesWithEnv={envRowsShown} />
                 {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
               </div>
             {/snippet}
             {#snippet panel()}
-    {#if zoom}
-      {@const items = stepPanelActions(detail, zoom.step, zoom.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id))}
-      {@const ready = items.filter((entry) => !entry.disabled)}
-      {@const waiting = items.filter((entry) => entry.disabled)}
-      <!-- The step panel: a zoom on the picked item. Its head is the step rail's row; its pointer sits under the item. -->
-      <section class="cg-zoom" aria-label={`${zoom.where}: ${zoom.label}`}>
-        {#if anchor !== null}<span class="cg-caret" style:left={`${Math.max(6, anchor - 14)}px`} aria-hidden="true"></span>{/if}
-        <ol class="ws-stepper ws-rail-steps os-steps cg-zoom-head">
-          <li class={`ws-stage ws-rail-step os-stage ${railState(zoom.state)} ${zoom.running ? 'busy running' : zoom.state === 'needs' ? 'busy needs' : ''}`}>
-            <span class="ws-stage-num" aria-hidden="true">
-              {#if zoom.state === 'needs'}<span class="ws-ask-icon">?</span>{:else if zoom.running}<span class="ws-spinner"></span>{:else}{GLYPH[zoom.state]}{/if}
-            </span>
-            <span class="ws-rail-text">
-              <strong class="ws-stage-name"><span class="cg-where" style:color={zoom.hue}>{zoom.where}</span> {zoom.label}</strong>
-              <span class="ws-stage-sub">{STATE_WORD[zoom.state]}</span>
-            </span>
-            {#if selectedId === 'trunk:Propose' && questions.length > 0}
-              <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
-                aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
-                onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> {questions.length}</button>
-            {/if}
-          </li>
-        </ol>
-        <div class="cg-zoom-body">
-          <p class="cg-text">{zoom.text}</p>
-          {#if ready.length}
-            <div class="cg-actions">
-              {#each ready as entry (entry.key)}
-                {@const working = busy === entry.label || !!entry.running}
-                {#if entry.primary}
-                  <button type="button" class={`ws-next-btn os-next-btn ${working ? 'is-running' : ''}`} disabled={!!busy}
-                    data-tip-immediate data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
-                    {#if working}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if} {entry.label}
-                  </button>
-                {:else}
-                  <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
-                {/if}
-              {/each}
-            </div>
-          {/if}
-          {#if waiting.length}
-            <ul class="cg-waiting" aria-label="Not available yet">
-              {#each waiting as entry (entry.key)}
-                <li class="cg-wait-row">
-                  <Button immediate size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}>{entry.label}</Button>
-                  {#if entry.reason}<span class="cg-wait-why">{entry.reason}</span>{/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#if zoom.step === 'Archive'}<QuickArchive {scopeId} {detail} bind:asking={quickArchive} />{/if}
-
-          {#if zoom.body === 'propose'}
-            {#if questions.length === 0}<p class="ws-faint small">Clarify has recorded no questions for this change.</p>{/if}
-          {:else if zoom.body === 'review'}
-            {#if detail.reviewGate}
-              <div class="ws-lock-row">
-                <span class="ws-faint small"><span aria-hidden="true">🔒</span> Apply is locked: {detail.reviewGate}</span>
-                <Button immediate size="sm" title="Start Apply even though review.md does not pass (stored for this change)" onclick={() => void setOverride(true)}>Apply anyway</Button>
-              </div>
-            {:else if detail.reviewOverride}
-              <div class="ws-lock-row">
-                <Chip tone="warn" immediate title="The review gate is open for this change">Apply anyway is on
-                  <button type="button" class="os-link small" onclick={() => void setOverride(false)}>undo</button></Chip>
-              </div>
-            {/if}
-          {:else if zoom.body === 'apply'}
-            {#if detail.taskList && detail.taskList.total > 0}
-              <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
-            {/if}
-            <ChecksStrip {scopeId} {detail} />
-          {:else if zoom.body === 'commit'}
-            {@const dirty = zoom.lane ? dirtyOf(zoom.lane) : null}
-            {#if dirty}
-              <ul class="cg-files" aria-label="Uncommitted files">
-                {#each dirty.files as file (file)}<li>{file}</li>{/each}
-                {#if dirty.count > dirty.files.length}<li class="ws-faint">and {dirty.count - dirty.files.length} more</li>{/if}
-              </ul>
-            {/if}
-          {:else if zoom.body === 'related'}
-            {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}
-          {:else if zoom.body !== 'none'}
-            {#key `${scopeId}\n${detail.name}\n${selectedId}`}
-              <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={zoom.body.code} hues={laneHues} allEnvs bind:mode={codeMode} />
-            {/key}
-          {/if}
-        </div>
-      </section>
-    {/if}
+    {#if zoom && detail}{@render stepDetail(zoom, zoom.lane !== null ? zoom.lane : zoom.id === TRACK_ID || zoom.body === 'related' ? 'other' : 'trunk', detail)}{/if}
             {/snippet}
           </ChangeRepos>
         {/key}
       {:else}
         <div class="cg-graph">
-          <ChangeGraph {graph} selected={selectedId} onPick={pick} labelOf={repoLabel} bind:anchor />
+          <ChangeGraph {graph} selected={selectedIds} active={activeId} onPick={pick} labelOf={repoLabel} bind:anchor />
           {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
         </div>
       {/if}
     </div>
   {/if}
 </div>
+
+{#snippet stepDetail(z: Zoom, slot: string, detail: ChangeDetail, floating = true)}
+  {#if z}
+    {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id))}
+    {@const ready = items.filter((entry) => !entry.disabled)}
+    {@const waiting = items.filter((entry) => entry.disabled)}
+    <!-- The step panel: a z on the picked item. Its head is the step rail's row; its pointer sits under the item. -->
+    <section class="cg-zoom" class:cg-inline={!floating} aria-label={`${z.where}: ${z.label}`}>
+      {#if floating && anchor !== null}<span class="cg-caret" style:left={`${Math.max(6, anchor - 14)}px`} aria-hidden="true"></span>{/if}
+      <ol class="ws-stepper ws-rail-steps os-steps cg-zoom-head">
+        <li class={`ws-stage ws-rail-step os-stage ${railState(z.state)} ${z.running ? 'busy running' : z.state === 'needs' ? 'busy needs' : ''}`}>
+          <span class="ws-stage-num" aria-hidden="true">
+            {#if z.state === 'needs'}<span class="ws-ask-icon">?</span>{:else if z.running}<span class="ws-spinner"></span>{:else}{GLYPH[z.state]}{/if}
+          </span>
+          <span class="ws-rail-text">
+            <strong class="ws-stage-name"><span class="cg-where" style:color={z.hue}>{z.where}</span> {z.label}</strong>
+            <span class="ws-stage-sub">{STATE_WORD[z.state]}</span>
+          </span>
+          {#if z.id === 'trunk:Propose' && questions.length > 0}
+            <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
+              aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
+              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> {questions.length}</button>
+          {/if}
+          <IconButton immediate quiet icon="x" label="Close the step detail" title="Close this detail (pick the step again to reopen it)" onclick={() => closeDetail(slot)} />
+        </li>
+      </ol>
+      <div class="cg-zoom-body">
+        <p class="cg-text">{z.text}</p>
+        {#if ready.length}
+          <div class="cg-actions">
+            {#each ready as entry (entry.key)}
+              {@const working = busy === entry.label || !!entry.running}
+              {#if entry.primary}
+                <button type="button" class={`ws-next-btn os-next-btn ${working ? 'is-running' : ''}`} disabled={!!busy}
+                  data-tip-immediate data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
+                  {#if working}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if} {entry.label}
+                </button>
+              {:else}
+                <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
+              {/if}
+            {/each}
+          </div>
+        {/if}
+        {#if waiting.length}
+          <ul class="cg-waiting" aria-label="Not available yet">
+            {#each waiting as entry (entry.key)}
+              <li class="cg-wait-row">
+                <Button immediate size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}>{entry.label}</Button>
+                {#if entry.reason}<span class="cg-wait-why">{entry.reason}</span>{/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if z.step === 'Archive'}<QuickArchive {scopeId} {detail} bind:asking={quickArchive} />{/if}
+
+        {#if z.body === 'propose'}
+          {#if questions.length === 0}<p class="ws-faint small">Clarify has recorded no questions for this change.</p>{/if}
+        {:else if z.body === 'review'}
+          {#if detail.reviewGate}
+            <div class="ws-lock-row">
+              <span class="ws-faint small"><span aria-hidden="true">🔒</span> Apply is locked: {detail.reviewGate}</span>
+              <Button immediate size="sm" title="Start Apply even though review.md does not pass (stored for this change)" onclick={() => void setOverride(true)}>Apply anyway</Button>
+            </div>
+          {:else if detail.reviewOverride}
+            <div class="ws-lock-row">
+              <Chip tone="warn" immediate title="The review gate is open for this change">Apply anyway is on
+                <button type="button" class="os-link small" onclick={() => void setOverride(false)}>undo</button></Chip>
+            </div>
+          {/if}
+        {:else if z.body === 'apply'}
+          {#if detail.taskList && detail.taskList.total > 0}
+            <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
+          {/if}
+          <ChecksStrip {scopeId} {detail} />
+        {:else if z.body === 'commit'}
+          {@const dirty = z.lane ? dirtyOf(z.lane) : null}
+          {#if dirty}
+            <ul class="cg-files" aria-label="Uncommitted files">
+              {#each dirty.files as file (file)}<li>{file}</li>{/each}
+              {#if dirty.count > dirty.files.length}<li class="ws-faint">and {dirty.count - dirty.files.length} more</li>{/if}
+            </ul>
+          {/if}
+        {:else if z.body === 'related'}
+          {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}
+        {:else if z.body !== 'none'}
+          {#key `${scopeId}\n${detail.name}\n${z.id}`}
+            <ChangeRepos {scopeId} change={detail.name} {featureEnv} focus={z.body.code} hues={laneHues} allEnvs bind:mode={codeMode} />
+          {/key}
+        {/if}
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet laneStepDetail(lane: { lane: GraphLane; index: number; id: string })}
+  {@const inner = zoomOf(lane.id)}
+  {#if inner && detail}{@render stepDetail(inner, lane.lane.name, detail, false)}{/if}
+{/snippet}
 
 {#if artifact && detail}
   <ArtifactOverlay {scopeId} {detail} {artifact} onClose={() => (artifact = null)} onReload={() => watch.load()} />
@@ -626,6 +681,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-next-reason-list strong { margin-right: 4px; font-weight: 600; color: var(--text); }
   /* The step panel: the progress column's own parts in a frame whose amber top edge and pointer tie it to the picked item. */
   .cg-zoom { position: relative; display: grid; margin: 0 10px 10px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface-panel); }
+  /* Inside a lane (the graph draws its box and its hue edge): no card of its own, and its own padding. */
+  .cg-zoom.cg-inline { margin: 0; border: 0; background: transparent; }
+  .cg-zoom.cg-inline .cg-zoom-body { padding: 2px 2px 4px; }
   .cg-caret { position: absolute; top: -8px; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 6px solid var(--primary); }
   .cg-zoom-head { margin: 0; padding: 2px 4px 0; }
   .cg-zoom-head :global(.ws-stage) { border-bottom: 0; }

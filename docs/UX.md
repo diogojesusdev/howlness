@@ -101,6 +101,11 @@ the thing being read get emphasis.
   environment's runbook (it is what defines the services) and for any draft of that runbook in flight: until then the
   row shows the sparkle (or its spinner) to draft it, never a button that could not work — you cannot start a service
   the runbook has not defined.
+- **A graph step's detail opens inside its own lane.** One detail per repo lane, under that lane's steps and bounded by
+  its band (the lane grows, the lanes below move down with it); picking another step on the same repo replaces it,
+  picking the same step again or the ✕ in its header closes it. A second repo's detail opens beside the first. The
+  change's own steps (Propose, Review, Sync, Archive) and the related pull requests have no lane, so their detail is
+  the one panel under the drawing.
 - **A graph node's detail adds what the node does not.** Its panel hangs under the row it belongs to, so it never draws
   that row again: the repo's name and its buttons are on the lane box above, and the detail holds only what the box
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it
