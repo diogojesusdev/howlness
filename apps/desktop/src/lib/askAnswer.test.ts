@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { choiceText, composeAnswer } from './askAnswer';
+import { answeredChoiceLabels, choiceText, composeAnswer } from './askAnswer';
 
 const choices = [{ label: 'Tests' }, { label: 'Docs' }, { label: 'Changelog' }];
 
@@ -24,5 +24,14 @@ describe('composeAnswer', () => {
 
   it('ignores picks that are not options and duplicates', () => {
     expect(composeAnswer({ choices, picks: [7, 0, 0], edits: {}, text: '' })).toBe('Tests');
+  });
+});
+
+describe('answeredChoiceLabels', () => {
+  it('reads the choice labels out of a single or list-shaped answer, leaving the note alone', () => {
+    expect([...answeredChoiceLabels('Docs')]).toEqual(['Docs']);
+    expect([...answeredChoiceLabels('- Tests\n- Changelog\n\nin that order')]).toEqual(['Tests', 'Changelog', 'in that order']);
+    expect([...answeredChoiceLabels('')]).toEqual([]);
+    expect([...answeredChoiceLabels(null)]).toEqual([]);
   });
 });

@@ -209,6 +209,11 @@ body { overflow: hidden; }
   .hl-ask-fold-preview { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; letter-spacing: 0; font: 13px var(--sans); color: var(--text); }
   .hl-ask-fold-icon { margin-left: auto; display: inline-flex; }
   .hl-ask.collapsed > :not(.hl-ask-tag) { display: none; }
+  .hl-ask-disclosure { display: flex; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+  .hl-ask-disclosure:hover, .hl-ask-disclosure:focus-visible { color: var(--text); outline: none; }
+  .hl-ask-disclosure-label { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+  .hl-ask-settled-question { display: grid; gap: 4px; }
+  .hl-ask-choice-readonly { cursor: default; }
 .hl-approval { border: 1px solid var(--error); background: #1d1210; padding: 10px 12px; display: grid; gap: 9px; }
 .hl-approval .hl-approval-cmd { font: 11.5px var(--mono); white-space: pre-wrap; background: var(--surface-sunken); border: 1px solid var(--border); padding: 7px 9px; max-height: 160px; overflow: auto; }
 .hl-approval-actions { display: flex; gap: 7px; flex-wrap: wrap; }

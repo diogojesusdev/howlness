@@ -10,7 +10,7 @@ import { knownAttachments, MAX_ATTACHMENTS } from '../attachments';
 import { answerDraft, questionWizard, type InputDraft } from '../drafts.svelte';
 import { findSecret } from '../secretDetect';
 import { splitQuestionBody } from '../questionBody';
-import { choiceText, composeAnswer } from '../askAnswer';
+import { answeredChoiceLabels, choiceText, composeAnswer } from '../askAnswer';
 import { store } from '../store.svelte';
 import AttachmentChips from './AttachmentChips.svelte';
 import PromptText from './PromptText.svelte';
@@ -84,10 +84,14 @@ const answeredCount = $derived(questions.filter((item) => composed(item).length 
 /** Whether the question being answered has anything to send. */
 const preview = $derived(content.ask.replace(/[*_`#>[\]]/g, '').replace(/\s+/g, ' ').trim());
 const hasAnswer = $derived(composed(current).length > 0 || draft.attachments.length > 0);
+/** The choice labels a settled single question's answer picked, to mark the read-only choices. */
+const pickedLabels = $derived(answeredChoiceLabels(current.answer));
 /** Several choices can be ticked when the agent said they can apply together. */
 const multiple = $derived(!!current.multiple && current.choices.length > 1);
 
 let dragOver = $state(false);
+/** A settled single question opens its disclosure only when clicked; collapsed it keeps today's one-line look. */
+let showQuestion = $state(false);
 let card = $state<HTMLElement | undefined>();
 /** The config pickers are folded away while a question is open: they are one click off, not a second card of controls. */
 let settingsOpen = $state(false);
@@ -332,7 +336,15 @@ async function dismiss() {
     {#if single && current.ref}<span class="ws-faint">· {current.ref}</span>{/if}
   {/snippet}
   {#if settled}
-    <div class="hl-ask-tag">{@render tagText()}</div>
+    {#if single}
+      <button type="button" class="hl-ask-tag hl-ask-disclosure" aria-expanded={showQuestion}
+        onclick={() => (showQuestion = !showQuestion)}>
+        {@render tagText()}
+        <span class="hl-ask-disclosure-label">{showQuestion ? 'Hide question' : 'Show question'}<span class="hl-ask-fold-icon"><Icon name={showQuestion ? 'chevron-down' : 'chevron-up'} size={14} /></span></span>
+      </button>
+    {:else}
+      <div class="hl-ask-tag">{@render tagText()}</div>
+    {/if}
   {:else}
     <button type="button" class="hl-ask-tag hl-ask-fold" aria-expanded={!collapsed}
       title={collapsed ? 'Show the question' : 'Hide the question to read the chat'}
@@ -356,6 +368,29 @@ async function dismiss() {
         {/if}
       {:else}
         <div class="hl-ask-context">The turn was stopped before an answer.</div>
+      {/if}
+      {#if showQuestion}
+        <div class="hl-ask-settled-question">
+          {#if current.context}<div class="hl-ask-context"><Markdown text={current.context} /></div>{/if}
+          {#if content.body}<div class="hl-ask-context"><Markdown text={content.body} /></div>{/if}
+          <div class="hl-ask-q"><Markdown text={content.ask} /></div>
+          {#if current.choices.length > 0}
+            <div class="hl-ask-choices" role="group" aria-label="Choices">
+              {#each current.choices as item (item.label)}
+                {@const on = pickedLabels.has(item.label)}
+                <div class="hl-ask-choice" class:on>
+                  <span class="hl-ask-choice-main hl-ask-choice-readonly">
+                    <span class="hl-ask-choice-head">
+                      <span class="hl-ask-choice-mark"><Icon name={on ? (current.multiple ? 'square-check' : 'circle-check') : (current.multiple ? 'square' : 'circle-dot')} size={14} /></span>
+                      {item.label}
+                    </span>
+                    {#if item.description}<small>{item.description}</small>{/if}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
       {/if}
     {:else if batchAnswered}
       <ol class="hl-ask-results">
