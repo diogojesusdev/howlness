@@ -1,8 +1,9 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
-import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, STATE_WORD, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode, type GraphState, type LinkEnv } from './changeGraph';
+import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, STATE_WORD, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
 import { LINK_DRAG_HINT, linkDotId, linkDotOf, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
+import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_DOT, LINK_OUTLINE, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, ROUTE_RADIUS, START_MIN, STEPS, TRUNK_Y, belowBase, detailTop, graphColumns, linkRoute, linkShelfLevels, outlinePath, roundedPath } from './graphGeometry';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -62,76 +63,40 @@ let scrolled = $state(0);
 /** The step under the pointer or keyboard focus, so a dimmed sibling dot comes back to full strength with its label. */
 let hovered = $state<string | null>(null);
 
-/** Propose's label starts at its dot and Archive's ends at it, so the edges need little room. */
-const PAD = 10;
-/** Propose (its label starting at the dot) and Review stand side by side with their whole names: never closer. */
-const START_MIN = 44;
-/** Sync and Archive (its label ending at the dot), likewise. */
-const END_MIN = 38;
-/** The elbow between where a branch leaves the trunk and its first dot. */
-const ELBOW = 18;
-/** Below this two neighbouring labels ("Specs", "Commit") or their status badges would touch, and the drawing scrolls instead. */
-const MIN_GAP = 36;
-const MAX_GAP = 50;
-/** The trunk's dots sit low enough for a label over the dot and, when a step has trouble, its badge over the label. */
-const TRUNK_Y = 39;
-/** With a repo's Code row and its band above the branch, the lane needs room for both the header and its labels. */
-const HEAD_LANE_FIRST = 103;
-const HEAD_LANE_GAP = 92;
-/** The head sits 4px higher than it once did: that room is the badge's, which needs 2px of air above the dot. */
-const HEAD_ABOVE = 46;
-/** The band's padding: its edge hugs the header, branch and labels without drawing a full card around them. */
-const BAND_ABOVE = 51;
-const BAND_BELOW = 38;
-/** A lane head with its environment rows: the repo line plus two 24px rows, 2px apart, 2px below the line. */
-const ENV_ROWS = 52;
-/** The narrowest a lane head with env rows may get before its service names start to give way (they cut with an ellipsis). */
-const HEAD_MIN_ENV = 200;
-/** A bare lane label (an archived change) is shorter than a Code row, so its band starts a little lower. */
-const PLAIN_LANE_FIRST = 83;
-const PLAIN_LANE_GAP = 72;
-const PLAIN_BAND_ABOVE = 27;
-const STEPS = REPO_STEPS.length;
-/** The Link column: links between branches are drawn beside it. */
-const REPO_LINK = REPO_STEPS.indexOf('Link');
-/** The Link column's two dots stack around the branch line: Local above it, K8S below it. */
-const LINK_DOT: Record<LinkEnv, number> = { local: -8, k8s: 8 };
-/** Extra room before the Link column: its two labels sit beside their dots, clear of the lines drawn after it. */
-const LINK_W = 18;
-/** Apply and Update Specs are the trunk's slightly bigger steps: their labels reach wider than a lane column. */
-const BIG_SPAN = 92;
-/** Branches leave the trunk (and rise back into it) this far apart, for up to this many of them. */
-const BUS = 4;
-const BUS_MAX = 3;
-
-const bus = $derived(BUS * Math.min(Math.max(graph.lanes.length - 1, 0), BUS_MAX - 1));
-/** From the last dot to Sync: room for each branch's rounded turn up, beside the one before it. */
-const toSync = $derived(16 + bus);
-const gap = $derived.by(() => {
-  const fixed = 2 * PAD + START_MIN + END_MIN + bus + ELBOW + toSync + LINK_W;
-  return Math.max(MIN_GAP, Math.min(MAX_GAP, Math.floor((width - fixed) / (STEPS - 1))));
+const envRows = $derived(!!laneHead && lanesWithEnv);
+/**
+ * The links drawn between branches, one per lane pair and environment, in the order their columns are laid out. A link
+ * is drawn from its source Link dot down to a shelf under the lane's labels, along a gutter beside the lane heads and
+ * back to its target dot: the heads' opaque backgrounds would otherwise hide every line that passed behind them.
+ */
+const linkSpans = $derived.by(() => {
+  const out: Array<{ id: string; tip: string; state: GraphNode['state']; fromLane: number; toLane: number; env: 'local' | 'k8s' }> = [];
+  graph.lanes.forEach((lane, index) => {
+    for (const link of lane.links) {
+      const other = graph.lanes.findIndex((item) => item.name === link.to);
+      if (other < 0) continue;
+      out.push({
+        id: link.id,
+        tip: `${laneLabel(lane.name)} → ${laneLabel(link.to)} · ${LINK_ENV_LABEL[link.env]}: ${linkStateWord(link.state)}`,
+        state: link.state, fromLane: index, toLane: other, env: link.env,
+      });
+    }
+  });
+  return out;
 });
-const x = $derived.by(() => {
-  const propose = PAD;
-  const review = PAD + Math.max(START_MIN, Math.round(gap * 0.85));
-  const first = review + bus + ELBOW;
-  // The repo's name is written above its branch, from just before its first dot.
-  const name = first - 6;
-  // The Link column and the columns after it move right by LINK_W, so the stacked dots have room for their labels.
-  const dots = Array.from({ length: STEPS }, (_, index) => first + index * gap + (index >= REPO_LINK ? LINK_W : 0));
-  // Sync sits just past the last column, so the branches rise into it beside the Merge dots, not through them.
-  const sync = dots[STEPS - 1]! + toSync;
-  const archive = sync + Math.max(END_MIN, Math.round(gap * 0.85));
-  // Apply and Update Specs sit on the long trunk line between Review and Sync, in thirds above the branches.
-  const apply = Math.round(review + (sync - review) / 3);
-  const specs = Math.round(review + ((sync - review) * 2) / 3);
-  return { propose, review, name, first, dots, apply, specs, sync, archive, total: archive + PAD };
-});
+const geo = $derived(graphColumns({ width, laneCount: graph.lanes.length, laneHead: !!laneHead, envRows, linkCount: linkSpans.length }));
+const gap = $derived(geo.gap);
+const x = $derived(geo.x);
 /** Where branch `index` leaves the trunk, and where it rises back into Sync. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
-const envRows = $derived(!!laneHead && lanesWithEnv);
 const bandAbove = $derived(laneHead ? BAND_ABOVE + (envRows ? ENV_ROWS : 0) : PLAIN_BAND_ABOVE);
+/** Per lane, the shelf level of each incident link (0 = topmost), ordered so their stubs and shelves never cross. */
+const shelfLevels = $derived(linkShelfLevels(linkSpans));
+const shelfCount = (index: number): number => shelfLevels[index]?.size ?? 0;
+/** What a lane's band must hold below its branch line: its link shelves and, when open, its detail. */
+const belowOf = (index: number): number => belowBase(shelfCount(index));
+const detailTopOf = (index: number): number => detailTop(shelfCount(index));
 /**
  * The detail element of each lane with one open, and the height each reported: the lane grows by the detail's real
  * height (capped by its own max-height, which scrolls past it), so a one-line detail takes one line of room. The
@@ -169,29 +134,31 @@ const firstLane = $derived((laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0
 const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
 /** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
 const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
-/** How much taller than its steps a lane with an open detail is: the detail sits 26px under the steps and 8px above the band's bottom. */
+/** How much taller than its steps a lane with an open detail is: the detail sits under the lane's link shelves and 8px above the band's bottom. */
 const extraOf = (index: number): number => {
   const lane = graph.lanes[index];
   if (!lane || !openDetails[lane.name]) return 0;
-  return Math.max(0, (detailHeights[lane.name] ?? 52) - 4);
+  const height = detailHeights[lane.name] ?? 52;
+  return Math.max(0, detailTopOf(index) + height + 8 - belowOf(index));
 };
-/** A lane sits one lane gap below the one before it, plus the room that one's open detail takes. */
+/** A lane sits one lane gap below the one before it, plus the room that one's link shelves and open detail take. */
 const laneY = (index: number): number => {
   let y = firstLane;
-  for (let step = 0; step < index; step += 1) y += laneGap + extraOf(step);
+  for (let step = 0; step < index; step += 1) y += laneGap + (belowOf(step) - BAND_BELOW) + extraOf(step);
   return y;
 };
 /** A band runs from just left of the fork to just past the last step's label, enclosing the repo's whole cluster. */
-const bandLeft = $derived(x.review - 12);
-const bandWidth = $derived(x.dots[STEPS - 1]! + 44 - bandLeft);
+const bandLeft = $derived(geo.bandLeft);
+const bandWidth = $derived(geo.bandWidth);
 /**
  * With env rows the head fills the band's width, starting clear of the rightmost branch drop leg (so no leg cuts through
  * the repo name or its env rows) and ending inside the band, but never past what the panel can show unscrolled: in a
  * narrow panel its controls stay reachable without scrolling the drawing sideways (the steps still scroll, as they always
- * did). Its background matches the band, hiding the bus and link lines behind it rather than drawing them across the rows.
+ * did). Its background matches the band, hiding the bus and branch lines behind it; the link lines run in the gutter
+ * beside it, never across its rows.
  */
-const headLeft = $derived(envRows ? leave(Math.max(graph.lanes.length - 1, 0)) + 3 : x.name - 8);
-const headWidth = $derived(envRows ? Math.min(bandLeft + bandWidth - 4 - headLeft, Math.max(HEAD_MIN_ENV, width - headLeft - 6)) : x.dots[STEPS - 1]! - x.name + 40);
+const headLeft = $derived(geo.headLeft);
+const headWidth = $derived(geo.headWidth);
 const selectedLane = $derived.by(() => {
   if (!selected.size) return -1;
   return graph.lanes.findIndex((lane) =>
@@ -199,8 +166,8 @@ const selectedLane = $derived.by(() => {
     || lane.nodes.some((item) => selected.has(item.id))
     || lane.links.some((link) => selected.has(link.id)));
 });
-/** The bottom of a lane's band: its steps, the env rows above them, and the detail it has open. */
-const laneBottom = (index: number): number => laneY(index) + BAND_BELOW + extraOf(index);
+/** The bottom of a lane's band: its steps, the link shelves under them, and the detail it has open. */
+const laneBottom = (index: number): number => laneY(index) + belowOf(index) + extraOf(index);
 /** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
 const RELATED_GAP = 40;
 const relatedY = (index: number) => laneBottom(graph.lanes.length - 1) + 14 + index * RELATED_GAP;
@@ -221,26 +188,17 @@ const reached = (nodes: GraphNode[]) => nodes.reduce((last, item) => (item.state
 /** The first leg of the trunk is solid only when both Propose and Review are done; Update Specs sits on the second. */
 const trunkDone = $derived(graph.start.filter((item) => item.id === 'trunk:Propose' || item.id === 'trunk:Review').every((item) => item.state === 'done'));
 
-/** The links between branches, each on its own vertical beside the Link column. */
+/** The links between branches, routed around the lane heads: from each dot down to its lane's shelf, through the right
+ * gutter beside the heads, and up to the other dot. */
 const links = $derived.by(() => {
-  const out: Array<{ id: string; tip: string; state: GraphState; x: number; from: number; to: number }> = [];
-  const linkX = x.dots[REPO_LINK]!;
-  graph.lanes.forEach((lane, index) => {
-    for (const link of lane.links) {
-      const other = graph.lanes.findIndex((item) => item.name === link.to);
-      if (other < 0) continue;
-      const offset = LINK_DOT[link.env];
-      out.push({
-        id: link.id,
-        tip: `${laneLabel(lane.name)} → ${laneLabel(link.to)} · ${LINK_ENV_LABEL[link.env]}: ${linkStateWord(link.state)}`,
-        state: link.state,
-        x: linkX + 10 + out.length * 6,
-        from: laneY(index) + offset,
-        to: laneY(other) + offset,
-      });
-    }
+  const lanesY = graph.lanes.map((_, index) => laneY(index));
+  return linkSpans.map((span, index) => {
+    const route = linkRoute(geo, index, span, LINK_DOT[span.env], lanesY, shelfLevels);
+    return {
+      id: span.id, tip: span.tip, state: span.state, env: span.env, ...route,
+      path: roundedPath(route.points, ROUTE_RADIUS), outline: outlinePath(route.points, LINK_OUTLINE),
+    };
   });
-  return out;
 });
 
 type Placed = { node: GraphNode; cx: number; cy: number; above: boolean; group: string; big?: boolean };
@@ -393,7 +351,7 @@ const tipOf = nodeTip;
     {#each graph.lanes as lane, index (lane.name)}
       <div class="cg-lane-band" class:on={selectedLane === index} aria-hidden="true"
         style:left={`${bandLeft}px`} style:top={`${laneY(index) - bandAbove}px`} style:width={`${bandWidth}px`}
-        style:height={`${bandAbove + BAND_BELOW + extraOf(index)}px`} style:--lane-hue={hue(index)}></div>
+        style:height={`${bandAbove + belowOf(index) + extraOf(index)}px`} style:--lane-hue={hue(index)}></div>
     {/each}
     <svg width={x.total} height={height} aria-hidden="true">
       <!-- The trunk: done up to Review, then the long dashed way to Sync and Archive above the branches. -->
@@ -421,10 +379,10 @@ const tipOf = nodeTip;
         <circle class={`cg-dot ${pr.state}`} class:selected={on} cx={x.dots[PR]} cy={y} r={on ? 6.5 : pr.state === 'current' ? 5 : 4.5} />
       {/each}
       {#each links as link (link.id)}
-        <path class={`cg-link ${link.state}`} d={`M${link.x} ${link.from}V${link.to}`} />
-        <circle class={`cg-link-end ${link.state}`} cx={link.x} cy={link.from} r="2.5" />
-        <circle class={`cg-link-end ${link.state}`} cx={link.x} cy={link.to} r="2.5" />
-        {#if selected.has(link.id)}<rect class="cg-sel" x={link.x - 5} y={Math.min(link.from, link.to) - 5} width="10" height={Math.abs(link.to - link.from) + 10} />{/if}
+        <path class={`cg-link ${link.state}`} d={link.path} />
+        <circle class={`cg-link-end ${link.state}`} cx={link.stubX} cy={link.fromY} r="2.5" />
+        <circle class={`cg-link-end ${link.state}`} cx={link.stubX} cy={link.toY} r="2.5" />
+        {#if selected.has(link.id)}<path class="cg-sel" d={link.outline} />{/if}
       {/each}
       <!-- The link being made: the dashed preview follows the target or the pointer, in the working look while it starts. -->
       {#if preview}
@@ -460,7 +418,7 @@ const tipOf = nodeTip;
     {/each}
     {#each links as link (link.id)}
       <button type="button" class="cg-link-hit" aria-pressed={selected.has(link.id)} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to link or unlink.`}
-        style:left={`${link.x - 3}px`} style:top={`${Math.min(link.from, link.to) + 6}px`} style:height={`${Math.abs(link.to - link.from) - 12}px`} onclick={() => onPick(link.id)}></button>
+        style:left={`${link.gutterX - 3}px`} style:top={`${Math.min(link.fromShelf, link.toShelf) + 6}px`} style:height={`${Math.abs(link.toShelf - link.fromShelf) - 12}px`} onclick={() => onPick(link.id)}></button>
     {/each}
     {#each graph.related as pr, index (pr.id)}
       {@const y = relatedY(index)}
@@ -527,7 +485,7 @@ const tipOf = nodeTip;
     {#if laneDetail}
       {#each graph.lanes as lane, index (lane.name)}
         {#if openDetails[lane.name]}
-          <div class="cg-lane-detail" use:trackDetail={lane.name} style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + 26}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
+          <div class="cg-lane-detail" use:trackDetail={lane.name} style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + detailTopOf(index)}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
             {@render laneDetail({ lane, index, id: openDetails[lane.name]! })}
           </div>
         {/if}
@@ -606,7 +564,7 @@ const tipOf = nodeTip;
   .cg-related-name { color: var(--muted); font-weight: 400; }
   .cg-track { position: absolute; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; cursor: pointer; }
   .cg-track:hover { color: var(--text); }
-  /* The line between two linked branches: a thin target over it. */
+  /* The line between two linked branches: its vertical gutter segment is the thin target over it. */
   /* 6px wide, 6px apart: two neighbouring lines' targets never cover each other. */
   .cg-link-hit { position: absolute; width: 6px; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .cg-lane:focus-visible, .cg-track:focus-visible, .cg-link-hit:focus-visible { outline: 1px solid var(--primary); }
@@ -617,7 +575,7 @@ const tipOf = nodeTip;
   /* Update Specs is the trunk's slightly bigger step: a larger dot (in the SVG) and a larger, semibold label. */
   .cg-step.above.big { height: 49px; }
   .cg-step.big .cg-label { font-size: 0.6875rem; font-weight: 600; line-height: 14px; }
-  /* The Link column's two dots (Local over K8S) carry their labels beside them, right-aligned against the dot. */
+  /* The Link column's two dots (Local Svc over K8S Svc) carry their labels beside them, right-aligned against the dot. */
   .cg-step.cg-split { flex-direction: row; justify-content: flex-end; align-items: center; min-height: 0; }
   .cg-step.cg-split .cg-label { max-width: none; padding: 0; white-space: nowrap; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
