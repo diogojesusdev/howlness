@@ -1406,25 +1406,43 @@ const kindLabel = $derived(session && !lead && !stage
           {/if}
         </div>
         {#if lead}
-          <span class="hl-lead-badge" title={lead === 'change master'
-            ? 'The change master: it handles everything inside this change and hands what lies outside it to the orchestrator'
-            : 'The orchestrator: it sees the whole workspace and delegates to the change masters and to new sessions'}>
-            <Icon name={lead === 'change master' ? 'target' : 'workflow'} size={13} stroke={2.2} /><span class="hl-lead-text">{lead}</span>
+          <!-- A change master's badge is its title: the role on the first line and the change it drives, small, under it,
+               so the header has no separate name to the right of it. The orchestrator is known by its role alone. The
+               double-click is a shortcut for the pencil beside it, which is the keyboard path to the same rename. -->
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <span class="hl-lead-badge" class:hl-lead-master={lead === 'change master'}
+            title={`${lead === 'change master'
+              ? 'The change master: it handles everything inside this change and hands what lies outside it to the orchestrator'
+              : 'The orchestrator: it sees the whole workspace and delegates to the change masters and to new sessions'}${lead === 'change master' ? ` · ${titleTooltip}` : ''}`}
+            ondblclick={() => { if (lead === 'change master') { renaming = true; renameText = headTitle; } }}>
+            {#if lead === 'change master'}
+              <span class="hl-lead-role"><Icon name="target" size={11} stroke={2.2} /><span class="hl-lead-text">{lead}</span></span>
+              {#if renaming}
+                <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Change name" class="hl-lead-name" />
+              {:else}
+                <span class="hl-lead-change">{headTitle}</span>
+              {/if}
+            {:else}
+              <Icon name="workflow" size={13} stroke={2.2} /><span class="hl-lead-text">{lead}</span>
+            {/if}
           </span>
+          {#if lead === 'change master' && !renaming}
+            <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename: the feature this change master drives" onclick={() => { renaming = true; renameText = headTitle; }} />
+          {/if}
           <!-- What the lead launched folds from this same line; its rows open in the strip under the header. A session
                that is not a lead keeps its groups in the strip. -->
           <LaunchedSessions orchestrator={session} part="toggle" bind:open={launchedOpen} />
         {/if}
         {#if stage}
           <h2 class="hl-stage-heading"><Chip variant="tag" title={session.title}><Icon name="layers" size={12} />{stage}</Chip></h2>
-        {:else if lead === 'orchestrator'}
-          <!-- The orchestrator is known by its role, not by a name: nothing to show and nothing to rename. A change master shows the feature it drives, which it names itself and the user may edit. -->
+        {:else if lead}
+          <!-- A lead is named by its badge, which carries its name: nothing else on this row. -->
         {:else if renaming}
           <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Session name" class="hz-scope-input" />
         {:else}
           {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = lead ? headTitle : session.title; }} title={titleTooltip}>{headTitle}</h2>
-          <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label={lead ? 'Rename: the feature this change master drives' : 'Rename this session'} onclick={() => { renaming = true; renameText = lead ? headTitle : session.title; }} />
+          <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
+          <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />
         {/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
@@ -2035,6 +2053,13 @@ const kindLabel = $derived(session && !lead && !stage
     padding: 2px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
     color: var(--bg); background: var(--lead); border: 1px solid var(--lead);
   }
+  /* A change master's badge carries the change it drives as a second line under the role: two tight lines keep it inside
+     the one-line header (the row does not grow), and the header needs no separate title beside it. */
+  .hl-lead-badge.hl-lead-master { display: inline-grid; justify-items: center; gap: 0; padding: 0 9px; line-height: 1; }
+  .hl-lead-role { display: inline-flex; align-items: center; gap: 5px; }
+  .hl-lead-change { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 0.82em var(--mono); line-height: 1.05; letter-spacing: 0; text-transform: none; color: color-mix(in srgb, var(--bg) 72%, transparent); }
+  /* The rename field takes the change id's place inside the badge: small, so the header barely grows while it is open. */
+  .hl-lead-badge > :global(.hl-lead-name) { width: 20ch; height: 1.7em; padding: 0 4px; font-size: 0.82em; }
   /* Sub-agent and hook context belongs beside the title, rather than with the toolbar actions. */
   .hl-kind-stack { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; }
   :global(.hl-launcher) { flex: none; color: var(--muted); }
@@ -2073,6 +2098,7 @@ const kindLabel = $derived(session && !lead && !stage
   @container chat-head (max-width: 720px) {
     .hl-lead-text { display: none; }
     .hl-lead-badge { padding: 2px 5px; }
+    .hl-lead-badge.hl-lead-master { padding: 0 5px; }
   }
   @container chat-head (max-width: 640px) { .hl-return-context { display: none; } }
   @container chat-head (max-width: 600px) {

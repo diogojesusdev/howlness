@@ -36,6 +36,8 @@ the thing being read get emphasis.
   slow it instead (see `lib/animations.ts`).
 - **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
   header or badge does not repeat it. Drop the chip rather than add a second one.
+- **A lead is named by its badge.** The orchestrator's badge is its role alone; a change master's badge carries the
+  change it drives as a second line under the role, in the same small block — never as a separate title beside it.
 - **A control already says it.** A Start / Stop button makes a "running" or "stopped" label beside it redundant: write
   only the states the control does not (starting, not healthy, unknown). A segmented choice (Local Env / K8S Env) is
   an outlined track with the chosen side filled, never two loose words.
