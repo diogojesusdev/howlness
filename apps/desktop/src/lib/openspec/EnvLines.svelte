@@ -11,6 +11,8 @@ import EnvRunPopover from './EnvRunPopover.svelte';
 import { ENV_STATUS_TEXT as statusText, envServiceLive, envServiceTip, envStateWord } from './envText';
 import LinkAction from './LinkAction.svelte';
 import { clusterResultLabel } from './linkAction';
+import { envRunControls, runbookGenerating } from './repoRunbook';
+import { store } from '../store.svelte';
 import { linkRows, type LinkRow, type LinkTarget } from './linkChoices';
 import type { EnvGroup } from './repoGroups';
 import { shortEnvName } from './repoGroups';
@@ -23,11 +25,15 @@ import { shortEnvName } from './repoGroups';
  * the services used to sit inline on the repo's own line, where a repo with two
  * of them turned that line into a strip of eight glyphs.
  */
-let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all' }: {
+let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all', repo = null, shown = '' }: {
   env: ChangeEnv;
   group: EnvGroup;
   featureEnv?: StageAction | null;
   named?: boolean;
+  /** The repo these services belong to, as the runbook is named: their run controls wait for its runbook. */
+  repo?: string | null;
+  /** The repo's name as the row shows it (the tag subject names it so). */
+  shown?: string;
   /** Each service names itself even when it is the only one of its kind (a repo's own list, where the repo line names the repo, not the service). */
   nameServices?: boolean;
   /** 'services' draws only the services (under the repo's own line); 'links' only the links under them; 'all' both (Other services). */
@@ -188,6 +194,10 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
       {@const live = envServiceLive(service)}
       {@const stateWord = envStateWord(service)}
       {@const children = part === 'all' ? childrenOf(service.name) : []}
+      <!-- You cannot start a service the runbook has not defined: its Start, Stop and Reload wait for the env's runbook
+           and for any draft of it in flight. -->
+      {@const runs = !repo || service.remote
+        || envRunControls(env.hasRunbook(repo, 'local'), runbookGenerating(store.app?.sessions ?? [], { change: env.env?.change ?? '', repo, name: shown, env: 'local' }))}
       <li class="os-env-svc" data-service={service.name} data-status={service.status} data-tip-immediate data-tip={envServiceTip(service)}>
         <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
         {#if !mode}
@@ -213,7 +223,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         {#if service.log}
           <IconButton immediate quiet icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
         {/if}
-        {#if !service.remote}
+        {#if !service.remote && runs}
           {#if live}
             {#if service.canStop}
               <EnvRunPopover {env} services={[service]} action="stop" {shortNames} showReload={false} busy={env.busy === `stop:${service.name}`}

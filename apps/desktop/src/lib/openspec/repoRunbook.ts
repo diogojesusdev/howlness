@@ -89,3 +89,46 @@ function localPrompt(input: RunbookPromptInput): string {
     input.current.trim() ? `Current runbook:\n\n${current}${cut}` : 'There is no runbook for this repo yet.',
   ].join('\n');
 }
+
+/**
+ * Whether a service's run controls (Start, Stop, Reload) are offered: only once the env's runbook exists — it is the
+ * runbook that defines the services — and nothing is drafting a new one right now. You cannot start a service the
+ * runbook has not defined.
+ */
+export function envRunControls(hasRunbook: boolean, generating: boolean): boolean {
+  return hasRunbook && !generating;
+}
+
+/** A session as the rule below reads it: its state and its OpenSpec tag (the subject is optional: the runbook prompt names both). */
+export interface RunbookSessionLike {
+  state: string;
+  title?: string | null;
+  openspec?: { change?: string | null; stage?: string | null; subject?: string | null } | null;
+}
+
+/**
+ * Whether a Runbook session of this change is being written right now (running, or waiting for the user) for one env of
+ * a repo. The session is tagged with the runbook stage; its tag subject (when the stage tags carry one) or its title
+ * says which env and repo it draws up — "Local Env · planning-ui" — and then it only holds back that one's controls.
+ * An unnamed runbook session (a stage session's tag has no subject yet) is treated as drawing up the change's env:
+ * the controls of the whole change wait rather than guess the wrong one is free.
+ */
+export function runbookGenerating(
+  sessions: ReadonlyArray<RunbookSessionLike>,
+  input: { change: string; repo: string; name?: string | null; env: RunbookEnv; stage?: string },
+): boolean {
+  const envWord = ENV_LABEL[input.env].toLowerCase();
+  const repoWord = input.repo.toLowerCase();
+  const nameWord = input.name?.toLowerCase() ?? '';
+  const stage = input.stage ?? 'Runbook';
+  return sessions.some((session) => {
+    if (session.state !== 'running' && session.state !== 'needs') return false;
+    const tag = session.openspec;
+    if (!tag || tag.change !== input.change || tag.stage !== stage) return false;
+    const text = `${tag.subject ?? ''} ${session.title ?? ''}`.trim().toLowerCase();
+    // A stage session's title is only "Runbook · <change>" (its tag has no subject yet): it names no env, so the
+    // change's controls wait rather than guess.
+    if (!text.includes('local env') && !text.includes('k8s env')) return true;
+    return text.includes(envWord) && (text.includes(repoWord) || (!!nameWord && text.includes(nameWord)));
+  });
+}

@@ -92,6 +92,10 @@ the thing being read get emphasis.
   Starting or stopping a service asks in a small popover that names the service and shows the env.json command it runs:
   the popover is the confirmation. The env-wide switch and Start all stay in the OpenSpec progress column, and adding a
   repo or folder sits under the graph, not in its Code header.
+- **A control that needs something not set up yet stays out.** A service's Start, Stop and Reload wait for its
+  environment's runbook (it is what defines the services) and for any draft of that runbook in flight: until then the
+  row shows the sparkle (or its spinner) to draft it, never a button that could not work — you cannot start a service
+  the runbook has not defined.
 - **A graph node's detail adds what the node does not.** Its panel hangs under the row it belongs to, so it never draws
   that row again: the repo's name and its buttons are on the lane box above, and the detail holds only what the box
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it

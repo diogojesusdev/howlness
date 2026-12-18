@@ -18,7 +18,7 @@ import EnvRunPopover from './EnvRunPopover.svelte';
 import { envServiceLive, envServiceTip } from './envText';
 import TextOverlay from './TextOverlay.svelte';
 import K8sRunbookGate from './K8sRunbookGate.svelte';
-import { ENV_LABEL } from './repoRunbook';
+import { ENV_LABEL, envRunControls, runbookGenerating } from './repoRunbook';
 import { KUBERNETES_MCP } from './codeState.svelte';
 import Popover from '../ui/Popover.svelte';
 import Menu from '../ui/Menu.svelte';
@@ -472,7 +472,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         {@render repoHead(target)}
         {#if envShown}
           {@const group = groups.byRepo.get(target.name)}
-          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices />{/if}
+          {#if group}<EnvLines {env} {group} {featureEnv} {mode} {shortNames} nameServices repo={target.repo ?? target.name} shown={nameOf(target)} />{/if}
         {/if}
         <PrLine pr={target.pr} entry={prEntryOf(target, entries)} {prs} label={nameOf(target)} />
       </div>
@@ -488,7 +488,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               </span>
             {/if}
           </div>
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices />{/if}
+          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices repo={repos!.store.repo ?? 'this folder'} shown="this folder" />{/if}
           <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
         </div>
       {/if}
@@ -576,7 +576,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {/if}
       {#if only.show === 'env' || only.show === 'rest'}
         {#if shown && (shown.services.length || shown.links.length)}
-          <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} />
+          <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} repo={target.repo ?? target.name} shown={nameOf(target)} />
         {:else if only.show === 'env'}
           <p class="ws-faint small">{envShown ? 'No service or link of this repo in env.json.' : 'No environment yet: run Local env (in the Apply menu) to describe how this repo runs.'}</p>
         {/if}
@@ -589,12 +589,12 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/snippet}
 
 <!-- One runbook per repo and environment. Not written yet: a sparkle (with a dot) that drafts it with AI; written: the file. -->
-{#snippet runbookButton(repo: string, shown: string, worktree: string | null, which: RunbookEnv)}
+{#snippet runbookButton(repo: string, shown: string, worktree: string | null, which: RunbookEnv, drafting = false)}
   {#if env.hasRunbook(repo, which)}
-    <IconButton immediate quiet icon="file-text" label={`${ENV_LABEL[which]} runbook of ${shown}`} onclick={() => env.openRepoRunbook(repo, worktree, which)} />
+    <IconButton immediate quiet icon="file-text" busy={drafting} label={drafting ? `Drafting the ${ENV_LABEL[which]} runbook of ${shown}…` : `${ENV_LABEL[which]} runbook of ${shown}`} onclick={() => env.openRepoRunbook(repo, worktree, which)} />
   {:else}
-    <IconButton immediate quiet class="os-runbook-missing" icon="sparkles" label={`No ${ENV_LABEL[which]} runbook of ${shown} yet: draft it with AI`} onclick={() => void generateRunbook(repo, worktree, which)}>
-      <span class="os-runbook-dot" aria-hidden="true"></span>
+    <IconButton immediate quiet class="os-runbook-missing" icon="sparkles" busy={drafting} label={drafting ? `Drafting the ${ENV_LABEL[which]} runbook of ${shown}…` : `No ${ENV_LABEL[which]} runbook of ${shown} yet: draft it with AI`} onclick={() => void generateRunbook(repo, worktree, which)}>
+      {#if !drafting}<span class="os-runbook-dot" aria-hidden="true"></span>{/if}
     </IconButton>
   {/if}
 {/snippet}
@@ -605,17 +605,23 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {@const services = group?.services ?? []}
   {@const local = services.filter((service) => !service.remote)}
   {@const remote = services.filter((service) => service.remote)}
-  {@const start = local.filter((service) => !envServiceLive(service) && service.canStart)}
-  {@const stop = local.filter((service) => (envServiceLive(service) && service.canStop) || !!service.stale)}
   {@const repo = target.repo ?? target.name}
   {@const worktree = target.dir ?? target.worktree}
   {@const shown = nameOf(target)}
+  {@const sessions = store.app?.sessions ?? []}
+  {@const localDrafting = runbookGenerating(sessions, { change, repo, name: shown, env: 'local' })}
+  {@const k8sDrafting = runbookGenerating(sessions, { change, repo, name: shown, env: 'k8s' })}
+  <!-- You cannot start a service the runbook has not defined: Start and Stop wait for the env's runbook, and for
+       any draft of it in flight (its session is the sparkle's spinner). -->
+  {@const localRuns = envRunControls(env.hasRunbook(repo, 'local'), localDrafting)}
+  {@const start = localRuns ? local.filter((service) => !envServiceLive(service) && service.canStart) : []}
+  {@const stop = localRuns ? local.filter((service) => (envServiceLive(service) && service.canStop) || !!service.stale) : []}
   <div class="os-repo-envs">
     <div class="os-repo-envrow" data-env="local">
       <span class="os-repo-envkind"><Icon name="laptop" size={11} />Local</span>
       {@render laneEnvSvcs(local)}
       <span class="os-repo-envctl">
-        {@render runbookButton(repo, shown, worktree, 'local')}
+        {@render runbookButton(repo, shown, worktree, 'local', localDrafting)}
         {#if start.length}
           <EnvRunPopover env={env} services={start} action="start" {shortNames} heading={`Local Env · ${shown}`}
             busy={start.some((service) => env.busy === `start:${service.name}`)}
@@ -632,7 +638,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       <span class="os-repo-envkind"><Icon name="globe" size={11} />K8S</span>
       {@render laneEnvSvcs(remote)}
       <span class="os-repo-envctl">
-        {@render runbookButton(repo, shown, worktree, 'k8s')}
+        {@render runbookButton(repo, shown, worktree, 'k8s', k8sDrafting)}
       </span>
     </div>
   </div>
