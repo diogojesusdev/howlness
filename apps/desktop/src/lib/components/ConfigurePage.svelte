@@ -105,7 +105,7 @@ onMount(() => {
 
 <div class="hl-scroll configure" style="padding:8px 10px;width:100%;box-sizing:border-box;display:grid;gap:6px;max-width:1280px;margin:0 auto;align-content:start">
   <header class="configure-head">
-    <h2><Icon name="wrench" size={16} /> Configure</h2>
+    <h2><Icon name="wrench" size={16} /> Capabilities</h2>
     <span class="ws-faint small configure-sub" title="Skills, personas, MCP servers and CLI tools that sessions can use. Changes apply to new sessions; a workspace can override any of them in its Workspace settings → Capabilities.">What sessions can use. Changes apply to new sessions; a workspace can override them in Workspace settings → Capabilities.</span>
     <span class="configure-spacer"></span>
     {#if copilotMode && cli?.available}

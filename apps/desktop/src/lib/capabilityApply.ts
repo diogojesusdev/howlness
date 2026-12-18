@@ -15,7 +15,7 @@ export async function applyCapability(change: CapabilityChange & { scopeId?: str
   const { target, name, state } = change;
   const scope = change.scopeId ? store.scope(change.scopeId) : null;
   const level = capabilityLevel(change, change.scopeId);
-  const here = level === 'workspace' ? ` for ${scope?.label ?? 'this workspace'}` : ' in Configure';
+  const here = level === 'workspace' ? ` for ${scope?.label ?? 'this workspace'}` : ' in Capabilities';
 
   if (target === 'cli' && state === 'installed') {
     const result = await installCliTool(name);

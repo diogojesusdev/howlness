@@ -183,7 +183,7 @@ describe('opt-in built-in skills', () => {
     for (const name of ['kubernetes', 'aws', 'github']) {
       const text = readSkillText(name);
       expect(text).toMatch(/read-only/);
-      expect(text).toMatch(/Customize → CLI tools/);
+      expect(text).toMatch(/Capabilities → CLI tools/);
       expect(text.length).toBeLessThan(4500);
     }
   });

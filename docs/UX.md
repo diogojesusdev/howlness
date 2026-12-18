@@ -13,7 +13,8 @@ When you get a UI correction from the user that is not covered here, add it as a
   tab in the `SideDock`, not a new column; a new popup is a `Menu` or `Popover`; a new list row looks like the rail's
   rows. A second way of doing the same job is a bug, even if it looks good on its own.
 - **Same thing, same name, same icon, everywhere.** If Source control calls it the Code repo, so does OpenSpec. Reuse
-  the semantic icon from `lib/icons.ts` for the same action across screens.
+  the semantic icon from `lib/icons.ts` for the same action across screens. The app-wide page and the workspace tab
+  are both called Capabilities; distinguish them by context, not by a second name.
 - **A fact about a pull request is shown wherever that pull request is.** A merge conflict (or a failing check, or a
   change request) is not only in the panel the user happened to open: the OpenSpec column's PR line, the Related PRs
   row and the Source control column each say it, with the same word ("Conflicts"). The most blocking one leads the next

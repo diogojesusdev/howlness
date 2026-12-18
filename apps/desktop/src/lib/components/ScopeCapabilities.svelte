@@ -1,9 +1,9 @@
 <script lang="ts">
 /**
  * The workspace's own Capabilities tab: every skill, agent, MCP server and CLI tool a session here can use, with what
- * Configure says and what this workspace says. A row is switched here or left to Configure, and the reset arrow next to
+ * the app-wide Capabilities say and what this workspace says. A row is switched here or left to the app-wide Capabilities, and the reset arrow next to
  * the controls drops the override again. Only the exception is written out: an overridden row carries an "Overrides global" chip
- * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in Configure: one place
+ * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in the app-wide Capabilities: one place
  * creates a resource, this page only decides what this workspace may use.
  */
 import type { CliToolMode, CopilotCliResource, CopilotCliResources, ScopeCapabilityRow, ScopeCliCapabilityRow } from '@howlness/protocol';
@@ -80,7 +80,7 @@ $effect(() => {
 });
 
 /**
- * On the Copilot backend, Skills and MCP list what the Copilot CLI itself reports, in the groups Configure shows (Personal,
+ * On the Copilot backend, Skills and MCP list what the Copilot CLI itself reports, in the groups the app-wide Capabilities show (Personal,
  * Workspace, each plugin, built in), read for this workspace's folder. A session there starts with that list as the CLI
  * keeps it, so those rows show the app-wide state; howlness's own scan of ~/.copilot would show the same entries twice.
  */
@@ -103,7 +103,7 @@ $effect(() => {
   return () => { live = false; };
 });
 
-/** The same source tabs Configure shows, in the same order and words, so a row is recognisable in both places. */
+/** The same source tabs the app-wide Capabilities show, in the same order and words, so a row is recognisable in both places. */
 const ownSource = (row: ScopeCapabilityRow): SourceTab => sourceOf({ origin: row.origin, howlness: row.howlness });
 const cliSource = (row: CopilotCliResource): SourceTab => sourceOf({ origin: 'copilot', group: row.group });
 const originLabel = (row: ScopeCapabilityRow) => ownSource(row).label;
@@ -174,7 +174,7 @@ function unfilteredCli(): CopilotCliResource[] {
   return section === 'skills' ? cliInventory.skills : section === 'mcp' ? cliInventory.mcp : [];
 }
 
-/** What one section overrides, unfiltered: the ids its "Reset" button sends back to Configure. */
+/** What one section overrides, unfiltered: the ids its "Reset" button sends back to the app-wide Capabilities. */
 function overridesOf(id: Section): string[] {
   if (!caps) return [];
   if (id === 'cli') return caps.cli.filter((tool) => tool.overrideMode).map((tool) => tool.id);
@@ -246,8 +246,8 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
         <Icon name="sliders" size={12} /> {overrideCount} changed here
       </Button>
     {/if}
-    <span class="ws-faint small caps-sub" title={`What sessions in ${scope?.label ?? 'this workspace'} may use: every row follows Configure until this workspace changes it, and a change here reaches no other workspace.`}>
-      What sessions in {scope?.label ?? 'this workspace'} may use: every row follows Configure until it is changed here.
+    <span class="ws-faint small caps-sub" title={`What sessions in ${scope?.label ?? 'this workspace'} may use: every row follows the app-wide Capabilities until this workspace changes it, and a change here reaches no other workspace.`}>
+      What sessions in {scope?.label ?? 'this workspace'} may use: every row follows the app-wide Capabilities until it is changed here.
     </span>
   </header>
 
@@ -266,15 +266,15 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     </div>
     <ResourceFilter bind:value={query} noun={noun} />
     <span class="caps-actions">
-      <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section)}>Manage in Configure</Button>
+      <Button size="sm" icon="wrench" onclick={() => store.openCustomize(section)}>Manage in Capabilities</Button>
       {#if caps && overridesOf(section).length > 0}
         <Button size="sm" icon="rotate-cw" busy={resetting === section} disabled={!!resetting} onclick={() => void resetSection(section)}
-          title={`Follow Configure again for every ${noun === 'CLI tools' ? 'CLI tool' : noun === 'MCP servers' ? 'MCP server' : noun.slice(0, -1)} this workspace changes`}>
+          title={`Follow the app-wide Capabilities again for every ${noun === 'CLI tools' ? 'CLI tool' : noun === 'MCP servers' ? 'MCP server' : noun.slice(0, -1)} this workspace changes`}>
           Reset {SECTIONS.find((entry) => entry.id === section)?.label} ({overridesOf(section).length})
         </Button>
       {/if}
       {#if caps && overrideCount > overridesOf(section).length}
-        <Button size="sm" busy={store.scopeCapabilitiesBusy} onclick={() => void store.resetScopeCapabilities(scopeId)} title="Follow Configure again for every capability in this workspace, in every tab">Reset all ({overrideCount})</Button>
+        <Button size="sm" busy={store.scopeCapabilitiesBusy} onclick={() => void store.resetScopeCapabilities(scopeId)} title="Follow the app-wide Capabilities again for every capability in this workspace, in every tab">Reset all ({overrideCount})</Button>
       {/if}
     </span>
   </div>
@@ -284,10 +284,10 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
   {:else if section === 'cli'}
     <div class="rg">
       {#each toolsKept() as tool (tool.id)}
-        <ResourceItem name={tool.name} changed={!!tool.overrideMode} desc={`Configure: ${modeWord(tool.inheritedMode)} by default${identityNote(tool)}`} title={`Configure: ${modeWord(tool.inheritedMode)} by default${identityNote(tool)}`}>
+        <ResourceItem name={tool.name} changed={!!tool.overrideMode} desc={`Capabilities: ${modeWord(tool.inheritedMode)} by default${identityNote(tool)}`} title={`Capabilities: ${modeWord(tool.inheritedMode)} by default${identityNote(tool)}`}>
           {#snippet badges()}
             {#if !tool.installed}<span class="ri-badge warn">not installed</span>{/if}
-            {#if tool.overrideMode}<span class="ri-badge edited" title={`Overrides global (Configure: ${modeWord(tool.inheritedMode)})`}>overrides global</span>{/if}
+            {#if tool.overrideMode}<span class="ri-badge edited" title={`Overrides global (Capabilities: ${modeWord(tool.inheritedMode)})`}>overrides global</span>{/if}
           {/snippet}
           {#snippet actions()}
             <div class="caps-seg" role="radiogroup" aria-label={`${tool.name} access in this workspace`} data-testid={`cap-cli-${tool.id}`}>
@@ -299,7 +299,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
             </div>
             <span class="caps-slot">
               {#if tool.overrideMode}
-                <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
+                <IconButton icon="rotate-cw" size="sm" label={`Follow the app-wide Capabilities again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
               {/if}
             </span>
           {/snippet}
@@ -307,7 +307,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
       {/each}
     </div>
     {#if filtering && shown === 0}<p class="ws-faint small">{changedOnly && !query.trim() ? 'This workspace changes no CLI tool.' : `No CLI tool matches “${query.trim()}”.`}</p>{/if}
-    <p class="ws-faint small caps-foot" title="A mode is enforced on every command a session here runs, whatever its approvals. Installing a tool and the account it uses are app-wide: Configure → CLI tools.">A mode (• marks the default) is enforced on every command, whatever the approvals. Installing and accounts are app-wide: Configure → CLI tools.</p>
+    <p class="ws-faint small caps-foot" title="A mode is enforced on every command a session here runs, whatever its approvals. Installing a tool and the account it uses are app-wide: Capabilities → CLI tools.">A mode (• marks the default) is enforced on every command, whatever the approvals. Installing and accounts are app-wide: Capabilities → CLI tools.</p>
   {:else}
     <ResourceTabs {tabs} active={activeId} {filtering} label="Where these come from" onpick={(id) => (origin = id)} />
     {#if cliInventory?.error && (section === 'skills' || section === 'mcp')}
@@ -317,7 +317,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
       <p class="ws-faint small caps-foot" title={section === 'mcp'
         ? 'Listed by the Copilot CLI for this folder. One Copilot CLI serves every workspace, so a server switched off here keeps running; its tools are refused in this workspace\'s sessions. A server the CLI has off can only be switched on app-wide.'
         : 'Listed by the Copilot CLI for this folder. One Copilot CLI serves every workspace, so a skill switched off here stays listed to the agent; its sessions are told not to use it. A skill the CLI has off can only be switched on app-wide.'}>
-        {section === 'mcp' ? 'Off here refuses the server\'s tools in this workspace.' : 'Off here tells this workspace\'s sessions not to use the skill (the CLI still lists it).'} What the CLI has off is switched on app-wide: Configure → Copilot CLI.
+        {section === 'mcp' ? 'Off here refuses the server\'s tools in this workspace.' : 'Off here tells this workspace\'s sessions not to use the skill (the CLI still lists it).'} What the CLI has off is switched on app-wide: Capabilities → Copilot CLI.
       </p>
       {@const off = offHere(section)}
       <div class="rg">
@@ -331,7 +331,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
             {#snippet actions()}
               <div class="caps-seg" role="radiogroup" aria-label={`${row.name} in this workspace`} data-testid={`cap-cli-${section}-${row.name}`}>
                 <Button size="sm" variant={on ? 'primary' : 'default'} class="caps-choice" pressed={on} disabled={!row.enabled} role="radio" aria-checked={on}
-                  title={row.enabled ? 'Follow the Copilot CLI: on' : 'Off in the Copilot CLI: switch it on app-wide in Configure → Copilot CLI'}
+                  title={row.enabled ? 'Follow the Copilot CLI: on' : 'Off in the Copilot CLI: switch it on app-wide in Capabilities → Copilot CLI'}
                   onclick={() => void setCliRow(row.name, null)}>On</Button>
                 <Button size="sm" variant={!on ? 'primary' : 'default'} class="caps-choice" pressed={!on} disabled={!row.enabled} role="radio" aria-checked={!on}
                   title={section === 'mcp' ? 'Refuse its tools in this workspace' : 'Tell this workspace\'s sessions not to use it'}
@@ -362,7 +362,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           {#each split.openspec as row (row.id)}{@render capRow(row)}{/each}
         </div>
       {/if}
-      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Hooks start off. Turn one on here or follow Configure. Changes apply at the next trigger in this workspace.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
+      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Hooks start off. Turn one on here or follow the app-wide Capabilities. Changes apply at the next trigger in this workspace.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
     {/if}
     {#if empty && cliLoading}
       <Card><span class="ws-faint small"><Spinner size={12} /> Asking the Copilot CLI…</span></Card>
@@ -378,14 +378,14 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
   <ResourceItem name={row.label ?? row.id} desc={row.description ?? ''} off={row.effective === 'off'} changed={!!row.override}
     title={[row.description, fixed(row) ? 'The Copilot CLI\'s own list: its switch is app-wide.' : ''].filter(Boolean).join('\n') || undefined}>
     {#snippet badges()}
-      {#if row.override}<span class="ri-badge edited" title={`Overrides global (Configure: ${row.inherited})`}>overrides global</span>{/if}
+      {#if row.override}<span class="ri-badge edited" title={`Overrides global (Capabilities: ${row.inherited})`}>overrides global</span>{/if}
       {#if row.kind === 'mcp' && row.trusted === false && row.effective === 'off'}<span class="ri-badge warn" title="Turning it on trusts it: howlness will run its program for this workspace's sessions.">trusts on enable</span>{/if}
       {#if row.kind === 'skill' && row.origin === 'builtin' && row.effective === 'off'}<span class="ri-badge" title="A stage session that names this skill in this workspace will not get it.">stages skip it</span>{/if}
     {/snippet}
     {#snippet actions()}
       <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
         {#if row.kind === 'hook'}
-          <IconButton icon="pencil" size="sm" label="Open the hook in Configure" onclick={() => store.openSettings('app', 'hooks', row.id)} />
+          <IconButton icon="pencil" size="sm" label="Open the hook in Capabilities" onclick={() => store.openSettings('app', 'hooks', row.id)} />
         {:else}
           <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
         {/if}
@@ -400,7 +400,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
       </span>
       <span class="caps-slot">
         {#if row.override}
-          <IconButton icon="rotate-cw" size="sm" label={`Follow Configure again (${row.inherited})`} onclick={() => void setRow(row, null)} />
+          <IconButton icon="rotate-cw" size="sm" label={`Follow the app-wide Capabilities again (${row.inherited})`} onclick={() => void setRow(row, null)} />
         {/if}
       </span>
     {/snippet}

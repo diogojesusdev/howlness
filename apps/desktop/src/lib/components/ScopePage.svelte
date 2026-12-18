@@ -381,7 +381,7 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   if (!scope?.internal) {
     add({
       id: 'settings', label: 'Workspace settings', icon: 'sliders',
-      description: scope?.openspec ? 'Per-stage models, the OpenSpec version, and the capabilities this workspace\'s sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against Configure',
+      description: scope?.openspec ? 'Per-stage models, the OpenSpec version, and the capabilities this workspace\'s sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against the app-wide Capabilities',
       badges: [
         ...count(capabilityBadge, 'Capabilities this workspace switched for itself'),
         ...(scope?.openspec && updateAvailable ? [{ text: '↑', title: 'An OpenSpec update is available', tone: 'warn' }] : []),

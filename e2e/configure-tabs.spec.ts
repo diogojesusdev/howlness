@@ -36,7 +36,7 @@ test('configuration source tabs look interactive and switch sources', async ({ p
   await page.route('**/api/mcp-presets', (route) => route.fulfill({ json: { presets: [] } }));
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
 
   for (const [section, source, item] of [
     ['Skills', 'Skills source', 'skill'],
@@ -69,7 +69,7 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
   await page.getByRole('tab', { name: /^Agentic hooks/ }).click();
 
   const list = page.getByRole('region', { name: 'Agentic hooks', exact: true });

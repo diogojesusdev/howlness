@@ -17,7 +17,7 @@ import Button from '../../ui/Button.svelte';
     if (target.kind === 'pr') return `${target.repo}#${target.number}`;
     if (target.kind === 'jira') return target.key;
     if (target.kind === 'task') return `task ${target.id}`;
-    if (target.kind === 'settings') return `${target.level === 'app' ? 'Configure' : 'Workspace settings'} → ${target.section}${target.name ? ` → ${target.name}` : ''}`;
+    if (target.kind === 'settings') return `${target.level === 'app' ? 'Capabilities' : 'Workspace settings'} → ${target.section}${target.name ? ` → ${target.name}` : ''}`;
     return `change ${target.id}`;
   }
 </script>

@@ -35,7 +35,7 @@ export async function mockCopilotSources(page: Page): Promise<void> {
  * "Import from Copilot" (it reads those resources in place).
  */
 export async function checkCopilotSourceTabs(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
   for (const [section, tablist, filter, empty, kind] of [
     ['Skills', 'Skills source', 'Filter skills', 'No skill matches', 'skill'],
     ['MCP servers', 'MCP server source', 'Filter MCP servers', 'No MCP server matches', 'server'],

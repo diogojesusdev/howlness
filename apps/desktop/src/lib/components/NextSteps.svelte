@@ -175,7 +175,7 @@ async function runSelected() {
         {#if plan.effect?.type === 'capability'}
           {@const place = CAPABILITY_SECTION[plan.effect.target]}
           <div class="hl-next-more">
-            <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Customize</Button>
+            <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Capabilities</Button>
           </div>
         {/if}
       {/snippet}

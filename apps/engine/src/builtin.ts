@@ -432,7 +432,7 @@ const OPENSPEC_HUMAN_SUMMARY_DESCRIPTION = 'Summarize an OpenSpec change into on
   + 'Use when asked for an OpenSpec summary or to make a change easier to read.';
 const KUBERNETES_SKILL = `# Kubernetes with kubectl
 
-Use the \`kubectl\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Customize → CLI tools). Read-only refuses anything that changes the cluster and anything that prints secret values; read/write still asks for approval like any command.
+Use the \`kubectl\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Capabilities → CLI tools). Read-only refuses anything that changes the cluster and anything that prints secret values; read/write still asks for approval like any command.
 
 ## Explore cheaply
 
@@ -459,7 +459,7 @@ Read the refusal. If the CLI is off or read-only and the task needs more, do not
 
 const AWS_SKILL = `# AWS with the aws CLI
 
-Use the \`aws\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Customize → CLI tools). Read-only allows \`describe-\`, \`list-\`, \`get-\` style calls and refuses anything that changes a resource or prints secret values; read/write still asks for approval like any command.
+Use the \`aws\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Capabilities → CLI tools). Read-only allows \`describe-\`, \`list-\`, \`get-\` style calls and refuses anything that changes a resource or prints secret values; read/write still asks for approval like any command.
 
 ## Explore cheaply
 
@@ -484,7 +484,7 @@ Do not look for a way around it. Say which command you need and why, and call \`
 
 const GITHUB_SKILL = `# GitHub with the gh CLI
 
-Use the \`gh\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Customize → CLI tools). Read-only allows \`view\`, \`list\`, \`status\`, \`diff\`, \`checks\` and \`gh api\` GET calls, and refuses everything that creates, edits, merges, comments or pushes; read/write still asks for approval like any command.
+Use the \`gh\` CLI from the shell. Howlness lets the user set it to **off**, **read-only** or **read/write** (Capabilities → CLI tools). Read-only allows \`view\`, \`list\`, \`status\`, \`diff\`, \`checks\` and \`gh api\` GET calls, and refuses everything that creates, edits, merges, comments or pushes; read/write still asks for approval like any command.
 
 ## Explore cheaply
 

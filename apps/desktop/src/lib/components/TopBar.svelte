@@ -79,8 +79,8 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     {#if store.runningCount > 0}
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
-    <Button quiet class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Configure skills, personas, MCP servers and agentic hooks">
-      <Icon name="wrench" size={15} />Customize
+    <Button quiet class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Manage capabilities: skills, personas, MCP servers and agentic hooks">
+      <Icon name="wrench" size={15} />Capabilities
     </Button>
     <Button quiet class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title="Settings">
       <Icon name="settings" size={15} />Settings

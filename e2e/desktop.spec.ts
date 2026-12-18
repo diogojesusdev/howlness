@@ -205,7 +205,7 @@ test('configuration source tabs work in the desktop window', async ({}, testInfo
   await page.route((url) => url.pathname === '/api/agents', (route) => route.fulfill({ json: { agents: personas } }));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
-  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
   // An agent file is a persona in howlness, and its list is one row of source tabs (5dc325cf).
   await page.getByRole('tab', { name: /^Personas/ }).click();
   const tabs = page.getByRole('tablist', { name: 'Personas source' });

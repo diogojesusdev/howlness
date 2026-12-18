@@ -194,7 +194,7 @@ const linkTo = (by: OffBy | SettingsLevel | undefined, kind: 'skill' | 'mcp' | '
 /** Why an entry is off and where to switch it, in one clause the agent can pass on to the user. */
 function whyOff(by: OffBy | undefined, kind: 'skill' | 'mcp', name: string): string {
   if (by === 'workspace') return `switched off in this workspace; switch it on: ${linkTo(by, kind, name)}`;
-  return `switched off app-wide in Configure; switch it on: ${linkTo(by, kind, name)}`;
+  return `switched off app-wide in Capabilities; switch it on: ${linkTo(by, kind, name)}`;
 }
 
 /** How a session moves between the identities it may use, per kind; said only when more than one is allowed. */
@@ -235,8 +235,8 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
   const on = snapshot.skills.length - off.length;
   const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : 'off'}`).join(', ');
   const where = snapshot.scopeId
-    ? 'the user can change them in Configure (app-wide) or in this workspace\'s Workspace settings → Capabilities at any time'
-    : 'the user can change them in Configure at any time';
+    ? 'the user can change them in the app-wide Capabilities or in this workspace\'s Workspace settings → Capabilities at any time'
+    : 'the user can change them in the app-wide Capabilities at any time';
   return [
     `Capabilities when this session started (call list_capabilities for the current state; ${where}):`,
     `- CLI tools in your shell: ${cli}. Off refuses the command, read-only refuses any command that changes something.`,

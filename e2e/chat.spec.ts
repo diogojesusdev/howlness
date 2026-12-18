@@ -1180,7 +1180,7 @@ test('quotes a message as one chip in the prompt and sends its text to the agent
 
 test('sets what sessions may do with each CLI tool', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
   await page.getByRole('tab', { name: /CLI tools/ }).click();
   const group = page.getByRole('radiogroup', { name: 'kubectl access for sessions' });
   await expect(group).toBeVisible({ timeout: 45_000 });
@@ -1190,7 +1190,7 @@ test('sets what sessions may do with each CLI tool', async ({ page }) => {
   await group.getByRole('radio', { name: 'Off' }).click();
   await expect(group.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
   await page.reload();
-  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
   await page.getByRole('tab', { name: /CLI tools/ }).click();
   await expect(page.getByRole('radiogroup', { name: 'kubectl access for sessions' }).getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true', { timeout: 45_000 });
   await page.getByRole('radiogroup', { name: 'kubectl access for sessions' }).getByRole('radio', { name: /Read-only/ }).click();
