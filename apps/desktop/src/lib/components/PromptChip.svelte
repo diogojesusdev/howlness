@@ -1,8 +1,10 @@
 <script lang="ts">
 /**
- * One inline reference drawn as a chip: the type icon and a label, a warning look when the target is gone, and a hover
- * card with the details (full path, size, title, status, a thumbnail for pictures). The composer puts it inside the
- * prompt text; the thread draws the same chip for what the user sent. Clicking opens the target where that makes sense.
+ * One inline reference drawn as a chip: the type icon (or the picture itself, for a picture attachment) and a label, a
+ * warning look when the target is gone, and a hover card with the details (full path, size, title, status, a larger
+ * thumbnail for pictures). The composer puts it inside the prompt text; the thread draws the same chip for what the
+ * user sent. Clicking opens the target where that makes sense. An editable chip (one the editor passes `onremove` to)
+ * shows a small × on hover that takes the reference out of the prompt; a sent one has none.
  */
 import type { PromptRef } from '@howlness/protocol';
 import { parseQuote, refFallbackLabel } from '@howlness/protocol';
@@ -16,7 +18,7 @@ import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import StateMark from './StateMark.svelte';
 
-let { ref, scope, onopen }: { ref: PromptRef; scope: RefScope; onopen?: () => void } = $props();
+let { ref, scope, onopen, onremove }: { ref: PromptRef; scope: RefScope; onopen?: () => void; /** Editable chips only: what the × does (take the reference out of the prompt). */ onremove?: () => void } = $props();
 
 const info = $derived(refInfo.info(scope, ref));
 // A session chip follows the live session: its title and its status mark, as the session list shows them.
@@ -91,14 +93,23 @@ function open(event: MouseEvent) {
 }
 </script>
 
-<span bind:this={el} class="hl-pref" class:is-broken={broken} class:is-open={clickable} data-ref-kind={ref.kind}
+<span bind:this={el} class="hl-pref" class:is-broken={broken} class:is-open={clickable} class:can-remove={!!onremove} data-ref-kind={ref.kind}
   role="presentation" onmouseenter={enter} onmouseleave={leaveSoon} onmousedown={leave} onclick={open}>
   {#if live && mark}
     <StateMark state={mark} seed={live.id} approval={awaitsApproval(live)} title={MARK_TEXT[mark]} />
+  {:else if attachment?.kind === 'image'}
+    <img class="hl-pref-pic" src={api.attachmentUrl(attachment.id)} alt="" draggable="false" loading="lazy" />
   {:else}
     <Icon name={broken ? 'triangle-alert' : icon} size={12} />
   {/if}
   <span class="hl-pref-label">{label}</span>
+  {#if onremove}
+    <button type="button" class="hl-pref-x" aria-label={`Remove the reference to ${label}`}
+      onmousedown={(event) => { event.preventDefault(); event.stopPropagation(); }}
+      onclick={(event) => { event.preventDefault(); event.stopPropagation(); onremove(); }}>
+      <Icon name="x" size={10} />
+    </button>
+  {/if}
 </span>
 
 {#if card}
@@ -139,6 +150,17 @@ function open(event: MouseEvent) {
   .hl-pref.is-broken { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
   .hl-pref.is-broken :global(svg) { color: var(--warn); }
   .hl-pref.is-broken .hl-pref-label { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--warn) 70%, transparent); }
+  .hl-pref-pic { flex: none; display: block; height: 1.5em; width: auto; max-width: 4.5em; object-fit: cover; border: 1px solid var(--border); border-radius: 2px; }
+  /* Quiet at rest: the × keeps its small place (so the chip never jumps under the pointer) but only shows on hover
+     or when it has the keyboard focus. Its padding pays for the room, so the chip reads the same at rest. */
+  .hl-pref.can-remove { padding-right: 1px; }
+  .hl-pref-x {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 1px; padding: 0;
+    border: 0; background: none; color: var(--muted); opacity: 0; cursor: pointer;
+  }
+  .hl-pref:hover .hl-pref-x, .hl-pref:focus-within .hl-pref-x { opacity: 1; }
+  .hl-pref .hl-pref-x :global(svg) { color: inherit; }
+  .hl-pref-x:hover { color: var(--error); }
   .hl-pref-card {
     position: fixed; z-index: 90; width: 320px; max-width: calc(100vw - 16px); padding: 8px 10px;
     background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 45%, transparent);

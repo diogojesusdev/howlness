@@ -1142,6 +1142,8 @@ test('references files and numbered attachments inline in the prompt', async ({ 
   await pasteFiles(page, '.ws-composer [data-prompt-editor]', [{ name: 'shot.png', type: 'image/png', base64: PICTURE_BASE64 }]);
   await expect(editor.locator('[data-token="⟦att:1⟧"]')).toHaveCount(1);
   await expect(page.locator('.ws-composer .att-num')).toHaveText('#1');
+  // The inline chip shows the picture itself, so a paste is recognised in the prompt too.
+  await expect(editor.locator('.hl-pref[data-ref-kind="att"] .hl-pref-pic')).toHaveCount(1);
 
   // Backspace right after a chip gives its token text back to edit (the first one removes the space the chip came with).
   await page.keyboard.press('Backspace');
@@ -1153,6 +1155,11 @@ test('references files and numbered attachments inline in the prompt', async ({ 
   await editor.fill('See ⟦file:missing-file.txt⟧ please.');
   await expect(editor.locator('[data-token="⟦file:missing-file.txt⟧"]')).toHaveCount(1);
   await expect(editor.locator('.hl-pref.is-broken')).toHaveCount(1);
+
+  // Hovering a chip shows its ×, which takes the reference out of the prompt.
+  await editor.locator('.hl-pref.is-broken').hover();
+  await editor.locator('.hl-pref.is-broken .hl-pref-x').click();
+  await expect(editor.locator('.hl-pref.is-broken')).toHaveCount(0);
 });
 
 test('quotes a message as one chip in the prompt and sends its text to the agent', async ({ page }) => {

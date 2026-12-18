@@ -113,6 +113,16 @@ export function dropAttachmentRefs(text: string, number: number): string {
   return out.replace(/ {2,}/g, ' ');
 }
 
+/**
+ * The range to cut when a chip at [start, end) is removed with its ×: the token, and the space on one side when the
+ * chip sat between spaces (or ended a text that had one before it), so the sentence is left without a double space.
+ */
+export function chipRemoval(text: string, start: number, end: number): { start: number; end: number } {
+  if (start > 0 && text[start - 1] === ' ' && (end >= text.length || text[end] === ' ')) return { start: start - 1, end };
+  if (start === 0 && text[end] === ' ') return { start, end: end + 1 };
+  return { start, end };
+}
+
 /** The numbers of the attachments a prompt mentions. */
 export function mentionedAttachments(text: string): number[] {
   const found = new Set<number>();

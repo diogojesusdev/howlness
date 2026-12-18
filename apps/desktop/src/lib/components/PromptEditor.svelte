@@ -11,7 +11,7 @@
  */
 import { mount, unmount, untrack } from 'svelte';
 import { parsePrompt, refToken, type PromptRef, type RefCandidate } from '@howlness/protocol';
-import { applyRef, insertToken, linkSessionIds, triggerAt, type Trigger } from '../promptRefs';
+import { applyRef, chipRemoval, insertToken, linkSessionIds, triggerAt, type Trigger } from '../promptRefs';
 import { store } from '../store.svelte';
 import { refInfo, type RefScope } from '../refInfo.svelte';
 import { bestIndex, loadCandidates, quietCandidates } from '../refSuggest';
@@ -161,8 +161,20 @@ function chipHost(token: string, ref: PromptRef): HTMLElement {
   host.className = 'hl-pref-host';
   host.contentEditable = 'false';
   host.dataset.token = token;
-  mounted.set(host, mount(PromptChip, { target: host, props: { ref, scope: chipScope } }));
+  mounted.set(host, mount(PromptChip, { target: host, props: { ref, scope: chipScope, onremove: () => removeChip(host) } }));
   return host;
+}
+
+/** The chip's ×: its token goes out of the text (and with it the chip), with nothing left of the space that held it. */
+function removeChip(host: HTMLElement) {
+  if (!root || !host.isConnected) return;
+  const index = [...root.childNodes].indexOf(host);
+  if (index < 0) return;
+  const start = offsetOf(root, index);
+  const range = chipRemoval(lastValue, start, start + (host.dataset.token ?? '').length);
+  replaceRange(range.start, range.end, '', range.start, true);
+  root.focus();
+  setCaret(Math.min(range.start, lastValue.length));
 }
 
 /** Draws `text` (chips for its references) and puts the caret at `caret` when given. Open upload spots stay where they were. */
@@ -422,6 +434,8 @@ function pick(candidate: RefCandidate) {
 
 function keydown(event: KeyboardEvent) {
   if (composing || event.isComposing) return;
+  // A key on something inside the box that is not the text itself (a chip's ×) behaves as that control says.
+  if (event.target !== root) return;
   if (open) {
     const count = items.length;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

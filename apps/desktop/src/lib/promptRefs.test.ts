@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { refToken } from '@howlness/protocol';
-import { applyRef, dropAttachmentRefs, insertToken, linkSessionIds, mentionedAttachments, narrowQuery, triggerAt } from './promptRefs';
+import { applyRef, chipRemoval, dropAttachmentRefs, insertToken, linkSessionIds, mentionedAttachments, narrowQuery, triggerAt } from './promptRefs';
 
 describe('pasted session ids', () => {
   const known = '9580f093-ae4f-4f7c-8415-3a73ee328e3c';
@@ -78,5 +78,27 @@ describe('attachments in the text', () => {
     expect(mentionedAttachments(text)).toEqual([1, 2]);
     expect(dropAttachmentRefs(text, 1)).toBe(`a b ${two} c `);
     expect(dropAttachmentRefs('plain', 1)).toBe('plain');
+  });
+});
+
+describe('removing a chip', () => {
+  const token = refToken({ kind: 'att', id: '1' });
+  const at = `see ${token} here`;
+  const start = at.indexOf(token);
+  const range = (text: string, from: number, to: number) => {
+    const span = chipRemoval(text, from, to);
+    return text.slice(0, span.start) + text.slice(span.end);
+  };
+
+  it('takes the token out and leaves one space where it sat', () => {
+    expect(range(at, start, start + token.length)).toBe('see here');
+    expect(range(`${token} please`, 0, token.length)).toBe('please');
+    expect(range(`see ${token}`, 4, 4 + token.length)).toBe('see');
+    expect(range(token, 0, token.length)).toBe('');
+  });
+
+  it('leaves the spaces and punctuation it is not responsible for alone', () => {
+    expect(range(`see${token} here`, 3, 3 + token.length)).toBe('see here');
+    expect(range(`look at ${token}.`, 8, 8 + token.length)).toBe('look at .');
   });
 });
