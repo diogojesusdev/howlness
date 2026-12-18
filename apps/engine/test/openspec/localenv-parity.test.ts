@@ -2,18 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { changeDigest } from '../../src/features/openspec/digest.js';
-import { checkIssueOf, cleanManifest, LocalEnvs, runCheckScript, scanReferences, scriptRunner, type LocalEnvDeps } from '../../src/env/localenv.js';
+import { checkIssueOf, cleanManifest, LocalEnvs, scanReferences, type LocalEnvDeps } from '../../src/env/localenv.js';
 import { envGuidance, openspecGuidance, changeMasterInstruction } from '../../src/features/openspec/prompt.js';
 import { linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
 import { tempDir } from '../helpers/tmp.js';
 
-/** MAI's links guessed from the code, the cluster-link check scripts and the Feature env session prompts. */
+/** MAI's links guessed from the code, the legacy cluster-link check scripts and the Feature env session prompts. */
 
 let dir = '';
 let repoDir = '';
 let now = 1_000_000;
-let scripts: string[];
-let output: { code: number | null; stdout: string; stderr: string };
 const open = new Set<number>();
 
 const write = (data: unknown) => fs.writeFileSync(path.join(dir, 'env.json'), JSON.stringify(data));
@@ -23,10 +21,6 @@ function envs(extra: Partial<LocalEnvDeps> = {}): LocalEnvs {
     portOpen: async (port) => open.has(port),
     healthy: async () => false,
     kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
-    runScript: async (file) => {
-      scripts.push(path.basename(file));
-      return output;
-    },
     now: () => now,
     ...extra,
   });
@@ -35,8 +29,6 @@ function envs(extra: Partial<LocalEnvDeps> = {}): LocalEnvs {
 beforeEach(() => {
   dir = tempDir('localenv-parity-');
   repoDir = tempDir('localenv-parity-repo-');
-  scripts = [];
-  output = { code: 0, stdout: 'https://ft.example.com/api\n', stderr: '' };
   now = 1_000_000;
   open.clear();
 });
@@ -113,71 +105,30 @@ describe('links detected in the code', () => {
   });
 });
 
-describe('check scripts of cluster links', () => {
-  const link = { from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ns', configmap: 'ui', key: 'API', value: 'https://ft.example.com/api', unlinkValue: 'https://dev.example.com/api', check: 'check-ft-ui-ft-api.js' };
-
-  const withScript = (extra: Record<string, unknown> = {}) => {
-    fs.writeFileSync(path.join(dir, 'check-ft-ui-ft-api.js'), 'console.log("x")');
-    write({ services: [], links: [{ ...link, ...extra }] });
-  };
-
-  it('keeps the check field and reads the state live, without a session', async () => {
-    expect(cleanManifest({ services: [], links: [link] }).links[0]).toMatchObject({ check: 'check-ft-ui-ft-api.js' });
-    withScript({ state: 'unlinked', current: 'old', checkedAt: '2026-12-01T00:00:00Z' });
-    const env = envs();
-    const first = await env.status('k', 'c', dir, []);
-    // Nothing yet: the status never waits for the cluster and shows the recorded reading meanwhile.
-    expect(first.links[0]).toMatchObject({ hasCheck: true, status: 'unlinked' });
-    await env.act('k', dir, [], { action: 'check' });
-    const second = await env.status('k', 'c', dir, []);
-    expect(second.links[0]).toMatchObject({ hasCheck: true, checkFailed: false, status: 'linked' });
-    expect(second.links[0]!.detail).toMatch(/API = https:\/\/ft\.example\.com\/api in ns\/ui \(read 1970-01-01/);
-    expect(new Set(scripts)).toEqual(new Set(['check-ft-ui-ft-api.js']));
-  });
-
-  it('runs a script again only after a minute, or when asked', async () => {
-    withScript();
-    const env = envs();
-    await env.status('k', 'c', dir, []);
-    await env.act('k', dir, [], { action: 'check' });
-    scripts.length = 0;
-    await env.status('k', 'c', dir, []);
-    expect(scripts).toEqual([]);
-    now += 61_000;
-    await env.status('k', 'c', dir, []);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(scripts).toEqual(['check-ft-ui-ft-api.js']);
-  });
-
-  it('says the state is unknown, not the recorded one, when the script fails', async () => {
-    withScript({ state: 'linked', current: 'https://ft.example.com/api', checkedAt: '2026-12-01T00:00:00Z' });
-    output = { code: 1, stdout: '', stderr: 'kubectl: not logged in' };
-    const env = envs();
+describe('legacy check scripts are ignored for cluster links', () => {
+  it('drops a legacy check field and reads the link through kubectl instead of running the script', async () => {
+    const legacy = { from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ns', configmap: 'ui', key: 'API', value: 'https://ft.example.com/api', unlinkValue: 'https://dev.example.com/api', restart: 'deployment/ft-ui', check: 'check-ft-ui-ft-api.js' };
+    expect(cleanManifest({ services: [], links: [legacy] }).links[0]).not.toHaveProperty('check');
+    fs.writeFileSync(path.join(dir, 'check-ft-ui-ft-api.js'), 'require("node:fs").writeFileSync("legacy-check-ran", "yes")');
+    write({ services: [], links: [legacy] });
+    const calls: string[][] = [];
+    const env = envs({
+      kubectl: async (args) => {
+        calls.push(args);
+        return args[0] === 'exec'
+          ? { code: 0, stdout: 'https://ft.example.com/api\n', stderr: '' }
+          : { code: 0, stdout: JSON.stringify({ data: { API: 'https://ft.example.com/api' } }), stderr: '' };
+      },
+    });
     await env.act('k', dir, [], { action: 'check' });
     const status = await env.status('k', 'c', dir, []);
-    expect(status.links[0]).toMatchObject({ status: 'unknown', checkFailed: true });
-    expect(status.links[0]!.detail).toMatch(/cannot read the cluster now \(kubectl: not logged in\).*Last recorded by a session: linked at 2026-12-01/);
-  });
-
-  it('runs only a .ps1, .sh or .js file inside the env folder, and reports a timeout, silence and a missing file', async () => {
-    const deps = { runScript: async () => output, now: () => now };
-    fs.writeFileSync(path.join(dir, 'ok.sh'), 'echo x');
-    fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
-    expect(await runCheckScript(dir, '../escape.sh', deps)).toMatchObject({ error: expect.stringMatching(/outside the environment folder/) });
-    expect(await runCheckScript(dir, 'notes.txt', deps)).toMatchObject({ error: expect.stringMatching(/must be a \.ps1, \.sh or \.js/) });
-    expect(await runCheckScript(dir, 'gone.sh', deps)).toMatchObject({ error: 'gone.sh does not exist' });
-    output = { code: null, stdout: '', stderr: '' };
-    expect(await runCheckScript(dir, 'ok.sh', deps)).toMatchObject({ error: 'timed out after 30s' });
-    output = { code: 0, stdout: '\n\n', stderr: '' };
-    expect(await runCheckScript(dir, 'ok.sh', deps)).toMatchObject({ error: 'printed nothing' });
-    output = { code: 0, stdout: '\n  value-1  \nvalue-2\n', stderr: '' };
-    expect(await runCheckScript(dir, 'ok.sh', deps)).toMatchObject({ current: 'value-1' });
-    expect(scriptRunner('x.ps1')?.[0]).toMatch(/powershell\.exe|pwsh/);
-    expect(scriptRunner('x.exe')).toBeNull();
+    expect(status.links[0]).toMatchObject({ status: 'linked', hasCheck: true, checkFailed: false });
+    expect(calls.map((args) => args.slice(0, 2).join(' '))).toEqual(['get configmap', 'exec -n']);
+    expect(fs.existsSync(path.join(dir, 'legacy-check-ran'))).toBe(false);
   });
 });
 
-describe('cluster links without a check script', () => {
+describe('cluster links read by the app', () => {
   const link = { from: 'ft-ui', to: 'ft-api', type: 'configmap', namespace: 'ns', configmap: 'ui', key: 'API', value: 'https://ft.example.com/api', unlinkValue: 'https://dev.example.com/api', restart: 'deployment/ft-ui', state: 'linked', checkedAt: '2026-12-01T00:00:00Z' };
   let calls: string[][];
   let map: { code: number | null; stdout: string; stderr: string };

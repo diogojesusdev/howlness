@@ -58,7 +58,6 @@ const envs = (extra: Partial<LocalEnvDeps> = {}) => new LocalEnvs({
     calls.push(`kill ${port}`);
     open.delete(port);
   },
-  runScript: async () => ({ code: 0, stdout: '', stderr: '' }),
   kubectl: async () => ({ code: 1, stdout: '', stderr: 'no cluster in tests' }),
   now: () => 1_000_000,
   ...extra,
