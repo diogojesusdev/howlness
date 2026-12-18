@@ -576,7 +576,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {/if}
       {#if only.show === 'env' || only.show === 'rest'}
         {#if shown && (shown.services.length || shown.links.length)}
-          <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} repo={target.repo ?? target.name} shown={nameOf(target)} />
+          <EnvLines {env} group={shown} {featureEnv} mode={allEnvs ? null : mode} {shortNames} nameServices part={only.links ? 'links' : 'all'} repo={target.repo ?? target.name} shown={nameOf(target)} quiet={only.show === 'env'} />
         {:else if only.show === 'env'}
           <p class="ws-faint small">{envShown ? 'No service or link of this repo in env.json.' : 'No environment yet: run Local env (in the Apply menu) to describe how this repo runs.'}</p>
         {/if}

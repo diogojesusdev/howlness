@@ -106,11 +106,45 @@ const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : P
 /** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
 const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
 /**
- * Room a lane with an open step detail takes under its steps. The detail box is a fixed height and scrolls inside it, so
- * the lane's steps and every lane below stay exactly where they are while its content changes (no measuring).
+ * The detail element of each lane with one open, and the height each reported: the lane grows by the detail's real
+ * height (capped by its own max-height, which scrolls past it), so a one-line detail takes one line of room. The
+ * observer's write waits for the next frame: the measurement moves the lanes below it, and notifying inside the same
+ * frame would be a resize loop.
  */
-const DETAIL_EXTRA = 224;
-const extraOf = (index: number): number => (graph.lanes[index] && openDetails[graph.lanes[index]!.name] ? DETAIL_EXTRA : 0);
+const detailEls: Record<string, HTMLElement | undefined> = {};
+let detailHeights = $state<Record<string, number>>({});
+let measureFrame = 0;
+$effect(() => {
+  const open = graph.lanes.filter((lane) => openDetails[lane.name]).map((lane) => lane.name);
+  const observers: ResizeObserver[] = [];
+  for (const name of open) {
+    const el = detailEls[name];
+    if (!el) continue;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(measureFrame);
+      measureFrame = requestAnimationFrame(() => {
+        const next: Record<string, number> = {};
+        for (const key of open) {
+          const node = detailEls[key];
+          if (node) next[key] = Math.round(node.getBoundingClientRect().height);
+        }
+        detailHeights = { ...detailHeights, ...next };
+      });
+    });
+    observer.observe(el);
+    observers.push(observer);
+  }
+  return () => {
+    for (const observer of observers) observer.disconnect();
+    cancelAnimationFrame(measureFrame);
+  };
+});
+/** How much taller than its steps a lane with an open detail is: the detail sits 26px under the steps and 8px above the band's bottom. */
+const extraOf = (index: number): number => {
+  const lane = graph.lanes[index];
+  if (!lane || !openDetails[lane.name]) return 0;
+  return Math.max(0, (detailHeights[lane.name] ?? 52) - 4);
+};
 /** A lane sits one lane gap below the one before it, plus the room that one's open detail takes. */
 const laneY = (index: number): number => {
   let y = firstLane;
@@ -285,7 +319,7 @@ const tipOf = nodeTip;
     {#if laneDetail}
       {#each graph.lanes as lane, index (lane.name)}
         {#if openDetails[lane.name]}
-          <div class="cg-lane-detail" style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + 26}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
+          <div class="cg-lane-detail" bind:this={detailEls[lane.name]} style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + 26}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
             {@render laneDetail({ lane, index, id: openDetails[lane.name]! })}
           </div>
         {/if}

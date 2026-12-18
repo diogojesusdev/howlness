@@ -310,9 +310,8 @@ function checkBadge(checks: GraphCheck[]): GraphBadge | null {
 /** Apply is one stage for the whole change: every branch shows it, with the change's task count. */
 function applyNode(detail: ChangeDetail, lane: string, report: ChecksReport | null | undefined): GraphNode {
   const stage = actionOf(detail, 'Apply');
-  // Iterating on the code after Apply is what Update change does: it is offered here, beside Apply itself.
+  // Update change belongs to the Specs update dot, not here: a dot's panel lists only the stages it is about.
   const updateStage = actionOf(detail, 'Update change');
-  const update = stageAction(updateStage, 'Update change');
   const updateWaits = updateStage && !updateStage.enabled && !updateStage.running && updateStage.waitText ? ` Update change cannot start yet (${updateStage.waitText}).` : '';
   const checks = (report?.checks ?? []).map(checkOf);
   const tasks = detail.taskList ?? detail.tasks;
@@ -326,10 +325,10 @@ function applyNode(detail: ChangeDetail, lane: string, report: ChecksReport | nu
   const id = `${lane}:Apply`;
   const extra = { badge, checks };
   const running = !!live?.running || checks.some((check) => check.running);
-  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...update], { ...extra, running });
-  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).${checked}${roundNote}`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again'), ...update], { ...extra, running });
-  if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage), ...update], { ...extra, running });
-  return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Start Apply', true), ...update], { ...extra, running });
+  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}${roundNote}`, stageAction(stage, 'Continue Apply', true), { ...extra, running });
+  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).${checked}${roundNote}`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again')], { ...extra, running });
+  if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage)], { ...extra, running });
+  return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}${roundNote}`, stageAction(stage, 'Start Apply', true), { ...extra, running });
 }
 function specsNode(detail: ChangeDetail, lane: string, facts: Invalidation[]): GraphNode {
   const stage = actionOf(detail, 'Update change');
@@ -405,7 +404,9 @@ function linkNode(lane: string, links: GraphLinks): GraphNode {
  */
 function approvalBadge(approvals: number | null, required: number | null, review: string | null | undefined, number: number): GraphBadge | null {
   const given = approvals ?? (review === 'approved' ? null : 0);
-  if (given === null) return { text: 'Approved', tone: 'ok', tip: `#${number} is approved (no required approvals configured)` };
+  // Green only when the base branch requires approvals and has them: with no rule configured an approval is shown,
+  // never as a pass. The count always reads N/M, where M is the requirement or, with none, the approvals given.
+  if (given === null) return { text: 'Approved', tone: 'accent', tip: `#${number} is approved (none required)` };
   if (required) {
     return {
       text: `${given}/${required}`,
@@ -414,7 +415,7 @@ function approvalBadge(approvals: number | null, required: number | null, review
     };
   }
   return given > 0
-    ? { text: plural(given, 'approval'), tone: 'ok', tip: `${plural(given, 'approval')} on #${number} (no required approvals configured)` }
+    ? { text: `${given}/${given}`, tone: 'accent', tip: `${plural(given, 'approval')} on #${number}, none required` }
     : null;
 }
 
@@ -556,7 +557,7 @@ function relatedOf(pr: RelatedPrState): GraphRelated {
     : behind > 0
       ? { text: `${behind} behind`, tone: 'warn' as GraphTone, icon: 'git-branch', tip: `${plural(behind, 'commit')} behind its base branch` }
       : approvalBadge(pr.approvals, pr.requiredApprovals, null, pr.number)
-        ?? (pr.approval ? { text: pr.approval.text, tone: 'ok' as GraphTone, tip: `${pr.approval.text} on #${pr.number}` } : null);
+        ?? (pr.approval ? { text: pr.approval.text, tone: 'accent' as GraphTone, tip: `${pr.approval.text} on #${pr.number}, none required` } : null);
   return { ...base, badge, state: 'current', detail: `${title}Open${needs.length ? `: ${needs.join(', ')}` : ', waiting to merge'}. Sync waits for it.` };
 }
 
@@ -651,6 +652,7 @@ export function stepPanelActions(
   nodeActions: GraphAction[],
   nextStage: string | null,
   checks: string[] = [],
+  stages: string[] | null = null,
 ): PanelAction[] {
   const out: PanelAction[] = nodeActions.map(nodeEntry);
   if (detail.archived || !step) return out;
@@ -660,7 +662,8 @@ export function stepPanelActions(
     if (action.kind === 'session') return action.sessionId === stage.running?.sessionId || action.sessionId === stage.lastRun?.sessionId;
     return false;
   });
-  for (const stage of menuActions(detail.actions, step, detail.next?.name, checks)) {
+  const listed = menuActions(detail.actions, step, detail.next?.name, checks);
+  for (const stage of stages ? listed.filter((item) => stages.includes(item.name)) : listed) {
     if (!covers(stage)) out.push(stageEntry(stage));
   }
   if (step === 'Archive') {
@@ -681,6 +684,19 @@ export function stepPanelActions(
     if (lead) lead.primary = true;
   }
   return out;
+}
+
+/**
+ * The stages a picked item's panel may list beside its own dot's actions: only the stage(s) that dot is about. The
+ * Apply group's other stages (Local env, Feature env, …) belong to no dot and are not repeated under every dot of the
+ * group; they stay reachable from the OpenSpec progress tab's stage actions and the ranked Next suggestions.
+ */
+export function menuStagesOf(id: string): string[] {
+  if (id === 'trunk:Propose' || id === 'trunk:Review') return ['Propose', 'Review', 'Open PR'];
+  if (id === 'trunk:Sync' || id === 'trunk:Archive') return ['Sync', 'Archive'];
+  if (id.endsWith(':Apply')) return ['Apply'];
+  if (id.endsWith(':Specs update')) return ['Update change'];
+  return [];
 }
 
 /** The stage step whose actions a dot's panel carries (the same stage groups as OpenSpec progress's step rail), or null. */

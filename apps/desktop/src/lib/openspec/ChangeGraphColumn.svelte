@@ -17,7 +17,7 @@ import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
   changeGraph, engineNext, graphNextChoices, laneHue,
-  togglePick, laneOf, linkId, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
+  togglePick, laneOf, linkId, menuStagesOf, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
 import { changeOf } from './changeOf';
@@ -553,7 +553,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 
 {#snippet stepDetail(z: Zoom, slot: string, detail: ChangeDetail, floating = true)}
   {#if z}
-    {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id))}
+    {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id), menuStagesOf(z.id))}
     {@const ready = items.filter((entry) => !entry.disabled)}
     {@const waiting = items.filter((entry) => entry.disabled)}
     <!-- The step panel: a z on the picked item. Its head is the step rail's row; its pointer sits under the item. -->

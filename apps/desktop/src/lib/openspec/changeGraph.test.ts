@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions, togglePick } from './changeGraph';
+import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -80,13 +80,14 @@ describe('changeGraph', () => {
     expect(stateOf(graph, 'desk-web', 'Specs update').state).toBe('todo');
   });
 
-  it('offers Update change on Apply, beside Apply itself', () => {
+  it('leaves Update change to the Specs update dot, never on Apply', () => {
     const done = stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Apply');
-    expect(done.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again', 'Update change']);
-    expect(done.actions[2]).toMatchObject({ kind: 'stage', stage: 'Update change' });
+    expect(done.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again']);
     const midway = stateOf(changeGraph({ detail: detail({ tasks: { done: 3, total: 9 } }), repos: repos(target('a')) }), 'a', 'Apply');
     expect(midway.actions[0]).toMatchObject({ label: 'Continue Apply', primary: true });
-    expect(midway.actions.map((item) => item.label)).toContain('Update change');
+    expect(midway.actions.map((item) => item.label)).not.toContain('Update change');
+    const specs = stateOf(changeGraph({ detail: detail({ tasks: { done: 3, total: 9 } }), repos: repos(target('a')) }), 'a', 'Specs update');
+    expect(specs.actions.map((item) => item.label)).toContain('Update change');
     const blocked = detail({ actions: detail().actions.map((item) => (item.name === 'Update change' ? { ...item, enabled: false } : item)) });
     expect(stateOf(changeGraph({ detail: blocked, repos: repos(target('a')) }), 'a', 'Apply').actions.map((item) => item.label)).not.toContain('Update change');
   });
@@ -205,17 +206,23 @@ describe('changeGraph', () => {
       .toMatchObject({ text: 'draft', tone: 'accent' });
     expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr() })).badge)
       .toMatchObject({ text: '0/2', tone: 'accent' });
-    // An approval with no required count still shows: the report's own wording, and the ok tone.
-    const approved = prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 1, requiredApprovals: null }) }));
-    expect(approved.badge).toMatchObject({ text: '1 approval', tone: 'ok' });
-    expect(approved.badge?.tip).toContain('1 approval on #88');
-    expect(approved.badge?.tip).toContain('no required approvals configured');
-    // Nothing approved and nothing required stays blank; one of two required keeps the accent and the count.
-    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 0, requiredApprovals: null }) })).badge).toBeNull();
+    // An approval with no required count reads N/N, in the neutral tone (green is only a met requirement).
+    const approved = prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null }) }));
+    expect(approved.badge).toMatchObject({ text: '2/2', tone: 'accent' });
+    expect(approved.badge?.tip).toContain('2 approvals on #88');
+    expect(approved.badge?.tip).toContain('none required');
+    // A configured requirement that is met is green, in the same N/M shape; below it stays neutral.
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: 2 }) })).badge)
+      .toMatchObject({ text: '2/2', tone: 'ok' });
     expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 1, requiredApprovals: 2 }) })).badge)
       .toMatchObject({ text: '1/2', tone: 'accent' });
+    // Nothing approved and nothing required stays blank.
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 0, requiredApprovals: null }) })).badge).toBeNull();
+    // An approved review with no count known says so, in the neutral tone rather than as a pass.
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: undefined, requiredApprovals: null, review: 'approved' }) })).badge)
+      .toMatchObject({ text: 'Approved', tone: 'accent' });
     // A conflict still wins over the approval badge.
-    expect(prOf({ pr: listed({ conflict: true }) }, reportRepo('a', { pr: openPr({ approvals: 1, requiredApprovals: null }) })).badge)
+    expect(prOf({ pr: listed({ conflict: true }) }, reportRepo('a', { pr: openPr({ approvals: 2, requiredApprovals: null }) })).badge)
       .toMatchObject({ text: 'conflict', tone: 'error' });
     // A pull request already known from the repo list shows its conflict even before the report arrives.
     const early = prOf({ pr: listed({ conflict: true }) }, null);
@@ -382,15 +389,17 @@ describe('a button whose session is already running', () => {
   it('offers the running Apply as the button of the node, and of its step panel, instead of nothing', () => {
     const running = detail({ actions: detail().actions.map((item) => (item.name === 'Apply' ? started('Apply', { running: { sessionId: 'a2', state: 'running' }, lastRun: { sessionId: 'a1', at: '2026-12-02T00:00:00Z' } }) : item)) });
     const apply = stateOf(changeGraph({ detail: running, repos: repos(target('a')) }), 'a', 'Apply');
-    expect(apply.actions.map((item) => item.label)).toEqual(['Open the running Apply', 'Update change']);
+    expect(apply.actions.map((item) => item.label)).toEqual(['Open the running Apply']);
     expect(apply.actions[0]).toMatchObject({ kind: 'stage', stage: 'Apply', running: true, sessionId: 'a2', primary: true });
     const panel = stepPanelActions(running, 'Apply', apply.actions, null);
     expect(panel[0]).toMatchObject({ label: 'Open the running Apply', running: true, tip: 'Apply is running: open its session' });
     // The same rule for a stage that is not a check: Update change is running beside a stopped Apply.
     const updating = detail({ actions: detail().actions.map((item) => (item.name === 'Update change' ? started('Update change', { running: { sessionId: 'u1', state: 'running' } }) : item)) });
     const beside = stateOf(changeGraph({ detail: updating, repos: repos(target('a')) }), 'a', 'Apply');
-    expect(beside.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again', 'Open the running Update change']);
-    expect(beside.actions[2]).toMatchObject({ kind: 'stage', stage: 'Update change', running: true, sessionId: 'u1' });
+    expect(beside.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again']);
+    // Update change's own dot carries the running button.
+    const specs = stateOf(changeGraph({ detail: updating, repos: repos(target('a')) }), 'a', 'Specs update');
+    expect(specs.actions[0]).toMatchObject({ kind: 'stage', stage: 'Update change', label: 'Open the running Update change', running: true, sessionId: 'u1' });
   });
 
   it('keeps a running stage\'s Next option as a button that opens that run, and a stopped one as today', () => {
@@ -409,19 +418,49 @@ describe('a button whose session is already running', () => {
   });
 });
 
+describe('the stages a picked item lists', () => {
+  it('maps each dot to the stages it is about, and none for the dots that start nothing', () => {
+    expect(menuStagesOf('trunk:Propose')).toEqual(['Propose', 'Review', 'Open PR']);
+    expect(menuStagesOf('trunk:Review')).toEqual(['Propose', 'Review', 'Open PR']);
+    expect(menuStagesOf('trunk:Sync')).toEqual(['Sync', 'Archive']);
+    expect(menuStagesOf('trunk:Archive')).toEqual(['Sync', 'Archive']);
+    expect(menuStagesOf('aggregator:Apply')).toEqual(['Apply']);
+    expect(menuStagesOf('aggregator:Specs update')).toEqual(['Update change']);
+    expect(menuStagesOf('aggregator:Commit')).toEqual([]);
+    expect(menuStagesOf('aggregator:PR')).toEqual([]);
+  });
+
+  it('lists Local env and Feature env under neither the Apply nor the Specs update dot', () => {
+    const d = detail({ actions: [...detail().actions, action({ name: 'Local env', step: 'Apply', enabled: true }), action({ name: 'Feature env', step: 'Apply', enabled: true })] });
+    const graph = changeGraph({ detail: d, repos: repos(target('a')) });
+    const apply = stepPanelActions(d, 'Apply', stateOf(graph, 'a', 'Apply').actions, null, [], menuStagesOf('a:Apply'));
+    const specs = stepPanelActions(d, 'Apply', stateOf(graph, 'a', 'Specs update').actions, null, [], menuStagesOf('a:Specs update'));
+    for (const panel of [apply, specs]) {
+      expect(panel.map((item) => item.label)).not.toContain('Start Local env');
+      expect(panel.map((item) => item.label)).not.toContain('Start Feature env');
+    }
+    // Without the table the step group is listed whole, as before (the OpenSpec progress column's own list).
+    expect(stepPanelActions(d, 'Apply', [], null).map((item) => item.label)).toEqual(['Run Apply again', 'Start Update change', 'Start Open PR', 'Start Local env', 'Start Feature env']);
+  });
+});
+
 describe('stepPanelActions', () => {
   it('lists the node\'s actions and the step\'s other stages inline, bringing Next forward and repeating nothing', () => {
     const d = detail();
     const apply = stateOf(changeGraph({ detail: d, repos: repos(target('a')) }), 'a', 'Apply');
-    const actions = stepPanelActions(d, 'Apply', apply.actions, 'Update change');
-    expect(actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again', 'Update change', 'Start Open PR']);
+    const actions = stepPanelActions(d, 'Apply', apply.actions, 'Update change', [], menuStagesOf('a:Apply'));
+    expect(actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again']);
     expect(actions.every((item) => !item.disabled)).toBe(true);
-    expect(actions.filter((item) => item.primary).map((item) => item.label)).toEqual(['Update change']);
+    // The Specs update dot lists only Update change, and Next brings it forward there.
+    const specs = stateOf(changeGraph({ detail: d, repos: repos(target('a')) }), 'a', 'Specs update');
+    const specsPanel = stepPanelActions(d, 'Apply', specs.actions, 'Update change', [], menuStagesOf('a:Specs update'));
+    expect(specsPanel.map((item) => item.label)).toEqual(['Update change']);
+    expect(specsPanel.filter((item) => item.primary).map((item) => item.label)).toEqual(['Update change']);
 
     // A primary the node already marks keeps the lead; the Next stage is not promoted beside it.
     const midway = detail({ tasks: { done: 3, total: 9 } });
     const continuing = stateOf(changeGraph({ detail: midway, repos: repos(target('a')) }), 'a', 'Apply');
-    const mid = stepPanelActions(midway, 'Apply', continuing.actions, 'Update change');
+    const mid = stepPanelActions(midway, 'Apply', continuing.actions, 'Update change', [], menuStagesOf('a:Apply'));
     expect(mid.filter((item) => item.primary).map((item) => item.label)).toEqual(['Continue Apply']);
   });
 

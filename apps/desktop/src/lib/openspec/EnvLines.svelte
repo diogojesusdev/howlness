@@ -25,7 +25,7 @@ import { shortEnvName } from './repoGroups';
  * the services used to sit inline on the repo's own line, where a repo with two
  * of them turned that line into a strip of eight glyphs.
  */
-let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all', repo = null, shown = '' }: {
+let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all', repo = null, shown = '', quiet = false }: {
   env: ChangeEnv;
   group: EnvGroup;
   featureEnv?: StageAction | null;
@@ -34,6 +34,11 @@ let { env, group: all, featureEnv = null, named = false, nameServices = false, m
   repo?: string | null;
   /** The repo's name as the row shows it (the tag subject names it so). */
   shown?: string;
+  /**
+   * The graph's Link detail: the lane box above already shows each service's dot, name and port, so the rows keep only
+   * what it does not — their actions (open the address, the log, start, stop, reload) and the links under them.
+   */
+  quiet?: boolean;
   /** Each service names itself even when it is the only one of its kind (a repo's own list, where the repo line names the repo, not the service). */
   nameServices?: boolean;
   /** 'services' draws only the services (under the repo's own line); 'links' only the links under them; 'all' both (Other services). */
@@ -199,20 +204,22 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
       {@const runs = !repo || service.remote
         || envRunControls(env.hasRunbook(repo, 'local'), runbookGenerating(store.app?.sessions ?? [], { change: env.env?.change ?? '', repo, name: shown, env: 'local' }))}
       <li class="os-env-svc" data-service={service.name} data-status={service.status} data-tip-immediate data-tip={envServiceTip(service)}>
-        <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
-        {#if !mode}
-          <span class="os-env-kind" class:feature={service.remote}>
-            {#if service.remote}<Icon name="globe" size={10} />K8S{:else}Local{/if}
-          </span>
-        {/if}
-        {#if showName(service)}<span class="os-env-name">{shortEnvName(service.name, shortNames)}</span>{/if}
-        {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
-        <!-- A local service with a Stop / Start button needs no "running" or "stopped" beside it: the button says it. Everything else is written. -->
-        {#if stateWord}<span class={`os-env-state ${service.status}`}>{stateWord}</span>{/if}
-        <!-- It has moved on since it started: one quiet word, its reason in the tooltip, and the Reload that would fix it.
-             The app never restarts a dev server on its own. -->
-        {#if service.stale}
-          <span class="os-env-stale" role="status" data-tip={`Started ${service.stale.since}: ${service.stale.reason}. Reload it to run the current code — nothing restarts by itself.`}>stale</span>
+        {#if !quiet}
+          <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
+          {#if !mode}
+            <span class="os-env-kind" class:feature={service.remote}>
+              {#if service.remote}<Icon name="globe" size={10} />K8S{:else}Local{/if}
+            </span>
+          {/if}
+          {#if showName(service)}<span class="os-env-name">{shortEnvName(service.name, shortNames)}</span>{/if}
+          {#if service.port}<span class="os-env-port">:{service.port}</span>{/if}
+          <!-- A local service with a Stop / Start button needs no "running" or "stopped" beside it: the button says it. Everything else is written. -->
+          {#if stateWord}<span class={`os-env-state ${service.status}`}>{stateWord}</span>{/if}
+          <!-- It has moved on since it started: one quiet word, its reason in the tooltip, and the Reload that would fix it.
+               The app never restarts a dev server on its own. -->
+          {#if service.stale}
+            <span class="os-env-stale" role="status" data-tip={`Started ${service.stale.since}: ${service.stale.reason}. Reload it to run the current code — nothing restarts by itself.`}>stale</span>
+          {/if}
         {/if}
         <span class="grow"></span>
         <!-- Actions are always visible and outline-free (see parity-env.css). -->
