@@ -173,12 +173,14 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(plain.some((name) => /OpenSpec/.test(name))).toBe(false);
 
   // The store: the same views plus Retro and OpenSpec Validate; the change itself lives in the Sessions tab's column.
-  // Its Files tab is called OpenSpec artifacts.
+  // Its Files tab is called OpenSpec artifacts. OpenSpec Validate is a fixed tab right of the workspace Artifacts tab,
+  // not one of the extra tabs behind the more button.
   await openScope(page, storeName);
   const store = await everyView(page, 'store');
   expect(store).toContain('OpenSpec artifacts');
   expect(store).toContain('Retro');
   expect(store).toContain('OpenSpec Validate');
+  expect(store.indexOf('OpenSpec Validate')).toBe(store.indexOf('Artifacts') + 1);
 
   // The OpenSpec Overview column: every open change the rail groups, and every file of each. An archived change with no
   // live session has no group of its own (c5703232), so that screen is reached the way the app still can: the column

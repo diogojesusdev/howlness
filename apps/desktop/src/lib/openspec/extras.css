@@ -49,6 +49,11 @@
 .os-version-hint { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .os-version-pop .os-banner, .os-version-pop .os-version-out { margin: 0; }
 .os-version-out { font: 11px var(--mono); white-space: pre-wrap; max-height: 140px; overflow: auto; color: var(--muted); }
+.os-version-note { margin: 0; }
+/* The Validate tab's version checker: a quiet section of the page, a hairline under it, above the validation report. */
+.os-version-check { display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.os-version-check .os-version-pick { max-width: 560px; }
+.os-version-check .os-banner, .os-version-check .os-version-out { margin: 0; }
 
 .os-custom { display: flex; flex-direction: column; gap: 8px; }
 .os-custom-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

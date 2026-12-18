@@ -379,7 +379,6 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [];
   const add = (tab: Omit<ExtraTab, 'badge'>) => list.push({ ...tab, badge: tab.badges.length > 0 });
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
-  if (scope?.openspec) add({ id: 'validate', label: 'OpenSpec Validate', icon: 'list-checks', description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] });
   add({ id: 'notes', label: 'My Notes', icon: 'square-pen', badges: [] });
   if (store.terminalAvailable) add({ id: 'terminal', label: 'Terminal', icon: 'terminal', description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
@@ -499,6 +498,13 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       <Icon name="artifact" size={15} />
       {#if artifactCount > 0}<span class="ws-tab-badge" title="Artifacts">{artifactCount}</span>{/if}
     </Tab>
+    {#if scope?.openspec}
+      <!-- Validate belongs to an OpenSpec workspace and is a fixed tab, right of the workspace Artifacts, not one of the
+           extra tabs behind the more button: it is a workspace tool, not a view only sometimes worth opening. -->
+      <Tab class="hz-tab" selected={tab === 'validate'} aria-label="OpenSpec Validate" data-label="OpenSpec Validate" aria-description="Runs openspec validate and openspec doctor for this workspace" onclick={() => store.pickScopeView('validate')}>
+        <Icon name="list-checks" size={15} />
+      </Tab>
+    {/if}
     <span class="hz-tabs-more">
       {#each tabsView.visible as extra (extra.id)}
         <Tab class="hz-tab" selected={tab === extra.id} aria-label={extra.label} data-label={extra.label} aria-description={extra.description} onclick={() => store.pickScopeView(extra.id as typeof store.scopeView)}>

@@ -6,6 +6,7 @@ import Icon from '../components/Icon.svelte';
 import { store } from '../store.svelte';
 import { api } from '../api';
 import ValidationPanel from './ValidationPanel.svelte';
+import OpenSpecVersionPanel from './OpenSpecVersionPanel.svelte';
 import './openspec.css';
 
 /**
@@ -87,6 +88,7 @@ async function health(scope: string): Promise<void> {
   <div class="os-tab-page">
     <h3 class="os-tab-title">Validate</h3>
     <p class="ws-faint small os-tab-note">Runs <code>openspec validate</code> for this workspace: every change and spec it holds, with the issues it found. Health runs <code>openspec doctor</code>.</p>
+    <OpenSpecVersionPanel {scopeId} />
     <ValidationPanel
       report={validation}
       running={validating}
