@@ -155,6 +155,12 @@ export class StageRunner {
   #checkQueue = new Map<string, QueuedChecks>();
   /** The merged check's operations by `<scope>|<change>`, as last read or written (the file is the durable copy). */
   #operations = new Map<string, CheckOperation[]>();
+  /**
+   * Code reads still in flight, by repo dir and name: the change detail, the checks report, the report and the next
+   * steps ask for the same repo within milliseconds of each other, and each read spawns git. The burst shares one
+   * read; nothing is cached past the read itself, so a later ask always sees the repo as it is then.
+   */
+  #codeReads = new Map<string, Promise<CodeReading>>();
   #leads = new LeadLocks();
 
   constructor(deps: RunnerDeps) {
@@ -185,10 +191,12 @@ export class StageRunner {
   async detail(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown): Promise<ChangeDetail> {
     const { files, change, sessions, override } = await this.#load(scope, root, schema, id);
     const stages = this.#deps.state.stages(scope.id);
-    // Next puts the code checks that never ran or went out of date before Sync (and before Archive until Sync has run): read them once the tasks are done.
-    const report = change.step >= 4 && !change.allDone ? await this.#checkReport(scope, root, files, change, sessions).catch(() => null) : null;
+    // Next puts the code checks that never ran or went out of date before Sync (and before Archive until Sync has run): read them once the tasks are done. The store's remote is read alongside it: both spawn git, neither needs the other.
+    const [report, gate] = await Promise.all([
+      change.step >= 4 && !change.allDone ? this.#checkReport(scope, root, files, change, sessions).catch(() => null) : null,
+      this.#openPrGate(scope, root),
+    ]);
     const view = stageView(change, sessions, stages, this.queuedChecks(scope.id, files.name), report?.checks);
-    const gate = await this.#openPrGate(scope, root);
     if (gate) {
       view.actions = view.actions.map((action) => (action.name === OPEN_PR && action.enabled ? { ...action, enabled: false, waitText: gate } : action));
     }
@@ -562,12 +570,24 @@ export class StageRunner {
     if (this.#deps.codeChanges) return this.#deps.codeChanges(scope, root);
     const own = scope.label || root;
     const repos = await this.#repos(scope, root, files);
-    if (!repos) return [await readCodeChange(root, own)];
+    if (!repos) return [await this.#readCode(root, own)];
     const places = repos.repos
       .filter((target) => target.dir && target.state === 'ready')
       .map((target) => ({ dir: target.dir!, name: target.self ? own : (target.repo ?? target.name) }));
     if (!places.some((place) => place.dir === root) && !repos.repos.some((target) => !target.self && target.state === 'ready')) places.unshift({ dir: root, name: own });
-    return Promise.all(places.map((place) => readCodeChange(place.dir, place.name)));
+    return Promise.all(places.map((place) => this.#readCode(place.dir, place.name)));
+  }
+
+  /** `readCodeChange`, sharing a read already in flight for the same repo (see `#codeReads`). */
+  #readCode(dir: string, name: string): Promise<CodeReading> {
+    const key = `${dir}\n${name}`;
+    const inFlight = this.#codeReads.get(key);
+    if (inFlight) return inFlight;
+    const read = readCodeChange(dir, name).finally(() => {
+      if (this.#codeReads.get(key) === read) this.#codeReads.delete(key);
+    });
+    this.#codeReads.set(key, read);
+    return read;
   }
 
   /** Which checks never ran, are fresh or are out of date, and the order the user saved. */

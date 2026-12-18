@@ -165,7 +165,16 @@ $effect(() => {
   env = lastSeen<LocalEnvStatus>(cacheKey('env', id, name));
   checks = lastSeen<ChecksReport>(cacheKey('checks', id, name));
   related = lastSeen<RelatedPrsData>(cacheKey('related', id, name));
-  if (!visible) return;
+});
+
+// The panel's own facts (repos, next steps, env, checks, report, related PRs) load once the change's detail is in.
+// The graph draws from the detail alone, and these six reads spawn git and the checks CLI: firing them the moment a
+// change is picked (before the detail answered) starved it, and "Reading the change…" sat there for a second or two
+// instead of the fraction of a second the detail takes on its own.
+$effect(() => {
+  const id = scopeId;
+  const name = detail?.id;
+  if (!name || !visible) return;
   // An archived change has no Next to rank and no report to read: those two routes only know the open changes, and
   // the graph for an archived change is the drawing and its files alone. Skip them rather than asking and logging 404s.
   const archived = !!overview?.archived.some((item) => item.id === name);

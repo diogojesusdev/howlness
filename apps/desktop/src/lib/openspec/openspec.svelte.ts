@@ -38,6 +38,11 @@ import type {
 import { api } from '../api';
 import { waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
+import { lastSeen, remember } from './lastSeen';
+
+/** The last reads of an OpenSpec view for the page's lifetime, so coming back to a scope or a change paints at once. */
+const overviewKey = (scopeId: string) => `client-overview\n${scopeId}`;
+const changeKey = (scopeId: string, change: string) => `client-detail\n${scopeId}\n${change}`;
 
 const base = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec`;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -167,7 +172,9 @@ export class ChangeWatch {
 
   attach(scopeId: string, change: string): () => void {
     if (scopeId !== this.#scopeId || change !== this.#change) {
-      this.detail = null;
+      // Paint the change's last read at once (the load below still refreshes it) instead of the "Reading the change…"
+      // spinner on every revisit.
+      this.detail = lastSeen<ChangeDetail>(changeKey(scopeId, change));
       this.error = null;
     }
     this.#scopeId = scopeId;
@@ -185,7 +192,7 @@ export class ChangeWatch {
     try {
       const detail = await fetchChange(scopeId, change);
       if (scopeId !== this.#scopeId || change !== this.#change) return;
-      this.detail = detail;
+      this.detail = remember(changeKey(scopeId, change), detail);
       this.error = null;
     } catch (error) {
       if (scopeId === this.#scopeId && change === this.#change) this.error = message(error);
@@ -463,11 +470,15 @@ class OpenSpecClient {
     if (!this.#unsubscribe) this.#unsubscribe = store.onEvent((event) => this.#onEvent(event));
     if (this.scopeId !== scopeId) {
       this.scopeId = scopeId;
-      this.overview = null;
-      this.detail = null;
-      this.spec = null;
       this.view = readView(scopeId);
+      // Paint what was last read for this scope at once and refresh it in place (stale-while-revalidate): switching
+      // back to an OpenSpec workspace used to blank overview and detail and show the spinners again for the whole
+      // re-read, though the window had just shown that exact change.
+      this.overview = lastSeen<OpenSpecOverview>(overviewKey(scopeId));
+      this.spec = null;
+      this.detail = this.view?.kind === 'change' ? lastSeen<ChangeDetail>(changeKey(scopeId, this.view.id)) : null;
     }
+    if (this.view) this.detail ??= this.view.kind === 'change' ? lastSeen<ChangeDetail>(changeKey(scopeId, this.view.id)) : null;
     void this.load();
     if (this.view) void this.loadView();
     return () => {
@@ -483,7 +494,7 @@ class OpenSpecClient {
     try {
       const overview = await fetchOverview(scopeId);
       if (scopeId !== this.scopeId) return;
-      this.overview = overview;
+      this.overview = remember(overviewKey(scopeId), overview);
       this.error = null;
       if (!this.view) {
         const first = overview.changes[0];
@@ -501,6 +512,7 @@ class OpenSpecClient {
     this.view = view;
     localStorage.setItem(viewKey(this.scopeId), JSON.stringify(view));
     if (view?.kind !== 'change') this.detail = null;
+    else this.detail = lastSeen<ChangeDetail>(changeKey(this.scopeId, view.id));
     if (view?.kind !== 'spec') this.spec = null;
     await this.loadView();
   }
@@ -514,7 +526,7 @@ class OpenSpecClient {
     try {
       if (view.kind === 'change') {
         const detail = await fetchChange(scopeId, view.id);
-        if (this.view === view) this.detail = detail;
+        if (this.view === view) this.detail = remember(changeKey(scopeId, view.id), detail);
       } else {
         const spec = await api.get<SpecDetail>(`${base(scopeId)}/specs/${encodeURIComponent(view.id)}`);
         if (this.view === view) this.spec = spec;
@@ -552,6 +564,7 @@ class OpenSpecClient {
       this.#timer = null;
       if (!event.openspec) {
         this.overview = null;
+        if (this.scopeId) remember(overviewKey(this.scopeId), null);
         return;
       }
       void this.refresh();

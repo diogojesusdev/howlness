@@ -274,7 +274,15 @@ const inExcluded = (relative: string) => relative === EXCLUDED_DIR || relative.s
  */
 export async function readCodeChange(dir: string, name = dir): Promise<CodeChange & { ms: number | null }> {
   const pathspec = ['--', '.', `:(exclude)${EXCLUDED_DIR}`];
-  const toplevel = await exec('git', ['rev-parse', '--show-toplevel'], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
+  const opts = { cwd: dir, timeoutMs: GIT_TIMEOUT_MS };
+  // One round of git spawns, not four in a row: on Windows each spawn costs tens of milliseconds and the four
+  // answers do not depend on each other (the top level is only needed to resolve the status paths at the end).
+  const [toplevel, log, head, status] = await Promise.all([
+    exec('git', ['rev-parse', '--show-toplevel'], opts),
+    exec('git', ['log', '-1', '--format=%H %ct', ...pathspec], opts),
+    exec('git', ['rev-parse', 'HEAD'], opts),
+    exec('git', ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=all', ...pathspec], opts),
+  ]);
   if (toplevel.code !== 0) {
     return { name, changedAt: null, what: null, error: 'not a git repo: checks cannot go out of date here', ms: null };
   }
@@ -283,7 +291,6 @@ export async function readCodeChange(dir: string, name = dir): Promise<CodeChang
   let newest = 0;
   let what: string | null = null;
 
-  const log = await exec('git', ['log', '-1', '--format=%H %ct', ...pathspec], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
   if (log.code === 0) {
     const [sha, seconds] = log.stdout.trim().split(' ');
     const at = Number(seconds) * 1000;
@@ -293,9 +300,7 @@ export async function readCodeChange(dir: string, name = dir): Promise<CodeChang
     }
   }
 
-  const head = await exec('git', ['rev-parse', 'HEAD'], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
   const commit = head.code === 0 ? head.stdout.trim() || null : null;
-  const status = await exec('git', ['status', '--porcelain=v1', '-z', '-b', '--untracked-files=all', ...pathspec], { cwd: dir, timeoutMs: GIT_TIMEOUT_MS });
   if (status.code !== 0) {
     return { name, changedAt: newest ? new Date(newest).toISOString() : null, what, error: status.stderr.trim() || 'git status failed', ms: newest || null, branch: null, commit, dirty: 0, dirtyFiles: [] };
   }
