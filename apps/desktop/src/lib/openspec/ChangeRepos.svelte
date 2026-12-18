@@ -545,7 +545,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {#if target.target}
               {#if !target.deploysOnPush && target.host && target.repo}
                 <!-- Manual deploy: the checkbox opens the workflow GitHub would dispatch; its other state is one press away inside. -->
-                <DeployPopover {scopeId} {change} {target} name={nameOf(target)} branch={repos?.branch ?? ''} disabled={!!busy}
+                <DeployPopover {scopeId} {change} {target} name={target.name} label={nameOf(target)} branch={repos?.branch ?? ''} disabled={!!busy}
                   onToggle={() => void toggleDeploy(target)} onDeployed={() => load(change)} />
               {:else}
                 <Button immediate quiet size="sm" icon={deployControlIcon(!!target.deploysOnPush)} pressed={!!target.deploysOnPush} class="os-deploy-toggle"

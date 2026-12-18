@@ -17,11 +17,14 @@ import { fetchDeployRun, fetchDeployWorkflows, runDeployWorkflow, saveDeployWork
  * shows them (last remembered values first, still editable), the branch it runs on, and the run's state with a link to
  * it on GitHub. A successful run marks the pushed head as deployed so the pending warning clears itself.
  */
-let { scopeId, change, target, name, branch, disabled, onToggle, onDeployed }: {
+let { scopeId, change, target, name, label, branch, disabled, onToggle, onDeployed }: {
   scopeId: string;
   change: string;
   target: TargetRepo;
+  /** The repo row's own name: what the engine matches in its API calls. */
   name: string;
+  /** The short display name the popover shows for the repo. */
+  label: string;
   branch: string;
   disabled: boolean;
   /** Switches the repo to "Deploys on push" (the other state of the checkbox). */
@@ -122,13 +125,13 @@ async function start(): Promise<void> {
 }
 </script>
 
-<Popover label={`Deploy ${name} manually`} align="end" bind:open>
+<Popover label={`Deploy ${label} manually`} align="end" bind:open>
   {#snippet trigger({ open: expanded, toggle })}
     <Button immediate quiet size="sm" icon={deployControlIcon(false)} class="os-deploy-toggle" aria-haspopup="dialog" aria-expanded={expanded}
-      title={deployControlTip(name, false)} disabled={disabled} onclick={toggle}>{deployControlLabel(false)}</Button>
+      title={deployControlTip(label, false)} disabled={disabled} onclick={toggle}>{deployControlLabel(false)}</Button>
   {/snippet}
   <div class="os-deploy-pop">
-    <strong>Deploy {name} manually</strong>
+    <strong>Deploy {label} manually</strong>
     {#if error && (workflows === null || workflows.length === 0)}
       <p class="os-banner err small" role="alert">{error}</p>
     {:else if workflows === null}
@@ -166,13 +169,13 @@ async function start(): Promise<void> {
     <!-- The other state of the checkbox stays reachable even when nothing can be dispatched from here. -->
     {#if workflows !== null && (reason || workflows.length === 0)}
       <div class="os-deploy-actions">
-        <Button immediate quiet size="sm" disabled={disabled} title={`Switch ${name} to deploying on push instead`} onclick={() => { open = false; onToggle(); }}>Deploys on push instead</Button>
+        <Button immediate quiet size="sm" disabled={disabled} title={`Switch ${label} to deploying on push instead`} onclick={() => { open = false; onToggle(); }}>Deploys on push instead</Button>
       </div>
     {:else if workflows !== null}
       <div class="os-deploy-actions">
         <Button immediate variant="primary" size="sm" busy={running} disabled={!workflow || running || missing.length > 0}
           title={missing.length ? `Fill the required inputs: ${missing.join(', ')}` : undefined} onclick={() => void start()}>Run workflow</Button>
-        <Button immediate quiet size="sm" disabled={disabled} title={`Switch ${name} to deploying on push instead`} onclick={() => { open = false; onToggle(); }}>Deploys on push instead</Button>
+        <Button immediate quiet size="sm" disabled={disabled} title={`Switch ${label} to deploying on push instead`} onclick={() => { open = false; onToggle(); }}>Deploys on push instead</Button>
       </div>
     {/if}
   </div>
