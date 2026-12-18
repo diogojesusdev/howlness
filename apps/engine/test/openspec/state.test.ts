@@ -3,7 +3,13 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Settings } from '@howlness/protocol';
 import { repoTargetKey } from '../../src/features/openspec/repos.js';
-import { OpenSpecState, sanitizeScopeSettings, type OpenSpecGlobalSettings } from '../../src/features/openspec/state.js';
+import {
+  OpenSpecState,
+  sanitizeDeployModes,
+  sanitizeDeployWorkflows,
+  sanitizeScopeSettings,
+  type OpenSpecGlobalSettings,
+} from '../../src/features/openspec/state.js';
 import { tempDir } from '../helpers/tmp.js';
 
 // The stage templates, skills, custom stages and shipped-stage switches are app-wide
@@ -146,41 +152,98 @@ describe('OpenSpecState', () => {
     void state;
   });
 
-  it('remembers a repo deploy mode per target, across changes, and forgets it when cleared', () => {
-    const state = new OpenSpecState({ dir: () => dir });
-    state.setChangeRepos('scope_a', 'one', [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }]);
-    state.setChangeRepos('scope_a', 'two', [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }, { kind: 'folder', path: 'C:/code/web' }]);
-    expect(state.deployModes('scope_a')).toEqual({});
-    state.setDeployMode('scope_a', { kind: 'repo', host: 'GitHub.com', repo: 'acme/api' }, 'push');
-    state.setDeployMode('scope_a', { kind: 'folder', path: 'C:/code/web' }, 'manual');
-    const again = new OpenSpecState({ dir: () => dir });
+  it('remembers a repo deploy mode app-wide, across workspaces and changes, and forgets it when cleared', () => {
+    const settings = fakeSettings();
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    expect(state.deployModes()).toEqual({});
+    state.setDeployMode({ kind: 'repo', host: 'GitHub.com', repo: 'acme/api' }, 'push');
+    state.setDeployMode({ kind: 'folder', path: 'C:/code/web' }, 'manual');
     const folderKey = repoTargetKey({ kind: 'folder', path: 'C:/code/web' });
-    expect(again.deployModes('scope_a')).toEqual({ 'repo:github.com/acme/api': 'push', [folderKey]: 'manual' });
-    // A different workspace keeps its own answer.
-    expect(again.deployModes('scope_b')).toEqual({});
-    again.setDeployMode('scope_a', { kind: 'repo', host: 'github.com', repo: 'acme/api' }, null);
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_a').deployModes).toEqual({ [folderKey]: 'manual' });
-    expect(sanitizeScopeSettings({ deployModes: { 'repo:github.com/acme/api': 'push', 'folder:C:/code/web': 'manual', 'repo:x/y': 'nope', nope: 'push' } }))
-      .toMatchObject({ deployModes: { 'repo:github.com/acme/api': 'push', 'folder:C:/code/web': 'manual' } });
+    const again = new OpenSpecState({ dir: () => dir, settings });
+    expect(again.deployModes()).toEqual({ 'repo:github.com/acme/api': 'push', [folderKey]: 'manual' });
+    // The preference belongs to the repo, not to a workspace: another scope reads the same answer.
+    expect(again.get('scope_b')).not.toHaveProperty('deployModes');
+    expect(settings.get().openspec?.deployModes).toEqual({ 'repo:github.com/acme/api': 'push', [folderKey]: 'manual' });
+    again.setDeployMode({ kind: 'repo', host: 'github.com', repo: 'acme/api' }, null);
+    expect(new OpenSpecState({ dir: () => dir, settings }).deployModes()).toEqual({ [folderKey]: 'manual' });
+    expect(sanitizeDeployModes({ 'repo:github.com/acme/api': 'push', 'folder:C:/code/web': 'manual', 'repo:x/y': 'nope', nope: 'push' }))
+      .toEqual({ 'repo:github.com/acme/api': 'push', 'folder:C:/code/web': 'manual' });
   });
 
-  it('reads old deploy flags and manual traces into the three-state deploy modes', () => {
-    // A repo flagged before deploy modes existed stays automatic, and the legacy field is dropped.
-    const flagged = sanitizeScopeSettings({ deployOnPush: { 'repo:github.com/acme/api': true, 'folder:C:/code/web': 'yes', nope: true, 'repo:x/y': false } });
-    expect(flagged.deployModes).toEqual({ 'repo:github.com/acme/api': 'push' });
-    expect(flagged).not.toHaveProperty('deployOnPush');
-    // An unflagged repo with nothing remembered is left unchosen, not turned into a manual one.
-    expect(sanitizeScopeSettings({ deployOnPush: { 'repo:x/y': false } }).deployModes).toBeUndefined();
-    // An unflagged repo with a remembered manual workflow or a deploy mark was clearly manual, so it keeps that mode.
-    const legacy = sanitizeScopeSettings({
+  it('remembers the manual workflow and last inputs per repo app-wide, and forgets them when cleared', () => {
+    const settings = fakeSettings();
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    const target = { kind: 'repo', host: 'github.com', repo: 'acme/api' } as const;
+    const key = repoTargetKey(target);
+    expect(state.deployWorkflows()).toEqual({});
+    state.setDeployWorkflow(target, { workflow: '.github/workflows/deploy.yml', inputs: { env: 'prod', dry: 'true' } });
+    const again = new OpenSpecState({ dir: () => dir, settings });
+    expect(again.deployWorkflows()).toEqual({ [key]: { workflow: '.github/workflows/deploy.yml', inputs: { env: 'prod', dry: 'true' } } });
+    // Nothing of it lands in a scope file: it is the repo's choice, not one workspace's.
+    expect(again.get('scope_a')).not.toHaveProperty('deployWorkflows');
+    expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(false);
+    again.setDeployWorkflow(target, null);
+    expect(new OpenSpecState({ dir: () => dir, settings }).deployWorkflows()).toEqual({});
+    expect(sanitizeDeployWorkflows({ [key]: { workflow: 'deploy.yml', inputs: { tag: 7, bad: {} } }, 'repo:x/y': { workflow: '' }, nope: { workflow: 'a.yml' } }))
+      .toEqual({ [key]: { workflow: 'deploy.yml', inputs: { tag: '7' } } });
+  });
+
+  it('moves the per-scope deploy preferences into the app-wide settings once, keeping the latest file and stripping them', () => {
+    const older = path.join(dir, 'scope_old.json');
+    const newer = path.join(dir, 'scope_new.json');
+    fs.writeFileSync(older, JSON.stringify({
       deployOnPush: { 'repo:github.com/acme/api': true },
-      deployWorkflows: { 'harden-auth': { 'repo:github.com/acme/web': { workflow: 'deploy.yml', inputs: {} } } },
-      manualDeploys: { 'harden-auth': { 'folder:c:/code/web': 123 } },
+      deployModes: { 'repo:github.com/acme/web': 'manual' },
+      deployWorkflows: { 'harden-auth': { 'repo:github.com/acme/ui': { workflow: '.github/workflows/ui.yml', inputs: { env: 'staging' } } } },
+    }));
+    fs.writeFileSync(newer, JSON.stringify({
+      deployModes: { 'repo:github.com/acme/web': 'push' },
+      deployWorkflows: { 'harden-auth': { 'repo:github.com/acme/ui': { workflow: '.github/workflows/ui.yml', inputs: { env: 'prod' } } } },
+      manualDeploys: { 'harden-auth': { 'folder:c:/code/legacy': 123 } },
+      checkOrder: ['Code review'],
+    }));
+    const now = Date.now() / 1000;
+    fs.utimesSync(older, now - 100, now - 100);
+    fs.utimesSync(newer, now, now);
+    const settings = fakeSettings();
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    expect(state.deployModes()).toEqual({
+      'repo:github.com/acme/api': 'push',
+      'repo:github.com/acme/web': 'push',
+      'repo:github.com/acme/ui': 'manual',
+      'folder:c:/code/legacy': 'manual',
     });
-    expect(legacy.deployModes).toEqual({ 'repo:github.com/acme/api': 'push', 'repo:github.com/acme/web': 'manual', 'folder:c:/code/web': 'manual' });
-    // A stored deploy mode wins over the legacy fields.
-    expect(sanitizeScopeSettings({ deployModes: { 'repo:github.com/acme/api': 'manual' }, deployOnPush: { 'repo:github.com/acme/api': true } }).deployModes)
-      .toEqual({ 'repo:github.com/acme/api': 'manual' });
+    expect(state.deployWorkflows()).toEqual({ 'repo:github.com/acme/ui': { workflow: '.github/workflows/ui.yml', inputs: { env: 'prod' } } });
+    // The moved keys are gone from the scope files; the per-change marks and the rest stay.
+    const stripped = JSON.parse(fs.readFileSync(newer, 'utf8'));
+    expect(stripped.deployModes).toBeUndefined();
+    expect(stripped.deployWorkflows).toBeUndefined();
+    expect(stripped.manualDeploys).toEqual({ 'harden-auth': { 'folder:c:/code/legacy': 123 } });
+    expect(stripped.checkOrder).toEqual(['Code review']);
+    const old = JSON.parse(fs.readFileSync(older, 'utf8'));
+    expect(old.deployOnPush).toBeUndefined();
+    expect(old.deployModes).toBeUndefined();
+    expect(old.deployWorkflows).toBeUndefined();
+    // sanitizeScopeSettings no longer carries deploy preferences; only the per-change marks stay.
+    const scope = sanitizeScopeSettings({ deployModes: { 'repo:github.com/acme/api': 'push' }, deployOnPush: { 'repo:github.com/acme/api': true }, deployWorkflows: { 'harden-auth': { 'repo:github.com/acme/api': { workflow: 'x.yml', inputs: {} } } }, manualDeploys: { 'harden-auth': { 'repo:github.com/acme/api': 123 } } });
+    expect(scope).not.toHaveProperty('deployModes');
+    expect(scope).not.toHaveProperty('deployOnPush');
+    expect(scope).not.toHaveProperty('deployWorkflows');
+    expect(scope.manualDeploys).toEqual({ 'harden-auth': { 'repo:github.com/acme/api': 123 } });
+    // A later start reads the app-wide maps and never migrates again.
+    settings.save({ openspec: { ...settings.get().openspec, deployModes: { 'repo:github.com/acme/api': 'manual' } } });
+    expect(new OpenSpecState({ dir: () => dir, settings }).deployModes()).toEqual({ 'repo:github.com/acme/api': 'manual' });
+  });
+
+  it('keeps the stage migration reading a file whose deploy keys were moved out first', () => {
+    fs.writeFileSync(path.join(dir, 'scope_both.json'), JSON.stringify({
+      templates: { Apply: 'Do {change}' },
+      deployModes: { 'repo:github.com/acme/api': 'push' },
+    }));
+    const settings = fakeSettings();
+    const state = new OpenSpecState({ dir: () => dir, settings });
+    expect(state.templates()).toEqual({ Apply: 'Do {change}' });
+    expect(state.deployModes()).toEqual({ 'repo:github.com/acme/api': 'push' });
   });
 
   it('remembers manual deploy marks per change and target, and forgets them when cleared', () => {

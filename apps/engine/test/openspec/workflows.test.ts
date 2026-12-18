@@ -63,8 +63,13 @@ fs.appendFileSync(process.env.FAKE_GH_LOG, (process.env.GH_HOST ?? '') + '|' + a
 const endpoint = args.find((part) => part.startsWith('repos/')) ?? '';
 const out = (value) => process.stdout.write(JSON.stringify(value));
 const b64 = (text) => Buffer.from(text, 'utf8').toString('base64');
+const entry = (name) => ({ name, path: '.github/workflows/' + name, type: 'file' });
+const notFound = () => { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); };
+const DISPATCH_INPUTS = 'on:\\n  workflow_dispatch:\\n    inputs:\\n      env:\\n        type: choice\\n        options: [staging, prod]\\n        required: true\\n';
 if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org/aggregator/actions/workflows') {
   out({ workflows: [{ id: 21, name: 'Deploy', path: '.github/workflows/deploy.yml', state: 'active' }] });
+} else if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org/aggregator/contents/.github/workflows') {
+  out([entry('deploy.yml')]);
 } else if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint.startsWith('repos/org/aggregator/contents/')) {
   out({ content: b64('on: workflow_dispatch\\n') });
 } else if (endpoint === 'repos/acme/app/actions/workflows') {
@@ -73,10 +78,20 @@ if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org
     { id: 12, name: 'Deploy', path: '.github/workflows/deploy.yml', state: 'active' },
     { id: 13, name: 'Old', path: '.github/workflows/old.yml', state: 'disabled_manually' },
   ] });
+} else if (endpoint === 'repos/acme/app/contents/.github/workflows?ref=no-workflows') {
+  notFound();
+} else if (endpoint === 'repos/acme/app/contents/.github/workflows?ref=feat%2Fx') {
+  out([entry('deploy.yml'), entry('release.yml'), { name: 'notes.md', path: '.github/workflows/notes.md', type: 'file' }]);
+} else if (endpoint === 'repos/acme/app/contents/.github/workflows') {
+  out([entry('ci.yml'), entry('deploy.yml'), entry('old.yml')]);
+} else if (endpoint === 'repos/acme/app/contents/.github/workflows/release.yml?ref=feat%2Fx') {
+  out({ content: b64('on:\\n  workflow_dispatch:\\n    inputs:\\n      version:\\n        type: string\\n        required: true\\n') });
+} else if (endpoint === 'repos/acme/app/contents/.github/workflows/deploy.yml?ref=feat%2Fx') {
+  out({ content: b64(DISPATCH_INPUTS + '      tag:\\n        type: string\\n') });
 } else if (endpoint.startsWith('repos/acme/app/contents/')) {
-  const file = endpoint.split('/contents/')[1];
+  const file = endpoint.split('/contents/')[1].split('?')[0];
   if (file === '.github/workflows/ci.yml') out({ content: b64('on: [push]\\n') });
-  else if (file === '.github/workflows/deploy.yml') out({ content: b64('on:\\n  workflow_dispatch:\\n    inputs:\\n      env:\\n        type: choice\\n        options: [staging, prod]\\n        required: true\\n') });
+  else if (file === '.github/workflows/deploy.yml') out({ content: b64(DISPATCH_INPUTS) });
   else out({ content: b64('on: workflow_dispatch\\n') });
 } else if (endpoint === 'repos/acme/app/actions/workflows/deploy.yml/dispatches' || endpoint === 'repos/acme/app/actions/workflows/12/dispatches') {
   const body = fs.readFileSync(0, 'utf8');
@@ -86,7 +101,7 @@ if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org
   out({ id: 777, status: 'in_progress', conclusion: null, html_url: 'https://github.com/acme/app/actions/runs/777', created_at: '2026-12-18T10:00:00Z' });
 } else if (endpoint.startsWith('repos/acme/app/actions/workflows/deploy.yml/runs')) {
   out({ workflow_runs: [] });
-} else { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); }
+} else { notFound(); }
 `;
 
 describe('GitHub manual-deploy workflows', () => {
@@ -111,6 +126,27 @@ describe('GitHub manual-deploy workflows', () => {
         { name: 'env', type: 'choice', required: true, default: null, options: ['staging', 'prod'], description: null },
       ] },
     ]);
+  });
+
+  it('reads the workflows and their inputs on the branch dispatched, including ones only that branch has', async () => {
+    const list = await dispatchableWorkflows({ host: 'github.com', repo: 'acme/app', ref: 'feat/x' });
+    expect(list).toEqual([
+      { id: 12, name: 'Deploy', path: '.github/workflows/deploy.yml', inputs: [
+        { name: 'env', type: 'choice', required: true, default: null, options: ['staging', 'prod'], description: null },
+        { name: 'tag', type: 'string', required: false, default: null, options: [], description: null },
+      ] },
+      { id: 0, name: 'release', path: '.github/workflows/release.yml', inputs: [
+        { name: 'version', type: 'string', required: true, default: null, options: [], description: null },
+      ] },
+    ]);
+    const calls = fs.readFileSync(log, 'utf8');
+    expect(calls).toContain('github.com|api repos/acme/app/contents/.github/workflows?ref=feat%2Fx');
+    expect(calls).toContain('github.com|api repos/acme/app/contents/.github/workflows/deploy.yml?ref=feat%2Fx');
+    expect(calls).toContain('github.com|api repos/acme/app/contents/.github/workflows/release.yml?ref=feat%2Fx');
+  });
+
+  it('offers nothing to dispatch when the branch has no workflows folder', async () => {
+    expect(await dispatchableWorkflows({ host: 'github.com', repo: 'acme/app', ref: 'no-workflows' })).toEqual([]);
   });
 
   it('asks a GitHub Enterprise host through GH_HOST, not only github.com', async () => {

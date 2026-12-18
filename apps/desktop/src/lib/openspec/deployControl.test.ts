@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { deployControlIcon, deployControlLabel, deployControlTip, deployFields, deployInputs, deployRunText, showsMarkDeployed } from './deployControl';
+import {
+  deployControlIcon,
+  deployControlLabel,
+  deployControlTip,
+  deployFields,
+  deployInitialWorkflow,
+  deployInputs,
+  deployOptionIcon,
+  deployRunText,
+  deployWorkflowValues,
+  showsMarkDeployed,
+} from './deployControl';
 
 describe('deploy control wording', () => {
   it('names each of the three deploy states in words, and names the repo in the tooltip', () => {
@@ -25,6 +36,41 @@ describe('deployControlIcon', () => {
     expect(deployControlIcon('push')).toBe('square-check');
     expect(deployControlIcon('manual')).toBe('square');
     expect(deployControlIcon(null)).toBe('square');
+  });
+});
+
+describe('deployOptionIcon', () => {
+  it('ticks only the option that is the repo\'s current mode, and neither while no mode is chosen', () => {
+    expect(deployOptionIcon('push', 'push')).toBe('square-check');
+    expect(deployOptionIcon('manual', 'manual')).toBe('square-check');
+    // A repo with no chosen mode ticks neither option, and an option offered to switch to is never ticked.
+    expect(deployOptionIcon('push', null)).toBe('square');
+    expect(deployOptionIcon('manual', null)).toBe('square');
+    expect(deployOptionIcon('manual', 'push')).toBe('square');
+    expect(deployOptionIcon('push', 'manual')).toBe('square');
+  });
+});
+
+describe('manual-deploy workflow selection and values', () => {
+  const workflows = [{ path: '.github/workflows/deploy.yml' }, { path: '.github/workflows/release.yml' }];
+  const remembered = { workflow: '.github/workflows/release.yml', inputs: { version: '2.0' } };
+
+  it('starts on the remembered workflow when the branch offers it, else the first one', () => {
+    expect(deployInitialWorkflow(workflows, remembered)).toBe('.github/workflows/release.yml');
+    expect(deployInitialWorkflow(workflows, { workflow: '.github/workflows/gone.yml' })).toBe('.github/workflows/deploy.yml');
+    expect(deployInitialWorkflow(workflows, null)).toBe('.github/workflows/deploy.yml');
+    expect(deployInitialWorkflow([], remembered)).toBe('');
+  });
+
+  it('gives remembered inputs only to the workflow they were remembered for, so a switch starts from defaults', () => {
+    expect(deployWorkflowValues('.github/workflows/release.yml', remembered)).toEqual({ version: '2.0' });
+    // Another workflow gets none of them, even an input with the same name: its form starts from its own defaults.
+    expect(deployWorkflowValues('.github/workflows/deploy.yml', remembered)).toEqual({});
+    expect(deployWorkflowValues('.github/workflows/deploy.yml', null)).toEqual({});
+    // A copy: editing the form never writes back into the remembered choice.
+    const values = deployWorkflowValues('.github/workflows/release.yml', remembered);
+    values.version = 'changed';
+    expect(remembered.inputs).toEqual({ version: '2.0' });
   });
 });
 

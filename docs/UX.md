@@ -188,8 +188,11 @@ the user picks one; pressing it opens a small popover with Automatic (the contro
 and Configure (it becomes "Manual deploy", empty, and opens the workflow picker). Pressing "Deploys on push" opens the
 popover with Configure to switch to a manual deploy; pressing "Manual deploy" opens the workflow picker directly —
 the repo's dispatchable GitHub Actions workflow, its inputs, the branch and the run's state, with "Deploys on push
-instead". The picker names the repo it deploys to (host and owner/name, fixed by the repo's scope: it never picks a
-different remote) and offers only that repo's dispatchable workflows. Only a manual-mode repo whose pushed work is out
+instead". The check mark only ever marks the mode the repo is in: while no mode is chosen neither option is ticked,
+and an option offered to switch to is never ticked. Both popover views stay inside the panel — the repo's address
+wraps or truncates instead of scrolling the popover sideways. The picker names the repo it deploys to (host and
+owner/name, fixed by the repo's scope: it never picks a different remote) and offers only that repo's dispatchable
+workflows. Only a manual-mode repo whose pushed work is out
 of date offers "Mark deployed" beside the control — the labelled button where the row has room for it, the same tick
 icon with that sentence as its tip in a narrow row such as the graph's lane box — and a newer push clears the mark; a
 repo with no picked mode gets no manual-deploy warning and no next step. The graph's lane box carries the same control.

@@ -10,7 +10,7 @@ import Select from '../ui/Select.svelte';
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import { openExternal } from '../shell';
-import { deployFields, deployInputs, deployControlIcon, deployControlLabel, deployControlTip, deployRunText } from './deployControl';
+import { deployFields, deployInputs, deployControlIcon, deployControlLabel, deployControlTip, deployInitialWorkflow, deployOptionIcon, deployRunText, deployWorkflowValues } from './deployControl';
 import { fetchDeployRun, fetchDeployWorkflows, runDeployWorkflow, saveDeployWorkflow, saveManualDeploy } from './openspec.svelte';
 
 /**
@@ -44,7 +44,6 @@ let { scopeId, change, target, name, label, branch, disabled, onMode, onDeployed
 let open = $state(false);
 /** Which panel the popover shows: the mode options (unchosen/automatic) or the manual workflow picker. */
 let view = $state<'mode' | 'workflow'>('mode');
-let loaded = false;
 let workflows = $state<DeployWorkflow[] | null>(null);
 let reason = $state<string | null>(null);
 let error = $state<string | null>(null);
@@ -53,13 +52,26 @@ let values = $state<Record<string, string>>({});
 let run = $state<DeployRun | null>(null);
 let dispatching = $state(false);
 let poll: ReturnType<typeof setInterval> | null = null;
+/** The branch the workflow panel last read its workflows for; null while the panel is closed, so reopening refreshes. */
+let loadedBranch: string | null = null;
+/** Counts the reads, so an answer for a branch the user already left is dropped. */
+let reads = 0;
 
 const mode = $derived<DeployMode | null>(target.deployMode ?? null);
 const address = $derived(target.host && target.repo ? `${target.host}/${target.repo}` : target.repo ?? null);
 
-// Loaded the first time the workflow panel opens (from "Configure" or from a manual repo's control).
+// The workflow picker reads the repo's workflows for the branch a dispatch runs on (their inputs as that branch has
+// them), when the panel opens and again when the branch changes while it stays open — keeping the edits already made.
 $effect(() => {
-  if (open && view === 'workflow' && !loaded) void load();
+  const wanted = branch;
+  if (!open || view !== 'workflow') {
+    loadedBranch = null;
+    return;
+  }
+  if (loadedBranch === wanted) return;
+  const keep = loadedBranch !== null;
+  loadedBranch = wanted;
+  void load(keep);
 });
 
 const workflow = $derived((workflows ?? []).find((item) => item.path === chosen) ?? null);
@@ -92,9 +104,16 @@ async function choose(next: DeployMode): Promise<void> {
   view = 'workflow';
 }
 
-async function load(): Promise<void> {
-  loaded = true;
+/**
+ * Reads the branch's dispatchable workflows. `keep` refreshes the list for a branch change while the panel stays open:
+ * the workflow already chosen and the inputs the user edited stay, as long as the branch still offers that workflow;
+ * otherwise the picker starts from the remembered workflow (or the first) and its own values.
+ */
+async function load(keep = false): Promise<void> {
+  const read = ++reads;
+  const asked = branch;
   error = null;
+  workflows = null;
   if (!target.host || !target.repo) {
     workflows = [];
     reason = 'This repo has no GitHub remote: a manual deploy needs a GitHub Actions workflow in it.';
@@ -102,15 +121,25 @@ async function load(): Promise<void> {
   }
   try {
     const result = await fetchDeployWorkflows(scopeId, change, name);
+    if (read !== reads || asked !== branch) return;
     workflows = result.workflows;
     reason = result.reason;
+    if (keep && result.workflows.some((item) => item.path === chosen)) return;
     const remembered = target.deployWorkflow ?? null;
-    values = { ...(remembered?.inputs ?? {}) };
-    chosen = result.workflows.some((item) => item.path === remembered?.workflow) ? remembered!.workflow : result.workflows[0]?.path ?? '';
+    chosen = deployInitialWorkflow(result.workflows, remembered);
+    // Remembered inputs belong to the remembered workflow only: another one starts from its own defaults.
+    values = deployWorkflowValues(chosen, remembered);
   } catch (failure) {
+    if (read !== reads) return;
     workflows = [];
     error = failure instanceof Error ? failure.message : String(failure);
   }
+}
+
+/** Switching the Workflow select starts the chosen workflow from its own defaults, never the previous one's edits. */
+function selectWorkflow(path: string): void {
+  chosen = path;
+  values = deployWorkflowValues(path, target.deployWorkflow ?? null);
 }
 
 function setValue(field: string, value: string): void {
@@ -161,7 +190,7 @@ async function start(): Promise<void> {
 }
 </script>
 
-<Popover label={view === 'workflow' ? `Deploy ${label} manually` : `Deploy mode of ${label}`} align="end" bind:open>
+<Popover label={view === 'workflow' ? `Deploy ${label} manually` : `Deploy mode of ${label}`} align="end" maxHeight={view === 'workflow' ? 620 : 420} bind:open>
   {#snippet trigger({ open: expanded })}
     <Button immediate quiet size="sm" icon={deployControlIcon(mode)} pressed={mode === 'push'} class="os-deploy-toggle" aria-haspopup="dialog" aria-expanded={expanded}
       title={deployControlTip(label, mode)} disabled={disabled} onclick={toggle}>{deployControlLabel(mode)}</Button>
@@ -178,12 +207,12 @@ async function start(): Promise<void> {
       <Menu>
         {#if mode !== 'push'}
           <MenuItem onclick={() => void choose('push')}>
-            <Icon name="square-check" size={12} />
+            <Icon name={deployOptionIcon('push', mode)} size={12} />
             <span class="os-deploy-opt"><strong>Automatic</strong><small>Deploy on push, then re-link the K8S services.</small></span>
           </MenuItem>
         {/if}
         <MenuItem onclick={() => void choose('manual')}>
-          <Icon name="square" size={12} />
+          <Icon name={deployOptionIcon('manual', mode)} size={12} />
           <span class="os-deploy-opt"><strong>Configure</strong><small>Manual deploy: pick the workflow and inputs.</small></span>
         </MenuItem>
       </Menu>
@@ -202,7 +231,7 @@ async function start(): Promise<void> {
         <p class="ws-faint small">No workflow of this repo can be dispatched by hand: add <code>on: workflow_dispatch</code> to one.</p>
       {:else}
         <label class="os-deploy-row"><span>Workflow</span>
-          <Select options={workflows.map((item) => ({ value: item.path, label: item.name, hint: item.path }))} value={chosen} onchange={(next) => (chosen = String(next))} ariaLabel="Workflow to run" />
+          <Select options={workflows.map((item) => ({ value: item.path, label: item.name, hint: item.path }))} value={chosen} onchange={(next) => selectWorkflow(String(next))} ariaLabel="Workflow to run" />
         </label>
         {#each fields as field (field.name)}
           <label class="os-deploy-row">
@@ -212,7 +241,7 @@ async function start(): Promise<void> {
             {:else if field.type === 'boolean'}
               <input type="checkbox" checked={field.value === 'true'} onchange={(event) => setValue(field.name, event.currentTarget.checked ? 'true' : 'false')} aria-label={field.name} />
             {:else}
-              <Input value={field.value} aria-label={field.name} oninput={(event) => setValue(field.name, (event.currentTarget as HTMLInputElement).value)} />
+              <Input type={field.type === 'number' ? 'number' : 'text'} value={field.value} aria-label={field.name} oninput={(event) => setValue(field.name, (event.currentTarget as HTMLInputElement).value)} />
             {/if}
             {#if field.hint}<small class="ws-faint os-deploy-hint">{field.hint}</small>{/if}
           </label>
@@ -248,6 +277,7 @@ async function start(): Promise<void> {
   .os-deploy-modes { width: min(20rem, 78vw); }
   .os-deploy-what { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
   .os-deploy-what > span { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .os-deploy-what code { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .os-deploy-what code, .os-deploy-repo code { font-family: var(--mono); font-size: 0.65625rem; color: var(--muted); }
   .os-deploy-opt { display: grid; gap: 1px; min-width: 0; }
   .os-deploy-opt strong { font-weight: 600; }

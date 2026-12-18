@@ -270,19 +270,44 @@ export async function requiredApprovals({ host, repo, base }: { host: string; re
   return { count: null, known: true, readable: isProtected === false };
 }
 
-/** The workflows of a repo that can be dispatched by hand (`on: workflow_dispatch`), with their inputs. */
-export async function dispatchableWorkflows({ host, repo }: { host: string; repo: string }): Promise<DeployWorkflow[]> {
-  const list = await ghJson<{ workflows?: Array<{ id: number; name: string; path: string; state?: string }> }>(
-    ['api', `repos/${repo}/actions/workflows`], { host });
+/**
+ * The workflows of a repo that can be dispatched by hand (`on: workflow_dispatch`), with their inputs, as they are on
+ * `ref` — the branch a dispatch runs on — so a workflow or input added or changed on a feature branch is what the
+ * picker shows. `actions/workflows` only ever lists the default branch; its ids, names and enabled/disabled state are
+ * kept where a file matches, and the files themselves come from `.github/workflows` at `ref`.
+ */
+export async function dispatchableWorkflows({ host, repo, ref }: { host: string; repo: string; ref?: string }): Promise<DeployWorkflow[]> {
+  const known = await ghJson<{ workflows?: Array<{ id: number; name: string; path: string; state?: string }> }>(
+    ['api', `repos/${repo}/actions/workflows`], { host }).catch(() => ({ workflows: [] }));
+  const byPath = new Map((known.workflows ?? []).map((workflow) => [workflow.path, workflow]));
+  const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
+  let listing: unknown;
+  try {
+    listing = await ghJson<unknown>(['api', `repos/${repo}/contents/.github/workflows${query}`], { host });
+  } catch (error) {
+    // No `.github/workflows` on that ref (404): the branch has no workflow to dispatch by hand.
+    if (/\bHTTP 404\b|\bNot Found\b/i.test(error instanceof Error ? error.message : String(error))) return [];
+    throw error;
+  }
+  const entries = (Array.isArray(listing) ? listing : [])
+    .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
+    .map((entry) => ({
+      name: typeof entry.name === 'string' ? entry.name : '',
+      path: typeof entry.path === 'string' ? entry.path : '',
+      type: typeof entry.type === 'string' ? entry.type : '',
+    }))
+    .filter((entry) => entry.path && (!entry.type || entry.type === 'file') && /\.ya?ml$/i.test(entry.name))
+    .sort((a, b) => a.path.localeCompare(b.path));
   const out: DeployWorkflow[] = [];
-  for (const workflow of list.workflows ?? []) {
-    if (workflow.state && workflow.state !== 'active') continue;
-    const file = await gh(['api', `repos/${repo}/contents/${encodeURI(workflow.path)}`], { host });
+  for (const entry of entries) {
+    const workflow = byPath.get(entry.path);
+    if (workflow?.state && workflow.state !== 'active') continue;
+    const file = await gh(['api', `repos/${repo}/contents/${encodeURI(entry.path)}${query}`], { host });
     if (file.code !== 0) continue;
     let text: string;
     try { text = Buffer.from(String(JSON.parse(file.stdout).content ?? ''), 'base64').toString('utf8'); } catch { continue; }
     const inputs = parseWorkflowDispatch(text);
-    if (inputs) out.push({ id: workflow.id, name: workflow.name, path: workflow.path, inputs });
+    if (inputs) out.push({ id: workflow?.id ?? 0, name: workflow?.name || entry.name.replace(/\.ya?ml$/i, ''), path: entry.path, inputs });
   }
   return out;
 }

@@ -471,6 +471,17 @@ export interface OpenSpecSettings {
   skills?: Record<string, string>;
   /** Shipped stages turned on or off, by name. A missing name keeps the stage's default. */
   shippedStages?: Record<string, boolean>;
+  /**
+   * The deploy mode of the repos that have one, by target key (`repoTargetKey`: `repo:host/owner/name` or
+   * `folder:<path>`). App-wide, so every workspace and change that touches a repo reads the same answer; an absent key
+   * means the user has not picked a mode for that repo yet. Internal persisted state, not edited in Settings.
+   */
+  deployModes?: Record<string, DeployMode>;
+  /**
+   * The GitHub Actions workflow and last inputs each repo deploys with manually, by target key. App-wide like
+   * `deployModes`; internal persisted state, not edited in Settings.
+   */
+  deployWorkflows?: Record<string, DeployWorkflowChoice>;
 }
 
 /**
@@ -499,20 +510,13 @@ export interface OpenSpecScopeSettings {
   /** Of `changeRepos`, the repos an agent added (by target key): an agent may drop these again, never the user's picks. */
   agentRepos: Record<string, string[]>;
   /**
-   * The deploy mode of the repos that have one, by target key ('push' deploys on push, 'manual' is deployed by hand).
-   * Remembered per workspace, so every change that touches a repo reads the same answer; absent means the user has not
-   * picked a mode for that repo yet.
-   */
-  deployModes?: Record<string, DeployMode>;
-  /** Legacy: the repos an earlier version flagged as deploying on push. Read once into `deployModes`, then dropped. */
-  deployOnPush?: Record<string, boolean>;
-  /**
    * Manual deploy marks: per change, by repo target key, the pushed head time (ms) the user marked as deployed. A
-   * newer push is not covered and needs another manual deploy; absent means nothing was marked.
+   * newer push is not covered and needs another manual deploy; absent means nothing was marked. The deploy mode and
+   * manual workflow preference are app-wide (`OpenSpecSettings.deployModes` / `deployWorkflows`), not per scope; files
+   * written before they moved there still hold `deployModes`, `deployOnPush` and `deployWorkflows`, read once into the
+   * app-wide settings and then dropped.
    */
   manualDeploys?: Record<string, Record<string, number>>;
-  /** The GitHub Actions workflow and last inputs each change's repo deploys with manually, by target key. */
-  deployWorkflows?: Record<string, Record<string, DeployWorkflowChoice>>;
   /** The other pull requests each change tracks (the sidebar's Related PRs); a change with none keeps the key absent. */
   relatedPrs?: Record<string, RelatedPr[]>;
 }

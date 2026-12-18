@@ -113,9 +113,9 @@ export class GitHubHosts {
     return listPullRequests({ host, repo });
   }
 
-  /** The workflows of a repo that can be dispatched by hand (`on: workflow_dispatch`), with their inputs. */
-  workflows(host: string, repo: string): Promise<DeployWorkflow[]> {
-    return dispatchableWorkflows({ host, repo });
+  /** The workflows of a repo that can be dispatched by hand (`on: workflow_dispatch`), with their inputs, as they are on `ref`. */
+  workflows(host: string, repo: string, ref?: string): Promise<DeployWorkflow[]> {
+    return dispatchableWorkflows({ host, repo, ref });
   }
 
   /** Starts a manual deploy workflow on a branch; returns the run id when GitHub reports it. */

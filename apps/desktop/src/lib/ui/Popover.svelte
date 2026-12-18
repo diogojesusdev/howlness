@@ -36,6 +36,10 @@ const toggle = () => (open = !open);
 
 function outside(event: MouseEvent) {
   if (!open) return;
+  // The path is fixed when the click is dispatched: a control inside the panel may already have been removed by the
+  // time this runs at the window (a Select closes its list on pick), and its own click must still count as inside.
+  const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+  if ((wrap && path.includes(wrap)) || (layer && path.includes(layer))) return;
   const target = event.target as Node | null;
   if (target && (wrap?.contains(target) || layer?.contains(target))) return;
   open = false;

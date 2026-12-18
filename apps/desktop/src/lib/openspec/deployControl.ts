@@ -1,4 +1,4 @@
-import type { DeployMode, DeployWorkflow, WorkflowInput } from '@howlness/protocol';
+import type { DeployMode, DeployWorkflow, DeployWorkflowChoice, WorkflowInput } from '@howlness/protocol';
 
 /** A repo's deploy mode as the control reads it: 'push' or 'manual', or null when the user has not picked one yet. */
 export type DeployModeState = DeployMode | null;
@@ -6,6 +6,14 @@ export type DeployModeState = DeployMode | null;
 /** The glyph of the deploy-mode control: a ticked checkbox when the repo deploys on push, an empty one otherwise. */
 export function deployControlIcon(mode: DeployModeState): 'square-check' | 'square' {
   return mode === 'push' ? 'square-check' : 'square';
+}
+
+/**
+ * The glyph of one option in the deploy-mode popover: ticked only when it is the repo's current mode. A repo with no
+ * chosen mode ticks neither option, and an option the popover offers to switch to is not ticked.
+ */
+export function deployOptionIcon(option: DeployMode, mode: DeployModeState): 'square-check' | 'square' {
+  return mode === option ? 'square-check' : 'square';
 }
 
 /** The label of a repo's deploy-mode control in the Code row. */
@@ -23,6 +31,22 @@ export function deployControlTip(name: string, mode: DeployModeState): string {
 /** Whether the row offers "Mark deployed" beside the mode control: only in manual mode, with pushed work to cover. */
 export function showsMarkDeployed(repo: { target?: unknown; deployMode?: DeployMode | null; manualDeployPending?: boolean }): boolean {
   return !!repo.target && repo.deployMode === 'manual' && !!repo.manualDeployPending;
+}
+
+/**
+ * The workflow the picker starts on: the repo's remembered one when this branch still offers it, else the first.
+ */
+export function deployInitialWorkflow(workflows: Array<Pick<DeployWorkflow, 'path'>>, remembered: Pick<DeployWorkflowChoice, 'workflow'> | null | undefined): string {
+  return workflows.some((item) => item.path === remembered?.workflow) ? remembered!.workflow : workflows[0]?.path ?? '';
+}
+
+/**
+ * The remembered input values that belong to one workflow: the repo's remembered inputs count only for the workflow they
+ * were given to. Switching the Workflow select therefore starts the new workflow from its own defaults instead of
+ * applying the previous workflow's values by matching input name.
+ */
+export function deployWorkflowValues(path: string, remembered: Pick<DeployWorkflowChoice, 'workflow' | 'inputs'> | null | undefined): Record<string, string> {
+  return remembered && remembered.workflow === path ? { ...remembered.inputs } : {};
 }
 
 /** One input of a manual-deploy workflow as the popover's form holds it: label, type, its value and its options. */

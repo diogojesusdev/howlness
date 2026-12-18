@@ -69,8 +69,8 @@ export function registerOpenSpec(
     prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
     /** The approving reviews a base branch requires (`GitHubHosts.requiredApprovals`), for the change report. */
     requiredApprovals?: (host: string, repo: string, base: string) => Promise<{ count: number | null; readable: boolean }>;
-    /** The dispatches of a repo (workflows with `workflow_dispatch`), and one manual deploy run's start and status. */
-    workflows?: (host: string, repo: string) => Promise<import('@howlness/protocol').DeployWorkflow[]>;
+    /** The dispatches of a repo on a branch (workflows with `workflow_dispatch`), and one manual deploy run's start and status. */
+    workflows?: (host: string, repo: string, ref: string) => Promise<import('@howlness/protocol').DeployWorkflow[]>;
     deployWorkflow?: (host: string, repo: string, workflow: string, ref: string, inputs: Record<string, string>) => Promise<{ runId: number | null; url: string | null }>;
     deployRun?: (host: string, repo: string, runId: number) => Promise<import('@howlness/protocol').DeployRun>;
     /** One pull request's standing (`GitHubHosts.prStanding`), for the sidebar's related pull requests. */

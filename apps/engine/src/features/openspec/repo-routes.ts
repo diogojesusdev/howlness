@@ -26,8 +26,8 @@ export function registerRepoRoutes(server: ApiServer, deps: {
   detector: OpenSpecDetector;
   repos: TargetRepos;
   notify: (scopeId: string, change: string | null) => void;
-  /** The repo's dispatchable workflows, one dispatch, and one run's status (`GitHubHosts.workflows/deployWorkflow/deployRun`). */
-  workflows?: (host: string, repo: string) => Promise<DeployWorkflow[]>;
+  /** The repo's dispatchable workflows on a branch, one dispatch, and one run's status (`GitHubHosts.workflows/deployWorkflow/deployRun`). */
+  workflows?: (host: string, repo: string, ref: string) => Promise<DeployWorkflow[]>;
   deployWorkflow?: (host: string, repo: string, workflow: string, ref: string, inputs: Record<string, string>) => Promise<{ runId: number | null; url: string | null }>;
   deployRun?: (host: string, repo: string, runId: number) => Promise<DeployRun>;
 }): void {
@@ -118,15 +118,16 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       deps.notify(scope.id, files.name);
       return result;
     })
-    // The manual deploy workflow of a repo of this change: the workflows that can be dispatched by hand, with their
-    // inputs, the dispatch itself (on the change's branch), and one run's status for the popover to follow.
+    // The manual deploy workflow of a repo of this change: the workflows that can be dispatched by hand on the change's
+    // branch (with their inputs as that branch has them), the dispatch itself (on the same branch), and one run's status
+    // for the popover to follow.
     .get(`${BASE}/changes/:change/repos/workflows`, async ({ params, url }): Promise<{ workflows: DeployWorkflow[]; reason: string | null }> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       const target = await deployTargetOf(scope, root, files, url.searchParams.get('name'));
       if (!deps.workflows) return { workflows: [], reason: 'GitHub is not available in this engine.' };
       try {
-        return { workflows: await deps.workflows(target.host, target.repo), reason: null };
+        return { workflows: await deps.workflows(target.host, target.repo, target.branch), reason: null };
       } catch (error) {
         throw new HttpError(502, ghLine(error));
       }

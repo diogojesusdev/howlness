@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { DeployMode, PullRequest, RepoTarget, Scope, SessionSummary } from '@howlness/protocol';
+import type { DeployMode, DeployWorkflowChoice, PullRequest, RepoTarget, Scope, SessionSummary } from '@howlness/protocol';
 import { scopeIdOf } from '../../src/scopes.js';
 import {
   checkoutState,
@@ -54,7 +54,9 @@ const scopeFor = (target: RepoTarget, label?: string): Scope => (target.kind ===
 function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRepos: Record<string, RepoTarget[]> } } {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
-  const modes = new Map<string, Record<string, DeployMode>>();
+  // App-wide, like the real settings: one map for every workspace.
+  const modes: Record<string, DeployMode> = {};
+  const workflows: Record<string, DeployWorkflowChoice> = {};
   const manual = new Map<string, Record<string, Record<string, number>>>();
   const mapOf = (scopeId: string) => {
     const found = changes.get(scopeId);
@@ -77,17 +79,19 @@ function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRe
       own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
-    deployModes: (scopeId) => modes.get(scopeId) ?? {},
-    setDeployMode: (scopeId, target, mode) => {
-      const map = modes.get(scopeId) ?? {};
-      modes.set(scopeId, map);
+    deployModes: () => modes,
+    setDeployMode: (target, mode) => {
       const key = repoTargetKey(target);
-      if (mode) map[key] = mode;
-      else delete map[key];
+      if (mode) modes[key] = mode;
+      else delete modes[key];
     },
     manualDeploys: (scopeId, change) => manual.get(scopeId)?.[change] ?? {},
-    deployWorkflows: () => ({}),
-    setDeployWorkflow: () => undefined as never,
+    deployWorkflows: () => workflows,
+    setDeployWorkflow: (target, choice) => {
+      const key = repoTargetKey(target);
+      if (choice) workflows[key] = choice;
+      else delete workflows[key];
+    },
     setManualDeploy: (scopeId, change, target, headAt, deployed) => {
       const all = manual.get(scopeId) ?? {};
       manual.set(scopeId, all);
@@ -237,6 +241,27 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([]);
   });
 
+  it('shares a repo deploy mode and remembered workflow with another workspace that targets the same repo', async () => {
+    const harden = await ref();
+    pick([appTarget()]);
+    await repos.setDeployMode(storeScope, store, harden, appTarget(), 'manual');
+    await repos.setDeployWorkflow(storeScope, store, harden, 'fixture-app', '.github/workflows/deploy.yml', { env: 'prod' });
+    // A second workspace (another scope id) whose change targets the same repo reads the same answer.
+    const secondScope = folderScope('f-store-two', store, { label: 'store-two', openspec: { root: store, storeId: 'fixture-store-2', schema: 'tdd-workflow', activeChanges: 2, cli: null } });
+    scopes.push(secondScope);
+    settings.setChangeRepos(secondScope.id, 'harden-auth', [appTarget()]);
+    const second = await repos.resolve(secondScope, store, harden, { prs: false });
+    expect(second.repos[0]).toMatchObject({
+      name: 'fixture-app',
+      deployMode: 'manual',
+      deployWorkflow: { workflow: '.github/workflows/deploy.yml', inputs: { env: 'prod' } },
+    });
+    // Switching the mode in one workspace changes it for the other one too.
+    await repos.setDeployMode(secondScope, store, harden, appTarget(), 'push');
+    expect((await repos.resolve(storeScope, store, harden, { prs: false })).repos[0]!.deployMode).toBe('push');
+    expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([appTarget()]);
+  });
+
   it('marks a repo in manual mode deployed for its pushed head, clears it, refuses no head and refuses an unpicked or push repo', async () => {
     const harden = await ref();
     git(app, ['checkout', '-b', 'feat/harden-auth']);
@@ -338,14 +363,15 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
         detector: { rootOf: () => store } as never,
         repos,
         notify: () => undefined,
-        workflows: async (host, repo) => {
-          asked = `${host}/${repo}`;
+        workflows: async (host, repo, ref) => {
+          asked = `${host}/${repo}@${ref}`;
           return workflows;
         },
       });
       const route = handlers.get('get /api/scopes/:id/openspec/changes/:change/repos/workflows')!;
       const answer = await route({ params: { id: storeScope.id, change: 'harden-auth' }, url: new URL('http://localhost/?name=aggregator') });
-      expect(asked).toBe('github.atc.bmwgroup.net/org/aggregator');
+      // The workflows are read for the change's branch: the one the dispatch will run on.
+      expect(asked).toBe('github.atc.bmwgroup.net/org/aggregator@feat/harden-auth');
       expect(answer).toEqual({ workflows, reason: null });
     } finally {
       fs.rmSync(aggregator, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

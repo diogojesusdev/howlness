@@ -12,9 +12,10 @@ import { SUMMARY_STAGE } from './summary.js';
 
 /**
  * Per-scope OpenSpec choices, in `<dataDir>/openspec/<scopeId>.json`: which
- * changes the user chose to "Apply anyway", the check order and the workspace's
- * own stage model choices. The stage prompts, skills, custom stages and shipped
- * stage switches are app-wide and live in `settings.json` → `openspec`.
+ * changes the user chose to "Apply anyway", the check order, the workspace's
+ * own stage model choices and the per-change manual deploy marks. The stage
+ * prompts, skills, custom stages, shipped stage switches and the per-repo
+ * deploy preferences are app-wide and live in `settings.json` → `openspec`.
  *
  * Since the repo setup became explicit, this also holds which code repos each change targets (`changeRepos`, and
  * `agentRepos` for the ones an agent added): the only source of truth for what a change works in.
@@ -62,26 +63,32 @@ function sanitizeManualDeploys(value: unknown): Record<string, Record<string, nu
   return out;
 }
 
-/** The remembered manual-deploy workflow per change and repo target key: its path or id, and the last inputs given. */
-function sanitizeDeployWorkflows(value: unknown): Record<string, Record<string, DeployWorkflowChoice>> {
-  const out: Record<string, Record<string, DeployWorkflowChoice>> = {};
+/** The remembered manual-deploy workflow per repo target key: its path or id, and the last inputs given. */
+export function sanitizeDeployWorkflows(value: unknown): Record<string, DeployWorkflowChoice> {
+  const out: Record<string, DeployWorkflowChoice> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [key, choice] of Object.entries(value as Record<string, unknown>)) {
+    if (key.length > 400 || !/^(folder|repo):.+/.test(key) || !choice || typeof choice !== 'object' || Array.isArray(choice)) continue;
+    const { workflow, inputs } = choice as Record<string, unknown>;
+    if (typeof workflow !== 'string' || !workflow || workflow.length > 300) continue;
+    const values: Record<string, string> = {};
+    if (inputs && typeof inputs === 'object' && !Array.isArray(inputs)) {
+      for (const [name, input] of Object.entries(inputs as Record<string, unknown>)) {
+        if (name.length <= 120 && (typeof input === 'string' || typeof input === 'number' || typeof input === 'boolean')) values[name] = String(input);
+      }
+    }
+    out[key] = { workflow, inputs: values };
+  }
+  return out;
+}
+
+/** The manual-deploy workflows earlier versions stored per change (`{ change: { key: choice } }`), flattened by target key. */
+function legacyDeployWorkflows(value: unknown): Record<string, DeployWorkflowChoice> {
+  const out: Record<string, DeployWorkflowChoice> = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
   for (const [change, choices] of Object.entries(value as Record<string, unknown>)) {
     if (!CHANGE_NAME.test(change) || !choices || typeof choices !== 'object' || Array.isArray(choices)) continue;
-    const kept: Record<string, DeployWorkflowChoice> = {};
-    for (const [key, choice] of Object.entries(choices as Record<string, unknown>)) {
-      if (key.length > 400 || !choice || typeof choice !== 'object' || Array.isArray(choice)) continue;
-      const { workflow, inputs } = choice as Record<string, unknown>;
-      if (typeof workflow !== 'string' || !workflow || workflow.length > 300) continue;
-      const values: Record<string, string> = {};
-      if (inputs && typeof inputs === 'object' && !Array.isArray(inputs)) {
-        for (const [name, input] of Object.entries(inputs as Record<string, unknown>)) {
-          if (name.length <= 120 && (typeof input === 'string' || typeof input === 'number' || typeof input === 'boolean')) values[name] = String(input);
-        }
-      }
-      kept[key] = { workflow, inputs: values };
-    }
-    if (Object.keys(kept).length) out[change] = kept;
+    Object.assign(out, sanitizeDeployWorkflows(choices));
   }
   return out;
 }
@@ -97,7 +104,7 @@ function sanitizeDeployOnPush(value: unknown): Record<string, boolean> {
 }
 
 /** The deploy modes picked per repo target key: only target keys with 'push' or 'manual'. */
-function sanitizeDeployModes(value: unknown): Record<string, DeployMode> {
+export function sanitizeDeployModes(value: unknown): Record<string, DeployMode> {
   const out: Record<string, DeployMode> = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
   for (const [key, mode] of Object.entries(value as Record<string, unknown>)) {
@@ -140,27 +147,15 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item).map(canonicalCheckName) : [];
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
   const manualDeploys = sanitizeManualDeploys(raw.manualDeploys);
-  const deployWorkflows = sanitizeDeployWorkflows(raw.deployWorkflows);
-  const deployModes = sanitizeDeployModes(raw.deployModes);
-  // Files written before deploy modes existed flagged repos that deployed on push (`deployOnPush: { key: true }`) and
-  // meant every unflagged repo to be manual. A repo with a remembered manual workflow or a deploy mark was clearly
-  // manual, so it keeps that mode; one with nothing remembered is left unchosen, for the user to pick a mode.
-  const legacyPush = sanitizeDeployOnPush(raw.deployOnPush);
-  const manualKeys = new Set([
-    ...Object.values(deployWorkflows).flatMap((choices) => Object.keys(choices)),
-    ...Object.values(manualDeploys).flatMap((marks) => Object.keys(marks)),
-  ]);
-  for (const key of manualKeys) if (/^(folder|repo):.+/.test(key) && !(key in deployModes) && !legacyPush[key]) deployModes[key] = 'manual';
-  for (const key of Object.keys(legacyPush)) if (!(key in deployModes)) deployModes[key] = 'push';
+  // The deploy preferences (`deployModes`, `deployWorkflows`, the older `deployOnPush`) are app-wide now: the
+  // migration in `OpenSpecState` moves them out of these files, and they are not part of the live scope state.
   return {
     reviewOverrides: [...new Set(overrides)],
     checkOrder: [...new Set(order)].slice(0, 50),
     ...(legacy.length ? { legacyRepos: legacy } : {}),
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
     agentRepos: sanitizeAgentRepos(raw.agentRepos),
-    ...(Object.keys(deployModes).length ? { deployModes } : {}),
     ...(Object.keys(manualDeploys).length ? { manualDeploys } : {}),
-    ...(Object.keys(deployWorkflows).length ? { deployWorkflows } : {}),
     ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
     ...(Object.keys(stageSettings).length ? { stageSettings } : {}),
     ...(Object.keys(stageSettingsByBackend).length ? { stageSettingsByBackend } : {}),
@@ -177,6 +172,8 @@ export class OpenSpecState {
   constructor(options: { dir?: () => string; settings?: OpenSpecGlobalSettings } = {}) {
     this.#dir = options.dir ?? (() => path.join(paths.root(), 'openspec'));
     this.#settings = options.settings ?? null;
+    // Deploy preferences leave the scope files first, before the stage migration rewrites any of those files.
+    this.#migrateLegacyDeploy();
     this.#migrateLegacyConfig();
   }
 
@@ -187,6 +184,72 @@ export class OpenSpecState {
   #saveGlobal(next: OpenSpecSettings): void {
     if (this.#settings) this.#settings.save({ openspec: next });
     else this.#memory = next;
+  }
+
+  /** The per-scope files, oldest mtime first so the most recently written one wins when two carry the same key. */
+  #scopeFiles(): { dir: string; files: string[] } {
+    let dir = '';
+    try {
+      dir = this.#dir();
+    } catch {
+      dir = '';
+    }
+    let files: string[] = [];
+    try {
+      files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith('.json')) : [];
+    } catch {
+      files = [];
+    }
+    files.sort((a, b) => {
+      try {
+        return fs.statSync(path.join(dir, a)).mtimeMs - fs.statSync(path.join(dir, b)).mtimeMs;
+      } catch {
+        return 0;
+      }
+    });
+    return { dir, files };
+  }
+
+  /**
+   * One-time move of the deploy preferences out of the per-scope files into the app-wide settings: the repo's deploy
+   * mode and, when manual, its chosen workflow and last inputs now belong to the repo rather than to one workspace.
+   * Old files flagged repos on deploy-on-push (`deployOnPush`), or carried a manual workflow or deploy mark (clearly
+   * manual); those keep that mode unless the repo had an explicit one. Marks itself done by writing the two global
+   * maps, even when there was nothing to move, and strips the moved keys from the scope files.
+   */
+  #migrateLegacyDeploy(): void {
+    if (!this.#settings) return;
+    const current = this.#settings.get().openspec ?? {};
+    if (current.deployModes !== undefined && current.deployWorkflows !== undefined) return;
+    const modes: Record<string, DeployMode> = { ...sanitizeDeployModes(current.deployModes) };
+    const workflows: Record<string, DeployWorkflowChoice> = { ...sanitizeDeployWorkflows(current.deployWorkflows) };
+    const { dir, files } = this.#scopeFiles();
+    for (const file of files) {
+      const raw = readJson<Record<string, unknown> | null>(path.join(dir, file), null);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const picked = sanitizeDeployModes(raw.deployModes);
+      const legacyPush = sanitizeDeployOnPush(raw.deployOnPush);
+      const choices = legacyDeployWorkflows(raw.deployWorkflows);
+      const marks = sanitizeManualDeploys(raw.manualDeploys);
+      const manualKeys = new Set([...Object.keys(choices), ...Object.values(marks).flatMap((entry) => Object.keys(entry))]);
+      for (const key of manualKeys) if (/^(folder|repo):.+/.test(key) && !(key in picked) && !legacyPush[key]) picked[key] = 'manual';
+      for (const key of Object.keys(legacyPush)) if (!(key in picked)) picked[key] = 'push';
+      Object.assign(modes, picked);
+      Object.assign(workflows, choices);
+    }
+    this.#saveGlobal({ ...current, deployModes: modes, deployWorkflows: workflows });
+    for (const file of files) {
+      const raw = readJson<Record<string, unknown> | null>(path.join(dir, file), null);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+      if (!('deployModes' in raw) && !('deployOnPush' in raw) && !('deployWorkflows' in raw)) continue;
+      // Only the moved keys go: the stage migration may still have to read the rest of this file.
+      const { deployModes: _modes, deployOnPush: _push, deployWorkflows: _workflows, ...rest } = raw;
+      try {
+        writeJson(path.join(dir, file), rest);
+      } catch {
+        // The copied values are in the settings already; a read-only file just keeps its old keys.
+      }
+    }
   }
 
   /**
@@ -423,20 +486,18 @@ export class OpenSpecState {
     return this.#save(scopeId, { ...current, changeRepos, agentRepos });
   }
 
-  /** The deploy mode picked per repo target of this workspace; a target with no entry has not been chosen yet. */
-  deployModes(scopeId: string): Record<string, DeployMode> {
-    return this.get(scopeId).deployModes ?? {};
+  /** The deploy mode picked per repo target, app-wide; a target with no entry has not been chosen yet. */
+  deployModes(): Record<string, DeployMode> {
+    return sanitizeDeployModes(this.#global().deployModes);
   }
 
-  /** Sets a repo target's deploy mode ('push' or 'manual') for every change of this workspace, or clears it with null. */
-  setDeployMode(scopeId: string, target: RepoTarget, mode: DeployMode | null): OpenSpecScopeSettings {
+  /** Sets a repo target's deploy mode ('push' or 'manual') for every workspace and change, or clears it with null. */
+  setDeployMode(target: RepoTarget, mode: DeployMode | null): void {
     const key = repoTargetKey(target);
-    const current = this.get(scopeId);
-    const { deployModes: old, ...rest } = current;
-    const modes = { ...(old ?? {}) };
+    const modes = { ...this.deployModes() };
     if (mode === 'push' || mode === 'manual') modes[key] = mode;
     else delete modes[key];
-    return this.#save(scopeId, { ...rest, ...(Object.keys(modes).length ? { deployModes: modes } : {}) });
+    this.#saveGlobal({ ...this.#global(), deployModes: modes });
   }
 
   /** The manual deploy marks of one change, by repo target key: the pushed head time (ms) each mark covers. */
@@ -463,25 +524,19 @@ export class OpenSpecState {
     return this.#save(scopeId, { ...rest, ...(Object.keys(all).length ? { manualDeploys: all } : {}) });
   }
 
-  /** The manual-deploy workflow remembered for each repo target of one change (its path or id, and the last inputs). */
-  deployWorkflows(scopeId: string, change: string): Record<string, DeployWorkflowChoice> {
-    return this.get(scopeId).deployWorkflows?.[change] ?? {};
+  /** The manual-deploy workflow remembered per repo target, app-wide (its path or id, and the last inputs given). */
+  deployWorkflows(): Record<string, DeployWorkflowChoice> {
+    return sanitizeDeployWorkflows(this.#global().deployWorkflows);
   }
 
-  /** Remembers (or clears) the workflow and inputs a repo of one change deploys with manually. */
-  setDeployWorkflow(scopeId: string, change: string, target: RepoTarget, choice: DeployWorkflowChoice | null): OpenSpecScopeSettings {
-    if (!CHANGE_NAME.test(change)) throw fail(`Invalid change name: ${change}`);
+  /** Remembers (or clears) the workflow and inputs a repo deploys with manually, for every workspace and change. */
+  setDeployWorkflow(target: RepoTarget, choice: DeployWorkflowChoice | null): void {
     const key = repoTargetKey(target);
-    const current = this.get(scopeId);
-    const { deployWorkflows: old, ...rest } = current;
-    const all = { ...(old ?? {}) };
-    const choices = { ...(all[change] ?? {}) };
-    const clean = choice ? sanitizeDeployWorkflows({ [change]: { [key]: choice } })[change] ?? {} : {};
-    if (clean[key]) choices[key] = clean[key]!;
+    const choices = { ...this.deployWorkflows() };
+    const clean = choice ? sanitizeDeployWorkflows({ [key]: choice })[key] : null;
+    if (clean) choices[key] = clean;
     else delete choices[key];
-    if (Object.keys(choices).length) all[change] = choices;
-    else delete all[change];
-    return this.#save(scopeId, { ...rest, ...(Object.keys(all).length ? { deployWorkflows: all } : {}) });
+    this.#saveGlobal({ ...this.#global(), deployWorkflows: choices });
   }
 
   /** The other pull requests a change tracks (the sidebar's Related PRs). */

@@ -22,7 +22,8 @@ let settings: RepoSettings;
 function memorySettings(): RepoSettings {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
-  const modes = new Map<string, Record<string, DeployMode>>();
+  // App-wide, like the real settings: one map for every workspace.
+  const modes: Record<string, DeployMode> = {};
   const manual = new Map<string, Record<string, Record<string, number>>>();
   return {
     changeRepos: (scopeId, change) => changes.get(scopeId)?.[change] ?? [],
@@ -39,17 +40,15 @@ function memorySettings(): RepoSettings {
       own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
-    deployModes: (scopeId) => modes.get(scopeId) ?? {},
-    setDeployMode: (scopeId, target, mode) => {
-      const map = modes.get(scopeId) ?? {};
-      modes.set(scopeId, map);
+    deployModes: () => modes,
+    setDeployMode: (target, mode) => {
       const key = repoTargetKey(target);
-      if (mode) map[key] = mode;
-      else delete map[key];
+      if (mode) modes[key] = mode;
+      else delete modes[key];
     },
     manualDeploys: (scopeId, change) => manual.get(scopeId)?.[change] ?? {},
     deployWorkflows: () => ({}),
-    setDeployWorkflow: () => undefined as never,
+    setDeployWorkflow: () => undefined,
     setManualDeploy: (scopeId, change, target, headAt, deployed) => {
       const all = manual.get(scopeId) ?? {};
       manual.set(scopeId, all);

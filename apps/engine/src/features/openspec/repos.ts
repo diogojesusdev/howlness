@@ -293,14 +293,14 @@ export interface RepoSettings {
   agentRepos(scopeId: string, change: string): string[];
   setChangeRepos(scopeId: string, change: string, repos: unknown, agentKeys?: string[]): unknown;
   pruneChangeRepos(scopeId: string, known: Set<string>): void;
-  /** The deploy mode picked per repo target of this workspace (by target key); an absent key is unchosen. */
-  deployModes(scopeId: string): Record<string, DeployMode>;
-  setDeployMode(scopeId: string, target: RepoTarget, mode: DeployMode | null): unknown;
+  /** The deploy mode picked per repo target, app-wide (by target key); an absent key is unchosen. */
+  deployModes(): Record<string, DeployMode>;
+  setDeployMode(target: RepoTarget, mode: DeployMode | null): unknown;
   /** One change's manual deploy marks, by repo target key (the pushed head time each covers). */
   manualDeploys(scopeId: string, change: string): Record<string, number>;
-  /** The manual-deploy workflow and last inputs remembered per repo target of one change. */
-  deployWorkflows(scopeId: string, change: string): Record<string, DeployWorkflowChoice>;
-  setDeployWorkflow(scopeId: string, change: string, target: RepoTarget, choice: DeployWorkflowChoice | null): unknown;
+  /** The manual-deploy workflow and last inputs remembered per repo target, app-wide. */
+  deployWorkflows(): Record<string, DeployWorkflowChoice>;
+  setDeployWorkflow(target: RepoTarget, choice: DeployWorkflowChoice | null): unknown;
   setManualDeploy(scopeId: string, change: string, target: RepoTarget, headAt: number | null, deployed: boolean): unknown;
 }
 
@@ -438,7 +438,7 @@ export class TargetRepos {
 
   /** The repos of a change that deploy on push (by target key): the store's own folder for a plain OpenSpec root. */
   deployTargets(scope: Scope, root: string, change: string): RepoTarget[] {
-    const modes = this.#deps.settings.deployModes(scope.id);
+    const modes = this.#deps.settings.deployModes();
     const picked = scope.openspec?.storeId ? this.selected(scope, change) : [{ kind: 'folder' as const, path: root }];
     return picked.filter((target) => modes[repoTargetKey(target)] === 'push');
   }
@@ -448,7 +448,7 @@ export class TargetRepos {
     const parsed = repoTarget(target);
     if (!parsed) throw fail('Not a repo target (a folder path, or a host and owner/name).');
     if (mode !== 'push' && mode !== 'manual') throw fail('deployMode must be push or manual.');
-    this.#deps.settings.setDeployMode(scope.id, parsed, mode);
+    this.#deps.settings.setDeployMode(parsed, mode);
     return this.resolve(scope, root, change);
   }
 
@@ -463,7 +463,7 @@ export class TargetRepos {
     const row = resolved.repos.find((item) => item.name === name && item.target);
     if (!row?.target) throw fail('That repo is not one of this change\'s repos.');
     if (workflow === null || workflow === undefined || workflow === '') {
-      this.#deps.settings.setDeployWorkflow(scope.id, change.name, row.target, null);
+      this.#deps.settings.setDeployWorkflow(row.target, null);
       return this.resolve(scope, root, change);
     }
     if (typeof workflow !== 'string') throw fail('workflow must be the workflow\'s path or id.');
@@ -471,7 +471,7 @@ export class TargetRepos {
     if (inputs && typeof inputs === 'object' && !Array.isArray(inputs)) {
       for (const [key, value] of Object.entries(inputs as Record<string, unknown>)) if (value !== undefined && value !== null) values[key] = String(value);
     }
-    this.#deps.settings.setDeployWorkflow(scope.id, change.name, row.target, { workflow, inputs: values });
+    this.#deps.settings.setDeployWorkflow(row.target, { workflow, inputs: values });
     return this.resolve(scope, root, change);
   }
 
@@ -632,9 +632,9 @@ export class TargetRepos {
     ]);
     const storePr = prs ? await prSafe(this.#deps, remote.host, remote.repo, branch) : null;
     for (const target of repos) if (target.self) target.pr = storePr;
-    const modes = this.#deps.settings.deployModes(scope.id);
+    const modes = this.#deps.settings.deployModes();
     const marks = this.#deps.settings.manualDeploys(scope.id, change.name);
-    const workflows = this.#deps.settings.deployWorkflows(scope.id, change.name);
+    const workflows = this.#deps.settings.deployWorkflows();
     const linkedAt = this.#deps.linkedAt?.(scope.id, change.name) ?? null;
     for (const target of repos) {
       if (!target.target) continue;
