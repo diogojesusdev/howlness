@@ -4,6 +4,7 @@ import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 import { planWindow } from '../planWindow';
 import { planDisclosure } from '../planDisclosure.svelte';
+import { planStatus } from '../planStatus';
 
 /**
  * The visible plan of the session: the goal it is working towards and the steps.
@@ -16,7 +17,7 @@ const todos = $derived(plan.todos);
 const hasPlan = $derived(!!goal || todos.length > 0);
 const done = $derived(todos.filter((todo) => todo.status === 'completed').length);
 const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) : 0);
-const status = $derived(goal?.status ?? 'active');
+const status = $derived(planStatus(goal?.status, todos));
 
 /** The disclosure is one preference for every session (`planDisclosure`); only its "show all" window is this panel's. */
 const open = $derived(planDisclosure.open);
