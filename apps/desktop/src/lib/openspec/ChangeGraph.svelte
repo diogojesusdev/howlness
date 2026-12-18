@@ -227,20 +227,20 @@ const tipOf = nodeTip;
         </div>
       {:else}
         <button type="button" class="cg-lane" aria-pressed={selected === repoId(lane.name)} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
-          style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip={`${lane.name}: its checkout, services and pull request`}
+          style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip-immediate data-tip={`${lane.name}: its checkout, services and pull request`}
           onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
       {/if}
     {/each}
     {#each links as link (link.id)}
-      <button type="button" class="cg-link-hit" aria-pressed={selected === link.id} aria-label={link.tip} data-tip={`${link.tip}. Pick it to unlink.`}
+      <button type="button" class="cg-link-hit" aria-pressed={selected === link.id} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to unlink.`}
         style:left={`${link.x - 5}px`} style:top={`${Math.min(link.from, link.to) + 6}px`} style:height={`${Math.abs(link.to - link.from) - 12}px`} onclick={() => onPick(link.id)}></button>
     {/each}
     {#each graph.related as pr, index (pr.id)}
       {@const y = relatedY(index)}
       <button type="button" class="cg-lane cg-related-name" aria-pressed={selected === pr.id} style:left={`${x.name - 3}px`} style:top={`${y - 22}px`}
-        style:max-width={`${x.dots[PR]! - x.name - 2}px`} data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
+        style:max-width={`${x.dots[PR]! - x.name - 2}px`} data-tip-immediate data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
       <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected === pr.id} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 14}px`} style:width={`${gap}px`}
-        aria-label={`${pr.label}: ${STATE_WORD[pr.state]}`} data-tip={`${pr.label}: ${STATE_WORD[pr.state]}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
+        aria-label={`${pr.label}: ${STATE_WORD[pr.state]}`} data-tip-immediate data-tip={`${pr.label}: ${STATE_WORD[pr.state]}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
       {#if pr.badge}
         {@const badge = pr.badge}
         <span class={`cg-badge ${badge.tone}`} style:left={`${x.dots[PR]!}px`} style:top={`${y - 13}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
@@ -248,7 +248,7 @@ const tipOf = nodeTip;
     {/each}
     {#if graph.lanes.length}
       <button type="button" class="cg-track" aria-pressed={selected === TRACK_ID} style:left={`${x.name - 3}px`} style:top={`${trackY}px`}
-        data-tip="Track a pull request of another repo that this change waits for" onclick={() => onPick(TRACK_ID)}>+ Related PR</button>
+        data-tip-immediate data-tip="Track a pull request of another repo that this change waits for" onclick={() => onPick(TRACK_ID)}>+ Related PR</button>
     {/if}
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
@@ -256,7 +256,7 @@ const tipOf = nodeTip;
       <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected === item.node.id}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
         style:top={`${item.above ? item.cy - 21 : item.cy - 14}px`} style:width={`${span}px`}
-        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}>
+        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}>
         <span class="cg-label">{item.node.label}</span>
       </button>
       {#if item.node.badge}

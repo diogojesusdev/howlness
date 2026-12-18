@@ -28,6 +28,11 @@ function reportLift(el: HTMLElement, title: string): void {
 
 
 const DELAY_MS = 350;
+/**
+ * A tooltip that waits is right for a whole page, but a graph of small targets reads better with its label at once:
+ * `data-tip-immediate` on the element asks for that, so only those hasten and every other tip keeps the delay.
+ */
+const IMMEDIATE = 'data-tip-immediate';
 /** A plain element, not reactive state: a focused node being removed fires `focusout` in the middle of Svelte's teardown. */
 let tip: HTMLElement | null = null;
 
@@ -143,7 +148,7 @@ function enter(event: Event): void {
     tip.style.display = 'block';
     // Measure once it is in the page, then put it where it belongs.
     requestAnimationFrame(() => { if (current === el) place(el); });
-  }, DELAY_MS);
+  }, el.hasAttribute(IMMEDIATE) || el.querySelector?.(`[${IMMEDIATE}]`) ? 0 : DELAY_MS);
 }
 
 function leave(event: Event): void {
@@ -168,7 +173,15 @@ onMount(() => {
   document.addEventListener('scroll', () => hide(), opts);
   window.addEventListener('blur', () => hide(true));
   // Where the pointer is, for an element that appears under it; and what a re-render does to the label in hand.
-  const track = (event: PointerEvent | MouseEvent) => { pointer = { x: event.clientX, y: event.clientY }; };
+  const track = (event: PointerEvent | MouseEvent) => {
+    pointer = { x: event.clientX, y: event.clientY };
+    // A disabled control fires no `mouseover` in Chrome, so a tip on one never appears: while nothing is shown, the
+    // element under the pointer is resolved directly. It is the same element `mouseover` would have named.
+    if (!current) {
+      const under = document.elementFromPoint(pointer.x, pointer.y);
+      if (under) enter({ target: under } as unknown as Event);
+    }
+  };
   document.addEventListener('pointermove', track, opts);
   document.addEventListener('pointerdown', track, opts);
   document.addEventListener('pointerleave', () => { pointer = null; }, opts);

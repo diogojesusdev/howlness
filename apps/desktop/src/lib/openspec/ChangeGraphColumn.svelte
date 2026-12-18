@@ -399,12 +399,12 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {:else}
     <div class="cg-top">
       <div class="cg-title">
-        <div class="os-change-title" data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
+        <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
         {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
         {#if othersNeeding.length}
           <div class="os-needs-row" role="group" aria-label="Other changes that need you">
             {#each othersNeeding as other (other)}
-              <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${other} needs you`} data-tip={`Show ${other}: a session waits for you`} onclick={() => progressView.choose(scopeId, other)}>
+              <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${other} needs you`} data-tip-immediate data-tip={`Show ${other}: a session waits for you`} onclick={() => progressView.choose(scopeId, other)}>
                 <span class="ws-ask-icon" aria-hidden="true">?</span>{other}
               </button>
             {/each}
@@ -422,22 +422,22 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             {#if index === 0}
               {#if option.stage || option.runsChecks}
                 <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting ? 'is-running' : ''}`} disabled={!!startingNext}
-                  data-tip={option.reason || undefined} onclick={() => void runNext(option)}>
+                  data-tip-immediate data-tip={option.reason || undefined} onclick={() => void runNext(option)}>
                   {#if starting}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {option.label}
                 </button>
               {:else}
-                <span class="cg-next-text cg-next-lead" data-tip={option.reason || undefined}>Next: {option.label}</span>
+                <span class="cg-next-text cg-next-lead" data-tip-immediate data-tip={option.reason || undefined}>Next: {option.label}</span>
               {/if}
             {:else if option.stage || option.runsChecks}
-              <Button size="sm" class="cg-next-alt" busy={starting} disabled={!!startingNext}
+              <Button immediate size="sm" class="cg-next-alt" busy={starting} disabled={!!startingNext}
                 title={option.reason || undefined} onclick={() => void runNext(option)}>{option.label}</Button>
             {:else}
-              <span class="cg-next-alt cg-next-text" data-tip={option.reason || undefined}>{option.label}</span>
+              <span class="cg-next-alt cg-next-text" data-tip-immediate data-tip={option.reason || undefined}>{option.label}</span>
             {/if}
           {/each}
           {#if nextChoices.some((entry) => entry.reason)}
             <span class="cg-next-why" class:warn={nextHasWarning}>
-              <Button size="sm" quiet class="cg-next-help" icon={nextHasWarning ? 'triangle-alert' : 'circle-help'}
+              <Button immediate size="sm" quiet class="cg-next-help" icon={nextHasWarning ? 'triangle-alert' : 'circle-help'}
                 aria-expanded={nextWhyOpen} title="Why these next steps" onclick={() => (nextWhyOpen = !nextWhyOpen)}>Why?</Button>
             </span>
           {/if}
@@ -490,7 +490,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             </span>
             {#if selectedId === 'trunk:Propose' && questions.length > 0}
               <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
-                aria-label={`Clarify questions and answers (${questions.length})`} data-tip="Show the questions and answers recorded in Clarify"
+                aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
                 onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> {questions.length}</button>
             {/if}
           </li>
@@ -502,11 +502,11 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {#each ready as entry (entry.key)}
                 {#if entry.primary}
                   <button type="button" class={`ws-next-btn os-next-btn ${busy === entry.label ? 'is-running' : ''}`} disabled={!!busy}
-                    data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
+                    data-tip-immediate data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
                     {#if busy === entry.label}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if} {entry.label}
                   </button>
                 {:else}
-                  <Button size="sm" busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
+                  <Button immediate size="sm" busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
                 {/if}
               {/each}
             </div>
@@ -515,7 +515,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             <ul class="cg-waiting" aria-label="Not available yet">
               {#each waiting as entry (entry.key)}
                 <li class="cg-wait-row">
-                  <Button size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}>{entry.label}</Button>
+                  <Button immediate size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}>{entry.label}</Button>
                   {#if entry.reason}<span class="cg-wait-why">{entry.reason}</span>{/if}
                 </li>
               {/each}
@@ -529,11 +529,11 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             {#if detail.reviewGate}
               <div class="ws-lock-row">
                 <span class="ws-faint small"><span aria-hidden="true">🔒</span> Apply is locked: {detail.reviewGate}</span>
-                <Button size="sm" title="Start Apply even though review.md does not pass (stored for this change)" onclick={() => void setOverride(true)}>Apply anyway</Button>
+                <Button immediate size="sm" title="Start Apply even though review.md does not pass (stored for this change)" onclick={() => void setOverride(true)}>Apply anyway</Button>
               </div>
             {:else if detail.reviewOverride}
               <div class="ws-lock-row">
-                <Chip tone="warn" title="The review gate is open for this change">Apply anyway is on
+                <Chip tone="warn" immediate title="The review gate is open for this change">Apply anyway is on
                   <button type="button" class="os-link small" onclick={() => void setOverride(false)}>undo</button></Chip>
               </div>
             {/if}

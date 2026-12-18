@@ -103,29 +103,29 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
     {@const fallback = defaultOf(row)}
     {@const target = row.selected?.local ?? null}
     <li class="os-env-link os-env-choice" data-link={`${row.from} → ${row.dependency}`} data-arm={row.selected ? (down(target) ? 'down' : 'on') : 'off'}
-      title={row.selected ? `${row.current}${down(target) ? `\n${target!.name} is ${statusText[target!.status]}: calls to it fail until it runs` : ''}` : `None of these targets: ${row.current}`}>
+      data-tip-immediate data-tip={row.selected ? `${row.current}${down(target) ? `\n${target!.name} is ${statusText[target!.status]}: calls to it fail until it runs` : ''}` : `None of these targets: ${row.current}`}>
       <span class="os-env-linkname">
         <span class="os-env-name os-env-target">{attached ? shortEnvName(row.dependency, shortNames) : `${shortEnvName(row.from, shortNames)} → ${shortEnvName(row.dependency, shortNames)}`}</span>
       </span>
-      {#if !row.selected && !fallback?.on}<span class="os-env-chip" title={row.current}>other</span>{/if}
+      {#if !row.selected && !fallback?.on}<span class="os-env-chip" data-tip-immediate data-tip={row.current}>other</span>{/if}
       <span class="grow"></span>
       <!-- Compact picker: the current target on the row, the choices in a popover (was a row of tabs). -->
       <Popover label={`Where ${row.from} sends its calls to ${row.dependency}`} align="end" class="os-link-pop">
         {#snippet trigger({ open, toggle })}
-          <button type="button" class="os-link-pick" aria-haspopup="dialog" aria-expanded={open} disabled={!!env.busy} title={row.current} onclick={toggle}>
+          <button type="button" class="os-link-pick" aria-haspopup="dialog" aria-expanded={open} disabled={!!env.busy} data-tip-immediate data-tip={row.current} onclick={toggle}>
             {#if env.busy?.startsWith('link:')}<Spinner size={10} />{:else if row.selected?.local}<span class={`os-env-dot ${row.selected.local.status}`} aria-hidden="true"></span>{:else if row.selected}<Icon name="globe" size={10} />{/if}
             {row.selected ? row.selected.label : fallback?.on ? 'default' : 'other'}<Icon name="chevron-down" size={10} />
           </button>
         {/snippet}
         <div class="os-env-targets" role="group" aria-label={`Where ${row.from} sends its calls to ${row.dependency}`}>
           {#each row.targets as target (target.link.id)}
-            <Tab variant="panel" selected={row.selected === target} aria-pressed={row.selected === target} title={targetTip(target)} disabled={!!env.busy} onclick={() => choose(row, target)}>
+            <Tab variant="panel" immediate selected={row.selected === target} aria-pressed={row.selected === target} title={targetTip(target)} disabled={!!env.busy} onclick={() => choose(row, target)}>
               {#if env.busy === `link:${target.link.id}`}<Spinner size={10} />{:else if target.local}<span class={`os-env-dot ${target.local.status}`} aria-hidden="true"></span>{:else}<Icon name="globe" size={10} />{/if}
               {target.label}
             </Tab>
           {/each}
           {#if fallback}
-            <Tab variant="panel" selected={fallback.on} aria-pressed={fallback.on} title={`Not linked: ${fallback.key} = ${fallback.value}`} disabled={!!env.busy} onclick={() => { if (!fallback.on) env.toggle(fallback.via, 'unlink'); }}>
+            <Tab variant="panel" immediate selected={fallback.on} aria-pressed={fallback.on} title={`Not linked: ${fallback.key} = ${fallback.value}`} disabled={!!env.busy} onclick={() => { if (!fallback.on) env.toggle(fallback.via, 'unlink'); }}>
               default
             </Tab>
           {/if}
@@ -137,7 +137,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
     {@const clusterResult = link.cluster ? env.clusterResults[clusterKey(link)] ?? link.cluster.result : null}
     {@const toggles = link.canToggle && (link.status !== 'linked' || link.canUnlink)}
     <li class="os-env-link" data-link={`${link.from} → ${link.to}`} data-arm={link.status === 'linked' ? (down(row.target?.local ?? null) ? 'down' : 'on') : 'off'}
-      title={[row.target ? `${linkTip(link)}\n${targetTip(row.target)}` : linkTip(link), link.status === 'linked' && down(row.target?.local ?? null) ? `${row.target!.local!.name} is ${statusText[row.target!.local!.status]}: calls to it fail until it runs` : null].filter(Boolean).join('\n')}>
+      data-tip-immediate data-tip={[row.target ? `${linkTip(link)}\n${targetTip(row.target)}` : linkTip(link), link.status === 'linked' && down(row.target?.local ?? null) ? `${row.target!.local!.name} is ${statusText[row.target!.local!.status]}: calls to it fail until it runs` : null].filter(Boolean).join('\n')}>
       <!-- The line from the service above says "this one calls that one"; its colour says whether the link is on (green), on but the target is down (amber) or off (dashed). -->
       <span class="os-env-linkname">
         <span class="os-env-name os-env-target">{attached ? shortEnvName(link.to, shortNames) : `${shortEnvName(link.from, shortNames)} → ${shortEnvName(link.to, shortNames)}`}</span>
@@ -150,8 +150,8 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         </span>
       {/if}
       {#if link.hasCheck}
-        <span class="os-env-chip" class:warn={link.checkFailed} title={link.checkFailed ? checkTip[link.checkIssue ?? 'other'] : 'The app reads this from the cluster itself'}>{link.checkFailed ? checkText[link.checkIssue ?? 'other'] : 'live'}</span>
-        <IconButton icon="rotate-cw" bare class="os-env-retry" label={link.checkFailed ? 'Try reading the cluster again' : 'Read the cluster again'} disabled={!!env.busy && env.busy !== 'check'} busy={env.busy === 'check'} onclick={() => void env.act('check', { action: 'check' })} />
+        <span class="os-env-chip" class:warn={link.checkFailed} data-tip-immediate data-tip={link.checkFailed ? checkTip[link.checkIssue ?? 'other'] : 'The app reads this from the cluster itself'}>{link.checkFailed ? checkText[link.checkIssue ?? 'other'] : 'live'}</span>
+        <IconButton immediate icon="rotate-cw" bare class="os-env-retry" label={link.checkFailed ? 'Try reading the cluster again' : 'Read the cluster again'} disabled={!!env.busy && env.busy !== 'check'} busy={env.busy === 'check'} onclick={() => void env.act('check', { action: 'check' })} />
       {/if}
       <span class="grow"></span>
       {#if link.cluster || toggles || (link.canToggle && link.status === 'linked')}
@@ -160,12 +160,12 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
       {:else if link.auto}
         <!-- A detected link names no setting to write, so there is nothing to flip yet: an agent session finds it and records it in env.json, after which this row gets Link and Unlink. It needs env.json, and nothing else (no stage has to be set up). -->
         {#if env.env?.manifest}
-          <Button size="sm" quiet icon="plug" class="os-env-linkbtn" disabled={!!env.busy || featureWorking} busy={env.busy === `setup:${link.id}`}
+          <Button immediate size="sm" quiet icon="plug" class="os-env-linkbtn" disabled={!!env.busy || featureWorking} busy={env.busy === `setup:${link.id}`}
             aria-label={`Set up ${link.from} to ${link.to} so it can be linked and unlinked`}
             title={`An agent session finds the setting where ${link.from} points at ${link.to} and records it in env.json, so this row gets a Link and an Unlink. Starting it is your confirmation.`}
             onclick={() => void env.session(`setup:${link.id}`, { kind: 'link-services', from: link.from, to: link.to })}>Set up</Button>
         {:else}
-          <span class="ws-faint small" title="There is no environment description (env.json) yet: run the Local env or Feature env stage first, and this row can then record the link so it can be switched.">no env.json</span>
+          <span class="ws-faint small" data-tip-immediate data-tip="There is no environment description (env.json) yet: run the Local env or Feature env stage first, and this row can then record the link so it can be switched.">no env.json</span>
         {/if}
       {/if}
       {#if env.busy === `cluster:${link.id}`}
@@ -188,7 +188,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
       {@const live = envServiceLive(service)}
       {@const stateWord = envStateWord(service)}
       {@const children = part === 'all' ? childrenOf(service.name) : []}
-      <li class="os-env-svc" data-service={service.name} data-status={service.status} title={envServiceTip(service)}>
+      <li class="os-env-svc" data-service={service.name} data-status={service.status} data-tip-immediate data-tip={envServiceTip(service)}>
         <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
         {#if !mode}
           <span class="os-env-kind" class:feature={service.remote}>
@@ -208,10 +208,10 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
         <!-- Actions are always visible and outline-free (see parity-env.css). -->
         <span class="os-svc-actions">
         {#if service.url && (service.remote || service.status === 'running' || service.status === 'unhealthy')}
-          <IconButton quiet icon="external-link" href={service.url} target="_blank" rel="noreferrer" label={`Open ${service.url}`} />
+          <IconButton immediate quiet icon="external-link" href={service.url} target="_blank" rel="noreferrer" label={`Open ${service.url}`} />
         {/if}
         {#if service.log}
-          <IconButton quiet icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
+          <IconButton immediate quiet icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
         {/if}
         {#if !service.remote}
           {#if live}
@@ -224,7 +224,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
               label="Run its start command from env.json, in the background" />
           {/if}
           {#if service.stale}
-            <IconButton quiet icon="rotate-cw" label={`Reload ${service.name}: stop it and start it again`} title={`${service.stale.reason}: stop it and start it again so it runs the current code`}
+            <IconButton immediate quiet icon="rotate-cw" label={`Reload ${service.name}: stop it and start it again`} title={`${service.stale.reason}: stop it and start it again so it runs the current code`}
               disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.reload(service)} />
           {/if}
         {/if}

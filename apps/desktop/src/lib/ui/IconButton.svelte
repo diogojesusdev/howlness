@@ -12,6 +12,7 @@ import type { IconName } from '../icons';
 let {
   icon,
   label,
+  title: tip,
   size = 'sm',
   href,
   download,
@@ -22,6 +23,7 @@ let {
   quiet = false,
   pressed,
   expanded,
+  immediate = false,
   class: extra = '',
   onclick,
   children,
@@ -49,6 +51,8 @@ let {
   /** Sets aria-pressed for toggle buttons. */
   pressed?: boolean;
   expanded?: boolean;
+  /** Show the tip at once instead of after the app's 350 ms: for dense screens of small targets (a graph). */
+  immediate?: boolean;
   class?: string;
   onclick?: (event: MouseEvent) => void;
   /** Extra content after the icon (rare: a count badge). */
@@ -59,14 +63,16 @@ let {
 
 const cls = $derived(`${size === 'md' ? 'ws-btn-small' : 'ws-btn-tiny'} ws-btn-icon ${active ? 'on' : ''} ${bare ? 'ws-btn-bare' : ''} ${quiet ? 'ws-btn-quiet' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim());
 const px = $derived(size === 'md' ? 14 : 13);
+/** Applied as a spread, so a caller's own `data-tip-immediate` cannot end up on the element twice. */
+const immediateAttr = $derived(immediate ? { 'data-tip-immediate': '' } : {});
 </script>
 
 {#if href}
-  <a {...rest} class={cls} {href} {download} title={label} aria-label={label} {onclick}>
+  <a {...rest} {...immediateAttr} class={cls} {href} {download} data-tip={tip ?? label} aria-label={label} {onclick}>
     <Icon name={icon} size={px} />{@render children?.()}
   </a>
 {:else}
-  <button {...rest} type="button" class={cls} title={label} aria-label={label} disabled={disabled || busy}
+  <button {...rest} {...immediateAttr} type="button" class={cls} data-tip={tip ?? label} aria-label={label} disabled={disabled || busy}
     aria-pressed={pressed} aria-expanded={expanded} {onclick}>
     {#if busy}<Spinner size={px - 2} />{:else}<Icon name={icon} size={px} />{/if}{@render children?.()}
   </button>

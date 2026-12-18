@@ -391,7 +391,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         {#each [['local', 'Local Env'], ['feature', 'K8S Env']] as [key, label] (key)}
           {@const k = kinds[key as 'local' | 'feature']}
           <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
-            title={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
+            data-tip-immediate data-tip={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
             <Icon name={key === 'local' ? 'laptop' : 'globe'} size={11} />{label}{#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
           </button>
         {/each}
@@ -401,14 +401,14 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
          line in a narrow panel (never cut off). -->
     <span class="os-code-actions">
       {#if startAllShown && !embedded}
-        <Button size="sm" quiet icon="play-all" busy={env.busy === 'start:*'} disabled={!!env.busy} title="Run the start command of every service of this environment, from env.json" onclick={() => void env.start(null)}>Start all</Button>
+        <Button immediate size="sm" quiet icon="play-all" busy={env.busy === 'start:*'} disabled={!!env.busy} title="Run the start command of every service of this environment, from env.json" onclick={() => void env.start(null)}>Start all</Button>
       {/if}
       {#if locked}
-        <span class="os-code-lock" title="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
+        <span class="os-code-lock" data-tip-immediate data-tip="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
       {:else if repos && !repos.single && !embedded}
         <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
           {#snippet trigger({ open, toggle })}
-            <IconButton quiet icon="plus" size="sm" label="Add a repo or folder" expanded={open} disabled={!!busy} onclick={toggle} />
+            <IconButton immediate quiet icon="plus" size="sm" label="Add a repo or folder" expanded={open} disabled={!!busy} onclick={toggle} />
           {/snippet}
           <Menu>
             <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
@@ -418,15 +418,15 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {/if}
       {#if codeActions.length === 1}
         {@const only = codeActions[0]!}
-        <Button size="sm" quiet icon={only.icon} title={only.title} disabled={only.disabled} onclick={only.run}>{only.label}</Button>
+        <Button immediate size="sm" quiet icon={only.icon} title={only.title} disabled={only.disabled} onclick={only.run}>{only.label}</Button>
       {:else if codeActions.length > 1}
         <Popover label="Code actions" align="end" bind:open={codeMenu}>
           {#snippet trigger({ open, toggle })}
-            <IconButton quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
+            <IconButton immediate quiet icon="more" size="sm" label="More Code actions" expanded={open} onclick={toggle} />
           {/snippet}
           <Menu>
             {#each codeActions as action (action.key)}
-              <MenuItem disabled={action.disabled} title={action.title} onclick={() => { codeMenu = false; action.run(); }}><Icon name={action.icon} size={14} />{action.label}</MenuItem>
+              <MenuItem immediate disabled={action.disabled} title={action.title} onclick={() => { codeMenu = false; action.run(); }}><Icon name={action.icon} size={14} />{action.label}</MenuItem>
             {/each}
           </Menu>
         </Popover>
@@ -480,7 +480,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     {#if !repos.repos.some((target) => target.self)}
       {#if storeShown}
         <div class="os-repo">
-          <div class="os-repo-head" title="This folder: the change's OpenSpec files">
+          <div class="os-repo-head" data-tip-immediate data-tip="This folder: the change's OpenSpec files">
             <span class="ws-env-repo-name">this folder</span>
             {#if env.env}
               <span class="ws-env-repo-actions">
@@ -515,30 +515,30 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {@const mark = repos ? status(target, repos.branch) : null}
         <!-- Line 1 is the repo: its name and state, then its own actions. Its services get their own lines under it, so
              a repo with two of them no longer turns this line into a strip of glyphs. -->
-        <div class="os-repo-head" title={tooltip(target, repos!.branch)}>
+        <div class="os-repo-head" data-tip-immediate data-tip={tooltip(target, repos!.branch)}>
           {#if onPick}
             <button type="button" class="ws-env-repo-name os-repo-pick" aria-pressed={picked} onclick={onPick}>{nameOf(target)}</button>
           {:else}
             <span class="ws-env-repo-name">{nameOf(target)}</span>
-          {/if}{#if target.agent}<span class="os-repo-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
+          {/if}{#if target.agent}<span class="os-repo-agent" data-tip-immediate data-tip="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
           {#if mark}<span class={`os-repo-state ${mark.cls}`}>{mark.text}</span>{/if}
           {#if target.changed > 0}
             {@const uncommitted = `${target.changed} uncommitted file${target.changed === 1 ? '' : 's'}`}
             <span class="os-repo-dirty" data-tip={uncommitted}><Icon name="circle-dot" size={11} label={uncommitted} /></span>
           {/if}
           {#if target.state === 'no-scope' && target.suggest}
-            <Button size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
+            <Button immediate size="sm" disabled={!!busy} onclick={() => void add(target)} title={target.suggest.kind === 'folder' ? `Add ${target.suggest.path} as a folder` : `Add ${target.suggest.host}/${target.suggest.repo} (cloned on first use)`}>
               {#if busy === target.name}<Spinner size={10} />{:else}+{/if} Add
             </Button>
           {/if}
           <span class="ws-env-repo-actions">
-            <IconButton quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
-            <IconButton quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
+            <IconButton immediate quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
+            <IconButton immediate quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
             {#if target.pr}
-              <IconButton quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
+              <IconButton immediate quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
             {/if}
             {#if target.target}
-              <IconButton quiet icon="upload" active={!!target.deploysOnPush} pressed={!!target.deploysOnPush}
+              <IconButton immediate quiet icon="upload" active={!!target.deploysOnPush} pressed={!!target.deploysOnPush}
                 label={target.deploysOnPush
                   ? `${nameOf(target)} deploys on push: its pushed work may need the K8S services re-linked once CI passes. Press to unmark.`
                   : `Mark ${nameOf(target)} as deploying on push: pushed work may need the K8S services re-linked once CI passes`}
@@ -549,7 +549,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {/if}
             <!-- Destructive, so it sits apart from the actions above (see .os-repo-remove). -->
             {#if !target.self && !repos?.single}
-              <IconButton quiet class="os-repo-remove" icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
+              <IconButton immediate quiet class="os-repo-remove" icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
             {/if}
           </span>
         </div>
@@ -591,9 +591,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 <!-- One runbook per repo and environment. Not written yet: a sparkle (with a dot) that drafts it with AI; written: the file. -->
 {#snippet runbookButton(repo: string, shown: string, worktree: string | null, which: RunbookEnv)}
   {#if env.hasRunbook(repo, which)}
-    <IconButton quiet icon="file-text" label={`${ENV_LABEL[which]} runbook of ${shown}`} onclick={() => env.openRepoRunbook(repo, worktree, which)} />
+    <IconButton immediate quiet icon="file-text" label={`${ENV_LABEL[which]} runbook of ${shown}`} onclick={() => env.openRepoRunbook(repo, worktree, which)} />
   {:else}
-    <IconButton quiet class="os-runbook-missing" icon="sparkles" label={`No ${ENV_LABEL[which]} runbook of ${shown} yet: draft it with AI`} onclick={() => void generateRunbook(repo, worktree, which)}>
+    <IconButton immediate quiet class="os-runbook-missing" icon="sparkles" label={`No ${ENV_LABEL[which]} runbook of ${shown} yet: draft it with AI`} onclick={() => void generateRunbook(repo, worktree, which)}>
       <span class="os-runbook-dot" aria-hidden="true"></span>
     </IconButton>
   {/if}
@@ -659,7 +659,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   <div class="os-repo-addrow">
     <Popover label="Add a repo or folder" align="start" bind:open={addMenu}>
       {#snippet trigger({ open, toggle })}
-        <Button size="sm" quiet icon="plus" aria-haspopup="dialog" aria-expanded={open} disabled={!!busy} onclick={toggle}>Add repo or folder</Button>
+        <Button immediate size="sm" quiet icon="plus" aria-haspopup="dialog" aria-expanded={open} disabled={!!busy} onclick={toggle}>Add repo or folder</Button>
       {/snippet}
       <Menu>
         <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
@@ -683,7 +683,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {#snippet prepareButton()}
   {#if repos && repos.missing > 0}
     <div class="os-repo-prepare">
-      <Button size="sm" icon="folder-plus" busy={busy === 'prepare'} disabled={!!busy}
+      <Button immediate size="sm" icon="folder-plus" busy={busy === 'prepare'} disabled={!!busy}
         title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}
         onclick={() => void prepare()}>Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}</Button>
     </div>
@@ -717,7 +717,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           <label class="os-repo-candidate">
             <input type="checkbox" checked={!skipped.includes(targetKey(target))}
               onchange={(event) => { const key = targetKey(target); skipped = event.currentTarget.checked ? skipped.filter((item) => item !== key) : [...skipped, key]; }} />
-            <span>{name}<small title={location}>{location} · {from.join(' + ')}</small></span>
+            <span>{name}<small data-tip-immediate data-tip={location}>{location} · {from.join(' + ')}</small></span>
           </label>
         {/each}
       </fieldset>
@@ -726,8 +726,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {/each}
       {#if tooMany}<p class="os-repo-unavailable small" role="status">A change can have at most {MAX_CHANGE_REPOS} repos.</p>{/if}
       <div class="os-suggest-actions">
-        <Button type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
-        <Button size="sm" variant="ghost" disabled={!!busy} onclick={dismissSuggestions} title="Hide these suggestions for this change">Not now</Button>
+        <Button immediate type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
+        <Button immediate size="sm" variant="ghost" disabled={!!busy} onclick={dismissSuggestions} title="Hide these suggestions for this change">Not now</Button>
       </div>
     </Card>
   {/if}
@@ -745,14 +745,14 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     edit={env.doc.runbook && env.doc.etag !== undefined ? { etag: env.doc.etag, save: env.saveRunbook, reload: env.reloadRunbook } : null} onClose={() => (env.doc = null)}>
     {#snippet actions()}
       {#if env.doc?.repo && !env.doc.loading}
-        <Button size="sm" icon="sparkles" title="Opens a new session with a prompt to write this runbook: you edit it before it is sent" onclick={() => env.regenerateRunbook()}>Regenerate with AI</Button>
+        <Button immediate size="sm" icon="sparkles" title="Opens a new session with a prompt to write this runbook: you edit it before it is sent" onclick={() => env.regenerateRunbook()}>Regenerate with AI</Button>
       {/if}
     {/snippet}
   </TextOverlay>
 {/if}
 
 {#if prs.error && !prs.prs}
-  <div class="ws-faint small os-prs-error" title={prs.error}>PR comments: {prs.error}</div>
+  <div class="ws-faint small os-prs-error" data-tip-immediate data-tip={prs.error}>PR comments: {prs.error}</div>
 {/if}
 
 <style>

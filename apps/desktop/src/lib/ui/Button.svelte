@@ -18,6 +18,7 @@ let {
   pressed,
   quiet = false,
   title,
+  immediate = false,
   type = 'button',
   href,
   class: extra = '',
@@ -35,8 +36,10 @@ let {
   pressed?: boolean;
   /** No outline at rest (the box comes back on hover and focus). For chrome that should not draw lines. */
   quiet?: boolean;
-  /** Tooltip: explain what the button does when its label is short. */
+  /** Tooltip: explain what the button does when its label is short. It goes out as `data-tip`, never a native title. */
   title?: string;
+  /** Show the tip at once instead of after the app's 350 ms: for dense screens of small targets (a graph). */
+  immediate?: boolean;
   type?: 'button' | 'submit';
   /** Renders a link that looks like the button (downloads, external pages). */
   href?: string;
@@ -57,14 +60,16 @@ const base = $derived(
   : size === 'sm' ? 'ws-btn-tiny' : 'ws-btn-small');
 const px = $derived(size === 'sm' ? 12 : 13);
 const quietClass = $derived(quiet ? 'ws-btn-quiet' : '');
+/** The tip is the app's own (`data-tip`); it is applied here so no Button grows a native one. */
+const tip = $derived(title ? { 'data-tip': title, ...(immediate ? { 'data-tip-immediate': '' } : {}) } : {});
 </script>
 
 {#if href}
-  <a {...rest} {href} class={`${base} ${quietClass} ${extra}`.trim()} {title} {onclick}>
+  <a {...rest} {...tip} {href} class={`${base} ${quietClass} ${extra}`.trim()} {onclick}>
     {#if icon}<Icon name={icon} size={px} />{/if}{@render children()}
   </a>
 {:else}
-<button {...rest} {type} class={`${base} ${quietClass} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()} {title}
+<button {...rest} {...tip} {type} class={`${base} ${quietClass} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()}
   disabled={disabled || busy} aria-pressed={pressed} {onclick}>
   {#if busy}<Spinner size={px - 2} />{:else if icon}<Icon name={icon} size={px} />{/if}{@render children()}
 </button>

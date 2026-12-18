@@ -153,6 +153,10 @@ the thing being read get emphasis.
   native `title` on top of it. On a plain element (an icon, a mark, a tag) the hover text is `data-tip="…"`, never
   `title="…"`: the browser's own tooltip can show beside the app's. `lib/ui/nativeTitle.test.ts` fails when a file
   gains a native `title=`.
+- **A tip appears at once where the targets are small.** The app's tooltip waits 350 ms, which is right over a page; a
+  dense screen of glyphs (the OpenSpec Overview) says `data-tip-immediate` (or `immediate` on a kit control) and the
+  label lands with the pointer. A disabled control still shows its tip — the tooltip resolves what is under the
+  pointer, because a disabled element fires no `mouseover` — so a disabled action is never left unexplained.
 
 ## 6. The user stays in control of the view
 
