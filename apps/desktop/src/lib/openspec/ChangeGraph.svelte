@@ -7,7 +7,8 @@ import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, END_MIN, ENV_ROWS, HEAD
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
- * branch with the same dots in the same columns, all merging back into Sync and Archive on the right. Lines and dots
+ * branch with the same dots in the same columns and ending at its Merge step; Sync and Archive sit at the right end of
+ * the trunk (a related pull request still draws its own thin lane rising into Sync). Lines and dots
  * are SVG; each dot and its label is one button laid over it, so the whole step is the click target and the label can
  * be cut with an ellipsis like everywhere else. A repo's name, the line drawn between two linked branches and a related
  * pull request can be picked too. A picked step gets a larger dot with a soft primary halo, and its sibling steps in
@@ -17,7 +18,8 @@ import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, END_MIN, ENV_ROWS, HEAD
  * Each repo's Code row, branch, and steps share a softly tinted, hue-edged band, so a lane reads as one repo's
  * cluster rather than a line of dots below a heading. The trunk stays outside the bands. It uses the width it gets:
  * the columns shrink down to a minimum, and below that the graph alone scrolls sideways rather than dropping dots or
- * wrapping labels.
+ * wrapping labels. Its scroll viewport is capped to the side panel's visible height, so at any window size or zoom the
+ * drawing scrolls inside itself (both axes, scrollbars in reach) instead of being cut off at the panel's edges.
  */
 let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false, openDetails = {}, laneDetail = null, openTrunk = null, trunkDetail = null, linkDots = [], linkLine = null, linkRunning = false, linkConfirm = null, linkPopover = null, onLinkConfirm = null }: {
   graph: ChangeGraph;
@@ -60,6 +62,22 @@ const laneLabel = (name: string): string => labelOf?.(name) ?? name;
 
 let width = $state(0);
 let scrolled = $state(0);
+let scroller = $state<HTMLDivElement | null>(null);
+/** The visible height of the side panel's scroll pane: the drawing's own viewport never grows taller than it. */
+let viewportHeight = $state(0);
+$effect(() => {
+  const node = scroller;
+  const pane = node?.closest<HTMLElement>('.tp-pane');
+  if (!node || !pane) return;
+  const measure = () => {
+    const height = Math.round(pane.clientHeight);
+    if (height > 0) viewportHeight = height;
+  };
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(pane);
+  return () => observer.disconnect();
+});
 /** The step under the pointer or keyboard focus, so a dimmed sibling dot comes back to full strength with its label. */
 let hovered = $state<string | null>(null);
 
@@ -87,7 +105,7 @@ const linkSpans = $derived.by(() => {
 const geo = $derived(graphColumns({ width, laneCount: graph.lanes.length, laneHead: !!laneHead, envRows, linkCount: linkSpans.length }));
 const gap = $derived(geo.gap);
 const x = $derived(geo.x);
-/** Where branch `index` leaves the trunk, and where it rises back into Sync. */
+/** Where branch `index` leaves the trunk; a related pull request rises back into Sync the same way. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
 const bandAbove = $derived(laneHead ? BAND_ABOVE + (envRows ? ENV_ROWS : 0) : PLAIN_BAND_ABOVE);
@@ -170,10 +188,12 @@ const selectedLane = $derived.by(() => {
 const laneBottom = (index: number): number => laneY(index) + belowOf(index) + extraOf(index);
 /** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
 const RELATED_GAP = 40;
-const relatedY = (index: number) => laneBottom(graph.lanes.length - 1) + 14 + index * RELATED_GAP;
+/** What the related rows and the track row hang under: the last lane's band, or the trunk when there are no lanes. */
+const baseBottom = $derived(graph.lanes.length ? laneBottom(graph.lanes.length - 1) : TRUNK_Y + 36 + trunkExtra);
+const relatedY = (index: number) => baseBottom + 14 + index * RELATED_GAP;
 /** The track row hangs just under the last band (or the last related row), not a lane gap below it. */
-const trackY = $derived(graph.lanes.length ? laneBottom(graph.lanes.length - 1) + 8 + graph.related.length * RELATED_GAP : 0);
-const heightBase = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36 + trunkExtra);
+const trackY = $derived(graph.lanes.length || graph.related.length ? baseBottom + 8 + graph.related.length * RELATED_GAP : 0);
+const heightBase = $derived(graph.lanes.length || graph.related.length ? trackY + 18 : TRUNK_Y + 36 + trunkExtra);
 /** Room under the drawing for the confirm popover while it is open, so the canvas never clips it. */
 const height = $derived(heightBase + (linkConfirm ? 128 : 0));
 const PR = REPO_STEPS.indexOf('PR');
@@ -346,7 +366,7 @@ const tipOf = nodeTip;
 
 <svelte:window onpointermove={windowPointerMove} onpointerup={windowPointerUp} />
 
-<div class="cg-scroll" bind:clientWidth={width} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft)}>
+<div class="cg-scroll" bind:this={scroller} bind:clientWidth={width} style:max-height={viewportHeight ? `${Math.max(24, viewportHeight - 2)}px` : undefined} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft)}>
   <div class="cg-canvas" bind:this={canvas} style:width={`${x.total}px`} style:height={`${height}px`}>
     {#each graph.lanes as lane, index (lane.name)}
       <div class="cg-lane-band" class:on={selectedLane === index} aria-hidden="true"
@@ -361,12 +381,14 @@ const tipOf = nodeTip;
         {@const y = laneY(index)}
         {@const last = reached(lane.nodes)}
         {@const solidTo = last < 0 ? x.name : x.dots[last]!}
-        <!-- A branch leaves the trunk at Review going down, then runs right: each on its own line, a little right of the
-             one above, so neither the branches nor the repo names beside them ever cross. It rises into Sync the same way. -->
+        <!-- A branch leaves the trunk at Review going down, then runs right through its steps: each on its own line,
+             a little right of the one above, so neither the branches nor the repo names beside them ever cross. It ends
+             at its Merge step; a lane no longer rises back into Sync. -->
         {@const out = leave(index)}
-        {@const back = rise(index)}
         <path class="cg-line" d={`M${out} ${TRUNK_Y}V${y - 6}Q${out} ${y} ${out + 6} ${y}H${Math.max(solidTo, out + 6)}`} style:stroke={hue(index)} />
-        <path class="cg-line cg-todo" d={`M${Math.max(solidTo, out + 6)} ${y}H${back - 6}Q${back} ${y} ${back} ${y - 6}V${TRUNK_Y}`} style:stroke={hue(index)} />
+        {#if solidTo < x.dots[STEPS - 1]!}
+          <path class="cg-line cg-todo" d={`M${Math.max(solidTo, out + 6)} ${y}H${x.dots[STEPS - 1]!}`} style:stroke={hue(index)} />
+        {/if}
       {/each}
       {#each graph.related as pr, index (pr.id)}
         {@const y = relatedY(index)}
@@ -501,8 +523,9 @@ const tipOf = nodeTip;
 </div>
 
 <style>
-  /* Only the drawing scrolls sideways, and only when the panel is narrower than its smallest columns. */
-  .cg-scroll { overflow-x: auto; overflow-y: hidden; min-width: 0; }
+  /* The drawing's own viewport: it scrolls in both directions when the panel or the zoom cannot hold it whole, and its
+     height is capped to the side panel's visible height so neither scrollbar is ever out of reach below the fold. */
+  .cg-scroll { overflow: auto; min-width: 0; }
   .cg-canvas { position: relative; }
   svg { position: absolute; inset: 0; overflow: visible; }
   .cg-line { fill: none; stroke-width: 2; }

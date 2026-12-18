@@ -630,6 +630,9 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; overflow-x: clip; }
   /* At very narrow widths the progress column goes above the chat instead of squeezing it. */
   @media (max-width: 700px) {
-    .hz-sessions-row { flex-direction: column; }
-    }
+    /* Stacked, the side panel keeps a usable height above the chat (SideDock); when the window is too short (a zoomed
+       panel) the row scrolls so both stay reachable instead of one being squeezed away. */
+    .hz-sessions-row { flex-direction: column; overflow-y: auto; overflow-x: hidden; }
+    .hz-sessions-row > .hz-chat-pane { flex: 1 1 200px; min-height: 200px; }
+  }
 </style>

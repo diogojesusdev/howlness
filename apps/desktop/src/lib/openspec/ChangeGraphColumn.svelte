@@ -849,7 +849,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 {/if}
 
 <style>
-  .cg-col { display: grid; gap: 8px; padding-top: 2px; font-size: 0.75rem; }
+  .cg-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 2px; font-size: 0.75rem; }
   .cg-pad { padding: 0 10px; }
   /* The top of the tab (title, artifacts, Next suggestions) shares one inset and one rhythm. */
   .cg-top { display: grid; gap: 6px; min-width: 0; padding: 4px 10px 0; }

@@ -6,8 +6,10 @@ import type { LinkEnv } from './changeGraph';
  * helpers return; tests check that a link line's corridor never crosses a lane head at any panel width.
  */
 
-/** Propose's label starts at its dot and Archive's ends at it, so the edges need little room. */
-export const PAD = 10;
+/** A selected dot's halo is 10.5px around the dot plus its 1.25px stroke: the drawing keeps this much clear of both edges. */
+export const DOT_HALO = 10.5 + 1.25 / 2;
+/** Propose's label starts at its dot and Archive's ends at it; the edge keeps room for a selected halo too. */
+export const PAD = 12;
 /** Propose (its label starting at the dot) and Review stand side by side with their whole names: never closer. */
 export const START_MIN = 44;
 /** Sync and Archive (its label ending at the dot), likewise. */
@@ -44,7 +46,7 @@ export const LINK_DOT: Record<LinkEnv, number> = { local: -8, k8s: 8 };
 export const LINK_W = 21;
 /** Apply and Update Specs are the trunk's slightly bigger steps: their labels reach wider than a lane column. */
 export const BIG_SPAN = 92;
-/** Branches leave the trunk (and rise back into it) this far apart, for up to this many of them. */
+/** Branches leave the trunk (and a related pull request rises back into Sync) this far apart, for up to this many of them. */
 export const BUS = 4;
 export const BUS_MAX = 3;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BAND_BELOW, HEAD_LANE_FIRST, HEAD_LANE_GAP, HEAD_BELOW, LINK_DOT, LINK_OUTLINE, LINK_SPACING, MERGE_CLEAR, MIN_GAP, SHELF_TOP,
+  BAND_BELOW, DOT_HALO, HEAD_LANE_FIRST, HEAD_LANE_GAP, HEAD_BELOW, LINK_DOT, LINK_OUTLINE, LINK_SPACING, MERGE_CLEAR, MIN_GAP, SHELF_TOP,
   detailTop, belowBase, graphColumns, insideBox, laneHeadBox, linkGutterX, linkRoute, linkShelfLevels, linkStubX,
   outlinePath, roundedPath, shelfClear, type LinkSpan, type Point,
 } from './graphGeometry';
@@ -38,15 +38,31 @@ describe('graph link corridor', () => {
     for (const width of SAMPLE_WIDTHS) {
       for (const laneCount of [1, 2, 3]) {
         for (const laneHead of [true]) {
-          const cols = graphColumns({ width, laneCount, laneHead, envRows: true, linkCount: 6 });
-          for (let index = 0; index < 6; index += 1) {
+          const cols = graphColumns({ width, laneCount, laneHead, envRows: true, linkCount: 8 });
+          for (let index = 0; index < 8; index += 1) {
             expect(linkGutterX(cols, index), `width ${width}, ${laneCount} lanes, link ${index}`).toBeGreaterThan(cols.headRight);
             expect(linkGutterX(cols, index)).toBe(linkGutterX(cols, 0) + index * LINK_SPACING);
           }
           // The last link's selected outline still fits inside the drawing (no clipping at the right edge).
-          expect(linkGutterX(cols, 5) + LINK_OUTLINE).toBeLessThanOrEqual(cols.x.total);
+          expect(linkGutterX(cols, 7) + LINK_OUTLINE).toBeLessThanOrEqual(cols.x.total);
           // Where the columns can still tighten to fit the panel they do; only at the minimum gap does it scroll.
           expect(cols.x.total <= width || cols.gap === MIN_GAP, `width ${width}, ${laneCount} lanes`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('keeps every drawn part inside the canvas width, halos and gutter outlines included', () => {
+    for (const width of SAMPLE_WIDTHS) {
+      for (const laneCount of [0, 1, 2, 3]) {
+        for (const linkCount of [0, 2, 8]) {
+          const cols = graphColumns({ width, laneCount, laneHead: true, envRows: true, linkCount });
+          // A picked Propose or Archive halo reaches DOT_HALO past its dot, so both edges keep their room.
+          expect(cols.x.propose - DOT_HALO, `width ${width}, ${laneCount} lanes`).toBeGreaterThanOrEqual(0);
+          expect(cols.x.archive + DOT_HALO, `width ${width}, ${laneCount} lanes`).toBeLessThanOrEqual(cols.x.total);
+          expect(cols.bandLeft).toBeGreaterThanOrEqual(0);
+          expect(cols.bandLeft + cols.bandWidth).toBeLessThanOrEqual(cols.x.total);
+          if (linkCount) expect(linkGutterX(cols, linkCount - 1) + LINK_OUTLINE).toBeLessThanOrEqual(cols.x.total);
         }
       }
     }
@@ -57,6 +73,10 @@ describe('graph link corridor', () => {
       [{ fromLane: 0, toLane: 1 }, { fromLane: 0, toLane: 1 }],
       [{ fromLane: 1, toLane: 0 }, { fromLane: 1, toLane: 0 }, { fromLane: 2, toLane: 0 }, { fromLane: 2, toLane: 0 }, { fromLane: 1, toLane: 2 }],
       [{ fromLane: 0, toLane: 1 }, { fromLane: 1, toLane: 0 }, { fromLane: 2, toLane: 1 }, { fromLane: 2, toLane: 0 }, { fromLane: 0, toLane: 2 }, { fromLane: 1, toLane: 2 }],
+      [
+        ...Array.from({ length: 4 }, () => ({ fromLane: 0, toLane: 1 })),
+        ...Array.from({ length: 4 }, () => ({ fromLane: 2, toLane: 0 })),
+      ],
     ];
     for (const width of SAMPLE_WIDTHS) {
       for (const spans of spanSets) {
@@ -78,10 +98,10 @@ describe('graph link corridor', () => {
               expect(insideBox(head, b)).toBe(false);
             }
           }
-          // Both shelves sit below the step labels and above the lane's reserved below-branch room.
+          // Both shelves (and their picked outlines) sit below the step labels and inside the lane's reserved room.
           for (const [lane, shelf] of [[span.fromLane, route.fromShelf], [span.toLane, route.toShelf]] as const) {
             expect(shelf).toBeGreaterThan(lanesY[lane]! + 21);
-            expect(shelf).toBeLessThanOrEqual(lanesY[lane]! + belowBase(levels[lane]!.size));
+            expect(shelf + LINK_OUTLINE).toBeLessThanOrEqual(lanesY[lane]! + belowBase(levels[lane]!.size));
           }
           // The stub line stays beside the Link column, its picked outline clear of the Merge label and dot halo.
           expect(route.stubX).toBe(linkStubX(cols, index));

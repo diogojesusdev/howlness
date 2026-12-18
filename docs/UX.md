@@ -64,6 +64,12 @@ the thing being read get emphasis.
 
 - **Prefer one line.** Headers, rows and control groups go on a single line: the session header, the top bar (one
   small control tall), Capabilities rows, the composer's controls. Two stacked rows need a reason.
+- **The Change graph fits when it can, and scrolls when it cannot.** In OpenSpec Overview the drawing uses the panel
+  width down to its smallest columns and otherwise scrolls sideways; its own viewport never grows taller than the side
+  panel's visible body, so at any window size or zoom the drawing scrolls inside itself in both directions with its
+  scrollbars in reach, while the panel scrolls the rest of the column — no lane, step, branch line, Link route or
+  detail is cut off unreachable. A repo lane's branch line leaves the trunk at Review and ends at its Merge step; only
+  a related pull request still rises into Sync.
 - **The composer's buttons share its picker row, and its readouts start at the top edge.** The verbose toggle and
   context meter sit to the right of the editor on its line, with only the composer's padding above them; below them
   the prompt settings pickers start on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same

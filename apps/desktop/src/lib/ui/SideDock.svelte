@@ -34,10 +34,11 @@ const anyOpen = $derived(dockAnyOpen() && Object.keys(dock.open).length > 0);
   :global(.sd-divider) { flex: none; width: 1px; }
   .sd > :global(.tp:first-child) { border-top: 0; }
   @media (max-width: 700px) {
-    .sd, .sd.sd-open { width: 100% !important; max-width: 100%; max-height: 40%; border-left: 0; border-bottom: 1px solid var(--border); order: -1; }
-    /* A panel is `flex: 1 1 0` of this column, so the column needs a definite height while it is open; the max-height
-       alone left the panel at 0 and only its header (overflowing) on screen. Collapsed it keeps to its strip row. */
-    .sd.sd-open { height: 40%; }
+    .sd, .sd.sd-open { width: 100% !important; max-width: 100%; max-height: none; border-left: 0; border-bottom: 1px solid var(--border); order: -1; }
+    /* A panel is `flex: 1 1 0` of this column, so the column needs a definite height while it is open; half the row,
+       with a usable floor: on a short window (zoomed in) the sessions row scrolls instead of squeezing the panel to a
+       header and a sliver of content. Collapsed it keeps to its strip row. */
+    .sd.sd-open { height: 50%; min-height: 180px; max-height: 100%; }
     :global(.sd-divider) { display: none; }
   }
 </style>
