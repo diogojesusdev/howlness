@@ -9,14 +9,18 @@ import ValidationPanel from './ValidationPanel.svelte';
 import './openspec.css';
 
 /**
- * Settings → OpenSpec → Validate: runs `openspec validate` and `openspec doctor`
- * for one OpenSpec workspace, since validation belongs to a folder's files.
- * It starts with the first OpenSpec workspace and validates it as soon as one is
- * picked (the old Validate section in the OpenSpec artifacts tab did the same).
+ * Runs `openspec validate` and `openspec doctor` for an OpenSpec workspace, since validation belongs to a folder's
+ * files. The workspace's "OpenSpec Validate" tab passes `scopeId`: it validates that workspace, with no picker.
+ * Without it the panel offers the OpenSpec workspaces to pick from and validates the first one as soon as one is
+ * picked in the select.
  */
+
+let { scopeId = null }: { scopeId?: string | null } = $props();
 
 const workspaces = $derived((store.app?.scopes ?? []).filter((scope) => scope.openspec));
 let selected = $state('');
+/** The workspace being validated: the tab's own, or the one picked from the list. */
+const target = $derived(scopeId ?? selected);
 let validation = $state<ValidationReport | null>(null);
 let validating = $state(false);
 let doctor = $state<OpenSpecDoctorReport | null>(null);
@@ -25,6 +29,7 @@ let runSeq = 0;
 let doctorSeq = 0;
 
 $effect(() => {
+  if (scopeId) return;
   const list = workspaces;
   if (list.length === 0) {
     if (selected !== '') selected = '';
@@ -34,7 +39,7 @@ $effect(() => {
 });
 
 $effect(() => {
-  const id = selected;
+  const id = target;
   if (!id) {
     runSeq += 1;
     doctorSeq += 1;
@@ -49,11 +54,12 @@ $effect(() => {
   void validate(id, null);
 });
 
-async function validate(scopeId: string, change: string | null): Promise<void> {
+async function validate(scope: string, change: string | null): Promise<void> {
+  if (!scope) return;
   const token = ++runSeq;
   validating = true;
   try {
-    const report = await api.post<ValidationReport>(`/api/scopes/${encodeURIComponent(scopeId)}/openspec/validate`, change ? { change } : {});
+    const report = await api.post<ValidationReport>(`/api/scopes/${encodeURIComponent(scope)}/openspec/validate`, change ? { change } : {});
     if (token === runSeq) validation = report;
   } catch (failure) {
     if (token === runSeq) store.toast('error', failure instanceof Error ? failure.message : String(failure));
@@ -62,11 +68,12 @@ async function validate(scopeId: string, change: string | null): Promise<void> {
   }
 }
 
-async function health(scopeId: string): Promise<void> {
+async function health(scope: string): Promise<void> {
+  if (!scope) return;
   const token = ++doctorSeq;
   doctoring = true;
   try {
-    const report = await api.post<OpenSpecDoctorReport>(`/api/scopes/${encodeURIComponent(scopeId)}/openspec/doctor`, {});
+    const report = await api.post<OpenSpecDoctorReport>(`/api/scopes/${encodeURIComponent(scope)}/openspec/doctor`, {});
     if (token === doctorSeq) doctor = report;
   } catch (failure) {
     if (token === doctorSeq) store.toast('error', failure instanceof Error ? failure.message : String(failure));
@@ -76,32 +83,47 @@ async function health(scopeId: string): Promise<void> {
 }
 </script>
 
-<Card as="section" aria-label="Validate">
-  <div class="gv-head">
-    <span class="gv-title"><Icon name="list-checks" size={13} /> Validate</span>
-    {#if workspaces.length > 0}
-      <Select
-        options={workspaces.map((scope) => ({ value: scope.id, label: scope.label }))}
-        value={selected}
-        onchange={(next) => (selected = next)}
-        ariaLabel="OpenSpec workspace to validate"
-      />
-    {/if}
-  </div>
-  {#if workspaces.length === 0}
-    <p class="ws-faint small">No OpenSpec workspace yet. Add a folder that has an <code>openspec/</code> directory in Workspaces, then validate it here.</p>
-  {:else}
-    <p class="ws-faint small">Runs <code>openspec validate</code> for the workspace picked above. The report lists every change and spec it checked, with the issues it found.</p>
+{#if scopeId}
+  <div class="os-tab-page">
+    <h3 class="os-tab-title">Validate</h3>
+    <p class="ws-faint small os-tab-note">Runs <code>openspec validate</code> for this workspace: every change and spec it holds, with the issues it found. Health runs <code>openspec doctor</code>.</p>
     <ValidationPanel
       report={validation}
       running={validating}
       {doctor}
       {doctoring}
-      onRun={() => void validate(selected, validation?.change ?? null)}
-      onDoctor={() => void health(selected)}
+      onRun={() => void validate(target ?? '', validation?.change ?? null)}
+      onDoctor={() => void health(target ?? '')}
     />
-  {/if}
-</Card>
+  </div>
+{:else}
+  <Card as="section" aria-label="Validate">
+    <div class="gv-head">
+      <span class="gv-title"><Icon name="list-checks" size={13} /> Validate</span>
+      {#if workspaces.length > 0}
+        <Select
+          options={workspaces.map((scope) => ({ value: scope.id, label: scope.label }))}
+          value={selected}
+          onchange={(next) => (selected = next)}
+          ariaLabel="OpenSpec workspace to validate"
+        />
+      {/if}
+    </div>
+    {#if workspaces.length === 0}
+      <p class="ws-faint small">No OpenSpec workspace yet. Add a folder that has an <code>openspec/</code> directory in Workspaces, then validate it here.</p>
+    {:else}
+      <p class="ws-faint small">Runs <code>openspec validate</code> for the workspace picked above. The report lists every change and spec it checked, with the issues it found.</p>
+      <ValidationPanel
+        report={validation}
+        running={validating}
+        {doctor}
+        {doctoring}
+        onRun={() => void validate(selected, validation?.change ?? null)}
+        onDoctor={() => void health(selected)}
+      />
+    {/if}
+  </Card>
+{/if}
 
 <style>
   .gv-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

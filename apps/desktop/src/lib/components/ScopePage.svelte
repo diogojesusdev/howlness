@@ -300,7 +300,7 @@ $effect(() => {
 });
 // A tab only OpenSpec folders have falls back to Sessions elsewhere.
 $effect(() => {
-  if (tab === 'retro' && scope && !scope.openspec) store.scopeView = 'sessions';
+  if ((tab === 'retro' || tab === 'validate') && scope && !scope.openspec) store.scopeView = 'sessions';
 });
 // "No workspace" has no capabilities of its own: its sessions follow Configure.
 $effect(() => {
@@ -378,6 +378,7 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [];
   const add = (tab: Omit<ExtraTab, 'badge'>) => list.push({ ...tab, badge: tab.badges.length > 0 });
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
+  if (scope?.openspec) add({ id: 'validate', label: 'OpenSpec Validate', icon: 'list-checks', description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] });
   add({ id: 'notes', label: 'My Notes', icon: 'square-pen', badges: [] });
   if (store.terminalAvailable) add({ id: 'terminal', label: 'Terminal', icon: 'terminal', description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
@@ -544,6 +545,8 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       <Lazy load={screens.source} props={{ columns, change: changeGit?.length ? sourceChange : null, loading: sourceLoading, error: changeGitError ?? sourceOverviewError, onRefresh: refreshSource, onOpenSession: openSession }} />
     {:else if tab === 'retro' && scope?.openspec}
       <Lazy load={screens.retro} props={{ scopeId: scope.id }} />
+    {:else if tab === 'validate' && scope?.openspec}
+      <Lazy load={screens.validate} props={{ scopeId: scope.id }} />
     {:else if tab === 'terminal' && store.terminalAvailable}
       <Lazy load={screens.terminal} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'repoArtifacts'}

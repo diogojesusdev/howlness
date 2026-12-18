@@ -137,7 +137,8 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   // Settings has Setup (three subtabs: Agentic Backend with its model and effort settings, GitHub hosts, Jira defaults),
-  // General (approvals, about), OpenSpec (validate + the stage configuration) and You. One Setup subtab shows at a time.
+  // General (approvals, about), OpenSpec (the stage configuration: validation is the workspace's OpenSpec Validate tab)
+  // and You. One Setup subtab shows at a time.
   const settingsTabs = page.getByRole('tablist', { name: 'Settings sections' });
   const setupTabs = page.getByRole('tablist', { name: 'Setup sections' });
   await settingsTabs.getByRole('tab', { name: 'Setup' }).click();
@@ -158,8 +159,8 @@ test('every screen of the app renders without errors, overflow or placeholder te
   }
   await sane(page, 'Settings > General');
   await settingsTabs.getByRole('tab', { name: 'OpenSpec' }).click();
-  await expect(page.getByRole('region', { name: 'Validate' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Stages Configuration' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Validate' })).toHaveCount(0);
   await sane(page, 'Settings > OpenSpec');
   await sections(page).getByRole('button', { name: /Workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
@@ -170,12 +171,13 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(plain.length).toBeGreaterThanOrEqual(3);
   expect(plain.some((name) => /OpenSpec/.test(name))).toBe(false);
 
-  // The store: the same views plus Retro; the change itself lives in the Sessions tab's column. Its Files tab is
-  // called OpenSpec artifacts.
+  // The store: the same views plus Retro and OpenSpec Validate; the change itself lives in the Sessions tab's column.
+  // Its Files tab is called OpenSpec artifacts.
   await openScope(page, storeName);
   const store = await everyView(page, 'store');
   expect(store).toContain('OpenSpec artifacts');
   expect(store).toContain('Retro');
+  expect(store).toContain('OpenSpec Validate');
 
   // The OpenSpec progress column: every open change the rail groups, and every file of each. An archived change with no
   // live session has no group of its own (c5703232), so that screen is reached the way the app still can: the column
@@ -229,8 +231,9 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await sane(page, 'OpenSpec progress · add-profile-photo (archived)');
 
   await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
-  // The old Validate · Settings · Memory tools are gone from the workspace's OpenSpec artifacts: validation and the
-  // stage configuration live in Settings → OpenSpec, and the workspace's own Memories view is untouched.
+  // The old Validate · Settings · Memory tools are gone from the workspace's OpenSpec artifacts: validation is the
+  // workspace's OpenSpec Validate tab and the stage configuration lives in Settings → OpenSpec; the workspace's own
+  // Memories view is untouched.
   await expect(page.getByRole('button', { name: 'Validate · Settings · Memory' })).toHaveCount(0);
   await sane(page, 'OpenSpec artifacts');
 
