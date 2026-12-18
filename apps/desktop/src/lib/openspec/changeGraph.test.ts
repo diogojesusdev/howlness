@@ -205,6 +205,18 @@ describe('changeGraph', () => {
       .toMatchObject({ text: 'draft', tone: 'accent' });
     expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr() })).badge)
       .toMatchObject({ text: '0/2', tone: 'accent' });
+    // An approval with no required count still shows: the report's own wording, and the ok tone.
+    const approved = prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 1, requiredApprovals: null }) }));
+    expect(approved.badge).toMatchObject({ text: '1 approval', tone: 'ok' });
+    expect(approved.badge?.tip).toContain('1 approval on #88');
+    expect(approved.badge?.tip).toContain('no required approvals configured');
+    // Nothing approved and nothing required stays blank; one of two required keeps the accent and the count.
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 0, requiredApprovals: null }) })).badge).toBeNull();
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ approvals: 1, requiredApprovals: 2 }) })).badge)
+      .toMatchObject({ text: '1/2', tone: 'accent' });
+    // A conflict still wins over the approval badge.
+    expect(prOf({ pr: listed({ conflict: true }) }, reportRepo('a', { pr: openPr({ approvals: 1, requiredApprovals: null }) })).badge)
+      .toMatchObject({ text: 'conflict', tone: 'error' });
     // A pull request already known from the repo list shows its conflict even before the report arrives.
     const early = prOf({ pr: listed({ conflict: true }) }, null);
     expect(early.state).toBe('current');
