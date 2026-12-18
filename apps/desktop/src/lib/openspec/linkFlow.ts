@@ -35,16 +35,13 @@ export function linkTargetsOf(source: LinkDotRef, dots: readonly LinkDot[]): Lin
 }
 
 /**
- * What Start sends: the same `link-services` session the old link form started — the two services' names, and the
- * optional hint only when something was typed in it.
+ * What Start sends: the `link-services` session the graph starts — the two services' names.
  */
 export function linkPairInput(
   from: Pick<LinkDot, 'service'>,
   to: Pick<LinkDot, 'service'>,
-  note: string,
-): { kind: 'link-services'; from: string; to: string; note?: string } {
-  const trimmed = note.trim();
-  return { kind: 'link-services', from: from.service, to: to.service, ...(trimmed ? { note: trimmed } : {}) };
+): { kind: 'link-services'; from: string; to: string } {
+  return { kind: 'link-services', from: from.service, to: to.service };
 }
 
 /** The confirm popover's one line: `shortName(from) → shortName(to)`. */

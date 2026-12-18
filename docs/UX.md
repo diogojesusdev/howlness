@@ -98,9 +98,8 @@ the thing being read get emphasis.
   lanes light up with the primary ring (a Local dot only targets other lanes' local services, a K8S dot only their
   cluster ones), and hovering or tabbing to one draws the dashed preview line from dot to dot. Clicking that target, or
   dropping a drag from the source dot onto it (a press that moves a few pixels is a drag; a click still selects), opens
-  one small popover at the source dot: `shortName(from) → shortName(to)`, the optional "Where is it configured? file or
-  key" field folded behind a quiet link, and Start / Cancel. Enter starts, Esc and a click away close the pick. While the
-  link session runs, the preview line and the source dot keep the working look until the real link line appears. A Link
+  one small popover at the source dot: `shortName(from) → shortName(to)`, Start / Cancel. Enter starts, Esc and a click
+  away close the pick. While the link session runs, the preview line and the source dot keep the working look until the real link line appears. A Link
   dot with nothing linked yet repeats the targets as "Link to…" chips in its detail (the keyboard path). There is no
   link form anywhere else.
 - **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked

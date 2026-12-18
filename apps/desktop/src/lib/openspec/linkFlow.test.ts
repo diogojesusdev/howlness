@@ -28,12 +28,9 @@ describe('link dots', () => {
     expect(linkTargetsOf({ lane: 'equipment-planning-ui', env: 'local' }, dots.filter((dot) => dot.lane !== 'equipment-aggregator'))).toEqual([]);
   });
 
-  it('sends the link-services payload with the services\' own names and the hint only when typed', () => {
+  it('sends the link-services payload with the services\' own names', () => {
     const [from, to] = dots as [LinkDot, LinkDot];
-    expect(linkPairInput(from, dots[2]!, '')).toEqual({ kind: 'link-services', from: 'equipment-planning-ui', to: 'equipment-aggregator' });
-    expect(linkPairInput(from, dots[2]!, '  app.config.ts API  ')).toEqual({
-      kind: 'link-services', from: 'equipment-planning-ui', to: 'equipment-aggregator', note: 'app.config.ts API',
-    });
+    expect(linkPairInput(from, dots[2]!)).toEqual({ kind: 'link-services', from: 'equipment-planning-ui', to: 'equipment-aggregator' });
     expect(linkPairLabel(from, dots[2]!)).toBe('planning-ui → aggregator');
   });
 });

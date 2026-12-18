@@ -7,7 +7,6 @@ import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import Input from '../ui/Input.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
@@ -227,8 +226,6 @@ let linkPick = $state<LinkDotRef | null>(null);
 let linkConfirm = $state<{ from: LinkDot; to: LinkDot } | null>(null);
 /** The pair being started (or just started): its preview line shows it is working until the link lands or its session ends. */
 let linkRunning = $state<{ from: LinkDot; to: LinkDot; sessionId: string } | null>(null);
-let linkNote = $state('');
-let linkNoteOpen = $state(false);
 let pairing = $state(false);
 
 /** Each lane's Link dot of an environment that has a service to link, with the short name the confirm popover shows. */
@@ -256,8 +253,6 @@ $effect(() => {
   linkPick = null;
   linkConfirm = null;
   linkRunning = null;
-  linkNote = '';
-  linkNoteOpen = false;
 });
 // Once the link it started lands (the real line of the graph), or the pair session it opened is no longer running, the
 // working preview has done its job.
@@ -278,8 +273,6 @@ function pickLink(dot: LinkDotRef): void {
   // Open the dot's detail (where the pick's one line lives), unless it is already the picked step: picking is a toggle.
   if (!selectedIds.has(id)) pick(id);
   linkConfirm = null;
-  linkNote = '';
-  linkNoteOpen = false;
   linkPick = dot;
 }
 /** Opens the confirm popover for a source dot and a target dot (a clicked target, a dropped drag or a "Link to…" chip). */
@@ -289,14 +282,10 @@ function confirmLink(from: LinkDotRef, to: LinkDotRef): void {
   if (!source || !target) return;
   linkPick = null;
   linkConfirm = { from: source, to: target };
-  linkNote = '';
-  linkNoteOpen = false;
 }
 function cancelLink(): void {
   linkPick = null;
   linkConfirm = null;
-  linkNote = '';
-  linkNoteOpen = false;
 }
 /** The popover asks to be focused when it opens, so Esc and Enter work at once and Tab walks its controls. */
 function focusPop(node: HTMLElement): void {
@@ -320,7 +309,7 @@ async function startLink(): Promise<void> {
   pairing = true;
   try {
     const since = store.navEpoch;
-    const started = await envSession(scopeId, detail.name, linkPairInput(pair.from, pair.to, linkNote));
+    const started = await envSession(scopeId, detail.name, linkPairInput(pair.from, pair.to));
     linkRunning = { from: pair.from, to: pair.to, sessionId: started.id };
     cancelLink();
     await store.openSession(scopeId, started.id, 'expand', since);
@@ -600,11 +589,6 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   <form class="cg-link-form" tabindex="-1" use:focusPop aria-label="Link two services"
     onsubmit={(event) => { event.preventDefault(); void startLink(); }}>
     <p class="cg-link-pair">{fromDot && toDot ? linkPairLabel(fromDot, toDot) : `${from.lane} → ${to.lane}`}</p>
-    {#if linkNoteOpen}
-      <Input bind:value={linkNote} placeholder="File or key" aria-label="Where is it configured? File or key (optional)" class="cg-link-note" />
-    {:else}
-      <button type="button" class="os-link small cg-link-note-toggle" onclick={() => (linkNoteOpen = true)}>Where is it configured? file or key</button>
-    {/if}
     <div class="cg-link-pop-actions">
       <Button size="sm" variant="primary" type="submit" busy={pairing} disabled={pairing}>Start</Button>
       <Button size="sm" quiet type="button" onclick={cancelLink}>Cancel</Button>
@@ -936,11 +920,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   /* A clickable chip: the kit's hl-chip look on a real button, with its env dot before the service name. */
   .cg-link-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: 0.6875rem; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .cg-link-chip:hover, .cg-link-chip:focus-visible { border-color: var(--primary); color: var(--primary-text); background: color-mix(in srgb, var(--primary) 12%, transparent); }
-  /* The confirm popover (drawn by ChangeGraph at the source dot): the pair's names, the optional hint, Start/Cancel. */
+  /* The confirm popover (drawn by ChangeGraph at the source dot): the pair's names, Start/Cancel. */
   .cg-link-form { display: grid; gap: 6px; outline: 0; }
   .cg-link-pair { margin: 0; font-size: 0.75rem; font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
-  .cg-link-note-toggle { justify-self: start; text-align: left; }
-  .cg-link-note { width: 100%; box-sizing: border-box; }
   .cg-link-pop-actions { display: flex; align-items: center; gap: 6px; }
   /* One control height and one type size for Start and Cancel: the primary and the quiet button line up. */
   .cg-link-pop-actions :global(button) { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; align-items: center; justify-content: center; }
