@@ -68,6 +68,14 @@ let {
 
 const base = $derived(kind === 'skill' ? '/api/skills' : '/api/agents');
 let query = $state('');
+// A settings link or a usage row names the skill or persona to show: filter to it, once.
+const focusSection = $derived(kind === 'skill' ? 'skills' : 'agents');
+$effect(() => {
+  const focus = store.settingsFocus;
+  if (!focus || focus.level !== 'app' || focus.section !== focusSection) return;
+  query = focus.name ?? '';
+  store.settingsFocus = null;
+});
 const filtering = $derived(query.trim() !== '');
 const visible = $derived(filtering ? items.filter((item) => matches(query, item.name, item.id, item.description, item.source)) : items);
 const copilotNote = $derived(store.copilotResources?.found ? `Read in place from ${store.copilotResources.home}. Edits change those files; Revert to original puts the file back.` : 'Listed by the Copilot CLI.');

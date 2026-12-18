@@ -10,6 +10,7 @@ import CliTools from './CliTools.svelte';
 import AgenticHooks from './AgenticHooks.svelte';
 import type { SettingsSection } from '@howlness/protocol';
 import { unlistedCliRows } from '../resourceSources';
+import { pluginOf, resourceOrigin } from '../resourceOrigin';
 
 type Section = SettingsSection;
 
@@ -18,22 +19,17 @@ $effect(() => {
   if (!store.configureTarget) return;
   section = store.configureTarget;
   store.configureTarget = null;
-  // The skill and MCP lists take a link's entry as their filter; drop it anywhere else, so it cannot linger.
+  // The skill, persona, MCP and CLI lists take a link's entry as their focus; drop it anywhere else, so it cannot linger.
   const focus = store.settingsFocus;
   if (focus && section === 'hooks') {
     hookFocus = focus.name;
     store.settingsFocus = null;
-  } else if (focus && section !== 'skills' && section !== 'mcp') store.settingsFocus = null;
+  } else if (focus && section !== focus.section) store.settingsFocus = null;
 });
 /** The hook a settings link named, opened in the editor. */
 let hookFocus = $state<string | null>(null);
 
 const copilot = $derived(store.copilotResources);
-/** `Plugin · name` for an agent file inside an installed Copilot plugin, else null. */
-const pluginOf = (file?: string | null): string | null => {
-  const name = /[\\/]installed-plugins[\\/][^\\/]+[\\/]([^\\/]+)[\\/]agents[\\/]/.exec(file ?? '')?.[1];
-  return name ? `Plugin · ${name}` : null;
-};
 const copilotMode = $derived(store.backend === 'copilot');
 /** A shipped hook the user edited is listed once, as the edit. */
 const activeHooks = $derived(store.hooks.filter((hook) => !hook.shadowed));
@@ -44,7 +40,7 @@ const agentItems = $derived<LibraryItem[]>(store.presets.filter((preset) => !pre
   name: preset.name,
   description: preset.description,
   origin: preset.origin ?? 'builtin',
-  source: preset.origin === 'project' ? '.github/agents' : preset.origin === 'user' ? 'Your library' : preset.origin === 'copilot' ? pluginOf(preset.path) ?? '~/.copilot/agents' : 'Howlness',
+  source: resourceOrigin({ kind: 'agent', origin: preset.origin ?? 'builtin', path: preset.path, overridesBuiltin: preset.overridesBuiltin }) ?? 'Howlness',
   path: preset.path ?? null,
   overridesBuiltin: preset.overridesBuiltin,
   disabled: preset.disabled,
@@ -56,7 +52,7 @@ const skillItems = $derived<LibraryItem[]>(store.skills.map((skill) => ({
   name: skill.name,
   description: skill.description,
   origin: skill.origin,
-  source: skill.source,
+  source: resourceOrigin({ kind: 'skill', origin: skill.origin, source: skill.source, path: skill.path, overridesBuiltin: skill.overridesBuiltin }) ?? skill.source,
   path: skill.path,
   overridesBuiltin: skill.overridesBuiltin,
   optIn: skill.optIn,
@@ -76,7 +72,7 @@ const shownSkills = $derived.by<LibraryItem[]>(() => {
     name: row.name,
     description: row.detail ?? '',
     origin: 'copilot' as const,
-    source: row.group,
+    source: resourceOrigin({ kind: 'skill', origin: 'copilot', group: row.group, path: row.detail }) ?? row.group,
     group: row.group,
     path: row.detail,
     disabled: !row.enabled,

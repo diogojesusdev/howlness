@@ -2,15 +2,18 @@
 /**
  * What the open session used besides its own tools, as one compact chip in the session header: an icon and the number
  * of skills, CLI tools and MCP servers together. Its popover lists each section that has something, with when and how
- * often, and the exact time on hover. The popover is drawn in a fixed layer, so the one-line header cannot clip it.
+ * often, the resource's source on a second dimmed line, and the exact time on hover. A clickable row opens that
+ * resource in Customize. The popover is drawn in a fixed layer, so the one-line header cannot clip it.
  */
 import type { SessionSummary, SessionUsage } from '@howlness/protocol';
+import { tick } from 'svelte';
 import { fmtTime } from '../format';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import { floating } from '../ui/floating';
 import Menu from '../ui/Menu.svelte';
 import { entryRows, skillRows, summaryUsageTotal } from '../usageRows';
+import { resourceOrigin, usageDestination, type UsageDestination, type UsageKind } from '../resourceOrigin';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
@@ -20,6 +23,8 @@ const total = $derived(summaryUsageTotal(session));
 let open = $state(false);
 let busy = $state(false);
 let usage = $state<SessionUsage | null>(null);
+let wrap = $state<HTMLElement | null>(null);
+let layer = $state<HTMLElement | null>(null);
 
 const skills = $derived(usage ? skillRows(usage.skills) : []);
 const clis = $derived(usage ? entryRows(usage.cli) : []);
@@ -31,13 +36,64 @@ const ago = (at: string) => {
   return text === 'now' || text.includes('/') ? text : `${text} ago`;
 };
 
+/** Where a row teleports: only a resource still listed in Customize, or a CLI tool howlness gates. */
+function destinationFor(kind: UsageKind, name: string): UsageDestination | null {
+  const dest = usageDestination(kind, name);
+  if (!dest) return null;
+  if (kind === 'skill') {
+    const listed = store.skills.some((skill) => skill.name === name)
+      || (store.backend === 'copilot' && !!store.copilotCli?.available && store.copilotCli.skills.some((row) => row.name === name));
+    return listed ? dest : null;
+  }
+  if (kind === 'mcp') {
+    const listed = store.mcp.some((server) => server.name === name)
+      || (store.backend === 'copilot' && !!store.copilotCli?.available && store.copilotCli.mcp.some((row) => row.name === name));
+    return listed ? dest : null;
+  }
+  return dest;
+}
+
+function originForSkill(name: string): string | null {
+  const skill = store.skills.find((entry) => entry.name === name);
+  if (skill) return resourceOrigin({ kind: 'skill', origin: skill.origin, source: skill.source, path: skill.path, overridesBuiltin: skill.overridesBuiltin });
+  const row = store.copilotCli?.skills.find((entry) => entry.name === name);
+  if (row) return resourceOrigin({ kind: 'skill', origin: 'copilot', group: row.group, path: row.detail });
+  return null;
+}
+
+function originForMcp(name: string): string | null {
+  const server = store.mcp.find((entry) => entry.name === name);
+  if (server) return resourceOrigin({ kind: 'mcp', origin: server.origin, source: server.source, preset: server.preset });
+  const row = store.copilotCli?.mcp.find((entry) => entry.name === name);
+  if (row) return resourceOrigin({ kind: 'mcp', origin: 'copilot', group: row.group, path: row.detail });
+  return null;
+}
+
+function originForCli(name: string): string | null {
+  return usageDestination('cli', name) ? resourceOrigin({ kind: 'cli', origin: 'builtin' }) : null;
+}
+
+function go(destination: UsageDestination): void {
+  open = false;
+  store.openSettings('app', destination.section, destination.name);
+}
+
+function close(returnFocus = false): void {
+  if (!open) return;
+  open = false;
+  if (!returnFocus) return;
+  void tick().then(() => wrap?.querySelector<HTMLButtonElement>('button')?.focus());
+}
+
 async function toggle() {
   if (open) {
-    open = false;
+    close();
     return;
   }
   open = true;
   busy = true;
+  // The popup is lifted to the document body, after every page control: focus it so Tab enters its rows at once.
+  void tick().then(() => layer?.focus());
   try {
     usage = await store.sessionUsage(session.id);
   } catch (error) {
@@ -64,16 +120,16 @@ $effect(() => {
 </script>
 
 <svelte:window
-  onclick={(event) => { if (open && !(event.target as HTMLElement | null)?.closest('.hl-usage-wrap, .hl-usage-layer')) open = false; }}
-  onkeydown={(event) => { if (open && event.key === 'Escape') open = false; }} />
+  onclick={(event) => { if (open && !(event.target as HTMLElement | null)?.closest('.hl-usage-wrap, .hl-usage-layer')) close(); }}
+  onkeydown={(event) => { if (open && event.key === 'Escape') close(true); }} />
 
 {#if total > 0}
-  <span class="ws-head-menu hl-usage-wrap">
+  <span class="ws-head-menu hl-usage-wrap" bind:this={wrap}>
     <Button quiet size="sm" title={`Skills, CLI tools and MCP servers this session used (${total})`} aria-expanded={open} onclick={toggle}>
       <Icon name="sparkles" size={12} /><span class="hl-usage-count">{total}</span>
     </Button>
     {#if open}
-      <div class="hl-usage-layer" use:floating={{ align: 'end', maxHeight: 420 }}>
+      <div class="hl-usage-layer" role="presentation" tabindex="-1" bind:this={layer} use:floating={{ align: 'end', maxHeight: 420 }}>
       <Menu class="hl-usage-pop" role="dialog" aria-label="What this session used">
         {#if busy}
           <div class="hl-usage-empty"><Spinner size={11} /> Loading…</div>
@@ -81,35 +137,68 @@ $effect(() => {
           {#if skills.length}
             <div class="hl-usage-head">Skills</div>
             {#each skills as row (row.name)}
-              <div class="hl-usage-row" title={`${row.name}: ${row.how === 'picked' ? 'picked for the session' : 'opened by the agent'}, first ${exact(row.first)}, last ${exact(row.last)}`}>
-                <span class="hl-usage-name">{row.name}</span>
+              {@const dest = destinationFor('skill', row.name)}
+              {@const origin = originForSkill(row.name)}
+              {@const tip = `${row.name}: ${row.how === 'picked' ? 'picked for the session' : 'opened by the agent'}, first ${exact(row.first)}, last ${exact(row.last)}`}
+              <svelte:element this={dest ? 'button' : 'div'} type={dest ? 'button' : undefined}
+                role={dest ? 'button' : undefined}
+                class={`hl-usage-row${dest ? ' hl-usage-link' : ''}`}
+                data-tip={dest ? `${tip} · Open in Customize` : tip}
+                aria-label={dest ? `Open ${row.name} in Customize` : undefined}
+                onclick={dest ? () => go(dest) : undefined}>
+                <span class="hl-usage-main">
+                  <span class="hl-usage-name">{row.name}</span>
+                  {#if origin}<span class="hl-usage-origin">{origin}</span>{/if}
+                </span>
                 <span class="hl-usage-tag">{row.how}</span>
                 <span class="hl-usage-n">×{row.count}</span>
-                <span class="hl-usage-time" title={exact(row.last)}>{ago(row.last)}</span>
-              </div>
+                <span class="hl-usage-time" data-tip={exact(row.last)}>{ago(row.last)}</span>
+              </svelte:element>
             {/each}
           {/if}
           {#if clis.length}
             <div class="hl-usage-head">CLI tools</div>
             {#each clis as entry (`${entry.name}|${entry.detail}|${entry.outcome}`)}
-              <div class="hl-usage-row" class:refused={entry.outcome === 'refused'} title={`${entry.name} ${entry.detail}: ${entry.outcome ?? 'allowed'} in ${entry.mode ?? 'its'} mode, first ${exact(entry.first)}, last ${exact(entry.last)}`}>
-                <span class="hl-usage-name">{entry.name} {entry.detail}</span>
+              {@const dest = destinationFor('cli', entry.name)}
+              {@const origin = originForCli(entry.name)}
+              {@const tip = `${entry.name} ${entry.detail}: ${entry.outcome ?? 'allowed'} in ${entry.mode ?? 'its'} mode, first ${exact(entry.first)}, last ${exact(entry.last)}`}
+              <svelte:element this={dest ? 'button' : 'div'} type={dest ? 'button' : undefined}
+                role={dest ? 'button' : undefined}
+                class={`hl-usage-row${dest ? ' hl-usage-link' : ''}${entry.outcome === 'refused' ? ' refused' : ''}`}
+                data-tip={dest ? `${tip} · Open in Customize` : tip}
+                aria-label={dest ? `Open ${entry.name} in Customize` : undefined}
+                onclick={dest ? () => go(dest) : undefined}>
+                <span class="hl-usage-main">
+                  <span class="hl-usage-name">{entry.name} {entry.detail}</span>
+                  {#if origin}<span class="hl-usage-origin">{origin}</span>{/if}
+                </span>
                 <span class="hl-usage-tag">{entry.mode ?? ''}</span>
                 <span class="hl-usage-tag hl-usage-outcome" class:bad={entry.outcome === 'refused'}>{entry.outcome ?? 'allowed'}</span>
                 <span class="hl-usage-n">×{entry.count}</span>
-                <span class="hl-usage-time" title={exact(entry.last)}>{ago(entry.last)}</span>
-              </div>
+                <span class="hl-usage-time" data-tip={exact(entry.last)}>{ago(entry.last)}</span>
+              </svelte:element>
             {/each}
           {/if}
           {#if mcps.length}
             <div class="hl-usage-head">MCP servers</div>
             {#each mcps as entry (entry.name)}
-              <div class="hl-usage-row" title={`${entry.name}: last tool ${entry.detail}, first ${exact(entry.first)}, last ${exact(entry.last)}`}>
-                <span class="hl-usage-name">{entry.name}</span>
+              {@const dest = destinationFor('mcp', entry.name)}
+              {@const origin = originForMcp(entry.name)}
+              {@const tip = `${entry.name}: last tool ${entry.detail}, first ${exact(entry.first)}, last ${exact(entry.last)}`}
+              <svelte:element this={dest ? 'button' : 'div'} type={dest ? 'button' : undefined}
+                role={dest ? 'button' : undefined}
+                class={`hl-usage-row${dest ? ' hl-usage-link' : ''}`}
+                data-tip={dest ? `${tip} · Open in Customize` : tip}
+                aria-label={dest ? `Open ${entry.name} in Customize` : undefined}
+                onclick={dest ? () => go(dest) : undefined}>
+                <span class="hl-usage-main">
+                  <span class="hl-usage-name">{entry.name}</span>
+                  {#if origin}<span class="hl-usage-origin">{origin}</span>{/if}
+                </span>
                 <span class="hl-usage-tag">{entry.detail}</span>
                 <span class="hl-usage-n">×{entry.count}</span>
-                <span class="hl-usage-time" title={exact(entry.last)}>{ago(entry.last)}</span>
-              </div>
+                <span class="hl-usage-time" data-tip={exact(entry.last)}>{ago(entry.last)}</span>
+              </svelte:element>
             {/each}
           {/if}
           {#if !skills.length && !clis.length && !mcps.length}
@@ -127,11 +216,17 @@ $effect(() => {
      horizontal padding shrinks to sit in the same rhythm as the branch and cost text. */
   .hl-usage-wrap > :global(button) { padding-inline: 5px; }
   .hl-usage-layer { position: fixed; z-index: 1000; min-width: 280px; max-width: min(460px, calc(100vw - 16px)); overflow-y: auto; }
+  .hl-usage-layer:focus { outline: none; }
   .hl-usage-layer :global(.hl-usage-pop) { position: static; width: auto; min-width: 0; max-width: none; margin: 0; padding: 4px 0; }
   .hl-usage-count { font: 11.5px var(--mono); }
   .hl-usage-head { padding: 6px 10px 2px; color: var(--faint); font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
-  .hl-usage-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 10px; font-size: 12.5px; }
-  .hl-usage-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-usage-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box; padding: 4px 10px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.25; text-align: left; }
+  .hl-usage-link { cursor: pointer; transition: background .12s; }
+  .hl-usage-link:hover { background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
+  .hl-usage-link:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+  .hl-usage-main { display: grid; gap: 1px; min-width: 0; flex: 1; }
+  .hl-usage-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-usage-origin { padding-left: 10px; color: var(--faint); font: .82em var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-usage-tag { flex: none; color: var(--muted); font: 10.5px var(--mono); }
   .hl-usage-outcome { color: var(--ok); }
   .hl-usage-outcome.bad, .hl-usage-row.refused .hl-usage-name { color: var(--error); }

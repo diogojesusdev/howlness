@@ -22,6 +22,21 @@ let tools = $state<CliToolStatus[]>([]);
 let loaded = $state(false);
 let failed = $state('');
 let installs = $state<Record<string, CliToolInstallState>>({});
+let focusId = $state<string | null>(null);
+// A settings link or a usage row names one CLI tool: scroll to it and mark its card, once.
+$effect(() => {
+  const focus = store.settingsFocus;
+  if (!focus || focus.level !== 'app' || focus.section !== 'cli') return;
+  focusId = focus.name?.trim().toLowerCase() ?? null;
+  store.settingsFocus = null;
+});
+$effect(() => {
+  if (!focusId || !loaded) return;
+  const id = focusId;
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLElement>(`[data-cli-tool="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' });
+  });
+});
 
 const MODES: Array<{ id: CliToolMode; label: string; hint: string }> = [
   { id: 'disabled', label: 'Off', hint: 'Sessions cannot run it. A command is refused with a message telling the agent to ask you.' },
@@ -127,7 +142,7 @@ onMount(() => void load());
   <div class="cli-cards">
   {#each tools as tool (tool.id)}
     {@const job = installs[tool.id]}
-    <Card as="section" title={tool.name} icon="terminal" aria-label={`${tool.name} CLI tool`}>
+    <Card as="section" title={tool.name} icon="terminal" aria-label={`${tool.name} CLI tool`} data-cli-tool={tool.id} class={focusId === tool.id ? 'cli-focus' : ''}>
       {#snippet actions()}
         {#if tool.installed}
           <Chip tone="ok" title={tool.path}>{tool.version ? `v${tool.version.replace(/^v/, '')}` : 'installed'}</Chip>
@@ -212,6 +227,7 @@ onMount(() => void load());
 <style>
   .cli-tools { display: grid; gap: 6px; }
   .cli-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 6px; align-items: start; }
+  .cli-cards :global(.cli-focus) { border-color: var(--primary); }
   .cli-blurb { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cli-body { display: grid; gap: 4px; }
   .cli-modes { display: flex; gap: 4px; flex-wrap: wrap; }
