@@ -33,7 +33,10 @@ export interface InvalidationInput {
   repos?: ReportRepo[] | null;
   /** Places (as the code and report name them) that deploy to their feature environment on push. */
   deploys?: string[];
-  /** Places that do NOT deploy on push, mapped to the pushed head time (ms) marked deployed, or null when unmarked. */
+  /**
+   * Places whose deploy mode is manual, mapped to the pushed head time (ms) marked deployed, or null when unmarked. A
+   * place in neither this nor `deploys` has no chosen mode and gets no deploy fact.
+   */
   manual?: Record<string, number | null>;
   /** When the change's K8S env cluster links were last set (ms); absent or null: it has none set, so no deploy facts. */
   linkedAt?: number | null;
@@ -179,8 +182,9 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
     }
   }
 
-  // 6. Deploy facts: pushed work newer than the K8S env's last link, once the change has cluster links set. A repo
-  // flagged as deploying on push needs its services re-linked; any other repo needs a manual deploy and a mark.
+  // 6. Deploy facts: pushed work newer than the K8S env's last link, once the change has cluster links set. A repo whose
+  // deploy mode is 'push' needs its services re-linked; a 'manual' one needs a manual deploy and a mark; a repo with
+  // no chosen mode gets no deploy fact at all (it stays neutral until the user picks one).
   const linkedAt = input.linkedAt ?? 0;
   const deploys = new Set(input.deploys ?? []);
   const manual = input.manual ?? {};

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { scopeStageSettingsFor, setScopeStageSettings, type BackendId, type DeployWorkflowChoice, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
+import { scopeStageSettingsFor, setScopeStageSettings, type BackendId, type DeployMode, type DeployWorkflowChoice, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
@@ -96,6 +96,16 @@ function sanitizeDeployOnPush(value: unknown): Record<string, boolean> {
   return out;
 }
 
+/** The deploy modes picked per repo target key: only target keys with 'push' or 'manual'. */
+function sanitizeDeployModes(value: unknown): Record<string, DeployMode> {
+  const out: Record<string, DeployMode> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [key, mode] of Object.entries(value as Record<string, unknown>)) {
+    if ((mode === 'push' || mode === 'manual') && /^(folder|repo):.+/.test(key)) out[key] = mode;
+  }
+  return out;
+}
+
 /** A string map whose keys are known stage names, cleaned of anything else. */
 const stringMap = (value: unknown, known: Set<string>): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -129,16 +139,26 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   // The merged check kept its place when it was renamed: an order saved under the old name now holds the new one.
   const order = Array.isArray(raw.checkOrder) ? raw.checkOrder.filter((item): item is string => typeof item === 'string' && !!item).map(canonicalCheckName) : [];
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
-  const deployOnPush = sanitizeDeployOnPush(raw.deployOnPush);
   const manualDeploys = sanitizeManualDeploys(raw.manualDeploys);
   const deployWorkflows = sanitizeDeployWorkflows(raw.deployWorkflows);
+  const deployModes = sanitizeDeployModes(raw.deployModes);
+  // Files written before deploy modes existed flagged repos that deployed on push (`deployOnPush: { key: true }`) and
+  // meant every unflagged repo to be manual. A repo with a remembered manual workflow or a deploy mark was clearly
+  // manual, so it keeps that mode; one with nothing remembered is left unchosen, for the user to pick a mode.
+  const legacyPush = sanitizeDeployOnPush(raw.deployOnPush);
+  const manualKeys = new Set([
+    ...Object.values(deployWorkflows).flatMap((choices) => Object.keys(choices)),
+    ...Object.values(manualDeploys).flatMap((marks) => Object.keys(marks)),
+  ]);
+  for (const key of manualKeys) if (/^(folder|repo):.+/.test(key) && !(key in deployModes) && !legacyPush[key]) deployModes[key] = 'manual';
+  for (const key of Object.keys(legacyPush)) if (!(key in deployModes)) deployModes[key] = 'push';
   return {
     reviewOverrides: [...new Set(overrides)],
     checkOrder: [...new Set(order)].slice(0, 50),
     ...(legacy.length ? { legacyRepos: legacy } : {}),
     changeRepos: sanitizeChangeRepos(raw.changeRepos),
     agentRepos: sanitizeAgentRepos(raw.agentRepos),
-    ...(Object.keys(deployOnPush).length ? { deployOnPush } : {}),
+    ...(Object.keys(deployModes).length ? { deployModes } : {}),
     ...(Object.keys(manualDeploys).length ? { manualDeploys } : {}),
     ...(Object.keys(deployWorkflows).length ? { deployWorkflows } : {}),
     ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
@@ -403,20 +423,20 @@ export class OpenSpecState {
     return this.#save(scopeId, { ...current, changeRepos, agentRepos });
   }
 
-  /** The repos of this workspace that deploy to their feature environment on push, by target key. */
-  deployOnPush(scopeId: string): Record<string, boolean> {
-    return this.get(scopeId).deployOnPush ?? {};
+  /** The deploy mode picked per repo target of this workspace; a target with no entry has not been chosen yet. */
+  deployModes(scopeId: string): Record<string, DeployMode> {
+    return this.get(scopeId).deployModes ?? {};
   }
 
-  /** Marks (or unmarks) a repo target as deploying on push: remembered for every change of this workspace. */
-  setDeployOnPush(scopeId: string, target: RepoTarget, on: boolean): OpenSpecScopeSettings {
+  /** Sets a repo target's deploy mode ('push' or 'manual') for every change of this workspace, or clears it with null. */
+  setDeployMode(scopeId: string, target: RepoTarget, mode: DeployMode | null): OpenSpecScopeSettings {
     const key = repoTargetKey(target);
     const current = this.get(scopeId);
-    const { deployOnPush: old, ...rest } = current;
-    const flags = { ...(old ?? {}) };
-    if (on) flags[key] = true;
-    else delete flags[key];
-    return this.#save(scopeId, { ...rest, ...(Object.keys(flags).length ? { deployOnPush: flags } : {}) });
+    const { deployModes: old, ...rest } = current;
+    const modes = { ...(old ?? {}) };
+    if (mode === 'push' || mode === 'manual') modes[key] = mode;
+    else delete modes[key];
+    return this.#save(scopeId, { ...rest, ...(Object.keys(modes).length ? { deployModes: modes } : {}) });
   }
 
   /** The manual deploy marks of one change, by repo target key: the pushed head time (ms) each mark covers. */

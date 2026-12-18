@@ -41,8 +41,8 @@ const report = (name = 'desk-booking'): ChangeReport => ({
   }],
 } as unknown as ChangeReport);
 
-/** A change with a K8S env cluster link, one repo flagged as deploying on push, linked at 10:00. */
-function sources(options: { report?: NextStepSources['report'] } = {}) {
+/** A change with a K8S env cluster link, one repo whose deploy mode is 'push' by default, linked at 10:00. */
+function sources(options: { report?: NextStepSources['report']; deployMode?: 'push' | 'manual' | null } = {}) {
   const root = tempDir('next-steps-deploy-');
   dirs.push(root);
   const envDir = path.join(root, 'env');
@@ -61,7 +61,7 @@ function sources(options: { report?: NextStepSources['report'] } = {}) {
     report: options.report ?? (async (_scope, _root, change) => report(change)),
     repos: {
       deployTargets: () => [{ kind: 'folder', path: 'C:/code/fixture-app' }],
-      resolve: async () => ({ repos: [{ name: 'fixture-app', repo: 'acme/fixture-app', deploysOnPush: true }] }),
+      resolve: async () => ({ repos: [{ name: 'fixture-app', repo: 'acme/fixture-app', deployMode: options.deployMode === undefined ? 'push' : options.deployMode }] }),
       manualDeploys: () => ({}),
       deployWorkflows: () => ({}),
       setDeployWorkflow: () => undefined as never,
@@ -78,6 +78,21 @@ describe('deploying repos in the next steps', () => {
     expect(steps.reposRead).toBe(true);
     expect(steps.invalidations).toContainEqual(expect.objectContaining({ artifact: 'deploy', repo: 'acme/fixture-app', state: 'stale', since: at('11:00') }));
     expect(steps.candidates[0]).toMatchObject({ label: 'Re-link k8s services', action: { kind: 'openspec_relink_services' } });
+  });
+
+  it('leaves a repo with no chosen deploy mode out of the deploy facts and the next steps', async () => {
+    const { root, all } = sources({ deployMode: null });
+    const steps = await changeNextSteps(all, scope, root, 'desk-booking', { readRepos: true, detail: detail(), checks: checks() });
+    expect(steps.reposRead).toBe(true);
+    expect(steps.invalidations.some((fact) => fact.artifact === 'deploy')).toBe(false);
+    expect(steps.candidates.some((item) => item.action.kind === 'openspec_relink_services' || item.action.kind === 'openspec_mark_deployed')).toBe(false);
+  });
+
+  it('asks for a manual deploy and its mark once the repo is set to manual', async () => {
+    const { root, all } = sources({ deployMode: 'manual' });
+    const steps = await changeNextSteps(all, scope, root, 'desk-booking', { readRepos: true, detail: detail(), checks: checks() });
+    expect(steps.invalidations).toContainEqual(expect.objectContaining({ artifact: 'deploy', repo: 'acme/fixture-app', state: 'stale', manual: true }));
+    expect(steps.candidates[0]).toMatchObject({ label: 'Mark acme/fixture-app as deployed', action: { kind: 'openspec_mark_deployed' } });
   });
 
   it('gives up waiting on a slow GitHub read within the pin timeout and answers without the repo facts', async () => {

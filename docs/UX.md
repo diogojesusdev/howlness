@@ -183,7 +183,16 @@ the thing being read get emphasis.
   destructive. Either press opens the app's confirmation dialog naming the file, or the checkout with its file count
   and +added −removed, and saying the changes are lost for good, with Cancel focused — never `window.confirm`, and
   nothing is thrown away on a first press.
-- **A repo's deploy mode is a labelled control, not a bare icon.** The Code row says "Deploys on push" (pressed) or "Deploy manually"; a non-flagged repo whose pushed work is out of date also offers "Mark deployed" beside it, and a newer push clears the mark. The graph's lane box carries the same control.
+- **A repo's deploy mode is a labelled three-state control, not a bare icon.** The Code row says "Deploy mode" until
+the user picks one; pressing it opens a small popover with Automatic (the control becomes "Deploys on push", pressed)
+and Configure (it becomes "Manual deploy", empty, and opens the workflow picker). Pressing "Deploys on push" opens the
+popover with Configure to switch to a manual deploy; pressing "Manual deploy" opens the workflow picker directly —
+the repo's dispatchable GitHub Actions workflow, its inputs, the branch and the run's state, with "Deploys on push
+instead". The picker names the repo it deploys to (host and owner/name, fixed by the repo's scope: it never picks a
+different remote) and offers only that repo's dispatchable workflows. Only a manual-mode repo whose pushed work is out
+of date offers "Mark deployed" beside the control — the labelled button where the row has room for it, the same tick
+icon with that sentence as its tip in a narrow row such as the graph's lane box — and a newer push clears the mark; a
+repo with no picked mode gets no manual-deploy warning and no next step. The graph's lane box carries the same control.
 - **Choosing a row is the answer.** In a list of repos or pull requests, clicking a row adds it: no second "Next" or
   "Add" press after the choice. The way out of an inline form is a small ✕, not a word-sized Cancel. List rows are one
   line (name bold, owner and description dim after it), never a two-line card per item.

@@ -2,25 +2,29 @@ import { describe, expect, it } from 'vitest';
 import { deployControlIcon, deployControlLabel, deployControlTip, deployFields, deployInputs, deployRunText, showsMarkDeployed } from './deployControl';
 
 describe('deploy control wording', () => {
-  it('says the deploy mode in words, and names the repo in the tooltip', () => {
-    expect(deployControlLabel(true)).toBe('Deploys on push');
-    expect(deployControlLabel(false)).toBe('Deploy manually');
-    expect(deployControlTip('acme/api', true)).toContain('acme/api deploys on push');
-    expect(deployControlTip('acme/api', false)).toContain('Deploy acme/api manually');
+  it('names each of the three deploy states in words, and names the repo in the tooltip', () => {
+    expect(deployControlLabel('push')).toBe('Deploys on push');
+    expect(deployControlLabel('manual')).toBe('Manual deploy');
+    expect(deployControlLabel(null)).toBe('Deploy mode');
+    expect(deployControlTip('acme/api', 'push')).toContain('acme/api deploys on push');
+    expect(deployControlTip('acme/api', 'manual')).toContain('Deploy acme/api manually');
+    expect(deployControlTip('acme/api', null)).toContain('Choose how acme/api deploys');
   });
 
-  it('offers Mark deployed only on a non-flagged repo whose manual deploy is pending', () => {
-    expect(showsMarkDeployed({ target: { kind: 'folder' }, manualDeployPending: true })).toBe(true);
-    expect(showsMarkDeployed({ target: { kind: 'folder' }, deploysOnPush: true, manualDeployPending: true })).toBe(false);
-    expect(showsMarkDeployed({ target: { kind: 'folder' }, manualDeployPending: false })).toBe(false);
-    expect(showsMarkDeployed({ manualDeployPending: true })).toBe(false);
+  it('offers Mark deployed only on a manual-mode repo whose manual deploy is pending', () => {
+    expect(showsMarkDeployed({ target: { kind: 'folder' }, deployMode: 'manual', manualDeployPending: true })).toBe(true);
+    expect(showsMarkDeployed({ target: { kind: 'folder' }, deployMode: 'push', manualDeployPending: true })).toBe(false);
+    expect(showsMarkDeployed({ target: { kind: 'folder' }, deployMode: null, manualDeployPending: true })).toBe(false);
+    expect(showsMarkDeployed({ target: { kind: 'folder' }, deployMode: 'manual', manualDeployPending: false })).toBe(false);
+    expect(showsMarkDeployed({ manualDeployPending: true, deployMode: 'manual' })).toBe(false);
   });
 });
 
 describe('deployControlIcon', () => {
-  it('is a ticked checkbox when the repo deploys on push and an empty one for a manual deploy', () => {
-    expect(deployControlIcon(true)).toBe('square-check');
-    expect(deployControlIcon(false)).toBe('square');
+  it('is a ticked checkbox when the repo deploys on push and an empty one otherwise', () => {
+    expect(deployControlIcon('push')).toBe('square-check');
+    expect(deployControlIcon('manual')).toBe('square');
+    expect(deployControlIcon(null)).toBe('square');
   });
 });
 

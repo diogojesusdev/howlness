@@ -1,25 +1,28 @@
-import type { DeployWorkflow, WorkflowInput } from '@howlness/protocol';
+import type { DeployMode, DeployWorkflow, WorkflowInput } from '@howlness/protocol';
 
-/** The glyph of the deploy-mode control: a checkbox, ticked when the repo deploys on push and empty for a manual deploy. */
-export function deployControlIcon(deploysOnPush: boolean): 'square-check' | 'square' {
-  return deploysOnPush ? 'square-check' : 'square';
+/** A repo's deploy mode as the control reads it: 'push' or 'manual', or null when the user has not picked one yet. */
+export type DeployModeState = DeployMode | null;
+
+/** The glyph of the deploy-mode control: a ticked checkbox when the repo deploys on push, an empty one otherwise. */
+export function deployControlIcon(mode: DeployModeState): 'square-check' | 'square' {
+  return mode === 'push' ? 'square-check' : 'square';
 }
 
 /** The label of a repo's deploy-mode control in the Code row. */
-export function deployControlLabel(deploysOnPush: boolean): string {
-  return deploysOnPush ? 'Deploys on push' : 'Deploy manually';
+export function deployControlLabel(mode: DeployModeState): string {
+  return mode === 'push' ? 'Deploys on push' : mode === 'manual' ? 'Manual deploy' : 'Deploy mode';
 }
 
-/** Its tooltip, naming the repo and what pressing switches to. */
-export function deployControlTip(name: string, deploysOnPush: boolean): string {
-  return deploysOnPush
-    ? `${name} deploys on push: pushed work may need the K8S services re-linked once CI passes. Press to switch to a manual deploy.`
-    : `Deploy ${name} manually: pushed work needs a manual deploy and a mark after it. Press to switch to deploy on push.`;
+/** Its tooltip, naming the repo and what pressing does. */
+export function deployControlTip(name: string, mode: DeployModeState): string {
+  if (mode === 'push') return `${name} deploys on push: pushed work may need the K8S services re-linked once CI passes. Press to switch to a manual deploy.`;
+  if (mode === 'manual') return `Deploy ${name} manually: the GitHub Actions workflow and its inputs. Press to open the manual deploy.`;
+  return `Choose how ${name} deploys: automatically on push, or configure a manual deploy workflow.`;
 }
 
-/** Whether the row offers "Mark deployed" beside the mode control. */
-export function showsMarkDeployed(repo: { target?: unknown; deploysOnPush?: boolean; manualDeployPending?: boolean }): boolean {
-  return !!repo.target && !repo.deploysOnPush && !!repo.manualDeployPending;
+/** Whether the row offers "Mark deployed" beside the mode control: only in manual mode, with pushed work to cover. */
+export function showsMarkDeployed(repo: { target?: unknown; deployMode?: DeployMode | null; manualDeployPending?: boolean }): boolean {
+  return !!repo.target && repo.deployMode === 'manual' && !!repo.manualDeployPending;
 }
 
 /** One input of a manual-deploy workflow as the popover's form holds it: label, type, its value and its options. */

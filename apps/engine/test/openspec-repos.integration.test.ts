@@ -103,13 +103,16 @@ describe('OpenSpec target repos (engine)', () => {
     expect(prs.changes['add-dark-mode']).toMatchObject({ branch: 'feat/add-dark-mode', pr: { number: 5 } });
   });
 
-  it('marks a repo as deploying on push and clears the flag again', async () => {
+  it('sets a repo deploy mode and switches it between automatic and manual', async () => {
     const target = { kind: 'folder' as const, path: app };
-    const marked = await harness.api<ChangeRepos>('PUT', `${base()}/changes/harden-auth/repos/deploy-on-push`, { target, deploysOnPush: true });
-    expect(marked.repos[0]).toMatchObject({ name: path.basename(app), deploysOnPush: true });
-    const cleared = await harness.api<ChangeRepos>('PUT', `${base()}/changes/harden-auth/repos/deploy-on-push`, { target, deploysOnPush: false });
-    expect(cleared.repos[0]!.deploysOnPush).toBeUndefined();
-    await expect(harness.api('PUT', `${base()}/changes/harden-auth/repos/deploy-on-push`, { target: { kind: 'nope' }, deploysOnPush: true })).rejects.toThrow(/Not a repo target/);
+    const before = await harness.api<ChangeRepos>('GET', `${base()}/changes/harden-auth/repos`);
+    expect(before.repos[0]!.deployMode ?? null).toBeNull();
+    const picked = await harness.api<ChangeRepos>('PUT', `${base()}/changes/harden-auth/repos/deploy-mode`, { target, deployMode: 'push' });
+    expect(picked.repos[0]).toMatchObject({ name: path.basename(app), deployMode: 'push' });
+    const manual = await harness.api<ChangeRepos>('PUT', `${base()}/changes/harden-auth/repos/deploy-mode`, { target, deployMode: 'manual' });
+    expect(manual.repos[0]).toMatchObject({ name: path.basename(app), deployMode: 'manual' });
+    await expect(harness.api('PUT', `${base()}/changes/harden-auth/repos/deploy-mode`, { target, deployMode: 'yes' })).rejects.toThrow(/push or manual/);
+    await expect(harness.api('PUT', `${base()}/changes/harden-auth/repos/deploy-mode`, { target: { kind: 'nope' }, deployMode: 'push' })).rejects.toThrow(/Not a repo target/);
   });
 
   it('detects candidates without picking them, honoring local overrides and remote fallbacks', async () => {

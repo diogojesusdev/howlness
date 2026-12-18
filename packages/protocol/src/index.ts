@@ -473,6 +473,12 @@ export interface OpenSpecSettings {
   shippedStages?: Record<string, boolean>;
 }
 
+/**
+ * How a repo's pushed work reaches its feature environment: `push` deploys automatically, `manual` is deployed by hand.
+ * A repo with no stored mode has not been chosen yet.
+ */
+export type DeployMode = 'push' | 'manual';
+
 /** Per-scope OpenSpec choices (`<dataDir>/openspec/<scopeId>.json`). */
 export interface OpenSpecScopeSettings {
   /** Changes the user chose to "Apply anyway". */
@@ -493,9 +499,12 @@ export interface OpenSpecScopeSettings {
   /** Of `changeRepos`, the repos an agent added (by target key): an agent may drop these again, never the user's picks. */
   agentRepos: Record<string, string[]>;
   /**
-   * The repos that deploy to their feature environment on push, by target key. Remembered per workspace, so every
-   * change that touches a repo reads the same answer; absent means it does not deploy on push.
+   * The deploy mode of the repos that have one, by target key ('push' deploys on push, 'manual' is deployed by hand).
+   * Remembered per workspace, so every change that touches a repo reads the same answer; absent means the user has not
+   * picked a mode for that repo yet.
    */
+  deployModes?: Record<string, DeployMode>;
+  /** Legacy: the repos an earlier version flagged as deploying on push. Read once into `deployModes`, then dropped. */
   deployOnPush?: Record<string, boolean>;
   /**
    * Manual deploy marks: per change, by repo target key, the pushed head time (ms) the user marked as deployed. A
@@ -630,13 +639,16 @@ export interface TargetRepo {
   pr: PullRequest | null;
   /** An agent added this repo (the user may still remove it; an agent may remove only these). */
   agent?: boolean;
-  /** Pushed work here deploys to the feature environment: after CI passes the K8S services may need re-linking. */
-  deploysOnPush?: boolean;
+  /**
+   * How this repo deploys to its feature environment: 'push' (pushed work deploys once CI passes and the K8S services
+   * may need re-linking), 'manual' (deployed by hand and marked), or null/absent when no mode was picked yet.
+   */
+  deployMode?: DeployMode | null;
   /** When the branch head was committed (ms), null when the branch has no head or no checkout. */
   headAt?: number | null;
-  /** When the user marked this repo deployed for this change (ms, the push it covered), when it does not deploy on push. */
+  /** When the user marked this repo deployed for this change (ms, the push it covered), when its deploy mode is manual. */
   manualDeployedAt?: number | null;
-  /** Pushed work is newer than the K8S links and not covered by a manual deploy mark. */
+  /** The repo's deploy mode is manual and its pushed work is newer than the K8S links and not covered by a deploy mark. */
   manualDeployPending?: boolean;
   /** The workflow the repo deploys with manually and the inputs last given, when one was chosen. */
   deployWorkflow?: DeployWorkflowChoice | null;

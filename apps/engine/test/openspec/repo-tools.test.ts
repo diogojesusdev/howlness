@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { RepoTarget, Scope } from '@howlness/protocol';
+import type { DeployMode, RepoTarget, Scope } from '@howlness/protocol';
 import { openspecBridge, TurnTracker } from '../../src/features/openspec/tools.js';
 import type { StageRunner } from '../../src/features/openspec/runner.js';
 import { repoTargetKey, sanitizeRepoTargets, scopeIdOfTarget, scopeOfTarget, TargetRepos, type RepoSettings } from '../../src/features/openspec/repos.js';
@@ -22,7 +22,7 @@ let settings: RepoSettings;
 function memorySettings(): RepoSettings {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
-  const deploys = new Map<string, Record<string, boolean>>();
+  const modes = new Map<string, Record<string, DeployMode>>();
   const manual = new Map<string, Record<string, Record<string, number>>>();
   return {
     changeRepos: (scopeId, change) => changes.get(scopeId)?.[change] ?? [],
@@ -39,12 +39,12 @@ function memorySettings(): RepoSettings {
       own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
-    deployOnPush: (scopeId) => deploys.get(scopeId) ?? {},
-    setDeployOnPush: (scopeId, target, on) => {
-      const map = deploys.get(scopeId) ?? {};
-      deploys.set(scopeId, map);
+    deployModes: (scopeId) => modes.get(scopeId) ?? {},
+    setDeployMode: (scopeId, target, mode) => {
+      const map = modes.get(scopeId) ?? {};
+      modes.set(scopeId, map);
       const key = repoTargetKey(target);
-      if (on) map[key] = true;
+      if (mode) map[key] = mode;
       else delete map[key];
     },
     manualDeploys: (scopeId, change) => manual.get(scopeId)?.[change] ?? {},

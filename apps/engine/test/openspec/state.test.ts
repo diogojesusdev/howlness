@@ -146,18 +146,41 @@ describe('OpenSpecState', () => {
     void state;
   });
 
-  it('remembers which repos deploy on push per target, across changes, and forgets the flag when it is turned off', () => {
+  it('remembers a repo deploy mode per target, across changes, and forgets it when cleared', () => {
     const state = new OpenSpecState({ dir: () => dir });
     state.setChangeRepos('scope_a', 'one', [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }]);
     state.setChangeRepos('scope_a', 'two', [{ kind: 'repo', host: 'github.com', repo: 'acme/api' }, { kind: 'folder', path: 'C:/code/web' }]);
-    state.setDeployOnPush('scope_a', { kind: 'repo', host: 'GitHub.com', repo: 'acme/api' }, true);
+    expect(state.deployModes('scope_a')).toEqual({});
+    state.setDeployMode('scope_a', { kind: 'repo', host: 'GitHub.com', repo: 'acme/api' }, 'push');
+    state.setDeployMode('scope_a', { kind: 'folder', path: 'C:/code/web' }, 'manual');
     const again = new OpenSpecState({ dir: () => dir });
-    expect(again.deployOnPush('scope_a')).toEqual({ 'repo:github.com/acme/api': true });
+    const folderKey = repoTargetKey({ kind: 'folder', path: 'C:/code/web' });
+    expect(again.deployModes('scope_a')).toEqual({ 'repo:github.com/acme/api': 'push', [folderKey]: 'manual' });
     // A different workspace keeps its own answer.
-    expect(again.deployOnPush('scope_b')).toEqual({});
-    again.setDeployOnPush('scope_a', { kind: 'repo', host: 'github.com', repo: 'acme/api' }, false);
-    expect(new OpenSpecState({ dir: () => dir }).get('scope_a')).not.toHaveProperty('deployOnPush');
-    expect(sanitizeScopeSettings({ deployOnPush: { 'repo:github.com/acme/api': true, 'folder:C:/code/web': 'yes', nope: true, 'repo:x/y': false } })).toMatchObject({ deployOnPush: { 'repo:github.com/acme/api': true } });
+    expect(again.deployModes('scope_b')).toEqual({});
+    again.setDeployMode('scope_a', { kind: 'repo', host: 'github.com', repo: 'acme/api' }, null);
+    expect(new OpenSpecState({ dir: () => dir }).get('scope_a').deployModes).toEqual({ [folderKey]: 'manual' });
+    expect(sanitizeScopeSettings({ deployModes: { 'repo:github.com/acme/api': 'push', 'folder:C:/code/web': 'manual', 'repo:x/y': 'nope', nope: 'push' } }))
+      .toMatchObject({ deployModes: { 'repo:github.com/acme/api': 'push', 'folder:C:/code/web': 'manual' } });
+  });
+
+  it('reads old deploy flags and manual traces into the three-state deploy modes', () => {
+    // A repo flagged before deploy modes existed stays automatic, and the legacy field is dropped.
+    const flagged = sanitizeScopeSettings({ deployOnPush: { 'repo:github.com/acme/api': true, 'folder:C:/code/web': 'yes', nope: true, 'repo:x/y': false } });
+    expect(flagged.deployModes).toEqual({ 'repo:github.com/acme/api': 'push' });
+    expect(flagged).not.toHaveProperty('deployOnPush');
+    // An unflagged repo with nothing remembered is left unchosen, not turned into a manual one.
+    expect(sanitizeScopeSettings({ deployOnPush: { 'repo:x/y': false } }).deployModes).toBeUndefined();
+    // An unflagged repo with a remembered manual workflow or a deploy mark was clearly manual, so it keeps that mode.
+    const legacy = sanitizeScopeSettings({
+      deployOnPush: { 'repo:github.com/acme/api': true },
+      deployWorkflows: { 'harden-auth': { 'repo:github.com/acme/web': { workflow: 'deploy.yml', inputs: {} } } },
+      manualDeploys: { 'harden-auth': { 'folder:c:/code/web': 123 } },
+    });
+    expect(legacy.deployModes).toEqual({ 'repo:github.com/acme/api': 'push', 'repo:github.com/acme/web': 'manual', 'folder:c:/code/web': 'manual' });
+    // A stored deploy mode wins over the legacy fields.
+    expect(sanitizeScopeSettings({ deployModes: { 'repo:github.com/acme/api': 'manual' }, deployOnPush: { 'repo:github.com/acme/api': true } }).deployModes)
+      .toEqual({ 'repo:github.com/acme/api': 'manual' });
   });
 
   it('remembers manual deploy marks per change and target, and forgets them when cleared', () => {

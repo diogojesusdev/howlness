@@ -88,13 +88,14 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       deps.notify(scope.id, files.name);
       return result;
     })
-    // Remembered per workspace for the repo target (every change that touches it reads the same flag).
-    .put(`${BASE}/changes/:change/repos/deploy-on-push`, async ({ params, body }): Promise<ChangeRepos> => {
+    // The repo's deploy mode ('push' or 'manual'), remembered per workspace for the target: every change that touches
+    // the repo reads the same answer. A repo with no mode stored has not been chosen yet.
+    .put(`${BASE}/changes/:change/repos/deploy-mode`, async ({ params, body }): Promise<ChangeRepos> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
-      const input = jsonBody<{ target?: unknown; deploysOnPush?: unknown }>(body);
-      const result = await deps.repos.setDeployOnPush(scope, root, changeRef(root, files), input.target, input.deploysOnPush);
+      const input = jsonBody<{ target?: unknown; deployMode?: unknown }>(body);
+      const result = await deps.repos.setDeployMode(scope, root, changeRef(root, files), input.target, input.deployMode);
       deps.notify(scope.id, files.name);
       return result;
     })

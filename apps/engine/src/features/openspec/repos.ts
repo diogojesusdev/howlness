@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MAX_CHANGE_REPOS } from '@howlness/protocol';
 import type {
-  ChangeRepos, DeployWorkflowChoice, PrepareReposResult, PullRequest, RepoTarget, Scope, TargetRepo,
+  ChangeRepos, DeployMode, DeployWorkflowChoice, PrepareReposResult, PullRequest, RepoTarget, Scope, TargetRepo,
 } from '@howlness/protocol';
 import { exec } from '../../exec.js';
 import { detectDefaultBranch, remoteRepoCached } from '../../git.js';
@@ -293,9 +293,9 @@ export interface RepoSettings {
   agentRepos(scopeId: string, change: string): string[];
   setChangeRepos(scopeId: string, change: string, repos: unknown, agentKeys?: string[]): unknown;
   pruneChangeRepos(scopeId: string, known: Set<string>): void;
-  /** The repos of this workspace that deploy on push, by target key. */
-  deployOnPush(scopeId: string): Record<string, boolean>;
-  setDeployOnPush(scopeId: string, target: RepoTarget, on: boolean): unknown;
+  /** The deploy mode picked per repo target of this workspace (by target key); an absent key is unchosen. */
+  deployModes(scopeId: string): Record<string, DeployMode>;
+  setDeployMode(scopeId: string, target: RepoTarget, mode: DeployMode | null): unknown;
   /** One change's manual deploy marks, by repo target key (the pushed head time each covers). */
   manualDeploys(scopeId: string, change: string): Record<string, number>;
   /** The manual-deploy workflow and last inputs remembered per repo target of one change. */
@@ -438,17 +438,17 @@ export class TargetRepos {
 
   /** The repos of a change that deploy on push (by target key): the store's own folder for a plain OpenSpec root. */
   deployTargets(scope: Scope, root: string, change: string): RepoTarget[] {
-    const flags = this.#deps.settings.deployOnPush(scope.id);
+    const modes = this.#deps.settings.deployModes(scope.id);
     const picked = scope.openspec?.storeId ? this.selected(scope, change) : [{ kind: 'folder' as const, path: root }];
-    return picked.filter((target) => !!flags[repoTargetKey(target)]);
+    return picked.filter((target) => modes[repoTargetKey(target)] === 'push');
   }
 
-  /** Marks (or unmarks) one repo target as deploying on push, then answers with the change's repos. */
-  async setDeployOnPush(scope: Scope, root: string, change: ChangeRef, target: unknown, on: unknown): Promise<ChangeRepos> {
+  /** Sets one repo target's deploy mode ('push' or 'manual'), then answers with the change's repos. */
+  async setDeployMode(scope: Scope, root: string, change: ChangeRef, target: unknown, mode: unknown): Promise<ChangeRepos> {
     const parsed = repoTarget(target);
     if (!parsed) throw fail('Not a repo target (a folder path, or a host and owner/name).');
-    if (typeof on !== 'boolean') throw fail('deploysOnPush must be true or false.');
-    this.#deps.settings.setDeployOnPush(scope.id, parsed, on);
+    if (mode !== 'push' && mode !== 'manual') throw fail('deployMode must be push or manual.');
+    this.#deps.settings.setDeployMode(scope.id, parsed, mode);
     return this.resolve(scope, root, change);
   }
 
@@ -476,8 +476,8 @@ export class TargetRepos {
   }
 
   /**
-   * Marks (or unmarks) a repo of a change as manually deployed at its current branch head. Refused when the repo is
-   * flagged as deploying on push or the branch has no head commit to cover.
+   * Marks (or unmarks) a repo of a change as manually deployed at its current branch head. Refused when the repo is not
+   * in manual deploy mode, or the branch has no head commit to cover.
    */
   async setManualDeploy(scope: Scope, root: string, change: ChangeRef, target: unknown, deployed: unknown): Promise<ChangeRepos> {
     const parsed = repoTarget(target);
@@ -488,7 +488,9 @@ export class TargetRepos {
     const row = resolved.repos.find((item) => item.target && repoTargetKey(item.target) === key);
     if (deployed) {
       if (!row) throw fail('That repo is not one of this change\'s repos.');
-      if (row.deploysOnPush) throw fail(`${row.name} deploys on push: re-link its K8S env services instead of marking it deployed.`, 409);
+      if (row.deployMode !== 'manual') throw fail(row.deployMode === 'push'
+        ? `${row.name} deploys on push: re-link its K8S env services instead of marking it deployed.`
+        : `${row.name} has no deploy mode yet: pick Manual deploy before marking it deployed.`, 409);
       const headAt = row.headAt ?? null;
       if (!headAt) throw fail(`${row.name} has no pushed commit to mark as deployed: commit and push the branch first.`, 409);
       this.#deps.settings.setManualDeploy(scope.id, change.name, parsed, headAt, true);
@@ -630,18 +632,20 @@ export class TargetRepos {
     ]);
     const storePr = prs ? await prSafe(this.#deps, remote.host, remote.repo, branch) : null;
     for (const target of repos) if (target.self) target.pr = storePr;
-    const flags = this.#deps.settings.deployOnPush(scope.id);
+    const modes = this.#deps.settings.deployModes(scope.id);
     const marks = this.#deps.settings.manualDeploys(scope.id, change.name);
     const workflows = this.#deps.settings.deployWorkflows(scope.id, change.name);
     const linkedAt = this.#deps.linkedAt?.(scope.id, change.name) ?? null;
     for (const target of repos) {
       if (!target.target) continue;
       const key = repoTargetKey(target.target);
-      if (flags[key]) target.deploysOnPush = true;
+      const mode = modes[key] ?? null;
+      target.deployMode = mode;
       target.deployWorkflow = workflows[key] ?? null;
-      const marked = marks[key] ?? null;
-      target.manualDeployedAt = target.deploysOnPush ? null : marked;
-      target.manualDeployPending = !target.deploysOnPush && !!linkedAt && !!target.headAt && !!target.target
+      // A mark or a pending manual deploy only exists in manual mode: an unchosen repo stays neutral.
+      const marked = mode === 'manual' ? marks[key] ?? null : null;
+      target.manualDeployedAt = marked;
+      target.manualDeployPending = mode === 'manual' && !!linkedAt && !!target.headAt && !!target.target
         && target.headAt > linkedAt + CHANGE_SLACK_MS
         && (!marked || target.headAt > marked + CHANGE_SLACK_MS);
     }

@@ -2,7 +2,7 @@
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import type { Snippet } from 'svelte';
-import type { ChangeRepos, LocalEnvService, RepoCandidates, RepoTarget, RunbookEnv, StageAction, TargetRepo } from '@howlness/protocol';
+import type { ChangeRepos, DeployMode, LocalEnvService, RepoCandidates, RepoTarget, RunbookEnv, StageAction, TargetRepo } from '@howlness/protocol';
 import { MAX_CHANGE_REPOS } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
@@ -24,13 +24,13 @@ import Popover from '../ui/Popover.svelte';
 import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
-import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos, saveDeployOnPush, saveManualDeploy } from './openspec.svelte';
+import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos, saveDeployMode, saveManualDeploy } from './openspec.svelte';
 import { codeRepoName, groupEnv, prAttention, prEntryOf, shortEnvName, shortRepoNames, type EnvGroup } from './repoGroups';
 import type { IconName } from '../icons';
 import './parity-env.css';
 import type { CodeFocus } from './codeFocus';
 import { lastSeen, remember } from './lastSeen';
-import { deployControlIcon, deployControlLabel, deployControlTip, showsMarkDeployed } from './deployControl';
+import { showsMarkDeployed } from './deployControl';
 import DeployPopover from './DeployPopover.svelte';
 
 /**
@@ -201,14 +201,17 @@ const entries = $derived(prs.prs?.prs ?? []);
 const storeEntry = $derived(entries.find((entry) => entry.store) ?? null);
 const storeShown = $derived(!!storeGroup || !!prAttention(repos?.store.pr ?? null, storeEntry));
 
-async function toggleDeploy(target: TargetRepo) {
-  if (!repos || !target.target || !!busy) return;
+/** Stores the repo's deploy mode ('push' or 'manual'); resolves false when the save failed. */
+async function setDeployMode(target: TargetRepo, mode: DeployMode): Promise<boolean> {
+  if (!repos || !target.target || !!busy) return false;
   busy = `deploy:${target.name}`;
   try {
-    const next = await saveDeployOnPush(scopeId, change, target.target, !target.deploysOnPush);
+    const next = await saveDeployMode(scopeId, change, target.target, mode);
     if (shown === change) repos = remember(`change-repos\n${scopeId}\n${change}`, next);
+    return true;
   } catch (failure) {
-    store.toast('error', `Deploy on push: ${failure instanceof Error ? failure.message : String(failure)}`);
+    store.toast('error', `Deploy mode: ${failure instanceof Error ? failure.message : String(failure)}`);
+    return false;
   } finally {
     busy = null;
   }
@@ -543,21 +546,18 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               <IconButton immediate quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
             {/if}
             {#if target.target}
-              {#if !target.deploysOnPush && target.host && target.repo}
-                <!-- Manual deploy: the checkbox opens the workflow GitHub would dispatch; its other state is one press away inside. -->
-                <DeployPopover {scopeId} {change} {target} name={target.name} label={nameOf(target)} branch={repos?.branch ?? ''} disabled={!!busy}
-                  onToggle={() => void toggleDeploy(target)} onDeployed={() => load(change)} />
-              {:else}
-                <Button immediate quiet size="sm" icon={deployControlIcon(!!target.deploysOnPush)} pressed={!!target.deploysOnPush} class="os-deploy-toggle"
-                  title={deployControlTip(nameOf(target), !!target.deploysOnPush)}
-                  disabled={!!busy} onclick={() => void toggleDeploy(target)}>
-                  {deployControlLabel(!!target.deploysOnPush)}
-                </Button>
-              {/if}
+              <!-- One labelled control for all three deploy modes: unchosen (Deploy mode), automatic (Deploys on push)
+                   and manual (Manual deploy). Its popovers offer the other mode and, in manual, the workflow GitHub
+                   would dispatch. `name` is the row's real name for the API; `label` is the short name shown. -->
+              <DeployPopover {scopeId} {change} {target} name={target.name} label={nameOf(target)} branch={repos?.branch ?? ''} disabled={!!busy}
+                onMode={(mode) => setDeployMode(target, mode)} onDeployed={() => load(change)} />
               {#if showsMarkDeployed(target)}
-                <Button immediate size="sm" icon="check" busy={busy === `deployed:${target.name}`} disabled={!!busy}
-                  title={`Mark ${nameOf(target)} as deployed after pushing its latest work; a newer push goes out of date again`}
-                  onclick={() => void markDeployed(target)}>Mark deployed</Button>
+                {@const markTip = `Mark ${nameOf(target)} as deployed after pushing its latest work; a newer push goes out of date again`}
+                <!-- The label where the row has room for it; the same check button with its label as the tip in a narrow row. -->
+                <Button immediate class="os-mark-wide" size="sm" icon="check" busy={busy === `deployed:${target.name}`} disabled={!!busy}
+                  title={markTip} onclick={() => void markDeployed(target)}>Mark deployed</Button>
+                <IconButton immediate quiet class="os-mark-narrow" icon="check" label={markTip} busy={busy === `deployed:${target.name}`} disabled={!!busy}
+                  onclick={() => void markDeployed(target)} />
               {/if}
             {/if}
             {#if withRunbook && env.env}
@@ -791,9 +791,16 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
      as the same repo; the progress column, which has no graph, keeps the neutral spine. */
   .os-repo-prepare { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid var(--repo-hue, color-mix(in srgb, var(--stage-env) 35%, transparent)); }
-  /* The repo's own line: its name and state on the left, its actions at the far end. Nothing else shares it. */
-  .os-repo-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+  /* The repo's own line: its name and state on the left, its actions at the far end. Nothing else shares it. It is a
+     query container so a narrow row (the graph's lane box, a narrow panel) drops the Mark deployed button's words for
+     its check icon instead of overflowing the row and squeezing the repo's name to nothing. */
+  .os-repo-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; container-type: inline-size; container-name: repo-head; }
   .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: none; }
+  .os-repo-head :global(.os-mark-narrow) { display: none; }
+  @container repo-head (max-width: 430px) {
+    .os-repo-head :global(.os-mark-wide) { display: none; }
+    .os-repo-head :global(.os-mark-narrow) { display: inline-flex; }
+  }
   .os-repo-pick { flex: 0 1 auto; padding: 0; border: 0; background: transparent; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
   .os-repo-pick:hover { text-decoration: underline; }
   .os-repo-pick[aria-pressed="true"] { color: var(--primary-text); }

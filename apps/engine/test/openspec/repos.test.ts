@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { PullRequest, RepoTarget, Scope, SessionSummary } from '@howlness/protocol';
+import type { DeployMode, PullRequest, RepoTarget, Scope, SessionSummary } from '@howlness/protocol';
 import { scopeIdOf } from '../../src/scopes.js';
 import {
   checkoutState,
@@ -54,7 +54,7 @@ const scopeFor = (target: RepoTarget, label?: string): Scope => (target.kind ===
 function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRepos: Record<string, RepoTarget[]> } } {
   const changes = new Map<string, Record<string, RepoTarget[]>>();
   const agents = new Map<string, Record<string, string[]>>();
-  const deploys = new Map<string, Record<string, boolean>>();
+  const modes = new Map<string, Record<string, DeployMode>>();
   const manual = new Map<string, Record<string, Record<string, number>>>();
   const mapOf = (scopeId: string) => {
     const found = changes.get(scopeId);
@@ -77,12 +77,12 @@ function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRe
       own[change] = agentKeys;
     },
     pruneChangeRepos: () => undefined,
-    deployOnPush: (scopeId) => deploys.get(scopeId) ?? {},
-    setDeployOnPush: (scopeId, target, on) => {
-      const map = deploys.get(scopeId) ?? {};
-      deploys.set(scopeId, map);
+    deployModes: (scopeId) => modes.get(scopeId) ?? {},
+    setDeployMode: (scopeId, target, mode) => {
+      const map = modes.get(scopeId) ?? {};
+      modes.set(scopeId, map);
       const key = repoTargetKey(target);
-      if (on) map[key] = true;
+      if (mode) map[key] = mode;
       else delete map[key];
     },
     manualDeploys: (scopeId, change) => manual.get(scopeId)?.[change] ?? {},
@@ -212,30 +212,32 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(describeTargets(fresh, store)).toBeNull();
   });
 
-  it('remembers a repo as deploying on push for every change of the workspace', async () => {
+  it('remembers a repo deploy mode for every change of the workspace, and treats an unpicked repo as unchosen', async () => {
     const harden = await ref();
     pick([appTarget()]);
     pick([otherTarget()], 'other-change');
     const before = await repos.resolve(storeScope, store, harden, { prs: false });
-    expect(before.repos[0]!.deploysOnPush).toBeUndefined();
+    expect(before.repos[0]!.deployMode).toBeNull();
+    expect(before.repos[0]!.manualDeployPending).toBe(false);
     expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([]);
-    const marked = await repos.setDeployOnPush(storeScope, store, harden, appTarget(), true);
-    expect(marked.repos[0]!.deploysOnPush).toBe(true);
+    const marked = await repos.setDeployMode(storeScope, store, harden, appTarget(), 'push');
+    expect(marked.repos[0]!.deployMode).toBe('push');
     expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([appTarget()]);
-    // Another change of the workspace that touches the same repo reads the flag too.
+    // Another change of the workspace that touches the same repo reads the mode too.
     pick([appTarget()], 'second-change');
     const second = await repos.resolve(storeScope, store, { ...harden, name: 'second-change' }, { prs: false });
-    expect(second.repos[0]!.deploysOnPush).toBe(true);
+    expect(second.repos[0]!.deployMode).toBe('push');
     const otherChange = await repos.resolve(storeScope, store, { ...harden, name: 'other-change' }, { prs: false });
-    expect(otherChange.repos[0]!.deploysOnPush).toBeUndefined();
-    await expect(repos.setDeployOnPush(storeScope, store, harden, { kind: 'nope' }, true)).rejects.toThrow(/Not a repo target/);
-    await expect(repos.setDeployOnPush(storeScope, store, harden, appTarget(), 'yes')).rejects.toThrow(/true or false/);
-    const cleared = await repos.setDeployOnPush(storeScope, store, harden, appTarget(), false);
-    expect(cleared.repos[0]!.deploysOnPush).toBeUndefined();
+    expect(otherChange.repos[0]!.deployMode).toBeNull();
+    await expect(repos.setDeployMode(storeScope, store, harden, { kind: 'nope' }, 'push')).rejects.toThrow(/Not a repo target/);
+    await expect(repos.setDeployMode(storeScope, store, harden, appTarget(), 'yes')).rejects.toThrow(/push or manual/);
+    await expect(repos.setDeployMode(storeScope, store, harden, appTarget(), true)).rejects.toThrow(/push or manual/);
+    const manual = await repos.setDeployMode(storeScope, store, harden, appTarget(), 'manual');
+    expect(manual.repos[0]!.deployMode).toBe('manual');
     expect(repos.deployTargets(storeScope, store, 'harden-auth')).toEqual([]);
   });
 
-  it('marks a non-flagged repo deployed for its pushed head, clears it, refuses no head and refuses a flagged repo', async () => {
+  it('marks a repo in manual mode deployed for its pushed head, clears it, refuses no head and refuses an unpicked or push repo', async () => {
     const harden = await ref();
     git(app, ['checkout', '-b', 'feat/harden-auth']);
     git(app, ['commit', '--allow-empty', '-m', 'pushed work'], '2026-02-01T00:00:00Z');
@@ -244,6 +246,10 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     const headAt = before.repos[0]!.headAt;
     expect(headAt).toBe(Date.parse('2026-02-01T00:00:00Z'));
     linkedAt = headAt! - 60_000;
+    // Unchosen: neutral, no pending manual deploy and nothing to mark.
+    expect(before.repos[0]).toMatchObject({ deployMode: null, manualDeployPending: false });
+    await expect(repos.setManualDeploy(storeScope, store, harden, appTarget(), true)).rejects.toThrow(/no deploy mode/);
+    await repos.setDeployMode(storeScope, store, harden, appTarget(), 'manual');
     expect((await repos.resolve(storeScope, store, harden, { prs: false })).repos[0]!.manualDeployPending).toBe(true);
     const marked = await repos.setManualDeploy(storeScope, store, harden, appTarget(), true);
     expect(marked.repos[0]).toMatchObject({ manualDeployedAt: headAt, manualDeployPending: false });
@@ -252,16 +258,18 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(cleared.repos[0]!.manualDeployedAt).toBeNull();
     expect(cleared.repos[0]!.manualDeployPending).toBe(true);
     expect(repos.manualDeploys(storeScope, 'harden-auth')).toEqual({});
-    // A repo flagged as deploying on push keeps the re-link path and cannot be marked manual.
-    await repos.setDeployOnPush(storeScope, store, harden, appTarget(), true);
+    // A repo set to deploy on push keeps the re-link path and cannot be marked manual.
+    await repos.setDeployMode(storeScope, store, harden, appTarget(), 'push');
     await expect(repos.setManualDeploy(storeScope, store, harden, appTarget(), true)).rejects.toThrow(/deploys on push/);
-    await repos.setDeployOnPush(storeScope, store, harden, appTarget(), false);
+    expect((await repos.resolve(storeScope, store, harden, { prs: false })).repos[0]!.manualDeployPending).toBe(false);
+    await repos.setDeployMode(storeScope, store, harden, appTarget(), 'manual');
     // A repo with no branch head (nothing pushed) is refused.
     const empty = tempDir('empty-target-');
     try {
       const emptyScope = folderScope('f-empty', empty, { label: 'empty' });
       scopes.push(emptyScope);
       pick([{ kind: 'folder', path: empty }]);
+      await repos.setDeployMode(storeScope, store, harden, { kind: 'folder', path: empty }, 'manual');
       await expect(repos.setManualDeploy(storeScope, store, harden, { kind: 'folder', path: empty }, true)).rejects.toThrow(/no pushed commit/);
     } finally {
       fs.rmSync(empty, { recursive: true, force: true });
@@ -290,6 +298,8 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     });
     const route = handlers.get('put /api/scopes/:id/openspec/changes/:change/repos/deployed')!;
     const call = (body: unknown) => route({ params: { id: storeScope.id, change: 'harden-auth' }, body }) as Promise<{ repos: Array<{ manualDeployedAt?: number | null }> }>;
+    await expect(call({ target: appTarget(), deployed: true })).rejects.toMatchObject({ status: 409 });
+    await repos.setDeployMode(storeScope, store, harden, appTarget(), 'manual');
     const marked = await call({ target: appTarget(), deployed: true });
     expect(marked.repos[0]!.manualDeployedAt).toBe(Date.parse('2026-02-01T00:00:00Z'));
     const unmarked = await call({ target: appTarget(), deployed: false });

@@ -162,8 +162,9 @@ const withinMs = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise
 });
 
 /**
- * The repos that deploy on push (as the code and report name them), the non-flagged repos with their manual deploy
- * marks, and when the change's K8S env cluster links were last set. Empty until the change has cluster links set.
+ * The repos whose deploy mode is 'push' (as the code and report name them), the ones set to 'manual' with their deploy
+ * marks, and when the change's K8S env cluster links were last set. A repo with no chosen deploy mode is in neither.
+ * Empty until the change has cluster links set.
  */
 async function deployInput(sources: NextStepSources, scope: Scope, root: string, detail: ChangeDetail): Promise<{ places: string[]; manual: Record<string, number | null>; linkedAt: number | null }> {
   if (!sources.repos || !sources.clusterLinks) return { places: [], manual: {}, linkedAt: null };
@@ -179,8 +180,8 @@ async function deployInput(sources: NextStepSources, scope: Scope, root: string,
   const manual: Record<string, number | null> = {};
   for (const item of resolved.repos) {
     const names = [item.name, ...(item.repo ? [item.repo] : [])];
-    if (item.deploysOnPush) places.push(...names);
-    else {
+    if (item.deployMode === 'push') places.push(...names);
+    else if (item.deployMode === 'manual') {
       const key = item.target ? repoTargetKey(item.target) : null;
       const mark = key ? marks[key] ?? null : null;
       for (const name of names) manual[name] = mark;
