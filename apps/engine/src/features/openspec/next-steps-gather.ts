@@ -25,6 +25,14 @@ const GIT_TIMEOUT_MS = 10_000;
 export const REPORT_REUSE_MS = 3 * 60_000;
 
 const norm = (file: string) => path.resolve(file).toLowerCase();
+/** The long, symlink-free form of a folder, so it compares with what git prints (Windows temp folders are 8.3 short names). */
+const realFolder = (folder: string) => {
+  try {
+    return fs.realpathSync.native(folder);
+  } catch {
+    return folder;
+  }
+};
 
 const mtime = (file: string): number => {
   try {
@@ -47,7 +55,8 @@ export async function readFileTimes(root: string, paths: string[]): Promise<Reco
     for (const file of paths) times[file] = mtime(path.resolve(root, file));
     return times;
   }
-  const toplevel = top.stdout.trim();
+  const toplevel = realFolder(top.stdout.trim());
+  const base = realFolder(root);
   const [status, log] = await Promise.all([
     exec('git', ['-c', 'core.quotepath=off', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', folder], { cwd: root, timeoutMs: GIT_TIMEOUT_MS }),
     exec('git', ['-c', 'core.quotepath=off', 'log', '-n', '300', '--format=%x01%ct', '--name-only', '--', folder], { cwd: root, timeoutMs: GIT_TIMEOUT_MS }),
@@ -72,7 +81,7 @@ export async function readFileTimes(root: string, paths: string[]): Promise<Reco
   }
   for (const file of paths) {
     const absolute = path.resolve(root, file);
-    const key = norm(absolute);
+    const key = norm(path.resolve(base, file));
     times[file] = dirty.has(key) || !committed.has(key) ? mtime(absolute) : committed.get(key)!;
   }
   return times;
