@@ -724,14 +724,15 @@ export class StageRunner {
     if (!entry) return null;
     this.#checkQueue.delete(sessionId);
     // The half that just ended advances its operation: the first half finishing is what starts the second, and the last
-    // one ends the operation, whose end is the code state its review is judged against.
+    // one ends the operation, whose end is the code state its review is judged against. A half that failed or was
+    // stopped is not done: it leaves the operation as it stands and closes it below.
     const endedStage = this.summaryOf(sessionId)?.openspec?.stage;
-    if (entry.operation && endedStage) this.#advanceOperation(entry.scope.id, entry.change, entry.operation, endedStage);
     if (!ok) {
       // The first half failing or being stopped ends the operation: the second half never starts.
       if (entry.operation) this.#closeOperation(entry.scope.id, entry.change, entry.operation);
       return { scopeId: entry.scope.id, change: entry.change, started: null, dropped: entry.rest };
     }
+    if (entry.operation && endedStage) this.#advanceOperation(entry.scope.id, entry.change, entry.operation, endedStage);
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
     const next = await this.#startFirst(entry.scope, entry.root, entry.change, entry.rest, result);
     if (next && next.rest.length) this.#checkQueue.set(next.session.id, { ...entry, rest: next.rest });

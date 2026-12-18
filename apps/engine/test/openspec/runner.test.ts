@@ -6,7 +6,7 @@ import { readSchema } from '../../src/features/openspec/schema.js';
 import { EXAMPLE_STAGES } from '../../src/features/openspec/custom.js';
 import { StageRunner, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
-import type { SkillLike } from '../../src/features/openspec/stages.js';
+import { MERGED_CHECK, type SkillLike } from '../../src/features/openspec/stages.js';
 import { tempDir } from '../helpers/tmp.js';
 import { copyFixture } from './fixtures.js';
 
@@ -273,6 +273,37 @@ describe('StageRunner.newChange', () => {
     const failing = makeRunner({ failCreate: true });
     expect(await status(failing.newChange(scope, root, schema(), { description: 'x', id: 'never-started' }))).toBe(409);
     expect(fs.existsSync(path.join(root, 'openspec/changes/never-started'))).toBe(false);
+  });
+});
+
+describe('StageRunner: the merged check runs Code quality, then Code review', () => {
+  it('tags each half with its own stage, so the review session reads Code review', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: [MERGED_CHECK] });
+    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
+    expect(result.queued).toEqual(['Code review']);
+    // The fixer half finished: the review half starts in a session of its own, tagged Code review.
+    sessions[0]!.state = 'idle';
+    const next = await runner.checkFinished(result.started[0]!.id, true);
+    expect(next?.started?.openspec).toEqual({ change: 'harden-auth', stage: 'Code review' });
+    expect(created.map((input) => input.openspec?.stage)).toEqual(['Code quality', 'Code review']);
+    expect(promptsMatchStages()).toBe(true);
+    expect(runner.operationsOf(scope.id, 'harden-auth').at(-1)).toMatchObject({ stages: ['Code quality', 'Code review'], done: ['Code quality'] });
+
+    function promptsMatchStages(): boolean {
+      return created.filter((input) => input.openspec?.stage === 'Code quality').every((input) => input.prompt.includes('Check and fix the code quality'))
+        && created.filter((input) => input.openspec?.stage === 'Code review').every((input) => input.prompt.includes('Review the code written for'));
+    }
+  });
+
+  it('marks no half done and starts no review when the fixer fails or is stopped', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: [MERGED_CHECK] });
+    sessions[0]!.state = 'interrupted';
+    const next = await runner.checkFinished(result.started[0]!.id, false);
+    expect(next).toMatchObject({ started: null, dropped: ['Code review'] });
+    expect(created.map((input) => input.openspec?.stage)).toEqual(['Code quality']);
+    const operation = runner.operationsOf(scope.id, 'harden-auth').at(-1)!;
+    expect(operation.done).toEqual([]);
+    expect(operation.endedAt).not.toBeNull();
   });
 });
 

@@ -46,9 +46,10 @@ export interface CheckOperation {
 }
 
 /**
- * How the merged check stands: `never` before its first run, `fresh` once an operation ended and nothing changed
- * after it, `stale` when the code changed after the operation finished (with the places). Without an operation record
- * (a change whose two stages ran separately before the merge) the later of their two last runs is the unit.
+ * How the merged check stands: `never` before its first run, `fresh` once an operation ran both halves and nothing
+ * changed after it, `stale` when the code changed after the operation finished (with the places). Without an operation
+ * record (a change whose two stages ran separately before the merge), or when the newest one ended early, the later of
+ * the two last finished runs is the unit.
  */
 export function mergedRun(
   pair: [string, string],
@@ -56,11 +57,14 @@ export function mergedRun(
   last: Map<string, { at: number; sessionId: string }>,
   codeChanges: CodeChangeAt[] = [],
 ): CheckRun {
-  const ended = operation?.endedAt ? Date.parse(operation.endedAt) : 0;
+  // Only an operation that ran both halves says when the pair was last checked: one that ended early (the fixer failed
+  // or was stopped, so the review never ran) leaves the pair where its last finished runs left it.
+  const completed = !!operation?.endedAt && operation.stages.every((name) => operation.done.includes(name));
+  const ended = completed && operation?.endedAt ? Date.parse(operation.endedAt) : 0;
   const first = last.get(pair[0]);
   const second = last.get(pair[1]);
   // The verdict is the review's: it reads the code the fixer left, so its session (and its document) is the result.
-  const sessionId = ended ? (second?.sessionId ?? first?.sessionId ?? '') : (second?.sessionId ?? first?.sessionId ?? '');
+  const sessionId = second?.sessionId ?? first?.sessionId ?? '';
   const at = ended || Math.max(first?.at ?? 0, second?.at ?? 0);
   if (!at) return { kind: 'never' };
   const iso = new Date(at).toISOString();

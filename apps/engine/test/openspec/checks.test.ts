@@ -128,6 +128,22 @@ describe('checkStates', () => {
     expect(later[0]!.run).toMatchObject({ kind: 'stale', sources: ['repo'], sessionId: 'cr' });
   });
 
+  it('does not read an operation that ended without both halves as an up-to-date run', () => {
+    // The fixer was stopped before the review started: the operation closed early and is no run to judge the pair by.
+    const operation = { id: 'op', startedAt: iso(T0 + 200_000), endedAt: iso(T0 + 260_000), stages: pair, done: [] as string[] };
+    const sessions = [
+      session('cq', 'Code quality', 'interrupted', T0 + 260_000, { lastTurnEndedAt: iso(T0 + 260_000) }),
+      session('cr', 'Code review', 'idle', T0, { lastTurnEndedAt: iso(T0), archivedAt: iso(T0 + 200_000) }),
+    ];
+    const [row] = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 60_000 }], [], CODE_CHECKS, STAGES, [], [operation]);
+    expect(row!.run).toMatchObject({ kind: 'stale', at: iso(T0), sessionId: 'cr', sources: ['repo'] });
+    expect(row!.stagesDone).toBe(1);
+    // An operation that ran both halves but ended early (the review was refused) is read the same way.
+    const partial = { ...operation, done: ['Code quality'] };
+    const [second] = checkStates(applying, sessions, [{ name: 'repo', changedAt: T0 + 60_000 }], [], CODE_CHECKS, STAGES, [], [partial]);
+    expect(second!.run).toMatchObject({ kind: 'stale', at: iso(T0), sessionId: 'cr' });
+  });
+
   it('falls back to the later of two separate runs when the change has no operation record', () => {
     const sessions = [
       session('cq', 'Code quality', 'idle', T0, { lastTurnEndedAt: iso(T0) }),
