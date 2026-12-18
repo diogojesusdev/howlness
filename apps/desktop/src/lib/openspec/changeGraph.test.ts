@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, changeWideStage, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions, togglePick } from './changeGraph';
+import { APPLY_NODE_ID, changeGraph, changeWideStage, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, SPECS_NODE_ID, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -52,16 +52,20 @@ const pr = (overrides: Partial<NonNullable<ReportRepo['pr']>> = {}): NonNullable
 });
 
 const stateOf = (graph: ReturnType<typeof changeGraph>, lane: string, step: string) => graph.lanes.find((item) => item.name === lane)!.nodes.find((item) => item.label === step)!;
+const specsOf = (graph: ReturnType<typeof changeGraph>) => graph.start.find((item) => item.id === SPECS_NODE_ID)!;
+const applyOf = (graph: ReturnType<typeof changeGraph>) => graph.start.find((item) => item.id === APPLY_NODE_ID)!;
 
 describe('changeGraph', () => {
   it('gives every repo the same steps, dots for what has not happened included', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')) });
-    // The Link column holds two dots (Local over K8S) in place of the one Link step.
-    const steps = ['Apply', 'Specs update', 'Commit', 'Push', 'PR', 'CI', 'Local', 'K8S', 'Merge'];
+    // Apply and Update Specs are on the trunk; the Link column holds two dots (Local over K8S) for one Link step.
+    const steps = ['Commit', 'Push', 'PR', 'CI', 'Local', 'K8S', 'Merge'];
     expect(graph.lanes.map((lane) => lane.nodes.map((item) => item.label))).toEqual([steps, steps]);
-    expect(REPO_STEPS).toEqual(['Apply', 'Specs update', 'Commit', 'Push', 'PR', 'CI', 'Link', 'Merge']);
+    expect(REPO_STEPS).toEqual(['Commit', 'Push', 'PR', 'CI', 'Link', 'Merge']);
     expect(stateOf(graph, 'desk-web', 'Merge').state).toBe('todo');
-    expect(graph.start.map((item) => item.label)).toEqual(['Propose', 'Review']);
+    expect(graph.start.map((item) => item.label)).toEqual(['Propose', 'Review', 'Apply', 'Update Specs']);
+    expect(applyOf(graph)).toMatchObject({ id: APPLY_NODE_ID, label: 'Apply' });
+    expect(specsOf(graph)).toMatchObject({ id: SPECS_NODE_ID, label: 'Update Specs' });
     expect(graph.end.map((item) => item.label)).toEqual(['Sync', 'Archive']);
     expect(graph.empty).toBeNull();
   });
@@ -73,32 +77,54 @@ describe('changeGraph', () => {
   it('draws a branch for the store folder itself when the change picked it as its code repo', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('specs', { self: true, scopeId: null, scopeLabel: null })) });
     expect(graph.lanes.map((lane) => lane.name)).toEqual(['specs']);
-    expect(stateOf(graph, 'specs', 'Apply').label).toBe('Apply');
+    expect(applyOf(graph).label).toBe('Apply');
     expect(graph.empty).toBeNull();
   });
 
-  it('marks the specs of a repo whose code moved on as stale and offers Update change first', () => {
+  it('aggregates the per-repo specs facts into one trunk step: stale wins and names each stale repo and why', () => {
+    const specsFact = (state: 'fresh' | 'stale' | 'unknown', repo: string, cause: string) => ({ artifact: 'specs' as const, state, cause, since: null, repo });
     const next: ChangeNextSteps = {
       change: 'desk-412', readAt: '', stage: null, reposRead: true, candidates: [],
-      invalidations: [{ artifact: 'specs', state: 'stale', cause: 'The code in desk-api changed after the delta specs.', since: null, repo: 'desk-api' }],
+      invalidations: [
+        specsFact('stale', 'desk-api', 'The code in desk-api changed after the delta specs.'),
+        specsFact('fresh', 'desk-web', 'Nothing in desk-web changed after the delta specs and tasks.md were last updated.'),
+      ],
     };
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), next });
-    const specs = stateOf(graph, 'desk-api', 'Specs update');
+    const specs = specsOf(graph);
     expect(specs.state).toBe('stale');
+    expect(specs.detail).toContain('desk-api');
+    expect(specs.detail).not.toContain('Nothing in desk-web');
     expect(specs.actions[0]).toMatchObject({ kind: 'stage', stage: 'Update change', primary: true });
-    expect(stateOf(graph, 'desk-web', 'Specs update').state).toBe('todo');
+    // No lane carries a Specs step any more: it is one change-wide dot on the trunk.
+    expect(graph.lanes.every((lane) => lane.nodes.every((item) => !/specs/i.test(item.label)))).toBe(true);
   });
 
-  it('leaves Update change to the Specs update dot, never on Apply', () => {
-    const done = stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Apply');
+  it('keeps Update Specs off done while a repo could not be compared, and done only when all are fresh', () => {
+    const specsFact = (state: 'fresh' | 'stale' | 'unknown', repo: string, cause: string) => ({ artifact: 'specs' as const, state, cause, since: null, repo });
+    const withFacts = (...invalidations: ReturnType<typeof specsFact>[]) => changeGraph({
+      detail: detail(), repos: repos(target('desk-api'), target('desk-web')),
+      next: { change: 'desk-412', readAt: '', stage: null, reposRead: true, candidates: [], invalidations },
+    });
+    const unknown = specsOf(withFacts(specsFact('unknown', 'desk-api', 'When the code in desk-api last changed could not be read.'), specsFact('fresh', 'desk-web', 'Nothing in desk-web changed.')));
+    expect(unknown.state).toBe('todo');
+    expect(unknown.detail).toContain('could not be read');
+    expect(unknown.actions.map((item) => item.label)).not.toContain('Open the last Update change session');
+    const fresh = specsOf(withFacts(specsFact('fresh', 'desk-api', 'a'), specsFact('fresh', 'desk-web', 'b')));
+    expect(fresh.state).toBe('done');
+    expect(fresh.detail).toBe('Nothing in desk-api, desk-web changed after the delta specs and tasks.md were last updated.');
+  });
+
+  it('leaves Update change to the Update Specs dot, never on Apply', () => {
+    const done = applyOf(changeGraph({ detail: detail(), repos: repos(target('a')) }));
     expect(done.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again']);
-    const midway = stateOf(changeGraph({ detail: detail({ tasks: { done: 3, total: 9 } }), repos: repos(target('a')) }), 'a', 'Apply');
+    const midway = applyOf(changeGraph({ detail: detail({ tasks: { done: 3, total: 9 } }), repos: repos(target('a')) }));
     expect(midway.actions[0]).toMatchObject({ label: 'Continue Apply', primary: true });
     expect(midway.actions.map((item) => item.label)).not.toContain('Update change');
-    const specs = stateOf(changeGraph({ detail: detail({ tasks: { done: 3, total: 9 } }), repos: repos(target('a')) }), 'a', 'Specs update');
+    const specs = specsOf(changeGraph({ detail: detail({ tasks: { done: 3, total: 9 } }), repos: repos(target('a')) }));
     expect(specs.actions.map((item) => item.label)).toContain('Update change');
     const blocked = detail({ actions: detail().actions.map((item) => (item.name === 'Update change' ? { ...item, enabled: false } : item)) });
-    expect(stateOf(changeGraph({ detail: blocked, repos: repos(target('a')) }), 'a', 'Apply').actions.map((item) => item.label)).not.toContain('Update change');
+    expect(applyOf(changeGraph({ detail: blocked, repos: repos(target('a')) })).actions.map((item) => item.label)).not.toContain('Update change');
   });
 
   it('nests the code checks in Apply, each with its own state and the action that runs it', () => {
@@ -112,7 +138,8 @@ describe('changeGraph', () => {
         check('Security', { kind: 'never' }, { running: { sessionId: 'c3', state: 'needs' } }),
       ],
     };
-    const apply = stateOf(changeGraph({ detail: detail(), repos: repos(target('a'), target('b')), checks }), 'a', 'Apply');
+    const apply = applyOf(changeGraph({ detail: detail(), repos: repos(target('a'), target('b')), checks }));
+    expect(apply.state).toBe('current');
     expect(apply.checks.map((item) => [item.name, item.state])).toEqual([['Code Review', 'done'], ['SonarQube', 'stale'], ['Local env', 'todo'], ['Security', 'needs']]);
     expect(apply.detail).toContain('Code checks: 1 of 4 up to date.');
     expect(apply.checks[1]!.actions.map((item) => item.label)).toEqual(['Run again', 'Open last session']);
@@ -123,39 +150,44 @@ describe('changeGraph', () => {
     expect(apply.checks[3]!.actions[0]).toMatchObject({ kind: 'check', name: 'Security', sessionId: 'c3', label: 'Answer the Security question', running: true });
     expect(nodeTip(apply)).toContain('Code checks\n✓ Code Review · up to date');
     expect(nodeTip(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Commit'))).not.toContain('Code checks');
-    // Checks belong to the change, so every branch's Apply lists them; no other step does.
-    expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a'), target('b')), checks }), 'b', 'Apply').checks).toHaveLength(4);
-    expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks }), 'a', 'Commit').checks).toEqual([]);
-    expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Apply').checks).toEqual([]);
+    // Checks belong to the change, so its one trunk Apply lists them; no other step does and no lane carries Apply.
+    const many = changeGraph({ detail: detail(), repos: repos(target('a'), target('b')), checks });
+    expect(applyOf(many).checks).toHaveLength(4);
+    expect(stateOf(many, 'a', 'Commit').checks).toEqual([]);
+    expect(applyOf(changeGraph({ detail: detail(), repos: repos(target('a')) })).checks).toEqual([]);
+    expect(many.lanes.every((lane) => lane.nodes.every((item) => item.label !== 'Apply'))).toBe(true);
   });
   it('marks code checks that need attention on Apply at rest, including not run and out of date', () => {
     const check = (name: string, run: CheckState['run'], overrides: Partial<CheckState> = {}): CheckState => ({ name, icon: null, run, enabled: true, waitText: null, running: null, ...overrides });
     const checks = (...list: CheckState[]): ChecksReport => ({ change: 'desk-412', order: [], code: [], queued: [], checks: list });
-    const applyOf = (report: ChecksReport) => stateOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks: report }), 'a', 'Apply');
+    const applyWith = (report: ChecksReport) => applyOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks: report }));
     const never = check('Code Review', { kind: 'never' });
     const stale = check('SonarQube', { kind: 'stale', at: '2026-12-03T00:00:00Z', sessionId: 's1', changedAt: '2026-12-04T00:00:00Z', sources: ['a'] });
     const fresh = check('Code quality', { kind: 'fresh', at: '2026-12-03T00:00:00Z', sessionId: 'q1' });
 
-    const due = applyOf(checks(never, stale, fresh));
-    expect(due.state).toBe('done');
+    const due = applyWith(checks(never, stale, fresh));
+    // Tasks are done, but checks still due keep Apply open (current) with its badge.
+    expect(due.state).toBe('current');
     expect(due.badge).toMatchObject({ text: '↻1 ○1', tone: 'warn' });
     expect(due.badge?.tip).toContain('1 out of date (SonarQube); 1 not run (Code Review)');
     expect(due.badge?.tip).toContain('SonarQube');
     expect(nodeTip(due)).toContain('\n↻ SonarQube · out of date');
-    expect(applyOf(checks(fresh)).badge).toBeNull();
-    // A check that cannot start yet is not a warning.
-    expect(applyOf(checks(check('Local env', { kind: 'never' }, { enabled: false, waitText: 'no env' }))).badge).toBeNull();
+    expect(applyWith(checks(fresh)).badge).toBeNull();
+    expect(applyWith(checks(fresh)).state).toBe('done');
+    // A check that cannot start yet is not a warning, and does not hold Apply open.
+    expect(applyWith(checks(check('Local env', { kind: 'never' }, { enabled: false, waitText: 'no env' }))).badge).toBeNull();
+    expect(applyWith(checks(check('Local env', { kind: 'never' }, { enabled: false, waitText: 'no env' }))).state).toBe('done');
     // Waiting for the user is shown even before the check has finished a run.
-    expect(applyOf(checks(never, check('Security', { kind: 'never' }, { running: { sessionId: 'c1', state: 'needs' } }))).badge)
+    expect(applyWith(checks(never, check('Security', { kind: 'never' }, { running: { sessionId: 'c1', state: 'needs' } }))).badge)
       .toMatchObject({ text: '!1 ○1', tone: 'warn' });
-    expect(applyOf(checks(never)).badge).toMatchObject({ text: '○1', tone: 'warn' });
+    expect(applyWith(checks(never)).badge).toMatchObject({ text: '○1', tone: 'warn' });
   });
   it('keeps running checks visibly moving on Apply', () => {
     const check: CheckState = { name: 'Code Review', icon: null, run: { kind: 'never' }, enabled: true, waitText: null, running: { sessionId: 'c1', state: 'running' } };
-    const apply = stateOf(changeGraph({
+    const apply = applyOf(changeGraph({
       detail: detail(), repos: repos(target('a')),
       checks: { change: 'desk-412', order: [], code: [], queued: [], checks: [check] },
-    }), 'a', 'Apply');
+    }));
     expect(apply.running).toBe(true);
     expect(apply.badge).toMatchObject({ text: '●1', tone: 'accent' });
   });
@@ -270,7 +302,7 @@ describe('changeGraph', () => {
       }),
       repos: repos(target('a')),
     });
-    expect(stateOf(graph, 'a', 'Apply')).toMatchObject({ state: 'current', running: true });
+    expect(applyOf(graph)).toMatchObject({ state: 'current', running: true });
     expect(graph.start[1]).toMatchObject({ state: 'needs', running: false });
     expect(graph.start[1]!.actions[0]).toMatchObject({ kind: 'stage', stage: 'Review', sessionId: 'r1', label: 'Answer the Review question', running: true });
   });
@@ -327,7 +359,7 @@ describe('changeGraph', () => {
 describe('focusNode', () => {
   it('falls back to the first step still to do, so the card is never empty', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('a')) });
-    expect(focusNode(graph, null)?.id).toBe('a:Specs update');
+    expect(focusNode(graph, null)?.id).toBe(SPECS_NODE_ID);
   });
 });
 
@@ -414,7 +446,8 @@ describe('related pull requests', () => {
 describe('menuStepOf', () => {
   it('gives the dots of a stage step the same ⋯ menu as that step in OpenSpec progress', () => {
     expect(menuStepOf('trunk:Review')).toBe('Propose');
-    expect(menuStepOf('desk-api:Specs update')).toBe('Apply');
+    expect(menuStepOf(APPLY_NODE_ID)).toBe('Apply');
+    expect(menuStepOf(SPECS_NODE_ID)).toBe('Apply');
     expect(menuStepOf('trunk:Archive')).toBe('Archive');
     expect(menuStepOf('desk-api:Push')).toBeNull();
   });
@@ -436,17 +469,17 @@ describe('a button whose session is already running', () => {
 
   it('offers the running Apply as the button of the node, and of its step panel, instead of nothing', () => {
     const running = detail({ actions: detail().actions.map((item) => (item.name === 'Apply' ? started('Apply', { running: { sessionId: 'a2', state: 'running' }, lastRun: { sessionId: 'a1', at: '2026-12-02T00:00:00Z' } }) : item)) });
-    const apply = stateOf(changeGraph({ detail: running, repos: repos(target('a')) }), 'a', 'Apply');
+    const apply = applyOf(changeGraph({ detail: running, repos: repos(target('a')) }));
     expect(apply.actions.map((item) => item.label)).toEqual(['Open the running Apply']);
     expect(apply.actions[0]).toMatchObject({ kind: 'stage', stage: 'Apply', running: true, sessionId: 'a2', primary: true });
     const panel = stepPanelActions(running, 'Apply', apply.actions, null);
     expect(panel[0]).toMatchObject({ label: 'Open the running Apply', running: true, tip: 'Apply is running: open its session' });
     // The same rule for a stage that is not a check: Update change is running beside a stopped Apply.
     const updating = detail({ actions: detail().actions.map((item) => (item.name === 'Update change' ? started('Update change', { running: { sessionId: 'u1', state: 'running' } }) : item)) });
-    const beside = stateOf(changeGraph({ detail: updating, repos: repos(target('a')) }), 'a', 'Apply');
+    const beside = applyOf(changeGraph({ detail: updating, repos: repos(target('a')) }));
     expect(beside.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again']);
-    // Update change's own dot carries the running button.
-    const specs = stateOf(changeGraph({ detail: updating, repos: repos(target('a')) }), 'a', 'Specs update');
+    // Update change's own dot (Update Specs, on the trunk) carries the running button.
+    const specs = specsOf(changeGraph({ detail: updating, repos: repos(target('a')) }));
     expect(specs.actions[0]).toMatchObject({ kind: 'stage', stage: 'Update change', label: 'Open the running Update change', running: true, sessionId: 'u1' });
   });
 
@@ -474,11 +507,10 @@ describe('the actions that run once for the whole change', () => {
 
   it('carries the mark on the actions of the change-wide dots, and not on a repo\'s own steps', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('a')) });
-    // Apply and Specs update: every listed action is change-wide (the stage button and its session opener alike).
-    for (const step of ['Apply', 'Specs update']) {
-      const node = stateOf(graph, 'a', step);
+    // Apply and Update Specs: every listed action is change-wide (the stage button and its session opener alike).
+    for (const node of [applyOf(graph), specsOf(graph)]) {
       expect(node.actions.length).toBeGreaterThan(0);
-      expect(node.actions.every((action) => action.scope === 'change'), step).toBe(true);
+      expect(node.actions.every((action) => action.scope === 'change'), node.label).toBe(true);
     }
     // The trunk's own steps are change-wide too.
     expect(graph.start.every((node) => node.actions.every((action) => action.scope === 'change'))).toBe(true);
@@ -490,9 +522,9 @@ describe('the actions that run once for the whole change', () => {
     expect(stateOf(graph, 'a', 'Local').actions.every((action) => action.scope !== 'change')).toBe(true);
     expect(stateOf(graph, 'a', 'K8S').actions.every((action) => action.scope !== 'change')).toBe(true);
     // The panel entry keeps the mark, so the button can show it.
-    const panel = stepPanelActions(detail(), 'Apply', stateOf(graph, 'a', 'Apply').actions, null, [], menuStagesOf('a:Apply'));
+    const panel = stepPanelActions(detail(), 'Apply', applyOf(graph).actions, null, [], menuStagesOf(APPLY_NODE_ID));
     expect(panel[0]).toMatchObject({ scope: 'change' });
-    const specs = stepPanelActions(detail(), 'Apply', stateOf(graph, 'a', 'Specs update').actions, null, [], menuStagesOf('a:Specs update'));
+    const specs = stepPanelActions(detail(), 'Apply', specsOf(graph).actions, null, [], menuStagesOf(SPECS_NODE_ID));
     expect(specs[0]).toMatchObject({ scope: 'change' });
   });
 
@@ -508,19 +540,19 @@ describe('the stages a picked item lists', () => {
   it('maps each dot to the stages it is about, and none for the dots that start nothing', () => {
     expect(menuStagesOf('trunk:Propose')).toEqual(['Propose', 'Review', 'Open PR']);
     expect(menuStagesOf('trunk:Review')).toEqual(['Propose', 'Review', 'Open PR']);
+    expect(menuStagesOf(SPECS_NODE_ID)).toEqual(['Update change']);
     expect(menuStagesOf('trunk:Sync')).toEqual(['Sync', 'Archive']);
     expect(menuStagesOf('trunk:Archive')).toEqual(['Sync', 'Archive']);
-    expect(menuStagesOf('aggregator:Apply')).toEqual(['Apply']);
-    expect(menuStagesOf('aggregator:Specs update')).toEqual(['Update change']);
+    expect(menuStagesOf(APPLY_NODE_ID)).toEqual(['Apply']);
     expect(menuStagesOf('aggregator:Commit')).toEqual([]);
     expect(menuStagesOf('aggregator:PR')).toEqual([]);
   });
 
-  it('lists Local env and Feature env under neither the Apply nor the Specs update dot', () => {
+  it('lists Local env and Feature env under neither the Apply nor the Update Specs dot', () => {
     const d = detail({ actions: [...detail().actions, action({ name: 'Local env', step: 'Apply', enabled: true }), action({ name: 'Feature env', step: 'Apply', enabled: true })] });
     const graph = changeGraph({ detail: d, repos: repos(target('a')) });
-    const apply = stepPanelActions(d, 'Apply', stateOf(graph, 'a', 'Apply').actions, null, [], menuStagesOf('a:Apply'));
-    const specs = stepPanelActions(d, 'Apply', stateOf(graph, 'a', 'Specs update').actions, null, [], menuStagesOf('a:Specs update'));
+    const apply = stepPanelActions(d, 'Apply', applyOf(graph).actions, null, [], menuStagesOf(APPLY_NODE_ID));
+    const specs = stepPanelActions(d, 'Apply', specsOf(graph).actions, null, [], menuStagesOf(SPECS_NODE_ID));
     for (const panel of [apply, specs]) {
       expect(panel.map((item) => item.label)).not.toContain('Start Local env');
       expect(panel.map((item) => item.label)).not.toContain('Start Feature env');
@@ -533,20 +565,20 @@ describe('the stages a picked item lists', () => {
 describe('stepPanelActions', () => {
   it('lists the node\'s actions and the step\'s other stages inline, bringing Next forward and repeating nothing', () => {
     const d = detail();
-    const apply = stateOf(changeGraph({ detail: d, repos: repos(target('a')) }), 'a', 'Apply');
-    const actions = stepPanelActions(d, 'Apply', apply.actions, 'Update change', [], menuStagesOf('a:Apply'));
+    const apply = applyOf(changeGraph({ detail: d, repos: repos(target('a')) }));
+    const actions = stepPanelActions(d, 'Apply', apply.actions, 'Update change', [], menuStagesOf(APPLY_NODE_ID));
     expect(actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again']);
     expect(actions.every((item) => !item.disabled)).toBe(true);
-    // The Specs update dot lists only Update change, and Next brings it forward there.
-    const specs = stateOf(changeGraph({ detail: d, repos: repos(target('a')) }), 'a', 'Specs update');
-    const specsPanel = stepPanelActions(d, 'Apply', specs.actions, 'Update change', [], menuStagesOf('a:Specs update'));
+    // The Update Specs dot lists only Update change, and Next brings it forward there.
+    const specs = specsOf(changeGraph({ detail: d, repos: repos(target('a')) }));
+    const specsPanel = stepPanelActions(d, 'Apply', specs.actions, 'Update change', [], menuStagesOf(SPECS_NODE_ID));
     expect(specsPanel.map((item) => item.label)).toEqual(['Update change']);
     expect(specsPanel.filter((item) => item.primary).map((item) => item.label)).toEqual(['Update change']);
 
     // A primary the node already marks keeps the lead; the Next stage is not promoted beside it.
     const midway = detail({ tasks: { done: 3, total: 9 } });
-    const continuing = stateOf(changeGraph({ detail: midway, repos: repos(target('a')) }), 'a', 'Apply');
-    const mid = stepPanelActions(midway, 'Apply', continuing.actions, 'Update change', [], menuStagesOf('a:Apply'));
+    const continuing = applyOf(changeGraph({ detail: midway, repos: repos(target('a')) }));
+    const mid = stepPanelActions(midway, 'Apply', continuing.actions, 'Update change', [], menuStagesOf(APPLY_NODE_ID));
     expect(mid.filter((item) => item.primary).map((item) => item.label)).toEqual(['Continue Apply']);
   });
 

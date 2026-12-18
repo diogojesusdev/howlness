@@ -120,6 +120,11 @@ the thing being read get emphasis.
   and drawn line to the matching dot of the linked lane (solid green linked, dashed muted not linked, amber unknown).
   Picking one shows only that environment's link rows, naming each target once and keeping its actions, live and
   cluster result; an environment with no link says so in one sentence instead of repeating what a row already says.
+- **Change-wide steps live on the trunk; a lane keeps only its repo's own steps.** In OpenSpec Overview, Apply and
+  Update Specs act on every repo, so they are slightly larger trunk dots between Review and Sync; lanes carry Commit,
+  Push, PR, CI, Link and Merge only. A step detail goes straight to its actions and checks: it never restates the
+  dot's prose sentence (that stays in its tooltip) or the task bar (that stays at the top of the column), and it grows
+  to show all its content instead of scrolling inside itself, with the lanes below moving down by its measured height.
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec

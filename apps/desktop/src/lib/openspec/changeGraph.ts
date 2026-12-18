@@ -32,8 +32,13 @@ import { stageActionLabel } from './stageStyle';
  * the actions that can run now; one that waits says what it waits for instead of showing a disabled button.
  */
 
-export const REPO_STEPS = ['Apply', 'Specs update', 'Commit', 'Push', 'PR', 'CI', 'Link', 'Merge'] as const;
+export const REPO_STEPS = ['Commit', 'Push', 'PR', 'CI', 'Link', 'Merge'] as const;
 export type RepoStep = (typeof REPO_STEPS)[number];
+/** The change-wide Apply step: one trunk dot for every code repo (tasks and code checks are the change's own). */
+export const APPLY_NODE_ID = 'trunk:Apply';
+/** The change-wide Update Specs step: it compares every repo's code with the change's specs, so it sits on the trunk. */
+export const SPECS_NODE_ID = 'trunk:Update Specs';
+export const SPECS_NODE_LABEL = 'Update Specs';
 
 /**
  * - `done`: finished and nothing outdates it;
@@ -352,10 +357,13 @@ function checkBadge(checks: GraphCheck[]): GraphBadge | null {
   };
 }
 
-/** Apply is one stage for the whole change: every branch shows it, with the change's task count. */
-function applyNode(detail: ChangeDetail, lane: string, report: ChecksReport | null | undefined): GraphNode {
+/**
+ * Apply is one stage for the whole change: one trunk dot covers every code repo. The change's task count and its code
+ * checks (the engine reads them change-wide, with each place's code change in the strip) are aggregated here once.
+ */
+function applyNode(detail: ChangeDetail, report: ChecksReport | null | undefined): GraphNode {
   const stage = actionOf(detail, 'Apply');
-  // Update change belongs to the Specs update dot, not here: a dot's panel lists only the stages it is about.
+  // Update change belongs to the Update Specs dot, not here: a dot's panel lists only the stages it is about.
   const updateStage = actionOf(detail, 'Update change');
   const updateWaits = updateStage && !updateStage.enabled && !updateStage.running && updateStage.waitText ? ` Update change cannot start yet (${updateStage.waitText}).` : '';
   const checks = (report?.checks ?? []).map(checkOf);
@@ -367,24 +375,42 @@ function applyNode(detail: ChangeDetail, lane: string, report: ChecksReport | nu
   const upToDate = checks.filter((check) => check.state === 'done').length;
   const checked = `${checks.length ? ` Code checks: ${upToDate} of ${checks.length} up to date.` : ''}${updateWaits}`;
   const live = liveState(stage);
-  const id = `${lane}:Apply`;
+  const id = APPLY_NODE_ID;
   const extra = { badge, checks };
   const running = !!live?.running || checks.some((check) => check.running);
   if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}${roundNote}`, stageAction(stage, 'Continue Apply', true), { ...extra, running });
-  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).${checked}${roundNote}`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again')], { ...extra, running });
+  if (tasks && tasks.total > 0 && tasks.done === tasks.total) {
+    const text = `Every task is done (${tasks.total}).${checked}${roundNote}`;
+    const actions = [...sessionAction(stage), ...stageAction(stage, 'Run Apply again')];
+    return badge
+      ? node(id, 'Apply', 'current', text, actions, { ...extra, running })
+      : node(id, 'Apply', 'done', text, actions, { ...extra, running });
+  }
   if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage)], { ...extra, running });
   return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}${roundNote}`, stageAction(stage, 'Start Apply', true), { ...extra, running });
 }
-function specsNode(detail: ChangeDetail, lane: string, facts: Invalidation[]): GraphNode {
+/**
+ * Update Specs, on the trunk: the engine reads one specs fact per code repo, and this aggregates them into the one
+ * change-wide dot — stale if any repo's code moved on, not done while any repo could not be compared, done only when
+ * every repo is fresh.
+ */
+function specsNode(detail: ChangeDetail, facts: Invalidation[]): GraphNode {
   const stage = actionOf(detail, 'Update change');
-  const fact = facts.find((item) => item.artifact === 'specs' && sameName(item.repo, lane));
   const live = liveState(stage);
-  const id = `${lane}:Specs update`;
-  if (live) return node(id, 'Specs update', live.state, 'Update change is bringing the specs in line with the code.', stageAction(stage, 'Update change', true), { running: live.running });
-  if (fact?.state === 'stale') return node(id, 'Specs update', 'stale', fact.cause, [...stageAction(stage, 'Update change', true), ...sessionAction(stage)]);
-  if (fact?.state === 'fresh') return node(id, 'Specs update', 'done', fact.cause, [...sessionAction(stage), ...stageAction(stage, 'Update change')]);
-  if (fact) return node(id, 'Specs update', 'todo', fact.cause, stageAction(stage, 'Update change'));
-  return node(id, 'Specs update', 'todo', 'Compared with the code once every task is done.', stageAction(stage, 'Update change'));
+  if (live) return node(SPECS_NODE_ID, SPECS_NODE_LABEL, live.state, 'Update change is bringing the specs in line with the code.', stageAction(stage, 'Update change', true), { running: live.running });
+  const list = facts.filter((item) => item.artifact === 'specs');
+  if (!list.length) return node(SPECS_NODE_ID, SPECS_NODE_LABEL, 'todo', 'Compared with the code once every task is done.', stageAction(stage, 'Update change'));
+  const stale = list.filter((item) => item.state === 'stale');
+  const unknown = list.filter((item) => item.state === 'unknown');
+  const fresh = list.filter((item) => item.state === 'fresh');
+  // The detail names every repo that is stale (and why), and any it could not compare beside them.
+  if (stale.length) return node(SPECS_NODE_ID, SPECS_NODE_LABEL, 'stale', [...stale, ...unknown].map((item) => item.cause).join(' '), [...stageAction(stage, 'Update change', true), ...sessionAction(stage)]);
+  if (unknown.length) return node(SPECS_NODE_ID, SPECS_NODE_LABEL, 'todo', unknown.map((item) => item.cause).join(' '), stageAction(stage, 'Update change'));
+  const names = fresh.map((item) => item.repo).filter(Boolean);
+  const sentence = names.length === list.length && names.length > 0
+    ? `Nothing in ${names.join(', ')} changed after the delta specs and tasks.md were last updated.`
+    : fresh.map((item) => item.cause).join(' ');
+  return node(SPECS_NODE_ID, SPECS_NODE_LABEL, 'done', sentence, [...sessionAction(stage), ...stageAction(stage, 'Update change')]);
 }
 
 function commitNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null, apply: StageAction | null): GraphNode {
@@ -604,8 +630,6 @@ export function changeGraph(input: GraphInput): ChangeGraph {
       links: links.between.get(name) ?? [],
       linkIds: { local: byEnv.local.map((link) => link.id), k8s: byEnv.k8s.map((link) => link.id) },
       nodes: [
-        applyNode(detail, name, input.checks),
-        specsNode(detail, name, facts),
         commitNode(name, target, repo, apply),
         pushNode(name, repo, openPr),
         pr,
@@ -618,7 +642,7 @@ export function changeGraph(input: GraphInput): ChangeGraph {
   });
   const empty = lanes.length ? null : input.repos?.warning ?? (input.repos ? 'This change has no code repos yet: add one below, or let the agent record them with the openspec_repos tool.' : 'Reading the code repos…');
   const related = (input.related?.prs ?? []).map(relatedOf);
-  return { start: [proposeNode(detail), reviewNode(detail, facts)], lanes, related, end: endNodes(detail, lanes, related), empty };
+  return { start: [proposeNode(detail), reviewNode(detail, facts), applyNode(detail, input.checks), specsNode(detail, facts)], lanes, related, end: endNodes(detail, lanes, related), empty };
 }
 
 /** A tracked pull request of another repo: merged is done, closed failed, open in progress (with what it still needs). */
@@ -786,17 +810,18 @@ export function stepPanelActions(
  */
 export function menuStagesOf(id: string): string[] {
   if (id === 'trunk:Propose' || id === 'trunk:Review') return ['Propose', 'Review', 'Open PR'];
+  if (id === SPECS_NODE_ID) return ['Update change'];
   if (id === 'trunk:Sync' || id === 'trunk:Archive') return ['Sync', 'Archive'];
   if (id.endsWith(':Apply')) return ['Apply'];
-  if (id.endsWith(':Specs update')) return ['Update change'];
   return [];
 }
 
 /** The stage step whose actions a dot's panel carries (the same stage groups as OpenSpec progress's step rail), or null. */
 export function menuStepOf(id: string): 'Propose' | 'Apply' | 'Archive' | null {
   if (id === 'trunk:Propose' || id === 'trunk:Review') return 'Propose';
+  if (id === SPECS_NODE_ID) return 'Apply';
   if (id === 'trunk:Sync' || id === 'trunk:Archive') return 'Archive';
-  if (id.endsWith(':Apply') || id.endsWith(':Specs update')) return 'Apply';
+  if (id.endsWith(':Apply')) return 'Apply';
   return null;
 }
 
@@ -839,8 +864,10 @@ export function focusNode(graph: ChangeGraph, nextStage: string | null): GraphNo
 export function nodeTip(item: GraphNode): string {
   const word = item.word ?? STATE_WORD[item.state];
   const head = `${item.linkEnv ? `${item.label} link` : item.label}: ${word}${item.badge ? ` · ${item.badge.tip}` : ''}`;
-  if (!item.checks.length) return head;
-  return `${head}\nCode checks\n${item.checks.map((check) => `${CHECK_MARK[check.state]} ${check.name} · ${CHECK_WORD[check.state]}`).join('\n')}`;
+  // Apply's task count, check count and sessions stay in its tooltip now that its detail shows only actions and checks.
+  const prose = item.label === 'Apply' && item.detail ? `\n${item.detail}` : '';
+  if (!item.checks.length) return `${head}${prose}`;
+  return `${head}${prose}\nCode checks\n${item.checks.map((check) => `${CHECK_MARK[check.state]} ${check.name} · ${CHECK_WORD[check.state]}`).join('\n')}`;
 }
 
 /** A ranked next step, and the stage a click opens (null when it is not a stage the panel can start). */

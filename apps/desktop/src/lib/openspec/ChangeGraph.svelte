@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
-import { laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode, type GraphState, type LinkEnv } from './changeGraph';
+import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode, type GraphState, type LinkEnv } from './changeGraph';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -84,6 +84,8 @@ const REPO_LINK = REPO_STEPS.indexOf('Link');
 const LINK_DOT: Record<LinkEnv, number> = { local: -8, k8s: 8 };
 /** Extra room before the Link column: its two labels sit beside their dots, clear of the lines drawn after it. */
 const LINK_W = 18;
+/** Apply and Update Specs are the trunk's slightly bigger steps: their labels reach wider than a lane column. */
+const BIG_SPAN = 92;
 /** Branches leave the trunk (and rise back into it) this far apart, for up to this many of them. */
 const BUS = 4;
 const BUS_MAX = 3;
@@ -106,7 +108,10 @@ const x = $derived.by(() => {
   // Sync sits just past the last column, so the branches rise into it beside the Merge dots, not through them.
   const sync = dots[STEPS - 1]! + toSync;
   const archive = sync + Math.max(END_MIN, Math.round(gap * 0.85));
-  return { propose, review, name, first, dots, sync, archive, total: archive + PAD };
+  // Apply and Update Specs sit on the long trunk line between Review and Sync, in thirds above the branches.
+  const apply = Math.round(review + (sync - review) / 3);
+  const specs = Math.round(review + ((sync - review) * 2) / 3);
+  return { propose, review, name, first, dots, apply, specs, sync, archive, total: archive + PAD };
 });
 /** Where branch `index` leaves the trunk, and where it rises back into Sync. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
@@ -189,10 +194,14 @@ const height = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36 + trunkE
 const PR = REPO_STEPS.indexOf('PR');
 const hue = laneHue;
 
-/** Up to where a branch has happened: solid to its last dot that is not `todo`, dashed after. */
-const reached = (nodes: GraphNode[]) => nodes.reduce((last, item, index) => (item.state === 'todo' ? last : index), -1);
+/** The column a lane's dot sits in: its step's column, or the Link column for both environment dots. */
+const columnOf = (item: GraphNode): number => (item.linkEnv ? REPO_LINK : REPO_STEPS.indexOf(item.label as (typeof REPO_STEPS)[number]));
 
-const trunkDone = $derived(graph.start.every((item) => item.state === 'done'));
+/** Up to where a branch has happened: solid to its last column that is not `todo`, dashed after. */
+const reached = (nodes: GraphNode[]) => nodes.reduce((last, item) => (item.state === 'todo' ? last : Math.max(last, columnOf(item))), -1);
+
+/** The first leg of the trunk is solid only when both Propose and Review are done; Update Specs sits on the second. */
+const trunkDone = $derived(graph.start.filter((item) => item.id === 'trunk:Propose' || item.id === 'trunk:Review').every((item) => item.state === 'done'));
 
 /** The links between branches, each on its own vertical beside the Link column. */
 const links = $derived.by(() => {
@@ -216,7 +225,7 @@ const links = $derived.by(() => {
   return out;
 });
 
-type Placed = { node: GraphNode; cx: number; cy: number; above: boolean; hue: string; group: string };
+type Placed = { node: GraphNode; cx: number; cy: number; above: boolean; hue: string; group: string; big?: boolean };
 const placed = $derived.by(() => {
   const out: Placed[] = [
     { node: graph.start[0]!, cx: x.propose, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
@@ -224,8 +233,11 @@ const placed = $derived.by(() => {
     { node: graph.end[0]!, cx: x.sync, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
     { node: graph.end[1]!, cx: x.archive, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
   ];
+  const apply = graph.start.find((item) => item.id === APPLY_NODE_ID);
+  if (apply) out.push({ node: apply, cx: x.apply, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk', big: true });
+  const specs = graph.start.find((item) => item.id === SPECS_NODE_ID);
+  if (specs) out.push({ node: specs, cx: x.specs, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk', big: true });
   // A lane's two Link dots sit in the one Link column, stacked around the branch line.
-  const columnOf = (item: GraphNode): number => (item.linkEnv ? REPO_LINK : REPO_STEPS.indexOf(item.label as (typeof REPO_STEPS)[number]));
   graph.lanes.forEach((lane, index) => {
     const y = laneY(index);
     for (const item of lane.nodes) {
@@ -304,10 +316,10 @@ const tipOf = nodeTip;
       {#each placed as item (item.node.id)}
         {@const on = selected.has(item.node.id)}
         {@const dim = dimmedGroups.has(item.group) && !on}
-        {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r="8" />{/if}
-        {#if on}<circle class="cg-halo" cx={item.cx} cy={item.cy} r="10.5" />{/if}
-        <circle class={`cg-dot ${item.node.state}`} class:selected={on} class:dim={dim && hovered !== item.node.id}
-          cx={item.cx} cy={item.cy} r={on ? 6.5 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
+        {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r={item.big ? 10 : 8} />{/if}
+        {#if on}<circle class="cg-halo" cx={item.cx} cy={item.cy} r={item.big ? 13.5 : 10.5} />{/if}
+        <circle class={`cg-dot ${item.node.state}`} class:selected={on} class:big={item.big} class:dim={dim && hovered !== item.node.id}
+          cx={item.cx} cy={item.cy} r={on ? (item.big ? 8 : 6.5) : item.big ? 6 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
@@ -345,7 +357,7 @@ const tipOf = nodeTip;
     {/if}
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
-      {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
+      {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : item.big ? BIG_SPAN : gap}
       {#if item.node.linkEnv}
         <!-- A Link dot: one of the two stacked in the Link column, its label right-aligned beside it, the dot itself on the column. -->
         <button type="button" class={`cg-step cg-split ${item.node.state}`}
@@ -358,11 +370,11 @@ const tipOf = nodeTip;
           <span class="cg-label">{item.node.label}</span>
         </button>
       {:else}
-        <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above}
+        <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} class:big={!!item.big}
           class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
           aria-pressed={selected.has(item.node.id)}
           style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
-          style:top={`${item.above ? item.cy - 21 : item.cy - 20}px`} style:width={`${span}px`}
+          style:top={`${item.above ? item.cy - (item.big ? 24 : 21) : item.cy - 20}px`} style:width={`${span}px`}
           aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}
           onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
           onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
@@ -456,6 +468,9 @@ const tipOf = nodeTip;
   /* The padding keeps the label at the same height while the box reaches up over the badge above the dot. */
   .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 36px; padding: 29px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   .cg-step.above { height: 30px; padding: 0; }
+  /* Update Specs is the trunk's slightly bigger step: a larger dot (in the SVG) and a larger, semibold label. */
+  .cg-step.above.big { height: 36px; }
+  .cg-step.big .cg-label { font-size: 0.6875rem; font-weight: 600; line-height: 14px; }
   /* The Link column's two dots (Local over K8S) carry their labels beside them, right-aligned against the dot. */
   .cg-step.cg-split { flex-direction: row; justify-content: flex-end; align-items: center; min-height: 0; }
   .cg-step.cg-split .cg-label { max-width: none; padding: 0; white-space: nowrap; }
@@ -478,9 +493,11 @@ const tipOf = nodeTip;
      (the box is a fixed height so the lane's steps and the lanes below it never move while it scrolls). */
   /* The trunk's own detail: same quiet box, its edge in the trunk's accent, spanning the drawing under its dots. */
   /* The page background hides the trunk's guide line where the detail sits (the panel is no longer opaque like the old one). */
-  .cg-trunk-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; background: var(--bg); border-left: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); }
+  /* A detail grows with its content (no max-height or inner scroll): trackDetail measures its real height so the lane
+     below and the trunk's lanes move down by it, and the whole drawing scrolls with the page when it gets long. */
+  .cg-trunk-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; background: var(--bg); border-left: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); }
   /* Its surface matches the picked band's, so the link lines drawn between lanes never show through the detail's rows. */
-  .cg-lane-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
+  .cg-lane-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
   .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
   .cg-badge.error { color: var(--error-bright); }

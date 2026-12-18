@@ -228,10 +228,8 @@ const WIDE_TIP = 'Affects every code repo of this change: one session for the wh
 // drawing. Picking another item of the same lane replaces it; picking the same one again (or the ✕) closes it.
 let picked = $state<{ change: string; ids: Record<string, string>; last: string | null } | null>(null);
 const pickedIds = $derived(picked && picked.change === change ? picked.ids : {});
-/** An Apply step detail is open: it carries the task bar and the Checks strip itself, so the top does not repeat them. */
-const applyPanelOpen = $derived(Object.values(pickedIds).some((id) => id.endsWith(':Apply')));
-/** The task bar at rest, as OpenSpec progress had it above Next (a change with steps and no Apply panel open). */
-const tasksAtRest = $derived(!!detail && !detail.archived && !!detail.taskList && detail.taskList.total > 0 && !applyPanelOpen);
+/** The task bar at the top of the column: the one place the change's task count and bar live (never inside a detail). */
+const tasksAtRest = $derived(!!detail && !detail.archived && !!detail.taskList && detail.taskList.total > 0);
 /** Which selection slot an id belongs to: its lane's name, or 'trunk' (the change's own steps) / 'other' (related PRs). */
 function slotOf(id: string): string {
   if (!graph) return 'trunk';
@@ -527,12 +525,14 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           {#each nextChoices as option, index (index)}
             {@const starting = startingNext === option.label}
             {#if index === 0}
-              <!-- A stage already running keeps its button here, sheened like the Checks strip: pressing it opens that session. -->
+              <!-- A stage already running keeps its button here, sheened like the Checks strip: pressing it opens that session.
+                   The lead stays a raw button because it carries the primary Next look and running sheen (.ws-next-btn) the kit has
+                   no variant for; it uses the kit's own stack/note classes, so every button in the row shares one height. -->
               {#if option.stage || option.runsChecks || option.running}
                 <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting || option.running ? 'is-running' : ''}`} disabled={!!startingNext}
                   data-tip-immediate data-tip={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>
                   {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if}
-                  {#if option.scope === 'change'}<span class="cg-btn-stack"><span>Next: {option.label}</span><span class="cg-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else} Next: {option.label}{/if}
+                  {#if option.scope === 'change'}<span class="ws-btn-stack"><span class="ws-btn-label">Next: {option.label}</span><span class="ws-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else}<span class="ws-btn-label">Next: {option.label}</span>{/if}
                 </button>
               {:else}
                 <span class="cg-next-text cg-next-lead" data-tip-immediate data-tip={option.reason || undefined}>Next: {option.label}</span>
@@ -625,7 +625,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         </li>
       </ol>
       <div class="cg-zoom-body">
-        <p class="cg-text">{z.text}</p>
+        <!-- The Apply detail goes straight to its actions and Checks: the prose stays in the dot's tooltip. -->
+        {#if z.text && z.body !== 'apply'}<p class="cg-text">{z.text}</p>{/if}
         {#if ready.length}
           <div class="cg-actions">
             {#each ready as entry (entry.key)}
@@ -671,9 +672,6 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             </div>
           {/if}
         {:else if z.body === 'apply'}
-          {#if detail.taskList && detail.taskList.total > 0}
-            <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
-          {/if}
           <ChecksStrip {scopeId} {detail} />
         {:else if z.body === 'commit'}
           {@const dirty = z.lane ? dirtyOf(z.lane) : null}
@@ -722,13 +720,21 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
   .cg-archived-checks { padding: 0 10px; }
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; }
-  .cg-next-lead, .cg-next :global(.cg-next-alt) { flex: none; }
-  .cg-next .cg-next-lead.ws-next-btn { padding: 2px 8px; font-size: 0.6875rem; line-height: 18px; }
-  .cg-next :global(.cg-next-alt.ws-btn-tiny) { min-height: 24px; padding: 2px 6px; font-size: 0.6875rem; line-height: 18px; }
+  .cg-next-lead, .cg-next :global(.cg-next-alt), .cg-next-why { flex: none; }
+  /* One control height for every button of the row (the kit's md token): the two-line "all repos" note, a single line,
+     the Why? helper and a running one-line lead all line up, and a wrapped row keeps the same rhythm. */
+  .cg-next .cg-next-lead.ws-next-btn,
+  .cg-next :global(.cg-next-alt.ws-btn-tiny),
+  .cg-next :global(.cg-next-why .cg-next-help.ws-btn-tiny) {
+    box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0;
+    font-size: 0.6875rem; line-height: 1.15; align-items: center;
+  }
+  .cg-next .cg-next-lead.ws-next-btn { padding: 0 8px; }
+  .cg-next :global(.cg-next-alt.ws-btn-tiny) { padding: 0 6px; }
+  .cg-next :global(.cg-next-why .cg-next-help.ws-btn-tiny) { gap: 4px; padding: 0 5px; }
   .cg-next-text { flex: none; font-weight: 600; color: var(--text); }
   /* The reasons unfold in place from one labelled trigger instead of floating over the drawing. */
   .cg-next-why { display: inline-flex; align-items: center; }
-  .cg-next :global(.cg-next-why .cg-next-help.ws-btn-tiny) { min-height: 24px; gap: 4px; padding: 2px 5px; font-size: 0.6875rem; line-height: 18px; }
   .cg-next :global(.cg-next-why.warn .cg-next-help) { color: var(--warn); }
   .cg-next-reasons { flex-basis: 100%; display: grid; gap: 6px; min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--border); border-left: 2px solid var(--border-strong); background: var(--surface-panel); }
   .cg-next-reasons.warn { border-left-color: var(--warn); }
