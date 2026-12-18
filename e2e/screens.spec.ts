@@ -92,8 +92,9 @@ async function sane(page: Page, label: string): Promise<void> {
   expect(report.empty, `${where} the screen is empty`).toBe(false);
   expect(report.overflow, `${where} the page scrolls sideways by ${report.overflow}px`).toBeLessThanOrEqual(1);
   expect(report.railOverflow, `${where} the Change progress column clips ${report.railOverflow}px of content`).toBeLessThanOrEqual(1);
-  // Checks run before the code they review, so they sit above the Code group.
-  if (report.labels.length === 2) expect(report.labels, `${where} the column shows Code above Checks`).toEqual(['Checks', 'Code']);
+  // In the Overview the Code group comes first and the Checks strip then sits in the Apply step's panel below it (the
+  // hidden progress column kept Checks above Code).
+  if (report.labels.length === 2) expect(report.labels, `${where} the column shows Code above Checks`).toEqual(['Code', 'Checks']);
   expect(report.bad, `${where} the screen prints ${report.bad.join(', ')}`).toEqual([]);
   expect(problems, `${where} problems since the start`).toEqual([]);
 }
