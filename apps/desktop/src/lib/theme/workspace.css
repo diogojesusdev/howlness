@@ -275,13 +275,13 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-check-item { display: inline-flex; align-items: center; gap: 4px; }
 .ws-check-move { display: inline-flex; gap: 2px; }
 .ws-check-cancel { display: inline-flex; align-items: center; gap: 4px; }
-.ws-check-cancel .ws-btn-tiny, .ws-check-cancel .ws-btn-danger { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 12px; }
+.ws-check-cancel .ws-btn-tiny, .ws-check-cancel .ws-btn-danger { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; }
 .ws-check-cancel-btn { padding: 0 6px; }
 .ws-check-cancel-btn:hover:not(:disabled) { color: #ff8a80; border-color: #ff8a80; }
 .ws-check-move .ws-btn-tiny { padding: 0 5px; font-size: 9px; }
 .ws-checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Every button of the row is one md-height, one-size target: Run and Clear alike. */
-.ws-checks-actions .ws-btn-small, .ws-checks-actions .ws-btn-tiny { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 12px; }
+.ws-checks-actions .ws-btn-small, .ws-checks-actions .ws-btn-tiny { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; }
 .ws-check-state { padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 16px; white-space: nowrap; }
 .ws-check-state.is-now { color: var(--bg); border-color: var(--primary); background: var(--primary); }
 .ws-check-state.is-wait { color: var(--muted); border-style: dashed; }
