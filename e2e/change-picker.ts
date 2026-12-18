@@ -50,6 +50,8 @@ export async function showChangeGroups(page: Page): Promise<void> {
 export async function pickChange(page: Page, name: string): Promise<void> {
   // The column only exists in the Sessions tab, and that is where the pick shows.
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
+  // OpenSpec workspaces open on OpenSpec Overview; these helpers drive the OpenSpec progress column.
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   await showChangeGroups(page);
   const group = changeGroup(page, name);
   await expect(group, `a group for change ${name}`).toHaveCount(1);

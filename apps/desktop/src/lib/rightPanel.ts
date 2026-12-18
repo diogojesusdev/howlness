@@ -17,18 +17,18 @@ export interface PanelLayout {
 }
 
 /**
- * The tabs to show, in order: OpenSpec progress first (an OpenSpec workspace), then the change graph (the same change
- * drawn as a branch per code repo, tried out beside the progress column before it replaces any of it), the session
- * artifacts after them. The artifacts tab is always there: it is where a session's work shows up, and a panel that
- * appears only once something was published leaves the user without the one place that would explain it.
+ * The tabs to show, in order: OpenSpec Overview first (an OpenSpec workspace: the same change drawn as a branch per
+ * code repo), then the OpenSpec progress column, the session artifacts after them. The artifacts tab is always there:
+ * it is where a session's work shows up, and a panel that appears only once something was published leaves the user
+ * without the one place that would explain it.
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  return layout.openspec ? ['openspec', 'graph', 'artifacts'] : ['artifacts'];
+  return layout.openspec ? ['graph', 'openspec', 'artifacts'] : ['artifacts'];
 }
 
-/** The tab shown when this workspace has none picked: OpenSpec progress, else the only one there is. */
+/** The tab shown when this workspace has none picked: OpenSpec Overview, else the first one there is. */
 export function defaultTab(tabs: PanelTab[]): PanelTab | null {
-  return tabs.includes('openspec') ? 'openspec' : tabs[0] ?? null;
+  return tabs.includes('graph') ? 'graph' : tabs.includes('openspec') ? 'openspec' : tabs[0] ?? null;
 }
 
 /**

@@ -122,6 +122,7 @@ test('Code asks the proposal for repos, and merges what REPOS.md names with it',
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await openScope(page, path.basename(root));
   // The column still shows the change, though Propose has not written its proposal.
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel.locator('.os-change-title')).toHaveText('harden-auth', { timeout: 30_000 });
   const code = panel.getByRole('region', { name: 'Code', exact: true });
@@ -214,6 +215,8 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await expect(filesTab(page)).toBeVisible();
   await expect(page.locator('.hz-scope', { hasText: 'openspec-fixture-store' }).locator('.hz-os-badge')).toBeVisible();
   await openScope(page, 'openspec-fixture-store');
+  await expect(page.getByRole('tab', { name: 'OpenSpec Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   await expect(openspecTab(page)).toBeVisible();
@@ -273,6 +276,7 @@ test('the rail gives every open change its own group, and "New change…" in the
   await addScope(stagesDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, path.basename(stagesDir));
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   // The old Change row, its dropdown and the column's own picker are gone: the rail's groups are the way to a change.
@@ -343,6 +347,7 @@ test('the Sessions tab of a store has the OpenSpec progress column: progress, ta
   const views = page.getByRole('navigation', { name: 'Scope views' });
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
 
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   await pickChange(page, 'harden-auth');
@@ -489,6 +494,7 @@ test('the OpenSpec progress column shows a change\'s target repos: branch, Prepa
   };
   await pickRepoChange();
 
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = page.getByRole('tabpanel', { name: 'OpenSpec progress', exact: true });
   const repos = panel.getByRole('region', { name: 'Repos' });
   // The branch and the pull request chips are in the top bar and Source control, not here.

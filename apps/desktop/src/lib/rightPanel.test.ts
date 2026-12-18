@@ -21,12 +21,14 @@ beforeEach(() => {
 });
 
 describe('the tabs of the side panel', () => {
-  it('are OpenSpec progress first, the change graph next and the session artifacts last, the artifacts always', () => {
-    expect(panelTabs({ openspec: true })).toEqual(['openspec', 'graph', 'artifacts']);
+  it('are OpenSpec Overview first, OpenSpec progress next and the session artifacts last, the artifacts always', () => {
+    expect(panelTabs({ openspec: true })).toEqual(['graph', 'openspec', 'artifacts']);
     expect(panelTabs({ openspec: false })).toEqual(['artifacts']);
   });
 
-  it('default to OpenSpec progress in an OpenSpec workspace, and to the artifacts elsewhere', () => {
+  it('default to OpenSpec Overview in an OpenSpec workspace, and to the artifacts elsewhere', () => {
+    expect(defaultTab(['graph', 'openspec', 'artifacts'])).toBe('graph');
+    expect(defaultTab(['graph', 'artifacts'])).toBe('graph');
     expect(defaultTab(['openspec', 'artifacts'])).toBe('openspec');
     expect(defaultTab(['openspec'])).toBe('openspec');
     expect(defaultTab(['artifacts'])).toBe('artifacts');
@@ -34,13 +36,15 @@ describe('the tabs of the side panel', () => {
   });
 
   it('show the tab the user picked here while it still exists', () => {
-    expect(resolveTab(['openspec', 'artifacts'], 'artifacts')).toBe('artifacts');
+    expect(resolveTab(['graph', 'openspec', 'artifacts'], 'openspec')).toBe('openspec');
+    expect(resolveTab(['graph', 'openspec', 'artifacts'], 'artifacts')).toBe('artifacts');
   });
 
   it('fall back to the default when the picked tab is gone: the artifact deleted, another workspace', () => {
     expect(resolveTab(['openspec'], 'artifacts')).toBe('openspec');
     expect(resolveTab(['artifacts'], 'openspec')).toBe('artifacts');
-    expect(resolveTab(['openspec', 'artifacts'], null)).toBe('openspec');
+    expect(resolveTab(['graph', 'openspec', 'artifacts'], null)).toBe('graph');
+    expect(resolveTab(['graph', 'openspec', 'artifacts'], 'missing' as never)).toBe('graph');
   });
 
   it('leave no tab at all when the panel has nothing to show', () => {

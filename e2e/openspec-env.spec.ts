@@ -162,6 +162,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-env-store');
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec progress', exact: true });
   await expect(panel).toContainText('Harden authentication');
 

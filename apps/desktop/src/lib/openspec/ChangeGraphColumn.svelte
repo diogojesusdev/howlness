@@ -33,7 +33,7 @@ import { codeRepoName, repoBaseName, shortRepoNames } from './repoGroups';
 import './openspec.css';
 
 /**
- * The Change graph tab of the side panel: a change drawn as a git graph (one branch per code repo, the same steps on
+ * The OpenSpec Overview tab of the side panel: a change drawn as a git graph (one branch per code repo, the same steps on
  * every branch), meant to take over from OpenSpec progress with everything it does. On top are the change's title, the
  * OpenSpec artifacts, and up to four ranked Next suggestions in short buttons; their reasons and warnings unfold in
  * place from one compact "Why?" trigger. Each repo's own Code row is the heading of its branch, with its Local Env and

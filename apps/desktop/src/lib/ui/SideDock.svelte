@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * The one column on the right of the chat, holding the side panel (`components/RightPanel.svelte`: one `TabDockPanel`
- * switching between OpenSpec progress and Session artifacts) instead of one column per subject.
+ * switching between OpenSpec Overview, OpenSpec progress and Session artifacts) instead of one column per subject.
  * While the panel is open the column has a resizable width (remembered); collapsed, the column shrinks to a thin strip
  * whose whole length expands it again. It can still hold several panels stacked top to bottom, so more than one of
  * them shares that width and height.

@@ -181,6 +181,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   // live session has no group of its own (c5703232), so that screen is reached the way the app still can: the column
   // remembers the folder's last pick, and says the change is archived.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   // The rail fills its groups once it has read openspec/; wait for that instead of reading it mid-load.
@@ -254,6 +255,7 @@ test('the main screens still fit a small window', async ({ page }) => {
   await sane(page, 'small · home');
   await openScope(page, storeName);
   await views(page).getByRole('button', { name: 'Sessions' }).click();
+  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');

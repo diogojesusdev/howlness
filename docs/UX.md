@@ -72,20 +72,22 @@ the thing being read get emphasis.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
-- **A drawn progress shows every step, done or not.** In a graph or timeline (the Change graph), each step is a dot
+- **OpenSpec workspaces open on OpenSpec Overview.** The side panel's first tab is OpenSpec Overview (the change
+  graph), left of OpenSpec progress; a tab the user explicitly picked stays selected for that workspace.
+- **A drawn progress shows every step, done or not.** In a graph or timeline (OpenSpec Overview), each step is a dot
   with its label beside it, on its own line: a step that has not happened yet is a hollow dot, never left out, and
   parallel lines (one per code repo) have the same steps in the same columns so they can be compared at a glance.
-- **A step's trouble is visible before hover or click.** In the Change graph, missing, stale, failed or blocked work
+- **A step's trouble is visible before hover or click.** In OpenSpec Overview, missing, stale, failed or blocked work
   puts one compact mark above the step's dot: code checks summarize the checks that need attention in Checks' own
   glyphs (○ not run, ↻ out of date, ✗ failed), and a pull request marks a conflict, a change request, being behind its
   base (N behind), open comments, a draft or its approvals. The hover text names every check or blocker and picking the step
   opens its panel; the badge shares the step's hit area and is not a second control.
-- **A repo lane is one visual group.** In the Change graph, its Code row, controls, branch and every step share one
+- **A repo lane is one visual group.** In OpenSpec Overview, its Code row, controls, branch and every step share one
   subtly hue-tinted band; the shared trunk steps stay outside, so it is clear at rest what belongs to that repo.
-- **Next suggestions stay compact.** In the Change graph the artifacts row sits between the title and up to four ranked
+- **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked
   Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
   floating panel over the graph.
-- **Both environments of a repo sit in its lane box, not behind a switch.** The Change graph shows a repo's Local Env
+- **Both environments of a repo sit in its lane box, not behind a switch.** OpenSpec Overview shows a repo's Local Env
   and K8S Env rows at once (service dots and names, a runbook per environment); no environment switch hides one there.
   Starting or stopping a service asks in a small popover that names the service and shows the env.json command it runs:
   the popover is the confirmation. The env-wide switch and Start all stay in the OpenSpec progress column, and adding a
@@ -126,7 +128,7 @@ the thing being read get emphasis.
 - **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
   backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.
 - **A panel with the room lists its actions; ⋯ is for limited room.** Where a surface has the space (a step's panel
-  under the Change graph, a details pane, a settings section), its actions are visible buttons that say what happens,
+  under OpenSpec Overview, a details pane, a settings section), its actions are visible buttons that say what happens,
   and an action that cannot run yet stays listed with the whole sentence saying why beside it. Keep a `⋯` menu for rare
   secondary actions or a place too narrow to hold them, never for a panel's main actions (or its only one), and never
   offer the same action both as a button and in the menu.

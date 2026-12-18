@@ -20,7 +20,7 @@ import { lastSeen, remember } from './lastSeen';
 import { changeOf } from './changeOf';
 
 /**
- * MAI Workstation's "OpenSpec progress" view: the body of the side panel's first tab, on the right of the chat in an
+ * MAI Workstation's "OpenSpec progress" view: the body of the side panel's second tab, on the right of the chat in an
  * OpenSpec folder's Sessions tab. Everything about the change at once, no tabs of its own: the change's files folded
  * in one row at the top, then the step rail with Next and the task bar, a Checks row, and a Code row (per repo: its
  * checkout, environment and what its pull request asks).

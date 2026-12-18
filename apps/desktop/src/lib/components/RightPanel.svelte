@@ -1,9 +1,9 @@
 <script lang="ts">
 /**
- * The side panel on the right of the chat: one panel, a tab per view. OpenSpec progress and the Change graph (an
- * OpenSpec workspace: the same change, the graph drawn beside the progress column while it is tried out) and Session
- * artifacts (a session that published something) are tabs of it, so one body shows at a time and a collapsed panel is
- * one strip instead of one strip per subject.
+ * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
+ * same change drawn as a graph, the first tab and the default), OpenSpec progress and Session artifacts (a session that
+ * published something) are tabs of it, so one body shows at a time and a collapsed panel is one strip instead of one
+ * strip per subject.
  *
  * The panel exists only when there is something in it: no tab, no sidebar (the chat takes the width back). Both bodies
  * stay mounted (the inactive one is hidden), so switching tabs keeps the change overview and the artifact reader as
@@ -171,10 +171,10 @@ function seenNow(artifact: RepoArtifact): void {
   </span>
 {/snippet}
 {#snippet body(tabId: string)}
-  {#if tabId === 'openspec'}
-    <ChangeProgressColumn {scopeId} />
-  {:else if tabId === 'graph'}
+  {#if tabId === 'graph'}
     <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
+  {:else if tabId === 'openspec'}
+    <ChangeProgressColumn {scopeId} />
   {:else}
     <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={open && active === 'artifacts'} onSeen={seenNow} />
   {/if}
@@ -183,7 +183,7 @@ function seenNow(artifact: RepoArtifact): void {
 {#if active}
   <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
-      ...(openspec ? [{ id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }, { id: 'graph', title: 'Change graph' }] : []),
+      ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview' }, { id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }] : []),
       { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },
     ]}
     {edge} {body} />
