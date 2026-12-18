@@ -1,3 +1,5 @@
+import type { DeployWorkflow, WorkflowInput } from '@howlness/protocol';
+
 /** The glyph of the deploy-mode control: a checkbox, ticked when the repo deploys on push and empty for a manual deploy. */
 export function deployControlIcon(deploysOnPush: boolean): 'square-check' | 'square' {
   return deploysOnPush ? 'square-check' : 'square';
@@ -18,4 +20,52 @@ export function deployControlTip(name: string, deploysOnPush: boolean): string {
 /** Whether the row offers "Mark deployed" beside the mode control. */
 export function showsMarkDeployed(repo: { target?: unknown; deploysOnPush?: boolean; manualDeployPending?: boolean }): boolean {
   return !!repo.target && !repo.deploysOnPush && !!repo.manualDeployPending;
+}
+
+/** One input of a manual-deploy workflow as the popover's form holds it: label, type, its value and its options. */
+export interface DeployField {
+  name: string;
+  type: WorkflowInput['type'];
+  required: boolean;
+  /** The value sent: a boolean is "true" or "false", a choice one of its options. */
+  value: string;
+  options: string[];
+  hint: string | null;
+}
+
+/**
+ * The inputs form for a workflow: remembered values from the last run win over the workflow's defaults, which win over
+ * an empty value (a boolean starts at `false`, a choice at its first option). Everything stays editable.
+ */
+export function deployFields(workflow: Pick<DeployWorkflow, 'inputs'>, remembered: Record<string, string> | null | undefined): DeployField[] {
+  return workflow.inputs.map((input) => {
+    const saved = remembered && input.name in remembered ? String(remembered[input.name] ?? '') : null;
+    const fallback = input.default ?? (input.type === 'boolean' ? 'false' : input.type === 'choice' ? (input.options[0] ?? '') : '');
+    return {
+      name: input.name,
+      type: input.type,
+      required: input.required,
+      value: saved ?? fallback,
+      options: input.options,
+      hint: input.description,
+    };
+  });
+}
+
+/** What is sent to GitHub (every input a string, a boolean `true`/`false`) and which required inputs are still empty. */
+export function deployInputs(fields: DeployField[]): { inputs: Record<string, string>; missing: string[] } {
+  const inputs: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const field of fields) {
+    const value = field.type === 'boolean' ? (field.value === 'true' ? 'true' : 'false') : field.value;
+    inputs[field.name] = value;
+    if (field.required && !value.trim()) missing.push(field.name);
+  }
+  return { inputs, missing };
+}
+
+/** The status word of a dispatched run, as the popover shows it. */
+export function deployRunText(run: { status: string; conclusion: string | null }): string {
+  if (run.status !== 'completed') return run.status === 'queued' || run.status === 'waiting' || run.status === 'pending' ? 'Queued…' : 'Running…';
+  return run.conclusion === 'success' ? 'Deployed' : run.conclusion ? `Failed (${run.conclusion})` : 'Finished';
 }

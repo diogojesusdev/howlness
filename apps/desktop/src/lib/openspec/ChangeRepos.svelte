@@ -31,6 +31,7 @@ import './parity-env.css';
 import type { CodeFocus } from './codeFocus';
 import { lastSeen, remember } from './lastSeen';
 import { deployControlIcon, deployControlLabel, deployControlTip, showsMarkDeployed } from './deployControl';
+import DeployPopover from './DeployPopover.svelte';
 
 /**
  * The Code row of the OpenSpec Overview (and of the hidden progress column), per repo: the change's branch,
@@ -551,11 +552,17 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               <IconButton immediate quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
             {/if}
             {#if target.target}
-              <Button immediate quiet size="sm" icon={deployControlIcon(!!target.deploysOnPush)} pressed={!!target.deploysOnPush} class="os-deploy-toggle"
-                title={deployControlTip(nameOf(target), !!target.deploysOnPush)}
-                disabled={!!busy} onclick={() => void toggleDeploy(target)}>
-                {deployControlLabel(!!target.deploysOnPush)}
-              </Button>
+              {#if !target.deploysOnPush && target.host && target.repo}
+                <!-- Manual deploy: the checkbox opens the workflow GitHub would dispatch; its other state is one press away inside. -->
+                <DeployPopover {scopeId} {change} {target} name={nameOf(target)} branch={repos?.branch ?? ''} disabled={!!busy}
+                  onToggle={() => void toggleDeploy(target)} onDeployed={() => load(change)} />
+              {:else}
+                <Button immediate quiet size="sm" icon={deployControlIcon(!!target.deploysOnPush)} pressed={!!target.deploysOnPush} class="os-deploy-toggle"
+                  title={deployControlTip(nameOf(target), !!target.deploysOnPush)}
+                  disabled={!!busy} onclick={() => void toggleDeploy(target)}>
+                  {deployControlLabel(!!target.deploysOnPush)}
+                </Button>
+              {/if}
               {#if showsMarkDeployed(target)}
                 <Button immediate size="sm" icon="check" busy={busy === `deployed:${target.name}`} disabled={!!busy}
                   title={`Mark ${nameOf(target)} as deployed after pushing its latest work; a newer push goes out of date again`}

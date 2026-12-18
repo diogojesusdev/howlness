@@ -63,6 +63,8 @@ function sources(options: { report?: NextStepSources['report'] } = {}) {
       deployTargets: () => [{ kind: 'folder', path: 'C:/code/fixture-app' }],
       resolve: async () => ({ repos: [{ name: 'fixture-app', repo: 'acme/fixture-app', deploysOnPush: true }] }),
       manualDeploys: () => ({}),
+      deployWorkflows: () => ({}),
+      setDeployWorkflow: () => undefined as never,
     } as unknown as NextStepSources['repos'],
     clusterLinks: { lastLinkedAt: () => T('10:00') },
   };

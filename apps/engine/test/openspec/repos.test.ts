@@ -86,6 +86,8 @@ function memorySettings(): RepoSettings & { all: (scopeId: string) => { changeRe
       else delete map[key];
     },
     manualDeploys: (scopeId, change) => manual.get(scopeId)?.[change] ?? {},
+    deployWorkflows: () => ({}),
+    setDeployWorkflow: () => undefined as never,
     setManualDeploy: (scopeId, change, target, headAt, deployed) => {
       const all = manual.get(scopeId) ?? {};
       manual.set(scopeId, all);

@@ -5,6 +5,8 @@ import type {
   ChangeRepos,
   ChecksReport,
   ChecksRunResult,
+  DeployRun,
+  DeployWorkflow,
   EngineEvent,
   OpenSpecConfigPatch,
   OpenSpecConfigPayload,
@@ -318,6 +320,26 @@ export async function saveDeployOnPush(scopeId: string, change: string, target: 
 /** Marks or clears a change's repo as manually deployed (covers the branch head pushed now). */
 export async function saveManualDeploy(scopeId: string, change: string, target: RepoTarget, deployed: boolean): Promise<ChangeRepos> {
   return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/deployed`, { target, deployed });
+}
+
+/** The repo's GitHub Actions workflows that can be dispatched by hand, with their inputs; `reason` says why none can be listed. */
+export function fetchDeployWorkflows(scopeId: string, change: string, name: string): Promise<{ workflows: DeployWorkflow[]; reason: string | null }> {
+  return api.get<{ workflows: DeployWorkflow[]; reason: string | null }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/workflows?name=${encodeURIComponent(name)}`);
+}
+
+/** Remembers (or clears, with null) the manual-deploy workflow and the inputs last given for one repo of a change. */
+export function saveDeployWorkflow(scopeId: string, change: string, name: string, workflow: string | null, inputs: Record<string, string> = {}): Promise<ChangeRepos> {
+  return api.put<ChangeRepos>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/deploy-workflow`, { name, workflow, inputs });
+}
+
+/** Starts the manual-deploy workflow on the change's branch; the run id (when GitHub reports it) is followed by its status. */
+export function runDeployWorkflow(scopeId: string, change: string, name: string, workflow: string, inputs: Record<string, string>): Promise<{ runId: number | null; url: string | null; ref: string }> {
+  return api.post<{ runId: number | null; url: string | null; ref: string }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/deploy-run`, { name, workflow, inputs });
+}
+
+/** One run of the manual-deploy workflow: its status, conclusion and GitHub address. */
+export function fetchDeployRun(scopeId: string, change: string, name: string, runId: number): Promise<DeployRun> {
+  return api.get<DeployRun>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/deploy-run/${runId}?name=${encodeURIComponent(name)}`);
 }
 
 /** The pull requests the change depends on, with their state; `fresh` skips the engine's short cache (the refresh button). */

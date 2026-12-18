@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { scopeStageSettingsFor, setScopeStageSettings, type BackendId, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
+import { scopeStageSettingsFor, setScopeStageSettings, type BackendId, type DeployWorkflowChoice, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
@@ -62,6 +62,30 @@ function sanitizeManualDeploys(value: unknown): Record<string, Record<string, nu
   return out;
 }
 
+/** The remembered manual-deploy workflow per change and repo target key: its path or id, and the last inputs given. */
+function sanitizeDeployWorkflows(value: unknown): Record<string, Record<string, DeployWorkflowChoice>> {
+  const out: Record<string, Record<string, DeployWorkflowChoice>> = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [change, choices] of Object.entries(value as Record<string, unknown>)) {
+    if (!CHANGE_NAME.test(change) || !choices || typeof choices !== 'object' || Array.isArray(choices)) continue;
+    const kept: Record<string, DeployWorkflowChoice> = {};
+    for (const [key, choice] of Object.entries(choices as Record<string, unknown>)) {
+      if (key.length > 400 || !choice || typeof choice !== 'object' || Array.isArray(choice)) continue;
+      const { workflow, inputs } = choice as Record<string, unknown>;
+      if (typeof workflow !== 'string' || !workflow || workflow.length > 300) continue;
+      const values: Record<string, string> = {};
+      if (inputs && typeof inputs === 'object' && !Array.isArray(inputs)) {
+        for (const [name, input] of Object.entries(inputs as Record<string, unknown>)) {
+          if (name.length <= 120 && (typeof input === 'string' || typeof input === 'number' || typeof input === 'boolean')) values[name] = String(input);
+        }
+      }
+      kept[key] = { workflow, inputs: values };
+    }
+    if (Object.keys(kept).length) out[change] = kept;
+  }
+  return out;
+}
+
 /** Repos flagged as deploying on push, by target key: only target keys with a true value. */
 function sanitizeDeployOnPush(value: unknown): Record<string, boolean> {
   const out: Record<string, boolean> = {};
@@ -107,6 +131,7 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
   const relatedPrs = sanitizeRelatedPrs(raw.relatedPrs);
   const deployOnPush = sanitizeDeployOnPush(raw.deployOnPush);
   const manualDeploys = sanitizeManualDeploys(raw.manualDeploys);
+  const deployWorkflows = sanitizeDeployWorkflows(raw.deployWorkflows);
   return {
     reviewOverrides: [...new Set(overrides)],
     checkOrder: [...new Set(order)].slice(0, 50),
@@ -115,6 +140,7 @@ export function sanitizeScopeSettings(value: unknown): OpenSpecScopeSettings {
     agentRepos: sanitizeAgentRepos(raw.agentRepos),
     ...(Object.keys(deployOnPush).length ? { deployOnPush } : {}),
     ...(Object.keys(manualDeploys).length ? { manualDeploys } : {}),
+    ...(Object.keys(deployWorkflows).length ? { deployWorkflows } : {}),
     ...(Object.keys(relatedPrs).length ? { relatedPrs } : {}),
     ...(Object.keys(stageSettings).length ? { stageSettings } : {}),
     ...(Object.keys(stageSettingsByBackend).length ? { stageSettingsByBackend } : {}),
@@ -415,6 +441,27 @@ export class OpenSpecState {
     if (Object.keys(marks).length) all[change] = marks;
     else delete all[change];
     return this.#save(scopeId, { ...rest, ...(Object.keys(all).length ? { manualDeploys: all } : {}) });
+  }
+
+  /** The manual-deploy workflow remembered for each repo target of one change (its path or id, and the last inputs). */
+  deployWorkflows(scopeId: string, change: string): Record<string, DeployWorkflowChoice> {
+    return this.get(scopeId).deployWorkflows?.[change] ?? {};
+  }
+
+  /** Remembers (or clears) the workflow and inputs a repo of one change deploys with manually. */
+  setDeployWorkflow(scopeId: string, change: string, target: RepoTarget, choice: DeployWorkflowChoice | null): OpenSpecScopeSettings {
+    if (!CHANGE_NAME.test(change)) throw fail(`Invalid change name: ${change}`);
+    const key = repoTargetKey(target);
+    const current = this.get(scopeId);
+    const { deployWorkflows: old, ...rest } = current;
+    const all = { ...(old ?? {}) };
+    const choices = { ...(all[change] ?? {}) };
+    const clean = choice ? sanitizeDeployWorkflows({ [change]: { [key]: choice } })[change] ?? {} : {};
+    if (clean[key]) choices[key] = clean[key]!;
+    else delete choices[key];
+    if (Object.keys(choices).length) all[change] = choices;
+    else delete all[change];
+    return this.#save(scopeId, { ...rest, ...(Object.keys(all).length ? { deployWorkflows: all } : {}) });
   }
 
   /** The other pull requests a change tracks (the sidebar's Related PRs). */

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { MAX_CHANGE_REPOS } from '@howlness/protocol';
 import type {
-  ChangeRepos, PrepareReposResult, PullRequest, RepoTarget, Scope, TargetRepo,
+  ChangeRepos, DeployWorkflowChoice, PrepareReposResult, PullRequest, RepoTarget, Scope, TargetRepo,
 } from '@howlness/protocol';
 import { exec } from '../../exec.js';
 import { detectDefaultBranch, remoteRepo } from '../../git.js';
@@ -298,6 +298,9 @@ export interface RepoSettings {
   setDeployOnPush(scopeId: string, target: RepoTarget, on: boolean): unknown;
   /** One change's manual deploy marks, by repo target key (the pushed head time each covers). */
   manualDeploys(scopeId: string, change: string): Record<string, number>;
+  /** The manual-deploy workflow and last inputs remembered per repo target of one change. */
+  deployWorkflows(scopeId: string, change: string): Record<string, DeployWorkflowChoice>;
+  setDeployWorkflow(scopeId: string, change: string, target: RepoTarget, choice: DeployWorkflowChoice | null): unknown;
   setManualDeploy(scopeId: string, change: string, target: RepoTarget, headAt: number | null, deployed: boolean): unknown;
 }
 
@@ -452,6 +455,24 @@ export class TargetRepos {
   /** The manual deploy marks of one change, by repo target key. */
   manualDeploys(scope: Scope, change: string): Record<string, number> {
     return this.#deps.settings.manualDeploys(scope.id, change);
+  }
+
+  /** Remembers (or clears, with null) the manual-deploy workflow and inputs of one repo of a change. */
+  async setDeployWorkflow(scope: Scope, root: string, change: ChangeRef, name: unknown, workflow: unknown, inputs: unknown): Promise<ChangeRepos> {
+    const resolved = await this.resolve(scope, root, change, { prs: false });
+    const row = resolved.repos.find((item) => item.name === name && item.target);
+    if (!row?.target) throw fail('That repo is not one of this change\'s repos.');
+    if (workflow === null || workflow === undefined || workflow === '') {
+      this.#deps.settings.setDeployWorkflow(scope.id, change.name, row.target, null);
+      return this.resolve(scope, root, change);
+    }
+    if (typeof workflow !== 'string') throw fail('workflow must be the workflow\'s path or id.');
+    const values: Record<string, string> = {};
+    if (inputs && typeof inputs === 'object' && !Array.isArray(inputs)) {
+      for (const [key, value] of Object.entries(inputs as Record<string, unknown>)) if (value !== undefined && value !== null) values[key] = String(value);
+    }
+    this.#deps.settings.setDeployWorkflow(scope.id, change.name, row.target, { workflow, inputs: values });
+    return this.resolve(scope, root, change);
   }
 
   /**
@@ -610,11 +631,13 @@ export class TargetRepos {
     for (const target of repos) if (target.self) target.pr = storePr;
     const flags = this.#deps.settings.deployOnPush(scope.id);
     const marks = this.#deps.settings.manualDeploys(scope.id, change.name);
+    const workflows = this.#deps.settings.deployWorkflows(scope.id, change.name);
     const linkedAt = this.#deps.linkedAt?.(scope.id, change.name) ?? null;
     for (const target of repos) {
       if (!target.target) continue;
       const key = repoTargetKey(target.target);
       if (flags[key]) target.deploysOnPush = true;
+      target.deployWorkflow = workflows[key] ?? null;
       const marked = marks[key] ?? null;
       target.manualDeployedAt = target.deploysOnPush ? null : marked;
       target.manualDeployPending = !target.deploysOnPush && !!linkedAt && !!target.headAt && !!target.target
