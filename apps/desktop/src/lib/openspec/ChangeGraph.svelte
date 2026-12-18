@@ -185,11 +185,13 @@ const laneY = (index: number): number => {
 const bandLeft = $derived(x.review - 12);
 const bandWidth = $derived(x.dots[STEPS - 1]! + 44 - bandLeft);
 /**
- * With env rows the head fills the band's width, but never past what the panel can show unscrolled: in a narrow panel its
- * controls stay reachable without scrolling the drawing sideways (the steps still scroll, as they always did).
+ * With env rows the head fills the band's width, starting clear of the rightmost branch drop leg (so no leg cuts through
+ * the repo name or its env rows) and ending inside the band, but never past what the panel can show unscrolled: in a
+ * narrow panel its controls stay reachable without scrolling the drawing sideways (the steps still scroll, as they always
+ * did). Its background matches the band, hiding the bus and link lines behind it rather than drawing them across the rows.
  */
-const headLeft = $derived(envRows ? bandLeft + 6 : x.name - 8);
-const headWidth = $derived(envRows ? Math.min(bandWidth - 12, Math.max(HEAD_MIN_ENV, width - headLeft - 6)) : x.dots[STEPS - 1]! - x.name + 40);
+const headLeft = $derived(envRows ? leave(Math.max(graph.lanes.length - 1, 0)) + 3 : x.name - 8);
+const headWidth = $derived(envRows ? Math.min(bandLeft + bandWidth - 4 - headLeft, Math.max(HEAD_MIN_ENV, width - headLeft - 6)) : x.dots[STEPS - 1]! - x.name + 40);
 const selectedLane = $derived.by(() => {
   if (!selected.size) return -1;
   return graph.lanes.findIndex((lane) =>
@@ -446,7 +448,7 @@ const tipOf = nodeTip;
       {#if laneHead}
         <!-- With its env rows the head fills the band's width (both rows' controls need the room); the plain repo line hugs
              the branch start as before. -->
-        <div class="cg-lane-head" style:left={`${headLeft}px`} style:top={`${laneY(index) - headAbove}px`}
+        <div class="cg-lane-head" class:on={selectedLane === index} style:left={`${headLeft}px`} style:top={`${laneY(index) - headAbove}px`}
           style:width={`${headWidth}px`} style:--lane-hue={hue(index)}>
           {@render laneHead({ lane, index })}
         </div>
@@ -595,7 +597,8 @@ const tipOf = nodeTip;
   .cg-lane[aria-pressed="true"], .cg-track[aria-pressed="true"] { border-color: var(--primary); }
   /* A repo's real Code row sits in its band, so its name, state and controls read as part of the branch. The outer
      band carries the hue; the inner row drops its own spine to keep one marker per repo. */
-  .cg-lane-head { position: absolute; display: flex; justify-content: stretch; align-items: center; min-width: 0; }
+  .cg-lane-head { position: absolute; display: flex; justify-content: stretch; align-items: center; min-width: 0; background: color-mix(in srgb, var(--lane-hue) 6%, var(--surface)); }
+  .cg-lane-head.on { background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
   .cg-lane-head :global(.os-repo) { flex: 1 1 auto; min-width: 0; gap: 0; border-left-color: transparent; }
   .cg-lane-head :global(.os-repo-head .ws-env-repo-name) { color: var(--lane-hue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cg-lane-head :global(.os-repo-state) { flex: 0 0 auto; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
