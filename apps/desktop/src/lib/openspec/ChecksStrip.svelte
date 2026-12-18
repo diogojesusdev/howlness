@@ -7,7 +7,7 @@ import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol'
 import { store } from '../store.svelte';
 import CheckResultReader from './CheckResultReader.svelte';
 import { stageClass, stageIcon } from './stageStyle';
-import { fetchChecks, checkNames, liveState, onOpenSpecChanged, openStageDraft, runChecks, saveCheckPrefs } from './openspec.svelte';
+import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 
 /**
@@ -33,7 +33,6 @@ let ticked = $state<Record<string, boolean>>({});
 let running = $state(false);
 /** The check being cancelled: asked first, then deleting its sessions. */
 let cancel = $state<{ name: string; busy: boolean } | null>(null);
-/** "Edit prompt first": the one ticked check opens in the stage dialog. */
 /** The check whose result the reader shows, by name: what it wrote (a review file) or its session's answer. */
 let reading = $state<string | null>(null);
 const readingCheck = $derived(report?.checks.find((check) => check.name === reading) ?? null);
@@ -92,9 +91,6 @@ $effect(() => {
   ticked = Object.fromEntries(outdated.map((name) => [name, true]));
 });
 const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? null);
-/** Repos with changes that are in no commit: a review of them cannot be tied to a commit, and quality fixes mix in with them. */
-const uncommitted = $derived((report?.code ?? []).filter((place) => (place.dirty ?? 0) > 0));
-const uncommittedNote = $derived(uncommitted.map((place) => `${place.name}: ${place.dirty} uncommitted file${place.dirty === 1 ? '' : 's'}`).join(', '));
 const applyAction = $derived(detail.actions.find((action) => action.name === 'Apply') ?? null);
 /** Checks are hidden until Apply has completed at least one run, or the tasks are all done (Apply may have run outside howlness). */
 const applyRan = $derived(
@@ -248,22 +244,11 @@ async function run() {
           <Button class="ws-checks-go" disabled={running} title={`Creates ${picked.length} separate session${picked.length === 1 ? '' : 's'} (${picked.join(' → ')}), one after the other, top to bottom: the checks never run side by side`} onclick={() => void run()}>
             {#if running}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}{running ? 'Starting…' : `Run ${picked.length} check${picked.length === 1 ? '' : 's'}`}
           </Button>
-          {#if picked.length === 1}
-            <Button size="sm" quiet title="Puts the stage's prompt in your composer to edit before it is sent" onclick={() => { void openStageDraft(scopeId, detail.id, picked[0]!).catch((failure) => store.toast('error', failure instanceof Error ? failure.message : String(failure))); ticked = {}; }}>Edit prompt first</Button>
-          {/if}
           <Button size="sm" quiet title="Clear the selection" onclick={() => (ticked = {})}>Clear</Button>
         {:else}
           <span class="ws-faint small">Select the checks to run again</span>
         {/if}
       </div>
-      {#if picked.length > 0 && uncommitted.length}
-        <!-- Never a block: Code quality leaves its fixes uncommitted on purpose, and the review after it reads them. -->
-        <div class="os-banner warn small" role="status"
-          title={uncommitted.map((place) => `${place.name}: ${(place.dirtyFiles ?? []).join(', ')}${(place.dirty ?? 0) > (place.dirtyFiles ?? []).length ? ', …' : ''}`).join('\n')}>
-          <Icon name="triangle-alert" size={12} />
-          <span><strong>{uncommittedNote}.</strong> A review of them is tied to no commit, and quality fixes will mix with them in git. Commit first to keep them apart.</span>
-        </div>
-      {/if}
       {#if codeNote}<span class="ws-faint small" title={codeNote}>{codeNote}</span>{/if}
     </div>
   </div>

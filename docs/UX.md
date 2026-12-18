@@ -143,7 +143,8 @@ the thing being read get emphasis.
   dialog only for something that needs the whole screen (a diff, all PR comments) or a destructive confirmation.
 - **A prompt that starts a session is edited in that session's composer, never in a modal.** The engine composes it,
   the composer holds it, and the user edits and sends it there; a dialog that exists only to edit the prompt is a
-  second composer. A check or stage that offers "Edit prompt first" opens the draft composer, not a form.
+  second composer. A stage that offers "Edit prompt first" opens the draft composer, not a form. A code check runs
+  as a configured check (its ticked chip), never through a composer draft.
 - **The files of one folder share one modal.** A runbook and the env.json it describes are the same folder's files: the
   overlay carries a quiet two-part switch (Runbook | env.json) beside its subtitle, shows the chosen file in the same
   editable body with its own Save and its own unsaved state, and keeps the other file's draft while you look, asking
