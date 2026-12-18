@@ -8,8 +8,9 @@ import { laneHue, linkId, nodeTip, repoId, REPO_STEPS, STATE_WORD, TRACK_ID, TRU
  * branch with the same dots in the same columns, all merging back into Sync and Archive on the right. Lines and dots
  * are SVG; each dot and its label is one button laid over it, so the whole step is the click target and the label can
  * be cut with an ellipsis like everywhere else. A repo's name, the line drawn between two linked branches and a related
- * pull request can be picked too. The picked item gets an amber square and a dashed amber guide down to the bottom of
- * the drawing, and `anchor` says where it is across, so the step panel under the graph can point at it.
+ * pull request can be picked too. A picked step gets a larger dot with a soft primary halo, and its sibling steps in
+ * the same lane dim slightly until picked or hovered; a picked link keeps its quiet outline, and a dashed guide runs
+ * down to the bottom of the drawing. `anchor` says where the pick is across, so the step panel can point at it.
  *
  * Each repo's Code row, branch, and steps share a softly tinted, hue-edged band, so a lane reads as one repo's
  * cluster rather than a line of dots below a heading. The trunk stays outside the bands. It uses the width it gets:
@@ -45,6 +46,8 @@ const laneLabel = (name: string): string => labelOf?.(name) ?? name;
 
 let width = $state(0);
 let scrolled = $state(0);
+/** The step under the pointer or keyboard focus, so a dimmed sibling dot comes back to full strength with its label. */
+let hovered = $state<string | null>(null);
 
 /** Propose's label starts at its dot and Archive's ends at it, so the edges need little room. */
 const PAD = 10;
@@ -200,16 +203,23 @@ const links = $derived.by(() => {
   return out;
 });
 
-type Placed = { node: GraphNode; cx: number; cy: number; above: boolean; hue: string };
+type Placed = { node: GraphNode; cx: number; cy: number; above: boolean; hue: string; group: string };
 const placed = $derived.by(() => {
   const out: Placed[] = [
-    { node: graph.start[0]!, cx: x.propose, cy: TRUNK_Y, above: true, hue: TRUNK_HUE },
-    { node: graph.start[1]!, cx: x.review, cy: TRUNK_Y, above: true, hue: TRUNK_HUE },
-    { node: graph.end[0]!, cx: x.sync, cy: TRUNK_Y, above: true, hue: TRUNK_HUE },
-    { node: graph.end[1]!, cx: x.archive, cy: TRUNK_Y, above: true, hue: TRUNK_HUE },
+    { node: graph.start[0]!, cx: x.propose, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
+    { node: graph.start[1]!, cx: x.review, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
+    { node: graph.end[0]!, cx: x.sync, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
+    { node: graph.end[1]!, cx: x.archive, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
   ];
-  graph.lanes.forEach((lane, index) => lane.nodes.forEach((item, step) => out.push({ node: item, cx: x.dots[step]!, cy: laneY(index), above: false, hue: hue(index) })));
+  graph.lanes.forEach((lane, index) => lane.nodes.forEach((item, step) => out.push({ node: item, cx: x.dots[step]!, cy: laneY(index), above: false, hue: hue(index), group: lane.name })));
   return out;
+});
+
+/** A lane (or the trunk) with a picked step dims its other steps slightly, so the pick stands out. */
+const dimmedGroups = $derived.by(() => {
+  const groups = new Set<string>();
+  for (const item of placed) if (selected.has(item.node.id)) groups.add(item.group);
+  return groups;
 });
 
 /** What hovering a dot says; Apply also lists the code checks nested in it, one per line. */
@@ -257,8 +267,9 @@ const tipOf = nodeTip;
         {@const back = rise(graph.lanes.length + index)}
         <!-- Another repo's pull request: no branch of this change, so a thin dashed lane with its one dot, rising into Sync. -->
         <path class="cg-related" d={`M${out} ${TRUNK_Y}V${y - 6}Q${out} ${y} ${out + 6} ${y}H${back - 6}Q${back} ${y} ${back} ${y - 6}V${TRUNK_Y}`} />
-        <circle class={`cg-dot ${pr.state}`} cx={x.dots[PR]} cy={y} r={pr.state === 'current' ? 5 : 4.5} style:--hue="var(--muted)" />
-        {#if selected.has(pr.id)}<rect class="cg-sel" x={x.dots[PR]! - 8} y={y - 8} width="16" height="16" />{/if}
+        {@const on = selected.has(pr.id)}
+        {#if on}<circle class="cg-halo" cx={x.dots[PR]} cy={y} r="10.5" />{/if}
+        <circle class={`cg-dot ${pr.state}`} class:selected={on} cx={x.dots[PR]} cy={y} r={on ? 6.5 : pr.state === 'current' ? 5 : 4.5} style:--hue="var(--muted)" />
       {/each}
       {#each links as link (link.id)}
         <path class="cg-link" d={`M${link.x} ${link.from}V${link.to}`} />
@@ -268,9 +279,12 @@ const tipOf = nodeTip;
       {/each}
       {#if point}<path class="cg-guide" d={`M${point.x} ${point.y}V${height}`} />{/if}
       {#each placed as item (item.node.id)}
+        {@const on = selected.has(item.node.id)}
+        {@const dim = dimmedGroups.has(item.group) && !on}
         {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r="8" />{/if}
-        <circle class={`cg-dot ${item.node.state}`} cx={item.cx} cy={item.cy} r={item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
-        {#if selected.has(item.node.id)}<rect class="cg-sel" x={item.cx - 8} y={item.cy - 8} width="16" height="16" />{/if}
+        {#if on}<circle class="cg-halo" cx={item.cx} cy={item.cy} r="10.5" />{/if}
+        <circle class={`cg-dot ${item.node.state}`} class:selected={on} class:dim={dim && hovered !== item.node.id}
+          cx={item.cx} cy={item.cy} r={on ? 6.5 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} style:--hue={item.hue} />
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
@@ -309,10 +323,14 @@ const tipOf = nodeTip;
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
-      <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected.has(item.node.id)}
+      <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above}
+        class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
+        aria-pressed={selected.has(item.node.id)}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
         style:top={`${item.above ? item.cy - 21 : item.cy - 20}px`} style:width={`${span}px`}
-        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}>
+        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}
+        onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
+        onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
         <span class="cg-label">{item.node.label}</span>
       </button>
       {#if item.node.badge}
@@ -359,6 +377,12 @@ const tipOf = nodeTip;
   .cg-dot.failed { fill: var(--error-bright); stroke: var(--error-bright); }
   .cg-dot.needs { stroke: var(--warn); stroke-width: 2; fill: color-mix(in srgb, var(--warn) 25%, var(--bg)); }
   .cg-sel { fill: none; stroke: var(--primary); stroke-width: 1.25; }
+  /* A picked step grows a soft primary halo and a wider stroke; its lane's other steps dim until hovered or picked. */
+  .cg-halo { fill: color-mix(in srgb, var(--primary) 18%, transparent); stroke: var(--primary); stroke-width: 1.25; }
+  .cg-dot.selected { stroke: var(--primary); stroke-width: 2; }
+  .cg-dot.dim { opacity: .5; }
+  .cg-step.dim { opacity: .58; }
+  .cg-step.dim:hover, .cg-step.dim:focus-visible { opacity: 1; }
   /* From the picked item down to the panel that zooms in on it. */
   .cg-guide { fill: none; stroke: var(--primary); stroke-width: 1; stroke-dasharray: 2 2; opacity: .7; }
   .cg-related { fill: none; stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 2 3; opacity: .7; }
