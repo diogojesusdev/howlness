@@ -18,12 +18,13 @@
 #root:has(.ws-page) .topbar-actions .btn { height: var(--ctl-md); padding-block: 0; }
 #root:has(.ws-page) .topbar-actions .icon-btn { width: var(--ctl-md); height: var(--ctl-md); }
 
-/* A button with a second, smaller line under its label: label first, then the quiet note (tokens only). The fixed
-   control height grows to fit the two lines. */
+/* A button with a second, smaller line under its label: label first, then the quiet note (tokens only). The note never
+   grows the button past a control height: it sits inside the md height ordinary buttons use, so a note-bearing button
+   and a one-line one beside it are the same height. */
 .ws-btn-stack { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; text-align: left; }
 .ws-btn-label { line-height: 1.15; }
 .ws-btn-note { font-size: .5625rem; line-height: 11px; color: var(--muted); opacity: .85; white-space: nowrap; }
-.btn:has(.ws-btn-note), .ws-btn-small:has(.ws-btn-note), .ws-btn-tiny:has(.ws-btn-note), .ws-btn-new:has(.ws-btn-note), .ws-btn-ghost:has(.ws-btn-note) { height: auto; min-height: var(--ctl-sm); padding-block: 2px; }
+.btn:has(.ws-btn-note), .ws-btn-small:has(.ws-btn-note), .ws-btn-tiny:has(.ws-btn-note), .ws-btn-new:has(.ws-btn-note), .ws-btn-ghost:has(.ws-btn-note) { height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; }
 
 /* Pull request chip: readable at rest, clear on hover and keyboard focus */
 button.os-pr-chip.hl-chip { color: #9fc3d6; background: color-mix(in srgb, var(--info) 14%, transparent); border-color: color-mix(in srgb, var(--info) 70%, transparent); font-weight: 600; }

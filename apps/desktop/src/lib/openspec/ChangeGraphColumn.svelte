@@ -635,7 +635,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                 <button type="button" class={`ws-next-btn os-next-btn ${working ? 'is-running' : ''}`} disabled={!!busy}
                   data-tip-immediate data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
                   {#if working}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if}
-                  {#if entry.scope === 'change'}<span class="cg-btn-stack"><span>{entry.label}</span><span class="cg-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else} {entry.label}{/if}
+                  {#if entry.scope === 'change'}<span class="ws-btn-stack"><span class="ws-btn-label">{entry.label}</span><span class="ws-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else}<span class="ws-btn-label">{entry.label}</span>{/if}
                 </button>
               {:else}
                 <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined}
@@ -745,9 +745,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-next-reason-list strong { margin-right: 4px; font-weight: 600; color: var(--text); }
   /* The step panel: the progress column's own parts in a frame whose amber top edge and pointer tie it to the picked item. */
   .cg-zoom { position: relative; display: grid; margin: 0 10px 10px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface-panel); }
-  /* An action that runs once for the whole change says so inside its button, on a second line: smaller and quieter. */
-  .cg-btn-stack { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
-  .cg-btn-note { font-size: .5625rem; line-height: 11px; color: var(--muted); opacity: .85; white-space: nowrap; }
+  /* An action that runs once for the whole change says so inside its button, on a second line: smaller and quieter (the
+     kit's own stack/note classes, so it is one implementation with the kit's Button and the Next row). */
   /* Inside a lane (the graph draws its box and its hue edge): no card of its own, and its own padding. */
   .cg-zoom.cg-inline { margin: 0; border: 0; background: transparent; }
   .cg-zoom.cg-inline .cg-zoom-body { padding: 2px 2px 4px; }
@@ -758,6 +757,14 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-zoom-body { display: grid; gap: 6px; min-width: 0; padding: 0 10px 10px; }
   .cg-text { margin: 0; font-size: 0.6875rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .cg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  /* One control height and one type size for every button of the row (the kit's md token): the primary lead, a
+     two-line "all repos" one and a plain one-liner (Quick archive) line up, whatever their variant or label. */
+  .cg-actions > button, .cg-actions > :global(button), .cg-actions > :global(a),
+  .cg-wait-row > :global(button) {
+    box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0;
+    font-size: 0.6875rem; line-height: 1.15; align-items: center; justify-content: center;
+  }
+  .cg-actions .ws-next-btn { padding: 0 8px; }
   /* What the step offers but cannot run yet: the action stays visible and the sentence beside it says why. */
   .cg-waiting { list-style: none; display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; }
   .cg-wait-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }

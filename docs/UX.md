@@ -110,6 +110,12 @@ the thing being read get emphasis.
   muted under the label — in a lane's detail and on the Next buttons — with the explanation in that line's tooltip. It
   is part of the button, never a tag floating beside it. A repo's own step (Commit, Push, PR, CI, Link, Merge) carries
   no note: it is that repo's alone.
+- **Buttons beside each other are one height and one type size.** Controls in a row — an action row, a Next row, a Checks
+  row, a confirmation — share the md control height (`--ctl-md`, 30px) and one font size, whatever their variant
+  (primary, danger, quiet), label length or second line: a `note` ("all repos") sits inside that height and never grows
+  its button past a one-line neighbour (`controls.css`: a note-bearing `Button` is the md height, never `auto`). Build
+  the row from the kit's `Button`; a row that needs the primary Next look matches that height and type size instead of
+  hand-rolling its own padding and line-height.
 - **A graph step's detail opens inside its own lane.** One detail per repo lane, under that lane's steps and bounded by
   its band (the lane grows, the lanes below move down with it); picking another step on the same repo replaces it,
   picking the same step again or the ✕ in its header closes it. A second repo's detail opens beside the first. The

@@ -264,7 +264,8 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-rail-text .ws-stage-name { flex: none; }
 .ws-rail-text .ws-stage-name { font-size: 13px; }
 .ws-next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ws-next-btn { padding: 4px 14px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+/* The primary Next look: the md control height like every button beside it, whichever row it sits in. */
+.ws-next-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: var(--ctl-md); min-height: var(--ctl-md); padding: 0 14px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--text); font: inherit; font-size: 13px; line-height: 1.15; font-weight: 600; cursor: pointer; }
 .ws-next-btn:hover:not(:disabled), .ws-next-btn[aria-pressed="true"]:not(:disabled) { background: color-mix(in srgb, var(--primary) 36%, transparent); }
 .ws-next-btn:disabled { opacity: .45; cursor: not-allowed; border-color: var(--border-strong); background: color-mix(in srgb, var(--neutral) 5%, transparent); }
 .ws-lock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-left: 4px; }
@@ -274,16 +275,19 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-check-item { display: inline-flex; align-items: center; gap: 4px; }
 .ws-check-move { display: inline-flex; gap: 2px; }
 .ws-check-cancel { display: inline-flex; align-items: center; gap: 4px; }
+.ws-check-cancel .ws-btn-tiny, .ws-check-cancel .ws-btn-danger { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 12px; }
 .ws-check-cancel-btn { padding: 0 6px; }
 .ws-check-cancel-btn:hover:not(:disabled) { color: #ff8a80; border-color: #ff8a80; }
 .ws-check-move .ws-btn-tiny { padding: 0 5px; font-size: 9px; }
 .ws-checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* Every button of the row is one md-height, one-size target: Run and Clear alike. */
+.ws-checks-actions .ws-btn-small, .ws-checks-actions .ws-btn-tiny { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 12px; }
 .ws-check-state { padding: 0 7px; border: 1px solid var(--border-strong); border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 16px; white-space: nowrap; }
 .ws-check-state.is-now { color: var(--bg); border-color: var(--primary); background: var(--primary); }
 .ws-check-state.is-wait { color: var(--muted); border-style: dashed; }
 .ws-check-item.is-queued .ws-run-bubble { opacity: .6; border-style: dashed; }
 /* A quiet outline in the accent colour, not a solid block: the strip's ticks are the loud part. */
-.ws-btn-small.ws-checks-go { min-height: 26px; padding: 3px 10px; font-size: 12px; font-weight: 500; color: var(--accent); border-color: color-mix(in srgb, var(--primary) 50%, transparent); background: transparent; }
+.ws-btn-small.ws-checks-go { padding: 0 10px; font-weight: 500; color: var(--accent); border-color: color-mix(in srgb, var(--primary) 50%, transparent); background: transparent; }
 .ws-btn-small.ws-checks-go:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 14%, transparent); border-color: var(--primary); color: var(--accent); }
 .ws-btn-small.ws-checks-go:disabled { opacity: .6; cursor: default; }
 .ws-run-bubble .ws-check-mark { margin-right: 5px; line-height: 1; }
