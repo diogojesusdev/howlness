@@ -188,9 +188,6 @@ const codeActions = $derived.by((): CodeAction[] => {
   // In the graph both environments are on show, so the cluster jobs are offered whenever they apply, not by a mode.
   if (!repos || locked || (!embedded && mode !== 'feature')) return [];
   const out: CodeAction[] = [];
-  if (featureEnv && envStatus?.manifest && envStatus.services.length >= 2) {
-    out.push({ key: 'link', tip: 'Link services', icon: 'link-2', disabled: !!env.busy || featureWorking, run: openPair });
-  }
   if (featureEnv) {
     out.push({ key: 'find', tip: 'Find deployment', icon: 'search', disabled: !!env.busy || featureWorking, run: () => void env.session('find', { kind: 'find' }) });
   }
@@ -200,11 +197,6 @@ const codeActions = $derived.by((): CodeAction[] => {
   return out;
 });
 
-function openPair() {
-  const services = envStatus?.services ?? [];
-  if (services.length < 2) return;
-  env.pair = { from: services[0]!.name, to: services[1]!.name, note: '' };
-}
 const entries = $derived(prs.prs?.prs ?? []);
 const storeEntry = $derived(entries.find((entry) => entry.store) ?? null);
 const storeShown = $derived(!!storeGroup || !!prAttention(repos?.store.pr ?? null, storeEntry));

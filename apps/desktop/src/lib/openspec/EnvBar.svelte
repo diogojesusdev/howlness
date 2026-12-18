@@ -1,18 +1,15 @@
 <script lang="ts">
-import Input from '../ui/Input.svelte';
-import Select from '../ui/Select.svelte';
-import Button from '../ui/Button.svelte';
 import type { StageAction } from '@howlness/protocol';
-import Spinner from '../components/Spinner.svelte';
 import type { ChangeEnv } from './codeState.svelte';
 import EnvLines from './EnvLines.svelte';
 import type { EnvGroup } from './repoGroups';
 
 /**
- * What is environment-wide in the Code section, under its header: the link-two-services form, the services and
- * links that match no repo ("Other services"), hints and the env.json problems. The controls (Start all, Find
- * deployment, Read cluster, Link services) live in the Code header, as buttons or in its ⋯ menu when there are
- * several; the services themselves are listed on their repo's row.
+ * What is environment-wide in the Code section, under its header: the services and
+ * links that match no repo ("Other services"), hints and the env.json problems.
+ * Linking two services is the graph's own flow (a Link dot and its target dot, or
+ * the "Link to…" chips in a Link dot's detail), not a form here. The controls
+ * (Start all, Find deployment, Read cluster) live in the Code header.
  */
 let { env, other, showOther = false, featureEnv = null, mode = null, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; showOther?: boolean; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; shortNames?: ReadonlyMap<string, string> } = $props();
 
@@ -23,28 +20,10 @@ const remoteNames = $derived(new Set(other.services.filter((service) => service.
 const otherCount = $derived(!mode ? other.services.length + other.links.length
   : other.services.filter((service) => !!service.remote === (mode === 'feature')).length
     + other.links.filter((link) => (link.type === 'configmap' || remoteNames.has(link.from)) === (mode === 'feature')).length);
-
-function startPair() {
-  const pair = env.pair;
-  if (!pair || pair.from === pair.to) return;
-  void env.session('pair', { kind: 'link-services', from: pair.from, to: pair.to, note: pair.note.trim() || undefined });
-}
 </script>
 
 {#if status}
   <section class="os-env" aria-label="Environment">
-    {#if env.pair}
-      <div class="os-env-pair" role="group" aria-label="Link two services">
-        <Select options={[...status.services.map((service) => ({ value: service.name, label: `${service.name}${service.remote ? ' (cluster)' : ''}` }))]} value={env.pair.from} onchange={(next) => { env.pair!.from = next as typeof env.pair.from; }} ariaLabel="Service that calls" />
-        <span aria-hidden="true">→</span>
-        <Select options={[...status.services.map((service) => ({ value: service.name, label: `${service.name}${service.remote ? ' (cluster)' : ''}` }))]} value={env.pair.to} onchange={(next) => { env.pair!.to = next as typeof env.pair.to; }} ariaLabel="Service that is called" />
-        <Input placeholder="Hint (optional): setting name, file…" aria-label="Hint for the session" bind:value={env.pair.note} class="os-env-note" />
-        <Button size="sm" disabled={!!env.busy || env.pair.from === env.pair.to} onclick={startPair}>
-          {#if env.busy === 'pair'}<Spinner size={10} />{/if}Start
-        </Button>
-        <Button size="sm" onclick={() => (env.pair = null)}>Cancel</Button>
-      </div>
-    {/if}
     {#if status.error}
       <div class="os-banner err small" role="alert">{status.error}</div>
     {/if}

@@ -2,6 +2,7 @@
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, STATE_WORD, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode, type GraphState, type LinkEnv } from './changeGraph';
+import { linkDotId, linkDotOf, type LinkDotRef } from './linkFlow';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -17,7 +18,7 @@ import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId,
  * the columns shrink down to a minimum, and below that the graph alone scrolls sideways rather than dropping dots or
  * wrapping labels.
  */
-let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false, openDetails = {}, laneDetail = null, openTrunk = null, trunkDetail = null }: {
+let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false, openDetails = {}, laneDetail = null, openTrunk = null, trunkDetail = null, linkPick = null, linkTargets = null, linkLine = null, linkRunning = false, linkConfirm = null, linkPopover = null, onLinkPick = null, onLinkTarget = null, onLinkCancel = null }: {
   graph: ChangeGraph;
   /** Every picked item, across the lanes and the trunk: each one is highlighted where it is drawn. */
   selected: ReadonlySet<string>;
@@ -40,6 +41,24 @@ let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable
   openTrunk?: string | null;
   /** The detail of that trunk step, drawn above the first lane (the lanes move down by its height). */
   trunkDetail?: Snippet<[{ id: string }]> | null;
+  /** The Link dot picking a target (its lane and environment): its targets are the other lanes' dots of that environment. */
+  linkPick?: LinkDotRef | null;
+  /** The ids of the dots that can be picked as the target of the current pick. */
+  linkTargets?: ReadonlySet<string> | null;
+  /** The pair the preview line joins while the confirm popover is open, or while its session starts. */
+  linkLine?: { from: LinkDotRef; to: LinkDotRef } | null;
+  /** That pair is being started now: the preview line and the source dot show it is working. */
+  linkRunning?: boolean;
+  /** The pair whose confirm popover is open, drawn at the source dot. */
+  linkConfirm?: { from: LinkDotRef; to: LinkDotRef } | null;
+  /** What the confirm popover holds (the column's kit form), drawn at the source dot. */
+  linkPopover?: Snippet<[{ from: LinkDotRef; to: LinkDotRef }]> | null;
+  /** A Link dot was activated with no pick under way: pick it as the source. */
+  onLinkPick?: ((dot: LinkDotRef) => void) | null;
+  /** A target dot was activated while picking: open the confirm popover for (source, target). */
+  onLinkTarget?: ((dot: LinkDotRef) => void) | null;
+  /** Esc, a click away, or a drag that ended on no target cancels the pick. */
+  onLinkCancel?: (() => void) | null;
 } = $props();
 
 const laneLabel = (name: string): string => labelOf?.(name) ?? name;
@@ -190,7 +209,9 @@ const RELATED_GAP = 40;
 const relatedY = (index: number) => laneBottom(graph.lanes.length - 1) + 14 + index * RELATED_GAP;
 /** The track row hangs just under the last band (or the last related row), not a lane gap below it. */
 const trackY = $derived(graph.lanes.length ? laneBottom(graph.lanes.length - 1) + 8 + graph.related.length * RELATED_GAP : 0);
-const height = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36 + trunkExtra);
+const heightBase = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36 + trunkExtra);
+/** Room under the drawing for the confirm popover while it is open, so the canvas never clips it. */
+const height = $derived(heightBase + (linkConfirm ? 128 : 0));
 const PR = REPO_STEPS.indexOf('PR');
 const hue = laneHue;
 
@@ -257,6 +278,91 @@ const dimmedGroups = $derived.by(() => {
   return groups;
 });
 
+/** Where one lane's Link dot of an environment sits on the canvas, or null when that lane is not drawn. */
+function dotPos(dot: LinkDotRef): { x: number; y: number } | null {
+  const index = graph.lanes.findIndex((lane) => lane.name === dot.lane);
+  if (index < 0) return null;
+  return { x: x.dots[REPO_LINK]!, y: laneY(index) + LINK_DOT[dot.env] };
+}
+
+/** The dot button under the pointer during a drag, when it is one of the pick's targets. */
+let drag = $state<{ dot: LinkDotRef; x: number; y: number; moved: boolean } | null>(null);
+let dragPoint = $state<{ x: number; y: number } | null>(null);
+let dragAim = $state<string | null>(null);
+/** The gesture that just ended was a drag (not a click), so its click must not pick the dot again. */
+let dragged = false;
+let canvas = $state<HTMLDivElement | null>(null);
+
+/** Too small to be a drag: a click on the dot still selects it. */
+const DRAG_PX = 5;
+
+function linkClick(dot: LinkDotRef): void {
+  if (dragged) { dragged = false; return; }
+  const id = linkDotId(dot);
+  if (linkTargets?.has(id)) { onLinkTarget?.(dot); return; }
+  onLinkPick?.(dot);
+}
+
+function linkPointerDown(event: PointerEvent, dot: LinkDotRef): void {
+  if (event.button !== 0 || !onLinkPick) return;
+  drag = { dot, x: event.clientX, y: event.clientY, moved: false };
+  dragged = false;
+}
+
+function windowPointerMove(event: PointerEvent): void {
+  if (!drag) return;
+  if (!drag.moved) {
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < DRAG_PX) return;
+    drag.moved = true;
+    onLinkPick?.(drag.dot);
+  }
+  const rect = canvas?.getBoundingClientRect();
+  if (rect) dragPoint = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  const under = (event.target as Element | null)?.closest?.('.cg-link-dot')?.getAttribute('data-dot') ?? null;
+  dragAim = under && linkTargets?.has(under) ? under : null;
+}
+
+function windowPointerUp(): void {
+  const current = drag;
+  drag = null;
+  dragPoint = null;
+  const aim = dragAim;
+  dragAim = null;
+  if (!current?.moved) return;
+  // The click that follows this pointerup belongs to the drag, not to the dot.
+  dragged = true;
+  setTimeout(() => (dragged = false), 0);
+  const target = aim ? linkDotOf(aim) : null;
+  if (target) onLinkTarget?.(target);
+  else onLinkCancel?.();
+}
+
+/** The dashed preview line: the source dot to the hovered target, to the dot under a drag, or to the pointer while dragging. */
+const preview = $derived.by(() => {
+  const hoverTarget = linkPick && hovered && linkTargets?.has(hovered) ? linkDotOf(hovered) : null;
+  const source = drag ? drag.dot : linkPick ?? linkLine?.from ?? null;
+  if (!source) return null;
+  const from = dotPos(source);
+  if (!from) return null;
+  const target = drag ? (dragAim ? linkDotOf(dragAim) : null) : (hoverTarget ?? linkLine?.to ?? null);
+  if (target) {
+    const to = dotPos(target);
+    return to ? { from, to } : null;
+  }
+  const loose = drag ? dragPoint : null;
+  return loose ? { from, to: loose } : null;
+});
+/** Where the confirm popover hangs: under the source dot, kept inside the part of the drawing that is on screen. */
+const popAt = $derived.by(() => {
+  if (!linkConfirm) return null;
+  const at = dotPos(linkConfirm.from);
+  if (!at) return null;
+  const popWidth = 236;
+  const min = scrolled + 6;
+  const max = scrolled + Math.max(popWidth, width) - popWidth - 6;
+  return { left: Math.min(Math.max(at.x - 48, min), Math.max(min, max)), top: at.y + 14, width: popWidth };
+});
+
 /** What hovering a dot says; Apply also lists the code checks nested in it, one per line. */
 /** Where the picked item is: the guide starts under it and the panel's pointer sits across from it. */
 const point = $derived.by((): { x: number; y: number } | null => {
@@ -274,8 +380,10 @@ $effect(() => { anchor = point ? point.x - scrolled : null; });
 const tipOf = nodeTip;
 </script>
 
+<svelte:window onpointermove={windowPointerMove} onpointerup={windowPointerUp} />
+
 <div class="cg-scroll" bind:clientWidth={width} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft)}>
-  <div class="cg-canvas" style:width={`${x.total}px`} style:height={`${height}px`}>
+  <div class="cg-canvas" bind:this={canvas} style:width={`${x.total}px`} style:height={`${height}px`}>
     {#each graph.lanes as lane, index (lane.name)}
       <div class="cg-lane-band" class:on={selectedLane === index} aria-hidden="true"
         style:left={`${bandLeft}px`} style:top={`${laneY(index) - bandAbove}px`} style:width={`${bandWidth}px`}
@@ -312,13 +420,21 @@ const tipOf = nodeTip;
         <circle class={`cg-link-end ${link.state}`} cx={link.x} cy={link.to} r="2.5" />
         {#if selected.has(link.id)}<rect class="cg-sel" x={link.x - 5} y={Math.min(link.from, link.to) - 5} width="10" height={Math.abs(link.to - link.from) + 10} />{/if}
       {/each}
+      <!-- The link being made: the dashed preview follows the target or the pointer, in the working look while it starts. -->
+      {#if preview}
+        <line class="cg-link cg-link-preview" class:cg-link-running={linkRunning} x1={preview.from.x} y1={preview.from.y} x2={preview.to.x} y2={preview.to.y} />
+      {/if}
       {#if point}<path class="cg-guide" d={`M${point.x} ${point.y}V${height}`} />{/if}
       {#each placed as item (item.node.id)}
         {@const on = selected.has(item.node.id)}
         {@const dim = dimmedGroups.has(item.group) && !on}
-        {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r={item.big ? 10 : 8} />{/if}
+        {@const dotId = item.node.linkEnv ? linkDotId({ lane: item.group, env: item.node.linkEnv }) : ''}
+        {@const target = !!item.node.linkEnv && !!linkTargets && linkTargets.has(dotId)}
+        {@const starting = linkRunning && !!item.node.linkEnv && !!linkLine && dotId === linkDotId(linkLine.from)}
+        {#if item.node.running || starting}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r={item.big ? 10 : 8} />{/if}
         {#if on}<circle class="cg-halo" cx={item.cx} cy={item.cy} r={item.big ? 13.5 : 10.5} />{/if}
         <circle class={`cg-dot ${item.node.state}`} class:selected={on} class:big={item.big} class:dim={dim && hovered !== item.node.id}
+          class:is-link-target={target} class:is-link-aim={target && (hovered === item.node.id || dragAim === item.node.id)} class:is-link-starting={!!starting}
           cx={item.cx} cy={item.cy} r={on ? (item.big ? 8 : 6.5) : item.big ? 6 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} />
       {/each}
     </svg>
@@ -359,12 +475,19 @@ const tipOf = nodeTip;
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : item.big ? BIG_SPAN : gap}
       {#if item.node.linkEnv}
-        <!-- A Link dot: one of the two stacked in the Link column, its label right-aligned beside it, the dot itself on the column. -->
-        <button type="button" class={`cg-step cg-split ${item.node.state}`}
+        {@const dotRef = { lane: item.group, env: item.node.linkEnv }}
+        {@const dotId = linkDotId(dotRef)}
+        {@const target = !!linkTargets && linkTargets.has(dotId)}
+        <!-- A Link dot: one of the two stacked in the Link column, its label right-aligned beside it, the dot itself on the column.
+             Pressing it picks it and offers to link; a drag from it to a target dot does the same. -->
+        <button type="button" class={`cg-step cg-split cg-link-dot ${item.node.state}`}
           class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
+          class:is-link-target={target}
+          data-dot={dotId}
           aria-pressed={selected.has(item.node.id)}
           style:left={`${item.cx - gap / 2 - LINK_W}px`} style:top={`${item.cy - 8}px`} style:width={`${gap + LINK_W}px`} style:height="16px" style:padding={`0 ${gap / 2 + 8}px 0 0`}
-          aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}
+          aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)}
+          onclick={() => linkClick(dotRef)} onpointerdown={(event) => linkPointerDown(event, dotRef)}
           onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
           onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
           <span class="cg-label">{item.node.label}</span>
@@ -403,6 +526,12 @@ const tipOf = nodeTip;
         {/if}
       {/each}
     {/if}
+    <!-- The link confirm popover: right at the source dot, inside the drawing so it scrolls with it. -->
+    {#if linkPopover && linkConfirm && popAt}
+      <div class="cg-link-pop" style:left={`${popAt.left}px`} style:top={`${popAt.top}px`} style:width={`${popAt.width}px`}>
+        {@render linkPopover({ from: linkConfirm.from, to: linkConfirm.to })}
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -418,6 +547,13 @@ const tipOf = nodeTip;
   .cg-lane-band.on { border-color: color-mix(in srgb, var(--lane-hue) 45%, var(--border)); border-left-color: color-mix(in srgb, var(--lane-hue) 88%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
   /* A drawn link carries its own state: solid green linked, dashed muted not linked, dashed amber state unknown. */
   .cg-link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  /* The link being made (preview, or starting now): the same dashed line as a drawn link, primary while it starts. */
+  .cg-link-preview.cg-link-running { stroke: var(--primary); }
+  /* While picking a target, the dots that can be picked carry the primary ring; the one aimed at fills. */
+  .cg-dot.is-link-target { stroke: var(--primary); stroke-width: 1.75; }
+  .cg-dot.is-link-aim { fill: color-mix(in srgb, var(--primary) 45%, var(--bg)); }
+  .cg-dot.is-link-starting { stroke: var(--primary); stroke-width: 2; }
+  .cg-link-dot.is-link-target .cg-label { color: var(--primary-text); }
   .cg-link.done { stroke: var(--ok); stroke-dasharray: none; }
   .cg-link.current { stroke: var(--warn); }
   .cg-link-end { fill: var(--muted); }
@@ -500,6 +636,8 @@ const tipOf = nodeTip;
   .cg-trunk-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; background: var(--bg); border-left: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); }
   /* Its surface matches the picked band's, so the link lines drawn between lanes never show through the detail's rows. */
   .cg-lane-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
+  /* The confirm popover of a link: a quiet box under the source dot, the pair's names, the optional hint and Start/Cancel. */
+  .cg-link-pop { position: absolute; box-sizing: border-box; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-raised); box-shadow: var(--shadow-pop); }
   .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
   .cg-badge.error { color: var(--error-bright); }

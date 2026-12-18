@@ -7,6 +7,7 @@ import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import Input from '../ui/Input.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
@@ -16,7 +17,7 @@ import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
-  changeGraph, engineNext, graphNextChoices, laneHue, LINK_ENV_LABEL, linkStateWord,
+  changeGraph, engineNext, graphNextChoices, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkStateWord,
   togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
@@ -25,14 +26,15 @@ import { changeLinks } from './changeLinks';
 import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
-import { fetchEnv } from './envApi';
+import { fetchEnv, envSession } from './envApi';
+import { linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
 import {
   ChangeWatch, checkNames, fetchChecks, fetchOverview, fetchRelatedPrs, fetchRepos, onOpenSpecChanged, openStageDraft, setReviewOverride, startChecks, startNext,
 } from './openspec.svelte';
 import { progressView } from './progress.svelte';
-import { codeRepoName, repoBaseName, shortRepoNames } from './repoGroups';
+import { codeRepoName, groupEnv, repoBaseName, shortEnvName, shortRepoNames } from './repoGroups';
 import './openspec.css';
 
 /**
@@ -113,6 +115,8 @@ const detail = $derived(watch.detail && watch.detail.id === change ? watch.detai
 const featureEnv = $derived(detail?.actions.find((action) => action.name === 'Feature env') ?? null);
 
 let codeMode = $state<'local' | 'feature'>('local');
+
+
 
 /** Sessions per change that wait for the user (a question or an approval). */
 const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
@@ -216,6 +220,117 @@ function repoLabel(name: string): string {
 }
 /** Each branch's colour, the same one its repo row carries in the Code list. */
 const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, laneHue(index)])));
+
+// ---- Linking two services from the graph: pick a Link dot, then its target dot, then confirm in the popover at the dot. ----
+/** The Link dot picking a target (its lane and environment). */
+let linkPick = $state<LinkDotRef | null>(null);
+/** The pair whose confirm popover is open. */
+let linkConfirm = $state<{ from: LinkDot; to: LinkDot } | null>(null);
+/** The pair being started (or just started): its preview line shows it is working until the link lands or its session ends. */
+let linkRunning = $state<{ from: LinkDot; to: LinkDot; sessionId: string } | null>(null);
+let linkNote = $state('');
+let linkNoteOpen = $state(false);
+let pairing = $state(false);
+
+/** Each lane's Link dot of an environment that has a service to link, with the short name the confirm popover shows. */
+const linkDots = $derived.by((): LinkDot[] => {
+  if (!env) return [];
+  const groups = groupEnv(repos?.repos ?? [], env.services, []);
+  const dots: LinkDot[] = [];
+  for (const lane of graph?.lanes ?? []) {
+    const group = groups.byRepo.get(lane.name);
+    if (!group) continue;
+    for (const key of LINK_ENV_ORDER) {
+      const service = group.services.find((item) => !!item.remote === (key === 'k8s'));
+      if (service) dots.push({ lane: lane.name, env: key, service: service.name, label: shortEnvName(service.name, shortNames) });
+    }
+  }
+  return dots;
+});
+const dotOf = (ref: LinkDotRef | null): LinkDot | null => (ref ? linkDots.find((dot) => linkDotId(dot) === linkDotId(ref)) ?? null : null);
+const linkTargets = $derived(linkPick ? new Set(linkTargetsOf(linkPick, linkDots).map(linkDotId)) : null);
+const linkLine = $derived(linkConfirm ? { from: linkConfirm.from, to: linkConfirm.to } : linkRunning ? { from: linkRunning.from, to: linkRunning.to } : null);
+
+// The pick, the popover and the running pair belong to the change they were made for.
+$effect(() => {
+  void detailId;
+  linkPick = null;
+  linkConfirm = null;
+  linkRunning = null;
+  linkNote = '';
+  linkNoteOpen = false;
+});
+// Once the link it started lands (the real line of the graph), or the pair session it opened is no longer running, the
+// working preview has done its job.
+$effect(() => {
+  const running = linkRunning;
+  if (!running) return;
+  if (env?.links.some((link) => !link.auto && link.from === running.from.service && link.to === running.to.service && link.status === 'linked')) {
+    linkRunning = null;
+    return;
+  }
+  const session = (store.app?.sessions ?? []).find((item) => item.id === running.sessionId);
+  if (session && session.state !== 'running' && session.state !== 'needs') linkRunning = null;
+});
+
+function pickLink(dot: LinkDotRef): void {
+  const id = linkDotId(dot);
+  if (linkPick && linkDotId(linkPick) === id) { cancelLink(); return; }
+  // Open the dot's detail (where the pick's one line lives), unless it is already the picked step: picking is a toggle.
+  if (!selectedIds.has(id)) pick(id);
+  linkConfirm = null;
+  linkNote = '';
+  linkNoteOpen = false;
+  linkPick = dot;
+}
+/** Opens the confirm popover for a source dot and a target dot (a clicked target, a dropped drag or a "Link to…" chip). */
+function confirmLink(from: LinkDotRef, to: LinkDotRef): void {
+  const source = dotOf(from);
+  const target = dotOf(to);
+  if (!source || !target) return;
+  linkPick = null;
+  linkConfirm = { from: source, to: target };
+  linkNote = '';
+  linkNoteOpen = false;
+}
+function cancelLink(): void {
+  linkPick = null;
+  linkConfirm = null;
+  linkNote = '';
+  linkNoteOpen = false;
+}
+/** The popover asks to be focused when it opens, so Esc and Enter work at once and Tab walks its controls. */
+function focusPop(node: HTMLElement): void {
+  node.focus();
+}
+function windowKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || (!linkPick && !linkConfirm)) return;
+  event.preventDefault();
+  cancelLink();
+}
+/** A click anywhere but a Link dot or the popover closes the pick (Esc does the same). */
+function windowPointerDown(event: PointerEvent): void {
+  if (!linkPick && !linkConfirm) return;
+  const el = event.target as Element | null;
+  if (el?.closest('.cg-link-dot, .cg-link-pop')) return;
+  cancelLink();
+}
+async function startLink(): Promise<void> {
+  const pair = linkConfirm;
+  if (!pair || pairing || !detail) return;
+  pairing = true;
+  try {
+    const since = store.navEpoch;
+    const started = await envSession(scopeId, detail.name, linkPairInput(pair.from, pair.to, linkNote));
+    linkRunning = { from: pair.from, to: pair.to, sessionId: started.id };
+    cancelLink();
+    await store.openSession(scopeId, started.id, 'expand', since);
+  } catch (failure) {
+    store.toast('error', failure instanceof Error ? failure.message : String(failure));
+  } finally {
+    pairing = false;
+  }
+}
 /**
  * Whether the lanes show the repo's environments: the same rule ChangeRepos uses to draw its env rows (an env.json that
  * describes something, a problem with it, its runbook, or the Feature env stage). The graph reserves room for both rows
@@ -478,6 +593,26 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {/if}
 {/snippet}
 
+<svelte:window onkeydown={windowKeydown} onpointerdown={windowPointerDown} />
+
+{#snippet linkPopover({ from, to }: { from: LinkDotRef; to: LinkDotRef })}
+  {@const fromDot = dotOf(from)}
+  {@const toDot = dotOf(to)}
+  <form class="cg-link-form" tabindex="-1" use:focusPop aria-label="Link two services"
+    onsubmit={(event) => { event.preventDefault(); void startLink(); }}>
+    <p class="cg-link-pair">{fromDot && toDot ? linkPairLabel(fromDot, toDot) : `${from.lane} → ${to.lane}`}</p>
+    {#if linkNoteOpen}
+      <Input bind:value={linkNote} placeholder="File or key" aria-label="Where is it configured? File or key (optional)" class="cg-link-note" />
+    {:else}
+      <button type="button" class="os-link small cg-link-note-toggle" onclick={() => (linkNoteOpen = true)}>Where is it configured? file or key</button>
+    {/if}
+    <div class="cg-link-pop-actions">
+      <Button size="sm" variant="primary" type="submit" busy={pairing} disabled={pairing}>Start</Button>
+      <Button size="sm" quiet type="button" onclick={cancelLink}>Cancel</Button>
+    </div>
+  </form>
+{/snippet}
+
 <div class="os-progress-col cg-col">
   {#if overviewError && !overview}
     <div class="os-banner err cg-pad" role="alert">{overviewError}</div>
@@ -584,7 +719,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               <div class="cg-graph">
                 <ChangeGraph {graph} selected={selectedIds} active={activeId} openDetails={openDetails} laneDetail={laneStepDetail}
                   openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor
-                  laneHead={laneCode} lanesWithEnv={envRowsShown} />
+                  laneHead={laneCode} lanesWithEnv={envRowsShown}
+                  {linkPick} {linkTargets} {linkLine} linkRunning={!!linkRunning} {linkConfirm} {linkPopover}
+                  onLinkPick={pickLink} onLinkTarget={(dot) => { if (linkPick) confirmLink(linkPick, dot); }} onLinkCancel={cancelLink} />
                 {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
               </div>
             {/snippet}
@@ -610,6 +747,11 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
     {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id), menuStagesOf(z.id))}
     {@const ready = items.filter((entry) => !entry.disabled)}
     {@const waiting = items.filter((entry) => entry.disabled)}
+    {@const pickedDot = linkDotOf(z.id)}
+    {@const picking = !!pickedDot && !!linkPick && linkDotId(linkPick) === z.id}
+    {@const dotTargets = pickedDot ? linkTargetsOf(pickedDot, linkDots) : []}
+    {@const dotLinked = pickedDot ? (graph?.lanes.find((lane) => lane.name === pickedDot.lane)?.linkIds[pickedDot.env].length ?? 0) : 0}
+    {@const pickedDotService = dotOf(pickedDot)?.label ?? ''}
     <!-- The step panel: a z on the picked item. Its head is the step rail's row; its pointer sits under the item. -->
     <section class="cg-zoom" class:cg-inline={!floating} aria-label={`${z.where}: ${z.label}`}>
       {#if floating && anchor !== null}<span class="cg-caret" style:left={`${Math.max(6, anchor - 14)}px`} aria-hidden="true"></span>{/if}
@@ -631,8 +773,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         </li>
       </ol>
       <div class="cg-zoom-body">
-        <!-- The Apply detail goes straight to its actions and Checks: the prose stays in the dot's tooltip. -->
-        {#if z.text && z.body !== 'apply'}<p class="cg-text">{z.text}</p>{/if}
+        <!-- The Apply detail goes straight to its actions and Checks: the prose stays in the dot's tooltip. A Link dot being
+             picked says in one line what to do next instead of repeating its state. -->
+        {#if z.text && z.body !== 'apply' && !picking}<p class="cg-text">{z.text}</p>{/if}
         {#if ready.length}
           <div class="cg-actions">
             {#each ready as entry (entry.key)}
@@ -660,6 +803,19 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               </li>
             {/each}
           </ul>
+        {/if}
+        {#if picking && pickedDot}
+          <p class="cg-link-hint" role="status">Pick what it calls: click a highlighted {LINK_ENV_LABEL[pickedDot.env]} dot on another lane. <button type="button" class="os-link small" onclick={cancelLink}>Cancel</button></p>
+        {:else if pickedDot && !dotLinked && dotTargets.length}
+          <!-- Nothing linked from this repo's services yet: the keyboard path and the fallback to pick a target here. -->
+          <div class="cg-link-to" role="group" aria-label="Link to another repo's service">
+            <span class="ws-faint small">Link to…</span>
+            {#each dotTargets as target (target.lane)}
+              <button type="button" class="hl-chip cg-link-chip" data-tip-immediate data-tip={`Link ${pickedDotService} → ${target.label}, on another lane's ${LINK_ENV_LABEL[target.env]} dot`} onclick={() => confirmLink(pickedDot, target)}>
+                <span class="os-env-dot" aria-hidden="true"></span>{target.label}
+              </button>
+            {/each}
+          </div>
         {/if}
         {#if z.step === 'Archive'}<QuickArchive {scopeId} {detail} bind:asking={quickArchive} />{/if}
 
@@ -774,6 +930,21 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
     font-size: 0.6875rem; line-height: 1.15; align-items: center; justify-content: center;
   }
   .cg-actions .ws-next-btn { padding: 0 8px; }
+  /* Linking from a Link dot: one short hint while picking, then (when nothing is linked yet) a quiet row of target chips. */
+  .cg-link-hint { margin: 0; font-size: 0.6875rem; line-height: 1.4; color: var(--primary-text); overflow-wrap: anywhere; }
+  .cg-link-to { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+  .cg-link-to > .ws-faint { flex: none; }
+  /* A clickable chip: the kit's hl-chip look on a real button, with its env dot before the service name. */
+  .cg-link-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: 0.6875rem; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .cg-link-chip:hover, .cg-link-chip:focus-visible { border-color: var(--primary); color: var(--primary-text); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+  /* The confirm popover (drawn by ChangeGraph at the source dot): the pair's names, the optional hint, Start/Cancel. */
+  .cg-link-form { display: grid; gap: 6px; outline: 0; }
+  .cg-link-pair { margin: 0; font-size: 0.75rem; font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+  .cg-link-note-toggle { justify-self: start; text-align: left; }
+  .cg-link-note { width: 100%; box-sizing: border-box; }
+  .cg-link-pop-actions { display: flex; align-items: center; gap: 6px; }
+  /* One control height and one type size for Start and Cancel: the primary and the quiet button line up. */
+  .cg-link-pop-actions :global(button) { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; align-items: center; justify-content: center; }
   /* What the step offers but cannot run yet: the action stays visible and the sentence beside it says why. */
   .cg-waiting { list-style: none; display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; }
   .cg-wait-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }

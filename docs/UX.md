@@ -93,6 +93,16 @@ the thing being read get emphasis.
   repo lane alike; a lane's hue only identifies the lane (its band, its name, its branch line) and never says "done".
   The other states keep their own colours (current accent, stale and needs amber, failed error, not yet a hollow dot),
   and a picked finished dot stays green under its primary ring.
+- **A service link is made on the graph, at the dots it joins.** In OpenSpec Overview, pressing a lane's Link dot enters
+  a pick mode: its Link dot's detail says in one line what to do ("Pick what it calls…"), the matching dots of the other
+  lanes light up with the primary ring (a Local dot only targets other lanes' local services, a K8S dot only their
+  cluster ones), and hovering or tabbing to one draws the dashed preview line from dot to dot. Clicking that target, or
+  dropping a drag from the source dot onto it (a press that moves a few pixels is a drag; a click still selects), opens
+  one small popover at the source dot: `shortName(from) → shortName(to)`, the optional "Where is it configured? file or
+  key" field folded behind a quiet link, and Start / Cancel. Enter starts, Esc and a click away close the pick. While the
+  link session runs, the preview line and the source dot keep the working look until the real link line appears. A Link
+  dot with nothing linked yet repeats the targets as "Link to…" chips in its detail (the keyboard path). There is no
+  link form anywhere else.
 - **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked
   Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
   floating panel over the graph.

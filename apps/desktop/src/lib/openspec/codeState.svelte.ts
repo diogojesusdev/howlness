@@ -49,7 +49,6 @@ export class ChangeEnv {
   error = $state<string | null>(null);
   busy = $state<string | null>(null);
   clusterResults = $state<Record<string, FeatureLinkResult>>({});
-  pair = $state<{ from: string; to: string; note: string } | null>(null);
   doc = $state<EnvDoc | null>(null);
   #scopeId = '';
   #change: string | null = null;
@@ -61,7 +60,6 @@ export class ChangeEnv {
     this.env = lastSeen<LocalEnvStatus>(`env\n${scopeId}\n${change}`);
     this.error = null;
     this.clusterResults = {};
-    this.pair = null;
     void this.load();
     const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void this.load(); }, ENV_POLL_MS);
     const stop = onOpenSpecChanged(scopeId, (changed) => { if (!changed || changed === change) void this.load(); }, 400);
@@ -110,7 +108,6 @@ export class ChangeEnv {
     try {
       const since = store.navEpoch;
       const started = await envSession(this.#scopeId, change, input);
-      this.pair = null;
       await store.openSession(this.#scopeId, started.id, 'expand', since);
     } catch (failure) {
       store.toast('error', message(failure));
