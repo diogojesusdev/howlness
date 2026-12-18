@@ -173,6 +173,22 @@ describe('supersededSessions', () => {
     expect(supersededSessions(sessions, 'c', ['Code quality', 'Code review'])).toEqual(['old-review', 'old-quality']);
     expect(supersededSessions(sessions, 'c', ['Code review'])).toEqual(['old-review']);
   });
+
+  it('only replaces a run of the same stage and the same subject: a Runbook for another repo or env is a different run', () => {
+    const tagged = (id: string, subject?: string) => session(id, 'Runbook', 'idle', T0, {
+      openspec: { change: 'c', stage: 'Runbook', ...(subject ? { subject } : {}) },
+    });
+    const sessions = [
+      tagged('local-ui', 'Local Env · planning-ui'),
+      tagged('k8s-ui', 'K8S Env · planning-ui'),
+      tagged('local-api', 'Local Env · api'),
+    ];
+    // The same subject replaces its own older run, never the other repos or the K8S env.
+    expect(supersededSessions(sessions, 'c', ['Runbook'], 'Local Env · planning-ui')).toEqual(['local-ui']);
+    expect(supersededSessions(sessions, 'c', ['Runbook'], 'K8S Env · planning-ui')).toEqual(['k8s-ui']);
+    // A stage run with no subject (the plain stage start) leaves subject-carrying runs alone.
+    expect(supersededSessions(sessions, 'c', ['Runbook'])).toEqual([]);
+  });
 });
 
 describe('orderChecks and moveCheck', () => {

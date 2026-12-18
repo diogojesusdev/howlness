@@ -71,16 +71,19 @@ export function mergedRun(
 }
 
 /**
- * The finished sessions a new run of a stage supersedes: same change, that stage, not archived already. Every stage
- * follows it, not only the code checks: a newest run is always kept, and a run is only superseded by a newer start of
- * its own stage, never by finishing. A session that is running or waiting for the user is left alone (the engine
- * refuses the start instead).
+ * The finished sessions a new run of a stage supersedes: same change, that stage, the same subject, not archived
+ * already. Every stage follows it, not only the code checks: a newest run is always kept, and a run is only superseded
+ * by a newer start of its own stage and subject, never by finishing. The subject keeps two runs of one stage that are
+ * different things apart (a Runbook for one repo on the Local Env is not replaced by a Runbook for another repo or the
+ * K8S Env); a stage that runs once per change has none (''). A session that is running or waiting for the user is left
+ * alone (the engine refuses the start instead).
  */
-export function supersededSessions(sessions: SessionSummary[], change: string, stages: string[]): string[] {
+export function supersededSessions(sessions: SessionSummary[], change: string, stages: string[], subject = ''): string[] {
   return sessions
     .filter((session) => !session.archivedAt
       && session.openspec?.change === change
       && stages.includes(session.openspec?.stage ?? '')
+      && (session.openspec?.subject ?? '') === subject
       && session.state !== 'running' && session.state !== 'needs')
     .map((session) => session.id);
 }

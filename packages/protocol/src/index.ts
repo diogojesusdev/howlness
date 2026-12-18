@@ -292,6 +292,13 @@ export interface ChangeFiles extends ChangeSummary {
 export interface OpenSpecSessionTag {
   change: string;
   stage: string | null;
+  /**
+   * What this run of the stage is for, when the stage name alone does not say which run it is: a Runbook session names
+   * its env and repo ("Local Env · planning-ui"), a link session the services it links ("web → api"). Absent on the
+   * stages that run once per change (Apply, Sync, Archive…), whose stage tag is the whole story. Two sessions of one
+   * stage with different subjects are different things: neither replaces the other.
+   */
+  subject?: string;
 }
 
 /** Why a stage would repeat work: its step is done, or earlier sessions of it exist. */
@@ -392,6 +399,8 @@ export interface StageStartInput {
   contextLimit?: number | null;
   /** A skill name, or '' for a plain session; absent = the resolved skill. */
   skill?: string | null;
+  /** What this run is for, when the stage alone does not say which run it is (see `OpenSpecSessionTag.subject`). */
+  subject?: string;
   /** false: send the full prompt even when the stage already ran. */
   followUp?: boolean;
 }

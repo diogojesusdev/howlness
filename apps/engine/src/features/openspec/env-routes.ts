@@ -133,8 +133,9 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     if (files.archived) throw new HttpError(409, 'The change is archived.');
     const envFolder = deps.runner.envFolder(scope.id, files.name);
     const context = { change: files.name, branch: repos.branch, envFolder };
-    // Link services uses Settings defaults, not the Feature env stage's saved model, effort or context.
-    const start = (step: RemoteEnvStep | null, userDefaults = false) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, followUp: false, ...(userDefaults ? { userDefaults } : {}) } : {})
+    // Link services uses Settings defaults, not the Feature env stage's saved model, effort or context. The subject names
+    // which job of the stage this is, so the rail tells the runs apart and a new one replaces only its own kind.
+    const start = (step: RemoteEnvStep | null, userDefaults = false, subject?: string) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, followUp: false, ...(subject ? { subject } : {}), ...(userDefaults ? { userDefaults } : {}) } : {})
       .catch((error: unknown) => {
         if ((error as { status?: number }).status === 404) {
           throw new HttpError(409, `The ${FEATURE_ENV_STAGE} stage is off for this folder: turn it on in the OpenSpec settings first.`);
@@ -148,14 +149,14 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     if (input.kind === 'refresh') {
       const links = manifest.links.filter((link) => link.type === 'configmap' && (input.link === undefined || manifest.links.indexOf(link) === Number(input.link)));
       if (links.length === 0) throw new HttpError(409, 'There is no cluster setting to read.');
-      return start(refreshClusterStep(context, links));
+      return start(refreshClusterStep(context, links), false, links.map((item) => `${item.from} → ${item.to}`).join(', '));
     }
     if (input.kind === 'link-services') {
       const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, envFolder, checkoutsOf(repos), { links: false });
       const from = current.services.find((service) => named(service.name) === named(input.from));
       const to = current.services.find((service) => named(service.name) === named(input.to));
       if (!from || !to || from.name === to.name) throw new HttpError(409, 'Pick two different services of this environment.');
-      return start(linkServicesStep(context, from, to, manifest.links, typeof input.note === 'string' ? input.note.slice(0, 500) : ''), true);
+      return start(linkServicesStep(context, from, to, manifest.links, typeof input.note === 'string' ? input.note.slice(0, 500) : ''), true, `${from.name} → ${to.name}`);
     }
     throw new HttpError(400, 'Unknown kind');
   };

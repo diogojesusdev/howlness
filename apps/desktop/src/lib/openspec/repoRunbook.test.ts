@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { envRunControls, MAX_RUNBOOK_IN_PROMPT, regenerateRunbookPrompt, repoRunbookPath, runbookGenerating } from './repoRunbook';
+import { envRunControls, linkSubject, MAX_RUNBOOK_IN_PROMPT, regenerateRunbookPrompt, repoRunbookPath, runbookGenerating, runbookSubject } from './repoRunbook';
 
 describe('repoRunbookPath', () => {
   it('is runbooks/<sanitized repo>.<env>.md', () => {
@@ -86,5 +86,16 @@ describe('when a service\'s run controls are offered', () => {
     expect(runbookGenerating([unnamed], { change: 'harden-auth', repo: 'acme/ui', name: 'planning-ui', env: 'k8s' })).toBe(true);
     const staged = session({ title: 'Runbook · harden-auth', openspec: { change: 'harden-auth', stage: 'Runbook' } });
     expect(runbookGenerating([staged], { change: 'harden-auth', repo: 'acme/ui', name: 'planning-ui', env: 'local' })).toBe(true);
+  });
+});
+
+describe('the subject a stage session shows after its tag', () => {
+  it('names the environment and the repo of a runbook', () => {
+    expect(runbookSubject('local', 'planning-ui')).toBe('Local Env · planning-ui');
+    expect(runbookSubject('k8s', 'planning-ui')).toBe('K8S Env · planning-ui');
+  });
+
+  it('names the two services a link session links', () => {
+    expect(linkSubject('web', 'api')).toBe('web → api');
   });
 });

@@ -1434,7 +1434,7 @@ const kindLabel = $derived(session && !lead && !stage
           <LaunchedSessions orchestrator={session} part="toggle" bind:open={launchedOpen} />
         {/if}
         {#if stage}
-          <h2 class="hl-stage-heading"><Chip variant="tag" title={session.title}><Icon name="layers" size={12} />{stage}</Chip></h2>
+          <h2 class="hl-stage-heading"><Chip variant="tag" title={session.title}><Icon name="layers" size={12} />{stage}</Chip>{#if session.openspec?.subject}<span class="hl-stage-subject">{session.openspec.subject}</span>{/if}</h2>
         {:else if lead}
           <!-- A lead is named by its badge, which carries its name: nothing else on this row. -->
         {:else if renaming}
@@ -2108,7 +2108,9 @@ const kindLabel = $derived(session && !lead && !stage
   @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
   .hl-session-title { font-size: 11.5px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-stage-heading { min-width: 0; }
+  .hl-stage-heading { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  /* Which run of the stage this is, when the stage alone does not say (a Runbook's env and repo). */
+  .hl-stage-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.9em var(--mono); letter-spacing: 0; text-transform: none; color: var(--muted); }
   :global(.hl-title-edit) { flex: none; }
   .hl-title-emoji { flex: none; font-size: 14px; line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */

@@ -2,7 +2,7 @@ import type { ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalE
 import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { clusterLink, envAction, envSession, fetchEnv, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
-import { ENV_LABEL, regenerateRunbookPrompt } from './repoRunbook';
+import { ENV_LABEL, linkSubject, regenerateRunbookPrompt, runbookSubject } from './repoRunbook';
 import { regenerateLinkPrompt } from './linkAction';
 
 /** The on-request MCP server the K8S env sessions need. */
@@ -281,7 +281,7 @@ export class ChangeEnv {
       services: status.services.filter((service) => service.repo === repo && !!service.remote === (env === 'k8s')).map((service) => service.name),
       current,
     });
-    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook' } : null, env === 'k8s' ? [KUBERNETES_MCP] : null);
+    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook', subject: runbookSubject(env, repo) } : null, env === 'k8s' ? [KUBERNETES_MCP] : null);
     this.#generatorPicks();
     store.prefillComposer(null, prompt);
   }
@@ -301,7 +301,7 @@ export class ChangeEnv {
       envDir: status.dir,
       services: status.services.map((service) => service.name),
     });
-    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: cluster ? 'Feature env' : 'Local env' } : null, cluster ? [KUBERNETES_MCP] : null);
+    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: cluster ? 'Feature env' : 'Local env', subject: linkSubject(link.from, link.to) } : null, cluster ? [KUBERNETES_MCP] : null);
     this.#generatorPicks();
     store.prefillComposer(null, prompt);
   }

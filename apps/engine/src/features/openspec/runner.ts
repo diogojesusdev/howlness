@@ -408,8 +408,10 @@ export class StageRunner {
     // leave the rail once the new one exists. Nothing is archived for merely finishing, the newest run is always kept,
     // and a run that is working or waits for the user is never touched (it refuses this start instead). Computed before
     // the new session exists, so it can never include it.
+    // A run that names its subject (a Feature env link job) only replaces an older run of the same stage and subject.
+    const subject = typeof input.subject === 'string' ? input.subject.replace(/\s+/g, ' ').trim().slice(0, 80).trim() : '';
     const replaced = this.#deps.archive
-      ? supersededSessions(this.#deps.sessions.summaries().filter((session) => session.scopeId === scope.id), plan.change, [stage.name])
+      ? supersededSessions(this.#deps.sessions.summaries().filter((session) => session.scopeId === scope.id), plan.change, [stage.name], subject)
       : [];
     const writesReviews = prompt.includes(reviews);
     if (writesReviews) fs.mkdirSync(reviews, { recursive: true });
@@ -426,7 +428,7 @@ export class StageRunner {
         ...(plan.contextLimit !== undefined ? { contextLimit: plan.contextLimit, softContext: stage.name === 'Local env' || stage.name === 'Feature env' } : {}),
       }),
       skills: plan.skill ? [plan.skill] : [],
-      openspec: { change: plan.change, stage: stage.name },
+      openspec: { change: plan.change, stage: stage.name, ...(subject ? { subject } : {}) },
       // A check started from the UI is reported to the change's master when it ends, as if the master had launched it.
       launchedBy: input.launchedBy ?? (stage.check ? this.changeMasterOf(scope.id, plan.change)?.id ?? null : null),
       ...(stage.mcp?.length ? { mcp: stage.mcp } : {}),
@@ -652,10 +654,10 @@ export class StageRunner {
    * change, not one session per run. A session that is running or waiting for the user is left alone (the strip queues
    * behind it). Reversible: the same archived kind the rail's Archive uses, transcript kept.
    */
-  #archiveSuperseded(scopeId: string, change: string, stages: string[]): string[] {
+  #archiveSuperseded(scopeId: string, change: string, stages: string[], subject = ''): string[] {
     if (!this.#deps.archive) return [];
     const sessions = this.#deps.sessions.summaries().filter((session) => session.scopeId === scopeId);
-    const ids = supersededSessions(sessions, change, stages);
+    const ids = supersededSessions(sessions, change, stages, subject);
     for (const id of ids) this.#deps.archive(id, true, 'system:stage-superseded');
     return ids;
   }

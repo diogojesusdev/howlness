@@ -830,10 +830,17 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
 {#snippet stageTag(session: SessionSummary)}
   <span class="hz-sess-stage" class:superseded={superseded.has(session.id)}
-    title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{session.openspec!.stage ?? 'change'}</span>
+    title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${session.openspec!.subject ? ` (${session.openspec!.subject})` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{session.openspec!.stage ?? 'change'}</span>
 {/snippet}
 
-<!-- A stage session has no title: what it is (the stage) and when it last did something stand in its place. -->
+<!--
+  A stage session has no title: what it is (the stage), which run it is when the stage alone does not say (a Runbook's
+  env and repo), and when it last did something stand in its place. The subject's full text is the row's tooltip.
+-->
+{#snippet stageSubject(session: SessionSummary)}
+  {#if session.openspec?.subject}<span class="hz-sess-subject">{session.openspec.subject}</span>{/if}
+{/snippet}
+
 {#snippet stageAge(session: SessionSummary)}
   <span class="hz-sess-age" class:superseded={superseded.has(session.id)}>{sessionAge(session)}</span>
 {/snippet}
@@ -930,7 +937,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         <span class="hz-sess-mark"></span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if stage}{@render stageTag(session)}{@render stageAge(session)}{:else}
+            {#if stage}{@render stageTag(session)}{@render stageSubject(session)}{@render stageAge(session)}{:else}
               {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
             {/if}
@@ -970,7 +977,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         </span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if stage}{@render stageTag(session)}{@render stageAge(session)}{:else}
+            {#if stage}{@render stageTag(session)}{@render stageSubject(session)}{@render stageAge(session)}{:else}
               {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
             {/if}
@@ -1648,6 +1655,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
   .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Which run of the stage it is, when the tag alone does not say (a Runbook's env and repo): quiet, and the part that
+     gives way (the tag and the age stay whole) so the row never wraps. */
+  .hz-sess-subject { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
+  .hz-sess-line:has(.hz-sess-subject) .hz-sess-stage, .hz-sess-line:has(.hz-sess-subject) .hz-sess-age { flex: none; }
   /* The time since the stage session last did something, where its title would be. */
   .hz-sess-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
   /* A newer run of the same stage replaced it: still listed, struck through, quieter. */

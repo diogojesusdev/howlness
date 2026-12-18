@@ -24,7 +24,7 @@ const others = $derived(isMaster && tag
 const launcher = $derived(!isMaster && session.launchedBy ? store.session(session.launchedBy) : null);
 
 const open = (id: string) => void store.openSession(session.scopeId, id);
-const label = (item: SessionSummary) => `${item.openspec?.stage ?? item.title}${liveState(item) === 'needs' ? ' (needs you)' : ''}`;
+const label = (item: SessionSummary) => `${item.openspec?.stage ?? item.title}${item.openspec?.subject ? ` · ${item.openspec.subject}` : ''}${liveState(item) === 'needs' ? ' (needs you)' : ''}`;
 const leadName = (item: SessionSummary) => leadRole(item) ?? item.title;
 </script>
 

@@ -6,6 +6,15 @@ export const MAX_RUNBOOK_IN_PROMPT = 8000;
 /** What each environment's runbook is called in the UI. */
 export const ENV_LABEL: Record<RunbookEnv, string> = { local: 'Local Env', k8s: 'K8S Env' };
 
+/**
+ * The short subject of a runbook session: the environment and the repo whose runbook it writes. The rail shows it after
+ * the stage tag, so a Runbook for another repo or the other environment reads as a different run.
+ */
+export const runbookSubject = (env: RunbookEnv, repo: string): string => `${ENV_LABEL[env]} · ${repo}`;
+
+/** The short subject of a link session: the two services it links. */
+export const linkSubject = (from: string, to: string): string => `${from} → ${to}`;
+
 export type RunbookPromptInput = {
   /** Which environment's runbook this is. */
   env: RunbookEnv;

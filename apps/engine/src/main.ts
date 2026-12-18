@@ -644,8 +644,8 @@ async function main(): Promise<void> {
         mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
         /** A caller-chosen id, so the composer's draft becomes this session the moment it appears. */
         sessionId?: string;
-        /** The OpenSpec change this session belongs to (a UI action of that change starts it). */
-        openspec?: { change?: string; stage?: string | null } | null;
+        /** The OpenSpec change this session belongs to (a UI action of that change starts it), its stage and the run's subject. */
+        openspec?: { change?: string; stage?: string | null; subject?: string | null } | null;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
       if (input.kind === 'orchestrator') throw new HttpError(400, 'the orchestrator is opened with POST /api/scopes/:id/orchestrator: a workspace has exactly one');
@@ -670,7 +670,7 @@ async function main(): Promise<void> {
         approvals: input.approvals ?? null,
         worktree: input.worktree === true,
         ...(scope.openspec && typeof input.openspec?.change === 'string' && input.openspec.change
-          ? { openspec: { change: input.openspec.change, stage: typeof input.openspec.stage === 'string' ? input.openspec.stage : null } }
+          ? { openspec: { change: input.openspec.change, stage: typeof input.openspec.stage === 'string' ? input.openspec.stage : null, ...(typeof input.openspec.subject === 'string' ? { subject: input.openspec.subject } : {}) } }
           : {}),
       });
       return created.summary;

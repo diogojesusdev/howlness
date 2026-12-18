@@ -175,7 +175,7 @@ import {
 
 
 export function sessionLabel({ openspec, title }: { openspec?: OpenSpecSessionTag | null; title?: string }): string {
-  return openspec?.stage ? `${openspec.stage} · ${openspec.change}` : title || 'Session';
+  return openspec?.stage ? `${openspec.stage}${openspec.subject ? ` · ${openspec.subject}` : ''} · ${openspec.change}` : title || 'Session';
 }
 
 export interface SessionRecord {
@@ -571,6 +571,15 @@ const cleanTitle = (text: string): string => String(text ?? '')
   .replace(/^\s*(\[[^\]]+\]\s*)+/, '')
   .replace(/\s+/g, ' ')
   .trim();
+
+/**
+ * The short subject of a stage run (see `OpenSpecSessionTag.subject`): one line, single spaces, cut at 80 characters.
+ * Absent when there is nothing to say. A record saved before the field existed simply has none.
+ */
+export function cleanStageSubject(text: unknown): string | undefined {
+  const value = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, 80).trim();
+  return value || undefined;
+}
 
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
@@ -1838,7 +1847,9 @@ export class SessionHost {
       launchedBy: input.launchedBy ?? null,
       ...(input.parentWaits === true ? { parentWaits: true } : {}),
       reviewId: input.reviewId ?? null,
-      ...(input.openspec ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null } } : {}),
+      ...(input.openspec
+        ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null, ...(input.openspec.stage && cleanStageSubject(input.openspec.subject) ? { subject: cleanStageSubject(input.openspec.subject) } : {}) } }
+        : {}),
       mcp: mcp.length ? mcp : null,
       approvals: input.approvals ?? null,
       depth: input.depth ?? 0,
