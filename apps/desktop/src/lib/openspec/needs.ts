@@ -1,5 +1,6 @@
 import type { SessionSummary } from '@howlness/protocol';
-import { changeOf } from './changeOf';
+import { changeOfIn } from './changeOf';
+import type { SessionIndex } from '../sessionIndex';
 
 /**
  * Which changes of a folder have a session that waits for the user (a
@@ -12,12 +13,13 @@ export function needsYou(session: SessionSummary): boolean {
   return session.state === 'needs' || (!!session.hasQuestions && session.state === 'running');
 }
 
-export function needsByChange(sessions: SessionSummary[], scopeId: string): Map<string, number> {
+export function needsByChange(sessions: SessionSummary[], scopeId: string, index?: SessionIndex): Map<string, number> {
   const out = new Map<string, number>();
+  const byId = index?.byId ?? new Map(sessions.map((session) => [session.id, session]));
   for (const session of sessions) {
     if (session.scopeId !== scopeId || !needsYou(session)) continue;
     // A sub-agent waiting for the user is its change's question too.
-    const change = changeOf(session, sessions);
+    const change = index ? index.change(session) : changeOfIn(session, byId);
     if (!change) continue;
     out.set(change, (out.get(change) ?? 0) + 1);
   }

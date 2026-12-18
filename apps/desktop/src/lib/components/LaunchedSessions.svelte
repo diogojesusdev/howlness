@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
-import { awaitsApproval, launchedLine, launchedSessions, launchedState, leadRole, stateMark } from '../orchestration';
+import { awaitsApproval, launchedLine, launchedState, leadRole, stateMark } from '../orchestration';
 import { store } from '../store.svelte';
 import ContactMark from './ContactMark.svelte';
 import HeaderGroup from './HeaderGroup.svelte';
@@ -31,8 +31,7 @@ function toggleTodos(session: SessionSummary): void {
   if (unfolded[session.id]) void store.watchPlan(session.id);
 }
 
-const sessions = $derived(store.app?.sessions ?? []);
-const shown = $derived(launchedSessions(orchestrator, sessions));
+const shown = $derived(store.sessionIndex.launched(orchestrator));
 
 const openOne = (session: SessionSummary) => void store.openSessionFromCard(session.scopeId, session.id);
 

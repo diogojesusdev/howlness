@@ -3,8 +3,7 @@ import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
 import { sessionAge } from '../sessionAge.svelte';
-import { supersededStageSessions } from '../openspec/stageSupersede';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadIsEmpty, leadRole, stateMark, subagentActivityBySpawner, waitingFor, type LeadRole } from '../orchestration';
+import { awaitsApproval, launchedState, leadIsEmpty, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { clearedAt } from '../clearedView.svelte';
@@ -43,23 +42,25 @@ let {
 } = $props();
 
 let busy = $state(false);
+/** The app's one compiled view of the session list: cards read it instead of walking every session each time. */
+const index = $derived(store.sessionIndex);
 /** A stage run a newer run of the same stage replaced is struck through. */
-const superseded = $derived(supersededStageSessions(store.app?.sessions ?? []));
-const everySession = $derived(store.app?.sessions ?? []);
+const superseded = $derived(index.superseded);
+const everySession = $derived(index.all);
 const role = $derived<LeadRole>(group ? 'change master' : 'orchestrator');
 const master = $derived(role === 'change master');
-const session = $derived(group ? findChangeMaster(everySession, scope.id, group.key) : findOrchestrator(everySession, scope.id));
+const session = $derived(group ? index.changeMaster(scope.id, group.key) : index.orchestrator(scope.id));
 const runState = $derived(session ? liveState(session) : null);
 const active = $derived(!!session && store.sessionId === session.id && !store.draft);
 const dot = $derived(session
   ? runState ?? (master && waitingFor(session, everySession).length > 0 ? 'running' : stateMark(session))
   : '');
 const line = $derived(session ? cardLine(session, everySession) : { text: '', tone: '' as const });
-const launched = $derived(session ? launchedSessions(session, everySession) : []);
+const launched = $derived(session ? index.launched(session) : []);
 /** Sub-agents working or waiting for the user, by spawner: the mark on the lead's card and on each launched row. */
-const subagentActivity = $derived(subagentActivityBySpawner(everySession));
+const subagentActivity = $derived(index.subagentActivity);
 /** The block's rows: each session the lead launched, but not a draft's session that the rail is drawing in its place. */
-const block = $derived((session ? leadBlockRows(session, everySession) : []).filter((row) => row.session.id !== store.draftSession?.id));
+const block = $derived((session ? index.blockRows(session) : []).filter((row) => row.session.id !== store.draftSession?.id));
 const label = $derived(master ? 'Change master' : 'Orchestrator');
 /** It finished a turn the user has not read: the card is louder, as an ordinary session row is. */
 const unread = $derived(!!session && isUnread(session, store.seenSessions(session.scopeId)));

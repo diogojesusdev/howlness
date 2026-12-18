@@ -1,6 +1,6 @@
 import type { AppState } from '@howlness/protocol';
 import { describe, expect, it } from 'vitest';
-import { nextAppState, STATE_RETRY_DELAYS_MS, stateRetryDelay } from './stateGuard';
+import { FOCUS_REFRESH_MS, nextAppState, shouldReadOnFocus, STATE_RETRY_DELAYS_MS, stateRetryDelay } from './stateGuard';
 
 const stateWith = (scopes: string[]): AppState => ({
   scopes: scopes.map((id) => ({ id, kind: 'folder', path: `C:\\${id}`, label: id })),
@@ -55,5 +55,25 @@ describe('stateRetryDelay', () => {
     expect(STATE_RETRY_DELAYS_MS.map((_, attempt) => stateRetryDelay(attempt))).toEqual([500, 1500, 4000]);
     expect(stateRetryDelay(STATE_RETRY_DELAYS_MS.length)).toBeNull();
     expect(stateRetryDelay(STATE_RETRY_DELAYS_MS.length + 3)).toBeNull();
+  });
+});
+
+describe('shouldReadOnFocus', () => {
+  const fresh = { connected: true, scopes: 2, retrying: false, stateAt: 100_000, now: 110_000 };
+
+  it('does not re-read a healthy state the socket keeps current while it is fresh', () => {
+    expect(shouldReadOnFocus(fresh)).toBe(false);
+  });
+
+  it('reads again once the state is older than the focus window', () => {
+    expect(shouldReadOnFocus({ ...fresh, now: 100_000 + FOCUS_REFRESH_MS - 1 })).toBe(false);
+    expect(shouldReadOnFocus({ ...fresh, now: 100_000 + FOCUS_REFRESH_MS })).toBe(true);
+  });
+
+  it('reads again when the window cannot trust what it shows: no socket, no workspaces, or a refused read', () => {
+    expect(shouldReadOnFocus({ ...fresh, connected: false })).toBe(true);
+    expect(shouldReadOnFocus({ ...fresh, scopes: 0 })).toBe(true);
+    expect(shouldReadOnFocus({ ...fresh, retrying: true })).toBe(true);
+    expect(shouldReadOnFocus({ connected: true, scopes: 0, retrying: false, stateAt: 0, now: 1 })).toBe(true);
   });
 });

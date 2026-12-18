@@ -22,11 +22,17 @@ interface SkillRoot {
 
 const MAX_SCAN_DEPTH = 4;
 const CACHE_TTL_MS = 1200;
-let skillCache: { cwd: string; scopeId: string; at: number; skills: SkillInfo[] } | null = null;
+/**
+ * The skill inventory per folder and scope. One entry was enough while sessions shared a checkout, but every worktree
+ * session has its own folder and `/api/skills` asks once with `?cwd=` and once with `?cwd=&scopeId=` per open: each
+ * call was a full scan (all roots, ~80 ms) because the other folder had just overwritten the single entry. A bounded
+ * map keeps every folder's answer for the TTL, like the agent inventory (`agentCaches` in agents.ts).
+ */
+const skillCaches = new Map<string, { at: number; skills: SkillInfo[] }>();
 let builtinsReadyFor: string | null = null;
 
 export function invalidateSkills(): void {
-  skillCache = null;
+  skillCaches.clear();
 }
 
 function isDirectory(value: string): boolean {
@@ -145,8 +151,12 @@ export function ensureBuiltinSkills(): void {
  * overrides on top of Configure, so two workspaces with the same folder can see different lists. */
 export function listSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
   const scope = scopeId ?? '';
+  const cacheKey = `${cwd}\u0000${scope}`;
   const now = Date.now();
-  if (skillCache && skillCache.cwd === cwd && skillCache.scopeId === scope && now - skillCache.at < CACHE_TTL_MS) return skillCache.skills;
+  const cached = skillCaches.get(cacheKey);
+  if (cached && now - cached.at < CACHE_TTL_MS) return cached.skills;
+  // Folders come and go with worktrees: drop the entries nothing asks for any more instead of growing forever.
+  for (const [key, entry] of skillCaches) if (now - entry.at >= CACHE_TTL_MS) skillCaches.delete(key);
   ensureBuiltinSkills();
   const roots = [...projectSkillRoots(cwd), userSkillRoot(), ...sharedUserSkillRoots(), builtinSkillRoot()];
   const skills: SkillInfo[] = [];
@@ -172,7 +182,7 @@ export function listSkills(cwd: string, scopeId?: string | null): SkillInfo[] {
     if (edit) skill.edit = edit;
   }
   const sorted = skills.sort((a, b) => a.name.localeCompare(b.name));
-  skillCache = { cwd, scopeId: scope, at: now, skills: sorted };
+  skillCaches.set(cacheKey, { at: now, skills: sorted });
   return sorted;
 }
 

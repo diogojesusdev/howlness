@@ -165,11 +165,15 @@ describe('source control (fake gh)', () => {
       expect(first.text).toContain('feature/local');
       expect(first.text).toContain('Never discard changes');
 
-      // The session header follows the folder's HEAD, however it was switched.
+      // The session header follows the folder's HEAD, however it was switched. The branch a summary carries is read
+      // from the folder with a short cache (HEAD_BRANCH_TTL_MS in git.ts): a switch made inside the app is republished
+      // at once, an external checkout shows up when that cache expires.
       git(repoDir, 'checkout', '-q', '-f', 'main');
-      const state = await harness.api<{ sessions: Array<{ id: string; branch: string | null }> }>('GET', '/api/state');
-      expect(state.sessions.find((item) => item.id === refused.session.id)?.branch).toBe('main');
-    });
+      await harness.waitFor(async () => {
+        const state = await harness.api<{ sessions: Array<{ id: string; branch: string | null }> }>('GET', '/api/state');
+        return state.sessions.find((item) => item.id === refused.session.id)?.branch === 'main' ? true : null;
+      });
+    }, 20_000);
   });
 
   describe('removing a session worktree', () => {

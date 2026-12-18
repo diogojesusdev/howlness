@@ -25,7 +25,7 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
 import { switchTargetOf } from '../handoff';
-import { blockingWaitText, launchedSessions, leadForgetNote, leadRole, parentOf, recoveryLabel, subagentsOf, workerTitle } from '../orchestration';
+import { blockingWaitText, leadForgetNote, leadRole, parentOf, recoveryLabel, workerTitle } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
@@ -1101,11 +1101,11 @@ const switchTarget = $derived(session ? switchTargetOf(session, store.app?.setti
 let launchedOpen = $state(false);
 /** What the header's strip would hold: the sessions this one launched (a lead only). Sub-agents are not here: they live in the thread's cards. */
 const headSessions = $derived(session ? {
-  launched: session.kind === 'orchestrator' ? launchedSessions(session, store.app?.sessions ?? []).length : 0,
+  launched: session.kind === 'orchestrator' ? store.sessionIndex.launched(session).length : 0,
 } : null);
 /** What "Delete history" can take with the session: the sessions it launched (a lead only) and its sub-agents. */
-const launchedAlive = $derived(session && lead ? launchedSessions(session, store.app?.sessions ?? []) : []);
-const subagentsAlive = $derived(session ? subagentsOf(session.id, store.app?.sessions ?? []) : []);
+const launchedAlive = $derived(session && lead ? store.sessionIndex.launched(session) : []);
+const subagentsAlive = $derived(session ? store.sessionIndex.children(session.id) : []);
 /**
  * The session's sub-agents as the header's own group (live first, then the ones that ended), and the live ones alone:
  * the header group is where the reader sees delegated work and jumps to it, and the live ones also decide what the

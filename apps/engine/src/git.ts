@@ -45,9 +45,17 @@ interface CacheEntry<T> { at: number; value: Promise<T> }
 const statusCache = new Map<string, CacheEntry<RepoStatus>>();
 const defaultBranchCache = new Map<string, CacheEntry<string | null>>();
 const remoteCache = new Map<string, CacheEntry<{ host: string; repo: string } | null>>();
+/**
+ * How long a folder's HEAD branch is reused. `summaries()` asks for the branch of every session on every state read
+ * and every turn boundary, and each read walked up to the repository root with a synchronous `statSync` per level: at
+ * 200-400 sessions that was 55-100 ms of the engine's event loop per state read. A branch that moved outside the app
+ * is a couple of seconds late, which a branch line tolerates.
+ */
+const HEAD_BRANCH_TTL_MS = 2000;
+const headBranchCache = new Map<string, { at: number; value: string | undefined }>();
 
 /** Drops the oldest half when a cache grows past its limit, so a long-running engine cannot collect folders forever. */
-function prune(map: Map<string, { at: number }>): void {
+function prune<T extends { at: number }>(map: Map<string, T>): void {
   if (map.size <= STATUS_CACHE_LIMIT) return;
   const entries = [...map.entries()].sort((a, b) => a[1].at - b[1].at);
   for (const [key] of entries.slice(0, Math.floor(entries.length / 2))) map.delete(key);
@@ -91,10 +99,31 @@ export function repoStatus(dir: string, options: { defaultBranch?: string | null
  * The branch a folder is on right now, read from `.git/HEAD` without starting git, so a summary can be built with it
  * on every publish. A linked worktree's `.git` is a file that points at its own git directory. `undefined` when `dir`
  * is not in a git checkout or HEAD cannot be read; a detached HEAD reads as `detached@<sha>`, like `repoStatus`.
+ *
+ * The answer is cached per folder for `HEAD_BRANCH_TTL_MS`, because `summaries()` reads it for every session. `fresh`
+ * reads the disk now, for a caller that has just switched branch (an agentic hook comparing before and after).
  */
-export function headBranchSync(dir: string): string | undefined {
+export function headBranchSync(dir: string, options: { fresh?: boolean } = {}): string | undefined {
+  const key = path.resolve(dir);
+  const now = Date.now();
+  if (!options.fresh) {
+    const cached = headBranchCache.get(key);
+    if (cached && now - cached.at < HEAD_BRANCH_TTL_MS) return cached.value;
+  }
+  const value = readHeadBranch(key);
+  headBranchCache.set(key, { at: now, value });
+  prune(headBranchCache);
+  return value;
+}
+
+/** Forgets a folder's cached HEAD branch after a checkout done outside the disk walk (a landing, a branch switch). */
+export function invalidateHeadBranch(dir: string): void {
+  headBranchCache.delete(path.resolve(dir));
+}
+
+function readHeadBranch(resolved: string): string | undefined {
   try {
-    let current = path.resolve(dir);
+    let current = resolved;
     for (;;) {
       const dotGit = path.join(current, '.git');
       const stat = fs.statSync(dotGit, { throwIfNoEntry: false });

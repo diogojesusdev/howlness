@@ -61,8 +61,8 @@ import { backoffMs, isTransientError, recoveryOptions, recoveryRefusal, resilien
 import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
-import { headBranchSync, repoStatus } from './git.js';
-import { contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, type RepoContext } from './prompts.js';
+import { headBranchSync, invalidateHeadBranch, repoStatus } from './git.js';
+import { ANSWER_RETRY, contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
@@ -144,7 +144,7 @@ import { resolveRefs, suggestRefs, withReferenceTable, type RefAttachment, type 
 import { folderRefSources } from './ref-sources.js';
 import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord } from './turns.js';
 import { allowedCatalog, allowsModel, allowedModels, coercionNote, pickAllowedModel } from './model-allow.js';
-import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
+import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, samePlan, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
@@ -415,6 +415,14 @@ interface LiveSession {
   canSuggest: boolean;
   nextStepsChecked?: boolean;
   nextStepsRetried?: boolean;
+  /** A visible, non-quiet answer was published in this turn (`#hasVisibleAnswer`). */
+  answerPublished?: boolean;
+  /** The turn already heard the correction for a quiet/empty final (see `#askForMissingAnswer`). */
+  answerRetried?: boolean;
+  /** The model ended a message of this turn with the quiet reply (NO_REPLY): it chose to say nothing. */
+  quietFinal?: boolean;
+  /** Who wrote the prompt of the running turn (`turnStart.from`): whether a quiet final may end it (`#mustAnswer`). */
+  turnFrom?: string;
   /** Copilot prompts since the next-steps guidance last travelled with one: the CLI forgets it in a long chat. */
   promptsSinceGuidance?: number;
   /**
@@ -478,6 +486,8 @@ function clampThinking(level: string, model: { thinkingLevels?: string[] } | nul
 }
 /** A hand-off summary that takes longer than this is assembled without a model instead. */
 const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
+/** How long a `session.updated` burst is gathered into one publish per session (see `#publishSummary`). */
+const SUMMARY_COALESCE_MS = 250;
 const MAX_SUBAGENT_DEPTH = 2;
 const MAX_SUBAGENTS_PER_SESSION = 3;
 /** Tools that change files: a successful call fires the `file-changed` hooks. */
@@ -711,6 +721,9 @@ export class SessionHost {
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
   #saveTimer: NodeJS.Timeout | null = null;
+  /** Summaries waiting for the end of the coalescing window (see `#publishSummary`). */
+  #summaryPending = new Map<string, SessionRecord>();
+  #summaryTimer: ReturnType<typeof setTimeout> | null = null;
   /** MAI's orchestrator limits, per turn and per user message (coordination.ts). */
   #limits = new CoordinationLimits();
   /** Tells orchestrators when a session they started or messaged ends a turn. */
@@ -1175,7 +1188,7 @@ export class SessionHost {
       this.#hookNotes(live, changed.context);
     }
     if (ok && gitActionOf(tool.command) === 'switch' && this.#hooks.any('git-branch-changed', live.record.scopeId)) {
-      const now = headBranchSync(live.record.cwd);
+      const now = headBranchSync(live.record.cwd, { fresh: true });
       if (now && now !== branchBefore) {
         const moved = await this.#fireHooks(live.record, { trigger: 'git-branch-changed', branch: { from: branchBefore, to: now }, tool });
         this.#hookNotes(live, moved.context);
@@ -1200,7 +1213,9 @@ export class SessionHost {
         const meta = this.#meta(record);
         const existing = meta.plan.todos.map((todo) => ({ id: todo.id, content: todo.content, status: todo.status }));
         const added = todos.map((content) => ({ content, status: 'pending' as TodoStatus }));
-        meta.plan = { ...meta.plan, todos: applyTodos(meta.plan.todos, [...existing, ...added]) };
+        const next = { ...meta.plan, todos: applyTodos(meta.plan.todos, [...existing, ...added]) };
+        if (samePlan(meta.plan, next)) return;
+        meta.plan = next;
         this.#saveMeta(record, meta);
         this.#publishPlan(record, meta.plan);
       },
@@ -2994,21 +3009,29 @@ export class SessionHost {
     input: { objective?: string; doneWhen?: string; status?: GoalStatus; note?: string; title?: string },
   ): { plan: SessionPlan; text: string } {
     const { record, meta } = this.#metaOf(sessionId);
+    const before = meta.plan;
     const previous = meta.plan.goal;
     const goal = applyGoal(previous, input);
     meta.plan = { ...meta.plan, goal };
-    this.#saveMeta(record, meta);
+    // A goal set again with the same words is not a change: no plan event, no session summary, no disk write.
+    const changed = !samePlan(before, meta.plan);
+    if (changed) this.#saveMeta(record, meta);
     // The session is named after what it is doing, unless the user chose its name themselves.
     const name = goal ? shortTitle(input.title?.trim() || goal.objective) : '';
+    let published = false;
     if (name && !record.openspec?.stage && !record.titleEdited && !leadRole(record) && record.title !== name) {
       record.title = name;
       record.updatedAt = nowIso();
       this.#save();
       this.#publishSummary(record);
+      published = true;
     }
     this.#planWatch(sessionId).goalSet(previous, goal);
+    const wasStale = !!record.planStale;
     this.#planWritten(sessionId);
-    this.#publishPlan(record, meta.plan);
+    if (changed) this.#publishPlan(record, meta.plan);
+    // The stale plan mark was cleared by the write: that lives in the summary, not in the plan event.
+    else if (wasStale && !published) this.#publishSummary(record);
     const stale = staleTodoNote(previous, goal, meta.plan.todos);
     return { plan: meta.plan, text: `${goal ? 'Goal set.' : 'Goal cleared.'}${stale ? ` ${stale}` : ''}` };
   }
@@ -3086,11 +3109,17 @@ export class SessionHost {
     todos: Array<{ content: string; status?: TodoStatus }>,
   ): { plan: SessionPlan; text: string } {
     const { record, meta } = this.#metaOf(sessionId);
-    meta.plan = { ...meta.plan, todos: applyTodos(meta.plan.todos, todos) };
-    this.#saveMeta(record, meta);
+    const next = { ...meta.plan, todos: applyTodos(meta.plan.todos, todos) };
+    const changed = !samePlan(meta.plan, next);
+    if (changed) {
+      meta.plan = next;
+      this.#saveMeta(record, meta);
+    }
     this.#planWatch(sessionId).todosWritten();
+    const wasStale = !!record.planStale;
     this.#planWritten(sessionId);
-    this.#publishPlan(record, meta.plan);
+    if (changed) this.#publishPlan(record, meta.plan);
+    else if (wasStale) this.#publishSummary(record);
     return { plan: meta.plan, text: 'Todo list updated.' };
   }
 
@@ -3105,11 +3134,17 @@ export class SessionHost {
     const { record, meta } = this.#metaOf(sessionId);
     const ticked = applyTodoTick(meta.plan.todos, input);
     if ('error' in ticked) throw new Error(ticked.error);
-    meta.plan = { ...meta.plan, todos: ticked.todos };
-    this.#saveMeta(record, meta);
+    const next = { ...meta.plan, todos: ticked.todos };
+    const changed = !samePlan(meta.plan, next);
+    if (changed) {
+      meta.plan = next;
+      this.#saveMeta(record, meta);
+    }
     this.#planWatch(sessionId).todosWritten();
+    const wasStale = !!record.planStale;
     this.#planWritten(sessionId);
-    this.#publishPlan(record, meta.plan);
+    if (changed) this.#publishPlan(record, meta.plan);
+    else if (wasStale) this.#publishSummary(record);
     return { plan: meta.plan, text: 'Todo step updated.' };
   }
 
@@ -3654,6 +3689,9 @@ export class SessionHost {
     live.hookSettling = false;
     live.nextStepsChecked = false;
     live.nextStepsRetried = false;
+    live.answerPublished = false;
+    live.answerRetried = false;
+    live.quietFinal = false;
     live.providerError = null;
     live.transientAttempts = 0;
     this.#beginTurn(live);
@@ -3733,6 +3771,7 @@ export class SessionHost {
       prepMs: start ? now - start.at : 0,
     });
     live.turn = clock;
+    live.turnFrom = start?.from;
     live.turnWork = { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false };
     live.turnDenials = [];
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
@@ -3769,6 +3808,12 @@ export class SessionHost {
       this.#continueFinalization(live, NEXT_STEPS_RETRY);
       return;
     }
+    // A quiet final (NO_REPLY) cannot complete a real request that has had no answer: the model read a reminder as
+    // the end of the turn and the user was left with an empty thread. Ask once for the answer, then fail.
+    if (!aborted && live.quietFinal && this.#mustAnswer(live) && !this.#hasVisibleAnswer(live)) {
+      this.#askForMissingAnswer(live);
+      return;
+    }
     // The agent says it is done: the before-agent-output hooks decide whether that answer is final.
     if (!aborted && this.#hasOutputHooks(live)) {
       live.hookSettling = true;
@@ -3783,6 +3828,43 @@ export class SessionHost {
 
   #requiresNextSteps(live: LiveSession): boolean {
     return live.canSuggest && !live.silentPlanTurn && !live.record.hookRun && !live.stopBy;
+  }
+
+  /**
+   * Whether the running turn owes the user a visible answer. A prompt from a person (or another session's message)
+   * does; internal turns, notification replies, hook runs and silent plan turns may end quietly with NO_REPLY.
+   */
+  #mustAnswer(live: LiveSession): boolean {
+    if (live.silentPlanTurn || live.notificationReply || live.record.hookRun) return false;
+    const from = live.turnFrom;
+    return from === undefined || from === 'resend' || from === 'orchestrator' || from === 'session' || from === 'review';
+  }
+
+  /** Whether this turn already put an answer in front of the user: published, or held for settlement. */
+  #hasVisibleAnswer(live: LiveSession): boolean {
+    if (live.answerPublished) return true;
+    const pending = live.pendingReply?.text.trim() ?? '';
+    if (pending && !isQuietReply(pending)) return true;
+    const last = live.lastText.trim();
+    return !!last && !isQuietReply(last);
+  }
+
+  /**
+   * A real turn ended with no answer: ask once for the real reply instead of settling an empty turn. A second quiet
+   * final fails the turn, so a model that keeps answering NO_REPLY never leaves the user with nothing.
+   */
+  #askForMissingAnswer(live: LiveSession): void {
+    live.lastText = '';
+    if (live.pendingReply && isQuietReply(live.pendingReply.text)) live.pendingReply = undefined;
+    if (live.answerRetried) {
+      this.#failRun(live, new Error('The agent ended the turn without answering (NO_REPLY), so there is no reply to show.'));
+      return;
+    }
+    live.answerRetried = true;
+    // The next-step check, if any, has already passed or is not required for this turn: the model is asked for the
+    // answer itself now, and what it writes is published like any other reply.
+    if (live.nextStepsChecked) live.nextStepsRetried = false;
+    this.#continueFinalization(live, ANSWER_RETRY);
   }
 
   #hasOutputHooks(live: LiveSession): boolean {
@@ -4058,7 +4140,11 @@ export class SessionHost {
     if (live.session) {
       live.session.sendCustomMessage({
         customType: 'plan-reminder',
-        content: `<internal_plan_reminder>${reminder}\nContinue the original task. Do not acknowledge this reminder; if there is nothing else to say, reply exactly ${QUIET_REPLY}.</internal_plan_reminder>`,
+        // Never invite the quiet reply here: this steers into the middle of a real turn, and a model that read
+        // "reply exactly NO_REPLY" as permission ended the user's turn with an empty answer.
+        content: `<internal_plan_reminder>${reminder}\nThis is a mid-turn reminder, not a message to answer: do not reply to it and do not end your turn here. `
+          + 'Update the todo list if it changed (todo_tick or todo_write), then carry on with the user\'s request and write your final answer to the user at the end. '
+          + 'Never answer NO_REPLY while working on the user\'s request.</internal_plan_reminder>',
         display: false,
       }, { deliverAs: 'steer', triggerTurn: true }).catch(() => { work.planReminded = false; });
       return;
@@ -4576,7 +4662,16 @@ export class SessionHost {
       model: live.record.model ?? undefined, settings, usage,
       ...(durationMs !== undefined ? { durationMs } : {}),
     };
-    const finishAck = final && live.nextStepsRetried && text.trim() === QUIET_REPLY;
+    const quietFinal = text.trim() === QUIET_REPLY;
+    if (final && quietFinal) live.quietFinal = true;
+    // A real request cannot be completed by the quiet reply when nothing else was answered: keep it out of the
+    // thread and let `#settle` ask for the real answer (`#askForMissingAnswer`).
+    if (final && quietFinal && this.#mustAnswer(live) && !this.#hasVisibleAnswer(live)) {
+      live.lastText = '';
+      this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage, ...(durationMs !== undefined ? { durationMs } : {}) });
+      return;
+    }
+    const finishAck = final && live.nextStepsRetried && quietFinal;
     const hold = this.#hasOutputHooks(live) || (this.#requiresNextSteps(live) && (!live.nextStepsChecked || live.nextStepsRetried));
     if (finishAck || (final && text.trim() && hold)) {
       if (finishAck) live.lastText = live.pendingReply?.text ?? '';
@@ -4589,6 +4684,7 @@ export class SessionHost {
   }
 
   #publishReply(live: LiveSession, item: Extract<TimelineItem, { kind: 'assistant' }>): void {
+    if (item.text.trim() && !isQuietReply(item.text)) live.answerPublished = true;
     if (item.text.trim()) this.#timeline.append(live.record.id, item);
     this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
     if (item.original !== undefined) this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });
@@ -4639,6 +4735,7 @@ export class SessionHost {
           const thinking = thinkingOfContent(message.content);
           const text = textOfContent(message.content);
           const quiet = live.turnWork?.planReplyPending && text.trim() === QUIET_REPLY;
+          if (quiet) live.quietFinal = true;
           if (live.turnWork) live.turnWork.planReplyPending = false;
           if (thinking && !quiet) this.#appendThinking(live, thinking);
           // A message that only reasoned is not a result: the session card keeps the last answer.
@@ -6928,12 +7025,38 @@ export class SessionHost {
     });
   }
 
+  /**
+   * Publishes the session's summary, coalescing a burst: the first publish is immediate, and whatever asks again in the
+   * next `SUMMARY_COALESCE_MS` is sent once, at the end of the window, with the latest state of each session. A turn
+   * boundary or a plan tick used to send one full summary each for every session involved (run.start, run.end's
+   * contact refresh, usage, plan), and each full summary makes the page rebuild every derived over the session list.
+   */
   #publishSummary(record: SessionRecord): void {
+    if (this.#summaryTimer) {
+      this.#summaryPending.set(record.id, record);
+      return;
+    }
+    this.#emitSummary(record);
+    this.#summaryTimer = setTimeout(() => {
+      this.#summaryTimer = null;
+      const pending = [...this.#summaryPending.values()];
+      this.#summaryPending.clear();
+      for (const item of pending) {
+        // A session removed inside the window has nothing left to show (the page learns that from the action it asked for).
+        if (this.#records.get(item.id) === item) this.#emitSummary(item);
+      }
+    }, SUMMARY_COALESCE_MS);
+    this.#summaryTimer.unref?.();
+  }
+
+  #emitSummary(record: SessionRecord): void {
     this.#hub.publish({ type: 'session.updated', sessionId: record.id, session: this.summary(record) });
   }
 
   /** Tells the page that the folder `cwd` moved to another branch: every session running in it shows the new one. */
   republishBranchIn(cwd: string): void {
+    // The folder just changed branch: read HEAD again instead of the cached one.
+    invalidateHeadBranch(cwd);
     const target = path.resolve(cwd);
     for (const record of this.records()) {
       if (!record.archivedAt && path.resolve(record.cwd) === target) this.#publishSummary(record);
@@ -6972,6 +7095,9 @@ export class SessionHost {
   async dispose(): Promise<void> {
     this.#disposed = true;
     clearTimeout(this.#boot);
+    if (this.#summaryTimer) clearTimeout(this.#summaryTimer);
+    this.#summaryTimer = null;
+    this.#summaryPending.clear();
     const closing: Promise<void>[] = [];
     for (const live of this.#live.values()) {
       live.unsubscribe();

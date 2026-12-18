@@ -45,3 +45,32 @@ export function nextAppState(current: AppState | null, incoming: AppState, { set
 export function stateRetryDelay(attempt: number): number | null {
   return STATE_RETRY_DELAYS_MS[attempt] ?? null;
 }
+
+/**
+ * How old a clean state read may be when the window is looked at again before it is read again. The engine pushes
+ * every change over the socket and the page already holds a full state, so a focus after a minute of looking at
+ * something else in the same window still has it. A stale read on every focus and visibilitychange used to rebuild
+ * the whole state (400 sessions of summaries plus the model catalogue) and every derived over it, which made a
+ * session-heavy window feel sluggish whenever the user switched back to it.
+ */
+export const FOCUS_REFRESH_MS = 30_000;
+
+/** What the window knows about its state when it is looked at again. */
+export interface FocusRefreshContext {
+  /** The socket is open: changes arrive as they happen. A dropped socket is the moment to read the state again. */
+  connected: boolean;
+  /** Workspaces the window is showing; none means boot or a refused state still has to heal. */
+  scopes: number;
+  /** A read was refused or failed and the retry ladder is waiting: look now instead. */
+  retrying: boolean;
+  /** When the state was last accepted (ms since the epoch), 0 when it never was. */
+  stateAt: number;
+  now?: number;
+}
+
+/** Whether the window coming back into view should read `/api/state` again. */
+export function shouldReadOnFocus(context: FocusRefreshContext): boolean {
+  if (!context.connected || context.retrying || context.scopes === 0) return true;
+  const now = context.now ?? Date.now();
+  return now - context.stateAt >= FOCUS_REFRESH_MS;
+}

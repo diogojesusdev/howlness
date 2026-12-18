@@ -245,3 +245,33 @@ describe('skill reads', () => {
     expect(skillRead(cwd, 'read', null)).toBeNull();
   });
 });
+
+/**
+ * The skill inventory is cached per folder and scope, not in a single entry: every worktree session has its own folder
+ * and `/api/skills` asks twice per open (`?cwd=` and `?cwd=&scopeId=`), so one entry was rewritten by the next folder
+ * and every call paid a full scan (~80 ms).
+ */
+describe('skill inventory cache', () => {
+  it('keeps one list per folder, so two worktrees do not evict each other', () => {
+    const other = path.join(root, 'other');
+    write(path.join(cwd, '.claude', 'skills', 'alpha', 'SKILL.md'), skill('alpha'));
+    write(path.join(other, '.claude', 'skills', 'beta', 'SKILL.md'), skill('beta'));
+    const first = listSkills(cwd);
+    const second = listSkills(other);
+    expect(first.some((entry) => entry.name === 'alpha')).toBe(true);
+    expect(second.some((entry) => entry.name === 'beta')).toBe(true);
+    // Asking again in the first folder is still that folder's list, not the second one's.
+    const again = listSkills(cwd);
+    expect(again).toBe(first);
+    expect(again.some((entry) => entry.name === 'beta')).toBe(false);
+    // The same folder in a scope is its own entry, and both survive each other.
+    const scoped = listSkills(cwd, 'scope_one');
+    expect(listSkills(cwd)).toBe(first);
+    expect(scoped.some((entry) => entry.name === 'alpha')).toBe(true);
+    // A new skill on disk is seen once the cache is invalidated (the writes do that).
+    write(path.join(cwd, '.claude', 'skills', 'gamma', 'SKILL.md'), skill('gamma'));
+    expect(listSkills(cwd).some((entry) => entry.name === 'gamma')).toBe(false);
+    invalidateSkills();
+    expect(listSkills(cwd).some((entry) => entry.name === 'gamma')).toBe(true);
+  });
+});

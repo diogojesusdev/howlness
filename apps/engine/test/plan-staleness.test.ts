@@ -43,6 +43,8 @@ interface Rig {
   toolCall: (name?: string) => void;
   /** Holds the next turn open until `cancel` arrives, then answers as a cancelled turn. */
   holdNextTurn: () => void;
+  /** What the model says when the engine asks for the answer after a quiet final (`<required_answer>`). */
+  setRequiredAnswer: (text: string) => void;
   created: (launchedBy?: string) => Promise<{ record: { id: string } }>;
 }
 
@@ -57,6 +59,7 @@ async function rig(presetId = 'default'): Promise<Rig> {
   let hold = false;
   let release: (() => void) | null = null;
   let cancelled = false;
+  let requiredAnswer = 'The real answer.';
   const fakeSession = {
     id: 'copilot-session-stale',
     currentModelId: () => 'fake-model',
@@ -64,6 +67,11 @@ async function rig(presetId = 'default'): Promise<Rig> {
     contextSelection: () => ({ contextTier: null, contextOptions: [] }),
     prompt: async (text: string) => {
       prompts.push(text);
+      if (text.includes('<required_answer>')) {
+        // The engine asked for the actual answer after a quiet final: give it one.
+        emit({ type: 'assistant.end', text: requiredAnswer, final: true });
+        return { stopReason: 'end_turn' };
+      }
       if (text.includes('<internal_plan_reminder>')) {
         emit({ type: 'text', text: 'Acknowledged the reminder.' });
         emit({ type: 'assistant.end', text: 'Acknowledged the reminder.', final: true });
@@ -147,6 +155,7 @@ async function rig(presetId = 'default'): Promise<Rig> {
       emit({ type: 'tool.end', callId, name, ok: true, result: { content: [{ type: 'text', text: 'ok' }] } });
     },
     holdNextTurn: () => { hold = true; cancelled = false; },
+    setRequiredAnswer: (text: string) => { requiredAnswer = text; },
   };
 }
 
@@ -309,6 +318,43 @@ describe('the stale-plan nudge', () => {
     await waitFor(() => nudges(r.prompts).length > 1);
     await quiet(r, session.record.id);
     expect(nudges(r.prompts)).toHaveLength(2);
+  }, 30_000);
+});
+
+describe('a real turn cannot end on the quiet reply', () => {
+  it('asks for the answer when the model answers NO_REPLY without having answered', async () => {
+    const r = await rig();
+    const session = await r.created();
+    await quiet(r, session.record.id);
+    r.prompts.length = 0;
+    r.during(async () => {
+      await r.host.copilotMcpTools(session.record.id).call('suggest_next_steps', { steps: [] });
+      r.reply('NO_REPLY');
+    });
+    await r.host.message(session.record.id, 'What happened with the task?');
+    await waitFor(() => r.host.chat(session.record.id).items.some((item) => item.kind === 'assistant' && item.text === 'The real answer.'));
+    await quiet(r, session.record.id);
+    const items = r.host.chat(session.record.id).items;
+    expect(items.some((item) => item.kind === 'assistant' && item.text === 'NO_REPLY')).toBe(false);
+    expect(items.some((item) => item.kind === 'error')).toBe(false);
+    expect(r.prompts.some((text) => text.includes('<required_answer>'))).toBe(true);
+    expect(stateOf(r, session.record.id)).toBe('idle');
+  }, 30_000);
+
+  it('fails the turn when the model answers NO_REPLY again after being asked', async () => {
+    const r = await rig();
+    const session = await r.created();
+    await quiet(r, session.record.id);
+    r.setRequiredAnswer('NO_REPLY');
+    r.during(async () => {
+      await r.host.copilotMcpTools(session.record.id).call('suggest_next_steps', { steps: [] });
+      r.reply('NO_REPLY');
+    });
+    await r.host.message(session.record.id, 'Tell me what happened.');
+    await waitFor(() => stateOf(r, session.record.id) !== 'running' && r.host.chat(session.record.id).items.some((item) => item.kind === 'error'));
+    const items = r.host.chat(session.record.id).items;
+    expect(items.find((item) => item.kind === 'error')).toMatchObject({ text: expect.stringContaining('without answering') });
+    expect(items.some((item) => item.kind === 'assistant' && item.text === 'NO_REPLY')).toBe(false);
   }, 30_000);
 });
 

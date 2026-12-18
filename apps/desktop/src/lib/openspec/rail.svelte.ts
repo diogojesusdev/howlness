@@ -1,6 +1,6 @@
 import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
 import LeadCard from '../components/LeadCard.svelte';
-import { findChangeMaster, leadRole } from '../orchestration';
+import { leadRole } from '../orchestration';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
@@ -10,7 +10,6 @@ import { fetchOverview, liveState, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention } from './sessionList';
 import { sessionsByChange } from './sessionsByChange';
-import { railSessions } from '../railSessions';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -80,8 +79,9 @@ const groupState = (sessions: SessionSummary[]): 'running' | 'needs' | null => {
 export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[] | null {
   if (!scope.openspec) return null;
   const changes = railChanges.changes(scope.id) ?? [];
-  const everySession = railSessions(store.app?.sessions ?? []);
-  const ofScope = everySession.filter((session) => session.scopeId === scope.id && session.kind !== 'review');
+  const index = store.sessionIndex;
+  const everySession = index.rail;
+  const ofScope = (index.railByScope.get(scope.id) ?? []).filter((session) => session.kind !== 'review');
   const archivedByChange = new Map<string, SessionSummary[]>();
   for (const session of ofScope) {
     const change = session.openspec?.change;
@@ -90,12 +90,12 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   }
   for (const list of archivedByChange.values()) list.sort((a, b) => Date.parse(b.archivedAt ?? '') - Date.parse(a.archivedAt ?? ''));
 
-  const { byChange, other } = sessionsByChange(sessions, everySession, ofScope);
+  const { byChange, other } = sessionsByChange(sessions, everySession, ofScope, index);
   const groups: RailGroup[] = [];
   const make = (name: string, summary: ChangeSummary | null): RailGroup => {
     const list = byAttention(byChange.get(name) ?? []);
     const archived = archivedByChange.get(name) ?? [];
-    const master = findChangeMaster(everySession, scope.id, name);
+    const master = index.changeMaster(scope.id, name);
     const tasks = summary?.tasks ? ` · ${summary.tasks.done}/${summary.tasks.total}` : '';
     const spent = fmtSpent(summary?.spent);
     return {

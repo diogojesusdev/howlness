@@ -21,7 +21,6 @@ import {
   togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
-import { changeOf } from './changeOf';
 import { changeLinks } from './changeLinks';
 import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
@@ -88,7 +87,7 @@ $effect(() => {
 let followed = '';
 $effect(() => {
   const session = store.activeSession;
-  const name = session?.scopeId === scopeId ? changeOf(session, store.app?.sessions ?? []) : null;
+  const name = session?.scopeId === scopeId ? store.sessionIndex.change(session) : null;
   const key = name ? `${session!.id}|${name}` : '';
   if (key === followed) return;
   followed = key;
@@ -119,7 +118,7 @@ let codeMode = $state<'local' | 'feature'>('local');
 
 
 /** Sessions per change that wait for the user (a question or an approval). */
-const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
+const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
 const othersNeeding = $derived([...needs.keys()].filter((item) => item !== change && overview?.changes.some((summary) => summary.id === item)));
 
 // Clarify's questions and answers: picking Propose offers them; the scope draws them beside the chat.

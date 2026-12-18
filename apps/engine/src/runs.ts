@@ -172,12 +172,10 @@ export class RunManager {
   }
 
   async list(scopeIds: string[]): Promise<RunState[]> {
-    const states: RunState[] = [];
-    for (const id of scopeIds) {
-      const scope = this.#scopes.get(id);
-      if (scope) states.push(await this.state(scope));
-    }
-    return states;
+    // Every state probes the workspace's ports and reads its env.json: one after the other, a state read paid the sum
+    // of every workspace's probe. They are independent, so they run together and keep the order asked for.
+    const scopes = scopeIds.map((id) => this.#scopes.get(id)).filter((scope): scope is Scope => !!scope);
+    return Promise.all(scopes.map((scope) => this.state(scope)));
   }
 
   /** Run: start the services env.json describes; without an env.json, an agent works it out first. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionGoal, TodoItem } from '@howlness/protocol';
-import { MAX_TODOS, PLAN_REMINDER_TOOL_CALLS, PLAN_STALE_TOOL_CALLS, PLAN_TOOLS, PlanWatch, describePlan, planBeforeRequestNote, emptyPlan, nextOpenStep, planProgress, planReminder, planResult, sanitizePlan, setGoal, setTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo, SHORT_TITLE_MAX, type PlanWork } from '../src/plan.js';
+import { MAX_TODOS, samePlan, PLAN_REMINDER_TOOL_CALLS, PLAN_STALE_TOOL_CALLS, PLAN_TOOLS, PlanWatch, describePlan, planBeforeRequestNote, emptyPlan, nextOpenStep, planProgress, planReminder, planResult, sanitizePlan, setGoal, setTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo, SHORT_TITLE_MAX, type PlanWork } from '../src/plan.js';
 
 const goal = (overrides: Partial<SessionGoal> = {}): SessionGoal => ({
   objective: 'Ship the queue',
@@ -377,5 +377,28 @@ describe('todo_tick: one step marked without rewriting the list', () => {
 describe('the plan tools', () => {
   it('are the three calls that make the plan current', () => {
     expect([...PLAN_TOOLS]).toEqual(['set_goal', 'todo_write', 'todo_tick']);
+  });
+});
+
+describe('samePlan', () => {
+  const plan = {
+    goal: goal(),
+    todos: [{ id: 'td_a', content: 'Read the code', status: 'in_progress' as const }],
+  };
+
+  it('treats a goal written again with the same words as the same plan', () => {
+    const redefined = { ...plan, goal: { ...plan.goal!, updatedAt: '2026-01-02T00:00:00.000Z' } };
+    expect(samePlan(plan, redefined)).toBe(true);
+    expect(samePlan(plan, { ...plan, goal: { ...plan.goal!, status: 'done' } })).toBe(false);
+    expect(samePlan(plan, { ...plan, goal: { ...plan.goal!, note: 'waiting' } })).toBe(false);
+    expect(samePlan(plan, { ...plan, goal: null })).toBe(false);
+  });
+
+  it('compares the todo list in order, ids included', () => {
+    expect(samePlan(plan, { ...plan, todos: plan.todos.map((item) => ({ ...item })) })).toBe(true);
+    expect(samePlan(plan, { ...plan, todos: [{ ...plan.todos[0]!, status: 'completed' }] })).toBe(false);
+    expect(samePlan(plan, { ...plan, todos: [{ ...plan.todos[0]!, id: 'td_b' }] })).toBe(false);
+    expect(samePlan(plan, { ...plan, todos: [...plan.todos, { id: 'td_c', content: 'Verify', status: 'pending' }] })).toBe(false);
+    expect(samePlan(emptyPlan(), emptyPlan())).toBe(true);
   });
 });

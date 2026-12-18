@@ -686,6 +686,34 @@ describe('engine and chat flows (mock provider)', () => {
     expect(after.findLastIndex(isCheck)).toBeLessThan(after.findLastIndex((item) => item.kind === 'assistant'));
   }, 60_000);
 
+  it('[quiet-answer] asks again for the answer when a real turn ended on NO_REPLY and never answered', async () => {
+    const session = await createSession('[quiet-answer] Report what changed.');
+    // The model went quiet once; the engine asked for the actual answer and published it.
+    const answer = await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && item.text === 'Here is the answer you asked for.');
+    expect(answer.text).toBe('Here is the answer you asked for.');
+    const { items } = await chat(session.id);
+    expect(items.filter((item) => item.kind === 'assistant').map((item) => item.text)).not.toContain('NO_REPLY');
+    expect(items.some((item) => item.kind === 'error')).toBe(false);
+  }, 60_000);
+
+  it('never invites NO_REPLY in the mid-turn plan reminder it steers into a running turn', async () => {
+    const session = await createSession('[plan] keep the header current');
+    await harness.waitFor(async () => {
+      const data = await chat(session.id);
+      return data.plan.todos.length === 3 ? data.plan : null;
+    });
+    const call = '[call read {"path":"README.md"}]';
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: `${call} ${call} ${call} ${call} summarise the readme` });
+    await harness.waitFor(async () => ((await chat(session.id)).items.some((item) => item.kind === 'assistant') ? true : null));
+    await expect.poll(() => privatePlanPrompts().filter((line) => line.includes('mid-turn reminder')).length).toBeGreaterThan(0);
+    for (const line of privatePlanPrompts().filter((entry) => entry.includes('mid-turn reminder'))) {
+      expect(line).not.toMatch(/reply exactly NO_REPLY/i);
+    }
+    // Whatever the model did with the steer, the user's turn ends with a visible answer, never NO_REPLY.
+    const answers = (await chat(session.id)).items.filter((item) => item.kind === 'assistant');
+    expect(answers.some((item) => /NO_REPLY/i.test(item.text ?? ''))).toBe(false);
+  }, 90_000);
+
   it.each(['openrouter', 'copilot'])('%s reports an unchecked reply as a failure after one correction', async (backend) => {
     const session = await createSession('[refuse-next-step-check] Finish without a tool call', { backend });
     const error = await waitForItem(harness, session.id, (item) => item.kind === 'error');

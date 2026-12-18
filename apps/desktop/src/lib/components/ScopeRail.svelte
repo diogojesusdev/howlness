@@ -5,14 +5,13 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, findChangeMaster, findOrchestrator, launchedSessions, launchedState, leadBlockRows, leadForgetNote, leadRole, nestLaunched, stateMark, subagentActivityBySpawner, subagentsOf, waitingText } from '../orchestration';
+import { awaitsApproval, launchedState, leadForgetNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
-import { isHookSession, railSessions } from '../railSessions';
+import { isHookSession } from '../railSessions';
 import { sessionAge } from '../sessionAge.svelte';
-import { supersededStageSessions } from '../openspec/stageSupersede';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
@@ -64,8 +63,8 @@ let busyId = $state<string | null>(null);
 /** The lead whose Clear… dialog is open: only orchestrators and change masters have Clear in the rail menu. */
 let clearTarget = $state<SessionSummary | null>(null);
 const clearRole = $derived(clearTarget ? leadRole(clearTarget) : null);
-const clearLaunched = $derived(clearTarget ? launchedSessions(clearTarget, store.app?.sessions ?? []) : []);
-const clearSubagents = $derived(clearTarget ? subagentsOf(clearTarget.id, store.app?.sessions ?? []) : []);
+const clearLaunched = $derived(clearTarget ? store.sessionIndex.launched(clearTarget) : []);
+const clearSubagents = $derived(clearTarget ? store.sessionIndex.children(clearTarget.id) : []);
 const clearNote = $derived(clearTarget && clearRole ? leadForgetNote(clearTarget, clearRole) : '');
 /** The session whose conversation is loading. */
 let openingId = $state<string | null>(null);
@@ -168,8 +167,8 @@ let renameSessionText = $state('');
  * A draft that has become a real session is drawn once, in the draft's place, until the selection takes over.
  */
 /** Sub-agents working or waiting for the user, by the session that spawned them: the mark on that session's row. */
-const subagentActivity = $derived(subagentActivityBySpawner(store.app?.sessions ?? []));
-const railList = $derived(railSessions(store.app?.sessions ?? []).filter((session) => session.id !== store.draftSession?.id));
+const subagentActivity = $derived(store.sessionIndex.subagentActivity);
+const railList = $derived(store.sessionIndex.rail.filter((session) => session.id !== store.draftSession?.id));
 
 /**
  * The sessions under each scope, in the order the user put them in. A session the order does not know
@@ -224,7 +223,7 @@ const internalScope = $derived((store.app?.scopes ?? []).find((scope) => scope.i
 
 /** The repos and folders the rail lists, in the user's order: the app's own folder is not one of them. */
 /** The stage runs a newer run of the same stage (of the same change) replaced: the rail strikes them through. */
-const superseded = $derived(supersededStageSessions(store.app?.sessions ?? []));
+const superseded = $derived(store.sessionIndex.superseded);
 const workspaceCount = $derived((store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background).length);
 
 const scopes = $derived.by(() => {
@@ -605,7 +604,7 @@ async function forgetLead(options: { launched: boolean }) {
   const change = target.openspec?.change ?? null;
   const wasOpen = store.sessionId === target.id;
   const launchedIds = options.launched
-    ? launchedSessions(target, store.app?.sessions ?? []).map((item) => item.id)
+    ? store.sessionIndex.launched(target).map((item) => item.id)
     : [];
   busyId = target.id;
   try {
@@ -1146,8 +1145,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const busyRow = busyId === scope.id}
       {@const all = sessionsByScope.get(scope.id) ?? []}
       {@const sessions = query.trim() ? all.filter((session) => matches(session.title)) : all}
-      {@const orchestrator = findOrchestrator(store.app?.sessions ?? [], scope.id)}
-      {@const underOrchestrator = new Set(orchestrator ? launchedSessions(orchestrator, store.app?.sessions ?? []).map((session) => session.id) : [])}
+      {@const index = store.sessionIndex}
+      {@const orchestrator = index.orchestrator(scope.id)}
+      {@const underOrchestrator = new Set(orchestrator ? index.launched(orchestrator).map((session) => session.id) : [])}
       <!-- A session the orchestrator launched is drawn once, in its launched block: not again in a
            change's group or in "Other". -->
       {@const groups = railGroups(scope, sessions.filter((session) => !underOrchestrator.has(session.id)))}
@@ -1291,8 +1291,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const Lead = group.lead}
                   <!-- The change master's own card draws its block (what it launched), so the group's
                        list leaves those rows out: a launch is listed once, inside its launcher's block. -->
-                  {@const groupLead = Lead ? findChangeMaster(store.app?.sessions ?? [], scope.id, group.key) : null}
-                  {@const inGroupBlock = new Set(groupLead ? leadBlockRows(groupLead, store.app?.sessions ?? []).map((row) => row.session.id) : [])}
+                  {@const groupLead = Lead ? index.changeMaster(scope.id, group.key) : null}
+                  {@const inGroupBlock = new Set(groupLead ? index.blockRows(groupLead).map((row) => row.session.id) : [])}
                   {@const describe = selectingFor === scope.id ? undefined : group.describe}
                   {@const groupRows = group.sessions.filter((session) => !inGroupBlock.has(session.id))}
                   {@const groupDone = groupArchived(group)}

@@ -72,6 +72,23 @@ export function sanitizePlan(raw: unknown): SessionPlan {
 }
 
 /**
+ * Whether two plans say the same thing to the user. The goal's timestamps do not count: redefining a goal with the
+ * same words is not a change worth an event or a disk write. Compared field by field, in order, so a repeated tick of a
+ * step that is already in that state or a todo list rewritten unchanged costs nothing.
+ */
+export function samePlan(a: SessionPlan, b: SessionPlan): boolean {
+  const goal = (value: SessionGoal | null) => (value
+    ? [value.objective, value.doneWhen ?? '', value.status, value.note ?? ''].join('\u0000')
+    : '');
+  if (goal(a.goal) !== goal(b.goal)) return false;
+  if (a.todos.length !== b.todos.length) return false;
+  return a.todos.every((item, index) => {
+    const other = b.todos[index]!;
+    return item.id === other.id && item.content === other.content && item.status === other.status;
+  });
+}
+
+/**
  * Creates or redefines the goal. An empty objective clears it. Redefining keeps
  * `createdAt` (it is the same goal evolving) and bumps `updatedAt`; omitted
  * fields keep their previous value so the agent can change one thing at a time.

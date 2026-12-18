@@ -31,6 +31,33 @@ export function writeSeen(scopeId: string, seen: SessionsSeen): void {
   }
 }
 
+/**
+ * The seen maps read from storage, each scope parsed once and remembered until the user writes one. Every rail row
+ * used to call `readSeen` twice per render and each call parsed the whole stored map (3.7 ms of JSON.parse for 150
+ * rows); the store's `sessionsSeen` only holds the scopes the user has written to in this window.
+ */
+export class SeenCache {
+  #maps = new Map<string, SessionsSeen>();
+  #read: (scopeId: string) => SessionsSeen;
+
+  constructor(read: (scopeId: string) => SessionsSeen = readSeen) {
+    this.#read = read;
+  }
+
+  get(scopeId: string): SessionsSeen {
+    let seen = this.#maps.get(scopeId);
+    if (!seen) {
+      seen = this.#read(scopeId);
+      this.#maps.set(scopeId, seen);
+    }
+    return seen;
+  }
+
+  set(scopeId: string, seen: SessionsSeen): void {
+    this.#maps.set(scopeId, seen);
+  }
+}
+
 /** When the last turn of `session` finished, in ms: 0 for one that never did (a draft, or one still running). */
 const finishedAt = (session: SessionSummary): number =>
   Date.parse(session.lastTurnEndedAt ?? '') || Date.parse(session.updatedAt) || 0;

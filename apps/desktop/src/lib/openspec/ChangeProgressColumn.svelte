@@ -17,7 +17,6 @@ import { progressView } from './progress.svelte';
 import { clarifyQuestions } from './clarifyQuestions';
 import './openspec.css';
 import { lastSeen, remember } from './lastSeen';
-import { changeOf } from './changeOf';
 
 /**
  * MAI Workstation's "OpenSpec progress" view: the body of the side panel's second tab, on the right of the chat in an
@@ -59,7 +58,7 @@ $effect(() => {
 let followed = '';
 $effect(() => {
   const session = store.activeSession;
-  const change = session?.scopeId === scopeId ? changeOf(session, store.app?.sessions ?? []) : null;
+  const change = session?.scopeId === scopeId ? store.sessionIndex.change(session) : null;
   const key = change ? `${session!.id}|${change}` : '';
   if (key === followed) return;
   followed = key;
@@ -83,7 +82,7 @@ $effect(() => {
 });
 
 /** Sessions per change that wait for the user (a question or an approval), from the live session list. */
-const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
+const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
 const othersNeeding = $derived([...needs.keys()].filter((change) => change !== selected && overview?.changes.some((item) => item.id === change)));
 
 const detailId = $derived(detail?.id ?? null);

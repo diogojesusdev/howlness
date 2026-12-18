@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { detectDefaultBranchCached, headBranchSync, installPushGuard, parseRemoteUrl, remoteRepo, repoStatus, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
+import { detectDefaultBranchCached, headBranchSync, installPushGuard, invalidateHeadBranch, parseRemoteUrl, remoteRepo, repoStatus, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
 import { tempDir } from './helpers/tmp.js';
 
 describe('remote URLs', () => {
@@ -285,22 +285,53 @@ describe('uncommittedFiles', () => {
 describe('headBranchSync', () => {
   const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 
-  it('follows a checkout, a subfolder, a linked worktree and a detached HEAD', () => {
-    const root = tempDir('git-head-');
+  const repoAt = (prefix: string) => {
+    const root = tempDir(prefix);
     const repo = path.join(root, 'repo');
     fs.mkdirSync(path.join(repo, 'sub'), { recursive: true });
     git(repo, 'init', '-q', '-b', 'main');
     fs.writeFileSync(path.join(repo, 'a.txt'), 'a\n');
     git(repo, 'add', '-A');
     git(repo, '-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', 'a');
+    return { root, repo };
+  };
+
+  it('follows a checkout, a subfolder, a linked worktree and a detached HEAD', () => {
+    const { root, repo } = repoAt('git-head-');
     expect(headBranchSync(repo)).toBe('main');
     git(repo, 'checkout', '-q', '-b', 'feature/x');
-    expect(headBranchSync(repo)).toBe('feature/x');
+    expect(headBranchSync(repo, { fresh: true })).toBe('feature/x');
     expect(headBranchSync(path.join(repo, 'sub'))).toBe('feature/x');
     const wt = path.join(root, 'wt');
     git(repo, 'worktree', 'add', '-q', '-b', 'howl/y', wt);
     expect(headBranchSync(wt)).toBe('howl/y');
     git(repo, 'checkout', '-q', '--detach');
-    expect(headBranchSync(repo)).toMatch(/^detached@[0-9a-f]{7}$/);
+    expect(headBranchSync(repo, { fresh: true })).toMatch(/^detached@[0-9a-f]{7}$/);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('reuses the branch within its TTL instead of walking the folder for every summary', () => {
+    const { root, repo } = repoAt('git-head-cache-');
+    expect(headBranchSync(repo)).toBe('main');
+    git(repo, 'checkout', '-q', '-b', 'feature/cached');
+    // Still the cached answer: the walk did not happen again.
+    expect(headBranchSync(repo)).toBe('main');
+    // fresh reads the disk now (an agentic hook comparing before and after a switch).
+    expect(headBranchSync(repo, { fresh: true })).toBe('feature/cached');
+    // Forgetting the entry (a checkout done in the app, then its sessions republished) reads the disk again.
+    git(repo, 'checkout', '-q', '-b', 'feature/next');
+    invalidateHeadBranch(repo);
+    expect(headBranchSync(repo)).toBe('feature/next');
+    // The window passes: the cached answer is not reused any more.
+    git(repo, 'checkout', '-q', '-b', 'feature/later');
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + 2500;
+      expect(headBranchSync(repo)).toBe('feature/later');
+    } finally {
+      Date.now = realNow;
+      invalidateHeadBranch(repo);
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

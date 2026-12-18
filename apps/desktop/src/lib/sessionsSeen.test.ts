@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { countUnread, isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen } from './sessionsSeen';
+import { countUnread, isUnread, markSeen, markUnread, readSeen, sameSeen, SeenCache, writeSeen } from './sessionsSeen';
 
 const session = (id: string, overrides: Partial<SessionSummary> = {}): SessionSummary => ({
   id,
@@ -93,5 +93,28 @@ describe('countUnread', () => {
     const list = [session('a')];
     writeSeen('scope', markUnread(markSeen({}, list[0]!, list), list[0]!, list));
     expect(isUnread(list[0]!, readSeen('scope'))).toBe(true);
+  });
+});
+
+describe('the seen cache', () => {
+  it('parses each scope once and remembers what the user writes', () => {
+    let reads = 0;
+    const cache = new SeenCache((scopeId) => {
+      reads += 1;
+      return { [`s_${scopeId}`]: '2026-01-01T10:00:00.000Z' };
+    });
+    const first = cache.get('a');
+    // Every rail row asks: same object back, no second parse.
+    expect(cache.get('a')).toBe(first);
+    expect(cache.get('a')).toBe(first);
+    expect(reads).toBe(1);
+    // Another scope is its own entry, and the first one stays cached.
+    expect(cache.get('b')).toEqual({ s_b: '2026-01-01T10:00:00.000Z' });
+    expect(cache.get('a')).toBe(first);
+    expect(reads).toBe(2);
+    // A write replaces the cached map without reading storage again.
+    cache.set('a', { s_a: '2026-01-02T10:00:00.000Z' });
+    expect(cache.get('a')).toEqual({ s_a: '2026-01-02T10:00:00.000Z' });
+    expect(reads).toBe(2);
   });
 });

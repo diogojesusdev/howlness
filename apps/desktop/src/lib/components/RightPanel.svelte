@@ -57,7 +57,7 @@ const list = $derived(sessionArtifactList({
 const workspaceArtifacts = $derived(workspaceArtifactCount(scopeId, store.artifactsScope, store.repoArtifacts));
 const tabs = $derived(panelTabs({ openspec }));
 const active = $derived(resolveTab(tabs, picked));
-const needs = $derived(needsByChange(store.app?.sessions ?? [], scopeId));
+const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
 const unseen = $derived(unseenCount(list, seen));
 

@@ -239,6 +239,8 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const callsDone = turnMessages.filter((message) => message.role === 'tool').length;
   const nextStepsCalled = turnMessages.some((message) => message.tool_calls?.some((call) => call.function?.name === 'suggest_next_steps'));
   const finalization = text.includes('<required_next_steps>');
+  // `<required_answer>`: the engine is asking for the actual answer after the model went quiet (NO_REPLY).
+  const requiredAnswer = text.includes('<required_answer>');
   const original = textOf(scriptedMessages.slice(0, lastUserAt).reverse().find((message) => message.role === 'user')?.content) ?? '';
   const scripted = scriptedCalls[callsDone] ?? null;
   // [system <text>]: say whether the system prompt contains <text>, quoting the lines that do (tests of prompt contributors).
@@ -515,8 +517,10 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   }
 
   // Ordinarily the fake model also makes a real finish check. Opt-outs exercise host recovery and bounded failure.
+  // [quiet-answer] plays a model that ends a real turn on the quiet reply without ever answering.
   const skipCheck = finalization ? original.includes('[refuse-next-step-check]')
-    : /\[(?:skip|refuse)-next-step-check\]|<(?:internal_plan_reminder|hook_input)>/.test(text);
+    : /\[(?:skip|refuse)-next-step-check\]|\[quiet-answer\]|<(?:internal_plan_reminder|hook_input)>/.test(text) || requiredAnswer;
+  const quietAnswer = /\[quiet-answer\]/i.test(text) && !hasToolResult;
   if (canSuggest && !skipCheck && !nextStepsCalled) {
     const steps = finalization && original.includes('[skip-next-step-check]')
       ? [{ label: 'Verify the result', action: { kind: 'send_prompt', prompt: 'Verify the result' } }] : [];
@@ -535,6 +539,10 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   // [echo]: answer with the whole prompt as the model received it (the reference table included).
   const wantsEcho = /\[echo\]/i.test(text) && !afterWork;
   const reply = finalization || text.includes('<internal_plan_reminder>')
+    ? 'NO_REPLY'
+    : requiredAnswer
+    ? 'Here is the answer you asked for.'
+    : quietAnswer
     ? 'NO_REPLY'
     : wantsEcho
     ? `PROMPT-START\n${text}\nPROMPT-END`

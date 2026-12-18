@@ -73,17 +73,20 @@ import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
 import { drawnAttachments, keepPending, leftQueue, optimisticRowId, pendingClientId, queueRowFor, userRowAttachments } from './pendingRows';
-import { isUnread, markSeen, markUnread, readSeen, sameSeen, writeSeen, type SessionsSeen } from './sessionsSeen';
+import { isUnread, markSeen, markUnread, sameSeen, SeenCache, writeSeen, type SessionsSeen } from './sessionsSeen';
 import { movedInQueue } from './queueOrder';
 import { sessionToRestore } from './restoreSession';
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { focusOwner, focusRequest, readFocusRequests, recordFocus, withoutFocus, writeFocusRequests, type FocusRequests } from './artifactFocus';
 import { ChatCache } from './chatCache';
 import { sharedInstance } from './sharedInstance';
-import { nextAppState, stateRetryDelay } from './stateGuard';
+import { nextAppState, shouldReadOnFocus, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
 import { nextStepsTimelineItem, upsertNextItem } from './nextStepsTimeline';
-import { changeOf } from './openspec/changeOf';
+import { buildSessionIndex } from './sessionIndex';
+
+/** Shared empty list so a window with no state builds the session index once, not on every read. */
+const NO_SESSIONS: SessionSummary[] = [];
 
 /** `artifacts` is the Files tab (labelled OpenSpec artifacts on an OpenSpec folder); `repoArtifacts` is the repo's Artifacts tab. `retro` and `validate` are the extra tabs of an OpenSpec folder (the change's Retro, and the workspace's `openspec validate` and `doctor` report). */
 export type Tab = 'sessions' | 'source' | 'artifacts' | 'terminal' | 'repoArtifacts' | 'notes' | 'memory' | 'capabilities' | 'settings' | 'reviews' | 'retro' | 'validate';
@@ -260,6 +263,11 @@ class Store {
   memoryScope = $state<string | null>(null);
   /** Which sessions the user has read, per repo or folder; see `sessionsSeen`. */
   sessionsSeen = $state<Record<string, SessionsSeen>>({});
+  /**
+   * One compiled view of `app.sessions` (id, scope, children, leads, changes), rebuilt when the list changes. The rail,
+   * its groups and cards and the mounted messages read this instead of filtering every session per row and per card.
+   */
+  sessionIndex = $derived(buildSessionIndex(this.app?.sessions ?? NO_SESSIONS));
   /** An artifact a link asked for: the Artifacts views select it, then clear this. */
   pendingArtifact = $state<{ id: string; panel: boolean } | null>(null);
   /**
@@ -334,6 +342,10 @@ class Store {
   #stateTimer: ReturnType<typeof setTimeout> | null = null;
   /** The retry read in flight, so focus and visibility firing together ask the engine once. */
   #stateRead: Promise<void> | null = null;
+  /** When `/api/state` was last accepted, for `refreshOnFocus` (see `shouldReadOnFocus`). */
+  #stateAt = 0;
+  /** Seen maps read from localStorage before the user marks anything in that scope (see `seenSessions`). */
+  #seenCache = new SeenCache();
   #trayTimer: ReturnType<typeof setTimeout> | null = null;
   #eventListeners = new Set<(event: EngineEvent) => void>();
   /** Recent conversations, so a session that is opened again shows at once instead of blanking and reloading. */
@@ -412,6 +424,7 @@ class Store {
     this.#emptySettled = decision.state.scopes.length === 0;
     this.stateRetrying = false;
     this.#stopStateRetry();
+    this.#stateAt = Date.now();
     const state = decision.state;
     const switched = !!this.app && this.backend !== (state.backend ?? state.settings.backend ?? 'openrouter');
     this.app = state;
@@ -531,6 +544,17 @@ class Store {
   async retryState(): Promise<void> {
     this.#stopStateRetry();
     await this.#readState();
+  }
+
+  /**
+   * The window came back into view (focus, visibilitychange). Reads `/api/state` only when the window cannot trust what
+   * it shows: no socket (changes are not arriving), a refused or failed read (the ladder is waiting), no workspaces yet,
+   * or a state older than `FOCUS_REFRESH_MS`. Switching windows used to re-read and rebuild the whole state every time.
+   */
+  async refreshOnFocus(): Promise<void> {
+    const scopes = this.app?.scopes.length ?? 0;
+    if (!shouldReadOnFocus({ connected: this.connected, scopes, retrying: this.stateRetrying, stateAt: this.#stateAt })) return;
+    await this.retryState();
   }
 
   /** One look at the state after a refused or failed one, and the next wait if the window is still unsure. */
@@ -1124,18 +1148,21 @@ class Store {
   }
 
   session(id: string | null): SessionSummary | null {
-    if (!id || !this.app) return null;
-    return this.app.sessions.find((item) => item.id === id) ?? null;
+    return this.sessionIndex.session(id);
   }
 
   /** The OpenSpec change a session belongs to: its tag, or a sub-agent's spawner's. */
   changeOfSession(id: string | null): string | null {
-    return changeOf(this.session(id), this.app?.sessions ?? []);
+    return this.sessionIndex.change(this.sessionIndex.session(id));
   }
 
-  /** What the user has read of a repo's sessions; read from storage until the user reads or marks one. */
+  /**
+   * What the user has read of a repo's sessions; read from storage once per scope until the user reads or marks one.
+   * Every rail row asked for this on each render, twice, and each ask parsed the whole stored map again (3.7 ms of
+   * JSON.parse for 150 rows).
+   */
   seenSessions(scopeId: string): SessionsSeen {
-    return this.sessionsSeen[scopeId] ?? readSeen(scopeId);
+    return this.sessionsSeen[scopeId] ?? this.#seenCache.get(scopeId);
   }
 
   /** The session is in front of the user: its last finished turn counts as read. */
@@ -1153,10 +1180,11 @@ class Store {
   }
 
   #scopeSessions(scopeId: string): SessionSummary[] {
-    return (this.app?.sessions ?? []).filter((session) => session.scopeId === scopeId);
+    return this.sessionIndex.byScope.get(scopeId) ?? NO_SESSIONS;
   }
 
   #saveSeen(scopeId: string, seen: SessionsSeen): void {
+    this.#seenCache.set(scopeId, seen);
     this.sessionsSeen[scopeId] = seen;
     writeSeen(scopeId, seen);
   }
@@ -1191,8 +1219,8 @@ class Store {
 
   get scopeSessions(): SessionSummary[] {
     if (!this.app || !this.scopeId) return [];
-    return this.app.sessions
-      .filter((session) => session.scopeId === this.scopeId && session.kind !== 'review')
+    return [...(this.sessionIndex.byScope.get(this.scopeId) ?? NO_SESSIONS)]
+      .filter((session) => session.kind !== 'review')
       .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   }
 

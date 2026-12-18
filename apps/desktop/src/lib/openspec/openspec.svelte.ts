@@ -35,7 +35,7 @@ import type {
   StageStartInput,
 } from '@howlness/protocol';
 import { api } from '../api';
-import { findChangeMaster, waitingFor } from '../orchestration';
+import { waitingFor } from '../orchestration';
 import { store } from '../store.svelte';
 
 const base = (scopeId: string) => `/api/scopes/${encodeURIComponent(scopeId)}/openspec`;
@@ -209,7 +209,7 @@ export async function openChangeMaster(scopeId: string, change: string): Promise
 }
 
 /** The change master of a change among the store's sessions (not archived), or null. */
-export const changeMasterOf = (scopeId: string, change: string): SessionSummary | null => findChangeMaster(store.app?.sessions ?? [], scopeId, change);
+export const changeMasterOf = (scopeId: string, change: string): SessionSummary | null => store.sessionIndex.changeMaster(scopeId, change);
 
 /** A session waiting on a question is still mid-turn for the engine, but it waits on the user. */
 export const liveState = (session: SessionSummary): 'running' | 'needs' | null => {
@@ -220,7 +220,7 @@ export const liveState = (session: SessionSummary): 'running' | 'needs' | null =
 
 /** The sessions a lead (orchestrator or change master) is waiting for: see `waitingFor`. */
 export function orchestratorWaiting(orchestrator: SessionSummary): SessionSummary[] {
-  return waitingFor(orchestrator, store.app?.sessions ?? []);
+  return waitingFor(orchestrator, store.sessionIndex.all);
 }
 
 /** Which code checks of a change are fresh, out of date or never ran. */

@@ -19,10 +19,10 @@ document.addEventListener('visibilitychange', syncVisibility);
 syncVisibility();
 
 // The engine can go away under a window that stays open: a landing rebuilds and reloads the page, a tray restart
-// swaps the engine, and a reload can read the state before the engine has its workspaces. Reading it again whenever
-// the window is looked at lets an empty rail heal itself; cheap and idempotent, and the store keeps what it shows
-// while the read is unsure.
-const refreshStateIfVisible = () => { if (!document.hidden) void store.retryState(); };
+// swaps the engine, and a reload can read the state before the engine has its workspaces. When the window is looked at
+// again the store reads the state only if it cannot trust what it shows (no socket, a refused read, no workspaces, or
+// a state older than FOCUS_REFRESH_MS): every focus and visibilitychange used to re-read and rebuild the whole state.
+const refreshStateIfVisible = () => { if (!document.hidden) void store.refreshOnFocus(); };
 document.addEventListener('visibilitychange', refreshStateIfVisible);
 window.addEventListener('focus', refreshStateIfVisible);
 

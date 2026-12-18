@@ -14,7 +14,15 @@ export const NEXT_STEPS_GUIDANCE = 'Before your final reply, always call suggest
 export const NEXT_STEPS_RETRY = '<required_next_steps>Your answer is ready, but you have not completed the next-step check. '
   + 'Make a real suggest_next_steps tool call now based on the answer and what actually happened. '
   + 'Use {"steps":[]} if the user has no useful follow-up. If you wrote a tool call as text, call the tool instead. '
-  + 'Do not repeat the work. After the call, answer exactly NO_REPLY to keep your existing answer.</required_next_steps>';
+  + 'Do not repeat the work. After the call: if you already wrote the answer to the user in this turn, answer exactly NO_REPLY to keep it; '
+  + 'if you have not answered the user yet, write the answer now.</required_next_steps>';
+
+/**
+ * Sent when a real request ended on the quiet reply (`NO_REPLY`) without ever publishing an answer: the model thought
+ * it was acknowledging a reminder, and the user was left with an empty turn. It must not be answered with NO_REPLY.
+ */
+export const ANSWER_RETRY = '<required_answer>Your last message was NO_REPLY, but the user has not received an answer in this turn. '
+  + 'Write the answer to the user\'s request now, in full. Do not answer NO_REPLY again.</required_answer>';
 
 /** Regular sessions do the work; handing it to a new session is the job of the orchestrator and the change master. */
 export const SOLO_GUIDANCE = 'Do the work in this session: implement and verify it here, in its own worktree if the repo\'s rules ask for one. '
