@@ -19,6 +19,8 @@ let {
   quiet = false,
   title,
   immediate = false,
+  note,
+  noteTip,
   type = 'button',
   href,
   class: extra = '',
@@ -40,6 +42,10 @@ let {
   title?: string;
   /** Show the tip at once instead of after the app's 350 ms: for dense screens of small targets (a graph). */
   immediate?: boolean;
+  /** A second, smaller line inside the button under its label (e.g. "all repos" on an action that runs once for the whole change). */
+  note?: string;
+  /** The tip of that second line (defaults to the note's own words). */
+  noteTip?: string;
   type?: 'button' | 'submit';
   /** Renders a link that looks like the button (downloads, external pages). */
   href?: string;
@@ -64,13 +70,19 @@ const quietClass = $derived(quiet ? 'ws-btn-quiet' : '');
 const tip = $derived(title ? { 'data-tip': title, ...(immediate ? { 'data-tip-immediate': '' } : {}) } : {});
 </script>
 
+{#snippet content()}
+  {#if note}
+    <span class="ws-btn-stack"><span class="ws-btn-label">{@render children()}</span><span class="ws-btn-note" data-tip-immediate data-tip={noteTip ?? note}>{note}</span></span>
+  {:else}{@render children()}{/if}
+{/snippet}
+
 {#if href}
   <a {...rest} {...tip} {href} class={`${base} ${quietClass} ${extra}`.trim()} {onclick}>
-    {#if icon}<Icon name={icon} size={px} />{/if}{@render children()}
+    {#if icon}<Icon name={icon} size={px} />{/if}{@render content()}
   </a>
 {:else}
 <button {...rest} {...tip} {type} class={`${base} ${quietClass} ${pressed ? 'on' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim()}
   disabled={disabled || busy} aria-pressed={pressed} {onclick}>
-  {#if busy}<Spinner size={px - 2} />{:else if icon}<Icon name={icon} size={px} />{/if}{@render children()}
+  {#if busy}<Spinner size={px - 2} />{:else if icon}<Icon name={icon} size={px} />{/if}{@render content()}
 </button>
 {/if}

@@ -215,6 +215,9 @@ const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lan
  */
 const envRowsShown = $derived(!!env && (!!env.manifest || !!env.error || env.runbook || !!featureEnv));
 
+/** The explanation of the quiet second line a change-wide action carries inside its button. */
+const WIDE_TIP = 'Affects every code repo of this change: one session for the whole change';
+
 // ---- The picked items: one step (or lane, link, related PR) per lane, and one for the trunk's own items. ----
 // A lane's detail opens inside its band; the trunk and the related pull requests have no lane, so theirs hangs under the
 // drawing. Picking another item of the same lane replaces it; picking the same one again (or the ✕) closes it.
@@ -323,8 +326,15 @@ function zoomOf(id: string): Zoom | null {
 }
 
 /** The trunk's own panel (Propose, Review, Sync, Archive, a related pull request): the only one under the drawing. */
+/** The trunk item whose detail is open under the trunk's line (Propose, Review, Sync, Archive). */
+const openTrunk = $derived.by(() => {
+  const id = pickedIds.trunk;
+  if (!id || !graph) return null;
+  return graph.start.some((item) => item.id === id) || graph.end.some((item) => item.id === id) ? id : null;
+});
+/** The only panel left under the drawing: the related pull requests, which have no branch to hang their detail under. */
 const zoom = $derived.by(() => {
-  const slot = pickedIds.trunk ?? pickedIds.other ?? null;
+  const slot = pickedIds.other ?? null;
   return slot ? zoomOf(slot) : null;
 });
 
@@ -488,16 +498,16 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {#if option.stage || option.runsChecks || option.running}
                 <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting || option.running ? 'is-running' : ''}`} disabled={!!startingNext}
                   data-tip-immediate data-tip={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>
-                  {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {option.label}
+                  {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if}
+                  {#if option.scope === 'change'}<span class="cg-btn-stack"><span>Next: {option.label}</span><span class="cg-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else} Next: {option.label}{/if}
                 </button>
-                {#if option.scope === 'change'}{@render wideTag()}{/if}
               {:else}
                 <span class="cg-next-text cg-next-lead" data-tip-immediate data-tip={option.reason || undefined}>Next: {option.label}</span>
               {/if}
             {:else if option.stage || option.runsChecks || option.running}
               <Button immediate size="sm" class={`cg-next-alt${option.running ? ' is-running' : ''}`} busy={starting} disabled={!!startingNext}
-                title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>{option.label}</Button>
-              {#if option.scope === 'change'}{@render wideTag()}{/if}
+                title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined}
+                note={option.scope === 'change' ? 'all repos' : undefined} noteTip={WIDE_TIP} onclick={() => void runNext(option)}>{option.label}</Button>
             {:else}
               <span class="cg-next-alt cg-next-text" data-tip-immediate data-tip={option.reason || undefined}>{option.label}</span>
             {/if}
@@ -533,7 +543,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           <ChangeRepos {scopeId} change={detail.name} {featureEnv} hues={laneHues} embedded bind:mode={codeMode}>
             {#snippet children()}
               <div class="cg-graph">
-                <ChangeGraph {graph} selected={selectedIds} active={activeId} openDetails={openDetails} laneDetail={laneStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor
+                <ChangeGraph {graph} selected={selectedIds} active={activeId} openDetails={openDetails} laneDetail={laneStepDetail}
+                  openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor
                   laneHead={laneCode} lanesWithEnv={envRowsShown} />
                 {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
               </div>
@@ -545,18 +556,13 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         {/key}
       {:else}
         <div class="cg-graph">
-          <ChangeGraph {graph} selected={selectedIds} active={activeId} onPick={pick} labelOf={repoLabel} bind:anchor />
+          <ChangeGraph {graph} selected={selectedIds} active={activeId} openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor />
           {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
         </div>
       {/if}
     </div>
   {/if}
 </div>
-
-/** A quiet tag for an action that runs once for the whole change (every code repo), not for the lane it sits in. */
-{#snippet wideTag()}
-  <span class="cg-wide" role="note" data-tip-immediate data-tip="Affects every code repo of this change: one session for the whole change">all repos</span>
-{/snippet}
 
 {#snippet stepDetail(z: Zoom, slot: string, detail: ChangeDetail, floating = true)}
   {#if z}
@@ -592,12 +598,13 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {#if entry.primary}
                 <button type="button" class={`ws-next-btn os-next-btn ${working ? 'is-running' : ''}`} disabled={!!busy}
                   data-tip-immediate data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
-                  {#if working}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if} {entry.label}
+                  {#if working}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if}
+                  {#if entry.scope === 'change'}<span class="cg-btn-stack"><span>{entry.label}</span><span class="cg-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else} {entry.label}{/if}
                 </button>
               {:else}
-                <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
+                <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined}
+                  note={entry.scope === 'change' ? 'all repos' : undefined} noteTip={WIDE_TIP} onclick={() => act(entry)}>{entry.label}</Button>
               {/if}
-              {#if entry.scope === 'change'}{@render wideTag()}{/if}
             {/each}
           </div>
         {/if}
@@ -605,8 +612,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           <ul class="cg-waiting" aria-label="Not available yet">
             {#each waiting as entry (entry.key)}
               <li class="cg-wait-row">
-                <Button immediate size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}>{entry.label}</Button>
-                {#if entry.scope === 'change'}{@render wideTag()}{/if}
+                <Button immediate size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}
+                  note={entry.scope === 'change' ? 'all repos' : undefined} noteTip={WIDE_TIP}>{entry.label}</Button>
                 {#if entry.reason}<span class="cg-wait-why">{entry.reason}</span>{/if}
               </li>
             {/each}
@@ -653,6 +660,11 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {/if}
 {/snippet}
 
+{#snippet trunkStepDetail(item: { id: string })}
+  {@const inner = zoomOf(item.id)}
+  {#if inner && detail}{@render stepDetail(inner, 'trunk', detail, false)}{/if}
+{/snippet}
+
 {#snippet laneStepDetail(lane: { lane: GraphLane; index: number; id: string })}
   {@const inner = zoomOf(lane.id)}
   {#if inner && detail}{@render stepDetail(inner, lane.lane.name, detail, false)}{/if}
@@ -690,8 +702,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-next-reason-list strong { margin-right: 4px; font-weight: 600; color: var(--text); }
   /* The step panel: the progress column's own parts in a frame whose amber top edge and pointer tie it to the picked item. */
   .cg-zoom { position: relative; display: grid; margin: 0 10px 10px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface-panel); }
-  /* An action that runs once for the whole change says so, quietly, beside its button: words, not a chip that shouts. */
-  .cg-wide { flex: none; font-family: var(--mono); font-size: .5625rem; line-height: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+  /* An action that runs once for the whole change says so inside its button, on a second line: smaller and quieter. */
+  .cg-btn-stack { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
+  .cg-btn-note { font-size: .5625rem; line-height: 11px; color: var(--muted); opacity: .85; white-space: nowrap; }
   /* Inside a lane (the graph draws its box and its hue edge): no card of its own, and its own padding. */
   .cg-zoom.cg-inline { margin: 0; border: 0; background: transparent; }
   .cg-zoom.cg-inline .cg-zoom-body { padding: 2px 2px 4px; }

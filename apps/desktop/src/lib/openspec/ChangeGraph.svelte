@@ -16,7 +16,7 @@ import { laneHue, linkId, nodeTip, repoId, REPO_STEPS, STATE_WORD, TRACK_ID, TRU
  * the columns shrink down to a minimum, and below that the graph alone scrolls sideways rather than dropping dots or
  * wrapping labels.
  */
-let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false, openDetails = {}, laneDetail = null }: {
+let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable(null), laneHead = null, lanesWithEnv = false, openDetails = {}, laneDetail = null, openTrunk = null, trunkDetail = null }: {
   graph: ChangeGraph;
   /** Every picked item, across the lanes and the trunk: each one is highlighted where it is drawn. */
   selected: ReadonlySet<string>;
@@ -35,6 +35,10 @@ let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable
   openDetails?: Readonly<Record<string, string>>;
   /** The detail of a lane's open step, drawn inside that lane's band under its steps. */
   laneDetail?: Snippet<[{ lane: GraphLane; index: number; id: string }]> | null;
+  /** The trunk step (Propose, Review, Sync, Archive) whose detail is open under the trunk's line. */
+  openTrunk?: string | null;
+  /** The detail of that trunk step, drawn above the first lane (the lanes move down by its height). */
+  trunkDetail?: Snippet<[{ id: string }]> | null;
 } = $props();
 
 const laneLabel = (name: string): string => labelOf?.(name) ?? name;
@@ -101,10 +105,6 @@ const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
 const envRows = $derived(!!laneHead && lanesWithEnv);
 const bandAbove = $derived(laneHead ? BAND_ABOVE + (envRows ? ENV_ROWS : 0) : PLAIN_BAND_ABOVE);
-const firstLane = $derived(laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_FIRST);
-const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
-/** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
-const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
 /**
  * The detail element of each lane with one open, and the height each reported: the lane grows by the detail's real
  * height (capped by its own max-height, which scrolls past it), so a one-line detail takes one line of room. The
@@ -133,6 +133,15 @@ function trackDetail(node: HTMLElement, name: string) {
     },
   };
 }
+/** The key the trunk detail is tracked under (a lane name can never be it). */
+const TRUNK_KEY = '\u0000trunk';
+/** The trunk detail sits 38px down; the lanes start below it by its measured height (with room for the band's top). */
+const TRUNK_TOP = 38;
+const trunkExtra = $derived(openTrunk && trunkDetail ? Math.max(0, (detailHeights[TRUNK_KEY] ?? 52) - 4) + 14 : 0);
+const firstLane = $derived((laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_FIRST) + trunkExtra);
+const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
+/** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
+const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
 /** How much taller than its steps a lane with an open detail is: the detail sits 26px under the steps and 8px above the band's bottom. */
 const extraOf = (index: number): number => {
   const lane = graph.lanes[index];
@@ -168,7 +177,7 @@ const RELATED_GAP = 40;
 const relatedY = (index: number) => laneBottom(graph.lanes.length - 1) + 14 + index * RELATED_GAP;
 /** The track row hangs just under the last band (or the last related row), not a lane gap below it. */
 const trackY = $derived(graph.lanes.length ? laneBottom(graph.lanes.length - 1) + 8 + graph.related.length * RELATED_GAP : 0);
-const height = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36);
+const height = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36 + trunkExtra);
 const PR = REPO_STEPS.indexOf('PR');
 const hue = laneHue;
 
@@ -312,6 +321,12 @@ const tipOf = nodeTip;
         <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.cy - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
       {/if}
     {/each}
+    <!-- The trunk step's detail, under the trunk's line and above the first lane: the lanes make room for its height. -->
+    {#if openTrunk && trunkDetail}
+      <div class="cg-trunk-detail" use:trackDetail={TRUNK_KEY} style:left={`${PAD}px`} style:top={`${TRUNK_TOP}px`} style:width={`${Math.max(240, x.total - 2 * PAD)}px`}>
+        {@render trunkDetail({ id: openTrunk })}
+      </div>
+    {/if}
     <!-- The picked step's detail, inside its own lane under the steps: one box per lane, its own scroll for long content. -->
     {#if laneDetail}
       {#each graph.lanes as lane, index (lane.name)}
@@ -392,6 +407,9 @@ const tipOf = nodeTip;
   .cg-step[aria-pressed="true"] .cg-label { color: var(--primary-text); }
   /* A step's detail inside its lane: no card of its own, a hairline in the lane's hue along the left, and its own scroll
      (the box is a fixed height so the lane's steps and the lanes below it never move while it scrolls). */
+  /* The trunk's own detail: same quiet box, its edge in the trunk's accent, spanning the drawing under its dots. */
+  /* The page background hides the trunk's guide line where the detail sits (the panel is no longer opaque like the old one). */
+  .cg-trunk-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; background: var(--bg); border-left: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); }
   .cg-lane-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); }
   .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
