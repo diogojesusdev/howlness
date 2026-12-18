@@ -16,7 +16,6 @@ const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
 const workspace = process.env.E2E_WORKSPACE!;
 const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store');
-const storeDir = path.join(path.dirname(workspace), 'openspec-extras-store');
 
 test.beforeEach(async ({ page }) => {
   await expandWorkspaceTabs(page);
@@ -42,9 +41,12 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
 
-test('the OpenSpec Overview shows a custom stage, the cost per step and the answered questions of a change', async ({ page }) => {
+test('the OpenSpec Overview shows a custom stage, the cost per step and the answered questions of a change', async ({ page }, testInfo) => {
   test.setTimeout(240_000);
-  if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
+  // A retry gets a fresh store folder and scope, so checks that already ran stay "never run".
+  const storeDir = path.join(path.dirname(workspace), `openspec-extras-store-${testInfo.retry}`);
+  fs.rmSync(storeDir, { recursive: true, force: true });
+  fs.cpSync(fixture, storeDir, { recursive: true });
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: storeDir });
   const base = `/api/scopes/${scope.id}/openspec`;
   await api('PUT', '/api/openspec/config', {
@@ -55,29 +57,39 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
   await finishApply(scope.id, 'harden-auth');
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await openScope(page, 'openspec-extras-store');
+  await openScope(page, path.basename(storeDir));
   const panel = openspecPanel(page);
   await pickChange(page, 'harden-auth');
 
   // The custom stage is a check of the Checks strip (in the Apply step's panel), not an action of the step's own list.
   await panel.getByRole('button', { name: /^Apply:/ }).click();
   const applyActions = panel.locator('.cg-zoom.cg-inline .cg-actions, .cg-zoom.cg-inline .cg-waiting');
-  await expect(applyActions.getByRole('button', { name: /Update change/ })).toBeVisible();
+  await expect(applyActions).toBeVisible();
+  await expect(applyActions.getByRole('button', { name: /Update change/ })).toHaveCount(0);
   await expect(applyActions.getByRole('button', { name: /Lint check/ })).toHaveCount(0);
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
   const lint = checks.locator('.ws-run-bubble', { hasText: 'Lint check' });
   await expect(lint.locator('.ws-run-badge')).toHaveText('○');
+  // Update change belongs to the Update Specs dot's own panel, not to Apply's.
+  await panel.getByRole('button', { name: /^Update Specs:/ }).click();
+  const specsActions = panel.locator('.cg-zoom.cg-inline .cg-actions, .cg-zoom.cg-inline .cg-waiting');
+  await expect(specsActions.getByRole('button', { name: /Update change/ })).toBeVisible();
+  await expect(specsActions.getByRole('button', { name: /Lint check/ })).toHaveCount(0);
   // The other steps' panels list their other actions inline (what OpenSpec progress had in its ⋯ menus).
   await panel.getByRole('button', { name: /^Propose:/ }).click();
-  await expect(panel.locator('.cg-zoom:not(.cg-inline) .cg-zoom-body').getByRole('button', { name: /Summary/ })).toBeVisible();
+  await expect(panel.locator('.cg-zoom.cg-inline .cg-zoom-body').getByRole('button', { name: /Summary/ })).toBeVisible();
   await panel.getByRole('button', { name: /^Archive:/ }).click();
-  await expect(panel.locator('.cg-zoom:not(.cg-inline) .cg-zoom-body').getByRole('button', { name: /Quick archive/ })).toBeDisabled();
-  // Close the Archive panel again: the Apply panel below the drawing stays open and holds the Checks strip.
-  await panel.getByRole('button', { name: /^Archive:/ }).click();
+  await expect(panel.locator('.cg-zoom.cg-inline .cg-zoom-body').getByRole('button', { name: /Quick archive/ })).toBeDisabled();
+  // The Apply panel holds the Checks strip; picking its dot again brings it back under the drawing.
+  await panel.getByRole('button', { name: /^Apply:/ }).click();
 
-  // Run only the custom check: what never ran starts ticked (the strip offers what is due), so the merged Code Review
-  // row, ticked too, is dropped and the one ticked check is the custom one.
+  // Run only the custom check: what never ran starts ticked (the strip offers what is due), so the other due checks
+  // (E2E Validation, and the merged Code Review/Code quality row) are dropped and the custom one is the only ticked one.
   await expect(lint).toHaveAttribute('aria-pressed', 'true');
+  const validation = checks.locator('.ws-run-bubble', { hasText: 'E2E Validation' });
+  await expect(validation).toHaveAttribute('aria-pressed', 'true');
+  await validation.click();
+  await expect(validation).toHaveAttribute('aria-pressed', 'false');
   const merged = checks.locator('.ws-run-bubble', { hasText: 'Code Review' });
   await merged.click();
   await expect(merged).toHaveAttribute('aria-pressed', 'false');
@@ -112,7 +124,7 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
   const questions = panel.getByRole('button', { name: 'Clarify questions and answers (1)' });
   await expect(panel.locator('.ws-qa-bubble')).toHaveCount(1);
   await questions.press('Enter');
-  const qa = page.getByRole('region', { name: 'Clarify questions and answers' });
+  const qa = page.getByRole('dialog', { name: 'Clarify questions and answers' });
   await expect(qa.getByRole('listitem')).toHaveCount(1);
   await expect(qa.locator('.ws-qa-q')).toHaveText('Which packages should be finalized?');
   await expect(qa.locator('.ws-qa-answer')).toHaveText('Only selected packages.');

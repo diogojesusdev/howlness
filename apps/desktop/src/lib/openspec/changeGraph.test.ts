@@ -569,8 +569,8 @@ describe('the actions that run once for the whole change', () => {
 
 describe('the stages a picked item lists', () => {
   it('maps each dot to the stages it is about, and none for the dots that start nothing', () => {
-    expect(menuStagesOf('trunk:Propose')).toEqual(['Propose', 'Review', 'Open PR']);
-    expect(menuStagesOf('trunk:Review')).toEqual(['Propose', 'Review', 'Open PR']);
+    expect(menuStagesOf('trunk:Propose')).toEqual(['Propose', 'Review', 'Open PR', 'Summary']);
+    expect(menuStagesOf('trunk:Review')).toEqual(['Propose', 'Review', 'Open PR', 'Summary']);
     expect(menuStagesOf(SPECS_NODE_ID)).toEqual(['Update change']);
     expect(menuStagesOf('trunk:Sync')).toEqual(['Sync', 'Archive']);
     expect(menuStagesOf('trunk:Archive')).toEqual(['Sync', 'Archive']);

@@ -841,7 +841,7 @@ export function stepPanelActions(
  * group; they stay reachable from the OpenSpec progress tab's stage actions and the ranked Next suggestions.
  */
 export function menuStagesOf(id: string): string[] {
-  if (id === 'trunk:Propose' || id === 'trunk:Review') return ['Propose', 'Review', 'Open PR'];
+  if (id === 'trunk:Propose' || id === 'trunk:Review') return ['Propose', 'Review', 'Open PR', 'Summary'];
   if (id === SPECS_NODE_ID) return ['Update change'];
   if (id === 'trunk:Sync' || id === 'trunk:Archive') return ['Sync', 'Archive'];
   if (id.endsWith(':Apply')) return ['Apply'];

@@ -5,7 +5,6 @@ import { expect, test, type Page } from '@playwright/test';
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
 const workspace = process.env.E2E_WORKSPACE!;
-const scopeName = path.basename(workspace);
 
 interface Summary { id: string; title: string; state: string; hasQuestions?: boolean; lastResult?: string | null; launchedBy?: string | null; messagedBy?: string | null }
 
@@ -48,9 +47,15 @@ test.beforeEach(async ({ page }) => {
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
 });
 
-test('an orchestrator shows the sessions it launched with their state, and opens one', async ({ page }) => {
+test('an orchestrator shows the sessions it launched with their state, and opens one', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
-  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: workspace });
+  // A retry gets its own workspace folder and scope, so the orchestrator and its launched sessions start fresh.
+  const root = path.join(path.dirname(workspace), `orchestrator-spec-${testInfo.retry}`);
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'README.md'), '# e2e orchestrator workspace\n');
+  const scopeName = path.basename(root);
+  const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: root });
   const { session: orchestrator } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/orchestrator`, {});
   const helper = await api<Summary>('POST', `/api/scopes/${scope.id}/sessions`, {
     prompt: call('message_session', { session_id: orchestrator.id, text: 'Ready to help.' }),
@@ -117,10 +122,12 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   await expect(launched.locator('.hl-launched-row', { hasText: 'Helper' })).toContainText('Waiting for your answer');
   await expect(launched.locator('.hl-launched-row.needs')).toHaveCount(1);
 
-  // A click opens the session; the footer control returns to the orchestrator.
+  // A click on the session card opens it; its header offers the way back to the orchestrator it came from.
   await notesRow.click();
   await expect(page.locator('h2.hl-session-title')).toHaveText('Release notes');
-  const back = await footerBack(page, 'Back to orchestrator');
+  const back = page.getByRole('button', { name: 'Go back to Orchestrator', exact: true });
+  await expect(back).toHaveCount(1);
+  await expect(back).toBeVisible();
   await back.press('Enter');
   await expect(badge).toContainText('orchestrator');
   await expect(page.getByRole('group', { name: 'Orchestrator', exact: true })).toBeFocused();
@@ -137,9 +144,10 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   await footerBack(page, 'Back to orchestrator');
 });
 
-test('a narrow chat can return to its change master without covering the conversation', async ({ page }) => {
+test('a narrow chat can return to its change master without covering the conversation', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
-  const root = path.join(path.dirname(workspace), 'chat-navigation-spec');
+  const root = path.join(path.dirname(workspace), `chat-navigation-spec-${testInfo.retry}`);
+  fs.rmSync(root, { recursive: true, force: true });
   fs.cpSync(path.resolve('apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store'), root, { recursive: true });
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: root });
   const { session: master } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/openspec/changes/harden-auth/change-master`, {});
