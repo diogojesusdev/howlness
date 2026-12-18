@@ -2,6 +2,7 @@ import path from 'node:path';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import type { ChatPayload, SessionPlan, TimelineItem } from '@howlness/protocol';
 import { expandWorkspaceTabs } from './tabs';
+import { newSessionFromRail } from './rail-new';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
@@ -592,7 +593,7 @@ test('notifies the desktop bridge once for each real background run', async ({ p
 test('starts a session from the repo or folder row, with the caret in the composer', async ({ page }) => {
   await openScope(page);
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
-  await row.locator('.hz-scope-new').click();
+  await newSessionFromRail(page, row.locator('.hz-scope-new'));
   await expect(page.locator('.hz-id h2').last()).toHaveText(`New session · ${scopeName}`);
   // The + that opened the draft is an invitation to type.
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { newSessionFromRail } from './rail-new';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
 const TOKEN = 'e2e-token';
@@ -89,7 +90,7 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   if (await showSessions.isVisible()) await showSessions.click();
 
   // The orchestrator is a card of its own above the sessions, never one of them; the sessions it launched sit under it.
-  const scopeNode = page.locator('.hz-scope-node', { has: page.getByRole('button', { name: `New session in ${scopeName}`, exact: true }) });
+  const scopeNode = page.locator('.hz-scope-node', { has: page.getByRole('button', { name: `New in ${scopeName}: a session or an OpenSpec change`, exact: true }) });
   const orchestratorCard = scopeNode.getByRole('button', { name: `Open the orchestrator of ${scopeName}` });
   await expect(orchestratorCard).toBeVisible({ timeout: 20_000 });
   await expect(scopeNode.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: /^Orchestrator$/ }) })).toHaveCount(0);
@@ -194,7 +195,7 @@ test('a narrow chat can return to its change master without covering the convers
   await expect(page.getByRole('group', { name: 'Change master: harden-auth', exact: true })).toBeFocused();
   await expect(back).toHaveCount(0);
 
-  await page.getByRole('button', { name: `New session in ${path.basename(root)}`, exact: true }).click();
+  await newSessionFromRail(page, page.getByRole('button', { name: `New in ${path.basename(root)}: a session or an OpenSpec change`, exact: true }));
   await expect(page.getByRole('heading', { name: /^New session ·/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Back to / })).toHaveCount(0);
 });

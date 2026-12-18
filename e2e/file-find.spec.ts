@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { expandWorkspaceTabs } from './tabs';
+import { newSessionFromRail } from './rail-new';
 
 const token = process.env.E2E_TOKEN ?? 'e2e-token';
 const enginePort = Number(process.env.E2E_ENGINE_PORT ?? 8796);
@@ -249,7 +250,7 @@ test('session Ctrl+F still uses session search outside a file viewer', async ({ 
   const scope = await response.json() as { id: string };
   await page.addInitScript((id) => localStorage.setItem('howlness.scope', id), scope.id);
   await page.goto('/');
-  await page.locator('.hz-scope-row', { hasText: 'file-find' }).first().locator('.hz-scope-new').click();
+  await newSessionFromRail(page, page.locator('.hz-scope-row', { hasText: 'file-find' }).first().locator('.hz-scope-new'));
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await composer.fill('session needle');
   await page.getByRole('button', { name: 'Send', exact: true }).click();

@@ -10,18 +10,21 @@ import { floating } from './floating';
 
 let {
   lift = false,
+  preferDown = false,
   class: extra = '',
   children,
   ...rest
 }: {
   lift?: boolean;
+  /** With `lift`: open below the anchor whenever it fits there (a dropdown under its button), else flip up. */
+  preferDown?: boolean;
   class?: string;
   children: Snippet;
   [key: string]: unknown;
 } = $props();
 
 function liftOut(node: HTMLElement, on: boolean) {
-  return on ? floating(node, { align: 'end', maxHeight: 420 }) : undefined;
+  return on ? floating(node, { align: 'end', maxHeight: 420, prefer: preferDown ? 'down' : undefined }) : undefined;
 }
 </script>
 

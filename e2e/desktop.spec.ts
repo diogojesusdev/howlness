@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
+import { newSessionFromRail } from './rail-new';
 import { checkGitHubNames } from './github-names';
 import { checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
@@ -146,7 +147,7 @@ test('chat reading fonts load in the desktop window while code stays monospace',
   expect(response.ok).toBe(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.hz-scope', { hasText: scopeName }).first().click();
-  await page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new').click();
+  await newSessionFromRail(page, page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new'));
   const composer = page.getByRole('textbox', { name: 'Message' });
   await composer.fill('Summarise this project. Keep it comfortable to read.');
   await expect(composer).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
@@ -393,7 +394,7 @@ test('a session on the shell-started engine shows compact Markdown questions and
 
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.hz-scope-new').click();
+  await newSessionFromRail(page, row.locator('.hz-scope-new'));
   await page.getByRole('textbox', { name: 'Message' }).fill('[ask] Which approach should I take?');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 
@@ -447,7 +448,7 @@ test('renders compact prompts and readable responses in the desktop window', asy
   await page.reload();
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.hz-scope-new').click();
+  await newSessionFromRail(page, row.locator('.hz-scope-new'));
   await page.getByRole('textbox', { name: 'Message' }).fill('Summarise this project.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.hl-msg-copilot').last()).toContainText('the engine is wired correctly', { timeout: 45_000 });
@@ -485,7 +486,7 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   await page.reload();
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.hz-scope-new').click();
+  await newSessionFromRail(page, row.locator('.hz-scope-new'));
   // The pickers' two lines (label above value) read as one name, so they are found by what they say on hover.
   await page.locator('.hl-pickers .hl-picker-btn[title^="Model"]').click();
   await page.getByRole('menuitem', { name: /^Mock Coder/ }).click();
@@ -510,7 +511,7 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   await api('settings', { backend: 'copilot' });
   await expect.poll(async () => (await api('state')).backend, { timeout: 30_000 }).toBe('copilot');
   await page.reload();
-  await row.locator('.hz-scope-new').click();
+  await newSessionFromRail(page, row.locator('.hz-scope-new'));
   await context.click();
   await page.getByRole('menuitem', { name: /^Long/ }).click();
   await page.getByRole('textbox', { name: 'Message' }).fill('[model] Report the selected context.');
@@ -547,7 +548,7 @@ test('compact spacing leaves room for chat and OpenSpec in the desktop window', 
   await page.reload();
   const row = page.locator('.hz-scope-row', { hasText: 'spacing-store' }).first();
   await expect(row).toBeVisible();
-  await row.locator('.hz-scope-new').click();
+  await newSessionFromRail(page, row.locator('.hz-scope-new'));
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
   // One side panel holds OpenSpec Overview and the session's artifacts as tabs (6c8205b; the progress column is hidden),
   // so the region is the panel. OpenSpec Overview is the first tab and opens by default.

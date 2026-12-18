@@ -33,6 +33,7 @@ import { openChangeMaster } from '../openspec/openspec.svelte';
 import { untrack } from 'svelte';
 import { OTHER_GROUP } from '../openspec/rail.svelte';
 import { progressView } from '../openspec/progress.svelte';
+import { newChange } from '../openspec/newChange.svelte';
 import { draftPlace } from '../railDraft';
 
 /** The hover text of a session in the rail; Copilot sessions add the AI credits they have spent. */
@@ -46,8 +47,8 @@ let importer = $state<ReturnType<typeof CopilotAppImport> | null>(null);
 /** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
 let newBusy = $state(false);
 let query = $state('');
-/** The single ··· menu that is open: on a scope, a session, or an archived session. */
-let menu = $state<{ kind: 'scope' | 'session' | 'archived'; id: string } | null>(null);
+/** The one menu that is open: a scope's actions (···), a scope's + (New session or New OpenSpec change), a session, or an archived session. */
+let menu = $state<{ kind: 'scope' | 'new' | 'session' | 'archived'; id: string } | null>(null);
 let renaming = $state<string | null>(null);
 let renameText = $state('');
 let dragId = $state<string | null>(null);
@@ -467,7 +468,7 @@ const groupNews = (label: string, status: { waiting: number; approvals: number; 
 const groupShown = (group: RailGroup): boolean => group.sessions.length > 0 || groupArchived(group).length > 0
   || (!query.trim() && !!group.keepEmpty);
 
-function toggleMenu(kind: 'scope' | 'session' | 'archived', id: string) {
+function toggleMenu(kind: 'scope' | 'new' | 'session' | 'archived', id: string) {
   const next = menu && menu.kind === kind && menu.id === id ? null : { kind, id };
   menu = next;
 }
@@ -1239,10 +1240,31 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             </button>
           {/if}
           <span class="ws-head-menu hz-scope-menu">
-            <button type="button" class="hz-scope-new" aria-label={`New session in ${scope.label}`} title={`New session in ${scope.label}`}
-              onclick={(event) => { event.stopPropagation(); startIn(scope.id); }}>
-              <Icon name="plus" size={14} stroke={2} />
-            </button>
+            {#if scope.openspec}
+              <!-- On an OpenSpec workspace the + offers the two things one can start here: a session, or a change (the same
+                   flow as the header's "New change…"). Anywhere else it starts a session directly. -->
+              {@const newOpen = menu?.kind === 'new' && menu.id === scope.id}
+              <button type="button" class="hz-scope-new" aria-label={`New in ${scope.label}: a session or an OpenSpec change`} data-tip-immediate data-tip={`New session or OpenSpec change in ${scope.label}`}
+                aria-haspopup="menu" aria-expanded={newOpen}
+                onclick={(event) => { event.stopPropagation(); toggleMenu('new', scope.id); }}>
+                <Icon name="plus" size={14} stroke={2} />
+              </button>
+              {#if newOpen}
+                <Menu lift preferDown>
+                  <MenuItem onclick={() => { menu = null; startIn(scope.id); }}>
+                    <Icon name="message-square-plus" size={14} />New session
+                  </MenuItem>
+                  <MenuItem onclick={() => { menu = null; newChange.open(scope.id); }}>
+                    <Icon name="plus" size={14} />New OpenSpec change
+                  </MenuItem>
+                </Menu>
+              {/if}
+            {:else}
+              <button type="button" class="hz-scope-new" aria-label={`New session in ${scope.label}`} title={`New session in ${scope.label}`}
+                onclick={(event) => { event.stopPropagation(); startIn(scope.id); }}>
+                <Icon name="plus" size={14} stroke={2} />
+              </button>
+            {/if}
             <button type="button" class="hz-scope-more" aria-label={`Actions for ${scope.label}`} title="More actions"
               aria-expanded={menu?.kind === 'scope' && menu.id === scope.id}
               onclick={() => toggleMenu('scope', scope.id)}>

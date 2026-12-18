@@ -11,6 +11,7 @@ import Button from './lib/ui/Button.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import Tooltip from './lib/components/Tooltip.svelte';
   import ResourceViewer from './lib/components/ResourceViewer.svelte';
+  import NewChangeHost from './lib/openspec/NewChangeHost.svelte';
   import { store } from './lib/store.svelte';
   import { screens } from './lib/screens';
 
@@ -76,6 +77,8 @@ import Button from './lib/ui/Button.svelte';
   </main>
   <RefHover />
   <ResourceViewer />
+  <!-- The New-change flow's Jira dialog lives here, so the header button and the rail's + menu both use the one copy. -->
+  <NewChangeHost />
   <Toasts />
   <Tooltip />
 </div>

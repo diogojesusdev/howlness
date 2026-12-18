@@ -8,6 +8,11 @@ When you get a UI correction from the user that is not covered here, add it as a
 
 ## 1. Fit in before standing out
 
+- **The + on a workspace row offers what can start there.** On an OpenSpec workspace the rail row's `+` opens a menu
+  with "New session" and "New OpenSpec change"; the change runs the same flow as the header's "New change…" (with a
+  Jira site set, the dialog picks the PBI first; without one the workspace's orchestrator opens with the prompt to
+  edit), on whichever workspace the `+` belongs to. On any other workspace the `+` starts a new session directly. The
+  button says it opens a menu (`aria-haspopup`, `aria-expanded`); Esc or a click elsewhere closes it.
 - **Copy the nearest existing pattern.** Before designing anything, find the screen that already does something
   similar and match it: its row height, its header shape, its control placement. A new panel is a `TabDockPanel`
   tab in the `SideDock`, not a new column; a new popup is a `Menu` or `Popover`; a new list row looks like the rail's

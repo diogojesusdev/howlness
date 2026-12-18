@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
+import { newSessionFromRail } from './rail-new';
 
 /**
  * Harness parity with MAI Workstation (OPENSPEC-PLAN.md 5.7 and 5.8): images
@@ -41,7 +42,7 @@ async function openScope(page: Page, folder: string): Promise<void> {
 }
 
 async function startSession(page: Page, prompt: string): Promise<void> {
-  await page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new').click();
+  await newSessionFromRail(page, page.locator('.hz-scope-row', { hasText: scopeName }).first().locator('.hz-scope-new'));
   await page.getByRole('textbox', { name: 'Message' }).fill(prompt);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 }

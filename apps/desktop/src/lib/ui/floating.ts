@@ -5,7 +5,7 @@
  * capped to the room it has (it scrolls inside), and it stays inside the window horizontally.
  * Use it as `use:floating` on the popup; `align: 'end'` lines the popup's right edge up with the anchor's.
  */
-export function floating(node: HTMLElement, options: { align?: 'start' | 'end'; maxHeight?: number } = {}) {
+export function floating(node: HTMLElement, options: { align?: 'start' | 'end'; maxHeight?: number; prefer?: 'down' | 'up' } = {}) {
   const anchor = node.parentElement;
   const end = options.align === 'end' || node.classList.contains('hl-picker-pop-end');
   const limit = options.maxHeight ?? 340;
@@ -22,7 +22,11 @@ export function floating(node: HTMLElement, options: { align?: 'start' | 'end'; 
     const wanted = Math.min(limit, node.scrollHeight + 2);
     const above = rect.top - GAP - MARGIN;
     const below = window.innerHeight - rect.bottom - GAP - MARGIN;
-    const up = above >= wanted || above >= below;
+    // Up when the whole popup fits above and not below, or when neither side fits and above has more room.
+    // A popup that asked for "down" opens below its anchor whenever it fits there, even if it would fit above too.
+    const up = options.prefer === 'down'
+      ? below < wanted && (above >= wanted || above >= below)
+      : above >= wanted || above >= below;
     const room = Math.max(80, up ? above : below);
     node.style.maxHeight = `${Math.min(limit, room)}px`;
     if (up) { node.style.bottom = `${window.innerHeight - rect.top + GAP}px`; node.style.top = 'auto'; }
