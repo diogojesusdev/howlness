@@ -50,9 +50,10 @@ const TRUNK_Y = 24;
 /** With a repo's Code row and its band above the branch, the lane needs room for both the header and its labels. */
 const HEAD_LANE_FIRST = 88;
 const HEAD_LANE_GAP = 92;
-const HEAD_ABOVE = 42;
+/** The head sits 4px higher than it once did: that room is the badge's, which needs 2px of air above the dot. */
+const HEAD_ABOVE = 46;
 /** The band's padding: its edge hugs the header, branch and labels without drawing a full card around them. */
-const BAND_ABOVE = 47;
+const BAND_ABOVE = 51;
 const BAND_BELOW = 38;
 /** A lane head with its environment rows: the repo line plus two 24px rows, 2px apart, 2px below the line. */
 const ENV_ROWS = 52;
@@ -239,11 +240,11 @@ const tipOf = nodeTip;
       {@const y = relatedY(index)}
       <button type="button" class="cg-lane cg-related-name" aria-pressed={selected === pr.id} style:left={`${x.name - 3}px`} style:top={`${y - 22}px`}
         style:max-width={`${x.dots[PR]! - x.name - 2}px`} data-tip-immediate data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
-      <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected === pr.id} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 14}px`} style:width={`${gap}px`}
+      <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected === pr.id} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 20}px`} style:width={`${gap}px`}
         aria-label={`${pr.label}: ${STATE_WORD[pr.state]}`} data-tip-immediate data-tip={`${pr.label}: ${STATE_WORD[pr.state]}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
       {#if pr.badge}
         {@const badge = pr.badge}
-        <span class={`cg-badge ${badge.tone}`} style:left={`${x.dots[PR]!}px`} style:top={`${y - 13}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
+        <span class={`cg-badge ${badge.tone}`} style:left={`${x.dots[PR]!}px`} style:top={`${y - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
       {/if}
     {/each}
     {#if graph.lanes.length}
@@ -255,14 +256,14 @@ const tipOf = nodeTip;
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
       <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected === item.node.id}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
-        style:top={`${item.above ? item.cy - 21 : item.cy - 14}px`} style:width={`${span}px`}
+        style:top={`${item.above ? item.cy - 21 : item.cy - 20}px`} style:width={`${span}px`}
         aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}>
         <span class="cg-label">{item.node.label}</span>
       </button>
       {#if item.node.badge}
         {@const badge = item.node.badge}
-        <!-- Centred above the dot, inside the step's hit area: the label is under it, the repo's name higher up. -->
-        <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.cy - 13}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
+        <!-- Centred above the dot, 2px clear of it and inside the step's hit area (which reaches up to it): the label is under the dot, the repo's line higher up. -->
+        <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.cy - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
       {/if}
     {/each}
   </div>
@@ -315,7 +316,8 @@ const tipOf = nodeTip;
   .cg-link-hit { position: absolute; width: 10px; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .cg-lane:focus-visible, .cg-track:focus-visible, .cg-link-hit:focus-visible { outline: 1px solid var(--primary); }
   /* A step is its dot, badge and label: one button. The label stays under the dot and the badge sits inside the hit area. */
-  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 36px; padding: 23px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+  /* The padding keeps the label at the same height while the box reaches up over the badge above the dot. */
+  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 36px; padding: 29px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   .cg-step.above { height: 30px; padding: 0; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   /* A label may reach a little into its neighbours' room (their names are shorter) before it is cut. */
