@@ -57,7 +57,7 @@ async function refresh() {
       {#each columns as col (`${col.scopeId}:${col.key}:${col.checkout}`)}
         <ScmColumn name={col.name} displayName={col.displayName} remoteRepo={col.remoteRepo} scopeId={col.scopeId}
           checkout={col.checkout} repo={col.repo} pr={col.pr} note={col.note}
-          onCommentsChanged={onRefresh} {onOpenSession} />
+          onChanged={onRefresh} onCommentsChanged={onRefresh} {onOpenSession} />
       {/each}
     </div>
   {/if}

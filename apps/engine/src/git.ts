@@ -426,6 +426,99 @@ export async function uncommittedFiles(dir: string): Promise<UncommittedFile[]> 
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
+export interface DiscardOutcome {
+  /** The uncommitted paths that were thrown away (as they were listed). */
+  discarded: string[];
+  /** Untracked entries left alone because they are another repository (a nested `.git`), not files of this checkout. */
+  skipped: string[];
+}
+
+/** One `git status --porcelain=v1 -z -uall` entry: the index and worktree codes, the path, and a rename's source. */
+interface StatusEntry {
+  x: string;
+  y: string;
+  path: string;
+  from?: string;
+}
+
+async function statusEntries(dir: string): Promise<StatusEntry[]> {
+  const status = await exec('git', ['status', '--porcelain=v1', '-z', '-uall'], { cwd: dir });
+  if (status.code !== 0) return [];
+  const parts = status.stdout.split('\0');
+  const entries: StatusEntry[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const entry = parts[i]!;
+    if (entry.length < 4) continue;
+    const x = entry[0]!;
+    const y = entry[1]!;
+    const file = entry.slice(3);
+    const from = x === 'R' || x === 'C' || y === 'R' || y === 'C' ? parts[(i += 1)] : undefined;
+    entries.push({ x, y, path: file, ...(from ? { from } : {}) });
+  }
+  return entries;
+}
+
+/**
+ * Throws away the uncommitted changes of `paths`, or every uncommitted change of the checkout when `paths` is null.
+ * Files tracked by HEAD go back to HEAD the way `git restore --staged --worktree --source=HEAD` does it, which covers
+ * a staged or unstaged edit, a deletion and both sides of a rename; a staged-new file becomes untracked and is deleted;
+ * an untracked file is deleted exactly where the status listed it. It never runs `git clean`: ignored files stay, and an
+ * untracked entry that ends in `/` (a nested repository) is skipped and named in `skipped`. Git's own refusal comes back
+ * as an error with status 409; a path that is not an uncommitted change of this checkout throws with status 400.
+ */
+export async function discardChanges(dir: string, paths: string[] | null): Promise<DiscardOutcome> {
+  const entries = await statusEntries(dir);
+  const selected: StatusEntry[] = [];
+  if (paths === null) selected.push(...entries);
+  else {
+    for (const wanted of paths) {
+      const entry = entries.find((item) => item.path === wanted || item.from === wanted);
+      if (!entry) throw Object.assign(new Error(`not an uncommitted change of this checkout: ${wanted}`), { status: 400 });
+      if (!selected.includes(entry)) selected.push(entry);
+    }
+  }
+  const restore: string[] = [];
+  const remove: string[] = [];
+  const discarded: string[] = [];
+  const skipped: string[] = [];
+  for (const entry of selected) {
+    if (entry.x === '?') {
+      // A trailing slash is a nested repository (git never lists a plain untracked directory file by file under -uall).
+      if (entry.path.endsWith('/')) {
+        skipped.push(entry.path);
+        continue;
+      }
+      remove.push(entry.path);
+      discarded.push(entry.path);
+      continue;
+    }
+    restore.push(entry.path);
+    if (entry.from) restore.push(entry.from);
+    discarded.push(entry.path);
+  }
+  const head = await exec('git', ['rev-parse', '--verify', '-q', 'HEAD'], { cwd: dir });
+  if (restore.length > 0) {
+    if (head.code === 0) {
+      const result = await exec('git', ['restore', '--staged', '--worktree', '--source=HEAD', '--', ...restore], { cwd: dir });
+      if (result.code !== 0) throw Object.assign(new Error(result.stderr.trim() || 'git could not discard the changes'), { status: 409 });
+    } else {
+      // No commit yet: nothing to restore from. Everything staged goes back to untracked, and the files are deleted.
+      const result = await exec('git', ['rm', '-q', '--cached', '--ignore-unmatch', '--', ...restore], { cwd: dir });
+      if (result.code !== 0) throw Object.assign(new Error(result.stderr.trim() || 'git could not discard the changes'), { status: 409 });
+      remove.push(...restore);
+    }
+  }
+  for (const file of remove) {
+    const target = path.join(dir, file);
+    const inside = path.relative(path.resolve(dir), path.resolve(target));
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) {
+      throw Object.assign(new Error(`path must be inside the checkout: ${file}`), { status: 400 });
+    }
+    await fs.promises.rm(target, { recursive: true, force: true });
+  }
+  return { discarded, skipped };
+}
+
 export interface FileDiff {
   mode: 'head' | 'base';
   /** What the working tree is compared with: `HEAD`, or the base ref's name. */

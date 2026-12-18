@@ -215,4 +215,44 @@ describe('source control (fake gh)', () => {
       await expect(harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'more' })).rejects.toThrow(/409.*worktree was removed/);
     });
   });
+
+  describe('discarding uncommitted changes', () => {
+    it('discards one file or all of them, keeps the ignored ones, and refuses a path outside the checkout', async () => {
+      const repoDir = path.join(harness.workspace, 'discard-repo');
+      fs.mkdirSync(repoDir, { recursive: true });
+      git(repoDir, 'init', '-q', '-b', 'main');
+      commit(repoDir, 'keep.txt', 'one\n');
+      commit(repoDir, 'gone.txt', 'stay\n');
+      fs.writeFileSync(path.join(repoDir, '.gitignore'), 'ignored.log\n');
+      git(repoDir, 'add', '-A');
+      git(repoDir, '-c', 'user.email=dev@example.com', '-c', 'user.name=dev', 'commit', '-qm', 'ignore');
+      const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: repoDir });
+
+      fs.writeFileSync(path.join(repoDir, 'keep.txt'), 'two\n');
+      fs.rmSync(path.join(repoDir, 'gone.txt'));
+      fs.writeFileSync(path.join(repoDir, 'fresh.txt'), 'new\n');
+      fs.writeFileSync(path.join(repoDir, 'ignored.log'), 'keep me\n');
+
+      const files = await harness.api<{ files: Array<{ path: string }> }>('GET', `/api/scopes/${scope.id}/git/files`);
+      expect(files.files.map((file) => file.path)).toEqual(['fresh.txt', 'gone.txt', 'keep.txt']);
+
+      // A path outside the checkout is refused, and so is one that is not an uncommitted change.
+      await expect(harness.api('POST', `/api/scopes/${scope.id}/git/discard`, { path: '../outside.txt' })).rejects.toThrow(/400.*path must be inside the checkout/);
+      await expect(harness.api('POST', `/api/scopes/${scope.id}/git/discard`, { path: 'nope.txt' })).rejects.toThrow(/400.*not an uncommitted change/);
+
+      const one = await harness.api<{ discarded: string[]; skipped: string[] }>('POST', `/api/scopes/${scope.id}/git/discard`, { path: 'keep.txt' });
+      expect(one).toEqual({ discarded: ['keep.txt'], skipped: [] });
+      expect(fs.readFileSync(path.join(repoDir, 'keep.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('one\n');
+      expect(fs.existsSync(path.join(repoDir, 'gone.txt'))).toBe(false);
+
+      const all = await harness.api<{ discarded: string[]; skipped: string[] }>('POST', `/api/scopes/${scope.id}/git/discard`, {});
+      expect(all.skipped).toEqual([]);
+      expect([...all.discarded].sort()).toEqual(['fresh.txt', 'gone.txt']);
+      expect(fs.readFileSync(path.join(repoDir, 'gone.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('stay\n');
+      expect(fs.existsSync(path.join(repoDir, 'fresh.txt'))).toBe(false);
+      expect(fs.readFileSync(path.join(repoDir, 'ignored.log'), 'utf8')).toBe('keep me\n');
+      const after = await harness.api<{ files: unknown[] }>('GET', `/api/scopes/${scope.id}/git/files`);
+      expect(after.files).toEqual([]);
+    });
+  });
 });

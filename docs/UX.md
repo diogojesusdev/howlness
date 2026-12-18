@@ -146,6 +146,11 @@ the thing being read get emphasis.
   unlinking writes a value back and may restart a deployment, so the press opens the row's facts and one sentence
   saying exactly what it will write (and the restart it causes) with a confirm. Never `window.confirm`, never a modal,
   and the confirm stays a quiet row action rather than a second emphasis.
+- **Discarding uncommitted changes asks first, in one dialog.** A file's discard is an `undo` icon on its own row beside
+  the button that opens it; "Discard all" is one quiet ghost button beside the fold link, set apart because it is
+  destructive. Either press opens the app's confirmation dialog naming the file, or the checkout with its file count
+  and +added −removed, and saying the changes are lost for good, with Cancel focused — never `window.confirm`, and
+  nothing is thrown away on a first press.
 - **A repo's deploy mode is a labelled control, not a bare icon.** The Code row says "Deploys on push" (pressed) or "Deploy manually"; a non-flagged repo whose pushed work is out of date also offers "Mark deployed" beside it, and a newer push clears the mark. The graph's lane box carries the same control.
 - **Choosing a row is the answer.** In a list of repos or pull requests, clicking a row adds it: no second "Next" or
   "Add" press after the choice. The way out of an inline form is a small ✕, not a word-sized Cancel. List rows are one

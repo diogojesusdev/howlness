@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
-import { checkoutBranches, fileDiff, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
+import { checkoutBranches, discardChanges, fileDiff, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
@@ -510,6 +510,19 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       const file = url.searchParams.get('path') ?? '';
       if (!file || path.isAbsolute(file) || file.split(/[\\/]/).includes('..')) throw new HttpError(400, 'path must be inside the checkout');
       return fileDiff(checkout.path, file, 'head');
+    })
+    // Discards uncommitted changes: one file when `path` is given, every change of the checkout when it is absent.
+    .post('/api/scopes/:id/git/discard', async ({ params, body }) => {
+      const scope = scopeOf(deps, params.id);
+      const input = jsonBody<{ checkout?: string | null; path?: unknown }>(body);
+      const checkout = await checkoutFor(deps, scope, input.checkout);
+      const file = typeof input.path === 'string' ? input.path : '';
+      if (input.path !== undefined && input.path !== null && (!file || path.isAbsolute(file) || file.split(/[\\/]/).includes('..'))) throw new HttpError(400, 'path must be inside the checkout');
+      try {
+        return await discardChanges(checkout.path, file ? [file] : null);
+      } catch (error) {
+        throw new HttpError((error as { status?: number }).status ?? 409, error instanceof Error ? error.message : String(error));
+      }
     })
     .get('/api/scopes/:id/git/comments', async ({ params, url }) => {
       const scope = scopeOf(deps, params.id);

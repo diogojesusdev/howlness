@@ -23,12 +23,15 @@ let {
   repo,
   pr,
   note = null,
+  onChanged,
   onCommentsChanged,
   onOpenSession,
 }: {
   name: string;
   displayName: string;
   remoteRepo?: string | null;
+  /** Asks the tab to read the checkout's state again (after a discard changed its uncommitted files). */
+  onChanged: () => Promise<void>;
   /** The scope the repo belongs to (PR comment routes and new sessions go there). */
   scopeId: string;
   /** The checkout key of the PR comment routes: `clone`, a session id or `dir:<folder>`. */
@@ -162,7 +165,7 @@ async function rewrite() {
         {/if}
         {#if repo.error}<div class="banner banner-error small">{repo.error}</div>{/if}
         {#if !repo.error && repo.changed > 0}
-          <UncommittedChanges {scopeId} {checkout} signal={`${repo.changed}|${repo.ahead}|${repo.branch}`} />
+          <UncommittedChanges {scopeId} {checkout} signal={`${repo.changed}|${repo.ahead}|${repo.branch}`} name={displayName} {onChanged} />
         {/if}
       {/if}
       {#if showComments && !repo.error}
