@@ -39,7 +39,8 @@ describe('per-backend Settings picks', () => {
       thinking: 'high',
       context: { contextTier: 'long_context' },
     });
-    expect(backendDefaults(settings, 'deepseek')).toEqual({ model: null, thinking: null, context: null });
+    // DeepSeek has no entry and the legacy global effort (with no model) still applies to every backend.
+    expect(backendDefaults(settings, 'deepseek')).toEqual({ model: null, thinking: 'high', context: null });
   });
 
   it('migrates an old global pick only to the backend its model belongs to', () => {
