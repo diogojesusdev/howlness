@@ -191,7 +191,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
             title={`An agent session finds the setting where ${link.from} points at ${link.to} and records it in env.json, so this row gets a Link and an Unlink. Starting it is your confirmation.`}
             onclick={() => void env.session(`setup:${link.id}`, { kind: 'link-services', from: link.from, to: link.to })}>Set up</Button>
         {:else}
-          <span class="ws-faint small" data-tip-immediate data-tip="There is no environment description (env.json) yet: run the Local env or Feature env stage first, and this row can then record the link so it can be switched.">no env.json</span>
+          <span class="ws-faint small" data-tip-immediate data-tip="There is no environment description (env.json) yet: run the Local env or K8s env stage first, and this row can then record the link so it can be switched.">no env.json</span>
         {/if}
       {/if}
       {#if env.busy === `cluster:${link.id}`}
@@ -223,7 +223,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
           <span class={`os-env-dot ${service.status}`} aria-hidden="true"></span>
           {#if !mode}
             <span class="os-env-kind" class:feature={service.remote}>
-              {#if service.remote}<Icon name="globe" size={10} />K8S{:else}Local{/if}
+              {#if service.remote}<Icon name="globe" size={10} />K8s{:else}Local{/if}
             </span>
           {/if}
           {#if showName(service)}<span class="os-env-name">{shortEnvName(service.name, shortNames)}</span>{/if}

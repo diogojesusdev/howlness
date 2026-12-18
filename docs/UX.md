@@ -34,6 +34,13 @@ the thing being read get emphasis.
 - **Still means idle, motion means working.** Animate only something that is live (a running session's mark, a
   spinner on a running call). Idle indicators are static. Never stop an animation that means "working" to save CPU;
   slow it instead (see `lib/animations.ts`).
+- **Only something that is working says "in progress".** A tooltip, aria-label or step panel says "in progress" only
+  for a dot whose session or checks are working right now (OpenSpec Overview's Commit, Push, Apply, PR and Link dots
+  do not: a branch with uncommitted files, unpushed commits, half-done tasks, an open pull request or a link it could
+  not read says "not finished", "open" or "ready", and its badge and detail carry what is true without a session).
+- **A link the graph cannot start says why before Start.** In OpenSpec Overview's Link confirm popover, a pair whose
+  stage is off (K8s env for a cluster service, Local env for two local ones) shows the sentence naming the stage and
+  `Settings → OpenSpec → Optional stages` and its Start stays disabled; it never starts and fails in a toast.
 - **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
   header or badge does not repeat it. Drop the chip rather than add a second one.
 - **A lead is named by its badge.** The orchestrator's badge is its role alone; a change master's badge carries the
@@ -42,7 +49,7 @@ the thing being read get emphasis.
   different things (a Runbook per env and repo), the rail and the chat header show that subject in quiet text after
   the tag; the stages that run once per change keep the tag alone.
 - **A control already says it.** A Start / Stop button makes a "running" or "stopped" label beside it redundant: write
-  only the states the control does not (starting, not healthy, unknown). A segmented choice (Local Env / K8S Env) is
+  only the states the control does not (starting, not healthy, unknown). A segmented choice (Local env / K8s env) is
   an outlined track with the chosen side filled, never two loose words.
   A link between two services is one button whose word is its state ("Linked" green / "Link"), a line from the
   service it starts from (green on, amber when the target is down, dashed off) and a dimmed target name; "stopped",
@@ -103,7 +110,7 @@ the thing being read get emphasis.
   and a picked finished dot stays green under its primary ring.
 - **A service link is made by dragging from one Link dot to another.** In OpenSpec Overview, hovering a lane's Link
   dot shows the hint "Drag onto another lane's dot to link" and lights up the dots it can link to with the primary ring
-  (a Local Svc dot only targets other lanes' local services, a K8S Svc dot only their cluster ones); the rings clear when the
+  (a Local Svc dot only targets other lanes' local services, a K8s Svc dot only their cluster ones); the rings clear when the
   pointer leaves. Dragging from the source dot past a few pixels draws the dashed preview line following the pointer,
   and releasing on a valid target dot opens one small popover at the source dot: `shortName(from) → shortName(to)`,
   Start / Cancel. Releasing anywhere else cancels with no popover. Enter starts, Esc and a click away close the
@@ -114,8 +121,8 @@ the thing being read get emphasis.
 - **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked
   Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
   floating panel over the graph.
-- **Both environments of a repo sit in its lane box, not behind a switch.** OpenSpec Overview shows a repo's Local Env
-  and K8S Env rows at once (service dots and names, a runbook per environment); no environment switch hides one there.
+- **Both environments of a repo sit in its lane box, not behind a switch.** OpenSpec Overview shows a repo's Local env
+  and K8s env rows at once (service dots and names, a runbook per environment); no environment switch hides one there.
   Starting or stopping a service asks in a small popover that names the service and shows the env.json command it runs:
   the popover is the confirmation. The env-wide switch and Start all stay in the OpenSpec progress column, and adding a
   repo or folder sits under the graph, not in its Code header.
@@ -144,7 +151,7 @@ the thing being read get emphasis.
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it
   twice": repeating the row costs height and reads as a second, separate repo.
 - **A repo's Link step is one dot per environment, and its detail names each thing once.** In OpenSpec Overview the
-  Link column stacks a Local Svc dot over a K8S Svc dot, each with its own state word (linked / not linked / unknown),
+  Link column stacks a Local Svc dot over a K8s Svc dot, each with its own state word (linked / not linked / unknown),
   tooltip and drawn line to the matching dot of the linked lane (solid green linked, dashed muted not linked, amber
   unknown); a lane's link line runs from dot to dot around the lane heads in a gutter beside them, never behind a head,
   and its dot and detail cover the links that start from it and the incoming ones that point at it (an incoming row

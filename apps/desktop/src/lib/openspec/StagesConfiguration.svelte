@@ -271,11 +271,11 @@ async function removeCustom(stage: CustomStage): Promise<void> {
         <div class="sc-section-head">
           <h4 class="sc-step">Optional stages</h4>
         </div>
-        <p class="ws-faint small">Stages that ship with howlness but only run when you turn them on here. They apply to every OpenSpec workspace.</p>
+        <p class="ws-faint small">Stages that ship with howlness. They apply to every OpenSpec workspace; turn off any you don't use.</p>
         {#each config.shipped as item (item.name)}
           <label class="sc-opt-row" data-tip={item.description}>
             <input type="checkbox" checked={item.enabled} disabled={saving !== null || item.replaced}
-              aria-label={`Turn on ${item.name}`} onchange={(event) => void toggleShipped(item, event.currentTarget.checked)} />
+              aria-label={`${item.name} stage`} onchange={(event) => void toggleShipped(item, event.currentTarget.checked)} />
             <span class="sc-opt-name">{item.icon ?? ''} {item.name}</span>
             {#if item.needs}<span class="ws-faint small">needs {item.needs}</span>{/if}
             {#if item.replaced}<span class="ws-faint small">a custom stage runs instead</span>{/if}

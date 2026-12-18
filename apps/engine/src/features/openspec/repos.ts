@@ -320,7 +320,7 @@ export interface TargetRepoDeps {
   prFor?: (host: string, repo: string, branch: string) => Promise<PullRequest | null>;
   /** The store's saved setup (the per-scope OpenSpec settings). */
   settings: RepoSettings;
-  /** When a change's K8S env cluster links were last set (ms), for the manual-deploy pending state. */
+  /** When a change's K8s env cluster links were last set (ms), for the manual-deploy pending state. */
   linkedAt?: (scopeId: string, change: string) => number | null;
 }
 
@@ -489,7 +489,7 @@ export class TargetRepos {
     if (deployed) {
       if (!row) throw fail('That repo is not one of this change\'s repos.');
       if (row.deployMode !== 'manual') throw fail(row.deployMode === 'push'
-        ? `${row.name} deploys on push: re-link its K8S env services instead of marking it deployed.`
+        ? `${row.name} deploys on push: re-link its K8s env services instead of marking it deployed.`
         : `${row.name} has no deploy mode yet: pick Manual deploy before marking it deployed.`, 409);
       const headAt = row.headAt ?? null;
       if (!headAt) throw fail(`${row.name} has no pushed commit to mark as deployed: commit and push the branch first.`, 409);

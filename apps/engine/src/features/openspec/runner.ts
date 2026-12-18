@@ -26,6 +26,8 @@ import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmpt
 import { pairRenames } from './rename.js';
 import { canonicalCheckName, checkNames, checkStates, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
 import { codeStateNote, dirtyWarning, readRuns, toCodeState, writeRun } from './codeState.js';
+import { LOCAL_ENV_STAGE } from './custom.js';
+import { K8S_ENV_STAGE } from './feature-env.js';
 import { changeCostSessions, creditsByStep, type RemovedCosts } from './cost.js';
 import { describeTargets, OPEN_PR, openPrGate, type ChangeRef, type TargetRepos } from './repos.js';
 import { readSchema } from './schema.js';
@@ -326,7 +328,7 @@ export class StageRunner {
     const settings = this.#deps.settings.get();
     const backend = settings.backend ?? 'openrouter';
     const defaults = stageDefaults(stage.name, normalizeStageDefaults(stageDefaultsFor(settings, backend)), [stage]);
-    // Every stage (Local env and Feature env included) runs on its own choice, then its tier default; the Settings
+    // Every stage (Local env and K8s env included) runs on its own choice, then its tier default; the Settings
     // stage table shows exactly this. `runbookGenerator` is not consulted here: it belongs to the workspace Run and the
     // "Regenerate with AI" drafts, which are not stage sessions.
     const picks = stageChoice(stage.name, stageSettingsFor(settings, backend), scopeStageSettingsFor(saved, backend));
@@ -416,7 +418,7 @@ export class StageRunner {
     // leave the rail once the new one exists. Nothing is archived for merely finishing, the newest run is always kept,
     // and a run that is working or waits for the user is never touched (it refuses this start instead). Computed before
     // the new session exists, so it can never include it.
-    // A run that names its subject (a Feature env link job) only replaces an older run of the same stage and subject.
+    // A run that names its subject (an env link job) only replaces an older run of the same stage and subject.
     const subject = typeof input.subject === 'string' ? input.subject.replace(/\s+/g, ' ').trim().slice(0, 80).trim() : '';
     const replaced = this.#deps.archive
       ? supersededSessions(this.#deps.sessions.summaries().filter((session) => session.scopeId === scope.id), plan.change, [stage.name], subject)
@@ -433,7 +435,7 @@ export class StageRunner {
         model: plan.model,
         thinking: plan.thinking,
         ...(plan.contextTier !== undefined ? { contextTier: plan.contextTier } : {}),
-        ...(plan.contextLimit !== undefined ? { contextLimit: plan.contextLimit, softContext: stage.name === 'Local env' || stage.name === 'Feature env' } : {}),
+        ...(plan.contextLimit !== undefined ? { contextLimit: plan.contextLimit, softContext: stage.name === LOCAL_ENV_STAGE || stage.name === K8S_ENV_STAGE } : {}),
       }),
       skills: plan.skill ? [plan.skill] : [],
       openspec: { change: plan.change, stage: stage.name, ...(subject ? { subject } : {}) },

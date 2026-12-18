@@ -31,15 +31,15 @@ describe('regenerateRunbookPrompt', () => {
     expect(regenerateRunbookPrompt({ ...base, worktree: null, services: [], current: '  ' })).toContain('There is no runbook for this repo yet.');
   });
 
-  it('asks the K8S one to read the cluster, write only its own file and leave the Local Env runbook alone', () => {
+  it('asks the K8s one to read the cluster, write only its own file and leave the Local env runbook alone', () => {
     const prompt = regenerateRunbookPrompt({ ...base, env: 'k8s' });
-    expect(prompt).toContain('K8S Env runbook of the repo "acme/api"');
+    expect(prompt).toContain('K8s env runbook of the repo "acme/api"');
     expect(prompt).toContain('Write the runbook to: C:/env/runbooks/acme-api.k8s.md');
     expect(prompt).toContain('Kubernetes MCP');
     expect(prompt).toContain('change nothing in the cluster');
-    expect(prompt).toContain('The Local Env runbook stays as it is');
+    expect(prompt).toContain('The Local env runbook stays as it is');
     expect(prompt).not.toContain('"start":{"command"');
-    expect(regenerateRunbookPrompt({ ...base, env: 'k8s', current: '' })).toContain('There is no K8S Env runbook for this repo yet.');
+    expect(regenerateRunbookPrompt({ ...base, env: 'k8s', current: '' })).toContain('There is no K8s env runbook for this repo yet.');
   });
 
   it('caps the current runbook', () => {
@@ -61,24 +61,24 @@ describe('when a service\'s run controls are offered', () => {
   });
 
   const session = (over: Partial<{ state: string; title: string | null; openspec: { change: string; stage: string; subject?: string } | null }> = {}) => ({
-    state: 'running', title: 'Write the Local Env runbook of the repo "acme/specs" for this change: how to…',
+    state: 'running', title: 'Write the Local env runbook of the repo "acme/specs" for this change: how to…',
     openspec: { change: 'harden-auth', stage: 'Runbook' }, ...over,
   });
 
   it('finds the running runbook session of this change, this repo and this env', () => {
     const input = { change: 'harden-auth', repo: 'acme/specs', name: 'specs', env: 'local' as const };
     expect(runbookGenerating([session()], input)).toBe(true);
-    // The K8S runbook is a different session: the local controls stay.
+    // The K8s runbook is a different session: the local controls stay.
     expect(runbookGenerating([session()], { ...input, env: 'k8s' })).toBe(false);
     // Another repo, another change, a finished session, another stage: nothing is being written for this one.
-    expect(runbookGenerating([session({ title: 'Write the Local Env runbook of the repo "acme/other" for this change' })], input)).toBe(false);
+    expect(runbookGenerating([session({ title: 'Write the Local env runbook of the repo "acme/other" for this change' })], input)).toBe(false);
     expect(runbookGenerating([session({ openspec: { change: 'other-change', stage: 'Runbook' } })], input)).toBe(false);
     expect(runbookGenerating([session({ state: 'idle' })], input)).toBe(false);
     expect(runbookGenerating([session({ openspec: { change: 'harden-auth', stage: 'Local env' } })], input)).toBe(false);
     // A session waiting for the user is still the draft in progress.
     expect(runbookGenerating([session({ state: 'needs' })], input)).toBe(true);
-    // The tag subject naming the env and the repo matches too ("Local Env · planning-ui").
-    const subject = session({ title: 'Runbook', openspec: { change: 'harden-auth', stage: 'Runbook', subject: 'Local Env · planning-ui' } });
+    // The tag subject naming the env and the repo matches too ("Local env · planning-ui").
+    const subject = session({ title: 'Runbook', openspec: { change: 'harden-auth', stage: 'Runbook', subject: 'Local env · planning-ui' } });
     expect(runbookGenerating([subject], { change: 'harden-auth', repo: 'acme/ui', name: 'planning-ui', env: 'local' })).toBe(true);
     // An unnamed runbook session holds the change's controls back: no subject, and a stage title ("Runbook · change").
     const unnamed = session({ title: null, openspec: { change: 'harden-auth', stage: 'Runbook' } });
@@ -91,8 +91,8 @@ describe('when a service\'s run controls are offered', () => {
 
 describe('the subject a stage session shows after its tag', () => {
   it('names the environment and the repo of a runbook', () => {
-    expect(runbookSubject('local', 'planning-ui')).toBe('Local Env · planning-ui');
-    expect(runbookSubject('k8s', 'planning-ui')).toBe('K8S Env · planning-ui');
+    expect(runbookSubject('local', 'planning-ui')).toBe('Local env · planning-ui');
+    expect(runbookSubject('k8s', 'planning-ui')).toBe('K8s env · planning-ui');
   });
 
   it('names the two services a link session links', () => {

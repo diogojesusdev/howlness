@@ -30,7 +30,8 @@ import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
 
 /** Setup (Agentic Backend, GitHub hosts, Jira) opens first so a new install sees what it needs to connect. */
-let section = $state<'setup' | 'general' | 'openspec' | 'you'>('setup');
+// A button elsewhere can open the page on another tab: the K8s env gate opens Settings on OpenSpec (Optional stages).
+let section = $state<'setup' | 'general' | 'openspec' | 'you'>(store.settingsSection);
 type SetupTab = 'backend' | 'github' | 'jira';
 let setupTab = $state<SetupTab>('backend');
 const setupTabs: Array<{ id: SetupTab; label: string }> = [
@@ -592,7 +593,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 
     <section class="backend-sub" aria-label="Runbook generator">
       <div class="sub-head"><span class="sub-title"><Icon name="file-text" size={13} />Runbook generator</span></div>
-      <p class="ws-faint small">A workspace's Run and an OpenSpec change's "Regenerate with AI" use this model, effort and context size; the Local env and Feature env stages follow OpenSpec stages below. Each select starts on the Defaults for new sessions value above.</p>
+      <p class="ws-faint small">A workspace's Run and an OpenSpec change's "Regenerate with AI" use this model, effort and context size; the Local env and K8s env stages follow OpenSpec stages below. Each select starts on the Defaults for new sessions value above.</p>
       <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div class="hl-field" style="min-width:280px">
           <span>Model</span>

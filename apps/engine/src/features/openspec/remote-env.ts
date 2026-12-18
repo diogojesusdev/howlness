@@ -2,7 +2,7 @@ import type { LocalEnvLink, LocalEnvService } from '@howlness/protocol';
 import { CLUSTER_LINK, featureRules, manifestRules } from './feature-env.js';
 
 /**
- * The prompts of the Feature env sessions the panel starts with one click
+ * The prompts of the env sessions the panel starts with one click (K8s env for a cluster service, Local env for two local ones)
  * The session discovers settings and writes env.json. Approved cluster
  * mutations are performed by the panel's separate fixed operation.
  *
@@ -22,8 +22,9 @@ export interface RemoteEnvStep {
   prompt: string;
 }
 
-/** The title prefix of these sessions: the panel tracks them apart from the Local env stage. */
-export const FEATURE_ENV_TITLE = 'Feature env';
+/** The title prefix of a K8s env session, and of a Local env one: the stage the session runs, so the rail tags it with it. */
+export const K8S_ENV_TITLE = 'K8s env';
+export const LOCAL_ENV_TITLE = 'Local env';
 
 const one = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim();
 
@@ -53,7 +54,8 @@ export function linkServicesStep(
       : `${one(from.name)} runs in the cluster and ${one(to.name)} runs on this machine: the cluster cannot reach localhost, so this needs a tunnel or a public address that this app does not set up. Change nothing, explain this in two sentences and stop.`
     : `${one(from.name)} runs on this machine, so the link is a file setting: find the setting that holds the address of ${one(to.name)} in ${one(from.name)}'s code (application properties or yml, .env, config), put the override in a git-ignored settings file (local-only ignore: \`git rev-parse --git-path info/exclude\`) or in ${envFolder}, never in a file git tracks, and describe it as {"from":"${one(from.name)}","to":"${one(to.name)}","setting":"<short description>","file":"<absolute path>","key":"<setting name>","value":"${to.remote ? one(to.url) : `http://localhost:${to.port || '<port>'}`}","unlinkValue":"<the value it has when not linked: the shared test or development address it uses now, or what it falls back to>"}. A link without an unlinkValue cannot be undone in the app, so always give one; if the setting has no value to go back to, make the code read an override from the settings file and fall back to its current address, and use that address as the unlinkValue. ${to.remote ? `${one(to.name)} is a feature-branch service, so this makes the local ${one(from.name)} call it. ` : ''}Write the value to the file, then tell me to restart ${one(from.name)} (restart it yourself only if its stop and start commands in env.json do it safely).`;
   return {
-    title: `${FEATURE_ENV_TITLE}: link ${from.name} to ${to.name}`,
+    // A pair with a cluster service is the K8s env stage's job; two local services are the Local env stage's.
+    title: `${from.remote || to.remote ? K8S_ENV_TITLE : LOCAL_ENV_TITLE}: link ${from.name} to ${to.name}`,
     prompt: [
       `Set up a link for ${describe(from)} to call ${describe(to)} (change ${context.change}). The environment folder is ${envFolder}.${note ? ` My hint: ${one(note)}` : ''}`,
       known
@@ -71,7 +73,7 @@ export function refreshClusterStep(context: RemoteEnvContext, links: LinkRef[]):
   const { envFolder } = context;
   const list = links.map((link) => `- ${one(link.from)} → ${one(link.to)}: key "${one(link.key)}" of ConfigMap "${one(link.configmap)}" in "${one(link.namespace)}"; linked = "${one(link.value)}"${link.unlinkValue ? `, unlinked = "${one(link.unlinkValue)}"` : ''}`).join('\n');
   return {
-    title: `${FEATURE_ENV_TITLE}: read the cluster settings`,
+    title: `${K8S_ENV_TITLE}: read the cluster settings`,
     prompt: [
       `Read the current value of these cluster settings of the feature-branch deployment of ${context.change} and record them in env.json. This task only reads the cluster: change nothing in it.`,
       list,

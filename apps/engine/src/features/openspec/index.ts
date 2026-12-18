@@ -1,3 +1,4 @@
+import { canonicalStageName } from '@howlness/protocol';
 import type { ChangeLog, PullRequest, Scope } from '@howlness/protocol';
 import type { ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
@@ -134,10 +135,10 @@ export function registerOpenSpec(
     runner, repos, prComments: deps.prComments, prChecks: deps.prChecks,
     requiredApprovals: deps.requiredApprovals, prStanding: deps.prStanding,
   };
-  // The engine's one environment store and the cluster links: the next steps read when a change's K8S links were last set.
+  // The engine's one environment store and the cluster links: the next steps read when a change's K8s links were last set.
   const envs = deps.envs ?? new LocalEnvs();
   const clusterLinks = new ClusterLinks({ settings: () => deps.settings.get().cliTools });
-  /** Where the next steps read the change's report, repos and K8S links from. */
+  /** Where the next steps read the change's report, repos and K8s links from. */
   const nextSources: NextStepSources = {
     runner,
     report: (scope, root, change) => gatherReport(reportSources, scope, root, change),
@@ -221,7 +222,7 @@ export function registerOpenSpec(
         scope: () => deps.scopes.get(record.scopeId),
         sessionId: record.id,
         change: record.openspec?.change ?? null,
-        stage: record.openspec?.stage ?? null,
+        stage: record.openspec?.stage ? canonicalStageName(record.openspec.stage) : null,
         lead: leadRole(record),
         stages: () => state.stages(record.scopeId),
         changeLog,
@@ -233,7 +234,7 @@ export function registerOpenSpec(
         log: {
           log,
           questions: () => deps.sessions.chat(record.id).questions,
-          stage: record.openspec?.stage ?? null,
+          stage: record.openspec?.stage ? canonicalStageName(record.openspec.stage) : null,
           notify: (change) => publish(record.scopeId, change),
         },
       }),

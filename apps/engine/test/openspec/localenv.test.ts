@@ -315,7 +315,7 @@ describe('LocalEnvs.act: only what env.json says, only where it may', () => {
     await envs().act('k', dir, checkouts, { action: 'link', link: 1, from: 'ui', to: 'api' });
     expect(fs.readFileSync(local, 'utf8')).toBe('API=http://localhost:8081\n');
     await expect(envs().act('k', dir, checkouts, { action: 'link', link: 2, from: 'api', to: 'ui' })).rejects.toThrow(/env\.json itself/);
-    await expect(envs().act('k', dir, checkouts, { action: 'link', link: 3, from: 'ft-ui', to: 'ft-api' })).rejects.toThrow(/approved Feature env cluster action/);
+    await expect(envs().act('k', dir, checkouts, { action: 'link', link: 3, from: 'ft-ui', to: 'ft-api' })).rejects.toThrow(/approved K8s env cluster action/);
     await expect(envs().act('k', dir, checkouts, { action: 'unlink', link: 1, from: 'ui', to: 'api' })).rejects.toThrow(/no value to go back to/);
   });
 });

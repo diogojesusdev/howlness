@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
-import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, STATE_WORD, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
+import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, stateWord, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
 import { LINK_DRAG_HINT, linkDotId, linkDotOf, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
 import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_DOT, LINK_OUTLINE, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, ROUTE_RADIUS, START_MIN, STEPS, TRUNK_Y, belowBase, detailTop, graphColumns, linkRoute, linkShelfLevels, outlinePath, roundedPath } from './graphGeometry';
 
@@ -34,7 +34,7 @@ let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable
   anchor?: number | null;
   /** The repo's own Code row, drawn above its branch; archived changes fall back to the bare lane name. */
   laneHead?: Snippet<[{ lane: GraphLane; index: number }]> | null;
-  /** Every lane head also carries the repo's Local Env and K8S Env rows under its line, so a lane runs taller. */
+  /** Every lane head also carries the repo's Local env and K8s env rows under its line, so a lane runs taller. */
   lanesWithEnv?: boolean;
   /** The step whose detail is open inside each lane, by lane name: the lane's band and the lanes below it make room. */
   openDetails?: Readonly<Record<string, string>>;
@@ -447,7 +447,7 @@ const tipOf = nodeTip;
       <button type="button" class="cg-lane cg-related-name" aria-pressed={selected.has(pr.id)} style:left={`${x.name - 3}px`} style:top={`${y - 22}px`}
         style:max-width={`${x.dots[PR]! - x.name - 2}px`} data-tip-immediate data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
       <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected.has(pr.id)} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 20}px`} style:width={`${gap}px`}
-        aria-label={`${pr.label}: ${STATE_WORD[pr.state]}`} data-tip-immediate data-tip={`${pr.label}: ${STATE_WORD[pr.state]}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
+        aria-label={`${pr.label}: ${stateWord(pr.state, false, pr.word)}`} data-tip-immediate data-tip={`${pr.label}: ${stateWord(pr.state, false, pr.word)}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
       {#if pr.badge}
         {@const badge = pr.badge}
         <span class={`cg-badge ${badge.tone}`} style:left={`${x.dots[PR]!}px`} style:top={`${y - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
@@ -598,7 +598,7 @@ const tipOf = nodeTip;
   /* Update Specs is the trunk's slightly bigger step: a larger dot (in the SVG) and a larger, semibold label. */
   .cg-step.above.big { height: 49px; }
   .cg-step.big .cg-label { font-size: 0.6875rem; font-weight: 600; line-height: 14px; }
-  /* The Link column's two dots (Local Svc over K8S Svc) carry their labels beside them, right-aligned against the dot. */
+  /* The Link column's two dots (Local Svc over K8s Svc) carry their labels beside them, right-aligned against the dot. */
   .cg-step.cg-split { flex-direction: row; justify-content: flex-end; align-items: center; min-height: 0; }
   .cg-step.cg-split .cg-label { max-width: none; padding: 0; white-space: nowrap; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }

@@ -21,7 +21,7 @@ let { env, services, action, label, heading = null, shortNames = new Map<string,
   action: 'start' | 'stop';
   /** The trigger's tooltip and accessible name, and the popover's. */
   label: string;
-  /** A quiet line at the top naming where the services belong (e.g. "Local Env · api"). */
+  /** A quiet line at the top naming where the services belong (e.g. "Local env · api"). */
   heading?: string | null;
   shortNames?: ReadonlyMap<string, string>;
   /** A start or stop of these services is running: the trigger shows the wait instead of its glyph. */
@@ -86,7 +86,7 @@ async function run(service: LocalEnvService, what: 'start' | 'stop' | 'reload'):
   /* The panel floats free of the page: a comfortable reading width, never wider than the window allows. */
   :global(.os-run-pop) { width: max-content; min-width: 260px; max-width: min(400px, calc(100vw - 16px)); }
   .os-run { display: grid; gap: 8px; min-width: 0; }
-  /* The line that names where the services belong ("Local Env · orders-api"): written as the names really are, never in capitals. */
+  /* The line that names where the services belong ("Local env · orders-api"): written as the names really are, never in capitals. */
   .os-run-head { font-size: 0.65625rem; font-weight: 600; color: var(--faint); }
   /* One service: its name and state, the command under it, and the action at the end of the row. */
   .os-run-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }

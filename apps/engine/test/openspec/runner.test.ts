@@ -129,19 +129,19 @@ describe('StageRunner.start', () => {
     expect(created[2]).toMatchObject({ prompt: 'My own prompt.', presetId: 'explorer', model: 'x/y', thinking: 'low', skills: [] });
   });
 
-  it('every stage, Local env and Feature env included, runs on its own choice and tier; the runbook generator is not consulted', async () => {
-    state.setCustomStages(EXAMPLE_STAGES.filter((stage) => stage.name === 'Feature env'));
+  it('every stage, Local env and K8s env included, runs on its own choice and tier; the runbook generator is not consulted', async () => {
+    state.setCustomStages(EXAMPLE_STAGES.filter((stage) => stage.name === 'K8s env'));
     for (const backend of ['openrouter', 'copilot'] as const) {
-      state.setStageSettings(scope.id, { 'Feature env': { contextLimit: 45_000, contextTier: 'default' } }, backend);
+      state.setStageSettings(scope.id, { 'K8s env': { contextLimit: 45_000, contextTier: 'default' } }, backend);
     }
     const generator = { model: 'gen/model', thinking: 'low', contextLimit: 64_000, contextTier: 'long_context', presetId: 'explorer' };
 
-    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
+    await makeRunner({ settings: { backend: 'openrouter', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'K8s env');
     expect(created[0]).toMatchObject({ model: null, thinking: 'medium', contextLimit: 45_000, presetId: 'default' });
     expect(created[0]).not.toHaveProperty('contextTier');
     sessions.length = 0;
 
-    await makeRunner({ settings: { backend: 'copilot', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'Feature env');
+    await makeRunner({ settings: { backend: 'copilot', runbookGenerator: generator } }).start(scope, root, schema(), 'harden-auth', 'K8s env');
     expect(created[1]).toMatchObject({ contextTier: 'default', presetId: 'default' });
     expect(created[1]).not.toHaveProperty('contextLimit');
     sessions.length = 0;
@@ -235,6 +235,8 @@ describe('StageRunner.preview and detail', () => {
   });
 
   it('Next goes through the code checks, then Sync, then Archive once the change is done', async () => {
+    // SonarQube ships on by default and is a check of its own; this test follows the E2E Validation / merged code check pair.
+    state.setShipped('SonarQube', false);
     const dir = path.join(root, 'openspec/changes/harden-auth');
     const tasks = path.join(dir, 'tasks.md');
     fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[ \]/g, '[x]'));
@@ -358,15 +360,15 @@ describe('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3
     expect(input.mcp).toBeUndefined();
   });
 
-  it('the Local env stage gets the env folder and the change\'s code repos; Feature env asks for the Kubernetes MCP', async () => {
+  it('the Local env stage gets the env folder and the change\'s code repos; K8s env asks for the Kubernetes MCP', async () => {
     const examples = (await import('../../src/features/openspec/custom.js')).EXAMPLE_STAGES;
-    state.setCustomStages(examples.filter((stage) => stage.name === 'Local env' || stage.name === 'Feature env'));
+    state.setCustomStages(examples.filter((stage) => stage.name === 'Local env' || stage.name === 'K8s env'));
     await runner.start(scope, root, schema(), 'harden-auth', 'Local env');
     const env = path.join(stateDir, 'env', scope.id, 'harden-auth');
     expect(created[0]!.prompt).toContain(`${env}/runbooks/<repo>.local.md`);
     expect(created[0]!.prompt).toMatch(/The code is in .+: run the services from there/);
     expect(created[0]!.mcp).toBeUndefined();
-    await runner.start(scope, root, schema(), 'harden-auth', 'Feature env');
+    await runner.start(scope, root, schema(), 'harden-auth', 'K8s env');
     expect(created[1]!.mcp).toEqual(['kubernetes']);
     expect(created[1]!.prompt).toContain(`${env}/env.json`);
   });

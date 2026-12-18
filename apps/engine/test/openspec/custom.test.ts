@@ -210,8 +210,8 @@ describe('MCP servers of a custom stage (Phase 5.3)', () => {
     expect(statusOf(() => validateCustomStage({ ...base, mcp: ['a', 'b', 'c', 'd', 'e', 'f'] }))).toBe(400);
   });
 
-  it('the Feature env example asks for the Kubernetes MCP and only reads the cluster unless told otherwise', () => {
-    const feature = EXAMPLE_STAGES.find((stage) => stage.name === 'Feature env')!;
+  it('the K8s env example asks for the Kubernetes MCP and only reads the cluster unless told otherwise', () => {
+    const feature = EXAMPLE_STAGES.find((stage) => stage.name === 'K8s env')!;
     expect(validateCustomStage(feature)).toEqual(feature);
     expect(feature.mcp).toEqual(['kubernetes']);
     expect(feature.task).toMatch(/This task only reads the cluster: change nothing in it/);

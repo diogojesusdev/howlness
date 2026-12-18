@@ -40,9 +40,9 @@ export const PLAIN_BAND_ABOVE = 27;
 export const STEPS = 6;
 /** The Link column: links between branches are drawn beside it. */
 export const REPO_LINK = 4;
-/** The Link column's two dots stack around the branch line: Local above it, K8S below it. */
+/** The Link column's two dots stack around the branch line: Local above it, K8s below it. */
 export const LINK_DOT: Record<LinkEnv, number> = { local: -8, k8s: 8 };
-/** Extra room before the Link column: its two "Local Svc"/"K8S Svc" labels sit beside their dots, clear of CI's dot. */
+/** Extra room before the Link column: its two "Local Svc"/"K8s Svc" labels sit beside their dots, clear of CI's dot. */
 export const LINK_W = 21;
 /** Apply and Update Specs are the trunk's slightly bigger steps: their labels reach wider than a lane column. */
 export const BIG_SPAN = 92;

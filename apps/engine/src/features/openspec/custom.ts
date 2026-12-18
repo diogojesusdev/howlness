@@ -1,5 +1,5 @@
 import type { CustomStage, CustomStageExport, OpenSpecStep } from '@howlness/protocol';
-import { FEATURE_ENV_EXAMPLE } from './feature-env.js';
+import { K8S_ENV_EXAMPLE } from './feature-env.js';
 import { STAGES, STEP_NAMES, type StageDef } from './stages.js';
 
 /**
@@ -246,6 +246,9 @@ const LOCAL_ENV_TASK = 'Set up a local environment where I, or another agent, ca
   + 'Add a link for each connection a setting carries, so the user can switch it in the Local env panel; the app only ever writes a link\'s file when git ignores it. '
   + 'Use absolute paths and localhost URLs, check that env.json is valid JSON and that the ports you wrote are the real ones.';
 
+/** The name of the stage that sets up and links the local environment (ships with howlness, on by default). */
+export const LOCAL_ENV_STAGE = 'Local env';
+
 /** MAI Workstation's SonarQube and Local env stages, generalised: import them from the settings. */
 export const EXAMPLE_STAGES: CustomStage[] = [
   {
@@ -261,7 +264,7 @@ export const EXAMPLE_STAGES: CustomStage[] = [
     tier: 'normal',
   },
   {
-    name: 'Local env',
+    name: LOCAL_ENV_STAGE,
     step: 'Apply',
     words: ['local-env'],
     own: null,
@@ -274,5 +277,5 @@ export const EXAMPLE_STAGES: CustomStage[] = [
     icon: '🧪',
     tier: 'normal',
   },
-  FEATURE_ENV_EXAMPLE,
+  K8S_ENV_EXAMPLE,
 ];

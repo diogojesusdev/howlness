@@ -147,7 +147,7 @@ function describe(action: NextAction): string {
     case 'message_session': return `Message the session: ${effect.text}`;
     case 'stage_next': return `Start the stage the change panel recommends next${effect.change ? ` for ${effect.change}` : ''}`;
     case 'open_change': return `Open the change${effect.change ? ` ${effect.change}` : ''}`;
-    case 'relink_services': return `Re-link the approved K8S env cluster settings${effect.change ? ` of ${effect.change}` : ''}`;
+    case 'relink_services': return `Re-link the approved K8s env cluster settings${effect.change ? ` of ${effect.change}` : ''}`;
     case 'mark_deployed': return `Mark ${effect.repo} as deployed${effect.change ? ` for ${effect.change}` : ''}`;
     case 'open_url': return isHttpUrl(effect.url) ? effect.url : '';
     case 'capability': return describeCapabilityChange(effect);

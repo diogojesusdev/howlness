@@ -95,7 +95,7 @@ export function openspecBridge(deps: {
   env?: (scopeId: string, change: string) => Promise<string>;
   /** The change's picks (`openspec_repos`) and what an agent added to them. */
   repos?: Pick<TargetRepos, 'selected' | 'updateChange' | 'resolve' | 'deployTargets' | 'manualDeploys'>;
-  /** When a change's K8S env cluster links were last set (the deploy facts). */
+  /** When a change's K8s env cluster links were last set (the deploy facts). */
   clusterLinks?: { lastLinkedAt(scopeId: string, change: string): number | null };
   /** The other pull requests a change depends on (`openspec_related_pr_add/remove`), and how the UI is told of a change. */
   related?: { tracker: Pick<RelatedPrTracker, 'read' | 'add' | 'remove' | 'list'>; notify: (change: string) => void };
@@ -119,7 +119,7 @@ export function openspecBridge(deps: {
     if (!scope || !root) throw new Error('this folder is no longer an OpenSpec root');
     return { scope, root, schema: readSchema(root) };
   };
-  /** Where the next steps read the change's repos, report and K8S links from. */
+  /** Where the next steps read the change's repos, report and K8s links from. */
   const stepSources = () => ({ runner: deps.runner, report: deps.report, repos: deps.repos, clusterLinks: deps.clusterLinks });
   const active = async (root: string) => (await listChanges(root, readSchema(root))).changes;
   const unknownChange = async (root: string, change: string) => {

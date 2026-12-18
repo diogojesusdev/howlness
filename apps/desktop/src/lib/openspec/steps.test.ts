@@ -29,28 +29,28 @@ describe('step menus', () => {
   });
   const actions = [
     action('Propose', 'Propose'), action('Review', 'Propose'), action('Open PR', 'Propose', { kind: 'extra' }), action('Summary', 'Propose', { kind: 'extra' }),
-    action('Apply', 'Apply'), action('Update change', 'Apply'), action('E2E Validation', 'Apply'), action('Code review', 'Apply'), action('Code quality', 'Apply'), action('Local env', 'Apply'), action('Feature env', 'Apply'),
+    action('Apply', 'Apply'), action('Update change', 'Apply'), action('E2E Validation', 'Apply'), action('Code review', 'Apply'), action('Code quality', 'Apply'), action('Local env', 'Apply'), action('K8s env', 'Apply'),
     action('Sync', 'Archive'), action('Archive', 'Archive'),
   ];
 
   it('lists the actions of a step: its own first, then the others without the Next one and without the checks', () => {
     expect(menuActions(actions, 'Propose', 'Review').map((item) => item.name)).toEqual(['Propose', 'Open PR', 'Summary']);
-    // Local env and Feature env stay: nothing else starts them before env.json exists.
-    expect(menuActions(actions, 'Apply', 'Archive').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
+    // Local env and K8s env stay: nothing else starts them before env.json exists.
+    expect(menuActions(actions, 'Apply', 'Archive').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'K8s env']);
     expect(menuActions(actions, 'Archive', null).map((item) => item.name)).toEqual(['Sync', 'Archive']);
-    expect(menuActions([...actions, action('Lint check', 'Apply')], 'Apply', 'Apply', ['Lint check']).map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
+    expect(menuActions([...actions, action('Lint check', 'Apply')], 'Apply', 'Apply', ['Lint check']).map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'K8s env']);
   });
 
   it('puts a step\'s own action first even when it is the Next one', () => {
     // Apply is the next stage (tasks left): its menu must lead with Apply, wherever the engine lists it.
-    expect(menuActions(actions, 'Apply', 'Apply').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
+    expect(menuActions(actions, 'Apply', 'Apply').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'K8s env']);
     // Sync runs before Archive, so Archive's menu keeps that order instead of leading with its own action.
     expect(menuActions(actions, 'Archive', 'Archive').map((item) => item.name)).toEqual(['Sync', 'Archive']);
     expect(menuActions(actions, 'Archive', 'Sync').map((item) => item.name)).toEqual(['Archive']);
-    const shuffled = [action('Update change', 'Apply'), action('Local env', 'Apply'), action('Apply', 'Apply'), action('Feature env', 'Apply')];
-    expect(menuActions(shuffled, 'Apply', 'Apply').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'Feature env']);
+    const shuffled = [action('Update change', 'Apply'), action('Local env', 'Apply'), action('Apply', 'Apply'), action('K8s env', 'Apply')];
+    expect(menuActions(shuffled, 'Apply', 'Apply').map((item) => item.name)).toEqual(['Apply', 'Update change', 'Local env', 'K8s env']);
     // Nothing to lead with when the engine offers no action of the step's own name.
-    expect(menuActions(actions.filter((item) => item.name !== 'Apply'), 'Apply', 'Update change').map((item) => item.name)).toEqual(['Local env', 'Feature env']);
+    expect(menuActions(actions.filter((item) => item.name !== 'Apply'), 'Apply', 'Update change').map((item) => item.name)).toEqual(['Local env', 'K8s env']);
   });
 
   it('hints what is going on: working, needs you, again, or why it waits', () => {

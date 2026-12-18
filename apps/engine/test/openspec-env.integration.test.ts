@@ -11,7 +11,7 @@ import { copyFixture } from './openspec/fixtures.js';
  * stage hears its env folder and the change's code repos; the env route
  * reports a service env.json describes (a tiny local Node server) running
  * after Start and stopped after Stop; Code review writes into the change's
- * review folder, which the reviews route lists and reads; and the Feature env
+ * review folder, which the reviews route lists and reads; and the K8s env
  * stage is the only one whose session asks for the Kubernetes MCP server.
  */
 let harness: Harness;
@@ -53,8 +53,7 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     // The code stages need a repo picked for the change: this store's own folder is its target here.
     await harness.api('PUT', `/api/scopes/${scope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
     envDir = path.join(harness.dataDir, 'openspec', 'env', scope.id, 'harden-auth');
-    // Both ship with howlness, off by default: turn them on.
-    await harness.api('PUT', '/api/openspec/config', { shippedStages: { 'Local env': true, 'Feature env': true } });
+    // Both env stages ship with howlness, on by default: nothing to switch on.
   }, 90_000);
 
   afterAll(() => {
@@ -129,7 +128,7 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     expect(read).toMatchObject({ text: '# api\n', etag: created.etag });
     expect(await env()).toMatchObject({ runbooks: ['acme-api'], k8sRunbooks: [] });
 
-    // The K8S Env runbook of the same repo is its own file: neither overwrites or lists as the other.
+    // The K8s env runbook of the same repo is its own file: neither overwrites or lists as the other.
     await expect(harness.api('GET', url('acme/api', 'k8s'))).rejects.toThrow(/404/);
     await harness.api('PUT', url('acme/api', 'k8s'), { text: '# in the cluster\n' });
     expect(fs.readFileSync(path.join(envDir, 'runbooks', 'acme-api.k8s.md'), 'utf8')).toBe('# in the cluster\n');
@@ -213,14 +212,14 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     await expect(harness.api('GET', `${base()}/changes/harden-auth/reviews/..%2Fsecret.md`)).rejects.toThrow(/400/);
   }, 120_000);
 
-  it('attaches the Kubernetes MCP only to the Feature env stage session', async () => {
-    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/Feature env`, {});
-    expect(session).toMatchObject({ openspec: { change: 'harden-auth', stage: 'Feature env' }, mcp: ['kubernetes'] });
+  it('attaches the Kubernetes MCP only to the K8s env stage session', async () => {
+    const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/stages/K8s env`, {});
+    expect(session).toMatchObject({ openspec: { change: 'harden-auth', stage: 'K8s env' }, mcp: ['kubernetes'] });
     const prompt = await waitForItem(harness, session.id, (item) => item.kind === 'user');
     expect(prompt.text).toContain(`${envDir}/env.json`);
     const { sessions } = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
     const asking = sessions.filter((item) => item.scopeId === scope.id && item.mcp?.includes('kubernetes')).map((item) => item.openspec?.stage);
-    expect(asking).toEqual(['Feature env']);
+    expect(asking).toEqual(['K8s env']);
   }, 120_000);
 
   it('requires app authentication and operator approval, not a manifest flag or an agent fallback', async () => {

@@ -125,7 +125,7 @@ $effect(() => {
 });
 
 const env = new ChangeEnv();
-/** Local or Feature env: which environment's rows the Code section shows (remembered per change). */
+/** Local or K8s env: which environment's rows the Code section shows (remembered per change). */
 const modeKey = (name: string) => `howlness.openspec.env-mode.${scopeId}.${name}`;
 $effect(() => { mode = localStorage.getItem(modeKey(change)) === 'feature' ? 'feature' : 'local'; });
 function pickMode(next: 'local' | 'feature') {
@@ -134,9 +134,9 @@ function pickMode(next: 'local' | 'feature') {
 }
 /** The environment the Code section shows, as a runbook names it. */
 const runbookEnv = $derived(mode === 'feature' ? 'k8s' : 'local');
-/** What stops a K8S runbook draft from starting: shown in a dialog instead of the draft. */
+/** What stops a K8s runbook draft from starting: shown in a dialog instead of the draft. */
 let gate = $state<{ repo: string; stageOn: boolean; mcpReady: boolean } | null>(null);
-/** The sparkle: a runbook of this environment that is not written yet is drafted with AI (K8S needs its stage and MCP first). */
+/** The sparkle: a runbook of this environment that is not written yet is drafted with AI (K8s needs its stage and MCP first). */
 async function generateRunbook(repo: string, worktree: string | null, which: RunbookEnv): Promise<void> {
   if (which === 'local') { env.draftRunbook(repo, worktree, 'local'); return; }
   await store.loadMcpPresets();
@@ -154,7 +154,7 @@ $effect(() => {
   return prs.attach(scopeId, change);
 });
 
-/** Hidden until the Local env stage wrote something (or the Feature env stage is on for this folder). */
+/** Hidden until the Local env stage wrote something (or the K8s env stage is on for this folder). */
 const envShown = $derived(!!env.env && (env.env.manifest || !!env.env.error || env.env.runbook || !!featureEnv));
 /** The store's own repo when it is not one of the change's targets: its services and its PR go under "this folder". */
 const STORE = '\u0000store';
@@ -399,7 +399,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
          and its own start and stop controls. The progress column keeps the switch, which picks the rows it lists. -->
     {#if envShown && !embedded}
       <div class="os-envtabs" role="tablist" aria-label="Environment: where the services run">
-        {#each [['local', 'Local Env'], ['feature', 'K8S Env']] as [key, label] (key)}
+        {#each [['local', 'Local env'], ['feature', 'K8s env']] as [key, label] (key)}
           {@const k = kinds[key as 'local' | 'feature']}
           <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
             data-tip-immediate data-tip={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
@@ -504,7 +504,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {/if}
 
 <!-- Line 1 of a repo: its name and state, then its own actions (VS Code, folder, GitHub, runbook, remove). A lane box
-     of the Change graph passes withRunbook = false: its runbook buttons sit on its Local Env and K8S Env rows. -->
+     of the Change graph passes withRunbook = false: its runbook buttons sit on its Local env and K8s env rows. -->
 <!-- The store folder's own repo: its line, its environment services and its pull request. -->
 {#snippet storeRow()}
   <div class="os-repo-head" data-tip-immediate data-tip="This folder: the change's OpenSpec files">
@@ -619,8 +619,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {/if}
 {/snippet}
 
-<!-- Both environments of a repo at once, in its Change graph lane box: the Local Env services with their start and stop
-     popovers and their runbook on the first row, the K8S Env deployment with its runbook on the second. -->
+<!-- Both environments of a repo at once, in its Change graph lane box: the Local env services with their start and stop
+     popovers and their runbook on the first row, the K8s env deployment with its runbook on the second. -->
 {#snippet laneEnv(target: TargetRepo, group: EnvGroup | null)}
   {@const services = group?.services ?? []}
   {@const local = services.filter((service) => !service.remote)}
@@ -643,19 +643,19 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       <span class="os-repo-envctl">
         {@render runbookButton(repo, shown, worktree, 'local', localDrafting)}
         {#if start.length}
-          <EnvRunPopover env={env} services={start} action="start" {shortNames} heading={`Local Env · ${shown}`}
+          <EnvRunPopover env={env} services={start} action="start" {shortNames} heading={`Local env · ${shown}`}
             busy={start.some((service) => env.busy === `start:${service.name}`)}
-            label={start.length === 1 ? `Start ${shortEnvName(start[0]!.name, shortNames)} (Local Env)` : `Start a Local Env service of ${shown}`} />
+            label={start.length === 1 ? `Start ${shortEnvName(start[0]!.name, shortNames)} (Local env)` : `Start a Local env service of ${shown}`} />
         {/if}
         {#if stop.length}
-          <EnvRunPopover env={env} services={stop} action="stop" {shortNames} heading={`Local Env · ${shown}`}
+          <EnvRunPopover env={env} services={stop} action="stop" {shortNames} heading={`Local env · ${shown}`}
             busy={stop.some((service) => env.busy === `stop:${service.name}`)}
-            label={stop.length === 1 ? `Stop ${shortEnvName(stop[0]!.name, shortNames)} (Local Env)` : `Stop a Local Env service of ${shown}`} />
+            label={stop.length === 1 ? `Stop ${shortEnvName(stop[0]!.name, shortNames)} (Local env)` : `Stop a Local env service of ${shown}`} />
         {/if}
       </span>
     </div>
     <div class="os-repo-envrow" data-env="k8s">
-      <span class="os-repo-envkind"><Icon name="globe" size={11} />K8S</span>
+      <span class="os-repo-envkind"><Icon name="globe" size={11} />K8s</span>
       {@render laneEnvSvcs(remote)}
       <span class="os-repo-envctl">
         {@render runbookButton(repo, shown, worktree, 'k8s', k8sDrafting)}
@@ -748,7 +748,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 
 {#if gate}
   <K8sRunbookGate repo={gate.repo} stageOn={gate.stageOn} mcpReady={gate.mcpReady}
-    onWorkspace={() => { gate = null; store.tab = 'workspace'; store.scopeView = 'settings'; store.scopeSettingsSub = 'stages'; }}
+    onStages={() => { gate = null; store.openSettingsTab('openspec'); }}
     onApp={() => { gate = null; store.openSettings('app', 'mcp', KUBERNETES_MCP); }}
     onClose={() => (gate = null)} />
 {/if}

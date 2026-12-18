@@ -139,7 +139,7 @@ export const NEXT_ACTION_SPECS = {
   openspec_relink_services: {
     label: 'Re-link k8s services',
     icon: 'link-2',
-    summary: 'Re-link the change\'s approved K8S env cluster settings after a deploy (only targets the user already approved).',
+    summary: 'Re-link the change\'s approved K8s env cluster settings after a deploy (only targets the user already approved).',
     params: CHANGE_PARAM,
     // Made by the change's own state (the deploy rule), never proposed by a model.
     internal: true,
@@ -274,7 +274,7 @@ export type NextEffect =
   /** The stage the change panel recommends next. */
   | { type: 'stage_next'; change?: string }
   | { type: 'open_change'; change?: string }
-  /** Re-link the change's approved cluster links (K8S env) after a deploy. */
+  /** Re-link the change's approved cluster links (K8s env) after a deploy. */
   | { type: 'relink_services'; change?: string }
   /** Mark a repo of the change as manually deployed after its pushed work went out. */
   | { type: 'mark_deployed'; repo: string; change?: string }

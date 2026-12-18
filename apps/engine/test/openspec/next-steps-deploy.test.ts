@@ -41,7 +41,7 @@ const report = (name = 'desk-booking'): ChangeReport => ({
   }],
 } as unknown as ChangeReport);
 
-/** A change with a K8S env cluster link, one repo whose deploy mode is 'push' by default, linked at 10:00. */
+/** A change with a K8s env cluster link, one repo whose deploy mode is 'push' by default, linked at 10:00. */
 function sources(options: { report?: NextStepSources['report']; deployMode?: 'push' | 'manual' | null } = {}) {
   const root = tempDir('next-steps-deploy-');
   dirs.push(root);

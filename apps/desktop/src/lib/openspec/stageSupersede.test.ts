@@ -29,10 +29,10 @@ describe('supersededStageSessions', () => {
     const runbook = (id: string, subject: string, createdAt: string) =>
       session(id, 'Runbook', createdAt, { openspec: { change: 'add-login', stage: 'Runbook', subject } } as Partial<SessionSummary>);
     const list = [
-      runbook('local-ui-old', 'Local Env · planning-ui', '2026-01-01T10:00:00Z'),
-      runbook('local-ui-new', 'Local Env · planning-ui', '2026-01-01T12:00:00Z'),
-      runbook('local-api', 'Local Env · api', '2026-01-01T11:00:00Z'),
-      runbook('k8s-ui', 'K8S Env · planning-ui', '2026-01-01T13:00:00Z'),
+      runbook('local-ui-old', 'Local env · planning-ui', '2026-01-01T10:00:00Z'),
+      runbook('local-ui-new', 'Local env · planning-ui', '2026-01-01T12:00:00Z'),
+      runbook('local-api', 'Local env · api', '2026-01-01T11:00:00Z'),
+      runbook('k8s-ui', 'K8s env · planning-ui', '2026-01-01T13:00:00Z'),
     ];
     expect([...supersededStageSessions(list)]).toEqual(['local-ui-old']);
   });

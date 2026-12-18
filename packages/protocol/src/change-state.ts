@@ -17,7 +17,7 @@ import type { NextAction } from './next-actions.js';
  * - `code-check`: one code check (Code review, Code quality, …), against the code;
  * - `push`: one repo's local work that is not on its remote yet (uncommitted files, unpushed commits);
  * - `ci`: the CI of one repo's open pull request;
- * - `deploy`: one repo that deploys to its feature environment on push, against its K8S env links: pushed work newer than
+ * - `deploy`: one repo that deploys to its feature environment on push, against its K8s env links: pushed work newer than
  *   the last link may need the services re-linked once CI passes.
  */
 export type InvalidationArtifact = 'specs' | 'review' | 'verify' | 'code-check' | 'push' | 'ci' | 'deploy';

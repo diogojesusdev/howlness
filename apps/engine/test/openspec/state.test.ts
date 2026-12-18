@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Settings } from '@howlness/protocol';
+import { stageSettingsFor, type Settings } from '@howlness/protocol';
+import { sanitizeStageSettings } from '../../src/features/openspec/stages.js';
 import { repoTargetKey } from '../../src/features/openspec/repos.js';
 import {
   OpenSpecState,
@@ -107,6 +108,17 @@ describe('OpenSpecState', () => {
     expect(new OpenSpecState({ dir: () => dir }).get('scope_x')).toEqual({ reviewOverrides: [], checkOrder: [], changeRepos: {}, agentRepos: {} });
   });
 
+  it('reads stage choices saved under a stage\'s old name as the renamed stage, globally and per workspace', () => {
+    const settings = fakeSettings({ openspec: { stageSettingsByBackend: { openrouter: { 'Feature env': { thinking: 'high', contextLimit: 12_000 } } as never } } });
+    expect(sanitizeStageSettings(stageSettingsFor(settings.get(), 'openrouter'))).toEqual({ 'K8s env': { thinking: 'high', contextLimit: 12_000 } });
+    // The legacy single global map too.
+    const legacy = fakeSettings({ openspec: { stageSettings: { 'Feature env': { contextLimit: 45_000 } } as never } });
+    expect(sanitizeStageSettings(stageSettingsFor(legacy.get(), 'openrouter'))).toEqual({ 'K8s env': { contextLimit: 45_000 } });
+    // A workspace file saved before the rename keeps its choice under the new name.
+    expect(sanitizeScopeSettings({ stageSettings: { 'Feature env': { model: 'b/m' } } as never }).stageSettings).toEqual({ 'K8s env': { model: 'b/m' } });
+    expect(sanitizeScopeSettings({ stageSettingsByBackend: { deepseek: { 'Feature env': { thinking: 'low' } } } } as never).stageSettingsByBackend).toEqual({ deepseek: { 'K8s env': { thinking: 'low' } } });
+  });
+
   it('drops unknown stages and invalid values from the global stage configuration', () => {
     const settings = fakeSettings({
       openspec: {
@@ -118,7 +130,9 @@ describe('OpenSpecState', () => {
     const state = new OpenSpecState({ dir: () => dir, settings });
     expect(state.templates()).toEqual({ Apply: 'ok', Summary: 's' });
     expect(state.skills()).toEqual({ Apply: 'a' });
-    expect(state.shipped().find((item) => item.name === 'SonarQube')).toMatchObject({ enabled: false });
+    // The malformed switch is dropped, so SonarQube keeps its default (on); an unknown name is dropped too.
+    expect(state.shipped().find((item) => item.name === 'SonarQube')).toMatchObject({ enabled: true });
+    expect(state.shipped().map((item) => item.name)).toEqual(['SonarQube', 'Local env', 'K8s env']);
   });
 
   it('moves the old per-folder stage choices into the app-wide settings once', () => {

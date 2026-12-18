@@ -93,7 +93,7 @@ export function regenerateLinkPrompt(input: LinkPromptInput): string {
   const cluster = link.type === 'configmap';
   const target = targetOf(link, null);
   const lines = [
-    `Record how ${link.from} reaches ${link.to} in ${dir}/env.json, so the ${cluster ? 'K8S Env' : 'Local Env'} panel can link and unlink it.`,
+    `Record how ${link.from} reaches ${link.to} in ${dir}/env.json, so the ${cluster ? 'K8s env' : 'Local env'} panel can link and unlink it.`,
     '',
     `- Change: ${input.change}`,
     `- Services in env.json: ${input.services.length ? input.services.join(', ') : 'none listed'}`,

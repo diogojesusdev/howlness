@@ -7,7 +7,7 @@ import { envGuidance, openspecGuidance, changeMasterInstruction } from '../../sr
 import { linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
 import { tempDir } from '../helpers/tmp.js';
 
-/** MAI's links guessed from the code, the legacy cluster-link check scripts and the Feature env session prompts. */
+/** MAI's links guessed from the code, the legacy cluster-link check scripts and the K8s env session prompts. */
 
 let dir = '';
 let repoDir = '';
@@ -244,7 +244,7 @@ describe('what agents are told about the environment', () => {
   });
 });
 
-describe('Feature env session prompts (MAI remoteEnv.js)', () => {
+describe('K8s env session prompts (MAI remoteEnv.js)', () => {
   const context = { change: 'add-x', branch: 'feature/add-x', envFolder: '/env/add-x' };
   const link = { from: 'ft-ui', to: 'ft-api', type: 'configmap' as const, namespace: 'ns', configmap: 'ui-config', key: 'API', value: 'https://ft/api', unlinkValue: 'https://dev/api', restart: 'deployment/ft-ui' };
 
@@ -263,7 +263,7 @@ describe('Feature env session prompts (MAI remoteEnv.js)', () => {
 
   it('lists the cluster settings to read and changes nothing in the cluster', () => {
     const step = refreshClusterStep(context, [link]);
-    expect(step.title).toBe('Feature env: read the cluster settings');
+    expect(step.title).toBe('K8s env: read the cluster settings');
     expect(step.prompt).toMatch(/only reads the cluster: change nothing in it/);
     expect(step.prompt).toMatch(/- ft-ui → ft-api: key "API" of ConfigMap "ui-config" in "ns"; linked = "https:\/\/ft\/api", unlinked = "https:\/\/dev\/api"/);
   });

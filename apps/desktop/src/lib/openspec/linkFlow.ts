@@ -1,3 +1,4 @@
+import { canonicalStageName } from '@howlness/protocol';
 import type { LinkEnv } from './changeGraph';
 
 /**
@@ -8,7 +9,7 @@ import type { LinkEnv } from './changeGraph';
 /** The hint a Link dot shows on hover: linking is drag-and-drop only. */
 export const LINK_DRAG_HINT = "Drag onto another lane's dot to link";
 
-/** One Link dot of a lane: the lane's local services or its cluster (K8S) ones. */
+/** One Link dot of a lane: the lane's local services or its cluster (K8s) ones. */
 export interface LinkDotRef {
   lane: string;
   env: LinkEnv;
@@ -31,7 +32,7 @@ export function linkDotOf(id: string | null | undefined): LinkDotRef | null {
 
 /**
  * The dots a source can link to: the OTHER lanes' dots of the same environment (a Local dot only targets other lanes'
- * local services, a K8S dot only their cluster ones), skipping any lane that has no service to link in it.
+ * local services, a K8s dot only their cluster ones), skipping any lane that has no service to link in it.
  */
 export function linkTargetsOf(source: LinkDotRef, dots: readonly LinkDot[]): LinkDot[] {
   return dots.filter((dot) => dot.env === source.env && dot.lane !== source.lane);
@@ -49,3 +50,28 @@ export function linkPairInput(
 
 /** The confirm popover's one line: `shortName(from) → shortName(to)`. */
 export const linkPairLabel = (from: Pick<LinkDot, 'label'>, to: Pick<LinkDot, 'label'>): string => `${from.label} → ${to.label}`;
+
+/**
+ * The stage a link pair runs as: a pair with a cluster service discovers a ConfigMap setting (the K8s env stage); two
+ * local services only edit a git-ignored settings file and env.json, which the Local env stage owns.
+ */
+export const linkStageOf = (from: Pick<LinkDot, 'env'>, to: Pick<LinkDot, 'env'>): 'Local env' | 'K8s env' =>
+  from.env === 'k8s' || to.env === 'k8s' ? 'K8s env' : 'Local env';
+
+/** Where a stage that is off is turned on (the app-wide Optional stages list). */
+export const STAGE_OFF_HINT = 'Settings → OpenSpec → Optional stages';
+
+/**
+ * Why the pair cannot start from the graph, or null when it can: the stage the pair runs as must be on in the change's
+ * stages (`ChangeDetail.actions` lists the stages a change can run, so an off stage is missing from it). The popover
+ * says this before Start, instead of letting the start fail with a toast.
+ */
+export function linkStageOff(
+  from: Pick<LinkDot, 'env'>,
+  to: Pick<LinkDot, 'env'>,
+  stageNames: Iterable<string>,
+): string | null {
+  const stage = linkStageOf(from, to);
+  for (const name of stageNames) if (canonicalStageName(name) === stage) return null;
+  return `The ${stage} stage is off: turn it on in ${STAGE_OFF_HINT} to link these services.`;
+}

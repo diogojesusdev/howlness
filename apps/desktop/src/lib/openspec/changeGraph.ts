@@ -98,19 +98,19 @@ export interface GraphNode {
   actions: GraphAction[];
   /** The code checks nested in this step (Apply only), in the order they run. */
   checks: GraphCheck[];
-  /** The environment of a Link dot (the Link column stacks Local Svc over K8S Svc): both carry their own state and line. */
+  /** The environment of a Link dot (the Link column stacks Local Svc over K8s Svc): both carry their own state and line. */
   linkEnv?: LinkEnv;
   /** The state word when the generic one does not fit (a Link dot reads linked / not linked / unknown). */
   word?: string;
 }
 
-/** The environment a link writes: the app's Local env (a file on this computer) or the K8S env (a cluster ConfigMap). */
+/** The environment a link writes: the app's Local env (a file on this computer) or the K8s env (a cluster ConfigMap). */
 export type LinkEnv = 'local' | 'k8s';
-/** Local first, K8S second: the order the two Link dots stack in. */
+/** Local first, K8s second: the order the two Link dots stack in. */
 export const LINK_ENV_ORDER: readonly LinkEnv[] = ['local', 'k8s'];
-export const LINK_ENV_LABEL: Record<LinkEnv, string> = { local: 'Local Svc', k8s: 'K8S Svc' };
+export const LINK_ENV_LABEL: Record<LinkEnv, string> = { local: 'Local Svc', k8s: 'K8s Svc' };
 
-/** Which environment a link belongs to: a cluster setting (or a remote feature service) is K8S, everything else local. */
+/** Which environment a link belongs to: a cluster setting (or a remote feature service) is K8s, everything else local. */
 export const linkEnv = (link: Pick<LocalEnvLink, 'type' | 'toRemote'>): LinkEnv => (link.type === 'configmap' || link.toRemote ? 'k8s' : 'local');
 
 /** The word a Link dot's state reads as (linked / not linked / unknown) in tooltips and the step panel. */
@@ -154,6 +154,8 @@ export interface GraphRelated {
   label: string;
   state: GraphState;
   badge: GraphNode['badge'];
+  /** The state word when the generic one does not fit (an open pull request reads 'open', not 'in progress'). */
+  word?: string;
   detail: string;
   url: string;
 }
@@ -466,14 +468,14 @@ const linkStateOf = (links: readonly LocalEnvLink[]): GraphState => {
 };
 
 /** One Link dot: every link of one environment that touches this lane, outgoing or incoming (the Link column stacks
- * Local Svc over K8S Svc, each with its own state). */
+ * Local Svc over K8s Svc, each with its own state). */
 function linkNode(lane: string, env: LinkEnv, links: readonly LocalEnvLink[]): GraphNode {
   const id = `${lane}:Link:${env}`;
   const label = LINK_ENV_LABEL[env];
   // Linking and unlinking are the env rows of the picked step (and of the drawn line), not buttons of the dot.
   const show: GraphAction[] = [];
   const extra = { linkEnv: env, word: linkStateWord(linkStateOf(links)) };
-  if (!links.length) return node(id, label, 'todo', `No ${env === 'local' ? 'local' : 'K8S'} link of this repo.`, show, extra);
+  if (!links.length) return node(id, label, 'todo', `No ${env === 'local' ? 'local' : 'K8s'} link of this repo.`, show, extra);
   const state = linkStateOf(links);
   const names = links.map((link) => `${link.from} → ${link.to}`).join(', ');
   if (state === 'done') return node(id, label, 'done', `Linked: ${names}.`, show, extra);
@@ -554,7 +556,7 @@ function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null
             ? { text: 'draft', tone: 'accent', tip: 'This pull request is still a draft' }
             : approvalBadge(approvals, required, pr.review, pr.number, requiredKnown);
   const actions: GraphAction[] = [{ ...web, primary: true }];
-  if (blockers.length) return node(id, 'PR', 'current', `#${pr.number}: ${blockers.join(', ')}.`, actions, { badge });
+  if (blockers.length) return node(id, 'PR', 'current', `#${pr.number}: ${blockers.join(', ')}.`, actions, { badge, word: 'open' });
   return node(id, 'PR', 'done', `#${pr.number} has what it needs to merge.`, actions, { badge });
 }
 
@@ -564,7 +566,7 @@ function mergeNode(lane: string, target: TargetRepo | null, repo: ReportRepo | n
   const state = remote?.state;
   const web: GraphAction[] = remote ? [{ kind: 'url', url: remote.url, label: `Open #${remote.number} on GitHub`, primary: true }] : [];
   if (state === 'MERGED') return node(id, 'Merge', 'done', `#${remote!.number} is merged.`);
-  if (state === 'OPEN' && pr.state === 'done' && ci.state === 'done') return node(id, 'Merge', 'current', 'Ready to merge on GitHub.', web);
+  if (state === 'OPEN' && pr.state === 'done' && ci.state === 'done') return node(id, 'Merge', 'current', 'Ready to merge on GitHub.', web, { word: 'ready' });
   if (state === 'OPEN') return node(id, 'Merge', 'todo', 'Waits for the review and CI.', web);
   return node(id, 'Merge', 'todo', 'Waits for a pull request.');
 }
@@ -701,7 +703,7 @@ function relatedOf(pr: RelatedPrState): GraphRelated {
         ?? (pr.approval
           ? { text: pr.approval.text, tone: 'accent' as GraphTone, tip: pr.requiredApprovalsKnown === true ? `${pr.approval.text} on #${pr.number}, none required` : `${pr.approval.text} on #${pr.number}; the required number could not be read (classic branch protection needs admin)` }
           : null);
-  return { ...base, badge, state: 'current', detail: `${title}Open${needs.length ? `: ${needs.join(', ')}` : ', waiting to merge'}. Sync waits for it.` };
+  return { ...base, badge, state: 'current', word: 'open', detail: `${title}Open${needs.length ? `: ${needs.join(', ')}` : ', waiting to merge'}. Sync waits for it.` };
 }
 
 /**
@@ -837,7 +839,7 @@ export function stepPanelActions(
 
 /**
  * The stages a picked item's panel may list beside its own dot's actions: only the stage(s) that dot is about. The
- * Apply group's other stages (Local env, Feature env, …) belong to no dot and are not repeated under every dot of the
+ * Apply group's other stages (Local env, K8s env, …) belong to no dot and are not repeated under every dot of the
  * group; they stay reachable from the OpenSpec progress tab's stage actions and the ranked Next suggestions.
  */
 export function menuStagesOf(id: string): string[] {
@@ -857,10 +859,26 @@ export function menuStepOf(id: string): 'Propose' | 'Apply' | 'Archive' | null {
   return null;
 }
 
-/** How a dot's state is said in words (tooltips, the step panel). */
+/**
+ * How a dot's state is said in words (tooltips, aria-labels, the step panel). "in progress" is said only by a dot
+ * that is actually working (`running`: a session of the step, or the CI checks, working right now). A dot that is
+ * `current` while nothing runs — files changed and not committed, commits not pushed, tasks half done, an open pull
+ * request, a link that could not be read — says CURRENT_IDLE_WORD instead, so no tooltip claims a session is working
+ * when none is.
+ */
 export const STATE_WORD: Record<GraphState, string> = {
   done: 'done', current: 'in progress', stale: 'may be out of date', failed: 'failed', needs: 'waits for you', todo: 'not yet',
 };
+
+/** What a `current` dot that nothing is working on says: it is not done, and no session is in progress. */
+export const CURRENT_IDLE_WORD = 'not finished';
+
+/** The word a dot's state is said with: its own when it has one, else the state's (see STATE_WORD). */
+export function stateWord(state: GraphState, running: boolean, word?: string | null): string {
+  if (word) return word;
+  if (state === 'current' && !running) return CURRENT_IDLE_WORD;
+  return STATE_WORD[state];
+}
 
 /** The hue a branch keeps wherever it is drawn: the app's "kind" tokens, in turn. */
 const LANE_HUES = ['var(--stage-env)', 'var(--stage-pr)', 'var(--lead-master)', 'var(--subagent)', 'var(--lead-orchestrator-text)', 'var(--diff-add-text)'];
@@ -894,7 +912,7 @@ export function focusNode(graph: ChangeGraph, nextStage: string | null): GraphNo
 
 /** What hovering a step says: its state, its badge and, for Apply, every code check nested in it. */
 export function nodeTip(item: GraphNode): string {
-  const word = item.word ?? STATE_WORD[item.state];
+  const word = stateWord(item.state, item.running, item.word);
   const head = `${item.linkEnv ? `${item.label} link` : item.label}: ${word}${item.badge ? ` · ${item.badge.tip}` : ''}`;
   // Apply's task count, check count and sessions stay in its tooltip now that its detail shows only actions and checks.
   const prose = item.label === 'Apply' && item.detail ? `\n${item.detail}` : '';

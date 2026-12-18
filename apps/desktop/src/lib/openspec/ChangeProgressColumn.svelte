@@ -157,7 +157,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
               {#if detail}
                 {#if !detail.archived}
                   {#key `${scopeId}\n${detail.name}`}
-                    <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'Feature env') ?? null}>
+                    <ChangeRepos {scopeId} change={detail.name} featureEnv={detail.actions.find((action) => action.name === 'K8s env') ?? null}>
                       {#snippet top()}<ChecksStrip {scopeId} {detail} />{/snippet}
                     </ChangeRepos>
                     <RelatedPrs {scopeId} change={detail.name} />

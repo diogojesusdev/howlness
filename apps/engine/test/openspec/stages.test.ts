@@ -504,6 +504,11 @@ describe('stage settings', () => {
     expect(sanitizeStageSettings([1, 2])).toEqual({});
   });
 
+  it('reads a choice saved under a stage\'s old name as the renamed stage, and lets the new name win', () => {
+    expect(sanitizeStageSettings({ 'Feature env': { model: 'a/m', thinking: 'high' } })).toEqual({ 'K8s env': { model: 'a/m', thinking: 'high' } });
+    expect(sanitizeStageSettings({ 'Feature env': { model: 'a/m' }, 'K8s env': { thinking: 'low' } })).toEqual({ 'K8s env': { thinking: 'low' } });
+  });
+
   it('lets the workspace win per field over the global choice', () => {
     const global = { Review: { model: 'a/m1', thinking: 'low' } };
     const scope = { Review: { model: 'b/m2' } };

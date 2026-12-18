@@ -200,7 +200,7 @@ async function start(): Promise<void> {
       <strong>Deploy mode</strong>
       <p class="os-deploy-what"><span>{label}</span>{#if address}<code>{address}</code>{/if}</p>
       {#if mode === 'push'}
-        <p class="ws-faint small">Deploys on push: pushed work may need the K8S services re-linked once CI passes.</p>
+        <p class="ws-faint small">Deploys on push: pushed work may need the K8s services re-linked once CI passes.</p>
       {:else}
         <p class="ws-faint small">Choose how pushed work reaches the feature environment.</p>
       {/if}
@@ -208,7 +208,7 @@ async function start(): Promise<void> {
         {#if mode !== 'push'}
           <MenuItem onclick={() => void choose('push')}>
             <Icon name={deployOptionIcon('push', mode)} size={12} />
-            <span class="os-deploy-opt"><strong>Automatic</strong><small>Deploy on push, then re-link the K8S services.</small></span>
+            <span class="os-deploy-opt"><strong>Automatic</strong><small>Deploy on push, then re-link the K8s services.</small></span>
           </MenuItem>
         {/if}
         <MenuItem onclick={() => void choose('manual')}>

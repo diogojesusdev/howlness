@@ -152,7 +152,8 @@ describe('OpenSpecState with custom stages', () => {
   it('offers the built-ins, the Summary and the valid app-wide custom stages in every folder', () => {
     const state = new OpenSpecState({ dir: () => dir, settings: fakeGlobalSettings({ customStages: library() as never }) });
     expect(state.library().map((item) => item.name)).toEqual(['Lint', 'Docs']);
-    expect(state.stages('scope_a').map((item) => item.name)).toEqual([...STAGES.map((item) => item.name), 'Summary', 'Lint', 'Docs']);
+    // SonarQube and both env stages ship on by default, after the Summary; the custom stages follow them.
+    expect(state.stages('scope_a').map((item) => item.name)).toEqual([...STAGES.map((item) => item.name), 'Summary', 'SonarQube', 'Local env', 'K8s env', 'Lint', 'Docs']);
     expect(state.stages('scope_b').map((item) => item.name)).toEqual(state.stages('scope_a').map((item) => item.name));
     state.setCustomStages([{ name: 'LINT', task: 'Folder lint {change}' }, { name: 'Mine', task: 'Mine {change}' }]);
     const merged = state.stages().filter((item) => item.custom);

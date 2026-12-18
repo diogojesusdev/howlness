@@ -294,7 +294,7 @@ export interface OpenSpecSessionTag {
   stage: string | null;
   /**
    * What this run of the stage is for, when the stage name alone does not say which run it is: a Runbook session names
-   * its env and repo ("Local Env · planning-ui"), a link session the services it links ("web → api"). Absent on the
+   * its env and repo ("Local env · planning-ui"), a link session the services it links ("web → api"). Absent on the
    * stages that run once per change (Apply, Sync, Archive…), whose stage tag is the whole story. Two sessions of one
    * stage with different subjects are different things: neither replaces the other.
    */
@@ -469,7 +469,7 @@ export interface OpenSpecSettings {
   templates?: Record<string, string>;
   /** Skill per stage; '' means a plain session, absent means automatic. */
   skills?: Record<string, string>;
-  /** Shipped stages turned on or off, by name. A missing name keeps the stage's default. */
+  /** Shipped stages turned on or off, by name. A missing name uses the stage's default (on). */
   shippedStages?: Record<string, boolean>;
   /**
    * The deploy mode of the repos that have one, by target key (`repoTargetKey`: `repo:host/owner/name` or
@@ -644,7 +644,7 @@ export interface TargetRepo {
   /** An agent added this repo (the user may still remove it; an agent may remove only these). */
   agent?: boolean;
   /**
-   * How this repo deploys to its feature environment: 'push' (pushed work deploys once CI passes and the K8S services
+   * How this repo deploys to its feature environment: 'push' (pushed work deploys once CI passes and the K8s services
    * may need re-linking), 'manual' (deployed by hand and marked), or null/absent when no mode was picked yet.
    */
   deployMode?: DeployMode | null;
@@ -652,7 +652,7 @@ export interface TargetRepo {
   headAt?: number | null;
   /** When the user marked this repo deployed for this change (ms, the push it covered), when its deploy mode is manual. */
   manualDeployedAt?: number | null;
-  /** The repo's deploy mode is manual and its pushed work is newer than the K8S links and not covered by a deploy mark. */
+  /** The repo's deploy mode is manual and its pushed work is newer than the K8s links and not covered by a deploy mark. */
   manualDeployPending?: boolean;
   /** The workflow the repo deploys with manually and the inputs last given, when one was chosen. */
   deployWorkflow?: DeployWorkflowChoice | null;
@@ -908,7 +908,7 @@ export interface OpenSpecConfigPayload {
   stages: StageInfo[];
   /** Prompt template variables the engine fills in, in display order. */
   variables: string[];
-  /** The stages that ship with howlness but only run where the user turns them on. */
+  /** The stages that ship with howlness (on unless the user turned them off). */
   shipped: ShippedStageInfo[];
   /** Skills that can run a stage in at least one OpenSpec workspace. */
   skillOptions: string[];
@@ -1080,7 +1080,7 @@ export interface LocalEnvStatus {
    * `runbook` above is only the workspace environment's (no change): a change's repos never fall back to it.
    */
   runbooks: string[];
-  /** The repos that have a K8S env runbook (`{env folder}/runbooks/<repo>.k8s.md`). */
+  /** The repos that have a K8s env runbook (`{env folder}/runbooks/<repo>.k8s.md`). */
   k8sRunbooks: string[];
   canStartAll: boolean;
   /** env.json's top-level start command, shown before Start all runs it. */
@@ -1138,11 +1138,11 @@ export interface WorkspaceRunInput {
 }
 
 /**
- * `POST …/changes/:change/env/session`: starts a Feature env session for one
+ * `POST …/changes/:change/env/session`: starts a K8s env or Local env session for one
  * clear job (the click is the confirmation of exactly that change).
- * - `find`: find the change's feature-branch deployment and describe it;
- * - `refresh`: read cluster settings for discovery;
- * - `link-services`: discover a cluster setting, or set up the local file so `from` can call `to`.
+ * - `find`: find the change's feature-branch deployment and describe it (K8s env);
+ * - `refresh`: read cluster settings for discovery (K8s env);
+ * - `link-services`: discover a cluster setting (K8s env), or set up the local file so `from` can call `to` (Local env).
  */
 export interface LocalEnvSessionInput {
   kind: 'find' | 'refresh' | 'link-services';
@@ -1434,7 +1434,16 @@ export type TerminalClientMessage =
   | { type: 'resize'; cols: number; rows: number };
 
 /**
- * A stage that ships with howlness but runs only where the user turned it on
+ * Stage names that were renamed. A saved setting (its shipped-stage switch, stage choices) or a stored session written
+ * under an old name still means the stage it is called now (`canonicalStageName`).
+ */
+export const RENAMED_STAGES: Readonly<Record<string, string>> = { 'Feature env': 'K8s env' };
+
+/** The current name of a stage: its new name when `name` is an old one, else `name` itself. */
+export const canonicalStageName = (name: string): string => RENAMED_STAGES[name] ?? name;
+
+/**
+ * A stage that ships with howlness and runs in every OpenSpec workspace unless the user turns it off
  * (`OpenSpecSettings.shippedStages`), such as SonarQube, which needs Docker.
  */
 export interface ShippedStageInfo {
@@ -1445,6 +1454,7 @@ export interface ShippedStageInfo {
   description: string;
   /** What it needs on this machine, in a few words ("Docker"). */
   needs: string | null;
+  /** On when the user has not switched it off (`shippedStages` has no entry for it). */
   defaultOn: boolean;
   enabled: boolean;
   /** A custom stage of the same name exists and runs instead. */
@@ -3028,7 +3038,7 @@ export interface Settings {
   /**
    * Legacy global runbook generator picks (before they were per backend); read through `backendRunbookGenerator`.
    * The model, effort and context size of the sessions that write a runbook and env.json: a workspace's Run, and an
-   * OpenSpec change's Local env, Feature env and "Regenerate with AI". A missing field falls back to the stage's own choice.
+   * OpenSpec change's Local env, K8s env and "Regenerate with AI". A missing field falls back to the stage's own choice.
    */
   runbookGenerator?: { model?: string | null; thinking?: string | null } & ContextSetting;
   /** The runbook generator picks per backend. */

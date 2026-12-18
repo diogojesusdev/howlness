@@ -53,7 +53,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { backendDefaults, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
+import { backendDefaults, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
@@ -173,6 +173,13 @@ import {
   type CopilotUsage,
 } from './copilot/types.js';
 
+
+/** A session's openspec tag with its stage under the name the stage has now (an old stored name still means it). */
+export function currentStage(tag: OpenSpecSessionTag | null | undefined): OpenSpecSessionTag | null | undefined {
+  if (!tag?.stage) return tag;
+  const stage = canonicalStageName(tag.stage);
+  return stage === tag.stage ? tag : { ...tag, stage };
+}
 
 export function sessionLabel({ openspec, title }: { openspec?: OpenSpecSessionTag | null; title?: string }): string {
   return openspec?.stage ? `${openspec.stage}${openspec.subject ? ` · ${openspec.subject}` : ''} · ${openspec.change}` : title || 'Session';
@@ -841,6 +848,15 @@ export class SessionHost {
     const wasLive = new Set<string>();
     for (const record of list) {
       if (!record?.id) continue;
+      // A stage renamed since this session was stored: the record keeps its stored tag, so migrate it once here;
+      // every reader (its tag, its runs, the supersede rule, the tools) sees the stage's current name.
+      if (record.openspec?.stage) {
+        const tag = currentStage(record.openspec)!;
+        if (tag !== record.openspec) {
+          record.openspec = tag;
+          changed = true;
+        }
+      }
       if (record.openspec?.stage && ('title' in record || 'titleEdited' in record)) {
         delete record.title;
         delete record.titleEdited;
@@ -1525,7 +1541,7 @@ export class SessionHost {
       launchedBy: record.launchedBy ?? null,
       continuedFrom: record.continuedFrom ?? null,
       reviewId: record.reviewId ?? null,
-      ...(record.openspec ? { openspec: record.openspec } : {}),
+      ...(record.openspec ? { openspec: currentStage(record.openspec)! } : {}),
       ...(record.archivedWhy ? { archivedWhy: record.archivedWhy } : {}),
       ...(record.lastTurnEndedAt ? { lastTurnEndedAt: record.lastTurnEndedAt } : {}),
       ...(record.messagedBy ? { messagedBy: record.messagedBy, messagedAt: record.messagedAt ?? null } : {}),

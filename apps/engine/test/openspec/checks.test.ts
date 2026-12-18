@@ -202,13 +202,13 @@ describe('supersededSessions', () => {
       openspec: { change: 'c', stage: 'Runbook', ...(subject ? { subject } : {}) },
     });
     const sessions = [
-      tagged('local-ui', 'Local Env · planning-ui'),
-      tagged('k8s-ui', 'K8S Env · planning-ui'),
-      tagged('local-api', 'Local Env · api'),
+      tagged('local-ui', 'Local env · planning-ui'),
+      tagged('k8s-ui', 'K8s env · planning-ui'),
+      tagged('local-api', 'Local env · api'),
     ];
-    // The same subject replaces its own older run, never the other repos or the K8S env.
-    expect(supersededSessions(sessions, 'c', ['Runbook'], 'Local Env · planning-ui')).toEqual(['local-ui']);
-    expect(supersededSessions(sessions, 'c', ['Runbook'], 'K8S Env · planning-ui')).toEqual(['k8s-ui']);
+    // The same subject replaces its own older run, never the other repos or the K8s env.
+    expect(supersededSessions(sessions, 'c', ['Runbook'], 'Local env · planning-ui')).toEqual(['local-ui']);
+    expect(supersededSessions(sessions, 'c', ['Runbook'], 'K8s env · planning-ui')).toEqual(['k8s-ui']);
     // A stage run with no subject (the plain stage start) leaves subject-carrying runs alone.
     expect(supersededSessions(sessions, 'c', ['Runbook'])).toEqual([]);
   });

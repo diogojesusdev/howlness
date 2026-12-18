@@ -119,7 +119,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     }
   }
 
-  // 2b. A repo that deploys on push: pushed work newer than the K8S env's links calls for re-linking them, once CI passes
+  // 2b. A repo that deploys on push: pushed work newer than the K8s env's links calls for re-linking them, once CI passes
   // (while CI runs, the step is to wait for it; a failing CI is the Fix CI step above).
   const ciStale = new Set(stale('ci').map((fact) => fact.repo ?? ''));
   const ciPending = new Set(invalidations.filter((fact) => fact.artifact === 'ci' && fact.state === 'unknown').map((fact) => fact.repo ?? ''));
@@ -131,7 +131,7 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
       if (fact.manual) add({ kind: 'openspec_mark_deployed', repo, change }, `Mark ${repo} as deployed`, fact.cause, S.relink + boost);
       else add({ kind: 'openspec_relink_services' }, 'Re-link k8s services', fact.cause, S.relink + boost);
     } else if (fact.state === 'unknown' && ciPending.has(repo) && !ciStale.has(repo)) {
-      add({ kind: 'send_prompt', prompt: `${fact.cause} Watch the pull request's checks until they finish, then tell me the result: if they pass, ${fact.manual ? `I will mark ${repo} as deployed.` : 'I will re-link the K8S env services.'}` }, fact.manual ? `Wait for CI, then mark ${repo} as deployed` : 'Wait for CI, then re-link k8s services', fact.cause, S.waitCi + boost);
+      add({ kind: 'send_prompt', prompt: `${fact.cause} Watch the pull request's checks until they finish, then tell me the result: if they pass, ${fact.manual ? `I will mark ${repo} as deployed.` : 'I will re-link the K8s env services.'}` }, fact.manual ? `Wait for CI, then mark ${repo} as deployed` : 'Wait for CI, then re-link k8s services', fact.cause, S.waitCi + boost);
     }
   }
 

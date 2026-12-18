@@ -142,7 +142,7 @@ describe('next-step rule table', () => {
 
   it('offers re-linking a deploying repo once CI passes, waiting for CI while it runs, and leaves failing CI to the Fix CI step', () => {
     const detail = { artifacts: artifacts(['proposal', 'specs', 'tasks', 'verify'], ['proposal', 'specs', 'tasks']) } as CandidateInput['detail'];
-    const deploy = (state: Invalidation['state']) => fact('deploy', state, { repo: 'acme/api', cause: 'acme/api deploys on push and was pushed since the K8S env links were last set.' });
+    const deploy = (state: Invalidation['state']) => fact('deploy', state, { repo: 'acme/api', cause: 'acme/api deploys on push and was pushed since the K8s env links were last set.' });
     const ready = nextStepCandidates(input({ detail, invalidations: [deploy('stale'), fact('ci', 'fresh', { repo: 'acme/api' })] }));
     expect(kinds(ready)[0]).toBe('openspec_relink_services');
     expect(ready[0]).toMatchObject({ label: 'Re-link k8s services' });

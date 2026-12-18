@@ -152,6 +152,13 @@ class Store {
     this.configureTarget = section;
     this.tab = 'configure';
   }
+  /** The tab the app Settings page opens on; a button elsewhere can open it on OpenSpec (the Optional stages). */
+  settingsSection = $state<'setup' | 'general' | 'openspec' | 'you'>('setup');
+  /** Opens the app Settings page on one of its tabs. */
+  openSettingsTab(section: 'setup' | 'general' | 'openspec' | 'you'): void {
+    this.settingsSection = section;
+    this.tab = 'settings';
+  }
   /**
    * A `howlness:settings` link asking a Capabilities list to show one entry: the list applies it (its filter) and
    * clears it. `nonce` makes two links to the same entry both count.
@@ -1597,7 +1604,7 @@ class Store {
 
   /** The OpenSpec change the draft session will belong to, when a button of that change opened it. */
   draftChange: { change: string; stage: string | null; subject?: string | null } | null = null;
-  /** On-request MCP servers the draft session asks for (the K8S runbook draft needs `kubernetes`); cleared with the draft. */
+  /** On-request MCP servers the draft session asks for (the K8s runbook draft needs `kubernetes`); cleared with the draft. */
   draftMcp: string[] | null = null;
 
   newSessionDraft(): void {

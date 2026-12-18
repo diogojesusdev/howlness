@@ -1,3 +1,4 @@
+import { canonicalStageName } from '@howlness/protocol';
 import type {
   AssetOrigin,
   CheckState,
@@ -533,12 +534,17 @@ export function sanitizeStageChoice(value: unknown): OpenSpecStageChoice | undef
 
 /**
  * Cleans a saved `stageSettings` map. Names are not checked against the stages that exist now: a custom
- * stage may be removed and come back, and a stage nobody runs does no harm.
+ * stage may be removed and come back, and a stage nobody runs does no harm. A choice saved under a stage's old name
+ * counts for its current name (a stage that was renamed); when both are present the current name wins.
  */
 export function sanitizeStageSettings(value: unknown): OpenSpecStageSettings {
   const out: OpenSpecStageSettings = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
-  for (const [name, item] of Object.entries(value as Record<string, unknown>)) {
+  const entries = Object.entries(value as Record<string, unknown>);
+  const saved = new Set(entries.map(([name]) => name));
+  for (const [rawName, item] of entries) {
+    const name = canonicalStageName(rawName);
+    if (rawName !== name && saved.has(name)) continue;
     const choice = name.length <= 120 ? sanitizeStageChoice(item) : undefined;
     if (choice) out[name] = choice;
   }

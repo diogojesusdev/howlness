@@ -25,7 +25,7 @@ export function envStateWord(service: LocalEnvService): string | null {
 /** A service's full story for its tooltip: what it is, where it runs, why it stands as it does. */
 export function envServiceTip(service: LocalEnvService): string {
   return [
-    `${service.name} (${service.remote ? 'K8S Env, in the cluster: the app only checks its address' : 'Local Env, on this computer'})`,
+    `${service.name} (${service.remote ? 'K8s env, in the cluster: the app only checks its address' : 'Local env, on this computer'})`,
     service.detail,
     service.repo ? `Repo: ${service.repo}` : null,
     service.namespace ? `Namespace: ${service.namespace}` : null,

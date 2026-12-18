@@ -112,7 +112,7 @@ export interface NextStepSources {
   report?: (scope: Scope, root: string, change: string) => Promise<ChangeReport>;
   /** The change's code repos, their deploy flags and manual deploy marks (for the deploy facts). */
   repos?: Pick<TargetRepos, 'deployTargets' | 'resolve' | 'manualDeploys'>;
-  /** When the change's K8S env cluster links were last set (for the deploy facts). */
+  /** When the change's K8s env cluster links were last set (for the deploy facts). */
   clusterLinks?: Pick<ClusterLinks, 'lastLinkedAt'>;
 }
 
@@ -163,7 +163,7 @@ const withinMs = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise
 
 /**
  * The repos whose deploy mode is 'push' (as the code and report name them), the ones set to 'manual' with their deploy
- * marks, and when the change's K8S env cluster links were last set. A repo with no chosen deploy mode is in neither.
+ * marks, and when the change's K8s env cluster links were last set. A repo with no chosen deploy mode is in neither.
  * Empty until the change has cluster links set.
  */
 async function deployInput(sources: NextStepSources, scope: Scope, root: string, detail: ChangeDetail): Promise<{ places: string[]; manual: Record<string, number | null>; linkedAt: number | null }> {

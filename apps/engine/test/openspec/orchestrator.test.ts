@@ -474,7 +474,7 @@ describe('running checks', () => {
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code quality'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
     expect(report.queued).toEqual(['Code quality']);
-    expect(report.checks.map((check) => [check.name, check.enabled])).toEqual([['E2E Validation', false], ['Code Review', false]]);
+    expect(report.checks.map((check) => [check.name, check.enabled])).toEqual([['E2E Validation', false], ['Code Review', false], ['SonarQube', false]]);
     expect(report.checks[0]?.waitText).toMatch(/waits until Code review finishes/);
     expect(report.checks[1]?.waitText).toMatch(/running|queued/);
     await expect(runner.start(scope, root, schema(), 'harden-auth', 'Code quality')).rejects.toThrow(/already queued/);
@@ -511,9 +511,9 @@ describe('running checks', () => {
   it('reports the saved order with the checks', async () => {
     state.update(scope.id, { checkOrder: ['Code quality', 'Bogus'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
-    expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'E2E Validation', 'Code review'] });
+    expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'E2E Validation', 'Code review', 'SonarQube'] });
     // The saved order starts with Code quality, so the merged pair takes its place before E2E Validation.
-    expect(report.checks.map((check) => [check.name, check.run.kind])).toEqual([['Code Review', 'never'], ['E2E Validation', 'never']]);
+    expect(report.checks.map((check) => [check.name, check.run.kind])).toEqual([['Code Review', 'never'], ['E2E Validation', 'never'], ['SonarQube', 'never']]);
     expect((await runner.checks(scope, root, schema(), 'add-dark-mode')).checks).toEqual([]);
   });
 });

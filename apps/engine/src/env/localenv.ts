@@ -34,7 +34,7 @@ import { exec } from '../exec.js';
  * separately; this service still supports the standalone environment reads.
  *
  * A cluster link may name a `check` script: a read-only .ps1, .sh or .js file
- * the Feature env session wrote in the env folder. It prints the key's current
+ * the K8s env session wrote in the env folder. It prints the key's current
  * value; the app runs it itself (nothing else, nothing outside the env folder)
  * and compares it with `value`, so the state is live without a session.
  *
@@ -592,11 +592,11 @@ export function localEnvText(status: LocalEnvStatus | null): string {
     services.length ? services.join('\n') : '- no services described',
     links.length ? `Links between services:\n${links.join('\n')}` : null,
     `Files: ${path.join(status.dir, MANIFEST)}. `
-      + `Runbooks, one per repo and environment, are in ${path.join(status.dir, RUNBOOKS)}${path.sep}: <repo>.local.md (Local Env: how to start, stop and link that repo's services) and `
-      + '<repo>.k8s.md (K8S Env: its feature deployment in the cluster, and how to link it). '
+      + `Runbooks, one per repo and environment, are in ${path.join(status.dir, RUNBOOKS)}${path.sep}: <repo>.local.md (Local env: how to start, stop and link that repo's services) and `
+      + '<repo>.k8s.md (K8s env: its feature deployment in the cluster, and how to link it). '
       + `${runbookList(status) || 'None are written yet'}. When the user means "the runbook" of a repo, they mean the one of the environment tab they have open: ask only if that is unclear. `
       + 'Read the runbook before changing how a repo runs, and keep it right when you change that; the user can also edit them. '
-      + 'The user starts, stops and links services in the OpenSpec panel\'s Local Env and K8S Env tabs.',
+      + 'The user starts, stops and links services in the OpenSpec panel\'s Local env and K8s env tabs.',
   ].filter(Boolean).join('\n');
 }
 
@@ -948,7 +948,7 @@ export class LocalEnvs {
     if (!link || link.from.toLowerCase() !== String(body.from ?? '').toLowerCase() || link.to.toLowerCase() !== String(body.to ?? '').toLowerCase()) {
       throw fail('That link changed: reload the environment', 409);
     }
-    if (link.type === 'configmap') throw fail('Use its approved Feature env cluster action to change this setting.');
+    if (link.type === 'configmap') throw fail('Use its approved K8s env cluster action to change this setting.');
     if (action === 'unlink' && !link.unlinkValue) throw fail('This link has no value to go back to');
     const { full } = resolveInside(dir, checkouts, link.file);
     if (path.resolve(full) === path.resolve(dir, MANIFEST)) throw fail(`A link cannot write ${MANIFEST} itself`);

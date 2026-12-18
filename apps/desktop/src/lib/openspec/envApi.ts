@@ -28,7 +28,7 @@ export async function envAction(scopeId: string, change: string, input: LocalEnv
   return api.post<LocalEnvActionResult>(`${changeBase(scopeId, change)}/env`, input);
 }
 
-/** Starts a Feature env session to discover or set up the environment. */
+/** Starts a K8s env session to discover or set up the environment. */
 export async function envSession(scopeId: string, change: string, input: LocalEnvSessionInput): Promise<SessionSummary> {
   return (await api.post<{ session: SessionSummary }>(`${changeBase(scopeId, change)}/env/session`, input)).session;
 }

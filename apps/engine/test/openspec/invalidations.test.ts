@@ -129,7 +129,7 @@ describe('change invalidations', () => {
     expect(only(facts, 'push')).toEqual([{ artifact: 'push', state: 'stale', cause: 'acme/api: 3 uncommitted files.', since: at('09:00'), repo: 'acme/api' }]);
   });
 
-  it('says a deploying repo needs its K8S services re-linked once its pushed work passed CI, per repo', () => {
+  it('says a deploying repo needs its K8s services re-linked once its pushed work passed CI, per repo', () => {
     const repo = (name: string, over: Partial<ReportRepo> = {}): ReportRepo => ({
       name, self: false, host: 'github.com', repo: `acme/${name}`, branch: 'change/x', current: 'change/x', pr: null, failingChecks: [], pendingChecks: 0, comments: null, local: null, flags: [], ...over,
     });

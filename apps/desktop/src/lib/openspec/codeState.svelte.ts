@@ -5,7 +5,7 @@ import { clusterLink, envAction, envSession, fetchEnv, fetchManifest, fetchPrCod
 import { ENV_LABEL, linkSubject, regenerateRunbookPrompt, runbookSubject } from './repoRunbook';
 import { regenerateLinkPrompt } from './linkAction';
 
-/** The on-request MCP server the K8S env sessions need. */
+/** The on-request MCP server the K8s env sessions need. */
 export const KUBERNETES_MCP = 'kubernetes';
 import { onOpenSpecChanged } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
@@ -16,7 +16,7 @@ import { contextFitting, contextSelectFields, contextSelectValue } from './stage
  * The live state behind the Code row of the OpenSpec Overview and progress columns, shared by
  * the per-repo lines and the environment toolbar: the change's environment
  * (Phase 5.2: services from `env.json` probed now, the links between them, the
- * runbook and logs, Feature env sessions) and the review comments of its pull
+ * runbook and logs, K8s env sessions) and the review comments of its pull
  * requests (Phase 5.5, gh asked once a minute). Each `attach` follows one
  * change and returns its cleanup.
  */
@@ -100,7 +100,7 @@ export class ChangeEnv {
     }
   }
 
-  /** A Feature env session for one job: the click is the confirmation of the change it names. */
+  /** A K8s env session for one job: the click is the confirmation of the change it names. */
   async session(key: string, input: LocalEnvSessionInput): Promise<void> {
     const change = this.#change;
     if (this.busy || !change) return;
@@ -224,7 +224,7 @@ export class ChangeEnv {
 
   /**
    * One repo's runbook of one environment: its own file, or an empty template whose first save creates it.
-   * The same for Local Env and K8S Env.
+   * The same for Local env and K8s env.
    */
   openRepoRunbook(repo: string, worktree: string | null, env: RunbookEnv): void {
     const change = this.#change;
@@ -296,7 +296,7 @@ export class ChangeEnv {
 
   /**
    * "Generate with AI": a new session's composer gets a prompt to write this repo's runbook of one environment, for
-   * the user to edit and send (nothing starts by itself). The K8S one asks for the Kubernetes MCP, which only a
+   * the user to edit and send (nothing starts by itself). The K8s one asks for the Kubernetes MCP, which only a
    * session that asks for it gets.
    */
   draftRunbook(repo: string, worktree: string | null, env: RunbookEnv, current = ''): void {
@@ -318,7 +318,7 @@ export class ChangeEnv {
   /**
    * "Regenerate with AI" on a link row: a new session of this change whose composer holds a prompt to record the link
    * in env.json, for the user to edit and send (nothing starts by itself, and nothing changes in the cluster). The
-   * K8S one asks for the Kubernetes MCP, which only a session that asks for it gets.
+   * K8s one asks for the Kubernetes MCP, which only a session that asks for it gets.
    */
   draftLink(link: LocalEnvLink): void {
     const status = this.env;
@@ -330,7 +330,7 @@ export class ChangeEnv {
       envDir: status.dir,
       services: status.services.map((service) => service.name),
     });
-    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: cluster ? 'Feature env' : 'Local env', subject: linkSubject(link.from, link.to) } : null, cluster ? [KUBERNETES_MCP] : null);
+    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: cluster ? 'K8s env' : 'Local env', subject: linkSubject(link.from, link.to) } : null, cluster ? [KUBERNETES_MCP] : null);
     this.#generatorPicks();
     store.prefillComposer(null, prompt);
   }

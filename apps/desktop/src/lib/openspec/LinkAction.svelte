@@ -8,8 +8,8 @@ import type { ChangeEnv } from './codeState.svelte';
 import { linkFacts, unlinkSentence } from './linkAction';
 
 /**
- * The one action of a link row, whether the link is a file this machine writes (Local Env) or a ConfigMap a cluster
- * holds (K8S Env): the same quiet button, the same word for its state, the same tooltip telling what pressing it does.
+ * The one action of a link row, whether the link is a file this machine writes (Local env) or a ConfigMap a cluster
+ * holds (K8s env): the same quiet button, the same word for its state, the same tooltip telling what pressing it does.
  * A cluster link keeps one difference, because it is a security gate: before it may switch anything, the exact target
  * (context, namespace, ConfigMap, key, deployment) has to be reviewed and approved once. Until then the button asks for
  * that review instead of linking, and says which Kubernetes context.

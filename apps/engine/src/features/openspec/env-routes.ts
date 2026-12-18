@@ -25,7 +25,8 @@ import { withOpenComments, type PrCommentsService } from '../../source-control.j
 import { changeDetail, etagOf } from './changes.js';
 import { readCodeWindow } from './code-window.js';
 import type { OpenSpecDetector } from './detect.js';
-import { FEATURE_ENV_STAGE } from './feature-env.js';
+import { K8S_ENV_STAGE } from './feature-env.js';
+import { LOCAL_ENV_STAGE } from './custom.js';
 import { localEnvText, MANIFEST, parseManifest, readManifest, repoRunbookFile, RUNBOOK, type EnvCheckout, type LocalEnvs } from '../../env/localenv.js';
 import { linkServicesStep, refreshClusterStep, type RemoteEnvStep } from './remote-env.js';
 import type { ClusterLinkSource, ClusterLinks } from './cluster-links.js';
@@ -127,36 +128,43 @@ export function registerEnvRoutes(server: ApiServer, deps: {
     return current?.manifest ? localEnvText(current) : '';
   };
 
-  /** One Feature env session for one clear job: the click that starts it is the confirmation of the change its prompt names. */
+  /**
+   * One env session for one clear job: the click that starts it is the confirmation of the change its prompt names.
+   * A K8s env job runs as the K8s env stage; a link between two local services runs as the Local env stage, which
+   * owns the local env and its env.json links (the cluster stage is not needed for it).
+   */
   const startSession = async (id: string, change: unknown, input: LocalEnvSessionInput): Promise<SessionSummary> => {
     const { scope, root, files, repos } = await load(id, change);
     if (files.archived) throw new HttpError(409, 'The change is archived.');
     const envFolder = deps.runner.envFolder(scope.id, files.name);
     const context = { change: files.name, branch: repos.branch, envFolder };
-    // Link services uses Settings defaults, not the Feature env stage's saved model, effort or context. The subject names
-    // which job of the stage this is, so the rail tells the runs apart and a new one replaces only its own kind.
-    const start = (step: RemoteEnvStep | null, userDefaults = false, subject?: string) => deps.runner.start(scope, root, readSchema(root), files.name, FEATURE_ENV_STAGE, step ? { prompt: step.prompt, followUp: false, ...(subject ? { subject } : {}), ...(userDefaults ? { userDefaults } : {}) } : {})
+    // Link services uses Settings defaults, not the stage's saved model, effort or context. The subject names which job
+    // of the stage this is, so the rail tells the runs apart and a new one replaces only its own kind.
+    const start = (stage: string, step: RemoteEnvStep | null, userDefaults = false, subject?: string) => deps.runner.start(scope, root, readSchema(root), files.name, stage, step ? { prompt: step.prompt, followUp: false, ...(subject ? { subject } : {}), ...(userDefaults ? { userDefaults } : {}) } : {})
       .catch((error: unknown) => {
         if ((error as { status?: number }).status === 404) {
-          throw new HttpError(409, `The ${FEATURE_ENV_STAGE} stage is off for this folder: turn it on in the OpenSpec settings first.`);
+          throw new HttpError(409, `The ${stage} stage is off: turn it on in Settings → OpenSpec → Optional stages.`);
         }
         throw error;
       });
-    if (input.kind === 'find') return start(null);
+    if (input.kind === 'find') return start(K8S_ENV_STAGE, null);
     const { manifest } = await readManifest(envFolder);
-    if (!manifest) throw new HttpError(409, 'There is no environment description (env.json) yet: run the Local env or Feature env stage first.');
+    if (!manifest) throw new HttpError(409, 'There is no environment description (env.json) yet: run the Local env or K8s env stage first.');
     const named = (name: unknown) => String(name ?? '').toLowerCase();
     if (input.kind === 'refresh') {
       const links = manifest.links.filter((link) => link.type === 'configmap' && (input.link === undefined || manifest.links.indexOf(link) === Number(input.link)));
       if (links.length === 0) throw new HttpError(409, 'There is no cluster setting to read.');
-      return start(refreshClusterStep(context, links), false, links.map((item) => `${item.from} → ${item.to}`).join(', '));
+      return start(K8S_ENV_STAGE, refreshClusterStep(context, links), false, links.map((item) => `${item.from} → ${item.to}`).join(', '));
     }
     if (input.kind === 'link-services') {
       const current = await deps.envs.status(`${scope.id}/${files.name}`, files.name, envFolder, checkoutsOf(repos), { links: false });
       const from = current.services.find((service) => named(service.name) === named(input.from));
       const to = current.services.find((service) => named(service.name) === named(input.to));
       if (!from || !to || from.name === to.name) throw new HttpError(409, 'Pick two different services of this environment.');
-      return start(linkServicesStep(context, from, to, manifest.links, typeof input.note === 'string' ? input.note.slice(0, 500) : ''), true, `${from.name} → ${to.name}`);
+      // A pair with a cluster service discovers a ConfigMap setting (the K8s env stage); two local services only edit
+      // a git-ignored file and env.json, which the Local env stage owns.
+      const stage = from.remote || to.remote ? K8S_ENV_STAGE : LOCAL_ENV_STAGE;
+      return start(stage, linkServicesStep(context, from, to, manifest.links, typeof input.note === 'string' ? input.note.slice(0, 500) : ''), true, `${from.name} → ${to.name}`);
     }
     throw new HttpError(400, 'Unknown kind');
   };

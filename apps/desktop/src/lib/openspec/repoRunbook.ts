@@ -4,7 +4,7 @@ import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 export const MAX_RUNBOOK_IN_PROMPT = 8000;
 
 /** What each environment's runbook is called in the UI. */
-export const ENV_LABEL: Record<RunbookEnv, string> = { local: 'Local Env', k8s: 'K8S Env' };
+export const ENV_LABEL: Record<RunbookEnv, string> = { local: 'Local env', k8s: 'K8s env' };
 
 /**
  * The short subject of a runbook session: the environment and the repo whose runbook it writes. The rail shows it after
@@ -46,7 +46,7 @@ export const ENV_JSON_FORMAT = '{"start":{"command":"<one command that starts ev
 /**
  * The prompt of "Regenerate with AI": it goes into a new session's composer for the user to edit and send, so
  * it is plain text that names the repo, its checkout, the env folder, the file to write and what is there now.
- * The Local Env one also writes env.json (the Code row's Start, Stop and links); the K8S Env one reads the cluster.
+ * The Local env one also writes env.json (the Code row's Start, Stop and links); the K8s env one reads the cluster.
  */
 export function regenerateRunbookPrompt(input: RunbookPromptInput): string {
   return input.env === 'k8s' ? k8sPrompt(input) : localPrompt(input);
@@ -57,7 +57,7 @@ function k8sPrompt(input: RunbookPromptInput): string {
   const current = input.current.slice(0, MAX_RUNBOOK_IN_PROMPT);
   const cut = input.current.length > MAX_RUNBOOK_IN_PROMPT ? '\n(cut: the runbook continues in the file)' : '';
   return [
-    `Write the K8S Env runbook of the repo "${input.repo}" for this change: where its feature-branch deployment runs in the Kubernetes cluster, how to check it, and how it is linked to other services.`,
+    `Write the K8s env runbook of the repo "${input.repo}" for this change: where its feature-branch deployment runs in the Kubernetes cluster, how to check it, and how it is linked to other services.`,
     '',
     `- Repo: ${input.repo}`,
     `- Checkout (worktree): ${input.worktree ?? 'none yet'}`,
@@ -69,9 +69,9 @@ function k8sPrompt(input: RunbookPromptInput): string {
       + 'Never touch production or a namespace that looks like it, and never print or save a secret: plain settings only. '
       + 'Read env.json first and keep what it says about other repos. Cover: the services and their public addresses, a URL that answers when each is up, '
       + 'and the ConfigMap keys that point it at other services (context, namespace, ConfigMap, key, current value). '
-      + 'Only this runbook changes (and, if env.json lacks this deployment, its remote services and links as the Feature env stage records them). The Local Env runbook stays as it is.',
+      + 'Only this runbook changes (and, if env.json lacks this deployment, its remote services and links as the K8s env stage records them). The Local env runbook stays as it is.',
     '',
-    input.current.trim() ? `Current runbook:\n\n${current}${cut}` : 'There is no K8S Env runbook for this repo yet.',
+    input.current.trim() ? `Current runbook:\n\n${current}${cut}` : 'There is no K8s env runbook for this repo yet.',
   ].join('\n');
 }
 
@@ -80,7 +80,7 @@ function localPrompt(input: RunbookPromptInput): string {
   const current = input.current.slice(0, MAX_RUNBOOK_IN_PROMPT);
   const cut = input.current.length > MAX_RUNBOOK_IN_PROMPT ? '\n(cut: the runbook continues in the file)' : '';
   return [
-    `Write the Local Env runbook of the repo "${input.repo}" for this change: how to start, stop and link its services on this computer.`,
+    `Write the Local env runbook of the repo "${input.repo}" for this change: how to start, stop and link its services on this computer.`,
     '',
     `- Repo: ${input.repo}`,
     `- Checkout (worktree): ${input.worktree ?? 'none yet'}`,
@@ -118,7 +118,7 @@ export interface RunbookSessionLike {
 /**
  * Whether a Runbook session of this change is being written right now (running, or waiting for the user) for one env of
  * a repo. The session is tagged with the runbook stage; its tag subject (when the stage tags carry one) or its title
- * says which env and repo it draws up — "Local Env · planning-ui" — and then it only holds back that one's controls.
+ * says which env and repo it draws up — "Local env · planning-ui" — and then it only holds back that one's controls.
  * An unnamed runbook session (a stage session's tag has no subject yet) is treated as drawing up the change's env:
  * the controls of the whole change wait rather than guess the wrong one is free.
  */

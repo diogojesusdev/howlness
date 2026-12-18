@@ -150,7 +150,7 @@ function fixture(options: { declaredContext?: string; value?: string } = {}) {
   };
 }
 
-describe('operator-approved Feature env links', () => {
+describe('operator-approved K8s env links', () => {
   it('reuses a legacy target only after explicit context selection and one-time approval', async () => {
     const f = fixture();
     expect(await f.manager.contexts(f.source)).toEqual([context]);

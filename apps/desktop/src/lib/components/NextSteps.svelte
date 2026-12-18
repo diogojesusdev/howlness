@@ -78,7 +78,7 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       openInternal({ kind: 'change', id: changeOf(effect) });
       return;
     case 'relink_services': {
-      // Only the cluster links the user already approved: the same call the K8S Env row's Link button makes.
+      // Only the cluster links the user already approved: the same call the K8s env row's Link button makes.
       const change = changeOf(effect);
       const scopeId = store.scopeId;
       if (!scopeId) throw new Error('This step needs an OpenSpec workspace.');
@@ -99,8 +99,8 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       }
       const ok = links.length - failed;
       store.toast(failed ? 'warn' : 'info', failed
-        ? `Re-linked ${ok} of ${links.length} K8S env link${links.length === 1 ? '' : 's'}: the rest needs a look in the change's K8S Env.`
-        : `Re-linked ${ok} K8S env link${ok === 1 ? '' : 's'}.`);
+        ? `Re-linked ${ok} of ${links.length} K8s env link${links.length === 1 ? '' : 's'}: the rest needs a look in the change's K8s env.`
+        : `Re-linked ${ok} K8s env link${ok === 1 ? '' : 's'}.`);
       return;
     }
     case 'mark_deployed': {

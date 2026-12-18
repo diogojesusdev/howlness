@@ -6,7 +6,7 @@ import type { SessionSummary } from '@howlness/protocol';
  * one is still listed (it is history), but the rail strikes it through so nobody reads it as current.
  *
  * "The same stage" is the same stage of the same change in the same workspace, with the same subject: a Runbook for
- * one repo on the Local Env and a Runbook for another repo or the K8S Env are different things, and neither replaces
+ * one repo on the Local env and a Runbook for another repo or the K8s env are different things, and neither replaces
  * the other. A stage that runs once per change has no subject, so its runs replace each other as before. Archived
  * sessions and sub-agents (workers of another session) are not stage runs of their own, so they neither supersede nor
  * are superseded.

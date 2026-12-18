@@ -37,6 +37,8 @@ const copilotWarning = $derived.by(() => {
 });
 
 function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
+  // The Settings button opens the page on its first tab; a button elsewhere can ask for another (store.openSettingsTab).
+  if (tab === 'settings') store.settingsSection = 'setup';
   store.tab = tab;
 }
 

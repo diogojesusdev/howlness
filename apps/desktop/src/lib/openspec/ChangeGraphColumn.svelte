@@ -17,7 +17,7 @@ import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
   changeGraph, engineNext, graphNextChoices, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkStateWord,
-  togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
+  togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, stateWord, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
 import { changeLinks } from './changeLinks';
@@ -25,7 +25,7 @@ import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
 import { fetchEnv, envSession } from './envApi';
-import { linkDotId, linkDotOf, linkPairInput, linkPairLabel, type LinkDot, type LinkDotRef } from './linkFlow';
+import { linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkStageOff, type LinkDot, type LinkDotRef } from './linkFlow';
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
 import {
@@ -39,8 +39,8 @@ import './openspec.css';
  * The OpenSpec Overview tab of the side panel: a change drawn as a git graph (one branch per code repo, the same steps on
  * every branch), meant to take over from OpenSpec progress with everything it does. On top are the change's title, the
  * OpenSpec artifacts, and up to four ranked Next suggestions in short buttons; their reasons and warnings unfold in
- * place from one compact "Why?" trigger. Each repo's own Code row is the heading of its branch, with its Local Env and
- * K8S Env rows under it (both at once, each with its runbook and the local start/stop popovers): name, state, actions,
+ * place from one compact "Why?" trigger. Each repo's own Code row is the heading of its branch, with its Local env and
+ * K8s env rows under it (both at once, each with its runbook and the local start/stop popovers): name, state, actions,
  * environments, branch and the eight steps sit together in one softly tinted lane band. The graph has no environment
  * switch and no Start all in its header; adding a repo or folder, picking suggested repos and preparing missing
  * worktrees sit under the drawing instead. Hovering an item says how it stands, picking it opens the step panel under
@@ -110,7 +110,9 @@ $effect(() => {
   return watch.attach(scopeId, id);
 });
 const detail = $derived(watch.detail && watch.detail.id === change ? watch.detail : null);
-const featureEnv = $derived(detail?.actions.find((action) => action.name === 'Feature env') ?? null);
+const featureEnv = $derived(detail?.actions.find((action) => action.name === 'K8s env') ?? null);
+/** The stages this change can run: an off stage is not among them (the link popover says so before Start). */
+const stageNames = $derived(detail?.actions.map((action) => action.name) ?? []);
 
 let codeMode = $state<'local' | 'feature'>('local');
 
@@ -301,6 +303,8 @@ function windowPointerDown(event: PointerEvent): void {
 async function startLink(): Promise<void> {
   const pair = linkConfirm;
   if (!pair || pairing || !detail) return;
+  // The stage the pair runs as must be on: the popover says so before Start is pressed, and Enter in the form obeys it too.
+  if (linkStageOff(pair.from, pair.to, detail.actions.map((action) => action.name))) return;
   pairing = true;
   try {
     const since = store.navEpoch;
@@ -316,7 +320,7 @@ async function startLink(): Promise<void> {
 }
 /**
  * Whether the lanes show the repo's environments: the same rule ChangeRepos uses to draw its env rows (an env.json that
- * describes something, a problem with it, its runbook, or the Feature env stage). The graph reserves room for both rows
+ * describes something, a problem with it, its runbook, or the K8s env stage). The graph reserves room for both rows
  * under each repo's line when it does.
  */
 const envRowsShown = $derived(!!env && (!!env.manifest || !!env.error || env.runbook || !!featureEnv));
@@ -430,7 +434,7 @@ function zoomOf(id: string): Zoom | null {
     return {
       id, where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE,
       label: node.linkEnv ? `${node.label} link` : node.label, state: node.state, running: node.running,
-      word: node.word ?? STATE_WORD[node.state],
+      word: stateWord(node.state, node.running, node.word),
       text: node.linkEnv && linkIds.length ? '' : node.detail, actions: node.actions, step: menuStepOf(id), body, lane: lane?.name ?? null,
     };
   }
@@ -441,7 +445,7 @@ function zoomOf(id: string): Zoom | null {
     const ahead = lane.nodes.find((item) => item.state === 'todo') ?? null;
     const state = current?.state ?? (ahead ? 'current' : 'done') as GraphState;
     return {
-      id, where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state, running: false, word: STATE_WORD[state],
+      id, where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state, running: current?.running ?? false, word: stateWord(state, current?.running ?? false),
       text: current ? `Now at ${current.label}: ${current.detail}` : ahead ? `Next on this branch: ${ahead.label}. ${ahead.detail}` : 'Every step of this branch is done.',
       actions: [], step: null,
       body: { code: { part: 'repo', repo: lane.name, show: 'rest' } }, lane: lane.name,
@@ -462,7 +466,7 @@ function zoomOf(id: string): Zoom | null {
     }
   }
   const pr = graph.related.find((item) => item.id === id);
-  if (pr) return { id, where: pr.label, hue: 'var(--muted)', label: 'Related PR', state: pr.state, running: false, word: STATE_WORD[pr.state], text: pr.detail, actions: [{ kind: 'url', url: pr.url, label: 'Open on GitHub' }], step: null, body: 'related', lane: null };
+  if (pr) return { id, where: pr.label, hue: 'var(--muted)', label: 'Related PR', state: pr.state, running: false, word: stateWord(pr.state, false, pr.word), text: pr.detail, actions: [{ kind: 'url', url: pr.url, label: 'Open on GitHub' }], step: null, body: 'related', lane: null };
   if (id === TRACK_ID) {
     return {
       id, where: 'Change', hue: TRUNK_HUE, label: 'Related PRs', state: 'todo', running: false, word: STATE_WORD.todo,
@@ -596,7 +600,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 </script>
 
 <!-- The repo's real Code row, with its controls, used as the heading of its branch lane; with an environment it carries
-     the repo's Local Env and K8S Env rows under it. -->
+     the repo's Local env and K8s env rows under it. -->
 {#snippet laneCode({ lane }: { lane: GraphLane })}
   {#if !detail!.archived}
     <ChangeRepos {scopeId} change={detail!.name} {featureEnv} hues={laneHues}
@@ -610,11 +614,13 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 {#snippet linkPopover({ from, to }: { from: LinkDotRef; to: LinkDotRef })}
   {@const fromDot = dotOf(from)}
   {@const toDot = dotOf(to)}
+  {@const blocked = fromDot && toDot ? linkStageOff(fromDot, toDot, stageNames) : null}
   <form class="cg-link-form" tabindex="-1" use:focusPop aria-label="Link two services"
     onsubmit={(event) => { event.preventDefault(); void startLink(); }}>
     <p class="cg-link-pair">{fromDot && toDot ? linkPairLabel(fromDot, toDot) : `${from.lane} → ${to.lane}`}</p>
+    {#if blocked}<p class="cg-link-off" role="status">{blocked}</p>{/if}
     <div class="cg-link-pop-actions">
-      <Button size="sm" variant="primary" type="submit" busy={pairing} disabled={pairing}>Start</Button>
+      <Button size="sm" variant="primary" type="submit" busy={pairing} disabled={pairing || !!blocked}>Start</Button>
       <Button size="sm" quiet type="button" onclick={cancelLink}>Cancel</Button>
     </div>
   </form>
@@ -921,6 +927,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   /* The confirm popover (drawn by ChangeGraph at the source dot): the pair's names, Start/Cancel. */
   .cg-link-form { display: grid; gap: 6px; outline: 0; }
   .cg-link-pair { margin: 0; font-size: 0.75rem; font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+  /* Why the pair cannot start: the stage it needs is off (the app-wide Optional stages list turns it on). */
+  .cg-link-off { margin: 0; font-size: 0.75rem; line-height: 1.35; color: var(--warn); overflow-wrap: anywhere; }
   .cg-link-pop-actions { display: flex; align-items: center; gap: 6px; }
   /* One control height and one type size for Start and Cancel: the primary and the quiet button line up. */
   .cg-link-pop-actions :global(button) { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; align-items: center; justify-content: center; }

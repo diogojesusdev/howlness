@@ -13,7 +13,7 @@ export type CodeFocus =
     repo: string;
     /**
      * `env`: its services and links; `pr`: its pull request line; `lane`: the Change graph's lane box — its line
-     * without the runbook, then its Local Env and K8S Env rows (both at once, with their start/stop popovers and a
+     * without the runbook, then its Local env and K8s env rows (both at once, with their start/stop popovers and a
      * runbook per environment); `rest`: what the lane box does not draw of the repo — its full env rows and its pull
      * request comments — without its line again. The detail panel of a graph item adds what the item does not show.
      * `head` is the repo's line alone, the lane box of a repo whose env.json says nothing.

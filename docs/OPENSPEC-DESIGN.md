@@ -494,10 +494,10 @@ default templates, the template variables and the skills that can run a stage. Q
 > repo its local and feature env services and the links that start from them, then one compact line about its pull
 > request, shown only when it has open review comments, failing checks or a change request (Triage there; details stay
 > in Source control). The env-wide buttons are one toolbar (`EnvBar`), followed by the services of no repo; since the
-> same day it is its own **Env** section, drawn above the Code row and below Checks, with the Local / Feature env tabs
+> same day it is its own **Env** section, drawn above the Code row and below Checks, with the Local / K8s env tabs
 > under its toolbar (both buttons apply to both environments). Order: steps, Tasks bar, Next, Checks,
 > Env, Code, Files. The Local /
-> Feature env tabs and the **Code reviews** list are gone from the column (`LocalEnvSection`, `ChangeReviewsSection`).
+> K8s env tabs and the **Code reviews** list are gone from the column (`LocalEnvSection`, `ChangeReviewsSection`).
 > Each **Files** chip has a reviewed tick (the user's own, in localStorage, remembering the files' etags, so an edit
 > after the tick shows ↻ "changed since review"); the overlay has the same toggle. The overlay is wider and taller, and
 > `ArtifactDoc` is one surface for reading and editing: Markdown in a TipTap editor (`MarkdownSurface`), saved through
@@ -844,8 +844,8 @@ New code is in new files (engine: `memory.ts`, `shipped.ts`, `parityRoutes.ts`, 
 - Code quality already was a built-in check stage (Phase 2), so only SonarQube is "shipped": `SHIPPED_STAGES`
   (`shipped.ts`) reuses the generalised MAI template of `EXAMPLE_STAGES` (local `sonarqube-howlness` container on
   127.0.0.1:9099, never a remote server, no tracked file changed, token never echoed, `git status` unchanged at the end).
-  It is **off by default** (it needs Docker) and turned on per folder: `OpenSpecScopeSettings.shippedStages`
-  (optional, only written once the user chooses, so older settings read back unchanged), `GET/PUT /shipped-stages`.
+  It is **on by default** and switched app-wide (it needs Docker, so a user who does not use it turns it off):
+  `OpenSpecSettings.shippedStages` (optional, only written once the user chooses; an explicit `false` turns a shipped stage off, and a key saved under a stage's old name still counts for the renamed stage), `GET/PUT /shipped-stages`.
   When on, `OpenSpecState.stages()` passes it to `mergeStages` as an extra after the Summary, so it gets a button, a row
   in the Checks strip, an editable template and skill like any stage. A custom stage of the same name (for example the
   imported example, edited) runs instead and the toggle says so. The UI toggle sits under the Checks strip in the panel
@@ -882,15 +882,18 @@ New code is in new files (engine: `features/openspec/localenv.ts`, `feature-env.
 Everything shows in the **Sessions-tab OpenSpec panel** right after the Checks strip (and in the OpenSpec tab's change
 detail): Code reviews, PR comments, then Local env.
 
-**5.2 Local env / Feature env** (port of MAI's `src/localEnv.js`, `LocalEnvSection.js`, `public/js/remoteEnv.js`).
+**5.2 Local env / K8s env** (port of MAI's `src/localEnv.js`, `LocalEnvSection.js`, `public/js/remoteEnv.js`).
 - **Stages:** Local env (MAI's template, generalised in 4.4; env.json now also asks for file `links`, and each `cwd` must
-  be a repo folder of the change or `{env folder}`) and a new **Feature env** stage (`feature-env.ts`, MAI's
-  `featureEnvStep` prompts) are **shipped stages** (5.4's `SHIPPED_STAGES`), Apply-step extras, **off by default** in
-  every folder (they start processes or reach a cluster); turned on with the same toggle as SonarQube. Feature env
+  be a repo folder of the change or `{env folder}`) and a new **K8s env** stage (`feature-env.ts`, MAI's
+  `featureEnvStep` prompts) are **shipped stages** (5.4's `SHIPPED_STAGES`), Apply-step extras, **on by default** in
+  every OpenSpec workspace (they start processes or reach a cluster, so the app-wide toggle switches them off); the
+  same toggle as SonarQube. The stage is named **K8s env** (renamed from Feature env; saved settings and sessions under
+  the old name still mean it). A local-to-local link runs as a Local env session; a pair with a cluster service as
+  K8s env. K8s env
   finds the change's deployment by the change id or the last part of its branch (no PBI number in howlness), asks when
   nothing matches, only reads the cluster unless the user's notes ask for one change, and records `remote: true`
   services and `type: "configmap"` links (`state`, `current`, `checkedAt`, `check`) in env.json. MAI's per-link Link/
-  Unlink/Refresh/Link-services cluster prompts are back as one-click Feature env sessions (4.14).
+  Unlink/Refresh/Link-services cluster prompts are back as one-click K8s env sessions (4.14).
 - **Engine** (`localenv.ts`, `LocalEnvs`): `cleanManifest`/`readManifest` (MAI's schema: `start`, `services[{name, repo,
   port, url, health, start{command,cwd}, stop{command}, remote, namespace, deployment, feature}]`, `links[{from, to,
   setting, file, key, value, unlinkValue, type?}]`; health and URLs of local services must be on localhost),
@@ -913,15 +916,15 @@ detail): Code reviews, PR comments, then Local env.
   `GET …/env/log?service=` (last 16 KB).
 - **UI** (`LocalEnvSection`): hidden until env.json, its error or RUNBOOK.md exists; services with a status dot, port,
   open link, log, Start/Stop; **Start all** when env.json has `start`; the selected env's runbook of the repo in an
-  overlay; K8S services (read-only) and Links in one row for both environments (`LinkAction`): the same button, word
+  overlay; K8s services (read-only) and Links in one row for both environments (`LinkAction`): the same button, word
   and states for a file link and a ConfigMap link; a cluster link shows that same button behind a one-time review of
   its exact target (context, namespace, ConfigMap, key, deployment), and a "Read" button while the cluster has not
   said what the setting holds. Polls every 10 s. Unmatched services and links appear under **Other services** only when the change has a code repo.
 - **Runbooks, one per repo and environment** (`runbooks/<repo>.local.md`, `runbooks/<repo>.k8s.md`): the Local env
-  stage writes the local one, the Feature env stage the K8S one (no migration: a `<repo>.md` from before is
+  stage writes the local one, the K8s env stage the K8s one (no migration: a `<repo>.md` from before is
   ignored). The Code row shows the icon of the tab's environment: the file when it is written, a sparkle with a dot
-  when it is not. The sparkle opens a session with a prefilled prompt for the user to edit (K8S asks for the
-  `kubernetes` MCP); on the K8S tab when the Feature env stage or that MCP is missing, a dialog says so with a button
+  when it is not. The sparkle opens a session with a prefilled prompt for the user to edit (K8s asks for the
+  `kubernetes` MCP); on the K8s env tab when the K8s env stage or that MCP is missing, a dialog says so with a button
   to each setting. Once env.json exists, `localEnvText` tells every session of the workspace where the runbooks are
   and which of them exist.
 
@@ -945,7 +948,7 @@ detail): Code reviews, PR comments, then Local env.
   `<dataDir>/tools/kubernetes-mcp-server`; a copy already there wins. `HOWLNESS_KUBERNETES_MCP_BINARY` skips everything
   (tests). The MCP servers screen has a Presets row with Install and an "on request" badge.
 - **Who gets it:** a custom or shipped stage may list `mcp` (`CustomStage.mcp`, validated names, at most 5); the
-  runner passes it to `create`. Feature env lists `kubernetes`; nothing else does, and no session gets it globally.
+  runner passes it to `create`. K8s env lists `kubernetes`; nothing else does, and no session gets it globally.
 - **Gaps:** `start_session` does not pass `mcp` (an orchestrator's children get their preset's list only); clicking
   Install again overwrites a hand-edited `kubernetes` entry; the exact MCP tool names the Copilot CLI reports are
   inferred, not observed.
@@ -982,14 +985,14 @@ allowlist and disabled tools, generic), new `mcp-kubernetes.ts` and its routes i
 `McpServers.svelte`/`store.svelte.ts` (presets), `test/helpers/engine.ts` (cleanup retries).
 
 **Not verified:** the Tauri window (browser only: Playwright e2e and `dev:fake`); a real `npm install` of the
-Kubernetes server and a real cluster (runners are injected); a real model following the Local env, Feature env or new
+Kubernetes server and a real cluster (runners are injected); a real model following the Local env, K8s env or new
 Code review templates; Linux/macOS process handling (`lsof`, detached shells).
 
 ### 4.14 MAI catch-up (as built, MAI `a5c73e1`–`53ca32d`)
 
 The OpenSpec port was read from a MAI checkout that predated its last commits. MAI's `localEnv.js`, `remoteEnv.js`
 and `LocalEnvSection.js` did not change after `dca8149` apart from line endings, so what those commits changed was two
-behaviours of the Sessions tab (the Local env / Feature env features 4.13 left out are covered at the end of this section):
+behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out are covered at the end of this section):
 
 - **A deleted session keeps its cost in its change's total** (MAI kept the credits on the removed session's note).
   The core gets one generic hook, `SessionHost.addRemoveListener(listener)`, called with the session and the scope's
@@ -1009,13 +1012,13 @@ behaviours of the Sessions tab (the Local env / Feature env features 4.13 left o
   opens the session** (it is opened first, then unarchived), otherwise the next pass would put it straight back.
 - **Not ported:** MAI's menu sizing and "span the list bar" CSS fixes (the rail has its own menus).
 
-**Local env / Feature env, the rest of MAI's feature set** (the 4.13 "not ported" items, done on request):
+**Local env / K8s env, the rest of MAI's feature set** (the 4.13 "not ported" items, done on request):
 - **Links guessed from the code** (`scanReferences`, `LocalEnvs.#detectedLinks`): service A calls B when A's checkout
   mentions B by name (name, kebab, snake, camel forms); the call is local when a file of A's checkout, or a script
   of the env folder (never env.json, secrets, logs), names `localhost:<B's port>`. Bounded (4000 files, 200 kB each, build
   folders skipped) and cached 30 s. They show as `auto` links (a "detected" chip, a tooltip saying where) with no buttons,
   and never when env.json already declares the pair.
-- **Feature env setup** (`remote-env.ts`, `POST …/changes/:change/env/session`): Find deployment and Link services
+- **K8s env setup** (`remote-env.ts`, `POST …/changes/:change/env/session`): Find deployment and Link services
   use an agent to discover the setting, exact kubectl context, namespace, ConfigMap/key, consuming deployment and
   two endpoint values. Cluster setup only reads. Local file setup and toggles work as before, including a local
   service pointing at a remote one.
@@ -1035,9 +1038,9 @@ behaviours of the Sessions tab (the Local env / Feature env features 4.13 left o
   fresh one in the digest (probe given up after 4 s, 1200 characters). Nothing is told until an env.json exists.
 - **Next steps:** tagged sessions and the orchestrator are told to offer "Local env" once runnable code exists and before
   any commit, push or pull request.
-- **UI:** the section has MAI's two tabs, **Local** and **Feature env** (a dot per tab, a spinner while a Feature env
+- **UI:** the section has MAI's two tabs, **Local** and **K8s env** (a dot per tab, a spinner while a K8s env
   session works), the Find deployment / Read cluster / Link services buttons, target review and one-click Link/Unlink, and
-  stays visible when only the Feature env stage is on. Not ported: grouping services by repo, copy buttons and VS Code
+  stays visible when only the K8s env stage is on. Not ported: grouping services by repo, copy buttons and VS Code
   / folder shortcuts (howlness has its own Source control and Artifacts surfaces).
 
 ### 4.15 Final check against MAI (as built)
@@ -1080,7 +1083,7 @@ and visuals. MAI's `ws-*` styles were already in `theme/workspace.css`, so the S
 | Orchestrator | A small dashed button ("Start orchestrator") per change, and a second one in the panel | MAI's **Orchestrator** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the orchestrator** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |
 | Earlier sessions | Archived only while the panel was mounted, and listed together in one Archived fold of the folder | `archiveEarlier` runs from `ScopePage` (every tab of the folder); each change has **its own Archived · N** fold (Restore, Delete all…) and the empty list says "Nothing pending. N sessions are archived." A session that never ended a turn is also put away after a day |
 | Restore | Unarchived, then opened: the folder put it straight back as an earlier session | Opened first, then unarchived |
-| Step rail | A three-segment bar plus every stage button of every step in one grid (Code review and Code quality twice, again in Checks) | MAI's step rail: ✓ / number / spinner / "?" marker, name and a line (done, `96/97 tasks`, ready to archive), the step's cost, **Open / Answer** while a session works on it, and a **⋯ menu with the other actions of that step** (hint: again, working, why it waits); **one Next: … button** under it; the review gate is one "🔒 Apply is locked" row. Checks keep their own section and are left out of the menus (Local env and Feature env stay in the Apply menu: the section for them only shows once env.json exists); Quick archive moved into the Archive menu (`StepMenu`, `steps.ts`) |
+| Step rail | A three-segment bar plus every stage button of every step in one grid (Code review and Code quality twice, again in Checks) | MAI's step rail: ✓ / number / spinner / "?" marker, name and a line (done, `96/97 tasks`, ready to archive), the step's cost, **Open / Answer** while a session works on it, and a **⋯ menu with the other actions of that step** (hint: again, working, why it waits); **one Next: … button** under it; the review gate is one "🔒 Apply is locked" row. Checks keep their own section and are left out of the menus (Local env and K8s env stay in the Apply menu: the section for them only shows once env.json exists); Quick archive moved into the Archive menu (`StepMenu`, `steps.ts`) |
 | Checks | ▲ ▼ on every check | Only in "in order" mode, as MAI |
 | Change list | "Applying· Harden…" (missing space) | Fixed |
 
@@ -1148,8 +1151,8 @@ and the feature now only contributes it.
 | Questions & decisions log, corrections/retro | 4 | Needs `ask_user` history per stage |
 | Cost per step | 4 | `costUsd` instead of credits |
 | Store/CLI version and skill update | 4 | Port of `openspecCli.js` |
-| SonarQube, Local env stages | 4, 5.4, 5.2 | Importable custom stages (4.4); SonarQube (5.4), Local env and Feature env (5.2) also ship as optional stages |
-| Local env panel, feature-branch deployments | 5.2, 4.14 | env.json status/start/stop/link, Local and Feature env tabs, detected links, live check scripts, one-click Feature env sessions |
+| SonarQube, Local env stages | 4, 5.4, 5.2 | Importable custom stages (4.4); SonarQube (5.4), Local env and K8s env (5.2) also ship as optional stages |
+| Local env panel, feature-branch deployments | 5.2, 4.14 | env.json status/start/stop/link, Local and K8s env tabs, detected links, live check scripts, one-click K8s env sessions |
 | Kubernetes MCP | 5.3 | Opt-in preset, attached only to sessions that ask (`onRequest`) |
 | Code-review documents, PR-comment triage | 5.5 | `{review folder}`; triage reuses the Source control tab's |
 | Jira auto-propose, PBI board, Figma | — | Non-goal |

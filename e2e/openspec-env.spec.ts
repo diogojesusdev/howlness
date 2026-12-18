@@ -163,7 +163,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-env-store');
   // The OpenSpec Overview is the side panel's one OpenSpec tab (the progress column is hidden); it shows both
-  // environments of a repo at once, where the progress column had a Local Env / K8S Env switch.
+  // environments of a repo at once, where the progress column had a Local env / K8s env switch.
   const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('tabpanel', { name: 'OpenSpec Overview' });
   await expect(panel).toContainText('Harden authentication');
 
@@ -191,8 +191,8 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(repos).toContainText('No code repo is picked');
   await expect(other).toHaveCount(0);
   await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-no-code-repos.png') });
-  await repos.getByRole('button', { name: 'Local Env runbook of this folder' }).click();
-  const runbook = page.getByRole('dialog', { name: 'Local Env runbook · acme/specs' });
+  await repos.getByRole('button', { name: 'Local env runbook of this folder' }).click();
+  const runbook = page.getByRole('dialog', { name: 'Local env runbook · acme/specs' });
   await expect(runbook.getByRole('textbox')).toContainText('Start the api with');
   await runbook.getByRole('button', { name: 'Close' }).click();
   await stop.click();

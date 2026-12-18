@@ -38,7 +38,7 @@ export interface InvalidationInput {
    * place in neither this nor `deploys` has no chosen mode and gets no deploy fact.
    */
   manual?: Record<string, number | null>;
-  /** When the change's K8S env cluster links were last set (ms); absent or null: it has none set, so no deploy facts. */
+  /** When the change's K8s env cluster links were last set (ms); absent or null: it has none set, so no deploy facts. */
   linkedAt?: number | null;
 }
 
@@ -182,7 +182,7 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
     }
   }
 
-  // 6. Deploy facts: pushed work newer than the K8S env's last link, once the change has cluster links set. A repo whose
+  // 6. Deploy facts: pushed work newer than the K8s env's last link, once the change has cluster links set. A repo whose
   // deploy mode is 'push' needs its services re-linked; a 'manual' one needs a manual deploy and a mark; a repo with
   // no chosen mode gets no deploy fact at all (it stays neutral until the user picks one).
   const linkedAt = input.linkedAt ?? 0;
@@ -199,7 +199,7 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
       const head = Date.parse(local.lastCommitAt ?? '') || 0;
       if (!head) continue;
       if (head <= linkedAt + CHANGE_SLACK_MS) {
-        facts.push({ artifact: 'deploy', state: 'fresh', cause: `Nothing was pushed in ${place} since the K8S env links were last set (${clock(linkedAt)}).`, since: iso(linkedAt), repo: place, ...(flagged ? {} : { manual: true }) });
+        facts.push({ artifact: 'deploy', state: 'fresh', cause: `Nothing was pushed in ${place} since the K8s env links were last set (${clock(linkedAt)}).`, since: iso(linkedAt), repo: place, ...(flagged ? {} : { manual: true }) });
         continue;
       }
       const openPr = repo.pr && repo.pr.state === 'OPEN' ? repo.pr : null;
@@ -215,9 +215,9 @@ export function changeInvalidations(input: InvalidationInput): Invalidation[] {
       } else if (openPr && repo.pendingChecks) {
         facts.push({ artifact: 'deploy', state: 'unknown', cause: `CI is still running on #${openPr.number} in ${place}: the pushed work has not deployed yet.`, since: iso(head), repo: place, ...(flagged ? {} : { manual: true }) });
       } else if (flagged) {
-        facts.push({ artifact: 'deploy', state: 'stale', cause: `${place} deploys on push, and the work pushed there (${clock(head)}) is newer than the K8S env links were last set (${clock(linkedAt)}): the services may need re-linking.`, since: iso(head), repo: place });
+        facts.push({ artifact: 'deploy', state: 'stale', cause: `${place} deploys on push, and the work pushed there (${clock(head)}) is newer than the K8s env links were last set (${clock(linkedAt)}): the services may need re-linking.`, since: iso(head), repo: place });
       } else {
-        facts.push({ artifact: 'deploy', state: 'stale', cause: `${place} does not deploy on push: the work pushed there (${clock(head)}) is newer than the K8S env links were last set (${clock(linkedAt)}) and nothing was marked deployed since — deploy it yourself, then mark it deployed.`, since: iso(head), repo: place, manual: true });
+        facts.push({ artifact: 'deploy', state: 'stale', cause: `${place} does not deploy on push: the work pushed there (${clock(head)}) is newer than the K8s env links were last set (${clock(linkedAt)}) and nothing was marked deployed since — deploy it yourself, then mark it deployed.`, since: iso(head), repo: place, manual: true });
       }
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINK_DRAG_HINT, linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkTargetsOf, type LinkDot } from './linkFlow';
+import { LINK_DRAG_HINT, linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkStageOf, linkStageOff, linkTargetsOf, type LinkDot } from './linkFlow';
 
 const dots: LinkDot[] = [
   { lane: 'equipment-planning-ui', env: 'local', service: 'equipment-planning-ui', label: 'planning-ui' },
@@ -18,7 +18,7 @@ describe('link dots', () => {
     expect(linkDotOf(null)).toBeNull();
   });
 
-  it('targets the other lanes\' services of the same environment only: local to local, K8S to K8S', () => {
+  it('targets the other lanes\' services of the same environment only: local to local, K8s to K8s', () => {
     const local = linkTargetsOf({ lane: 'equipment-planning-ui', env: 'local' }, dots);
     expect(local.map((dot) => dot.service)).toEqual(['equipment-aggregator']);
     const k8s = linkTargetsOf({ lane: 'equipment-planning-ui', env: 'k8s' }, dots);
@@ -36,5 +36,29 @@ describe('link dots', () => {
     const [from, to] = dots as [LinkDot, LinkDot];
     expect(linkPairInput(from, dots[2]!)).toEqual({ kind: 'link-services', from: 'equipment-planning-ui', to: 'equipment-aggregator' });
     expect(linkPairLabel(from, dots[2]!)).toBe('planning-ui → aggregator');
+  });
+});
+
+describe('the stage a link pair needs', () => {
+  const local = (lane: string): LinkDot => ({ lane, env: 'local', service: lane, label: lane });
+  const cluster = (lane: string): LinkDot => ({ lane, env: 'k8s', service: `${lane}-fe`, label: `${lane}-fe` });
+
+  it('picks the Local env stage for two local services and the K8s env stage when a cluster service is involved', () => {
+    expect(linkStageOf(local('ui'), local('api'))).toBe('Local env');
+    expect(linkStageOf(local('ui'), cluster('api'))).toBe('K8s env');
+    expect(linkStageOf(cluster('ui'), local('api'))).toBe('K8s env');
+    expect(linkStageOf(cluster('ui'), cluster('api'))).toBe('K8s env');
+  });
+
+  it('says which stage is off and where to turn it on, and stays quiet when the stage is on', () => {
+    const stages = ['Propose', 'Apply', 'Local env', 'K8s env'];
+    expect(linkStageOff(local('ui'), local('api'), stages)).toBeNull();
+    expect(linkStageOff(local('ui'), cluster('api'), stages)).toBeNull();
+    expect(linkStageOff(local('ui'), local('api'), ['Propose', 'Apply', 'K8s env']))
+      .toBe('The Local env stage is off: turn it on in Settings → OpenSpec → Optional stages to link these services.');
+    expect(linkStageOff(local('ui'), cluster('api'), ['Propose', 'Apply', 'Local env']))
+      .toBe('The K8s env stage is off: turn it on in Settings → OpenSpec → Optional stages to link these services.');
+    // A stage tagged under its old name still counts as the renamed stage.
+    expect(linkStageOff(local('ui'), cluster('api'), ['Feature env'])).toBeNull();
   });
 });

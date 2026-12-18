@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { APPLY_NODE_ID, changeGraph, changeWideStage, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, SPECS_NODE_ID, stepPanelActions, togglePick } from './changeGraph';
+import { APPLY_NODE_ID, changeGraph, changeWideStage, CURRENT_IDLE_WORD, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, SPECS_NODE_ID, stateWord, STATE_WORD, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -58,8 +58,8 @@ const applyOf = (graph: ReturnType<typeof changeGraph>) => graph.start.find((ite
 describe('changeGraph', () => {
   it('gives every repo the same steps, dots for what has not happened included', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')) });
-    // Apply and Update Specs are on the trunk; the Link column holds two dots (Local Svc over K8S Svc) for one Link step.
-    const steps = ['Commit', 'Push', 'PR', 'CI', 'Local Svc', 'K8S Svc', 'Merge'];
+    // Apply and Update Specs are on the trunk; the Link column holds two dots (Local Svc over K8s Svc) for one Link step.
+    const steps = ['Commit', 'Push', 'PR', 'CI', 'Local Svc', 'K8s Svc', 'Merge'];
     expect(graph.lanes.map((lane) => lane.nodes.map((item) => item.label))).toEqual([steps, steps]);
     expect(REPO_STEPS).toEqual(['Commit', 'Push', 'PR', 'CI', 'Link', 'Merge']);
     expect(stateOf(graph, 'desk-web', 'Merge').state).toBe('todo');
@@ -335,15 +335,15 @@ describe('changeGraph', () => {
     expect(web.linkIds).toEqual({ local: [0], k8s: [1] });
     expect(web.incomingIds).toEqual({ local: [], k8s: [] });
     expect(stateOf(graph, 'desk-web', 'Local Svc')).toMatchObject({ state: 'done', word: 'linked', linkEnv: 'local' });
-    expect(stateOf(graph, 'desk-web', 'K8S Svc')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s' });
-    expect(nodeTip(stateOf(graph, 'desk-web', 'K8S Svc'))).toBe('K8S Svc link: not linked');
+    expect(stateOf(graph, 'desk-web', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s' });
+    expect(nodeTip(stateOf(graph, 'desk-web', 'K8s Svc'))).toBe('K8s Svc link: not linked');
     // The repo it calls reads the incoming link on its own dot: linked local, not linked cluster, naming its caller.
     const api = graph.lanes.find((lane) => lane.name === 'desk-api')!;
     expect(api.links).toEqual([]);
     expect(api.linkIds).toEqual({ local: [0], k8s: [1] });
     expect(api.incomingIds).toEqual({ local: [0], k8s: [1] });
     expect(stateOf(graph, 'desk-api', 'Local Svc')).toMatchObject({ state: 'done', word: 'linked', linkEnv: 'local', detail: 'Linked: desk-web → desk-api.' });
-    expect(stateOf(graph, 'desk-api', 'K8S Svc')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s', detail: 'Not linked: desk-web → desk-api-ft-127.' });
+    expect(stateOf(graph, 'desk-api', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s', detail: 'Not linked: desk-web → desk-api-ft-127.' });
     expect(nodeTip(stateOf(graph, 'desk-api', 'Local Svc'))).toBe('Local Svc link: linked');
   });
 
@@ -356,11 +356,11 @@ describe('changeGraph', () => {
     } as unknown as LocalEnvStatus;
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), env });
     expect(stateOf(graph, 'desk-web', 'Local Svc')).toMatchObject({ state: 'current', word: 'unknown' });
-    expect(stateOf(graph, 'desk-web', 'K8S Svc')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8S link of this repo.' });
+    expect(stateOf(graph, 'desk-web', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8s link of this repo.' });
     expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.links[0]).toMatchObject({ state: 'current' });
     // The target lane reads the same unreadable link as unknown too, and has no K8S link of its own or incoming.
     expect(stateOf(graph, 'desk-api', 'Local Svc')).toMatchObject({ state: 'current', word: 'unknown', detail: 'Could not read every link: desk-web → desk-api.' });
-    expect(stateOf(graph, 'desk-api', 'K8S Svc')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8S link of this repo.' });
+    expect(stateOf(graph, 'desk-api', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8s link of this repo.' });
   });
 
   it('lists a lane\'s own and incoming links once each, ignoring same-repo and detected links', () => {
@@ -551,7 +551,7 @@ describe('the actions that run once for the whole change', () => {
     expect(stateOf(graph, 'a', 'PR').actions.filter((action) => action.scope === 'change').map((action) => action.label)).toEqual(['Start Open PR']);
     expect(stateOf(graph, 'a', 'CI').actions).toEqual([]);
     expect(stateOf(graph, 'a', 'Local Svc').actions.every((action) => action.scope !== 'change')).toBe(true);
-    expect(stateOf(graph, 'a', 'K8S Svc').actions.every((action) => action.scope !== 'change')).toBe(true);
+    expect(stateOf(graph, 'a', 'K8s Svc').actions.every((action) => action.scope !== 'change')).toBe(true);
     // The panel entry keeps the mark, so the button can show it.
     const panel = stepPanelActions(detail(), 'Apply', applyOf(graph).actions, null, [], menuStagesOf(APPLY_NODE_ID));
     expect(panel[0]).toMatchObject({ scope: 'change' });
@@ -579,17 +579,17 @@ describe('the stages a picked item lists', () => {
     expect(menuStagesOf('aggregator:PR')).toEqual([]);
   });
 
-  it('lists Local env and Feature env under neither the Apply nor the Update Specs dot', () => {
-    const d = detail({ actions: [...detail().actions, action({ name: 'Local env', step: 'Apply', enabled: true }), action({ name: 'Feature env', step: 'Apply', enabled: true })] });
+  it('lists Local env and K8s env under neither the Apply nor the Update Specs dot', () => {
+    const d = detail({ actions: [...detail().actions, action({ name: 'Local env', step: 'Apply', enabled: true }), action({ name: 'K8s env', step: 'Apply', enabled: true })] });
     const graph = changeGraph({ detail: d, repos: repos(target('a')) });
     const apply = stepPanelActions(d, 'Apply', applyOf(graph).actions, null, [], menuStagesOf(APPLY_NODE_ID));
     const specs = stepPanelActions(d, 'Apply', specsOf(graph).actions, null, [], menuStagesOf(SPECS_NODE_ID));
     for (const panel of [apply, specs]) {
       expect(panel.map((item) => item.label)).not.toContain('Start Local env');
-      expect(panel.map((item) => item.label)).not.toContain('Start Feature env');
+      expect(panel.map((item) => item.label)).not.toContain('Start K8s env');
     }
     // Without the table the step group is listed whole, as before (the OpenSpec progress column's own list).
-    expect(stepPanelActions(d, 'Apply', [], null).map((item) => item.label)).toEqual(['Run Apply again', 'Start Update change', 'Start Open PR', 'Start Local env', 'Start Feature env']);
+    expect(stepPanelActions(d, 'Apply', [], null).map((item) => item.label)).toEqual(['Run Apply again', 'Start Update change', 'Start Open PR', 'Start Local env', 'Start K8s env']);
   });
 });
 
@@ -676,5 +676,68 @@ describe('the picked step per slot', () => {
     expect(togglePick(two, 'trunk', 'trunk:Propose')).toEqual({ aggregator: 'aggregator:CI', 'planning-ui': 'planning-ui:PR', trunk: 'trunk:Propose' });
     // The input map is left alone (plain data, replaced not mutated).
     expect(one).toEqual({ aggregator: 'aggregator:CI' });
+  });
+});
+
+describe('state words: only what is working says "in progress"', () => {
+  it('says a lane\'s commit and push with changed or unpushed work are not finished, the badge says what is true', () => {
+    const graph = changeGraph({
+      detail: detail(), repos: repos(target('a')),
+      report: report(reportRepo('a', { local: { changed: 3, unpushed: 1, behind: 0 } })),
+    });
+    const commit = stateOf(graph, 'a', 'Commit');
+    const push = stateOf(graph, 'a', 'Push');
+    expect(commit).toMatchObject({ state: 'current', running: false });
+    expect(push).toMatchObject({ state: 'current', running: false });
+    expect(nodeTip(commit)).toBe(`Commit: ${CURRENT_IDLE_WORD} · 3 uncommitted files`);
+    expect(nodeTip(push)).toBe(`Push: ${CURRENT_IDLE_WORD} · 1 commit not pushed`);
+    expect(nodeTip(commit)).not.toContain('in progress');
+    expect(nodeTip(push)).not.toContain('in progress');
+  });
+
+  it('keeps "in progress" for a stage whose session is actually working, and for CI checks still running', () => {
+    const live = detail({ actions: detail().actions.map((item) => (item.name === 'Apply' ? { ...item, running: { sessionId: 's1', state: 'running' } } : item)) });
+    const working = applyOf(changeGraph({ detail: live, repos: repos(target('a')) }));
+    expect(working).toMatchObject({ state: 'current', running: true });
+    expect(nodeTip(working)).toMatch(/^Apply: in progress/);
+    const ci = stateOf(changeGraph({
+      detail: detail(), repos: repos(target('a')),
+      report: report(reportRepo('a', { pr: pr(), pendingChecks: 2 })),
+    }), 'a', 'CI');
+    expect(ci).toMatchObject({ state: 'current', running: true });
+    expect(nodeTip(ci)).toMatch(/^CI: in progress/);
+    // The word itself: current + running is in progress, current + idle is not, a dot's own word wins.
+    expect(stateWord('current', true)).toBe(STATE_WORD.current);
+    expect(stateWord('current', true)).toBe('in progress');
+    expect(stateWord('current', false)).toBe(CURRENT_IDLE_WORD);
+    expect(stateWord('current', false, 'open')).toBe('open');
+    expect(stateWord('needs', false)).toBe('waits for you');
+    expect(stateWord('done', false)).toBe('done');
+  });
+
+  it('says an open pull request, a ready merge and a related open PR by their own words, never "in progress"', () => {
+    const related = (overrides: Partial<RelatedPrState>): RelatedPrState => ({
+      host: 'github.com', repo: 'acme/notify', number: 212, title: 'Add the booking event', url: 'https://github.com/acme/notify/pull/212',
+      state: 'OPEN', draft: false, base: 'main', approvals: 0, requiredApprovals: 1, approval: null, behindBy: 0, conflict: false, readAt: '', error: null,
+      ...overrides,
+    });
+    const graph = changeGraph({
+      detail: detail(), repos: repos(target('a', { pr: { number: 88, title: 'Show bookers', url: 'https://github.com/acme/a/pull/88', state: 'OPEN', draft: false, review: null, conflict: true } })),
+      report: report(reportRepo('a', { pr: pr() })),
+      related: { change: 'desk-412', prs: [related({})] },
+    });
+    const open = stateOf(graph, 'a', 'PR');
+    expect(open).toMatchObject({ state: 'current', running: false, word: 'open' });
+    expect(nodeTip(open)).toMatch(/^PR: open · /);
+    expect(nodeTip(open)).not.toContain('in progress');
+    const rel = graph.related[0]!;
+    expect(rel).toMatchObject({ state: 'current', word: 'open' });
+    expect(stateWord(rel.state, false, rel.word)).toBe('open');
+    const ready = stateOf(changeGraph({
+      detail: detail(), repos: repos(target('a')),
+      report: report(reportRepo('a', { pr: pr() })),
+    }), 'a', 'Merge');
+    expect(ready).toMatchObject({ state: 'current', running: false, word: 'ready' });
+    expect(nodeTip(ready)).toBe('Merge: ready');
   });
 });

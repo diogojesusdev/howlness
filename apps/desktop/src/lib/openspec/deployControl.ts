@@ -23,7 +23,7 @@ export function deployControlLabel(mode: DeployModeState): string {
 
 /** Its tooltip, naming the repo and what pressing does. */
 export function deployControlTip(name: string, mode: DeployModeState): string {
-  if (mode === 'push') return `${name} deploys on push: pushed work may need the K8S services re-linked once CI passes. Press to switch to a manual deploy.`;
+  if (mode === 'push') return `${name} deploys on push: pushed work may need the K8s services re-linked once CI passes. Press to switch to a manual deploy.`;
   if (mode === 'manual') return `Deploy ${name} manually: the GitHub Actions workflow and its inputs. Press to open the manual deploy.`;
   return `Choose how ${name} deploys: automatically on push, or configure a manual deploy workflow.`;
 }

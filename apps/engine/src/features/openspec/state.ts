@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { scopeStageSettingsFor, setScopeStageSettings, type BackendId, type DeployMode, type DeployWorkflowChoice, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
+import { canonicalStageName, scopeStageSettingsFor, setScopeStageSettings, type BackendId, type DeployMode, type DeployWorkflowChoice, type CustomStage, type OpenSpecScopeSettings, type OpenSpecSettings, type OpenSpecStageSettings, type RelatedPr, type RepoTarget, type Settings, type ShippedStageInfo } from '@howlness/protocol';
 import { paths } from '../../paths.js';
 import { readJson, writeJson } from '../../store.js';
 import { mergeStages, parseCustomStages, sanitizeCustomStages } from './custom.js';
@@ -113,11 +113,15 @@ export function sanitizeDeployModes(value: unknown): Record<string, DeployMode> 
   return out;
 }
 
-/** A string map whose keys are known stage names, cleaned of anything else. */
+/** A string map whose keys are known stage names, cleaned of anything else (a stage's old name counts for its current one). */
 const stringMap = (value: unknown, known: Set<string>): Record<string, string> => {
   const out: Record<string, string> = {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+  const entries = Object.entries(value as Record<string, unknown>);
+  const saved = new Set(entries.map(([key]) => key));
+  for (const [rawKey, item] of entries) {
+    const key = canonicalStageName(rawKey);
+    if (rawKey !== key && saved.has(key)) continue;
     if (typeof item === 'string' && known.has(key)) out[key] = item;
   }
   return out;
@@ -351,7 +355,7 @@ export class OpenSpecState {
     return mergeStages(custom, [], [SUMMARY_STAGE, ...shipped]);
   }
 
-  /** The shipped stages (SonarQube, Local env, Feature env) with their on/off state. */
+  /** The shipped stages (SonarQube, Local env, K8s env) with their on/off state. */
   shipped(_scopeId?: string): ShippedStageInfo[] {
     return shippedInfos({ shippedStages: sanitizeShipped(this.#global().shippedStages) }, this.library().map((stage) => stage.name));
   }

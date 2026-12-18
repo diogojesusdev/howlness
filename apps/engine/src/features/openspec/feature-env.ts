@@ -1,7 +1,7 @@
 import type { CustomStage } from '@howlness/protocol';
 
 /**
- * The "Feature env" stage (Phase 5.2, from MAI Workstation's `remoteEnv.js`):
+ * The "K8s env" stage (Phase 5.2, from MAI Workstation's `remoteEnv.js`):
  * a session that finds the change's feature-branch deployment in a
  * Kubernetes cluster and records it in env.json (`remote: true` services and
  * `type: "configmap"` links). The panel's fixed operation can switch these
@@ -13,7 +13,7 @@ import type { CustomStage } from '@howlness/protocol';
  * job each (see `remote-env.ts`).
  */
 
-export const FEATURE_ENV_STAGE = 'Feature env';
+export const K8S_ENV_STAGE = 'K8s env';
 export const KUBERNETES_MCP = 'kubernetes';
 
 export const RULES = 'Use the Kubernetes MCP tools (its default context and namespace unless I say otherwise). '
@@ -31,7 +31,7 @@ export const CLUSTER_LINK = '{"from":"<service that calls>","to":"<service that 
   + '"configmap":"<configmap name>","key":"<setting name>","value":"<value when linked>","unlinkValue":"<value when not linked: the value found in the cluster>",'
   + '"restart":"deployment/<name>","state":"linked or unlinked when known","current":"<value read now>","checkedAt":"<ISO date and time of the reading>"}';
 
-/** The rules every Feature env session follows, with the change's own name instead of the stage template's variables. */
+/** The rules every K8s env session follows, with the change's own name instead of the stage template's variables. */
 export const featureRules = (change: string, branch: string | null): string => RULES
   .replaceAll('{change}', change)
   .replaceAll('{branch}', branch || change);
@@ -39,7 +39,7 @@ export const featureRules = (change: string, branch: string | null): string => R
 /** The same rule for keeping env.json whole. */
 export const manifestRules = (envFolder: string): string => MANIFEST_RULES.replaceAll('{env folder}', envFolder);
 
-const FEATURE_ENV_TASK = 'Find the feature-branch deployment of {change} (branch {branch}) in the Kubernetes cluster and describe it in env.json, so the app can show it and its links. '
+const K8S_ENV_TASK = 'Find the feature-branch deployment of {change} (branch {branch}) in the Kubernetes cluster and describe it in env.json, so the app can show it and its links. '
   + 'The code is in {target repos}. The environment folder is {env folder}.\n'
   + `${RULES}\n`
   + 'This task only reads the cluster: change nothing in it. List the deployments, services and ingresses or routes of the feature. '
@@ -49,19 +49,19 @@ const FEATURE_ENV_TASK = 'Find the feature-branch deployment of {change} (branch
   + `A link whose caller runs in the cluster is a cluster setting: ${CLUSTER_LINK}, with "state" and "current" read now. Verify that the deployment consumes the named key. If the context, deployment, or two endpoint values are not known, say so rather than guessing. `
   + 'A link from a service that runs on this machine to a feature service is a file link as the Local env stage writes them ("file" is git-ignored or in {env folder}, '
   + '"value" is the feature service address, "unlinkValue" the shared test or development address it uses now).\n'
-  + 'Do not write check scripts or attempt to grant approval. To switch a cluster link, the user approves the exact target in the K8S Env panel, then clicks Link or Unlink there.\n'
+  + 'Do not write check scripts or attempt to grant approval. To switch a cluster link, the user approves the exact target in the K8s env panel, then clicks Link or Unlink there.\n'
   + 'Finish with a short table: each remote service with its address and whether it answers, and each link with the setting it changes and its current value. '
-  + 'Write one K8S env runbook per repo that has a feature deployment, as {env folder}/runbooks/<repo>.k8s.md (the repo\'s name with every character other than letters, digits, ".", "_" and "-" replaced by "-"; create the folder when needed): '
-  + 'its services and addresses in the cluster, how to check they are up, the ConfigMap settings that link it to other services and how to switch them (the user approves and clicks Link in the K8S Env tab). '
+  + 'Write one K8s env runbook per repo that has a feature deployment, as {env folder}/runbooks/<repo>.k8s.md (the repo\'s name with every character other than letters, digits, ".", "_" and "-" replaced by "-"; create the folder when needed): '
+  + 'its services and addresses in the cluster, how to check they are up, the ConfigMap settings that link it to other services and how to switch them (the user approves and clicks Link in the K8s env tab). '
   + 'Never put a secret in it. Do not touch the repo\'s Local env runbook (<repo>.local.md).';
 
-export const FEATURE_ENV_EXAMPLE: CustomStage = {
-  name: FEATURE_ENV_STAGE,
+export const K8S_ENV_EXAMPLE: CustomStage = {
+  name: K8S_ENV_STAGE,
   step: 'Apply',
-  words: ['feature-env'],
+  words: ['k8s-env'],
   own: null,
   preset: null,
-  task: FEATURE_ENV_TASK,
+  task: K8S_ENV_TASK,
   context: 'The code is in {target repos}. The feature deployment is described in {env folder}/env.json (remote services and cluster links). Read it first; '
     + 'discover cluster settings without changing them. Never touch production or a secret.',
   check: false,
