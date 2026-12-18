@@ -16,8 +16,8 @@ import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
-  changeGraph, engineNext, graphNextChoices, laneHue,
-  togglePick, laneOf, linkId, menuStagesOf, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
+  changeGraph, engineNext, graphNextChoices, laneHue, LINK_ENV_LABEL, linkStateWord,
+  togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
 } from './changeGraph';
 import { changeOf } from './changeOf';
@@ -239,7 +239,7 @@ function slotOf(id: string): string {
   if (lane) return lane.name;
   const named = graph.lanes.find((item) => repoId(item.name) === id);
   if (named) return named.name;
-  const linked = graph.lanes.find((item) => Object.values(item.linkIds).some((ids) => ids.includes(id)));
+  const linked = graph.lanes.find((item) => item.links.some((link) => link.id === id));
   if (linked) return linked.name;
   if (graph.start.some((item) => item.id === id) || graph.end.some((item) => item.id === id)) return 'trunk';
   return 'other';
@@ -271,6 +271,8 @@ type Zoom = {
   hue: string;
   label: string;
   state: GraphState;
+  /** The one-word state under the header: a link reads linked / not linked / unknown. */
+  word: string;
   running: boolean;
   text: string;
   actions: GraphAction[];
@@ -284,20 +286,24 @@ function zoomOf(id: string): Zoom | null {
   const node = nodeById(graph, id);
   if (node) {
     const lane = laneOf(graph, id);
-    const step = node.id.slice(node.id.indexOf(':') + 1);
-    const code = (show: 'env' | 'pr') => (lane ? { code: { part: 'repo' as const, repo: lane.name, show } } : 'none' as const);
+    const step = node.linkEnv ? 'Link' : node.id.slice(node.id.indexOf(':') + 1);
+    const code = (show: 'env' | 'pr', links?: Array<LocalEnvStatus['links'][number]['id']>) => (lane ? { code: { part: 'repo' as const, repo: lane.name, show, ...(links ? { links } : {}) } } : 'none' as const);
+    // A Link dot opens only its own environment's rows, which already name each target and its state: no prose repeats them.
+    const linkIds = node.linkEnv && lane ? graph.lanes[lane.index]!.linkIds[node.linkEnv] : [];
     // A step's detail adds what its dot does not: Push (the unpushed commits, the action) draws nothing under its text,
     // since the repo's line and its buttons are already the lane box the panel hangs under.
     const body: Zoom['body'] = id === 'trunk:Propose' ? 'propose'
       : id === 'trunk:Review' ? 'review'
         : step === 'Apply' ? 'apply'
           : step === 'Commit' ? 'commit'
-            : step === 'Link' ? code('env')
+            : step === 'Link' ? (linkIds.length ? code('env', linkIds) : 'none')
               : step === 'PR' ? code('pr')
                 : 'none';
     return {
-      id, where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE, label: node.label, state: node.state, running: node.running,
-      text: node.detail, actions: node.actions, step: menuStepOf(id), body, lane: lane?.name ?? null,
+      id, where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE,
+      label: node.linkEnv ? `${node.label} link` : node.label, state: node.state, running: node.running,
+      word: node.word ?? STATE_WORD[node.state],
+      text: node.linkEnv && linkIds.length ? '' : node.detail, actions: node.actions, step: menuStepOf(id), body, lane: lane?.name ?? null,
     };
   }
   const laneIndex = graph.lanes.findIndex((lane) => repoId(lane.name) === id);
@@ -305,28 +311,33 @@ function zoomOf(id: string): Zoom | null {
     const lane = graph.lanes[laneIndex]!;
     const current = lane.nodes.find((item) => item.state !== 'done' && item.state !== 'todo') ?? null;
     const ahead = lane.nodes.find((item) => item.state === 'todo') ?? null;
+    const state = current?.state ?? (ahead ? 'current' : 'done') as GraphState;
     return {
-      id, where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state: current?.state ?? (ahead ? 'current' : 'done'), running: false,
+      id, where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state, running: false, word: STATE_WORD[state],
       text: current ? `Now at ${current.label}: ${current.detail}` : ahead ? `Next on this branch: ${ahead.label}. ${ahead.detail}` : 'Every step of this branch is done.',
       actions: [], step: null,
       body: { code: { part: 'repo', repo: lane.name, show: 'rest' } }, lane: lane.name,
     };
   }
   for (const [index, lane] of graph.lanes.entries()) {
-    for (const [to, ids] of Object.entries(lane.linkIds)) {
-      if (linkId(lane.name, to) !== id) continue;
+    for (const link of lane.links) {
+      if (link.id !== id) continue;
       return {
-        id, where: `${repoLabel(lane.name)} → ${repoLabel(to)}`, hue: laneHue(index), label: 'Link', state: 'done', running: false,
-        text: `${lane.name} calls ${to} on this computer. Unlinking puts the setting back to what it was.`, actions: [], step: null,
-        body: { code: { part: 'repo', repo: lane.name, show: 'env', links: ids } }, lane: lane.name,
+        id, where: `${repoLabel(lane.name)} → ${repoLabel(link.to)}`, hue: laneHue(index),
+        label: `${LINK_ENV_LABEL[link.env]} link`, state: link.state, running: false, word: linkStateWord(link.state),
+        text: link.env === 'k8s'
+          ? 'Calls the feature deployment in the cluster. Linking writes the ConfigMap key and restarts the approved deployment; unlinking restores the recorded value.'
+          : 'Calls the local service on this computer. Unlinking writes the setting back; restart the service to read it.',
+        actions: [], step: null,
+        body: { code: { part: 'repo', repo: lane.name, show: 'env', links: link.ids } }, lane: lane.name,
       };
     }
   }
   const pr = graph.related.find((item) => item.id === id);
-  if (pr) return { id, where: pr.label, hue: 'var(--muted)', label: 'Related PR', state: pr.state, running: false, text: pr.detail, actions: [{ kind: 'url', url: pr.url, label: 'Open on GitHub' }], step: null, body: 'related', lane: null };
+  if (pr) return { id, where: pr.label, hue: 'var(--muted)', label: 'Related PR', state: pr.state, running: false, word: STATE_WORD[pr.state], text: pr.detail, actions: [{ kind: 'url', url: pr.url, label: 'Open on GitHub' }], step: null, body: 'related', lane: null };
   if (id === TRACK_ID) {
     return {
-      id, where: 'Change', hue: TRUNK_HUE, label: 'Related PRs', state: 'todo', running: false,
+      id, where: 'Change', hue: TRUNK_HUE, label: 'Related PRs', state: 'todo', running: false, word: STATE_WORD.todo,
       text: 'Pull requests of other repos this change waits for (a library or an API that must merge first). Sync waits for them too.',
       actions: [], step: null, body: 'related', lane: null,
     };
@@ -603,7 +614,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           </span>
           <span class="ws-rail-text">
             <strong class="ws-stage-name"><span class="cg-where" style:color={z.hue}>{z.where}</span> {z.label}</strong>
-            <span class="ws-stage-sub">{STATE_WORD[z.state]}</span>
+            <span class="ws-stage-sub">{z.word}</span>
           </span>
           {#if z.id === 'trunk:Propose' && questions.length > 0}
             <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}

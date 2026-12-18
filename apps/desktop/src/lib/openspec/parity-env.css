@@ -10,6 +10,8 @@
 .os-env-link > .os-env-name { flex: 1 1 120px; }
 /* A link's name with where it points, in parentheses, right after it. */
 .os-env-linkname { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; flex: 1 1 120px; min-width: 0; }
+/* The graph's Link detail already names the repo above: its rows keep each target on one line before the controls push it to two. */
+.os-env-quiet .os-env-linkname { flex: 1 1 auto; }
 .os-env-link > .ws-btn-tiny { margin-left: auto; }
 .os-env-link > .ws-btn-tiny.os-env-retry { margin-left: -2px; padding: 1px 3px; }
 .os-env-port { font: 11px var(--mono); color: var(--faint); }

@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
-import { laneHue, linkId, nodeTip, repoId, REPO_STEPS, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
+import { laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode, type GraphState, type LinkEnv } from './changeGraph';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -80,6 +80,10 @@ const PLAIN_BAND_ABOVE = 27;
 const STEPS = REPO_STEPS.length;
 /** The Link column: links between branches are drawn beside it. */
 const REPO_LINK = REPO_STEPS.indexOf('Link');
+/** The Link column's two dots stack around the branch line: Local above it, K8S below it. */
+const LINK_DOT: Record<LinkEnv, number> = { local: -8, k8s: 8 };
+/** Extra room before the Link column: its two labels sit beside their dots, clear of the lines drawn after it. */
+const LINK_W = 18;
 /** Branches leave the trunk (and rise back into it) this far apart, for up to this many of them. */
 const BUS = 4;
 const BUS_MAX = 3;
@@ -88,7 +92,7 @@ const bus = $derived(BUS * Math.min(Math.max(graph.lanes.length - 1, 0), BUS_MAX
 /** From the last dot to Sync: room for each branch's rounded turn up, beside the one before it. */
 const toSync = $derived(16 + bus);
 const gap = $derived.by(() => {
-  const fixed = 2 * PAD + START_MIN + END_MIN + bus + ELBOW + toSync;
+  const fixed = 2 * PAD + START_MIN + END_MIN + bus + ELBOW + toSync + LINK_W;
   return Math.max(MIN_GAP, Math.min(MAX_GAP, Math.floor((width - fixed) / (STEPS - 1))));
 });
 const x = $derived.by(() => {
@@ -97,7 +101,8 @@ const x = $derived.by(() => {
   const first = review + bus + ELBOW;
   // The repo's name is written above its branch, from just before its first dot.
   const name = first - 6;
-  const dots = Array.from({ length: STEPS }, (_, index) => first + index * gap);
+  // The Link column and the columns after it move right by LINK_W, so the stacked dots have room for their labels.
+  const dots = Array.from({ length: STEPS }, (_, index) => first + index * gap + (index >= REPO_LINK ? LINK_W : 0));
   // Sync sits just past the last column, so the branches rise into it beside the Merge dots, not through them.
   const sync = dots[STEPS - 1]! + toSync;
   const archive = sync + Math.max(END_MIN, Math.round(gap * 0.85));
@@ -171,7 +176,7 @@ const selectedLane = $derived.by(() => {
   return graph.lanes.findIndex((lane) =>
     selected.has(repoId(lane.name))
     || lane.nodes.some((item) => selected.has(item.id))
-    || lane.linkedTo.some((target) => selected.has(linkId(lane.name, target))));
+    || lane.links.some((link) => selected.has(link.id)));
 });
 /** The bottom of a lane's band: its steps, the env rows above them, and the detail it has open. */
 const laneBottom = (index: number): number => laneY(index) + BAND_BELOW + extraOf(index);
@@ -191,13 +196,21 @@ const trunkDone = $derived(graph.start.every((item) => item.state === 'done'));
 
 /** The links between branches, each on its own vertical beside the Link column. */
 const links = $derived.by(() => {
-  const out: Array<{ id: string; tip: string; x: number; from: number; to: number }> = [];
+  const out: Array<{ id: string; tip: string; state: GraphState; x: number; from: number; to: number }> = [];
   const linkX = x.dots[REPO_LINK]!;
   graph.lanes.forEach((lane, index) => {
-    for (const target of lane.linkedTo) {
-      const other = graph.lanes.findIndex((item) => item.name === target);
+    for (const link of lane.links) {
+      const other = graph.lanes.findIndex((item) => item.name === link.to);
       if (other < 0) continue;
-      out.push({ id: linkId(lane.name, target), tip: `${laneLabel(lane.name)} → ${laneLabel(target)}: linked`, x: linkX + 12 + out.length * 6, from: laneY(index), to: laneY(other) });
+      const offset = LINK_DOT[link.env];
+      out.push({
+        id: link.id,
+        tip: `${laneLabel(lane.name)} → ${laneLabel(link.to)} · ${LINK_ENV_LABEL[link.env]}: ${linkStateWord(link.state)}`,
+        state: link.state,
+        x: linkX + 10 + out.length * 6,
+        from: laneY(index) + offset,
+        to: laneY(other) + offset,
+      });
     }
   });
   return out;
@@ -211,7 +224,17 @@ const placed = $derived.by(() => {
     { node: graph.end[0]!, cx: x.sync, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
     { node: graph.end[1]!, cx: x.archive, cy: TRUNK_Y, above: true, hue: TRUNK_HUE, group: 'trunk' },
   ];
-  graph.lanes.forEach((lane, index) => lane.nodes.forEach((item, step) => out.push({ node: item, cx: x.dots[step]!, cy: laneY(index), above: false, hue: hue(index), group: lane.name })));
+  // A lane's two Link dots sit in the one Link column, stacked around the branch line.
+  const columnOf = (item: GraphNode): number => (item.linkEnv ? REPO_LINK : REPO_STEPS.indexOf(item.label as (typeof REPO_STEPS)[number]));
+  graph.lanes.forEach((lane, index) => {
+    const y = laneY(index);
+    for (const item of lane.nodes) {
+      out.push({
+        node: item, cx: x.dots[columnOf(item)]!, cy: item.linkEnv ? y + LINK_DOT[item.linkEnv] : y,
+        above: false, hue: hue(index), group: lane.name,
+      });
+    }
+  });
   return out;
 });
 
@@ -272,9 +295,9 @@ const tipOf = nodeTip;
         <circle class={`cg-dot ${pr.state}`} class:selected={on} cx={x.dots[PR]} cy={y} r={on ? 6.5 : pr.state === 'current' ? 5 : 4.5} style:--hue="var(--muted)" />
       {/each}
       {#each links as link (link.id)}
-        <path class="cg-link" d={`M${link.x} ${link.from}V${link.to}`} />
-        <circle class="cg-link-end" cx={link.x} cy={link.from} r="2.5" />
-        <circle class="cg-link-end" cx={link.x} cy={link.to} r="2.5" />
+        <path class={`cg-link ${link.state}`} d={`M${link.x} ${link.from}V${link.to}`} />
+        <circle class={`cg-link-end ${link.state}`} cx={link.x} cy={link.from} r="2.5" />
+        <circle class={`cg-link-end ${link.state}`} cx={link.x} cy={link.to} r="2.5" />
         {#if selected.has(link.id)}<rect class="cg-sel" x={link.x - 5} y={Math.min(link.from, link.to) - 5} width="10" height={Math.abs(link.to - link.from) + 10} />{/if}
       {/each}
       {#if point}<path class="cg-guide" d={`M${point.x} ${point.y}V${height}`} />{/if}
@@ -302,8 +325,8 @@ const tipOf = nodeTip;
       {/if}
     {/each}
     {#each links as link (link.id)}
-      <button type="button" class="cg-link-hit" aria-pressed={selected.has(link.id)} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to unlink.`}
-        style:left={`${link.x - 5}px`} style:top={`${Math.min(link.from, link.to) + 6}px`} style:height={`${Math.abs(link.to - link.from) - 12}px`} onclick={() => onPick(link.id)}></button>
+      <button type="button" class="cg-link-hit" aria-pressed={selected.has(link.id)} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to link or unlink.`}
+        style:left={`${link.x - 3}px`} style:top={`${Math.min(link.from, link.to) + 6}px`} style:height={`${Math.abs(link.to - link.from) - 12}px`} onclick={() => onPick(link.id)}></button>
     {/each}
     {#each graph.related as pr, index (pr.id)}
       {@const y = relatedY(index)}
@@ -323,16 +346,29 @@ const tipOf = nodeTip;
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
-      <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above}
-        class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
-        aria-pressed={selected.has(item.node.id)}
-        style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
-        style:top={`${item.above ? item.cy - 21 : item.cy - 20}px`} style:width={`${span}px`}
-        aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}
-        onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
-        onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
-        <span class="cg-label">{item.node.label}</span>
-      </button>
+      {#if item.node.linkEnv}
+        <!-- A Link dot: one of the two stacked in the Link column, its label right-aligned beside it, the dot itself on the column. -->
+        <button type="button" class={`cg-step cg-split ${item.node.state}`}
+          class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
+          aria-pressed={selected.has(item.node.id)}
+          style:left={`${item.cx - gap / 2 - LINK_W}px`} style:top={`${item.cy - 8}px`} style:width={`${gap + LINK_W}px`} style:height="16px" style:padding={`0 ${gap / 2 + 8}px 0 0`}
+          aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}
+          onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
+          onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
+          <span class="cg-label">{item.node.label}</span>
+        </button>
+      {:else}
+        <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above}
+          class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
+          aria-pressed={selected.has(item.node.id)}
+          style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
+          style:top={`${item.above ? item.cy - 21 : item.cy - 20}px`} style:width={`${span}px`}
+          aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}
+          onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
+          onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
+          <span class="cg-label">{item.node.label}</span>
+        </button>
+      {/if}
       {#if item.node.badge}
         {@const badge = item.node.badge}
         <!-- Centred above the dot, 2px clear of it and inside the step's hit area (which reaches up to it): the label is under the dot, the repo's line higher up. -->
@@ -368,8 +404,13 @@ const tipOf = nodeTip;
   /* A repo's band is a little lift off the panel with its own hue at the edges: a group, not another control. */
   .cg-lane-band { position: absolute; pointer-events: none; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--lane-hue) 26%, var(--border)); border-left: 2px solid color-mix(in srgb, var(--lane-hue) 72%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 6%, var(--surface)); }
   .cg-lane-band.on { border-color: color-mix(in srgb, var(--lane-hue) 45%, var(--border)); border-left-color: color-mix(in srgb, var(--lane-hue) 88%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
-  .cg-link { fill: none; stroke: var(--info); stroke-width: 1.5; stroke-dasharray: 2 3; }
-  .cg-link-end { fill: var(--info); }
+  /* A drawn link carries its own state: solid green linked, dashed muted not linked, dashed amber state unknown. */
+  .cg-link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  .cg-link.done { stroke: var(--ok); stroke-dasharray: none; }
+  .cg-link.current { stroke: var(--warn); }
+  .cg-link-end { fill: var(--muted); }
+  .cg-link-end.done { fill: var(--ok); }
+  .cg-link-end.current { fill: var(--warn); }
   .cg-dot { fill: var(--bg); stroke: var(--border-strong); stroke-width: 1.5; }
   .cg-dot.done { fill: var(--hue); stroke: var(--hue); }
   .cg-dot.current { stroke: var(--accent); stroke-width: 2; }
@@ -408,12 +449,16 @@ const tipOf = nodeTip;
   .cg-track { position: absolute; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; cursor: pointer; }
   .cg-track:hover { color: var(--text); }
   /* The line between two linked branches: a thin target over it. */
-  .cg-link-hit { position: absolute; width: 10px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  /* 6px wide, 6px apart: two neighbouring lines' targets never cover each other. */
+  .cg-link-hit { position: absolute; width: 6px; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .cg-lane:focus-visible, .cg-track:focus-visible, .cg-link-hit:focus-visible { outline: 1px solid var(--primary); }
   /* A step is its dot, badge and label: one button. The label stays under the dot and the badge sits inside the hit area. */
   /* The padding keeps the label at the same height while the box reaches up over the badge above the dot. */
   .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 36px; padding: 29px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   .cg-step.above { height: 30px; padding: 0; }
+  /* The Link column's two dots (Local over K8S) carry their labels beside them, right-aligned against the dot. */
+  .cg-step.cg-split { flex-direction: row; justify-content: flex-end; align-items: center; min-height: 0; }
+  .cg-step.cg-split .cg-label { max-width: none; padding: 0; white-space: nowrap; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   /* A label may reach a little into its neighbours' room (their names are shorter) before it is cut. */
   .cg-label { max-width: calc(100% + 8px); text-align: center; font-size: 0.5625rem; line-height: 12px; padding: 0 1px; }
@@ -434,7 +479,8 @@ const tipOf = nodeTip;
   /* The trunk's own detail: same quiet box, its edge in the trunk's accent, spanning the drawing under its dots. */
   /* The page background hides the trunk's guide line where the detail sits (the panel is no longer opaque like the old one). */
   .cg-trunk-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; background: var(--bg); border-left: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); }
-  .cg-lane-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); }
+  /* Its surface matches the picked band's, so the link lines drawn between lanes never show through the detail's rows. */
+  .cg-lane-detail { position: absolute; box-sizing: border-box; max-height: 214px; overflow-y: auto; overflow-x: hidden; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
   .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
   .cg-badge.error { color: var(--error-bright); }

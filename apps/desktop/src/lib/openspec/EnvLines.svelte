@@ -25,7 +25,7 @@ import { shortEnvName } from './repoGroups';
  * the services used to sit inline on the repo's own line, where a repo with two
  * of them turned that line into a strip of eight glyphs.
  */
-let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all', repo = null, shown = '', quiet = false }: {
+let { env, group: all, featureEnv = null, named = false, nameServices = false, mode = null, shortNames = new Map<string, string>(), part = 'all', repo = null, shown = '', quiet = false, targetsOnly = false }: {
   env: ChangeEnv;
   group: EnvGroup;
   featureEnv?: StageAction | null;
@@ -46,6 +46,8 @@ let { env, group: all, featureEnv = null, named = false, nameServices = false, m
   /** Only this environment's rows ('local' or 'feature'); null shows both. */
   mode?: 'local' | 'feature' | null;
   shortNames?: ReadonlyMap<string, string>;
+  /** A detail that already names the calling repo: each link row names only its target, not `from → to`. */
+  targetsOnly?: boolean;
 } = $props();
 
 const remoteNames = $derived(new Set(all.services.filter((service) => service.remote).map((service) => service.name)));
@@ -193,7 +195,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
 {/snippet}
 
 {#if (part !== 'links' && group.services.length) || (part !== 'services' && rows.length)}
-  <ul class="os-env-list os-repo-env" aria-label={named ? 'Other services' : 'Environment'}>
+  <ul class="os-env-list os-repo-env" class:os-env-quiet={quiet} aria-label={named ? 'Other services' : 'Environment'}>
     {#if part !== 'links'}
     {#each group.services as service (service.name)}
       {@const live = envServiceLive(service)}
@@ -256,7 +258,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
     {/each}
     {/if}
     {#if part !== 'services'}
-      {#each loose as row (row.kind === 'choice' ? row.id : row.link.id)}{@render linkRow(row, false)}{/each}
+      {#each loose as row (row.kind === 'choice' ? row.id : row.link.id)}{@render linkRow(row, targetsOnly)}{/each}
     {/if}
   </ul>
 {/if}

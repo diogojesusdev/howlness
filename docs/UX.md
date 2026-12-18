@@ -115,6 +115,11 @@ the thing being read get emphasis.
   that row again: the repo's name and its buttons are on the lane box above, and the detail holds only what the box
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it
   twice": repeating the row costs height and reads as a second, separate repo.
+- **A repo's Link step is one dot per environment, and its detail names each thing once.** In OpenSpec Overview the
+  Link column stacks a Local dot over a K8S dot, each with its own state word (linked / not linked / unknown), tooltip
+  and drawn line to the matching dot of the linked lane (solid green linked, dashed muted not linked, amber unknown).
+  Picking one shows only that environment's link rows, naming each target once and keeping its actions, live and
+  cluster result; an environment with no link says so in one sentence instead of repeating what a row already says.
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec

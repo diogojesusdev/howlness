@@ -56,7 +56,9 @@ const stateOf = (graph: ReturnType<typeof changeGraph>, lane: string, step: stri
 describe('changeGraph', () => {
   it('gives every repo the same steps, dots for what has not happened included', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')) });
-    expect(graph.lanes.map((lane) => lane.nodes.map((item) => item.label))).toEqual([[...REPO_STEPS], [...REPO_STEPS]]);
+    // The Link column holds two dots (Local over K8S) in place of the one Link step.
+    const steps = ['Apply', 'Specs update', 'Commit', 'Push', 'PR', 'CI', 'Local', 'K8S', 'Merge'];
+    expect(graph.lanes.map((lane) => lane.nodes.map((item) => item.label))).toEqual([steps, steps]);
     expect(REPO_STEPS).toEqual(['Apply', 'Specs update', 'Commit', 'Push', 'PR', 'CI', 'Link', 'Merge']);
     expect(stateOf(graph, 'desk-web', 'Merge').state).toBe('todo');
     expect(graph.start.map((item) => item.label)).toEqual(['Propose', 'Review']);
@@ -279,18 +281,46 @@ describe('changeGraph', () => {
     expect(graph.end[0]!.detail).toContain('Waits for a to merge');
   });
 
-  it('links a repo to the repo of the service it calls', () => {
-    const service = (name: string) => ({ name, repo: null, remote: false, port: null, url: '', status: 'up', detail: '', canStart: false, canStop: false, startCommand: null, stopCommand: null });
+  it('links a repo to the repo of the service it calls, one line per environment', () => {
+    const service = (name: string, remote = false) => ({ name, repo: null, remote, port: remote ? null : 8081, url: '', status: 'up', detail: '', canStart: false, canStop: false, startCommand: null, stopCommand: null });
+    const base = { setting: '', key: 'API', value: '', unlinkValue: null, file: null, repo: null, detail: '', canToggle: true, canUnlink: true, namespace: null, configmap: null, checkedAt: null, auto: false, hasCheck: false, checkFailed: false };
     const env = {
-      services: [service('desk-api'), service('desk-web')],
-      links: [{ id: 0, type: 'file', from: 'desk-web', to: 'desk-api', setting: '', key: 'API', value: '', unlinkValue: null, file: null, repo: null, status: 'linked', detail: '', canToggle: true, canUnlink: true, toRemote: false, namespace: null, configmap: null, checkedAt: null, auto: false, hasCheck: false, checkFailed: false }],
+      services: [service('desk-api'), service('desk-api-ft-127'), service('desk-web')],
+      links: [
+        { ...base, id: 0, type: 'file', from: 'desk-web', to: 'desk-api', status: 'linked', toRemote: false },
+        { ...base, id: 1, type: 'configmap', from: 'desk-web', to: 'desk-api-ft-127', status: 'unlinked', toRemote: true },
+      ],
     } as unknown as LocalEnvStatus;
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), env });
-    expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.linkedTo).toEqual(['desk-api']);
-    expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.linkIds).toEqual({ 'desk-api': [0] });
-    expect(linkId('desk-web', 'desk-api')).toBe('link:desk-web>desk-api');
-    expect(stateOf(graph, 'desk-web', 'Link').state).toBe('done');
-    expect(stateOf(graph, 'desk-api', 'Link').state).toBe('todo');
+    const web = graph.lanes.find((lane) => lane.name === 'desk-web')!;
+    // The drawn lines split by environment: local to local, k8s to k8s, each with its own state and id.
+    expect(web.links).toEqual([
+      { id: 'link:desk-web>desk-api:local', from: 'desk-web', to: 'desk-api', env: 'local', ids: [0], state: 'done' },
+      { id: 'link:desk-web>desk-api:k8s', from: 'desk-web', to: 'desk-api', env: 'k8s', ids: [1], state: 'todo' },
+    ]);
+    expect(linkId('desk-web', 'desk-api', 'local')).toBe('link:desk-web>desk-api:local');
+    // Each Link dot reads its own environment: the local link is done even though the cluster one is not linked.
+    expect(web.linkIds).toEqual({ local: [0], k8s: [1] });
+    expect(stateOf(graph, 'desk-web', 'Local')).toMatchObject({ state: 'done', word: 'linked', linkEnv: 'local' });
+    expect(stateOf(graph, 'desk-web', 'K8S')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s' });
+    expect(nodeTip(stateOf(graph, 'desk-web', 'K8S'))).toBe('K8S link: not linked');
+    // The repo it calls has no link of its own: both of its dots stay to do.
+    expect(stateOf(graph, 'desk-api', 'Local').state).toBe('todo');
+    expect(stateOf(graph, 'desk-api', 'K8S').state).toBe('todo');
+    expect(stateOf(graph, 'desk-api', 'Local').detail).toBe('No local link of this repo.');
+  });
+
+  it('marks a link the app could not read as unknown, and a repo with no link of an environment as not linked', () => {
+    const service = (name: string, remote = false) => ({ name, repo: null, remote, port: null, url: '', status: 'up', detail: '', canStart: false, canStop: false, startCommand: null, stopCommand: null });
+    const base = { setting: '', key: 'API', value: '', unlinkValue: null, file: null, repo: null, detail: '', canToggle: true, canUnlink: true, namespace: null, configmap: null, checkedAt: null, auto: false, hasCheck: false, checkFailed: false };
+    const env = {
+      services: [service('desk-api'), service('desk-web')],
+      links: [{ ...base, id: 0, type: 'file', from: 'desk-web', to: 'desk-api', status: 'unknown', toRemote: false }],
+    } as unknown as LocalEnvStatus;
+    const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), env });
+    expect(stateOf(graph, 'desk-web', 'Local')).toMatchObject({ state: 'current', word: 'unknown' });
+    expect(stateOf(graph, 'desk-web', 'K8S')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8S link of this repo.' });
+    expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.links[0]).toMatchObject({ state: 'current' });
   });
 });
 
@@ -457,7 +487,8 @@ describe('the actions that run once for the whole change', () => {
     expect(stateOf(graph, 'a', 'Push').actions.every((action) => action.scope !== 'change')).toBe(true);
     expect(stateOf(graph, 'a', 'PR').actions.filter((action) => action.scope === 'change').map((action) => action.label)).toEqual(['Start Open PR']);
     expect(stateOf(graph, 'a', 'CI').actions).toEqual([]);
-    expect(stateOf(graph, 'a', 'Link').actions.every((action) => action.scope !== 'change')).toBe(true);
+    expect(stateOf(graph, 'a', 'Local').actions.every((action) => action.scope !== 'change')).toBe(true);
+    expect(stateOf(graph, 'a', 'K8S').actions.every((action) => action.scope !== 'change')).toBe(true);
     // The panel entry keeps the mark, so the button can show it.
     const panel = stepPanelActions(detail(), 'Apply', stateOf(graph, 'a', 'Apply').actions, null, [], menuStagesOf('a:Apply'));
     expect(panel[0]).toMatchObject({ scope: 'change' });

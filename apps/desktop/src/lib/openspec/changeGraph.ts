@@ -6,6 +6,7 @@ import type {
   CheckState,
   ChecksReport,
   Invalidation,
+  LocalEnvLink,
   LocalEnvStatus,
   NextAction,
   OpenSpecStep,
@@ -92,16 +93,48 @@ export interface GraphNode {
   actions: GraphAction[];
   /** The code checks nested in this step (Apply only), in the order they run. */
   checks: GraphCheck[];
+  /** The environment of a Link dot (the Link column stacks Local over K8S): both carry their own state and line. */
+  linkEnv?: LinkEnv;
+  /** The state word when the generic one does not fit (a Link dot reads linked / not linked / unknown). */
+  word?: string;
+}
+
+/** The environment a link writes: the app's Local env (a file on this computer) or the K8S env (a cluster ConfigMap). */
+export type LinkEnv = 'local' | 'k8s';
+/** Local first, K8S second: the order the two Link dots stack in. */
+export const LINK_ENV_ORDER: readonly LinkEnv[] = ['local', 'k8s'];
+export const LINK_ENV_LABEL: Record<LinkEnv, string> = { local: 'Local', k8s: 'K8S' };
+
+/** Which environment a link belongs to: a cluster setting (or a remote feature service) is K8S, everything else local. */
+export const linkEnv = (link: Pick<LocalEnvLink, 'type' | 'toRemote'>): LinkEnv => (link.type === 'configmap' || link.toRemote ? 'k8s' : 'local');
+
+/** The word a Link dot's state reads as (linked / not linked / unknown) in tooltips and the step panel. */
+export const LINK_WORD: Record<GraphState, string> = {
+  done: 'linked', current: 'unknown', stale: 'unknown', failed: 'not linked', needs: 'not linked', todo: 'not linked',
+};
+export const linkStateWord = (state: GraphState): string => LINK_WORD[state];
+
+/** One line drawn between two branches: the links that reach one lane's environment from another lane. */
+export interface GraphLink {
+  /** `link:<from>><to>:<env>`: the line's own pick id. */
+  id: string;
+  from: string;
+  to: string;
+  env: LinkEnv;
+  /** The env links (by id) that stand for this line. */
+  ids: Array<LocalEnvStatus['links'][number]['id']>;
+  /** done when every link of it is linked, current when one could not be read, todo when one is not linked. */
+  state: GraphState;
 }
 
 export interface GraphLane {
   /** The repo's name, as the change's repos give it. */
   name: string;
   nodes: GraphNode[];
-  /** Lanes (by name) a service of this repo is linked to. */
-  linkedTo: string[];
-  /** Per lane it is linked to, the env links (by id) that go there: the drawn line between the two branches. */
-  linkIds: Record<string, Array<LocalEnvStatus['links'][number]['id']>>;
+  /** The drawn links to other lanes, one per target lane and environment (local ↔ local, k8s ↔ k8s). */
+  links: GraphLink[];
+  /** Per environment, the env links (by id) that start from this repo's services: the rows of its two Link dots. */
+  linkIds: Record<LinkEnv, Array<LocalEnvStatus['links'][number]['id']>>;
 }
 
 /**
@@ -396,17 +429,27 @@ function ciNode(lane: string, repo: ReportRepo | null): GraphNode {
   return node(id, 'CI', 'done', 'Every check passes.', url);
 }
 
-function linkNode(lane: string, links: GraphLinks): GraphNode {
-  const id = `${lane}:Link`;
-  const own = links.from.get(lane) ?? [];
+/** The state of an environment's links for one lane: every one linked is done, any unreadable is current, else todo. */
+const linkStateOf = (links: readonly LocalEnvLink[]): GraphState => {
+  if (!links.length) return 'todo';
+  if (links.every((link) => link.status === 'linked')) return 'done';
+  if (links.some((link) => link.status === 'unknown')) return 'current';
+  return 'todo';
+};
+
+/** One Link dot: the lane's links of one environment (the Link column stacks Local over K8S, each with its own state). */
+function linkNode(lane: string, env: LinkEnv, own: readonly LocalEnvLink[]): GraphNode {
+  const id = `${lane}:Link:${env}`;
+  const label = LINK_ENV_LABEL[env];
   // Linking and unlinking are the env rows of the picked step (and of the drawn line), not buttons of the dot.
   const show: GraphAction[] = [];
-  if (!own.length) return node(id, 'Link', 'todo', 'No service of this repo is linked to another one.', show);
-  const linked = own.filter((link) => link.status === 'linked');
+  const extra = { linkEnv: env, word: linkStateWord(linkStateOf(own)) };
+  if (!own.length) return node(id, label, 'todo', `No ${env === 'local' ? 'local' : 'K8S'} link of this repo.`, show, extra);
+  const state = linkStateOf(own);
   const names = own.map((link) => `${link.from} → ${link.to}`).join(', ');
-  if (linked.length === own.length) return node(id, 'Link', 'done', `Linked: ${names}.`, show);
-  if (own.some((link) => link.status === 'unknown')) return node(id, 'Link', 'current', `Could not read every link: ${names}.`, show);
-  return node(id, 'Link', 'todo', `Not linked: ${own.filter((link) => link.status !== 'linked').map((link) => `${link.from} → ${link.to}`).join(', ')}.`, show);
+  if (state === 'done') return node(id, label, 'done', `Linked: ${names}.`, show, extra);
+  if (state === 'current') return node(id, label, 'current', `Could not read every link: ${names}.`, show, extra);
+  return node(id, label, 'todo', `Not linked: ${own.filter((link) => link.status !== 'linked').map((link) => `${link.from} → ${link.to}`).join(', ')}.`, show, extra);
 }
 
 /**
@@ -498,30 +541,43 @@ function mergeNode(lane: string, target: TargetRepo | null, repo: ReportRepo | n
 }
 
 interface GraphLinks {
-  /** Per lane, the links that start from one of its services. */
-  from: Map<string, LocalEnvStatus['links']>;
-  /** Per lane, the lanes its links go to, with the links that go there. */
-  to: Map<string, Record<string, Array<LocalEnvStatus['links'][number]['id']>>>;
+  /** Per lane, the links that start from one of its services (all environments). */
+  own: Map<string, LocalEnvLink[]>;
+  /** Per lane, the links to another lane: one entry per target lane and environment (local ↔ local, k8s ↔ k8s). */
+  between: Map<string, GraphLink[]>;
 }
 
 function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined): GraphLinks {
-  const from = new Map<string, LocalEnvStatus['links']>();
-  const to: GraphLinks['to'] = new Map();
-  if (!env) return { from, to };
+  const own = new Map<string, LocalEnvLink[]>();
+  const between = new Map<string, GraphLink[]>();
+  if (!env) return { own, between };
   const groups = groupEnv(targets, env.services, env.links);
   for (const [name, group] of groups.byRepo) {
     const links = group.links.filter((link) => !link.auto);
     if (!links.length) continue;
-    from.set(name, links);
-    const targetsOf: Record<string, Array<LocalEnvStatus['links'][number]['id']>> = {};
+    own.set(name, links);
+    // Per target lane, its links split by environment: each becomes its own line to the matching dot of that lane.
+    const to = new Map<string, Map<LinkEnv, LocalEnvLink[]>>();
     for (const link of links) {
       const service = env.services.find((item) => item.name.toLowerCase() === link.to.toLowerCase());
       const target = service ? repoOfService(service, targets) : repoOfService({ name: link.to, repo: null }, targets);
-      if (target && target.name !== name) (targetsOf[target.name] ??= []).push(link.id);
+      if (!target || target.name === name) continue;
+      const byEnv = to.get(target.name) ?? new Map<LinkEnv, LocalEnvLink[]>();
+      to.set(target.name, byEnv);
+      const key = linkEnv(link);
+      byEnv.set(key, [...(byEnv.get(key) ?? []), link]);
     }
-    to.set(name, targetsOf);
+    const lines: GraphLink[] = [];
+    for (const [target, byEnv] of to) {
+      for (const key of LINK_ENV_ORDER) {
+        const list = byEnv.get(key);
+        if (!list?.length) continue;
+        lines.push({ id: linkId(name, target, key), from: name, to: target, env: key, ids: list.map((link) => link.id), state: linkStateOf(list) });
+      }
+    }
+    between.set(name, lines);
   }
-  return { from, to };
+  return { own, between };
 }
 
 export function changeGraph(input: GraphInput): ChangeGraph {
@@ -540,10 +596,13 @@ export function changeGraph(input: GraphInput): ChangeGraph {
     const repo = reportRepos.find((item) => sameName(item.name, name)) ?? null;
     const pr = prNode(name, target, repo, openPr);
     const ci = ciNode(name, repo);
+    const own = links.own.get(name) ?? [];
+    const byEnv: Record<LinkEnv, LocalEnvLink[]> = { local: [], k8s: [] };
+    for (const link of own) byEnv[linkEnv(link)].push(link);
     return {
       name,
-      linkedTo: Object.keys(links.to.get(name) ?? {}),
-      linkIds: links.to.get(name) ?? {},
+      links: links.between.get(name) ?? [],
+      linkIds: { local: byEnv.local.map((link) => link.id), k8s: byEnv.k8s.map((link) => link.id) },
       nodes: [
         applyNode(detail, name, input.checks),
         specsNode(detail, name, facts),
@@ -551,7 +610,8 @@ export function changeGraph(input: GraphInput): ChangeGraph {
         pushNode(name, repo, openPr),
         pr,
         ci,
-        linkNode(name, links),
+        linkNode(name, 'local', byEnv.local),
+        linkNode(name, 'k8s', byEnv.k8s),
         mergeNode(name, target, repo, pr, ci),
       ],
     };
@@ -602,7 +662,7 @@ export function togglePick(ids: Readonly<Record<string, string>>, slot: string, 
 
 /** The ids of what can be picked besides the dots: a repo's name, the line between two linked branches, tracking a related PR. */
 export const repoId = (name: string): string => `repo:${name}`;
-export const linkId = (from: string, to: string): string => `link:${from}>${to}`;
+export const linkId = (from: string, to: string, env: LinkEnv): string => `link:${from}>${to}:${env}`;
 export const TRACK_ID = 'related:+';
 
 /**
@@ -777,7 +837,8 @@ export function focusNode(graph: ChangeGraph, nextStage: string | null): GraphNo
 
 /** What hovering a step says: its state, its badge and, for Apply, every code check nested in it. */
 export function nodeTip(item: GraphNode): string {
-  const head = `${item.label}: ${STATE_WORD[item.state]}${item.badge ? ` · ${item.badge.tip}` : ''}`;
+  const word = item.word ?? STATE_WORD[item.state];
+  const head = `${item.linkEnv ? `${item.label} link` : item.label}: ${word}${item.badge ? ` · ${item.badge.tip}` : ''}`;
   if (!item.checks.length) return head;
   return `${head}\nCode checks\n${item.checks.map((check) => `${CHECK_MARK[check.state]} ${check.name} · ${CHECK_WORD[check.state]}`).join('\n')}`;
 }
