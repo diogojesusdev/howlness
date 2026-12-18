@@ -304,6 +304,44 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     }
   });
 
+  it('reads the host and repo of a folder checkout from its origin without PRs, so a GHE repo passes the deploy route', async () => {
+    const aggregator = makeRepo(tempDir('ghe-app-'), '2026-01-01T00:00:00Z', 'https://github.atc.bmwgroup.net/org/aggregator.git');
+    try {
+      git(aggregator, ['checkout', '-b', 'feat/harden-auth']);
+      const target: RepoTarget = { kind: 'folder', path: aggregator };
+      scopes.push(folderScope(scopeIdOfTarget(target), aggregator, { label: 'aggregator' }));
+      pick([target]);
+      // With PRs skipped the row still knows the GHE host and repo (it used to stay null, and deploy refused with 409).
+      const resolved = await repos.resolve(storeScope, store, await ref(), { prs: false });
+      expect(resolved.repos[0]).toMatchObject({ name: 'aggregator', host: 'github.atc.bmwgroup.net', repo: 'org/aggregator', dir: aggregator, pr: null });
+      const handlers = new Map<string, (request: { params: Record<string, string>; url: URL }) => Promise<unknown>>();
+      const server = new Proxy({}, {
+        get: (_target, method: string) => (route: string, handler: never) => {
+          handlers.set(`${method} ${route}`, handler);
+          return server;
+        },
+      });
+      let asked: string | null = null;
+      const workflows = [{ id: 5, name: 'Deploy', path: '.github/workflows/deploy.yml', inputs: [] }];
+      registerRepoRoutes(server as never, {
+        scopes: { get: (id: string) => (id === storeScope.id ? storeScope : null) } as never,
+        detector: { rootOf: () => store } as never,
+        repos,
+        notify: () => undefined,
+        workflows: async (host, repo) => {
+          asked = `${host}/${repo}`;
+          return workflows;
+        },
+      });
+      const route = handlers.get('get /api/scopes/:id/openspec/changes/:change/repos/workflows')!;
+      const answer = await route({ params: { id: storeScope.id, change: 'harden-auth' }, url: new URL('http://localhost/?name=aggregator') });
+      expect(asked).toBe('github.atc.bmwgroup.net/org/aggregator');
+      expect(answer).toEqual({ workflows, reason: null });
+    } finally {
+      fs.rmSync(aggregator, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
+
   it('is the store itself, with no setup, for a plain OpenSpec root', async () => {
     const plain = folderScope('f-plain', store, { openspec: { root: store, storeId: null, schema: 'tdd-workflow', activeChanges: 2, cli: null } });
     const result = await repos.resolve(plain, store, await ref(), { prs: false });

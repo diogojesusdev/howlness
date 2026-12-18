@@ -59,11 +59,15 @@ describe('parseWorkflowDispatch', () => {
 const FAKE_GH = `
 import fs from 'node:fs';
 const args = process.argv.slice(2);
-fs.appendFileSync(process.env.FAKE_GH_LOG, args.join(' ') + '\\n');
+fs.appendFileSync(process.env.FAKE_GH_LOG, (process.env.GH_HOST ?? '') + '|' + args.join(' ') + '\\n');
 const endpoint = args.find((part) => part.startsWith('repos/')) ?? '';
 const out = (value) => process.stdout.write(JSON.stringify(value));
 const b64 = (text) => Buffer.from(text, 'utf8').toString('base64');
-if (endpoint === 'repos/acme/app/actions/workflows') {
+if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org/aggregator/actions/workflows') {
+  out({ workflows: [{ id: 21, name: 'Deploy', path: '.github/workflows/deploy.yml', state: 'active' }] });
+} else if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint.startsWith('repos/org/aggregator/contents/')) {
+  out({ content: b64('on: workflow_dispatch\\n') });
+} else if (endpoint === 'repos/acme/app/actions/workflows') {
   out({ workflows: [
     { id: 11, name: 'CI', path: '.github/workflows/ci.yml', state: 'active' },
     { id: 12, name: 'Deploy', path: '.github/workflows/deploy.yml', state: 'active' },
@@ -107,6 +111,13 @@ describe('GitHub manual-deploy workflows', () => {
         { name: 'env', type: 'choice', required: true, default: null, options: ['staging', 'prod'], description: null },
       ] },
     ]);
+  });
+
+  it('asks a GitHub Enterprise host through GH_HOST, not only github.com', async () => {
+    expect(await dispatchableWorkflows({ host: 'github.atc.bmwgroup.net', repo: 'org/aggregator' })).toEqual([
+      { id: 21, name: 'Deploy', path: '.github/workflows/deploy.yml', inputs: [] },
+    ]);
+    expect(fs.readFileSync(log, 'utf8')).toContain('github.atc.bmwgroup.net|api repos/org/aggregator/actions/workflows');
   });
 
   it('dispatches with the ref and the inputs as strings, and returns the run it started', async () => {

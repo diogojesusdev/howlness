@@ -5,7 +5,7 @@ import type {
   ChangeRepos, DeployWorkflowChoice, PrepareReposResult, PullRequest, RepoTarget, Scope, TargetRepo,
 } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { detectDefaultBranch, remoteRepo } from '../../git.js';
+import { detectDefaultBranch, remoteRepoCached } from '../../git.js';
 import { scopeIdOf } from '../../scopes.js';
 import { CHANGE_SLACK_MS } from './checks.js';
 
@@ -602,9 +602,10 @@ export class TargetRepos {
         base.state = 'missing';
       }
     }
-    // A folder scope has no GitHub repo of its own: the checkout's `origin` tells which one its pull request is in.
-    if (prs && !planned.self && base.dir && !(base.host && base.repo)) {
-      const remote = await remoteRepo(base.dir).catch(() => null);
+    // A folder scope has no GitHub repo of its own: the checkout's `origin` tells which one it belongs to. Read even
+    // when PRs are skipped (deploy, code and tool callers ask with prs: false and still need the host and repo).
+    if (!planned.self && base.dir && !(base.host && base.repo)) {
+      const remote = await remoteRepoCached(base.dir);
       if (remote) { base.host = remote.host; base.repo = remote.repo; }
     }
     if (prs && !planned.self) base.pr = await prSafe(this.#deps, base.host, base.repo, branch);
