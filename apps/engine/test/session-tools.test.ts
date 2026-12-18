@@ -227,6 +227,7 @@ describe('session tools', () => {
       const note = 'is for orchestrators only';
       for (const bridge of [undefined, makeBridge()]) {
         expect(findTool(createCustomTools(makeHost(bridge)), 'suggest_next_steps').description).toContain(note);
+        expect(findTool(createCustomTools(makeHost(bridge)), 'suggest_next_steps').description).toContain('replaces the block already shown');
       }
       const lead = findTool(createCustomTools(makeHost(makeBridge({ coordinator: true }))), 'suggest_next_steps');
       expect(lead.description).not.toContain(note);

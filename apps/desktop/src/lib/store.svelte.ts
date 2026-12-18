@@ -81,6 +81,7 @@ import { ChatCache } from './chatCache';
 import { sharedInstance } from './sharedInstance';
 import { nextAppState, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
+import { nextStepsTimelineItem, upsertNextItem } from './nextStepsTimeline';
 import { changeOf } from './openspec/changeOf';
 
 /** `artifacts` is the Files tab (labelled OpenSpec artifacts on an OpenSpec folder); `repoArtifacts` is the repo's Artifacts tab. `openspec` and `retro` are the extra tabs of an OpenSpec folder (MAI Workstation's OpenSpec artifacts and Retro). */
@@ -1065,9 +1066,7 @@ class Store {
         return;
       }
       case 'next_steps': {
-        if (isSelected) {
-          this.appendItem({ kind: 'next', id: `n_${event.seq}`, at: event.at, steps: event.steps });
-        }
+        if (isSelected) this.timeline = upsertNextItem(this.timeline, nextStepsTimelineItem(event));
         return;
       }
       case 'rewound': {

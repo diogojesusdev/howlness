@@ -512,6 +512,8 @@ interface TurnWork {
   /** PI's next response may be a quiet acknowledgement; do not stream it before we know. */
   planReplyPending?: boolean;
   offeredNextSteps?: boolean;
+  /** The suggest_next_steps item this turn already wrote: a later call replaces it instead of appending another. */
+  nextStepsItemId?: string;
 }
 
 /**
@@ -6279,12 +6281,22 @@ export class SessionHost {
     return lines.join('\n');
   }
 
-  /** The buttons under the agent's reply (suggest_next_steps, and the card of request_capability). */
-  #showNextSteps(sessionId: string, steps: NextStep[]): void {
+  /**
+   * The buttons under the agent's reply (suggest_next_steps, and the card of request_capability). A later
+   * suggest_next_steps call in the same turn replaces the block already written, same id and position, so a revised
+   * list is the only one the user sees. The capability card is kept apart (`replaceInTurn` false): it is a control the
+   * user must click, not a list the model can revise.
+   */
+  #showNextSteps(sessionId: string, steps: NextStep[], replaceInTurn = true): void {
     const work = this.#live.get(sessionId)?.turnWork;
     if (work) work.offeredNextSteps = true;
-    this.#timeline.append(sessionId, { kind: 'next', id: timelineItemId('n'), at: nowIso(), steps });
-    this.#hub.publish({ type: 'next_steps', sessionId, steps });
+    const replaceId = replaceInTurn ? work?.nextStepsItemId : undefined;
+    const id = replaceId ?? timelineItemId('n');
+    const item: TimelineItem = { kind: 'next', id, at: nowIso(), steps };
+    if (replaceId) this.#timeline.replace(sessionId, item);
+    else this.#timeline.append(sessionId, item);
+    if (replaceInTurn && work && !replaceId) work.nextStepsItemId = id;
+    this.#hub.publish({ type: 'next_steps', sessionId, steps, itemId: id });
   }
 
   #toolHost(record: SessionRecord): import('./pi/tools.js').ToolHost {
@@ -6341,7 +6353,7 @@ export class SessionHost {
         request: async (input) => {
           const result = capabilityRequest(input, await this.#capabilitySnapshot(record));
           if (!result.ok) return `Not requested: ${result.error}`;
-          this.#showNextSteps(record.id, [result.step]);
+          this.#showNextSteps(record.id, [result.step], false);
           return `The user was shown a card: "${result.step.label}". Nothing has changed yet. When they click you get a message saying what happened${result.live ? ' (it then applies to this session at once)' : ' (it then applies to new sessions, not this one)'}; if they do not, carry on without it and say what you could not do.`;
         },
       },

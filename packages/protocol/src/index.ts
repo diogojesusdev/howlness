@@ -2784,7 +2784,11 @@ export type EngineEvent =
   /** The prompt's files travel with the row, so a window that did not send it still draws its `#n` chips. */
   | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; attachments?: AttachmentRef[]; }
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
-  | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; }
+  /**
+   * The buttons under the reply. `itemId` is the timeline item's id, so a call later in the same turn replaces that
+   * item in place; absent from older engines, which always appended and whose ids the UI derives from `seq`.
+   */
+  | { type: 'next_steps'; sessionId: string; seq: number; at: string; steps: NextStepItem[]; itemId?: string; }
   | { type: 'links'; sessionId: string; seq: number; at: string; sessionIds: string[]; note?: string; }
   | { type: 'config'; sessionId: string; seq: number; at: string; changes: ConfigChange[]; reason?: 'apply-now'; }
   /** The thread was cut back to before one of its prompts: a window showing it reloads the thread. */

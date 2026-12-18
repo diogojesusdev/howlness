@@ -531,6 +531,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       label: 'Suggest next steps',
       description:
         `Required before your final reply. Offer up to ${MAX_NEXT_STEPS} next steps as buttons when the user has a useful follow-up or choice. Pass {"steps":[]} when there is nothing to offer, or when you will carry out the next step yourself. `
+        + 'Calling it again in the same turn replaces the block already shown, so a revised list is the only one the user sees. '
         + 'Nothing runs until the user clicks. Each step has a short button label, an optional `hint`, and an `action` of one of these kinds '
         + '(pick the most specific one; send_prompt is the generic fallback):\n'
         + describeNextActions()
