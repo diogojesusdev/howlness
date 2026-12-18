@@ -1,4 +1,5 @@
-import type { DiffFile, PrRefInfo, PullRequest, RepoSuggestion, ReviewPrDetails } from '@howlness/protocol';
+import type { DeployRun, DeployWorkflow, DiffFile, PrRefInfo, PullRequest, RepoSuggestion, ReviewPrDetails } from '@howlness/protocol';
+import { parseWorkflowDispatch } from './features/openspec/workflows.js';
 import { exec } from './exec.js';
 
 export interface GhPr {
@@ -267,6 +268,64 @@ export async function requiredApprovals({ host, repo, base }: { host: string; re
     try { isProtected = (JSON.parse(branchRead.stdout) as { protected?: boolean }).protected === true; } catch { isProtected = null; }
   }
   return { count: null, known: true, readable: isProtected === false };
+}
+
+/** The workflows of a repo that can be dispatched by hand (`on: workflow_dispatch`), with their inputs. */
+export async function dispatchableWorkflows({ host, repo }: { host: string; repo: string }): Promise<DeployWorkflow[]> {
+  const list = await ghJson<{ workflows?: Array<{ id: number; name: string; path: string; state?: string }> }>(
+    ['api', `repos/${repo}/actions/workflows`], { host });
+  const out: DeployWorkflow[] = [];
+  for (const workflow of list.workflows ?? []) {
+    if (workflow.state && workflow.state !== 'active') continue;
+    const file = await gh(['api', `repos/${repo}/contents/${encodeURI(workflow.path)}`], { host });
+    if (file.code !== 0) continue;
+    let text: string;
+    try { text = Buffer.from(String(JSON.parse(file.stdout).content ?? ''), 'base64').toString('utf8'); } catch { continue; }
+    const inputs = parseWorkflowDispatch(text);
+    if (inputs) out.push({ id: workflow.id, name: workflow.name, path: workflow.path, inputs });
+  }
+  return out;
+}
+
+/** One run of a workflow: its status, conclusion and GitHub address. */
+const toRun = (data: { id: number; status?: string; conclusion?: string | null; html_url?: string; created_at?: string }): DeployRun => ({
+  id: data.id, status: data.status ?? 'unknown', conclusion: data.conclusion ?? null, url: data.html_url ?? 'https://github.com', createdAt: data.created_at ?? '',
+});
+
+/** The newest runs of one workflow on one branch (the dispatch runs), newest first. */
+export async function workflowRuns({ host, repo, workflow, ref }: { host: string; repo: string; workflow: string; ref: string }): Promise<DeployRun[]> {
+  const query = `branch=${encodeURIComponent(ref)}&event=workflow_dispatch&per_page=10`;
+  const data = await ghJson<{ workflow_runs?: Array<{ id: number; status?: string; conclusion?: string | null; html_url?: string; created_at?: string }> }>(
+    ['api', `repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs?${query}`], { host });
+  return (data.workflow_runs ?? []).map(toRun);
+}
+
+/** One run of a workflow, by id: its status, conclusion and GitHub address. */
+export async function workflowRun({ host, repo, runId }: { host: string; repo: string; runId: number }): Promise<DeployRun> {
+  const data = await ghJson<{ id: number; status?: string; conclusion?: string | null; html_url?: string; created_at?: string }>(
+    ['api', `repos/${repo}/actions/runs/${runId}`], { host });
+  return toRun(data);
+}
+
+/**
+ * Starts a `workflow_dispatch` workflow on a branch. GitHub takes every input as a string (a boolean as "true" or
+ * "false"); a refusal (missing `actions: write`, a required input left empty, an unknown workflow) is thrown with gh's
+ * own line. Returns the run id when the host reports it, else finds the newest dispatch run of that workflow and branch.
+ */
+export async function dispatchWorkflow({ host, repo, workflow, ref, inputs }: {
+  host: string; repo: string; workflow: string; ref: string; inputs: Record<string, string>;
+}): Promise<{ runId: number | null; url: string | null }> {
+  const before = await workflowRuns({ host, repo, workflow, ref }).catch(() => [] as DeployRun[]);
+  const body = JSON.stringify({ ref, inputs: Object.fromEntries(Object.entries(inputs).map(([key, value]) => [key, String(value)])) });
+  const result = await gh(['api', '--method', 'POST', `repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`, '--input', '-'], { host, input: body });
+  if (result.code !== 0) throw new Error(ghErrorLine(result.stderr || result.stdout) || 'gh failed');
+  let reported: { workflow_run_id?: number; html_url?: string } = {};
+  try { reported = JSON.parse(result.stdout) as typeof reported; } catch { reported = {}; }
+  if (typeof reported.workflow_run_id === 'number') return { runId: reported.workflow_run_id, url: reported.html_url ?? null };
+  const seen = new Set(before.map((run) => run.id));
+  const after = await workflowRuns({ host, repo, workflow, ref }).catch(() => [] as DeployRun[]);
+  const fresh = after.find((run) => !seen.has(run.id)) ?? null;
+  return { runId: fresh?.id ?? null, url: fresh?.url ?? null };
 }
 
 export async function listPullRequests({ host, repo }: { host: string; repo: string }): Promise<PullRequest[]> {

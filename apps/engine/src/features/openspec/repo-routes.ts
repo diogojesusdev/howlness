@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { ChangeRepos, OpenSpecPrs, PrepareReposResult, Scope } from '@howlness/protocol';
+import type { ChangeRepos, DeployRun, DeployWorkflow, OpenSpecPrs, PrepareReposResult, Scope } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import { changeDetail, findChange, listChanges, readArtifact } from './changes.js';
@@ -26,6 +26,10 @@ export function registerRepoRoutes(server: ApiServer, deps: {
   detector: OpenSpecDetector;
   repos: TargetRepos;
   notify: (scopeId: string, change: string | null) => void;
+  /** The repo's dispatchable workflows, one dispatch, and one run's status (`GitHubHosts.workflows/deployWorkflow/deployRun`). */
+  workflows?: (host: string, repo: string) => Promise<DeployWorkflow[]>;
+  deployWorkflow?: (host: string, repo: string, workflow: string, ref: string, inputs: Record<string, string>) => Promise<{ runId: number | null; url: string | null }>;
+  deployRun?: (host: string, repo: string, runId: number) => Promise<DeployRun>;
 }): void {
   const rootOf = (id: string): { scope: Scope; root: string } => {
     const scope = deps.scopes.get(id);
@@ -38,6 +42,17 @@ export function registerRepoRoutes(server: ApiServer, deps: {
   /** A plain OpenSpec root is its own code repo: it has no list to set up. */
   const requireStore = (scope: Scope) => {
     if (!scope.openspec?.storeId) throw new HttpError(409, 'This folder is its own code repo (it is not an OpenSpec store): there is nothing to set up.');
+  };
+
+  /** gh's own line for a refusal, with no token in it. */
+  const ghLine = (error: unknown): string => (error instanceof Error ? error.message.split('\n').map((line) => line.trim()).find(Boolean) ?? 'gh failed' : String(error));
+
+  /** The GitHub repo behind a change's repo row (`name`), or a 409 when it has none. */
+  const deployTargetOf = async (scope: Scope, root: string, files: Awaited<ReturnType<typeof changeDetail>>, name: string | null): Promise<{ host: string; repo: string; branch: string }> => {
+    const resolved = await deps.repos.resolve(scope, root, changeRef(root, files), { prs: false });
+    const row = resolved.repos.find((item) => (item.name === name || item.repo === name) && item.host && item.repo);
+    if (!row?.host || !row.repo) throw new HttpError(409, 'This repo has no GitHub remote: a manual deploy needs a GitHub Actions workflow in it.');
+    return { host: row.host, repo: row.repo, branch: resolved.branch };
   };
 
   server
@@ -91,6 +106,53 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       const result = await deps.repos.setManualDeploy(scope, root, changeRef(root, files), input.target, input.deployed);
       deps.notify(scope.id, files.name);
       return result;
+    })
+    // The manual deploy workflow of a repo of this change: the workflows that can be dispatched by hand, with their
+    // inputs, the dispatch itself (on the change's branch), and one run's status for the popover to follow.
+    .get(`${BASE}/changes/:change/repos/workflows`, async ({ params, url }): Promise<{ workflows: DeployWorkflow[]; reason: string | null }> => {
+      const { scope, root } = rootOf(params.id!);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      const target = await deployTargetOf(scope, root, files, url.searchParams.get('name'));
+      if (!deps.workflows) return { workflows: [], reason: 'GitHub is not available in this engine.' };
+      try {
+        return { workflows: await deps.workflows(target.host, target.repo), reason: null };
+      } catch (error) {
+        throw new HttpError(502, ghLine(error));
+      }
+    })
+    .post(`${BASE}/changes/:change/repos/deploy-run`, async ({ params, body }): Promise<{ runId: number | null; url: string | null; ref: string }> => {
+      const { scope, root } = rootOf(params.id!);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      if (files.archived) throw new HttpError(409, 'The change is archived.');
+      const input = jsonBody<{ name?: unknown; workflow?: unknown; inputs?: unknown }>(body);
+      const target = await deployTargetOf(scope, root, files, typeof input.name === 'string' ? input.name : null);
+      if (typeof input.workflow !== 'string' || !input.workflow) throw new HttpError(400, 'workflow is required');
+      if (!deps.deployWorkflow) throw new HttpError(503, 'GitHub is not available in this engine.');
+      const values: Record<string, string> = {};
+      if (input.inputs && typeof input.inputs === 'object' && !Array.isArray(input.inputs)) {
+        for (const [key, value] of Object.entries(input.inputs as Record<string, unknown>)) if (value !== undefined && value !== null) values[key] = String(value);
+      }
+      const ref = target.branch;
+      try {
+        const started = await deps.deployWorkflow(target.host, target.repo, input.workflow, ref, values);
+        deps.notify(scope.id, files.name);
+        return { ...started, ref };
+      } catch (error) {
+        throw new HttpError(502, ghLine(error));
+      }
+    })
+    .get(`${BASE}/changes/:change/repos/deploy-run/:runId`, async ({ params, url }): Promise<DeployRun> => {
+      const { scope, root } = rootOf(params.id!);
+      const files = await changeDetail(root, readSchema(root), params.change);
+      const target = await deployTargetOf(scope, root, files, url.searchParams.get('name'));
+      const runId = Number(params.runId);
+      if (!Number.isSafeInteger(runId) || runId <= 0) throw new HttpError(400, 'runId must be a positive number');
+      if (!deps.deployRun) throw new HttpError(503, 'GitHub is not available in this engine.');
+      try {
+        return await deps.deployRun(target.host, target.repo, runId);
+      } catch (error) {
+        throw new HttpError(502, ghLine(error));
+      }
     })
     .post(`${BASE}/changes/:change/repos/prepare`, async ({ params }): Promise<PrepareReposResult> => {
       const { scope, root } = rootOf(params.id!);

@@ -1,6 +1,6 @@
-import type { PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
+import type { DeployRun, DeployWorkflow, PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, requiredApprovals, reviewPrDetails, suggestRepos, type PrStanding } from './github.js';
+import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, requiredApprovals, reviewPrDetails, suggestRepos, workflowRun, type PrStanding } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -111,6 +111,21 @@ export class GitHubHosts {
   /** The open pull requests of a repo, for the picker of the related-PRs section. */
   openPrs(host: string, repo: string): Promise<PullRequest[]> {
     return listPullRequests({ host, repo });
+  }
+
+  /** The workflows of a repo that can be dispatched by hand (`on: workflow_dispatch`), with their inputs. */
+  workflows(host: string, repo: string): Promise<DeployWorkflow[]> {
+    return dispatchableWorkflows({ host, repo });
+  }
+
+  /** Starts a manual deploy workflow on a branch; returns the run id when GitHub reports it. */
+  deployWorkflow(host: string, repo: string, workflow: string, ref: string, inputs: Record<string, string>): Promise<{ runId: number | null; url: string | null }> {
+    return dispatchWorkflow({ host, repo, workflow, ref, inputs });
+  }
+
+  /** One run of a deploy workflow: its status, conclusion and GitHub address. */
+  deployRun(host: string, repo: string, runId: number): Promise<DeployRun> {
+    return workflowRun({ host, repo, runId });
   }
 
   /**

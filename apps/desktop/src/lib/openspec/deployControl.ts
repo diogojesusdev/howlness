@@ -1,3 +1,8 @@
+/** The glyph of the deploy-mode control: a checkbox, ticked when the repo deploys on push and empty for a manual deploy. */
+export function deployControlIcon(deploysOnPush: boolean): 'square-check' | 'square' {
+  return deploysOnPush ? 'square-check' : 'square';
+}
+
 /** The label of a repo's deploy-mode control in the Code row. */
 export function deployControlLabel(deploysOnPush: boolean): string {
   return deploysOnPush ? 'Deploys on push' : 'Deploy manually';

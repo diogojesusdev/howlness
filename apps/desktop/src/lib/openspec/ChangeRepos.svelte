@@ -30,7 +30,7 @@ import type { IconName } from '../icons';
 import './parity-env.css';
 import type { CodeFocus } from './codeFocus';
 import { lastSeen, remember } from './lastSeen';
-import { deployControlLabel, deployControlTip, showsMarkDeployed } from './deployControl';
+import { deployControlIcon, deployControlLabel, deployControlTip, showsMarkDeployed } from './deployControl';
 
 /**
  * The Code row of the OpenSpec Overview (and of the hidden progress column), per repo: the change's branch,
@@ -551,7 +551,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
               <IconButton immediate quiet icon="github" label={`Open pull request #${target.pr.number} of ${nameOf(target)} on GitHub`} onclick={() => void openExternal(target.pr!.url)} />
             {/if}
             {#if target.target}
-              <Button immediate quiet size="sm" icon="upload" pressed={!!target.deploysOnPush} class="os-deploy-toggle"
+              <Button immediate quiet size="sm" icon={deployControlIcon(!!target.deploysOnPush)} pressed={!!target.deploysOnPush} class="os-deploy-toggle"
                 title={deployControlTip(nameOf(target), !!target.deploysOnPush)}
                 disabled={!!busy} onclick={() => void toggleDeploy(target)}>
                 {deployControlLabel(!!target.deploysOnPush)}

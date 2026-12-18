@@ -1178,6 +1178,9 @@ async function main(): Promise<void> {
     prComments: prCommentsService({ hosts, sessions }),
     prChecks: (host, repo, number) => hosts.prChecks(host, repo, number),
     requiredApprovals: (host, repo, base) => hosts.requiredApprovals(host, repo, base),
+    workflows: (host, repo) => hosts.workflows(host, repo),
+    deployWorkflow: (host, repo, workflow, ref, inputs) => hosts.deployWorkflow(host, repo, workflow, ref, inputs),
+    deployRun: (host, repo, runId) => hosts.deployRun(host, repo, runId),
     prStanding: (host, repo, number, fresh) => hosts.prStanding(host, repo, number, fresh),
     openPrs: (host, repo) => hosts.openPrs(host, repo),
   });

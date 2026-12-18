@@ -501,6 +501,8 @@ export interface OpenSpecScopeSettings {
    * newer push is not covered and needs another manual deploy; absent means nothing was marked.
    */
   manualDeploys?: Record<string, Record<string, number>>;
+  /** The GitHub Actions workflow and last inputs each change's repo deploys with manually, by target key. */
+  deployWorkflows?: Record<string, Record<string, DeployWorkflowChoice>>;
   /** The other pull requests each change tracks (the sidebar's Related PRs); a change with none keeps the key absent. */
   relatedPrs?: Record<string, RelatedPr[]>;
 }
@@ -635,6 +637,47 @@ export interface TargetRepo {
   manualDeployedAt?: number | null;
   /** Pushed work is newer than the K8S links and not covered by a manual deploy mark. */
   manualDeployPending?: boolean;
+  /** The workflow the repo deploys with manually and the inputs last given, when one was chosen. */
+  deployWorkflow?: DeployWorkflowChoice | null;
+}
+
+/** The manual-deploy workflow a repo of a change remembers: its id or file path, and the last inputs given. */
+export interface DeployWorkflowChoice {
+  /** The workflow's file path (`…/deploy.yml`) or its numeric id as a string. */
+  workflow: string;
+  inputs: Record<string, string>;
+}
+
+/**
+ * One input of a dispatchable GitHub Actions workflow (`on.workflow_dispatch.inputs`), as GitHub's Run workflow form
+ * shows it: its type, whether it is required, its default and (for a choice) its options.
+ */
+export interface WorkflowInput {
+  name: string;
+  type: 'string' | 'choice' | 'boolean' | 'environment' | 'number';
+  required: boolean;
+  default: string | null;
+  options: string[];
+  description: string | null;
+}
+
+/** A workflow of a repo that can be dispatched by hand (it has `on: workflow_dispatch`), with its inputs. */
+export interface DeployWorkflow {
+  id: number;
+  name: string;
+  path: string;
+  inputs: WorkflowInput[];
+}
+
+/** One run of a dispatched workflow, as GitHub reports it. */
+export interface DeployRun {
+  id: number;
+  /** queued, in_progress, completed, … */
+  status: string;
+  /** success, failure, cancelled, … (null until it completes). */
+  conclusion: string | null;
+  url: string;
+  createdAt: string;
 }
 
 /** The code repos of a change, its branch and the store's own pull request for it. */
