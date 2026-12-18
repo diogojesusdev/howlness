@@ -490,12 +490,14 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                   data-tip-immediate data-tip={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>
                   {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if} Next: {option.label}
                 </button>
+                {#if option.scope === 'change'}{@render wideTag()}{/if}
               {:else}
                 <span class="cg-next-text cg-next-lead" data-tip-immediate data-tip={option.reason || undefined}>Next: {option.label}</span>
               {/if}
             {:else if option.stage || option.runsChecks || option.running}
               <Button immediate size="sm" class={`cg-next-alt${option.running ? ' is-running' : ''}`} busy={starting} disabled={!!startingNext}
                 title={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>{option.label}</Button>
+              {#if option.scope === 'change'}{@render wideTag()}{/if}
             {:else}
               <span class="cg-next-alt cg-next-text" data-tip-immediate data-tip={option.reason || undefined}>{option.label}</span>
             {/if}
@@ -551,6 +553,11 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {/if}
 </div>
 
+/** A quiet tag for an action that runs once for the whole change (every code repo), not for the lane it sits in. */
+{#snippet wideTag()}
+  <span class="cg-wide" role="note" data-tip-immediate data-tip="Affects every code repo of this change: one session for the whole change">all repos</span>
+{/snippet}
+
 {#snippet stepDetail(z: Zoom, slot: string, detail: ChangeDetail, floating = true)}
   {#if z}
     {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id), menuStagesOf(z.id))}
@@ -590,6 +597,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {:else}
                 <Button immediate size="sm" class={entry.running ? 'is-running' : ''} busy={busy === entry.label} title={entry.tip ?? undefined} onclick={() => act(entry)}>{entry.label}</Button>
               {/if}
+              {#if entry.scope === 'change'}{@render wideTag()}{/if}
             {/each}
           </div>
         {/if}
@@ -598,6 +606,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             {#each waiting as entry (entry.key)}
               <li class="cg-wait-row">
                 <Button immediate size="sm" disabled title={entry.tip ?? entry.reason ?? undefined}>{entry.label}</Button>
+                {#if entry.scope === 'change'}{@render wideTag()}{/if}
                 {#if entry.reason}<span class="cg-wait-why">{entry.reason}</span>{/if}
               </li>
             {/each}
@@ -681,6 +690,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-next-reason-list strong { margin-right: 4px; font-weight: 600; color: var(--text); }
   /* The step panel: the progress column's own parts in a frame whose amber top edge and pointer tie it to the picked item. */
   .cg-zoom { position: relative; display: grid; margin: 0 10px 10px; border: 1px solid var(--border); border-top: 2px solid var(--primary); background: var(--surface-panel); }
+  /* An action that runs once for the whole change says so, quietly, beside its button: words, not a chip that shouts. */
+  .cg-wide { flex: none; font-family: var(--mono); font-size: .5625rem; line-height: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
   /* Inside a lane (the graph draws its box and its hue edge): no card of its own, and its own padding. */
   .cg-zoom.cg-inline { margin: 0; border: 0; background: transparent; }
   .cg-zoom.cg-inline .cg-zoom-body { padding: 2px 2px 4px; }

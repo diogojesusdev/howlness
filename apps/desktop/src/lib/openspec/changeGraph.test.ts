@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions, togglePick } from './changeGraph';
+import { changeGraph, changeWideStage, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -107,7 +107,7 @@ describe('changeGraph', () => {
     expect(apply.checks.map((item) => [item.name, item.state])).toEqual([['Code Review', 'done'], ['SonarQube', 'stale'], ['Local env', 'todo'], ['Security', 'needs']]);
     expect(apply.detail).toContain('Code checks: 1 of 4 up to date.');
     expect(apply.checks[1]!.actions.map((item) => item.label)).toEqual(['Run again', 'Open last session']);
-    expect(apply.checks[1]!.actions[0]).toEqual({ kind: 'check', name: 'SonarQube', label: 'Run again' });
+    expect(apply.checks[1]!.actions[0]).toEqual({ kind: 'check', name: 'SonarQube', label: 'Run again', scope: 'change' });
     expect(apply.checks[1]!.detail).toContain('desk-api changed after its last run');
     expect(apply.checks[2]!.actions).toEqual([]);
     expect(apply.checks[2]!.detail).toContain('Waits: no env is set up');
@@ -290,7 +290,7 @@ describe('graphNext', () => {
   });
 
   it('opens the stage a top step names when it can start', () => {
-    expect(graphNext(next('openspec_update_change'), detail())).toEqual({ label: 'Update change', reason: 'The code moved on.', stage: 'Update change', runsChecks: false });
+    expect(graphNext(next('openspec_update_change'), detail())).toEqual({ label: 'Update change', reason: 'The code moved on.', stage: 'Update change', runsChecks: false, scope: 'change' });
   });
 
   it('shows a step it cannot start without offering it', () => {
@@ -316,10 +316,10 @@ describe('graphNextChoices', () => {
       candidate('openspec_open_pr', 'Open PR', 'Nothing else is due.'),
     );
     expect(graphNextChoices(list, detail())).toEqual([
-      { label: 'Update change', reason: 'The code moved on.', stage: 'Update change', runsChecks: false },
-      { label: 'Verify the change', reason: 'verify.md is not written yet.', stage: 'Apply', runsChecks: false },
-      { label: 'Run Code Review', reason: 'Code Review has not run yet.', stage: 'Code Review', runsChecks: false },
-      { label: 'Re-run Review', reason: 'The specs changed after review.md.', stage: 'Review', runsChecks: false },
+      { label: 'Update change', reason: 'The code moved on.', stage: 'Update change', runsChecks: false, scope: 'change' },
+      { label: 'Verify the change', reason: 'verify.md is not written yet.', stage: 'Apply', runsChecks: false, scope: 'change' },
+      { label: 'Run Code Review', reason: 'Code Review has not run yet.', stage: 'Code Review', runsChecks: false, scope: 'change' },
+      { label: 'Re-run Review', reason: 'The specs changed after review.md.', stage: 'Review', runsChecks: false, scope: 'change' },
     ]);
   });
 
@@ -378,11 +378,11 @@ describe('a button whose session is already running', () => {
   it('keeps the start button in place, marked running, with the session to open instead of none', () => {
     // One rule, both kinds: pressed while a session works it opens that session.
     expect(liveRunAction('stage', 'Apply', { sessionId: 'a9', state: 'running' }, true))
-      .toEqual({ kind: 'stage', stage: 'Apply', label: 'Open the running Apply', primary: true, running: true, sessionId: 'a9' });
+      .toEqual({ kind: 'stage', stage: 'Apply', label: 'Open the running Apply', primary: true, running: true, sessionId: 'a9', scope: 'change' });
     expect(liveRunAction('stage', 'Apply', { sessionId: 'a9', state: 'needs' }))
-      .toEqual({ kind: 'stage', stage: 'Apply', label: 'Answer the Apply question', primary: false, running: true, sessionId: 'a9' });
+      .toEqual({ kind: 'stage', stage: 'Apply', label: 'Answer the Apply question', primary: false, running: true, sessionId: 'a9', scope: 'change' });
     expect(liveRunAction('check', 'Code Review', { sessionId: 'c9', state: 'running' }, true))
-      .toEqual({ kind: 'check', name: 'Code Review', label: 'Open the running Code Review', primary: true, running: true, sessionId: 'c9' });
+      .toEqual({ kind: 'check', name: 'Code Review', label: 'Open the running Code Review', primary: true, running: true, sessionId: 'c9', scope: 'change' });
     expect(liveRunAction('stage', 'Apply', null)).toBeNull();
   });
 
@@ -407,14 +407,51 @@ describe('a button whose session is already running', () => {
     const list = { change: 'desk-412', readAt: '', stage: null, reposRead: true, invalidations: [],
       candidates: [{ kind: 'openspec_apply', label: 'Apply the remaining 4 tasks', reason: '', action: { kind: 'openspec_apply' } }] } as unknown as ChangeNextSteps;
     expect(graphNextChoices(list, running)).toEqual([
-      { label: 'Apply the remaining 4 tasks', reason: '', stage: null, runsChecks: false, running: { sessionId: 'a2', stage: 'Apply' } },
+      { label: 'Apply the remaining 4 tasks', reason: '', stage: null, runsChecks: false, running: { sessionId: 'a2', stage: 'Apply' }, scope: 'change' },
     ]);
     expect(graphNextChoices(list, detail())).toEqual([
-      { label: 'Apply the remaining 4 tasks', reason: '', stage: 'Apply', runsChecks: false },
+      { label: 'Apply the remaining 4 tasks', reason: '', stage: 'Apply', runsChecks: false, scope: 'change' },
     ]);
     // The engine's own Next carries the same: its stage is running, so the button opens it.
     expect(engineNext(detail({ ...running, next: { name: 'Apply', text: 'Continue Apply (4 left)', enabled: false, waitText: 'Apply is running' } })))
       .toMatchObject({ label: 'Continue Apply (4 left)', stage: null, running: { sessionId: 'a2', stage: 'Apply' } });
+  });
+});
+
+describe('the actions that run once for the whole change', () => {
+  it('marks change-wide stages and leaves per-repo steps unmarked', () => {
+    for (const name of ['Propose', 'Review', 'Apply', 'Update change', 'Sync', 'Archive', 'Open PR', 'Code review', 'Code quality']) expect(changeWideStage(name)).toBe(true);
+    for (const name of ['Commit', 'Push', 'PR', 'CI', 'Link', 'Merge', '']) expect(changeWideStage(name)).toBe(false);
+  });
+
+  it('carries the mark on the actions of the change-wide dots, and not on a repo\'s own steps', () => {
+    const graph = changeGraph({ detail: detail(), repos: repos(target('a')) });
+    // Apply and Specs update: every listed action is change-wide (the stage button and its session opener alike).
+    for (const step of ['Apply', 'Specs update']) {
+      const node = stateOf(graph, 'a', step);
+      expect(node.actions.length).toBeGreaterThan(0);
+      expect(node.actions.every((action) => action.scope === 'change'), step).toBe(true);
+    }
+    // The trunk's own steps are change-wide too.
+    expect(graph.start.every((node) => node.actions.every((action) => action.scope === 'change'))).toBe(true);
+    // A repo's own steps are not: only the actions there that open or start a change-wide stage are marked.
+    expect(stateOf(graph, 'a', 'Commit').actions.filter((action) => action.scope === 'change').map((action) => action.label)).toEqual(['Open the last Apply session']);
+    expect(stateOf(graph, 'a', 'Push').actions.every((action) => action.scope !== 'change')).toBe(true);
+    expect(stateOf(graph, 'a', 'PR').actions.filter((action) => action.scope === 'change').map((action) => action.label)).toEqual(['Start Open PR']);
+    expect(stateOf(graph, 'a', 'CI').actions).toEqual([]);
+    expect(stateOf(graph, 'a', 'Link').actions.every((action) => action.scope !== 'change')).toBe(true);
+    // The panel entry keeps the mark, so the button can show it.
+    const panel = stepPanelActions(detail(), 'Apply', stateOf(graph, 'a', 'Apply').actions, null, [], menuStagesOf('a:Apply'));
+    expect(panel[0]).toMatchObject({ scope: 'change' });
+    const specs = stepPanelActions(detail(), 'Apply', stateOf(graph, 'a', 'Specs update').actions, null, [], menuStagesOf('a:Specs update'));
+    expect(specs[0]).toMatchObject({ scope: 'change' });
+  });
+
+  it('marks the Next option when its stage is change-wide', () => {
+    const list = { change: 'desk-412', readAt: '', stage: null, reposRead: true, invalidations: [],
+      candidates: [{ kind: 'openspec_apply', label: 'Continue Apply (2 left)', reason: '', action: { kind: 'openspec_apply' } }] } as unknown as ChangeNextSteps;
+    expect(graphNextChoices(list, detail())[0]).toMatchObject({ scope: 'change', stage: 'Apply' });
+    expect(engineNext(detail({ next: { name: 'Apply', text: 'Continue Apply (2 left)', enabled: true, waitText: null } }))).toMatchObject({ scope: 'change' });
   });
 });
 
@@ -506,9 +543,9 @@ describe('stepPanelActions', () => {
 describe('engineNext', () => {
   it('falls back to the engine\'s Next, running the due checks as one', () => {
     expect(engineNext(detail({ next: { name: 'Code review', text: 'Run the code checks', enabled: true, waitText: null, checks: ['Code Review'] } })))
-      .toEqual({ label: 'Run the code checks', reason: '', stage: null, runsChecks: true });
+      .toEqual({ label: 'Run the code checks', reason: '', stage: null, runsChecks: true, scope: 'change' });
     expect(engineNext(detail({ next: { name: 'Sync', text: 'Sync the specs', enabled: false, waitText: 'every PR must merge' } })))
-      .toEqual({ label: 'Sync the specs', reason: 'every PR must merge', stage: null, runsChecks: false });
+      .toEqual({ label: 'Sync the specs', reason: 'every PR must merge', stage: null, runsChecks: false, scope: 'change' });
   });
 });
 

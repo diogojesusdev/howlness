@@ -61,11 +61,11 @@ export interface GraphBadge {
  * pressing it opens `sessionId` instead of starting a second session.
  */
 export type GraphAction =
-  | { kind: 'stage'; stage: string; label: string; primary?: boolean; running?: boolean; sessionId?: string }
-  | { kind: 'session'; sessionId: string; label: string; primary?: boolean }
-  | { kind: 'url'; url: string; label: string; primary?: boolean }
+  | { kind: 'stage'; stage: string; label: string; primary?: boolean; running?: boolean; sessionId?: string; scope?: 'change' }
+  | { kind: 'session'; sessionId: string; label: string; primary?: boolean; scope?: 'change' }
+  | { kind: 'url'; url: string; label: string; primary?: boolean; scope?: 'change' }
   /** Runs a code check (as the Checks strip does): a session of its own, apart from the one that wrote the code. */
-  | { kind: 'check'; name: string; label: string; primary?: boolean; running?: boolean; sessionId?: string };
+  | { kind: 'check'; name: string; label: string; primary?: boolean; running?: boolean; sessionId?: string; scope?: 'change' };
 
 /** One code check nested in Apply: it is shown when the Apply dot is hovered or picked, not as a dot of its own. */
 export interface GraphCheck {
@@ -138,6 +138,18 @@ export interface GraphInput {
   related?: RelatedPrs | null;
 }
 
+/**
+ * The stages that run once for the whole change rather than per repo: the change's own steps (Propose, Review), the
+ * ones that act on every code repo (Apply, Update change, the code checks), and the change-level ends (Sync, Archive).
+ * A stage of this set is one session however many lanes show it, and its actions are marked as change-wide.
+ */
+const CHANGE_WIDE_STAGES = new Set(['propose', 'review', 'apply', 'update change', 'open pr', 'sync', 'archive', 'summary', 'local env', 'feature env', 'code review', 'code quality']);
+
+/** Whether one run of this stage covers every code repo of the change (not just the repo whose lane shows it). */
+export function changeWideStage(name: string | null | undefined): boolean {
+  return !!name && CHANGE_WIDE_STAGES.has(name.trim().toLowerCase());
+}
+
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const sameName = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && (a === b || sameRepo(a, b));
 
@@ -165,8 +177,8 @@ export function liveRunAction(
   if (!running) return null;
   const label = liveLabel(name, running.state);
   return kind === 'stage'
-    ? { kind: 'stage', stage: name, label, primary, running: true, sessionId: running.sessionId }
-    : { kind: 'check', name, label, primary, running: true, sessionId: running.sessionId };
+    ? { kind: 'stage', stage: name, label, primary, running: true, sessionId: running.sessionId, ...(changeWideStage(name) ? { scope: 'change' as const } : {}) }
+    : { kind: 'check', name, label, primary, running: true, sessionId: running.sessionId, scope: 'change' as const };
 }
 
 /**
@@ -176,13 +188,13 @@ export function liveRunAction(
 function stageAction(stage: StageAction | null, label: string, primary = false): GraphAction[] {
   if (!stage) return [];
   if (stage.running) return [liveRunAction('stage', stage.name, stage.running, primary)!];
-  return stage.enabled ? [{ kind: 'stage', stage: stage.name, label, primary }] : [];
+  return stage.enabled ? [{ kind: 'stage', stage: stage.name, label, primary, ...(changeWideStage(stage.name) ? { scope: 'change' as const } : {}) }] : [];
 }
 
 /** Open the last session of a stage (the session working now is the button `stageAction` keeps showing). */
 function sessionAction(stage: StageAction | null, primary = false): GraphAction[] {
   if (stage?.running) return [];
-  if (stage?.lastRun) return [{ kind: 'session', sessionId: stage.lastRun.sessionId, label: `Open the last ${stage.name} session`, primary }];
+  if (stage?.lastRun) return [{ kind: 'session', sessionId: stage.lastRun.sessionId, label: `Open the last ${stage.name} session`, primary, ...(changeWideStage(stage.name) ? { scope: 'change' as const } : {}) }];
   return [];
 }
 
@@ -282,8 +294,8 @@ function checkOf(check: CheckState): GraphCheck {
       : 'Never run for this change.';
   const wait = !check.enabled && check.waitText ? ` Waits: ${check.waitText}.` : '';
   const actions: GraphAction[] = [
-    ...(check.enabled ? [{ kind: 'check' as const, name: check.name, label: run.kind === 'never' ? 'Run' : 'Run again' }] : []),
-    ...(run.kind !== 'never' ? [{ kind: 'session' as const, sessionId: run.sessionId, label: 'Open last session' }] : []),
+    ...(check.enabled ? [{ kind: 'check' as const, name: check.name, label: run.kind === 'never' ? 'Run' : 'Run again', scope: 'change' as const }] : []),
+    ...(run.kind !== 'never' ? [{ kind: 'session' as const, sessionId: run.sessionId, label: 'Open last session', scope: 'change' as const }] : []),
   ];
   return { name: check.name, state, running: false, enabled: check.enabled, detail: `${detail}${wait}`, actions };
 }
@@ -595,6 +607,8 @@ export interface PanelAction {
   tip: string | null;
   /** A session of this action is already working: the button shows the running sheen and opens that session. */
   running?: boolean;
+  /** `change`: this action runs once for the whole change (every code repo), not for the lane it is shown in. */
+  scope?: 'change';
   action: GraphAction | { kind: 'quickArchive' };
 }
 
@@ -606,6 +620,7 @@ const nodeEntry = (action: GraphAction): PanelAction => {
     label: action.label, reason: null, disabled: false, primary: !!action.primary,
     tip: running ? `${name} is ${action.label.startsWith('Answer the') ? 'waiting for you' : 'running'}: open its session` : null,
     ...(running ? { running: true } : {}),
+    ...('scope' in action && action.scope === 'change' ? { scope: 'change' as const } : {}),
     action,
   };
 };
@@ -628,15 +643,18 @@ function stageEntry(stage: StageAction): PanelAction {
     return {
       key: `stage:${stage.name}`, label: live.label, reason: null, disabled: false, primary: false, running: true,
       tip: `${stageActionLabel(stage.name)} is ${needs ? 'waiting for you' : 'running'}: open its session`,
+      ...(live.scope === 'change' ? { scope: 'change' as const } : {}),
       action: live,
     };
   }
   const label = stageLabelFor(stage);
   const wait = stage.waitText ?? 'not available yet';
+  const scope = changeWideStage(stage.name) ? { scope: 'change' as const } : {};
   return {
     key: `stage:${stage.name}`, label, reason: stage.enabled ? null : wait, disabled: !stage.enabled, primary: false,
     tip: stage.enabled ? (stage.followUp ? `${stage.followUp.reason}: starts a follow-up session` : `Start ${stageActionLabel(stage.name)}`) : wait,
-    action: { kind: 'stage', stage: stage.name, label },
+    ...scope,
+    action: { kind: 'stage', stage: stage.name, label, ...scope },
   };
 }
 
@@ -761,6 +779,8 @@ export interface GraphNext {
    * running sheen, and a click opens that session instead of starting another.
    */
   running?: { sessionId: string; stage: string } | null;
+  /** `change`: the option runs a stage (or the code checks) that acts on every code repo of the change. */
+  scope?: 'change';
 }
 
 function stageOfAction(action: NextAction, detail: ChangeDetail): string | null {
@@ -778,14 +798,16 @@ export function graphNextChoices(next: ChangeNextSteps | null | undefined, detai
     // The engine's Next standing for the due code checks: offered as one run of them, as OpenSpec progress's Next does.
     const mapped = (OPENSPEC_STAGE_ACTIONS as Record<string, string>)[candidate.action.kind];
     if (mapped === 'next' && detail.next?.checks && detail.next.enabled) {
-      return { label: candidate.label, reason: candidate.reason, stage: null, runsChecks: true };
+      // The due code checks are change-wide: one run for the whole change.
+      return { label: candidate.label, reason: candidate.reason, stage: null, runsChecks: true, scope: 'change' };
     }
     const stage = stageOfAction(candidate.action, detail);
     const action = stage ? actionOf(detail, stage) : null;
     // A stage that cannot start now is shown, not offered — unless it is already running: then the button opens that run.
     const live = stage && action?.running ? { sessionId: action.running.sessionId, stage: action.name } : null;
     const startable = !!stage && (!action || (action.enabled && !action.running));
-    return { label: candidate.label, reason: candidate.reason, stage: startable ? stage : null, runsChecks: false, ...(live ? { running: live } : {}) };
+    const scope = changeWideStage(stage) ? { scope: 'change' as const } : {};
+    return { label: candidate.label, reason: candidate.reason, stage: startable ? stage : null, runsChecks: false, ...(live ? { running: live } : {}), ...scope };
   });
 }
 
@@ -801,9 +823,11 @@ export function engineNext(detail: ChangeDetail): GraphNext | null {
   const action = actionOf(detail, next.name);
   const startable = next.enabled && !action?.running;
   const live = action?.running ? { sessionId: action.running.sessionId, stage: action.name } : null;
+  const scope = changeWideStage(next.name) || next.checks ? { scope: 'change' as const } : {};
   return {
     label: next.text, reason: next.enabled ? '' : next.waitText ?? '',
     stage: startable && !next.checks ? next.name : null, runsChecks: startable && !!next.checks,
     ...(live ? { running: live } : {}),
+    ...scope,
   };
 }

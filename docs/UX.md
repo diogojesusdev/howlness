@@ -101,6 +101,10 @@ the thing being read get emphasis.
   environment's runbook (it is what defines the services) and for any draft of that runbook in flight: until then the
   row shows the sparkle (or its spinner) to draft it, never a button that could not work — you cannot start a service
   the runbook has not defined.
+- **An action that runs once for the whole change says so.** A stage that acts on every code repo (Apply, Update change,
+  the code checks, Sync…) shows a quiet "all repos" tag beside its button — in a lane's detail and on the Next button —
+  with a tooltip saying it is one session for the whole change. A repo's own step (Commit, Push, PR, CI, Link, Merge)
+  carries no tag: it is that repo's alone.
 - **A graph step's detail opens inside its own lane.** One detail per repo lane, under that lane's steps and bounded by
   its band (the lane grows, the lanes below move down with it); picking another step on the same repo replaces it,
   picking the same step again or the ✕ in its header closes it. A second repo's detail opens beside the first. The
