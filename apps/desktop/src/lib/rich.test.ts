@@ -111,6 +111,13 @@ describe('parseRich', () => {
     const [segment] = parseRich('```howl-status\nchange: demo-change\n```');
     expect(segment).toMatchObject({ type: 'block', block: { kind: 'status', meta: { change: 'demo-change' }, body: '' } });
   });
+
+  it('reads a refs block title from its meta, and leaves the cards as body lines without one', () => {
+    const plain = parseRich('```howl-refs\nfile: src/a.ts:10-20 | Handler\n```');
+    expect(plain[0]).toMatchObject({ type: 'block', block: { kind: 'refs', meta: {}, body: 'file: src/a.ts:10-20 | Handler' } });
+    const titled = parseRich('```howl-refs\ntitle: Files touched\n---\nfile: src/a.ts:10-20 | Handler\n```');
+    expect(titled[0]).toMatchObject({ type: 'block', block: { kind: 'refs', meta: { title: 'Files touched' }, body: 'file: src/a.ts:10-20 | Handler' } });
+  });
 });
 
 describe('parseTasks', () => {
