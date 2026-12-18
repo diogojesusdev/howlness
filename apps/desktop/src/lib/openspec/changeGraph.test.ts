@@ -68,6 +68,13 @@ describe('changeGraph', () => {
     expect(changeGraph({ detail: detail(), repos: repos() }).empty).toMatch(/no code repos/);
   });
 
+  it('draws a branch for the store folder itself when the change picked it as its code repo', () => {
+    const graph = changeGraph({ detail: detail(), repos: repos(target('specs', { self: true, scopeId: null, scopeLabel: null })) });
+    expect(graph.lanes.map((lane) => lane.name)).toEqual(['specs']);
+    expect(stateOf(graph, 'specs', 'Apply').label).toBe('Apply');
+    expect(graph.empty).toBeNull();
+  });
+
   it('marks the specs of a repo whose code moved on as stale and offers Update change first', () => {
     const next: ChangeNextSteps = {
       change: 'desk-412', readAt: '', stage: null, reposRead: true, candidates: [],

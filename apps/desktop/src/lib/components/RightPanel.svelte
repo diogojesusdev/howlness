@@ -1,9 +1,10 @@
 <script lang="ts">
 /**
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
- * same change drawn as a graph, the first tab and the default), OpenSpec progress and Session artifacts (a session that
- * published something) are tabs of it, so one body shows at a time and a collapsed panel is one strip instead of one
- * strip per subject.
+ * same change drawn as a graph, the first tab and the default) and Session artifacts (a session that published
+ * something) are the tabs of it, so one body shows at a time and a collapsed panel is one strip instead of one strip
+ * per subject. The OpenSpec progress column used to be a third tab; the Overview took over from it and it is hidden
+ * (`panelTabs` in `lib/rightPanel.ts`), its body still wired below for the day it is removed for good.
  *
  * The panel exists only when there is something in it: no tab, no sidebar (the chat takes the width back). Both bodies
  * stay mounted (the inactive one is hidden), so switching tabs keeps the change overview and the artifact reader as
@@ -132,7 +133,7 @@ $effect(() => {
   show('artifacts');
 });
 
-// A change that just started waiting for the user is what this workspace is about: bring its progress forward. What
+// A change that just started waiting for the user is what this workspace is about: bring its Overview forward. What
 // already waited when the workspace opened is not an event — it is on the tab's badge, and the panel keeps the open
 // state the user left it in. So the first look at a workspace (and a load before the session list has arrived) only
 // sets the baseline.
@@ -148,7 +149,7 @@ $effect(() => {
   needing = new Set(changes);
   if (first || !openspec) return;
   if (!changes.some((change) => !before.has(change))) return;
-  show('openspec');
+  show('graph');
 });
 
 function seenNow(artifact: RepoArtifact): void {
@@ -183,7 +184,7 @@ function seenNow(artifact: RepoArtifact): void {
 {#if active}
   <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
-      ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview' }, { id: 'openspec', title: 'OpenSpec progress', badge: needsBadge }] : []),
+      ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview', badge: needsBadge }] : []),
       { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },
     ]}
     {edge} {body} />

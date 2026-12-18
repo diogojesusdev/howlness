@@ -4,7 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
  * Picking a change in the rail of an OpenSpec workspace.
  *
  * The old "Change <id> ▾" row with its dropdown is gone (c5703232): every open change is its own
- * collapsible group under the workspace, and its header selects that change for the OpenSpec progress
+ * collapsible group under the workspace, and its header selects that change for the OpenSpec Overview
  * column (and folds the group). An archived change with no live session has no group, and the column
  * falls back to the first open change when the picked one is archived or gone.
  */
@@ -16,8 +16,8 @@ const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\
 export const activeScope = (page: Page): Locator =>
   page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') });
 
-/** The OpenSpec progress column of the Sessions tab: where the picked change shows. */
-export const openspecPanel = (page: Page): Locator => page.getByRole('region', { name: 'OpenSpec progress', exact: true });
+/** The OpenSpec Overview column of the Sessions tab: where the picked change shows (the progress column is hidden). */
+export const openspecPanel = (page: Page): Locator => page.getByRole('tabpanel', { name: 'OpenSpec Overview' });
 
 /** Every change group of the active workspace, in rail order ("Other", the untagged sessions, included). */
 export const changeGroups = (page: Page): Locator => activeScope(page).locator('.hz-group-head');
@@ -43,22 +43,22 @@ export async function showChangeGroups(page: Page): Promise<void> {
 }
 
 /**
- * Picks a change for the OpenSpec progress column the way a person does: clicking its group's header. That
+ * Picks a change for the OpenSpec Overview column the way a person does: clicking its group's header. That
  * click also folds the group, so the group is left opened again, where the change's sessions and its
  * "Archived · N" row are.
  */
 export async function pickChange(page: Page, name: string): Promise<void> {
-  // The column only exists in the Sessions tab, and that is where the pick shows.
+  // The column only exists in the Sessions tab, and that is where the pick shows. OpenSpec workspaces open on OpenSpec
+  // Overview, the side panel's one OpenSpec tab now that progress is hidden.
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
-  // OpenSpec workspaces open on OpenSpec Overview; these helpers drive the OpenSpec progress column.
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   await showChangeGroups(page);
   const group = changeGroup(page, name);
   await expect(group, `a group for change ${name}`).toHaveCount(1);
   const open = (await group.getAttribute('aria-expanded')) === 'true';
   await group.click();
   if (open) await group.click();
-  // The column names the change it shows, by the folder it reads: the pick landed.
+  // The column names the change it shows, by the folder it reads: the pick landed. The Overview titles the change
+  // with the app's own tooltip (`data-tip`), its title text otherwise the same as the progress column's.
   await expect(openspecPanel(page).locator('.os-change-title'))
-    .toHaveAttribute('title', new RegExp(`changes/${literal(name)}(/|$)`), { timeout: 30_000 });
+    .toHaveAttribute('data-tip', new RegExp(`changes/${literal(name)}(/|$)`), { timeout: 30_000 });
 }

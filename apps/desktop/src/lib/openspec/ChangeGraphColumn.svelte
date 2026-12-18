@@ -50,15 +50,16 @@ import './openspec.css';
  * whole reason beside one that cannot run yet; it has no ⋯ menu.
  *
  * It picks the change the way OpenSpec progress does (the active session's change, else the last pick, else the newest)
- * and tells the scope the same, so either tab can be on screen alone. The facts that cost a read of GitHub or the
- * cluster are read only while the tab is on screen; the last ones read stay drawn meanwhile.
+ * and tells the scope the same, so it works with the progress column hidden (it is the side panel's only OpenSpec tab
+ * now). The facts that cost a read of GitHub or the cluster are read only while the tab is on screen; the last ones
+ * read stay drawn meanwhile.
  */
 let { scopeId, visible }: { scopeId: string; visible: boolean } = $props();
 
 /** GitHub and the cluster are asked this often while the tab is on screen. */
 const POLL_MS = 90_000;
 
-// ---- Which change: the same choice as OpenSpec progress (ChangeProgressColumn). ----
+// ---- Which change: the choice OpenSpec progress made (ChangeProgressColumn), now made here. ----
 let overview = $state<OpenSpecOverview | null>(null);
 let overviewError = $state<string | null>(null);
 
@@ -96,7 +97,8 @@ const change = $derived(pickedChange(progressView.pick(scopeId), overview?.chang
 // The scope header and the Retro tab follow the change on screen.
 $effect(() => {
   const summary = overview?.changes.find((item) => item.id === change) ?? overview?.archived.find((item) => item.id === change) ?? null;
-  // OpenSpec progress (mounted beside this tab) sets the same value from the same choice.
+  // The scope header and the Retro tab read this: the Overview sets it from its own choice now that the progress
+  // column is hidden.
   progressView.current = summary ? { scopeId, change: summary } : null;
 });
 
@@ -161,14 +163,17 @@ $effect(() => {
   checks = lastSeen<ChecksReport>(cacheKey('checks', id, name));
   related = lastSeen<RelatedPrsData>(cacheKey('related', id, name));
   if (!visible) return;
+  // An archived change has no Next to rank and no report to read: those two routes only know the open changes, and
+  // the graph for an archived change is the drawing and its files alone. Skip them rather than asking and logging 404s.
+  const archived = !!overview?.archived.some((item) => item.id === name);
   let alive = true;
   const base = `/api/scopes/${encodeURIComponent(id)}/openspec/changes/${encodeURIComponent(name)}`;
   const load = (withGitHub: boolean) => Promise.allSettled([
     fetchRepos(id, name).then((value) => { if (alive) repos = remember(cacheKey('repos', id, name), value); }),
-    api.get<ChangeNextSteps>(`${base}/next-steps`).then((value) => { if (alive) next = remember(cacheKey('next', id, name), value); }),
+    ...(archived ? [] : [api.get<ChangeNextSteps>(`${base}/next-steps`).then((value) => { if (alive) next = remember(cacheKey('next', id, name), value); })]),
     fetchEnv(id, name).then((value) => { if (alive) env = remember(cacheKey('env', id, name), value); }),
     fetchChecks(id, name).then((value) => { if (alive) checks = remember(cacheKey('checks', id, name), value); }),
-    ...(withGitHub ? [
+    ...(withGitHub && !archived ? [
       api.get<ChangeReport>(`${base}/report`).then((value) => { if (alive) report = remember(cacheKey('report', id, name), value); }),
       fetchRelatedPrs(id, name).then((value) => { if (alive) related = remember(cacheKey('related', id, name), value); }),
     ] : []),
@@ -223,6 +228,10 @@ const WIDE_TIP = 'Affects every code repo of this change: one session for the wh
 // drawing. Picking another item of the same lane replaces it; picking the same one again (or the ✕) closes it.
 let picked = $state<{ change: string; ids: Record<string, string>; last: string | null } | null>(null);
 const pickedIds = $derived(picked && picked.change === change ? picked.ids : {});
+/** An Apply step detail is open: it carries the task bar and the Checks strip itself, so the top does not repeat them. */
+const applyPanelOpen = $derived(Object.values(pickedIds).some((id) => id.endsWith(':Apply')));
+/** The task bar at rest, as OpenSpec progress had it above Next (a change with steps and no Apply panel open). */
+const tasksAtRest = $derived(!!detail && !detail.archived && !!detail.taskList && detail.taskList.total > 0 && !applyPanelOpen);
 /** Which selection slot an id belongs to: its lane's name, or 'trunk' (the change's own steps) / 'other' (related PRs). */
 function slotOf(id: string): string {
   if (!graph) return 'trunk';
@@ -473,7 +482,16 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {:else}
     <div class="cg-top">
       <div class="cg-title">
-        <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
+        <div class="cg-title-row">
+          <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
+          {#if questions.length > 0}
+            <!-- Clarify's questions and answers, at rest as OpenSpec progress had them on its Propose row: the chat gives
+                 way to them (ScopePage's QuestionLog). The Propose step panel carries the same toggle. -->
+            <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa cg-qa-top" aria-pressed={qaOpen}
+              aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
+              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> {questions.length}</button>
+          {/if}
+        </div>
         {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
         {#if othersNeeding.length}
           <div class="os-needs-row" role="group" aria-label="Other changes that need you">
@@ -488,6 +506,10 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
       </div>
 
       <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
+
+      {#if tasksAtRest && detail.taskList}
+        <TaskChecklist list={detail.taskList} active={applying} onOpen={tasksOpen ? () => (artifact = 'tasks') : null} />
+      {/if}
 
       {#if nextChoices.length && !detail.archived}
         <div class="cg-next" role="group" aria-label="Suggested next steps">
@@ -559,6 +581,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           <ChangeGraph {graph} selected={selectedIds} active={activeId} openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor />
           {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
         </div>
+        <!-- An archived change has no repo rows to carry the Checks strip; it still shows what the last checks found. -->
+        <div class="cg-archived-checks"><ChecksStrip {scopeId} {detail} /></div>
       {/if}
     </div>
   {/if}
@@ -684,6 +708,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   /* The drawing runs the full panel width (it scrolls sideways on its own); the step panel keeps the column inset. */
   .cg-graph { min-width: 0; padding-top: 0; border-top: 0; }
   .cg-title { display: grid; gap: 4px; min-width: 0; }
+  .cg-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+  .cg-archived-checks { padding: 0 10px; }
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; }
   .cg-next-lead, .cg-next :global(.cg-next-alt) { flex: none; }
   .cg-next .cg-next-lead.ws-next-btn { padding: 2px 8px; font-size: 0.6875rem; line-height: 18px; }

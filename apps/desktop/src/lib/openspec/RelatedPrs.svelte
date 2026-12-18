@@ -14,7 +14,7 @@ import { lastSeen, remember } from './lastSeen';
 import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, relatedKey, untracked } from './relatedPrs';
 
 /**
- * The Related PRs section of the OpenSpec progress column, under Code: the other pull requests this change depends on
+ * The Related PRs section of the OpenSpec columns (Overview and progress), under Code: the other pull requests this change depends on
  * (a library or API PR that must merge first). Each row is one line (repo#number and title, a link) with its status
  * chips under it: approvals against what the base branch requires, how far its branch is behind the base, and merged,
  * closed or draft. The user adds one with the repo picker (then a pick of the repo's open PRs, or a number); an agent

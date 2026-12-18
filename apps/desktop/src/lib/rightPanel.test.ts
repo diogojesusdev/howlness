@@ -21,8 +21,8 @@ beforeEach(() => {
 });
 
 describe('the tabs of the side panel', () => {
-  it('are OpenSpec Overview first, OpenSpec progress next and the session artifacts last, the artifacts always', () => {
-    expect(panelTabs({ openspec: true })).toEqual(['graph', 'openspec', 'artifacts']);
+  it('are OpenSpec Overview first and the session artifacts last, the artifacts always; the progress tab is hidden', () => {
+    expect(panelTabs({ openspec: true })).toEqual(['graph', 'artifacts']);
     expect(panelTabs({ openspec: false })).toEqual(['artifacts']);
   });
 
@@ -45,6 +45,11 @@ describe('the tabs of the side panel', () => {
     expect(resolveTab(['artifacts'], 'openspec')).toBe('artifacts');
     expect(resolveTab(['graph', 'openspec', 'artifacts'], null)).toBe('graph');
     expect(resolveTab(['graph', 'openspec', 'artifacts'], 'missing' as never)).toBe('graph');
+  });
+
+  it('show OpenSpec Overview for a workspace whose saved tab was the hidden progress column', () => {
+    expect(resolveTab(panelTabs({ openspec: true }), 'openspec')).toBe('graph');
+    expect(resolveTab(['graph', 'artifacts'], 'openspec')).toBe('graph');
   });
 
   it('leave no tab at all when the panel has nothing to show', () => {

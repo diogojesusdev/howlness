@@ -248,7 +248,7 @@ $effect(() => {
  */
 const showSidePanel = $derived(!!scope);
 
-// OpenSpec folders: the change the OpenSpec progress column shows, and the step whose questions replace the chat.
+// OpenSpec folders: the change the OpenSpec Overview column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
 const openSpecScope = $derived(scope?.openspec ? scope.id : null);
 $effect(() => {
@@ -625,7 +625,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
      one row takes the height the chat would, so the waiting mark sits in the middle and never at the top. */
   .ws-chat-empty { grid-template-rows: minmax(0, 1fr); }
   .hz-wait { display: grid; justify-items: center; gap: 8px; }
-  /* The chat, and in an OpenSpec folder the OpenSpec progress column on its right. */
+  /* The chat, and in an OpenSpec folder the OpenSpec Overview column on its right. */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; overflow-x: clip; }
   /* At very narrow widths the progress column goes above the chat instead of squeezing it. */

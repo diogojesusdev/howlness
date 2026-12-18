@@ -13,7 +13,7 @@ import { backendDefaults, backendRunbookGenerator } from '@howlness/protocol';
 import { contextFitting, contextSelectFields, contextSelectValue } from './stageContext';
 
 /**
- * The live state behind the Code row of the OpenSpec progress column, shared by
+ * The live state behind the Code row of the OpenSpec Overview and progress columns, shared by
  * the per-repo lines and the environment toolbar: the change's environment
  * (Phase 5.2: services from `env.json` probed now, the links between them, the
  * runbook and logs, Feature env sessions) and the review comments of its pull

@@ -39,7 +39,7 @@ let {
   /** The tabs, in order of appearance. */
   tabs: {
     id: string;
-    /** Visible name: "OpenSpec progress". */
+    /** Visible name: "OpenSpec Overview". */
     title: string;
     icon?: IconName;
     /** Something to look at, shown beside the name: a count of what needs the user, of what is new. */

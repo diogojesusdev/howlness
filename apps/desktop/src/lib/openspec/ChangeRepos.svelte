@@ -33,7 +33,7 @@ import { lastSeen, remember } from './lastSeen';
 import { deployControlLabel, deployControlTip, showsMarkDeployed } from './deployControl';
 
 /**
- * The Code row of the OpenSpec progress column, per repo: the change's branch,
+ * The Code row of the OpenSpec Overview (and of the hidden progress column), per repo: the change's branch,
  * then per repo its short name with VS Code and folder buttons (its checkout
  * for the change), any branch or checkout warning, an icon for uncommitted files,
  * its environment services (local and feature, `EnvLines`) and, only when there
@@ -63,7 +63,7 @@ let { scopeId, change, featureEnv = null, top, focus = null, hues = null, embedd
   /** A repo's name picks its branch: the lane header of the Change graph uses it. */
   onPick?: (() => void) | null;
   picked?: boolean;
-  /** The OpenSpec progress column's environment switch; the graph shows both environments, so it ignores this. */
+  /** The hidden progress column's environment switch; the graph shows both environments, so it ignores this. */
   mode?: 'local' | 'feature';
   /** The graph shows both environments at once: a focused repo's env rows list both instead of the picked mode's. */
   allEnvs?: boolean;
@@ -453,6 +453,11 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {#if repos}
     {#if repoFootShown}
       <section class="os-repos os-repo-foot" aria-label="Repos">
+        {#if storeShown && !repos.repos.some((target) => target.self)}
+          <!-- The store folder's own repo when it is not the change's picked code repo: its env services (both
+               environments, as the lanes show them) and its pull request, as OpenSpec progress listed under Repos. -->
+          <div class="os-repo os-repo-store">{@render storeRow()}</div>
+        {/if}
         {@render repoWarning()}
         {#if !repos.single}
           {#if adding}
@@ -484,18 +489,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     {/each}
     {#if !repos.repos.some((target) => target.self)}
       {#if storeShown}
-        <div class="os-repo">
-          <div class="os-repo-head" data-tip-immediate data-tip="This folder: the change's OpenSpec files">
-            <span class="ws-env-repo-name">this folder</span>
-            {#if env.env}
-              <span class="ws-env-repo-actions">
-                {@render runbookButton(repos!.store.repo ?? 'this folder', 'this folder', null, runbookEnv)}
-              </span>
-            {/if}
-          </div>
-          {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} {mode} {shortNames} nameServices repo={repos!.store.repo ?? 'this folder'} shown="this folder" />{/if}
-          <PrLine pr={repos.store.pr} entry={storeEntry} {prs} label="this folder" />
-        </div>
+        <div class="os-repo os-repo-store">{@render storeRow()}</div>
       {/if}
     {/if}
     {#if !repos.single}
@@ -516,6 +510,20 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 
 <!-- Line 1 of a repo: its name and state, then its own actions (VS Code, folder, GitHub, runbook, remove). A lane box
      of the Change graph passes withRunbook = false: its runbook buttons sit on its Local Env and K8S Env rows. -->
+<!-- The store folder's own repo: its line, its environment services and its pull request. -->
+{#snippet storeRow()}
+  <div class="os-repo-head" data-tip-immediate data-tip="This folder: the change's OpenSpec files">
+    <span class="ws-env-repo-name">this folder</span>
+    {#if env.env}
+      <span class="ws-env-repo-actions">
+        {@render runbookButton(repos!.store.repo ?? 'this folder', 'this folder', null, runbookEnv)}
+      </span>
+    {/if}
+  </div>
+  {#if storeGroup}<EnvLines {env} group={storeGroup} {featureEnv} mode={embedded ? null : mode} {shortNames} nameServices repo={repos!.store.repo ?? 'this folder'} shown="this folder" />{/if}
+  <PrLine pr={repos!.store.pr} entry={storeEntry} {prs} label="this folder" />
+{/snippet}
+
 {#snippet repoHead(target: TargetRepo, withRunbook = true)}
   {@const mark = repos ? status(target, repos.branch) : null}
         <!-- Line 1 is the repo: its name and state, then its own actions. Its services get their own lines under it, so

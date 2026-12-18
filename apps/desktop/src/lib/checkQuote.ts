@@ -19,7 +19,7 @@ export function checkHead(check: string, source: string): string {
   return `Check result \`${tidy(check)}\`${source ? ` · ${source}` : ''}`;
 }
 
-const tooLong = (head: string) => `${head}: too long to quote here; read it in the check's result in the OpenSpec progress column.`;
+const tooLong = (head: string) => `${head}: too long to quote here; read it in the check's result in the OpenSpec Overview.`;
 
 /** The whole document of a check's file. */
 export function checkWholeQuote(check: string, source: string, text: string): string {

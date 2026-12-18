@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { FeatureLinkResult, LocalEnvStatus } from '@howlness/protocol';
 
 /**
- * Phase 5.2 and 5.5 in the OpenSpec progress column's Code row, grouped by repo:
+ * Phase 5.2 and 5.5 in the OpenSpec Overview column's Code row, grouped by repo:
  * the change's environment (a service of the repo with Start / Stop, from
  * env.json; what matches no repo under Other services) and the open review
  * comments of the repo's pull request (the fake gh's #5) as one compact line
@@ -162,8 +162,9 @@ test('the Code row lists env services and PR comments, hiding Other services unt
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-env-store');
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
-  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'OpenSpec progress', exact: true });
+  // The OpenSpec Overview is the side panel's one OpenSpec tab (the progress column is hidden); it shows both
+  // environments of a repo at once, where the progress column had a Local Env / K8S Env switch.
+  const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('tabpanel', { name: 'OpenSpec Overview' });
   await expect(panel).toContainText('Harden authentication');
 
   // The api service belongs to this folder's repo (acme/specs): it is listed under that repo, with Start and Stop.
@@ -177,12 +178,13 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   // button alone does not say the server is up and has written its pid file.
   await expect(row).toHaveAttribute('data-status', 'stopped', { timeout: 30_000 });
   await expect(start).toBeVisible();
-  // Start and Stop ask before they run a command from env.json (an agent may have written it): the test says yes.
-  const confirms: string[] = [];
-  page.on('dialog', (dialog) => { confirms.push(dialog.message()); void dialog.accept(); });
+  // Start asks before it runs a command from env.json (an agent may have written it): the popover shows the command,
+  // and its Start button runs it.
   await start.click();
+  const startPop = page.getByRole('group', { name: 'Run its start command from env.json, in the background' });
+  await expect(startPop.locator('.os-run-row[data-service="api"] .os-run-cmd')).toContainText('server.cjs');
+  await startPop.locator('.os-run-row[data-service="api"]').getByRole('button', { name: 'Start', exact: true }).click();
   await expect(row).toHaveAttribute('data-status', 'running', { timeout: 60_000 });
-  expect(confirms[0]).toContain('server.cjs');
   servicePid = Number(fs.readFileSync(path.join(envDir, 'server.pid'), 'utf8'));
   const envBar = panel.getByRole('region', { name: 'Environment', exact: true });
   const other = envBar.getByRole('list', { name: 'Other services' });
@@ -194,10 +196,10 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(runbook.getByRole('textbox')).toContainText('Start the api with');
   await runbook.getByRole('button', { name: 'Close' }).click();
   await stop.click();
+  await page.getByRole('group', { name: /^(Run its stop command|Stop what listens on port)/ }).locator('.os-run-row[data-service="api"]').getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(row).toHaveAttribute('data-status', 'stopped', { timeout: 30_000 });
   await expect(start).toBeVisible();
 
-  await panel.getByRole('tab', { name: /K8S Env/ }).click();
   await expect(other).toHaveCount(0);
 
   // Once there is a code repo, unmatched services and links appear under Other services again.
@@ -246,7 +248,6 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   expect(actions).toEqual(['contexts', 'contexts', 'review', 'approve', 'link', 'unlink']);
   expect(fs.existsSync(path.join(envDir, 'legacy-check-ran'))).toBe(false);
   await expect(other.locator('[data-service="ft-api"]')).toBeVisible();
-  await panel.getByRole('tab', { name: /^Local/ }).click();
   await expect(other.locator('[data-service="unmatched-local"]')).toBeVisible();
   await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-code-repo-picked.png') });
   await api('PUT', `${changeBase}/repos`, { repos: [] });

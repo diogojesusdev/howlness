@@ -141,6 +141,6 @@ test('the change picker says "needs you" when a session of the change asks a que
 
   // The chip picks that change for the column, which says it needs you.
   await other.click();
-  await expect(panel.locator('.os-change-title')).toHaveAttribute('title', /changes\/harden-auth$/);
+  await expect(panel.locator('.os-change-title')).toHaveAttribute('data-tip', /changes\/harden-auth$/);
   await expect(panel.locator('.os-change-title .os-needs-badge')).toHaveText(/needs you/);
 });

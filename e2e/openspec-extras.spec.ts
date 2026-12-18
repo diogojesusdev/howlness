@@ -42,7 +42,7 @@ async function openScope(page: Page, name: string): Promise<void> {
   await expect(page.locator('h2.hz-name')).toHaveText(name);
 }
 
-test('the OpenSpec progress column shows a custom stage, the cost per step and the answered questions of a change', async ({ page }) => {
+test('the OpenSpec Overview shows a custom stage, the cost per step and the answered questions of a change', async ({ page }) => {
   test.setTimeout(240_000);
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: storeDir });
@@ -59,20 +59,21 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   const panel = openspecPanel(page);
   await pickChange(page, 'harden-auth');
 
-  // The custom stage is a check of the Checks row, not an entry of its step's menu.
+  // The custom stage is a check of the Checks strip (in the Apply step's panel), not an action of the step's own list.
+  await panel.getByRole('button', { name: /^Apply:/ }).click();
+  const applyActions = panel.locator('.cg-zoom.cg-inline .cg-actions, .cg-zoom.cg-inline .cg-waiting');
+  await expect(applyActions.getByRole('button', { name: /Update change/ })).toBeVisible();
+  await expect(applyActions.getByRole('button', { name: /Lint check/ })).toHaveCount(0);
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
   const lint = checks.locator('.ws-run-bubble', { hasText: 'Lint check' });
   await expect(lint.locator('.ws-run-badge')).toHaveText('○');
-  await panel.getByRole('button', { name: 'Other actions of Apply' }).click();
-  await expect(page.getByRole('menuitem', { name: /Update change/ })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /Lint check/ })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await panel.getByRole('button', { name: 'Other actions of Propose' }).click();
-  await expect(page.getByRole('menuitem', { name: /Summary/ })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await panel.getByRole('button', { name: 'Other actions of Archive' }).click();
-  await expect(page.getByRole('menuitem', { name: /Quick archive/ })).toBeDisabled();
-  await page.keyboard.press('Escape');
+  // The other steps' panels list their other actions inline (what OpenSpec progress had in its ⋯ menus).
+  await panel.getByRole('button', { name: /^Propose:/ }).click();
+  await expect(panel.locator('.cg-zoom:not(.cg-inline) .cg-zoom-body').getByRole('button', { name: /Summary/ })).toBeVisible();
+  await panel.getByRole('button', { name: /^Archive:/ }).click();
+  await expect(panel.locator('.cg-zoom:not(.cg-inline) .cg-zoom-body').getByRole('button', { name: /Quick archive/ })).toBeDisabled();
+  // Close the Archive panel again: the Apply panel below the drawing stays open and holds the Checks strip.
+  await panel.getByRole('button', { name: /^Archive:/ }).click();
 
   // Run only the custom check: what never ran starts ticked (the strip offers what is due), so the merged Code Review
   // row, ticked too, is dropped and the one ticked check is the custom one.
@@ -97,7 +98,7 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
   await expect(log.getByRole('group', { name: 'Apply questions' })).toContainText('Which approach should I take for the change?', { timeout: 30_000 });
   await expect(log).toContainText('The focused change (recommended)');
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' }).click();
-  await expect(panel.getByRole('button', { name: 'Other actions of Propose' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: /^Propose:/ })).toBeVisible();
   await expect(panel.locator('.ws-qa-bubble')).toHaveCount(0);
 
   const detail = await api<ChangeDetail>('GET', `${base}/changes/harden-auth`);
@@ -107,8 +108,8 @@ test('the OpenSpec progress column shows a custom stage, the cost per step and t
     etag: clarify.etag,
     text: `${clarify.text}\n## Clarifying Q&A\n\n**Q1:** Which packages should be finalized?\n**A1:** Only selected packages.\n\n**Q2:** Who approves?\n**A2:**\n\n## Open decisions\n\nNot part of the Q&A.\n`,
   });
-  const propose = panel.locator('.os-stage', { hasText: 'Propose' });
-  const questions = propose.getByRole('button', { name: 'Clarify questions and answers (1)' });
+  // The Overview shows Clarify's count beside the change title at rest, as OpenSpec progress had it on its Propose row.
+  const questions = panel.getByRole('button', { name: 'Clarify questions and answers (1)' });
   await expect(panel.locator('.ws-qa-bubble')).toHaveCount(1);
   await questions.press('Enter');
   const qa = page.getByRole('region', { name: 'Clarify questions and answers' });

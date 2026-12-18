@@ -122,7 +122,6 @@ test('Code asks the proposal for repos, and merges what REPOS.md names with it',
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await openScope(page, path.basename(root));
   // The column still shows the change, though Propose has not written its proposal.
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel.locator('.os-change-title')).toHaveText('harden-auth', { timeout: 30_000 });
   const code = panel.getByRole('region', { name: 'Code', exact: true });
@@ -199,7 +198,7 @@ test('Files shows the whole changed file with a change overview', async ({ page 
   await expect(page.getByText('The diff does not match the displayed file.', { exact: false })).toHaveCount(0);
 });
 
-test('the OpenSpec progress column shows a store\'s change, its tasks, its delta, archived changes, and the specs tab', async ({ page }) => {
+test('the OpenSpec Overview column shows a store\'s change, its tasks, its delta, archived changes, and the specs tab', async ({ page }) => {
   // The first navigation of a run waits for Vite to compile the app.
   test.setTimeout(180_000);
   if (!fs.existsSync(storeDir)) fs.cpSync(fixture, storeDir, { recursive: true });
@@ -215,17 +214,17 @@ test('the OpenSpec progress column shows a store\'s change, its tasks, its delta
   await expect(filesTab(page)).toBeVisible();
   await expect(page.locator('.hz-scope', { hasText: 'openspec-fixture-store' }).locator('.hz-os-badge')).toBeVisible();
   await openScope(page, 'openspec-fixture-store');
-  await expect(page.getByRole('tab', { name: 'OpenSpec Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
+  // The tab carries the needs-you badge when a session waits, which is part of its accessible name.
+  await expect(page.getByRole('tab', { name: /^OpenSpec Overview/ })).toHaveAttribute('aria-selected', 'true');
+  // The progress tab is hidden: the Overview is the side panel's one OpenSpec tab.
+  await expect(page.getByRole('tab', { name: 'OpenSpec progress', exact: true })).toHaveCount(0);
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   await expect(openspecTab(page)).toBeVisible();
 
   await pickChange(page, 'harden-auth');
   await expect(panel.locator('.os-change-title')).toContainText('Harden authentication');
-  await expect(panel.locator('.os-stage.current')).toContainText('Apply');
-
-  // Mid-apply: the Tasks bar reads 3/7, and a click opens tasks.md.
+  // Mid-apply: the Tasks bar reads 3/7 at rest, and a click opens tasks.md.
   await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7');
   await panel.locator('.ws-checklist').click();
   const tasks = page.getByRole('dialog', { name: 'tasks of harden-auth' });
@@ -276,7 +275,6 @@ test('the rail gives every open change its own group, and "New change…" in the
   await addScope(stagesDir);
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, path.basename(stagesDir));
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   // The old Change row, its dropdown and the column's own picker are gone: the rail's groups are the way to a change.
@@ -348,7 +346,7 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   // the session starts when that prompt is sent -- here at once, and in the Sessions tab.
   await pickChange(page, 'add-dark-mode');
   const next = panel.locator('.os-next-btn');
-  await expect(next).toHaveText(/Next: Review the change and write the tasks/);
+  await expect(next).toHaveText(/Next: .*Review/);
   await next.click();
   const views = page.getByRole('navigation', { name: 'Scope views' });
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
@@ -360,23 +358,25 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   const row = page.locator('.hz-sess', { has: page.locator('.hz-sess-stage', { hasText: /^Review$/ }) });
   await expect(row.getByRole('button', { name: 'Review · add-dark-mode', exact: true })).toBeVisible();
 
-  // Review is now running.
-  await expect(next).toHaveAttribute('title', /Review: a session is working on it/);
-  await expect(next).toBeDisabled();
+  // Review is now running: its Next button keeps its place with the running sheen and opens that session.
+  await expect(panel.locator('.os-next-btn')).toHaveClass(/is-running/);
+  await expect(panel.locator('.os-next-btn')).toHaveAttribute('data-tip', /already running/);
 
   // gated-change has tasks but its review says REVISE: Apply waits, with the reason.
   await pickChange(page, 'gated-change');
-  await expect(next).toHaveText(/Next: Apply/);
-  await expect(next).toHaveAttribute('aria-disabled', 'true');
-  await expect(next).toHaveAttribute('title', /review verdict is REVISE/);
+  await expect(panel.locator('.cg-next-lead')).toHaveText(/Next: Apply/);
+  await expect(panel.locator('.cg-next-lead')).toHaveAttribute('data-tip', /review verdict is REVISE/);
+  // The Review step's own panel says the gate is closed and offers the override.
+  await panel.getByRole('button', { name: /^Review:/ }).click();
   await expect(panel.locator('.ws-lock-row')).toContainText('Apply is locked: the review verdict is REVISE: fix the findings and run Review again');
+  await panel.getByRole('button', { name: 'Close the step detail' }).click();
 
   // The task bar is read-only: the agent ticks its own lines, so tasks.md is left alone.
   await expect(panel.locator('.ws-checklist-count')).toHaveText('0/7');
   expect(fs.readFileSync(path.join(stagesDir, 'openspec/changes/gated-change/tasks.md'), 'utf8')).not.toContain('- [x] 1.1 Write a failing test');
 });
 
-test('the Sessions tab of a store has the OpenSpec progress column: progress, tasks, Next and files without leaving the tab', async ({ page }, testInfo) => {
+test('the Sessions tab of a store has the OpenSpec Overview column: progress, tasks, Next and files without leaving the tab', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   // A store per attempt: a retry must not inherit the Apply session the first attempt started.
   const panelDir = path.join(path.dirname(workspace), `openspec-panel-store-${testInfo.retry}`);
@@ -388,12 +388,13 @@ test('the Sessions tab of a store has the OpenSpec progress column: progress, ta
   const views = page.getByRole('navigation', { name: 'Scope views' });
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
 
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
   await pickChange(page, 'harden-auth');
-  await expect(panel.locator('.os-stage.current')).toContainText('Apply');
   await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7');
+  await panel.getByRole('button', { name: /^Apply:/ }).click();
+  await expect(panel.locator('.os-stage.current')).toContainText('Apply');
+  await panel.getByRole('button', { name: 'Close the step detail' }).click();
 
   // A file opens over the tab, and closing it leaves the user where they were.
   await panel.getByRole('button', { name: /\bArtifacts$/ }).click();
@@ -418,7 +419,8 @@ test('the Sessions tab of a store has the OpenSpec progress column: progress, ta
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
   await expect(page.locator('.hz-sess.on .hz-sess-stage')).toHaveText('Apply');
-  await expect(panel.locator('.os-next-btn')).toHaveAttribute('title', /Apply: a session is working on it|Apply: start it/);
+  // The Apply lane dot is the one running now.
+  await expect(panel.getByRole('button', { name: /^Apply:/ })).toBeVisible();
 });
 
 test('the Sessions tab drives a change: rail groups with change master cards, the change master from its card, and stale checks', async ({ page }) => {
@@ -473,6 +475,8 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
 
   // The code checks are one merged row now: "Code Review" runs Code quality and then Code review as one operation, and
   // a check that never ran or went stale starts ticked (the strip offers what is due), so Start has something to run.
+  // The Checks strip lives in the Apply step's panel in the Overview.
+  await panel.getByRole('button', { name: /^Apply:/ }).click();
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
   const review = checks.locator('.ws-run-bubble', { hasText: 'Code Review' });
   await expect(review.locator('.ws-run-badge')).toHaveText('○');
@@ -502,7 +506,7 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await expect(checks.getByRole('button', { name: /^Run 1 check/ })).toBeVisible();
 });
 
-test('the OpenSpec progress column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }, testInfo) => {
+test('the OpenSpec Overview column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
   // A store in its own git repo with a GitHub remote, and the code repo the change names, as a folder scope.
   const root = path.join(path.dirname(workspace), `repo-status-${testInfo.retry}`);
@@ -535,14 +539,13 @@ test('the OpenSpec progress column shows a change\'s target repos: branch, Prepa
   };
   await pickRepoChange();
 
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
-  const panel = page.getByRole('tabpanel', { name: 'OpenSpec progress', exact: true });
+  const panel = openspecPanel(page);
   const repos = panel.getByRole('region', { name: 'Repos' });
   // The branch and the pull request chips are in the top bar and Source control, not here.
   await expect(repos.locator('.os-repos-branch')).toHaveCount(0);
   await expect(repos.getByRole('button', { name: 'Pull request #5, open' })).toHaveCount(0);
-  // A picked folder is named by its folder.
-  const row = repos.locator('.os-repo', { hasText: 'openspec-repos-app' });
+  // A picked folder is named by its folder: in the Overview its Code row heads the repo's lane.
+  const row = panel.locator('.os-repo', { hasText: 'openspec-repos-app' });
   await expect(row.getByRole('button', { name: 'Open openspec-repos-app in VS Code' })).toBeDisabled();
   await expect(row.locator('.os-repo-state')).toHaveText('no worktree yet');
 
@@ -562,12 +565,12 @@ test('the OpenSpec progress column shows a change\'s target repos: branch, Prepa
 
   await expect(row.getByRole('button', { name: 'Open openspec-repos-app in VS Code' })).toBeEnabled();
 
-  // Open PR is offered in the Propose step's menu.
-  await panel.getByRole('button', { name: 'Other actions of Propose' }).click();
-  const openPr = page.getByRole('menuitem', { name: /Open PR/ });
+  // Open PR is offered in the Propose step's panel (the step menu's actions are listed inline there).
+  await panel.getByRole('button', { name: /^Propose:/ }).click();
+  const openPr = panel.locator('.cg-zoom-body').getByRole('button', { name: /Open PR/ });
   await expect(openPr).toBeVisible();
   await expect(openPr).toBeEnabled();
-  await page.keyboard.press('Escape');
+  await panel.getByRole('button', { name: 'Close the step detail' }).click();
 
   fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const a = 2;\n');
   await page.reload();

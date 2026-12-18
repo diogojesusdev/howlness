@@ -527,7 +527,8 @@ function linksOf(targets: TargetRepo[], env: LocalEnvStatus | null | undefined):
 export function changeGraph(input: GraphInput): ChangeGraph {
   const { detail } = input;
   const facts = input.next?.invalidations ?? [];
-  const targets = (input.repos?.repos ?? []).filter((repo) => !repo.self || input.repos?.single);
+  // Every picked code repo is a lane, the store folder itself included when the change picked it as its code repo.
+  const targets = [...(input.repos?.repos ?? [])];
   const reportRepos = input.report?.repos ?? [];
   // The change's own repos when known, else whatever the report read.
   const names = targets.length ? targets.map((repo) => repo.name) : reportRepos.filter((repo) => !repo.self).map((repo) => repo.name);
@@ -555,7 +556,7 @@ export function changeGraph(input: GraphInput): ChangeGraph {
       ],
     };
   });
-  const empty = lanes.length ? null : input.repos?.warning ?? (input.repos ? 'This change has no code repos yet: pick them in OpenSpec progress.' : 'Reading the code repos…');
+  const empty = lanes.length ? null : input.repos?.warning ?? (input.repos ? 'This change has no code repos yet: add one below, or let the agent record them with the openspec_repos tool.' : 'Reading the code repos…');
   const related = (input.related?.prs ?? []).map(relatedOf);
   return { start: [proposeNode(detail), reviewNode(detail, facts)], lanes, related, end: endNodes(detail, lanes, related), empty };
 }

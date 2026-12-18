@@ -6,7 +6,7 @@ import { progressView } from './progress.svelte';
 
 /**
  * The Retro tab of an OpenSpec folder, MAI Workstation's Retro: the
- * questions, decisions and corrections of the change the OpenSpec progress
+ * questions, decisions and corrections of the change the OpenSpec Overview
  * column shows, each with Copy as Markdown.
  */
 let { scopeId }: { scopeId: string } = $props();
@@ -23,7 +23,7 @@ $effect(() => {
 
 <div class="os-tab-page">
   {#if !change}
-    <p class="ws-faint small">Pick a change in the Sessions tab's OpenSpec progress first.</p>
+    <p class="ws-faint small">Pick a change in the Sessions tab's OpenSpec Overview first.</p>
   {:else if watch.error}
     <div class="os-banner err" role="alert">{watch.error}</div>
   {:else if !watch.detail || watch.detail.id !== change}

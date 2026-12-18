@@ -179,11 +179,12 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(store).toContain('Retro');
   expect(store).toContain('OpenSpec Validate');
 
-  // The OpenSpec progress column: every open change the rail groups, and every file of each. An archived change with no
+  // The OpenSpec Overview column: every open change the rail groups, and every file of each. An archived change with no
   // live session has no group of its own (c5703232), so that screen is reached the way the app still can: the column
-  // remembers the folder's last pick, and says the change is archived.
+  // remembers the folder's last pick, and says the change is archived. The progress tab is hidden, so the Overview is
+  // the side panel's one OpenSpec tab.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'OpenSpec progress', exact: true })).toHaveCount(0);
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   // The rail fills its groups once it has read openspec/; wait for that instead of reading it mid-load.
@@ -193,7 +194,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   for (const change of changes) {
     await pickChange(page, change);
     await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
-    await sane(page, `OpenSpec progress · ${change}`);
+    await sane(page, `OpenSpec Overview · ${change}`);
     const files = panel.getByRole('group', { name: 'Change files' });
     if (await files.count() === 0) await panel.getByRole('button', { name: /\bArtifacts$/ }).click();
     // The file chips, not their reviewed ticks.
@@ -208,7 +209,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
       const item = page.getByRole('menuitem').first();
       if (await item.isVisible().catch(() => false)) await item.click();
       await expect(page.getByRole('dialog')).toBeVisible();
-      await sane(page, `OpenSpec progress · ${change} · ${title}`);
+      await sane(page, `OpenSpec Overview · ${change} · ${title}`);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
@@ -228,7 +229,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
   await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
   await expect(panel.locator('.os-archived-note')).toContainText('This change is archived');
-  await sane(page, 'OpenSpec progress · add-profile-photo (archived)');
+  await sane(page, 'OpenSpec Overview · add-profile-photo (archived)');
 
   await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
   // The old Validate · Settings · Memory tools are gone from the workspace's OpenSpec artifacts: validation is the
@@ -237,12 +238,14 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(page.getByRole('button', { name: 'Validate · Settings · Memory' })).toHaveCount(0);
   await sane(page, 'OpenSpec artifacts');
 
-  // The change's own rows in the column: Checks and the Code row with its Repos.
+  // The change's own rows in the column: the Code row with its Repos, and the Checks strip in the Apply step's panel.
   await views(page).getByRole('button', { name: 'Sessions' }).click();
   await pickChange(page, 'harden-auth');
-  await expect(panel.getByRole('group', { name: 'Checks of the code' })).toBeVisible({ timeout: 30_000 });
   await expect(panel.getByRole('region', { name: 'Repos' })).toBeVisible({ timeout: 30_000 });
+  await panel.getByRole('button', { name: /^Apply:/ }).click();
+  await expect(panel.getByRole('group', { name: 'Checks of the code' })).toBeVisible({ timeout: 30_000 });
   await sane(page, 'Sessions · harden-auth');
+  await panel.getByRole('button', { name: 'Close the step detail' }).click();
   await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
   await sane(page, 'OpenSpec artifacts · harden-auth files');
 });
@@ -258,7 +261,6 @@ test('the main screens still fit a small window', async ({ page }) => {
   await sane(page, 'small · home');
   await openScope(page, storeName);
   await views(page).getByRole('button', { name: 'Sessions' }).click();
-  await page.getByRole('tab', { name: 'OpenSpec progress', exact: true }).click();
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');

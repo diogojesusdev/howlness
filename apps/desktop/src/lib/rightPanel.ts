@@ -2,7 +2,7 @@
  * The side panel beside the chat: which tabs it has, which one is showing and whether it is open, remembered per repo
  * or folder on this machine.
  *
- * One panel replaced the two stacked ones (OpenSpec progress and Session artifacts), so it remembers the pair in one
+ * One panel replaced the two stacked ones (the OpenSpec column and Session artifacts), so it remembers the pair in one
  * value under a versioned key. The version is on purpose, exactly as `openspec/panelState` had it: the state the
  * OpenSpec progress column kept under `howlness.openspec.panel.collapsed.v2.<scopeId>` is read once and written here,
  * so a workspace the user had collapsed does not come back open, while everything else starts from the defaults
@@ -18,17 +18,21 @@ export interface PanelLayout {
 
 /**
  * The tabs to show, in order: OpenSpec Overview first (an OpenSpec workspace: the same change drawn as a branch per
- * code repo), then the OpenSpec progress column, the session artifacts after them. The artifacts tab is always there:
- * it is where a session's work shows up, and a panel that appears only once something was published leaves the user
- * without the one place that would explain it.
+ * code repo), then the session artifacts. The artifacts tab is always there: it is where a session's work shows up,
+ * and a panel that appears only once something was published leaves the user without the one place that would explain
+ * it.
+ *
+ * The OpenSpec progress tab is hidden: the Overview replaced it, and it is kept (type value, `RightPanel`'s body
+ * branch, `ChangeProgressColumn.svelte`) so a later removal is one place, and a tab saved as 'openspec' in the
+ * user's state resolves to the default (`resolveTab` drops a pick the workspace no longer has).
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  return layout.openspec ? ['graph', 'openspec', 'artifacts'] : ['artifacts'];
+  return layout.openspec ? ['graph', 'artifacts'] : ['artifacts'];
 }
 
 /** The tab shown when this workspace has none picked: OpenSpec Overview, else the first one there is. */
 export function defaultTab(tabs: PanelTab[]): PanelTab | null {
-  return tabs.includes('graph') ? 'graph' : tabs.includes('openspec') ? 'openspec' : tabs[0] ?? null;
+  return tabs.includes('graph') ? 'graph' : tabs[0] ?? null;
 }
 
 /**

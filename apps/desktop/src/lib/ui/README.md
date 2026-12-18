@@ -44,7 +44,7 @@ The arrow **and the title** collapse the panel, and a collapsed strip or row is 
 {/if}
 ```
 ## SideDock, TabDockPanel
-`SideDock` is the one column to the right of the chat, with a shared, resizable width; collapsed it shrinks to a thin strip column. It holds `TabDockPanel`s (`components/RightPanel.svelte` is the one in use: OpenSpec progress and Session artifacts, one body at a time).
+`SideDock` is the one column to the right of the chat, with a shared, resizable width; collapsed it shrinks to a thin strip column. It holds `TabDockPanel`s (`components/RightPanel.svelte` is the one in use: OpenSpec Overview and Session artifacts, one body at a time).
 
 `TabDockPanel` props: `id`, `tabs` (`{ id, title, icon?, badge?, actions? }[]`, in order of appearance), `active` (the tab id showing), `onPick(id)`, `open`, `onToggle(open)`, optional `label` (collapse tooltips) and `ariaLabel`, snippets `edge` (what the one collapsed strip shows beside its name: a count, a dot) and `body(id)` (each tab's content). With several tabs the header is a real tab row (`role="tablist"`, each `Tab variant="panel"` a `role="tab"`, arrow keys move between them) carrying the active tab's actions; with a single tab it is a plain panel header (name as the collapse title, `badge`, actions, arrow) with no tab row. Collapsed it is one full-length strip named after the active tab. Every tab's body stays mounted and the inactive ones are `hidden`, so switching tabs refetches nothing and loses no scroll or reader state.
 ```svelte
