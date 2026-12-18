@@ -26,10 +26,17 @@ describe('the code state a check starts on', () => {
     expect(codeStateNote('Code review', [])).toBe('');
   });
 
+  it('tells E2E Validation, which only reports too, which commit it validates', () => {
+    const note = codeStateNote('E2E Validation', [state('acme/widgets')]);
+    expect(note).toContain('`Reviewed: <repo> @ <commit>`');
+    expect(note).not.toContain('name in your answer');
+  });
+
   it('warns only about repos with uncommitted work, never when everything is committed', () => {
     expect(dirtyWarning('Code review', [state('widgets')])).toBeNull();
     expect(dirtyWarning('Code review', [state('widgets', { dirty: 2 })])).toMatch(/widgets \(2 uncommitted files, on a1b2c3d\).*cannot be tied to one/);
     expect(dirtyWarning('Code quality', [state('widgets', { dirty: 1 })])).toMatch(/mix with that work/);
+    expect(dirtyWarning('E2E Validation', [state('widgets', { dirty: 2 })])).toMatch(/cannot be tied to one/);
   });
 
   it('writes a commit with its uncommitted files', () => {
@@ -48,6 +55,9 @@ describe('which run wrote a review', () => {
     expect(runOfReview([early, late, quality], written)?.sessionId).toBe('late');
     expect(runOfReview([early, late], Date.parse('2026-12-07T09:30:00Z'))?.sessionId).toBe('early');
     expect(runOfReview([late], Date.parse('2026-12-07T08:00:00Z'))).toBeNull();
+    // E2E Validation's run is the one that wrote its e2e.md, even beside a newer quality run.
+    const e2e = run('e2e', '2026-12-07T10:05:00Z', [state('w')], 'E2E Validation');
+    expect(runOfReview([early, e2e, quality], written)?.sessionId).toBe('e2e');
   });
 
   it('keeps the commit of the repo the review is about, and every repo for a delta review', () => {
@@ -56,6 +66,8 @@ describe('which run wrote a review', () => {
     expect(runForRepo(both, 'delta-20261207-1000-delta').code).toHaveLength(2);
     expect(runForRepo(both, 'unknown').code).toEqual([]);
     expect(runForRepo(run('s', '2026-12-07T10:00:00Z', [state('only')]), 'anything').code).toHaveLength(1);
+    // e2e.md covers the whole change, like a delta review.
+    expect(runForRepo(both, 'e2e').code).toHaveLength(2);
     expect(repoOfReview('widgets-20261207-1000-full')).toBe('widgets');
     expect(repoOfReview('widgets')).toBe('widgets');
   });
@@ -79,6 +91,21 @@ describe('run records beside the review documents', () => {
     expect(listing.reviews.map((review) => review.name)).toEqual(['widgets.md']);
     expect(listing.reviews[0]!.run).toMatchObject({ sessionId: 's-1', code: [{ name: 'widgets', commit: 'a1b2c3d4e5f6', dirty: 2 }] });
     expect(listing.code?.[0]?.commit).toBe('ffffffff');
+  });
+
+  it('tells the e2e.md run from the review run beside it', async () => {
+    const folder = tempDir('code-state-');
+    dirs.push(folder);
+    writeRun(folder, run('s-review', '2026-12-07T10:00:00.000Z', [state('widgets')]));
+    writeRun(folder, run('s-e2e', '2026-12-07T10:10:00.000Z', [state('widgets')], 'E2E Validation'));
+    fs.writeFileSync(path.join(folder, 'widgets.md'), '# review\n');
+    fs.writeFileSync(path.join(folder, 'e2e.md'), '# E2E\n');
+    fs.utimesSync(path.join(folder, 'widgets.md'), new Date('2026-12-07T10:20:00Z'), new Date('2026-12-07T10:20:00Z'));
+    fs.utimesSync(path.join(folder, 'e2e.md'), new Date('2026-12-07T10:30:00Z'), new Date('2026-12-07T10:30:00Z'));
+    const listing = await listReviews('c', folder, [], readRuns(folder));
+    const by = (name: string) => listing.reviews.find((review) => review.name === name)!;
+    expect(by('widgets.md').run).toMatchObject({ sessionId: 's-review', stage: 'Code review' });
+    expect(by('e2e.md').run).toMatchObject({ sessionId: 's-e2e', stage: 'E2E Validation' });
   });
 
   it('ignore a record that does not read', () => {

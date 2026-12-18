@@ -83,7 +83,7 @@ export interface RunnerDeps {
   branch?: (cwd: string) => Promise<string | null>;
   /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
   envFolder?: (scopeId: string, change: string) => string;
-  /** Where Code review writes one review file per repo: `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
+  /** Where the reporting checks write their documents (Code review one file per repo, E2E Validation `e2e.md`): `{review folder}` (default: `<dataDir>/openspec/reviews/<scope>/<change>`). */
   reviewFolder?: (scopeId: string, change: string) => string;
   /** Where the merged check's runs are recorded (default: `<dataDir>/openspec/checks/<scope>/<change>.json`). */
   checksFolder?: (scopeId: string, change: string) => string;
@@ -238,7 +238,7 @@ export class StageRunner {
     return this.#deps.envFolder ? this.#deps.envFolder(scopeId, change) : path.join(paths.root(), 'openspec', 'env', scopeId, change);
   }
 
-  /** The folder `{review folder}` stands for (Phase 5.5). */
+  /** The folder `{review folder}` stands for: the review and E2E Validation documents (Phase 5.5). */
   reviewFolder(scopeId: string, change: string): string {
     return this.#deps.reviewFolder ? this.#deps.reviewFolder(scopeId, change) : path.join(paths.root(), 'openspec', 'reviews', scopeId, change);
   }

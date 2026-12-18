@@ -8,16 +8,16 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { tick, untrack } from 'svelte';
 import { fetchChangeReviews, fetchReviewText } from './envApi';
-import { groupReviews, orderReviews, provenance, reviewSession, shortSha, stepReview, type Provenance, type ReviewEntry, type ReviewGroup } from './reviewFiles';
+import { E2E_FILE, groupReviews, orderReviews, provenance, reviewSession, shortSha, stepReview, type Provenance, type ReviewEntry, type ReviewGroup } from './reviewFiles';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
 import Spinner from '../components/Spinner.svelte';
 
 /**
- * What a finished check produced, read beside the change instead of opening its session: a Code review's Markdown
- * (one file per repo, when it wrote several the reader lists them and shows the picked one), or the check session's own
- * answer for a check that writes no file (Code quality, SonarQube). Either source can be quoted — a selected range or
- * the whole thing — into the composer.
+ * What a finished check produced, read beside the change instead of opening its session: a reporting check's Markdown
+ * (Code review writes one file per repo and E2E Validation its `e2e.md`, in the change's review folder; when it wrote
+ * several the reader lists them and shows the picked one), or the check session's own answer for a check that writes no
+ * file (Code quality, SonarQube). Either source can be quoted — a selected range or the whole thing — into the composer.
  *
  * A new component rather than an existing reader: `ArtifactViewer` is bound to one artifact (its etag, editing,
  * preview URLs) and `FileSnippet`/`FileDiff` read files of the workspace, while these live outside it in the change's
@@ -47,10 +47,12 @@ let failure = $state<string | null>(null);
 /** A check that wrote no file: its session's answer. */
 let answer = $state('');
 /**
- * Only a Code review run writes documents into the change's review folder; every other check leaves its session's
- * answer. Matched on the stage's name (the engine's stage id), so a check that writes no file still reads correctly.
+ * The checks that write documents into the change's review folder: Code review (one file per repo) and E2E Validation
+ * (`e2e.md`); every other check leaves its session's answer. Matched on the stage's name (the engine's stage id).
  */
-const usesReviewFiles = $derived(/review/i.test(check.name));
+const usesReviewFiles = $derived(/review|e2e/i.test(check.name));
+/** E2E Validation reads its own `e2e.md`; a review reads the per-repo files and never that report. */
+const isOwnFile = (file: ChangeReviewDoc): boolean => (/e2e/i.test(check.name) ? E2E_FILE.test(file.name) : !E2E_FILE.test(file.name));
 let selection = $state('');
 let body = $state<HTMLElement | null>(null);
 let navEl = $state<HTMLElement | null>(null);
@@ -105,7 +107,8 @@ async function load(background = false): Promise<void> {
     }
     const listing = await fetchChangeReviews(scopeId, change);
     if (mine !== seq) return;
-    if (JSON.stringify(listing.reviews) !== JSON.stringify(files)) files = listing.reviews;
+    const listed = listing.reviews.filter(isOwnFile);
+    if (JSON.stringify(listed) !== JSON.stringify(files)) files = listed;
     const now = listing.code ?? [];
     if (JSON.stringify(now) !== JSON.stringify(codeNow)) codeNow = now;
     if (background) {

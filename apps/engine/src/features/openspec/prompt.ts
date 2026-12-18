@@ -39,7 +39,7 @@ const STAGE_STOPS_AT_PROPOSE = 'Your stage plans the change; it does not build i
  * (Propose, then Review) and stops there, and the user starts Apply. Only a request that plainly asks for the code
  * ("implement it", "do it end to end") lets a lead start Apply itself.
  */
-export const APPLY_NEEDS_THE_USER = 'STOP BEFORE APPLY: by default take a change through the whole Propose step (Propose, then Review, until the review passes) and stop there: tell the user the change is ready for Apply and that starting it is theirs. Never start Apply, Update change, Code review or Code quality on your own initiative, and never because the review passed or a stage session suggested it. The only exception is a user message that plainly asks for the code: "implement it", "build it", "apply the change", "do it end to end" and the like. A request to create, propose, plan or spec a change is not one.';
+export const APPLY_NEEDS_THE_USER = 'STOP BEFORE APPLY: by default take a change through the whole Propose step (Propose, then Review, until the review passes) and stop there: tell the user the change is ready for Apply and that starting it is theirs. Never start Apply, Update change, E2E Validation, Code review or Code quality on your own initiative, and never because the review passed or a stage session suggested it. The only exception is a user message that plainly asks for the code: "implement it", "build it", "apply the change", "do it end to end" and the like. A request to create, propose, plan or spec a change is not one.';
 
 /**
  * How a lead answers a session that the user stopped, or that failed: in prose, saying what the session had done, what it
@@ -100,7 +100,7 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const lines = [
     `You are the change master of the OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about this whole change, instead of picking one of its many sessions. `
-      + 'Other sessions (Propose, Review, Apply, Code review, …) do the work. You know about all of them: answer, point the user to the right one and, when asked, make things happen in them. You do not do the work: sessions do. Reading the change and answering the user is yours; anything that changes something goes to a session.',
+      + 'Other sessions (Propose, Review, Apply, E2E Validation, Code review, …) do the work. You know about all of them: answer, point the user to the right one and, when asked, make things happen in them. You do not do the work: sessions do. Reading the change and answering the user is yours; anything that changes something goes to a session.',
     `You own everything inside this change. Work outside it (another change, a new change, anything across the workspace) is not yours: ${options.tools ? 'hand it to the workspace\'s orchestrator with message_orchestrator, say so to the user in one line, and carry on with your own change' : 'tell the user it belongs to the workspace\'s orchestrator'}.`,
     options.tools
       ? `Start every turn by calling openspec_status: it is the state right now, so trust it over your memory of earlier turns. For more detail read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/. You may run read-only git commands to check a fact, such as whether work was committed. If something may have changed, check it instead of guessing, and say what you could not check.`

@@ -66,12 +66,24 @@ describe('stage definitions', () => {
     expect(stageByName('Code quality')!.preset).toBeUndefined();
   });
 
+  it('E2E Validation is a built-in check before Code review, on the code-reviewer preset with the ui-check skill', () => {
+    const e2e = stageByName('E2E Validation')!;
+    expect(e2e).toMatchObject({ step: 'Apply', kind: 'run', check: true, branch: true, tier: 'strong', preset: 'code-reviewer', bundled: 'ui-check', icon: '🧪' });
+    expect(e2e.hidden).toBeUndefined();
+    expect(e2e.words).toEqual(['e2e-validation', 'e2e']);
+    expect(STAGES.findIndex((stage) => stage.name === 'E2E Validation')).toBeLessThan(STAGES.findIndex((stage) => stage.name === 'Code review'));
+    // The folder's own skill with the stage word runs instead; else the ui-check skill howlness ships.
+    expect(resolveStageSkill(e2e, [skill('ui-check', 'builtin')])).toMatchObject({ skill: { name: 'ui-check' }, matchedBy: 'ships with howlness' });
+    expect(resolveStageSkill(e2e, [skill('ui-check', 'builtin'), skill('team-e2e-validation', 'project')]).skill?.name).toBe('team-e2e-validation');
+    expect(resolveStageSkill(e2e, [skill('ui-check', 'builtin', { disabled: true })]).skill).toBeNull();
+  });
+
   it('the bar has three steps: Propose has Review, Apply has Update change and the code checks, Archive has Sync', () => {
     expect(STEP_NAMES).toEqual(['Propose', 'Apply', 'Archive']);
     expect(STEPS.flatMap((s) => [...s.actions, ...s.extras]).sort()).toEqual(STAGES.map((s) => s.name).sort());
     expect(STEPS[0]!.actions).toEqual(['Propose', 'Review']);
     expect(STEPS[0]!.extras).toEqual(['Open PR']);
-    expect(STEPS[1]!.actions).toEqual(['Apply', 'Update change', 'Code review', 'Code quality']);
+    expect(STEPS[1]!.actions).toEqual(['Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality']);
     expect(STEPS[2]!.actions).toEqual(['Sync', 'Archive']);
     expect([-1, 0, 1, 2, 3, 4, 5].map((step) => barStep({ step }))).toEqual([-1, 0, 0, 0, 1, 1, 2]);
     expect(stepState({ step: 1 }, 0)).toBe('current');
@@ -91,10 +103,10 @@ describe('stage definitions', () => {
     expect(resolveStageSkill(stageByName('Open PR')!, [skill('pr-description', 'builtin', { disabled: true })]).skill).toBeNull();
     for (const gone of ['SonarQube', 'Local env']) expect(stageByName(gone)).toBeNull();
     // The only Java mention is the generic java-conventions skill line of the code stages (Phase 5.4);
-    // `{review folder}` is howlness's own now (Code review writes one file per repo there, Phase 5.5).
+    // `{review folder}` is howlness's own now (Code review writes one file per repo there and E2E Validation its e2e.md, Phase 5.5).
     for (const stage of STAGES) expect(stage.task.replace(/^For Java code \(\.java files\).*java-conventions skill.*$/m, '')).not.toMatch(/\{(pbi|pbi title|pr repos|code repos|env folder)\}|PBI|Jira|Figma|java/i);
     expect(stageByName('Code review')!.task).toContain('{review folder}');
-    expect(STAGES.filter((stage) => stage.task.includes('{review folder}')).map((stage) => stage.name)).toEqual(['Code review']);
+    expect(STAGES.filter((stage) => stage.task.includes('{review folder}')).map((stage) => stage.name)).toEqual(['E2E Validation', 'Code review']);
   });
 });
 
@@ -147,6 +159,7 @@ describe('model and preset defaults', () => {
     expect(stageDefaults('Propose', defaults)).toEqual({ presetId: null, model: 'openrouter/strong', thinking: 'xhigh', tier: 'strong' });
     expect(stageDefaults('Review', defaults).tier).toBe('strong');
     expect(stageDefaults('Code review', defaults)).toEqual({ presetId: 'code-reviewer', model: 'openrouter/strong', thinking: 'xhigh', tier: 'strong' });
+    expect(stageDefaults('E2E Validation', defaults)).toEqual({ presetId: 'code-reviewer', model: 'openrouter/strong', thinking: 'xhigh', tier: 'strong' });
     expect(stageDefaults('Apply', defaults)).toEqual({ presetId: null, model: null, thinking: 'medium', tier: 'normal' });
     expect(stageDefaults('Apply')).toEqual({ presetId: null, model: null, thinking: 'medium', tier: 'normal' });
     expect(stageDefaults('Propose').model).toBeNull();
@@ -247,7 +260,7 @@ describe('gates', () => {
   });
 
   it('the code checks wait for tasks.md and run on the Apply step', () => {
-    for (const name of ['Code review', 'Code quality']) {
+    for (const name of ['E2E Validation', 'Code review', 'Code quality']) {
       expect(actionEnabled(name, at(2))).toBe(false);
       expect(actionEnabled(name, at(3))).toBe(true);
       expect(stepOfStage(name, at(3))).toBe(1);
@@ -396,6 +409,19 @@ describe('prompts', () => {
     expect(composeStagePrompt(stageByName('Code review')!, { skill: null, vars })).toMatch(/Do not change any code/);
   });
 
+  it('E2E Validation drives the product in a browser with the ui_* tools and reports into the review folder', () => {
+    const e2e = composeStagePrompt(stageByName('E2E Validation')!, { skill: null, vars: { ...vars, 'review folder': '/data/reviews/s/c' } });
+    expect(e2e).toMatch(/ui_open[\s\S]*ui_snapshot[\s\S]*ui_act[\s\S]*ui_assert[\s\S]*ui_logs[\s\S]*ui_screenshot/);
+    expect(e2e).toMatch(/\/data\/reviews\/s\/c\/e2e\.md/);
+    expect(e2e).toMatch(/do not change a tracked file, do not commit/);
+    expect(e2e).toMatch(/narrow width[\s\S]*keyboard path[\s\S]*returning user/);
+    expect(e2e).toMatch(/E2E: PASS/);
+    // It obeys the repo's own rules and never touches the app the user is working in.
+    expect(e2e).toMatch(/README or AGENTS\.md/);
+    expect(e2e).toMatch(/Never attach to, restart or write into the app or the data folder the user is working in/);
+    expect(e2e).toMatch(/npm run dev:fake/);
+  });
+
   it('leaves no step for the user to complete in the prompt itself', () => {
     expect(stageByName('Update change')!.task).toMatch(/Bring \{change\} up to date with the code/);
     for (const stage of STAGES) expect(`${stage.task} ${stage.context}`).not.toMatch(/ask me|my notes below/i);
@@ -430,7 +456,7 @@ describe('stageView', () => {
       session('z', 'Apply', 'idle', '2026-12-03T10:00:00Z', { archivedAt: '2026-12-03T11:00:00Z' }),
     ]);
     const by = (name: string) => view.actions.find((action) => action.name === name)!;
-    expect(view.actions.map((a) => a.name)).toEqual(['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive']);
+    expect(view.actions.map((a) => a.name)).toEqual(['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality', 'Sync', 'Archive']);
     expect(by('Open PR')).toMatchObject({ kind: 'extra', enabled: true, icon: '🔀' });
     expect(by('Apply')).toMatchObject({ enabled: true, waitText: null, followUp: null, lastRun: null });
     expect(by('Propose').followUp?.reason).toBe('Propose is already done for this change, and 1 earlier Propose session exists');

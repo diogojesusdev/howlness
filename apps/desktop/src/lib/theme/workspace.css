@@ -236,12 +236,13 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-run-bubble { padding: 1px 10px; font-weight: 600; background: color-mix(in srgb, var(--primary) 12%, transparent); }
 .ws-run-bubble span[aria-hidden] { font-size: 9px; }
 /* Code review and Code quality run on the code, not the change: their own colors and icons tell them apart from Apply */
+.ws-run-bubble.stage-e2e-validation { color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
 .ws-run-bubble.stage-code-review { color: #eedab9; background: rgba(238, 218, 185, 0.12); border-color: rgba(238, 218, 185, 0.45); }
 .ws-run-bubble.stage-code-quality { color: #7dcbbe; background: rgba(125, 203, 190, 0.12); border-color: rgba(125, 203, 190, 0.45); }
 .ws-run-bubble.stage-sonarqube { color: #f0a58a; background: rgba(240, 165, 138, 0.12); border-color: rgba(240, 165, 138, 0.45); }
 .ws-run-bubble.stage-open-pr { color: var(--stage-pr); background: color-mix(in srgb, var(--stage-pr) 12%, transparent); border-color: color-mix(in srgb, var(--stage-pr) 45%, transparent); }
 .ws-run-bubble.stage-local-env { color: var(--stage-env); background: color-mix(in srgb, var(--stage-env) 12%, transparent); border-color: color-mix(in srgb, var(--stage-env) 45%, transparent); }
-.ws-run-bubble.stage-code-review span[aria-hidden], .ws-run-bubble.stage-code-quality span[aria-hidden], .ws-run-bubble.stage-sonarqube span[aria-hidden], .ws-run-bubble.stage-open-pr span[aria-hidden], .ws-run-bubble.stage-local-env span[aria-hidden] { font-size: 11px; }
+.ws-run-bubble.stage-e2e-validation span[aria-hidden], .ws-run-bubble.stage-code-review span[aria-hidden], .ws-run-bubble.stage-code-quality span[aria-hidden], .ws-run-bubble.stage-sonarqube span[aria-hidden], .ws-run-bubble.stage-open-pr span[aria-hidden], .ws-run-bubble.stage-local-env span[aria-hidden] { font-size: 11px; }
 .ws-tool-bubble { border-radius: 0; }
 /* ACTIONS: one-off jobs around the change. Pill-shaped with a colored base line, so they differ from the square RUN bubbles (filled, ▶) and the dashed SETUP bubbles */
 .ws-act-bubble { border-radius: 999px; padding: 1px 12px; font-weight: 600; border-style: solid; border-width: 1px 1px 2px; background: transparent; }
@@ -461,6 +462,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-stage-tag.stage-update-change { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .ws-stage-tag.stage-sync { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ws-stage-tag.stage-archive { color: var(--neutral); border-color: color-mix(in srgb, var(--neutral) 60%, transparent); background: color-mix(in srgb, var(--neutral) 12%, transparent); }
+.ws-stage-tag.stage-e2e-validation { color: var(--info); border-color: color-mix(in srgb, var(--info) 60%, transparent); background: color-mix(in srgb, var(--info) 12%, transparent); }
 .ws-stage-tag.stage-code-review { color: #eedab9; border-color: rgba(238, 218, 185, 0.6); background: rgba(238, 218, 185, 0.12); }
 .ws-stage-tag.stage-code-quality { color: #7dcbbe; border-color: rgba(125, 203, 190, 0.6); background: rgba(125, 203, 190, 0.12); }
 .ws-stage-tag.stage-open-pr { color: var(--stage-pr); border-color: color-mix(in srgb, var(--stage-pr) 60%, transparent); background: color-mix(in srgb, var(--stage-pr) 12%, transparent); }

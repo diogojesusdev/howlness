@@ -263,6 +263,9 @@ describe('leadBlockRows (the block under a lead\'s card)', () => {
     const tagged = (id: string, stage: string, minute: number) => session(id, { launchedBy: 'm', createdAt: at(minute), openspec: { change: 'c', stage } });
     const depths = (items: SessionSummary[]) => leadBlockRows(master, [master, ...items]).map((row) => `${row.session.id}:${row.depth}`);
     expect(depths([tagged('cr', 'Code review', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)])).toEqual(['rev:0', 'apply:0', 'cr:1']);
+    // E2E Validation follows Apply like Code review, and is listed before it.
+    expect(depths([tagged('co', 'Code quality', 4), tagged('e2e', 'E2E Validation', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)]))
+      .toEqual(['rev:0', 'apply:0', 'e2e:1', 'co:1']);
     expect(depths([tagged('prop', 'Propose', 1), tagged('rev', 'Review', 2)])).toEqual(['prop:0', 'rev:1']);
   });
 

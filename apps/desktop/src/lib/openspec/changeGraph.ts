@@ -181,7 +181,7 @@ export interface GraphInput {
  * ones that act on every code repo (Apply, Update change, the code checks), and the change-level ends (Sync, Archive).
  * A stage of this set is one session however many lanes show it, and its actions are marked as change-wide.
  */
-const CHANGE_WIDE_STAGES = new Set(['propose', 'review', 'apply', 'update change', 'open pr', 'sync', 'archive', 'summary', 'local env', 'feature env', 'code review', 'code quality']);
+const CHANGE_WIDE_STAGES = new Set(['propose', 'review', 'apply', 'update change', 'open pr', 'sync', 'archive', 'summary', 'local env', 'feature env', 'e2e validation', 'code review', 'code quality']);
 
 /** Whether one run of this stage covers every code repo of the change (not just the repo whose lane shows it). */
 export function changeWideStage(name: string | null | undefined): boolean {

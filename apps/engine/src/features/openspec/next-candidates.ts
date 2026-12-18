@@ -57,6 +57,7 @@ const S = {
 /** The action that starts a code check: the merged check and custom checks go by stage name. */
 export function checkAction(name: string): NextAction {
   switch (name) {
+    case 'E2E Validation': return { kind: 'openspec_stage', stage: 'E2E Validation' };
     case 'Code review': return { kind: 'openspec_code_review' };
     case 'Code quality': return { kind: 'openspec_code_quality' };
     case 'SonarQube': return { kind: 'openspec_sonarqube' };

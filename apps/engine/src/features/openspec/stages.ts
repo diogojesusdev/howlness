@@ -25,10 +25,10 @@ import { MAI_ARTIFACTS } from './parse.js';
  *
  * Only these stages start a session. Clarify and Design happen inside Propose,
  * Verify inside Apply. Review runs in the Propose step too, but always in a new
- * session: the change is judged without the context that wrote it. Code review
- * and Code quality run in the Apply step: Code review starts on the
- * `code-reviewer` preset, which is asked not to change the code; Code quality fixes what it finds,
- * uncommitted. Open PR runs on the `pr-description` skill that ships with
+ * session: the change is judged without the context that wrote it. E2E Validation,
+ * Code review and Code quality run in the Apply step: E2E Validation and Code review start on the
+ * `code-reviewer` preset, which is asked not to change the code (E2E Validation drives the product in a browser);
+ * Code quality fixes what it finds, uncommitted. Open PR runs on the `pr-description` skill that ships with
  * howlness unless the folder has its own.
  */
 
@@ -111,6 +111,18 @@ export const STAGES: StageDef[] = [
     context: 'The proposal, design, specs and tasks are in openspec/changes/{change}.',
   },
   {
+    name: 'E2E Validation', step: 'Apply', kind: 'run', words: ['e2e-validation', 'e2e'], bundled: 'ui-check', preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, check: true, icon: '🧪',
+    task: 'Validate {change} end to end through the product\'s UI, as a user would, for the code in {target repos}: run the app the change belongs to and exercise the behaviour it adds or fixes with the browser tools '
+      + '(ui_open, ui_snapshot, ui_act, ui_assert, ui_logs, ui_screenshot; ui_close when you are done).\n'
+      + 'Start the app the way the repos\' own instructions say (their README or AGENTS.md: their dev server on the ports a worktree hands out, their Playwright setup, or whatever they name), and obey those rules. '
+      + 'Never attach to, restart or write into the app or the data folder the user is working in; for howlness itself that means its own worktree server (`npm run dev:fake` with that worktree\'s ports), never the installed window.\n'
+      + 'Cover the states the change could break as well as the happy path: empty, error, a narrow width, a long value, the keyboard path and a returning user. '
+      + 'Assert what the user should see, and read the console and network log (`ui_logs`) for errors before calling a screen verified; take a screenshot where the result is visual.\n'
+      + 'Write what you found to {review folder}/e2e.md, replacing an older file of the same name. That folder is the only place you write: do not change a tracked file, do not commit. '
+      + 'Report findings blocking first, each with what you exercised, at which sizes, what was not reached and the selector or screenshot that shows it, and end the file with `E2E: PASS` or `E2E: FAIL`.',
+    context: 'The code is in {target repos}. Write the report of this run to {review folder}/e2e.md again, replacing the older file.',
+  },
+  {
     name: 'Code review', step: 'Apply', kind: 'run', words: ['code-review'], preset: CODE_REVIEW_PRESET, tier: 'strong', branch: true, check: true, icon: '🔍',
     task: 'Review the code written for {change} in {target repos}: its branch against the default branch, committed and uncommitted, and against the proposal, design, delta specs and tasks.\n'
       + 'Write each repo\'s review to its own Markdown file in {review folder}, named after the repo\'s short name (`widgets.md` for `acme/widgets`; the folder\'s own name when the code is in this folder), '
@@ -142,7 +154,7 @@ export const STAGES: StageDef[] = [
 /** The steps of the bar, each with the stages that run from it (`extras` are one-off jobs that do not move the change on). */
 export const STEPS: Array<{ name: OpenSpecStep; actions: string[]; extras: string[] }> = [
   { name: 'Propose', actions: ['Propose', 'Review'], extras: ['Open PR'] },
-  { name: 'Apply', actions: ['Apply', 'Update change', 'Code review', 'Code quality'], extras: [] },
+  { name: 'Apply', actions: ['Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality'], extras: [] },
   { name: 'Archive', actions: ['Sync', 'Archive'], extras: [] },
 ];
 export const STEP_NAMES: OpenSpecStep[] = STEPS.map((step) => step.name);
@@ -155,6 +167,13 @@ export const STAGE_VARIABLES = ['change', 'change title', 'tasks left', 'skill',
 export const TASK_STAGES = ['Apply', 'Update change'];
 
 export const stageByName = (name: string | null | undefined, stages: StageDef[] = STAGES): StageDef | null => stages.find((stage) => stage.name === name) ?? null;
+
+/**
+ * Whether a check only reports and never changes the code (Code review and E2E Validation, both on the
+ * code-reviewer preset, and any custom check on that preset). Such a run records the code it read and asks the
+ * agent to name the commit in its document; its own writes never count as the user's work in progress.
+ */
+export const reportingStage = (name: string): boolean => /review|e2e/i.test(name) || stageByName(name)?.preset === CODE_REVIEW_PRESET;
 /** Stages a user (or an orchestrator) can start now: hidden ones are left out. `stages` adds custom ones (custom.ts). */
 export const visibleStages = (stages: StageDef[] = STAGES): StageDef[] => stages.filter((stage) => !stage.hidden);
 
@@ -270,6 +289,7 @@ export function actionEnabled(name: string, change: StageChange | null, busy = f
     case 'Review':
     case 'Open PR': return change.step >= 2;
     case 'Apply': return change.step >= 3 && !reviewGate(change);
+    case 'E2E Validation':
     case 'Code review':
     case 'Code quality': return change.step >= 3;
     case 'Update change':
@@ -318,6 +338,7 @@ export function actionWaitText(name: string, change: StageChange | null, stages:
     case 'Apply': return (change?.step ?? -1) >= 3
       ? (reviewGate(change) ?? 'not available yet')
       : (change?.step ?? -1) >= 2 ? 'needs tasks.md: run Review, which writes the review and the tasks' : 'needs tasks.md (run Propose, then Review)';
+    case 'E2E Validation':
     case 'Code review':
     case 'Code quality': return 'needs code to check: run Apply first';
     case 'Update change':
@@ -355,6 +376,7 @@ export function nextStepText(stage: StageDef, change: StageChange): string {
     case 'Review': return 'Review the change and write the tasks';
     case 'Open PR': return 'Open the pull request';
     case 'Update change': return 'Update the change';
+    case 'E2E Validation': return 'Validate the change through the UI';
     case 'Code review': return 'Review the code';
     case 'Code quality': return 'Check and fix the code quality';
     case 'Sync': return 'Sync the specs';
@@ -587,7 +609,7 @@ export function stageVariables(input: {
   store?: string | null;
   /** A per-change folder under the data dir for files that must stay out of the repos (Local env, SonarQube). */
   envFolder?: string | null;
-  /** The per-change folder the Code review stage writes one review file per repo into (Phase 5.5). */
+  /** The per-change folder the reporting checks write into: Code review one file per repo, E2E Validation `e2e.md` (Phase 5.5). */
   reviewFolder?: string | null;
 }): StageVars {
   const tasks = input.change?.tasks;

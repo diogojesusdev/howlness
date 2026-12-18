@@ -34,7 +34,7 @@ export function stepSub(change: StepInput, index: number): string {
  * env stay in the Apply menu: MAI starts Local env from a button of its Code block, but howlness's Local env section
  * only shows once env.json exists, so the menu is the one place that can start them.
  */
-export const OWN_SECTIONS = ['Code review', 'Code quality', 'SonarQube'];
+export const OWN_SECTIONS = ['E2E Validation', 'Code review', 'Code quality', 'SonarQube'];
 
 /**
  * The actions of a step for its ⋯ menu: the step's own action first — also when it is the Next one, since the menu is

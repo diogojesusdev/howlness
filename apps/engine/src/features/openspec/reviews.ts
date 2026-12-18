@@ -1,14 +1,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ChangeReviewDoc, ChangeReviewRun, ChangeReviews, ChangeReviewText, ReviewCodeState } from '@howlness/protocol';
-import { runForRepo, runOfReview } from './codeState.js';
+import { reportWriter, runForRepo, runOfReview } from './codeState.js';
 import { CHANGE_SLACK_MS } from './checks.js';
 import { sameRepo } from '../../env/localenv.js';
 
 /**
- * The code-review documents of a change (Phase 5.5, port of MAI Workstation's
+ * The check documents of a change (Phase 5.5, port of MAI Workstation's
  * `codeReviews.js`): the Code review stage writes one Markdown file per target
- * repo into `{review folder}` = `<dataDir>/openspec/reviews/<scope>/<change>`.
+ * repo into `{review folder}` = `<dataDir>/openspec/reviews/<scope>/<change>`,
+ * and the E2E Validation stage writes its single `e2e.md` there.
  * They are not files of any repo and are never committed; the panel lists
  * them, opens them, and marks one out of date when the code of its repo
  * changed after it was written (the Checks strip's rule and slack).
@@ -62,7 +63,7 @@ export async function listReviews(change: string, folder: string, readings: Code
     .map(({ name, stat }) => {
       const repo = reviewRepo(name);
       const state = reviewStaleness(repo, stat.mtimeMs, readings);
-      const run = runOfReview(runs, stat.mtimeMs);
+      const run = runOfReview(runs, stat.mtimeMs, undefined, reportWriter(name));
       return {
         name,
         repo,

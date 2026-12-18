@@ -401,7 +401,7 @@ describe('running checks', () => {
     const next = await runner.checkFinished(result.started[0]!.id, true);
     expect(next?.started?.openspec?.stage).toBe('Code review');
     const running = await runner.checks(scope, root, schema(), 'harden-auth');
-    expect(running.checks[0]).toMatchObject({ stagesDone: 1, running: { sessionId: next!.started!.id } });
+    expect(running.checks.find((check) => check.name === 'Code Review')).toMatchObject({ stagesDone: 1, running: { sessionId: next!.started!.id } });
     sessions.find((session) => session.id === next!.started!.id)!.state = 'idle';
     await runner.checkFinished(next!.started!.id, true);
     const operations = runner.operationsOf(scope.id, 'harden-auth');
@@ -409,7 +409,7 @@ describe('running checks', () => {
     expect(operations[0]).toMatchObject({ stages: ['Code quality', 'Code review'], done: ['Code quality', 'Code review'] });
     expect(operations[0]!.endedAt).toBeTruthy();
     // The operation's end is the code state: the fixer's own edit inside it does not make it stale.
-    expect((await runner.checks(scope, root, schema(), 'harden-auth')).checks[0]?.run.kind).toBe('fresh');
+    expect((await runner.checks(scope, root, schema(), 'harden-auth')).checks.find((check) => check.name === 'Code Review')?.run.kind).toBe('fresh');
     code = [];
   });
 
@@ -474,8 +474,9 @@ describe('running checks', () => {
     const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code review', 'Code quality'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
     expect(report.queued).toEqual(['Code quality']);
-    expect(report.checks.map((check) => [check.name, check.enabled])).toEqual([['Code Review', false]]);
-    expect(report.checks[0]?.waitText).toMatch(/running|queued/);
+    expect(report.checks.map((check) => [check.name, check.enabled])).toEqual([['E2E Validation', false], ['Code Review', false]]);
+    expect(report.checks[0]?.waitText).toMatch(/waits until Code review finishes/);
+    expect(report.checks[1]?.waitText).toMatch(/running|queued/);
     await expect(runner.start(scope, root, schema(), 'harden-auth', 'Code quality')).rejects.toThrow(/already queued/);
     sessions.forEach((session) => { session.state = 'idle'; });
     await runner.checkFinished(result.started[0]!.id, false);
@@ -510,8 +511,9 @@ describe('running checks', () => {
   it('reports the saved order with the checks', async () => {
     state.update(scope.id, { checkOrder: ['Code quality', 'Bogus'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');
-    expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'Code review'] });
-    expect(report.checks.map((check) => check.run.kind)).toEqual(['never']);
+    expect(report).toMatchObject({ change: 'harden-auth', order: ['Code quality', 'E2E Validation', 'Code review'] });
+    // The saved order starts with Code quality, so the merged pair takes its place before E2E Validation.
+    expect(report.checks.map((check) => [check.name, check.run.kind])).toEqual([['Code Review', 'never'], ['E2E Validation', 'never']]);
     expect((await runner.checks(scope, root, schema(), 'add-dark-mode')).checks).toEqual([]);
   });
 });

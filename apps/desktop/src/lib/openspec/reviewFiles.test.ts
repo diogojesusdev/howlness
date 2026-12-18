@@ -115,6 +115,13 @@ describe('groupReviews', () => {
   });
 });
 
+describe('the E2E Validation report', () => {
+  it('shows e2e.md by what it is instead of its file name', () => {
+    const entry = describeReview(doc('e2e.md', '2026-12-07T10:30:00Z'), NOW);
+    expect(entry).toMatchObject({ kind: 'other', title: 'E2E validation', subtitle: '' });
+  });
+});
+
 describe('reviewSession', () => {
   const session = (id: string, createdAt: string, extra: Record<string, unknown> = {}) =>
     ({ id, scopeId: 'ws', createdAt, updatedAt: createdAt, state: 'idle', openspec: { change: 'c', stage: 'Code review' }, ...extra }) as unknown as SessionSummary;
@@ -131,6 +138,14 @@ describe('reviewSession', () => {
     const apply = session('apply', '2026-12-07T10:00:00Z', { openspec: { change: 'c', stage: 'Apply' }, updatedAt: '2026-12-07T10:31:00Z' });
     expect(reviewSession([other, apply], review, 'ws', 'c')).toBeNull();
     expect(reviewSession([], review, 'ws', 'c')).toBeNull();
+  });
+
+  it('finds the E2E Validation session that wrote e2e.md, never the review session', () => {
+    const e2e = session('e2e', '2026-12-07T10:00:00Z', { openspec: { change: 'c', stage: 'E2E Validation' }, updatedAt: '2026-12-07T10:31:00Z' });
+    const reviewRun = session('review', '2026-12-07T10:00:00Z', { updatedAt: '2026-12-07T10:31:00Z' });
+    const report = doc('e2e.md', '2026-12-07T10:30:00Z');
+    expect(reviewSession([reviewRun, e2e], report, 'ws', 'c')?.id).toBe('e2e');
+    expect(reviewSession([e2e], review, 'ws', 'c')).toBeNull();
   });
 });
 

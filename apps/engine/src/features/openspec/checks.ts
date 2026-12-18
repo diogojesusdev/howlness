@@ -6,7 +6,7 @@ import { actionClashes, actionEnabled, actionWaitText, canonicalCheckName, clash
 export { canonicalCheckName, MERGED_CHECK };
 
 /**
- * The code checks of a change (the stages flagged `check`: Code review and
+ * The code checks of a change (the stages flagged `check`: E2E Validation, Code review and
  * Code quality today, custom check stages later) and whether each is still
  * true: `never` run, `fresh`, or `stale` when the code changed after the check
  * last finished. Ported from MAI Workstation's `actionRunState`, `checkStates`,

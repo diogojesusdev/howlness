@@ -228,11 +228,11 @@ export function subagentActivityBySpawner(sessions: readonly SessionSummary[]): 
 }
 
 /** The OpenSpec stages in the order a change goes through them (the engine's STAGES): Propose first, Archive last. */
-const STAGE_ORDER = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive'];
+const STAGE_ORDER = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality', 'Sync', 'Archive'];
 /** The stage each follow-up stage is drawn under (lower case). */
 const STAGE_PARENT: Record<string, string> = {
   'review': 'propose', 'open pr': 'propose',
-  'update change': 'apply', 'code review': 'apply', 'code quality': 'apply',
+  'update change': 'apply', 'e2e validation': 'apply', 'code review': 'apply', 'code quality': 'apply',
 };
 const stageRank = (session: SessionSummary): number => {
   const stage = session.openspec?.stage;

@@ -473,19 +473,27 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await page.keyboard.press('Escape');
   await expect(clearMaster).toHaveCount(0);
 
-  // The code checks are one merged row now: "Code Review" runs Code quality and then Code review as one operation, and
-  // a check that never ran or went stale starts ticked (the strip offers what is due), so Start has something to run.
-  // The Checks strip lives in the Apply step's panel in the Overview.
+  // E2E Validation is its own check, listed before the merged "Code Review" row: that one runs Code quality and then
+  // Code review as one operation. A check that never ran or went stale starts ticked (the strip offers what is due),
+  // so Start has something to run. The Checks strip lives in the Apply step's panel in the Overview.
   await panel.getByRole('button', { name: /^Apply:/ }).click();
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
+  const e2e = checks.locator('.ws-run-bubble', { hasText: 'E2E Validation' });
+  await expect(e2e.locator('.ws-run-badge')).toHaveText('○');
+  await expect(e2e.locator('.ws-check-steps')).toHaveCount(0);
+  await expect(e2e).toHaveAttribute('aria-pressed', 'true');
+  expect(await checks.locator('.ws-run-bubble').allTextContents()).toHaveLength(2);
+  expect((await checks.locator('.ws-run-bubble').allTextContents())[0]).toContain('E2E Validation');
   const review = checks.locator('.ws-run-bubble', { hasText: 'Code Review' });
   await expect(review.locator('.ws-run-badge')).toHaveText('○');
   await expect(review.locator('.ws-check-steps')).toHaveText('0/2');
   await expect(review).toHaveAttribute('aria-pressed', 'true');
-  // A click drops it: with nothing ticked there is nothing to start.
+  // A click drops one: with nothing ticked there is nothing to start.
   await review.click();
+  await e2e.click();
   await expect(review).toHaveAttribute('aria-pressed', 'false');
   await expect(checks.getByRole('button', { name: /^Run \d+ check/ })).toHaveCount(0);
+  // Only the merged pair this time, so its first half runs: Code quality.
   await review.click();
   await checks.getByRole('button', { name: /^Run 1 check/ }).click();
   // The pair runs quality first.
@@ -503,7 +511,8 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await expect(staleReview.locator('.ws-run-badge')).toHaveText('↻', { timeout: 30_000 });
   await expect(staleReview).toHaveAttribute('title', /Out of date: openspec-orch-store changed after the last run at/);
   await expect(staleReview).toHaveAttribute('aria-pressed', 'true');
-  await expect(checks.getByRole('button', { name: /^Run 1 check/ })).toBeVisible();
+  // E2E Validation has still never run, so both due checks are ticked now.
+  await expect(checks.getByRole('button', { name: /^Run 2 checks/ })).toBeVisible();
 });
 
 test('the OpenSpec Overview column shows a change\'s target repos: branch, Prepare for the missing worktree, the PR chip and Open PR', async ({ page }, testInfo) => {

@@ -63,7 +63,7 @@ export function describeReview(doc: ChangeReviewDoc, now: Date = new Date()): Re
     whenFull: date ? date.toLocaleString() : '',
     ms: date ? date.getTime() : null,
   };
-  if (!parsed) return { ...base, kind: 'other', title: doc.repo || withoutExtension(doc.name), subtitle: '' };
+  if (!parsed) return { ...base, kind: 'other', title: /^e2e(?:-validation)?\.md$/i.test(doc.name) ? 'E2E validation' : (doc.repo || withoutExtension(doc.name)), subtitle: '' };
   if (parsed.repo.toLowerCase() === 'delta') return { ...base, kind: 'delta', title: 'Delta review', subtitle: 'All repos' };
   return { ...base, kind: 'full', title: parsed.repo, subtitle: 'Full review' };
 }
@@ -116,20 +116,25 @@ export function groupReviews(entries: ReviewEntry[]): ReviewGroup[] {
   return [...groups.values()];
 }
 
+/** `e2e.md`: the single document an E2E Validation run writes (Code review writes one per repo instead). */
+export const E2E_FILE = /^e2e(?:-validation)?\.md$/i;
+
 /** A finished review file lands a little after its session's last turn; this is how late still counts as that session's. */
 const WRITE_SLACK_MS = 60_000;
 
 /**
  * The session that wrote a review; null when that session is gone (deleted). The engine names it when it saw the run
- * start (`doc.run`). An older review has no record: then it is the review stage's session of this change whose time on
- * the clock (start to its last activity) holds the moment the file was written, the newest such one.
+ * start (`doc.run`). An older file has no record: then it is the session of the stage that writes such files
+ * (Code review for `<repo>.md`, E2E Validation for `e2e.md`) whose time on the clock (start to its last activity)
+ * holds the moment the file was written, the newest such one.
  */
 export function reviewSession(sessions: readonly SessionSummary[], doc: ChangeReviewDoc, scopeId: string, change: string): SessionSummary | null {
   if (doc.run) return sessions.find((session) => session.id === doc.run!.sessionId) ?? null;
   const written = Date.parse(doc.at);
   if (!Number.isFinite(written)) return null;
+  const stage = E2E_FILE.test(doc.name) ? /e2e/i : /review/i;
   const candidates = sessions.filter((session) => {
-    if (session.scopeId !== scopeId || session.openspec?.change !== change || !/review/i.test(session.openspec?.stage ?? '')) return false;
+    if (session.scopeId !== scopeId || session.openspec?.change !== change || !stage.test(session.openspec?.stage ?? '')) return false;
     const started = Date.parse(session.createdAt);
     if (!Number.isFinite(started) || started > written + 5000) return false;
     if (session.state === 'running' || session.state === 'needs') return true;

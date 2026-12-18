@@ -23,6 +23,7 @@ export const stageClass = (name: string): string => (name === MERGED_CHECK_NAME 
 
 const ICONS: Record<string, string> = {
   'Open PR': '🔀',
+  'E2E Validation': '🧪',
   'Code review': '🔍',
   'Code quality': '✨',
   /** The merged check of both code checks (`checks.ts`'s `MERGED_CHECK`): the fixer, then the verdict. */
@@ -46,7 +47,7 @@ export const stageIconName = (name: string | null | undefined): IconName | null 
  * PR, a review, a report), so the list shows it as one line instead of a
  * conversation to follow.
  */
-export const JOB_STAGES = ['Open PR', 'Code review', 'Code quality', 'SonarQube', 'Local env'];
+export const JOB_STAGES = ['Open PR', 'E2E Validation', 'Code review', 'Code quality', 'SonarQube', 'Local env'];
 export const isJobStage = (stage: string | null | undefined): boolean => !!stage && JOB_STAGES.includes(stage);
 
 /** 1 → `1st`, 12 → `12th`, 23 → `23rd`. */

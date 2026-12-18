@@ -288,7 +288,7 @@ Ported from `openspecStages.js`, with the PBI/Jira/MAI-specific parts removed:
 | Step | Run actions | Extras | Port notes |
 |---|---|---|---|
 | Propose | **Propose**, **Review** | Open PR | Propose asks clarifying questions via `ask_user` (or `grill-me` if installed); Review always in a fresh session |
-| Apply | **Apply**, **Update change**, Code review, Code quality | — | Apply runs on the default preset and delegates code to the `developer` preset via `task`; Code review uses `code-reviewer` |
+| Apply | **Apply**, **Update change**, E2E Validation, Code review, Code quality | — | Apply runs on the default preset and delegates code to the `developer` preset via `task`; E2E Validation and Code review use `code-reviewer` |
 | Archive | **Sync**, **Archive** | Validate (CLI) | Archive refuses while any other stage session of the change is running (`actionClashes`) |
 
 Kept as pure, unit-tested functions: `reviewGate`, `actionEnabled`, `actionClashes`, `actionRevisitable`,
@@ -317,7 +317,7 @@ effort, long context for Propose, Review and Code review". It becomes `openspec.
   `design` when the schema has one, else the last artifact before the review/tasks. Schema differences: the review
   gate only exists when the schema has `review`; Archive waits for `verify.md` when the schema has `verify`, else for
   every task ticked; Next only sends Apply back to "Verify the change" when the schema has `verify`.
-- Built-in stages: Propose, Review, Apply, Update change, Code review, Code quality, Sync, Archive; Open PR is
+- Built-in stages: Propose, Review, Apply, Update change, E2E Validation, Code review, Code quality, Sync, Archive; Open PR is
   defined with `hidden: true` (not listed, refused by the engine) until Phase 4. `{target repos}` falls back to
   "the repos picked for this change (its Code row; ask me when one is missing)" since the repo setup became
   explicit (4.11).
@@ -555,9 +555,12 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   from the overview route, refreshed on `openspec.changed`.
 - **Panel (3.7):** after `ChangeProgress` the panel shows the Checks strip (the orchestrator button that sat here
   moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its orchestrator button and gets the strip too.
-- **Checks (3.8, `checks.ts`).** A stage is a check when its definition has `check: true` (Code review, Code quality
-  today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
-  stage like the built-in ones. When a folder has both, the strip offers one merged check, **Code Review** (`MERGED_CHECK`),
+- **Checks (3.8, `checks.ts`).** A stage is a check when its definition has `check: true` (E2E Validation, Code review,
+  Code quality today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
+  stage like the built-in ones. E2E Validation is its own row before the merged pair: it validates the change end to end
+  through the product's UI with the `ui_*` tools (the builtin `ui-check` skill unless the folder has its own e2e skill),
+  runs on the read-only `code-reviewer` preset like Code review, and writes its single report to `{review folder}/e2e.md`,
+  which the check reader shows beside the change (Code review's reader lists the per-repo files and never `e2e.md`). When a folder has both, the strip offers one merged check, **Code Review** (`MERGED_CHECK`),
   that runs Code quality and then the Code review stage as one operation; it was called "Code review & quality" before,
   and `canonicalCheckName` still maps that name (saved check orders, older windows) to the new one. Its name differs
   from the Code review stage by a capital letter only, so match stage names exactly, never case-insensitively, where the merged check can appear. `actionRunState(name, last, codeChanges)` is MAI's: `never` / `fresh` / `stale`
@@ -1073,7 +1076,7 @@ and visuals. MAI's `ws-*` styles were already in `theme/workspace.css`, so the S
 | Session rows | A plain row with both a title and a stage chip | The stage tag is the only name shown on stage rows; status, age and the session menu still apply. Ordinary sessions keep their names and Rename action. |
 | Identity | Every Apply session had a stored title | Stage sessions keep their ID and structured stage/change, with no stored or editable title. The rail and chat show the stage tag; search, links and notifications use a derived `Stage · change` label. Separate runs keep their own history, status and timestamps. |
 | Order | Newest first | Needs you, running, failed, idle; newest first inside each (`byAttention`) |
-| Job stages | A full row | One line for Open PR, Code review, Code quality, SonarQube and Local env; the line under the name only while one needs you or failed |
+| Job stages | A full row | One line for Open PR, E2E Validation, Code review, Code quality, SonarQube and Local env; the line under the name only while one needs you or failed |
 | Orchestrator | A small dashed button ("Start orchestrator") per change, and a second one in the panel | MAI's **Orchestrator** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the orchestrator** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |
 | Earlier sessions | Archived only while the panel was mounted, and listed together in one Archived fold of the folder | `archiveEarlier` runs from `ScopePage` (every tab of the folder); each change has **its own Archived · N** fold (Restore, Delete all…) and the empty list says "Nothing pending. N sessions are archived." A session that never ended a turn is also put away after a day |
 | Restore | Unarchived, then opened: the folder put it straight back as an earlier session | Opened first, then unarchived |

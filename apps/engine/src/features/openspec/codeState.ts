@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ChangeReviewRun, CodeChange, ReviewCodeState } from '@howlness/protocol';
 import { sameRepo } from '../../env/localenv.js';
+import { reportingStage } from './stages.js';
 
 /**
  * Which code a check run was started on. A review's own text says what it found; this says what it found it in: the
@@ -55,10 +56,10 @@ export function codeStateNote(stageName: string, states: ReviewCodeState[]): str
   });
   const dirty = states.some((state) => state.dirty > 0);
   const out = ['Code state when this run started (read by the app, not by you):', ...lines];
-  if (/review/i.test(stageName)) {
+  if (reportingStage(stageName)) {
     out.push(
-      'Start each review file with one line, `Reviewed: <repo> @ <commit>` (add ` + uncommitted changes` for a repo that has any), so the review says which code it describes.'
-      + (dirty ? ' The uncommitted files are part of the code to review; say in the review that they are in no commit yet, so it cannot be tied to a commit alone.' : ''),
+      'Start each document with one line, `Reviewed: <repo> @ <commit>` (add ` + uncommitted changes` for a repo that has any), so it says which code it describes.'
+      + (dirty ? ' The uncommitted files are part of the code you check; say in the document that they are in no commit yet, so it cannot be tied to a commit alone.' : ''),
     );
   } else if (dirty) {
     out.push('The uncommitted files above were there before you started: they may be the user\'s own work in progress. Git cannot tell your edits from theirs, so name in your answer each fix you made in one of those files.');
@@ -71,7 +72,7 @@ export function dirtyWarning(stageName: string, states: ReviewCodeState[]): stri
   const dirty = states.filter((state) => state.dirty > 0);
   if (!dirty.length) return null;
   const where = dirty.map((state) => `${state.name} (${plural(state.dirty)}, on ${shortCommit(state.commit)})`).join('; ');
-  return /review/i.test(stageName)
+  return reportingStage(stageName)
     ? `Uncommitted changes in ${where}: the review covers them, but they are in no commit, so it cannot be tied to one. Commit first when the review should match a commit.`
     : `Uncommitted changes in ${where}: ${stageName} leaves its fixes uncommitted too, so they will mix with that work in git. Commit first to keep them apart.`;
 }
@@ -113,21 +114,29 @@ export function writeRun(folder: string, run: ChangeReviewRun): void {
 /** A review file's name without its `-YYYYMMDD-HHMM[-kind]` stamp: the repo it is about (the whole name when it has none). */
 export const repoOfReview = (repo: string): string => repo.replace(/-\d{8}-\d{4}(?:-[\w-]+)?$/, '');
 
+/** The single document an E2E Validation run writes into the review folder (`e2e.md`). */
+export const E2E_REPORT = /^e2e(?:-validation)?\.md$/i;
+
+/** Which check wrote a document of the review folder: `e2e.md` is E2E Validation's, every other file a Code review's. */
+export const reportWriter = (file: string): ((stage: string) => boolean) =>
+  E2E_REPORT.test(file) ? (stage) => /e2e/i.test(stage) : (stage) => reportingStage(stage) && !/e2e/i.test(stage);
+
 /**
- * The run that wrote a review: the newest review run of this change that had started when the file was written. The
- * file does not name its session, so the time is all there is; `slackMs` absorbs a clock a moment apart.
+ * The run that wrote a review: the newest reporting run of this change that had started when the file was written
+ * (`writer` narrows it to the check the file belongs to). The file does not name its session, so the time is all
+ * there is; `slackMs` absorbs a clock a moment apart.
  */
-export function runOfReview(runs: ChangeReviewRun[], writtenMs: number, slackMs = 5000): ChangeReviewRun | null {
+export function runOfReview(runs: ChangeReviewRun[], writtenMs: number, slackMs = 5000, writer: (stage: string) => boolean = reportingStage): ChangeReviewRun | null {
   const candidates = runs
-    .filter((run) => /review/i.test(run.stage) && Date.parse(run.startedAt) <= writtenMs + slackMs)
+    .filter((run) => writer(run.stage) && Date.parse(run.startedAt) <= writtenMs + slackMs)
     .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
   return candidates[0] ?? null;
 }
 
-/** The run narrowed to the repo a review is about (a delta review covers every repo, so it keeps them all). */
+/** The run narrowed to the repo a review is about (a delta review over every repo and `e2e.md` keep them all). */
 export function runForRepo(run: ChangeReviewRun, repo: string): ChangeReviewRun {
   const name = repoOfReview(repo);
-  if (/^delta$/i.test(name)) return run;
+  if (/^(delta|e2e)$/i.test(name)) return run;
   const own = run.code.filter((state) => sameRepo(name, state.name) || sameRepo(state.name, name));
   // A single-repo run names its one repo whatever the file is called; otherwise a review of an unknown repo shows no commit.
   return { ...run, code: own.length ? own : run.code.length === 1 ? run.code : [] };

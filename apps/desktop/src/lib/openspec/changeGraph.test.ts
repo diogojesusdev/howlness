@@ -501,7 +501,7 @@ describe('a button whose session is already running', () => {
 
 describe('the actions that run once for the whole change', () => {
   it('marks change-wide stages and leaves per-repo steps unmarked', () => {
-    for (const name of ['Propose', 'Review', 'Apply', 'Update change', 'Sync', 'Archive', 'Open PR', 'Code review', 'Code quality']) expect(changeWideStage(name)).toBe(true);
+    for (const name of ['Propose', 'Review', 'Apply', 'Update change', 'Sync', 'Archive', 'Open PR', 'E2E Validation', 'Code review', 'Code quality']) expect(changeWideStage(name)).toBe(true);
     for (const name of ['Commit', 'Push', 'PR', 'CI', 'Link', 'Merge', '']) expect(changeWideStage(name)).toBe(false);
   });
 

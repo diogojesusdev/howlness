@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ArtifactInfo, CheckState, Invalidation, StageAction } from '@howlness/protocol';
 import { checkAction, nextStepCandidates, type CandidateInput } from '../../src/features/openspec/next-candidates.js';
 
-const STAGES = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'Code review', 'Code quality', 'Sync', 'Archive'];
+const STAGES = ['Propose', 'Review', 'Open PR', 'Apply', 'Update change', 'E2E Validation', 'Code review', 'Code quality', 'Sync', 'Archive'];
 const actions = (over: Record<string, Partial<StageAction>> = {}): StageAction[] => STAGES.map((name) => ({
   name, step: 'Apply', kind: 'run', icon: null, enabled: true, waitText: null, running: null, lastRun: null, followUp: null, ...over[name],
 }));
@@ -65,8 +65,17 @@ describe('next-step rule table', () => {
     expect(kinds(list).slice(0, 2)).toEqual(['stage:Code Review', 'openspec_apply']);
     expect(kinds(list)).toContain('openspec_sonarqube');
     expect(checkAction('Code review')).toEqual({ kind: 'openspec_code_review' });
+    expect(checkAction('E2E Validation')).toEqual({ kind: 'openspec_stage', stage: 'E2E Validation' });
     expect(checkAction('Code quality')).toEqual({ kind: 'openspec_code_quality' });
     expect(checkAction('Security scan')).toEqual({ kind: 'openspec_stage', stage: 'Security scan' });
+  });
+
+  it('offers E2E Validation once it never ran or went stale, as its own stage step', () => {
+    const never = nextStepCandidates(input({ checks: [check('E2E Validation', 'never'), check('Code Review', 'never')] }));
+    expect(kinds(never).slice(0, 2)).toEqual(['stage:E2E Validation', 'stage:Code Review']);
+    expect(never[0]).toMatchObject({ label: 'Run E2E Validation', reason: 'E2E Validation has not run on this change yet.' });
+    expect(kinds(nextStepCandidates(input({ checks: [check('E2E Validation', 'stale')] })))[0]).toBe('stage:E2E Validation');
+    expect(nextStepCandidates(input({ checks: [check('E2E Validation', 'never', { enabled: false })] })).some((item) => item.label === 'Run E2E Validation')).toBe(false);
   });
 
   it('only offers what the stage buttons allow', () => {

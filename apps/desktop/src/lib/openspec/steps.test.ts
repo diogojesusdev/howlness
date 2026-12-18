@@ -29,7 +29,7 @@ describe('step menus', () => {
   });
   const actions = [
     action('Propose', 'Propose'), action('Review', 'Propose'), action('Open PR', 'Propose', { kind: 'extra' }), action('Summary', 'Propose', { kind: 'extra' }),
-    action('Apply', 'Apply'), action('Update change', 'Apply'), action('Code review', 'Apply'), action('Code quality', 'Apply'), action('Local env', 'Apply'), action('Feature env', 'Apply'),
+    action('Apply', 'Apply'), action('Update change', 'Apply'), action('E2E Validation', 'Apply'), action('Code review', 'Apply'), action('Code quality', 'Apply'), action('Local env', 'Apply'), action('Feature env', 'Apply'),
     action('Sync', 'Archive'), action('Archive', 'Archive'),
   ];
 

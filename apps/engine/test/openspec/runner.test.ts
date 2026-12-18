@@ -17,6 +17,7 @@ const SKILLS: SkillLike[] = [
   { name: 'openspec-apply-change', origin: 'project' },
   { name: 'openspec-archive-change', origin: 'project' },
   { name: 'pr-review', origin: 'user' },
+  { name: 'ui-check', origin: 'builtin' },
 ];
 
 let root = '';
@@ -55,6 +56,8 @@ function makeRunner(options: { failCreate?: boolean; settings?: Record<string, u
     branch: async () => 'feature/harden-auth',
     envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
     reviewFolder: (scopeId, change) => path.join(stateDir, 'reviews', scopeId, change),
+    // The merged check's operations belong to this test's folder too: the default lives under the shared test data dir.
+    checksFolder: (scopeId, change) => path.join(stateDir, 'checks', scopeId, `${change}.json`),
     archive: (id, isArchived) => {
       archived.push(id);
       const session = sessions.find((item) => item.id === id);
@@ -237,12 +240,15 @@ describe('StageRunner.preview and detail', () => {
     fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[ \]/g, '[x]'));
     fs.writeFileSync(path.join(dir, 'verify.md'), '# Verify\n\nAll good.\n');
     const next = async () => (await runner.detail(scope, root, schema(), 'harden-auth')).next;
-    // The two code checks are one operation: Next offers it once, by its own name.
-    expect(await next()).toMatchObject({ name: 'Code Review', text: 'Run Code Review', enabled: true, checks: ['Code Review'] });
+    // E2E Validation comes first; the two code checks are one operation behind it, offered by their own name.
+    expect(await next()).toMatchObject({ name: 'E2E Validation', text: 'Run code checks', enabled: true, checks: ['E2E Validation', 'Code Review'] });
     sessions.push(tagged('r', 'Code review', 'idle'), tagged('q', 'Code quality', 'running'));
     // While a half runs the pair cannot start again: Next still offers it, disabled.
     expect(await next()).toMatchObject({ name: 'Code Review', enabled: false });
     sessions[1]!.state = 'idle';
+    // The pair is fresh now, but E2E Validation has still not run: Next keeps to it.
+    expect(await next()).toMatchObject({ name: 'E2E Validation', text: 'Run E2E Validation', enabled: true });
+    sessions.push(tagged('e', 'E2E Validation', 'idle'));
     expect(await next()).toMatchObject({ name: 'Sync', text: 'Sync the specs', enabled: true });
     expect((await next())?.checks).toBeUndefined();
     sessions.push(tagged('y', 'Sync', 'idle'));
@@ -332,6 +338,17 @@ describe('StageRunner.start: a check replaces the finished runs of the same chec
 });
 
 describe('StageRunner: review folder, local env and per-stage MCP (Phase 5.2/5.3/5.5)', () => {
+  it('E2E Validation starts on the code-reviewer preset with the ui-check skill and writes e2e.md into the review folder', async () => {
+    await runner.start(scope, root, schema(), 'harden-auth', 'E2E Validation');
+    const input = created[0]!;
+    const folder = path.join(stateDir, 'reviews', scope.id, 'harden-auth');
+    expect(input).toMatchObject({ presetId: 'code-reviewer', model: 'test/strong-model', thinking: 'xhigh', skills: ['ui-check'], openspec: { change: 'harden-auth', stage: 'E2E Validation' } });
+    expect(input.prompt).toContain(`${folder}/e2e.md`);
+    expect(input.prompt).toMatch(/^Work on change harden-auth/);
+    expect(input.prompt).toMatch(/ui_open[\s\S]*ui_logs/);
+    expect(fs.statSync(folder).isDirectory()).toBe(true);
+  });
+
   it('Code review writes one file per repo into the review folder', async () => {
     await runner.start(scope, root, schema(), 'harden-auth', 'Code review');
     const input = created[0]!;
