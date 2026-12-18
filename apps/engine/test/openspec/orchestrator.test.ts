@@ -328,9 +328,12 @@ describe('the change master', () => {
     expect(text).toMatch(/^You are the change master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
     for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_orchestrator', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
     expect(text).toContain(`Messages that start with "${APP_MESSAGE_PREFIX}" come from the app`);
-    expect(text).toContain('Avoid editing files yourself');
-    expect(text).toContain('you may make a small edit');
-    expect(text).not.toContain('Never edit files');
+    expect(text).toContain('You never edit files');
+    expect(text).toContain('never do the work yourself as a fallback');
+    expect(text).not.toMatch(/make a small edit/i);
+    expect(text).not.toMatch(/do it yourself/i);
+    // What changes goes to a session; a stage that cannot start is the user's to start, never the change master's work.
+    expect(text).toContain('tell the user which stage to start from the OpenSpec panel');
     expect(text).not.toContain('jira_get_issue');
     expect(changeMasterInstruction(info, 'harden-auth', { tools: true, jira: true })).toContain('jira_get_issue');
     const copilot = changeMasterInstruction(info, 'harden-auth', { tools: false });
