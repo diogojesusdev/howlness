@@ -723,6 +723,8 @@ export interface ReportRepo {
     approvals?: number;
     /** Approving reviews the base branch requires; null when none is set or the settings could not be read. */
     requiredApprovals?: number | null;
+    /** Commits the base branch has that the pull request branch lacks; null when not open or when it could not be counted. */
+    behindBy?: number | null;
   } | null;
   failingChecks: string[];
   pendingChecks: number;

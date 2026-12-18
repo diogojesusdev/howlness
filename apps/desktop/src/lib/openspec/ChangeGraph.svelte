@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
-import { laneHue, linkId, nodeTip, repoId, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
+import Icon from '../components/Icon.svelte';
+import { laneHue, linkId, nodeTip, repoId, REPO_STEPS, STATE_WORD, TRACK_ID, TRUNK_HUE, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -42,8 +43,8 @@ const START_MIN = 44;
 const END_MIN = 38;
 /** The elbow between where a branch leaves the trunk and its first dot. */
 const ELBOW = 18;
-/** Below this two neighbouring labels ("Specs", "Commit") would touch, and the drawing scrolls instead. */
-const MIN_GAP = 31;
+/** Below this two neighbouring labels ("Specs", "Commit") or their status badges would touch, and the drawing scrolls instead. */
+const MIN_GAP = 36;
 const MAX_GAP = 50;
 const TRUNK_Y = 24;
 /** With a repo's Code row and its band above the branch, the lane needs room for both the header and its labels. */
@@ -61,9 +62,9 @@ const HEAD_MIN_ENV = 200;
 const PLAIN_LANE_FIRST = 68;
 const PLAIN_LANE_GAP = 72;
 const PLAIN_BAND_ABOVE = 27;
-const STEPS = 8;
+const STEPS = REPO_STEPS.length;
 /** The Link column: links between branches are drawn beside it. */
-const REPO_LINK = 5;
+const REPO_LINK = REPO_STEPS.indexOf('Link');
 /** Branches leave the trunk (and rise back into it) this far apart, for up to this many of them. */
 const BUS = 4;
 const BUS_MAX = 3;
@@ -118,7 +119,7 @@ const RELATED_GAP = 40;
 const relatedY = (index: number) => laneY(graph.lanes.length) - 8 + index * RELATED_GAP;
 const trackY = $derived(graph.lanes.length ? relatedY(graph.related.length) - 14 : 0);
 const height = $derived(graph.lanes.length ? trackY + 18 : TRUNK_Y + 36);
-const PR = 6;
+const PR = REPO_STEPS.indexOf('PR');
 const hue = laneHue;
 
 /** Up to where a branch has happened: solid to its last dot that is not `todo`, dashed after. */
@@ -237,10 +238,13 @@ const tipOf = nodeTip;
     {#each graph.related as pr, index (pr.id)}
       {@const y = relatedY(index)}
       <button type="button" class="cg-lane cg-related-name" aria-pressed={selected === pr.id} style:left={`${x.name - 3}px`} style:top={`${y - 22}px`}
-        style:max-width={`${x.dots[PR]! - x.name - 12}px`} data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
-      <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected === pr.id} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 8}px`} style:width={`${gap}px`}
+        style:max-width={`${x.dots[PR]! - x.name - 2}px`} data-tip={pr.detail} onclick={() => onPick(pr.id)}>{pr.label} · related PR</button>
+      <button type="button" class={`cg-step ${pr.state}`} aria-pressed={selected === pr.id} style:left={`${x.dots[PR]! - gap / 2}px`} style:top={`${y - 14}px`} style:width={`${gap}px`}
         aria-label={`${pr.label}: ${STATE_WORD[pr.state]}`} data-tip={`${pr.label}: ${STATE_WORD[pr.state]}\n${pr.detail}`} onclick={() => onPick(pr.id)}><span class="cg-label">PR</span></button>
-      {#if pr.badge}<span class={`cg-badge ${pr.badge.tone}`} style:left={`${x.dots[PR]! + 5}px`} style:top={`${y - 12}px`} aria-hidden="true">{pr.badge.text}</span>{/if}
+      {#if pr.badge}
+        {@const badge = pr.badge}
+        <span class={`cg-badge ${badge.tone}`} style:left={`${x.dots[PR]!}px`} style:top={`${y - 13}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
+      {/if}
     {/each}
     {#if graph.lanes.length}
       <button type="button" class="cg-track" aria-pressed={selected === TRACK_ID} style:left={`${x.name - 3}px`} style:top={`${trackY}px`}
@@ -251,13 +255,14 @@ const tipOf = nodeTip;
       {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : gap}
       <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} aria-pressed={selected === item.node.id}
         style:left={`${edge === 'start' ? item.cx - 10 : edge === 'end' ? item.cx + 10 - span : item.cx - span / 2}px`}
-        style:top={`${item.above ? item.cy - 21 : item.cy - 8}px`} style:width={`${span}px`}
+        style:top={`${item.above ? item.cy - 21 : item.cy - 14}px`} style:width={`${span}px`}
         aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip={tipOf(item.node)} onclick={() => onPick(item.node.id)}>
         <span class="cg-label">{item.node.label}</span>
       </button>
       {#if item.node.badge}
-        <!-- Just after the dot, above the line: the step's label is under it, the repo's name higher up. -->
-        <span class={`cg-badge ${item.node.badge.tone}`} style:left={`${item.cx + 5}px`} style:top={`${item.cy - 12}px`} aria-hidden="true">{item.node.badge.text}</span>
+        {@const badge = item.node.badge}
+        <!-- Centred above the dot, inside the step's hit area: the label is under it, the repo's name higher up. -->
+        <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.cy - 13}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
       {/if}
     {/each}
   </div>
@@ -309,8 +314,8 @@ const tipOf = nodeTip;
   /* The line between two linked branches: a thin target over it. */
   .cg-link-hit { position: absolute; width: 10px; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .cg-lane:focus-visible, .cg-track:focus-visible, .cg-link-hit:focus-visible { outline: 1px solid var(--primary); }
-  /* A step is its dot and its label: one button, the label under the dot (above it on the trunk). */
-  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 30px; padding: 17px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+  /* A step is its dot, badge and label: one button. The label stays under the dot and the badge sits inside the hit area. */
+  .cg-step { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; min-height: 36px; padding: 23px 0 0; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
   .cg-step.above { height: 30px; padding: 0; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   /* A label may reach a little into its neighbours' room (their names are shorter) before it is cut. */
@@ -327,7 +332,7 @@ const tipOf = nodeTip;
   .cg-step.stale .cg-label, .cg-step.needs .cg-label { color: var(--warn); }
   .cg-step.failed .cg-label { color: var(--error-bright); }
   .cg-step[aria-pressed="true"] .cg-label { color: var(--primary-text); }
-  .cg-badge { position: absolute; pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
+  .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
   .cg-badge.error { color: var(--error-bright); }
   .cg-badge.accent { color: var(--accent); }

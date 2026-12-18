@@ -7,6 +7,7 @@ import { HttpError, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { OpenSpecDetector } from './detect.js';
 import type { PrCommentsService } from '../../source-control.js';
+import type { PrStanding } from '../../github.js';
 import type { TargetRepos } from './repos.js';
 import { buildReport, repoInputs, type RepoFacts } from './report.js';
 import { reportEvents } from './report-events.js';
@@ -23,6 +24,8 @@ export interface ReportSources {
   prComments?: PrCommentsService;
   prChecks?: (host: string, repo: string, number: number) => Promise<Array<{ name: string; state: string }>>;
   requiredApprovals?: (host: string, repo: string, base: string) => Promise<number | null>;
+  /** How far an open pull request is behind its base (`GitHubHosts.prStanding`). */
+  prStanding?: (host: string, repo: string, number: number) => Promise<PrStanding>;
 }
 
 const within = <T>(promise: Promise<T>, label: string): Promise<T> => new Promise<T>((resolve, reject) => {
@@ -118,6 +121,9 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
     }
     const pr = input.pr;
     if (pr && pr.state === 'OPEN' && input.host && input.repo) {
+      const standing = sources.prStanding
+        ? within(sources.prStanding(input.host, input.repo, pr.number), 'Reading the branch position').catch(() => null)
+        : Promise.resolve(null);
       if (pr.checks?.failing) {
         await within(sources.prChecks?.(input.host, input.repo, pr.number) ?? Promise.resolve(null), 'Reading the checks')
           .then((list) => { found.checks = list; })
@@ -137,6 +143,7 @@ export async function gatherReport(sources: ReportSources, scope: Scope, root: s
       } else if (pr.state === 'OPEN' && !onBranch) {
         problems.push('comments need a checkout on the change branch');
       }
+      found.behindBy = (await standing)?.behindBy ?? null;
     }
     found.error = problems.length ? problems.join('; ') : null;
     facts.set(input.name, found);

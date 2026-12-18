@@ -16,6 +16,7 @@ import type {
   TargetRepo,
 } from '@howlness/protocol';
 import { MAX_NEXT_STEPS, OPENSPEC_STAGE_ACTIONS } from '@howlness/protocol';
+import type { IconName } from '../icons';
 import { groupEnv, repoOfService, sameRepo } from './repoGroups';
 import { menuActions } from './steps';
 import { stageActionLabel } from './stageStyle';
@@ -30,7 +31,7 @@ import { stageActionLabel } from './stageStyle';
  * the actions that can run now; one that waits says what it waits for instead of showing a disabled button.
  */
 
-export const REPO_STEPS = ['Apply', 'Specs update', 'Commit', 'Push', 'CI', 'Link', 'PR', 'Merge'] as const;
+export const REPO_STEPS = ['Apply', 'Specs update', 'Commit', 'Push', 'PR', 'CI', 'Link', 'Merge'] as const;
 export type RepoStep = (typeof REPO_STEPS)[number];
 
 /**
@@ -45,6 +46,15 @@ export type GraphState = 'done' | 'current' | 'stale' | 'failed' | 'needs' | 'to
 
 export type GraphTone = 'warn' | 'error' | 'accent' | 'ok';
 
+export interface GraphBadge {
+  /** The short at-rest mark: a count, a glyph count (`○1`), or a word/number for a blocker. */
+  text: string;
+  tone: GraphTone;
+  tip: string;
+  /** A shared semantic icon for a count or state whose meaning is not in the text. */
+  icon?: IconName;
+}
+
 export type GraphAction =
   | { kind: 'stage'; stage: string; label: string; primary?: boolean }
   | { kind: 'session'; sessionId: string; label: string; primary?: boolean }
@@ -57,6 +67,8 @@ export interface GraphCheck {
   name: string;
   state: GraphState;
   running: boolean;
+  /** Whether the check can start now (`CheckState.enabled`). A check that cannot run yet is not a warning. */
+  enabled: boolean;
   detail: string;
   actions: GraphAction[];
 }
@@ -68,8 +80,8 @@ export interface GraphNode {
   state: GraphState;
   /** A session of this step is working right now: the only dots that move. */
   running: boolean;
-  /** A short count beside the dot (↻3, 4 files, 2 comments, 1/2 approvals). */
-  badge: { text: string; tone: GraphTone; tip: string } | null;
+  /** One compact at-rest status mark above the dot (a count, a check glyph count, or what blocks the step). */
+  badge: GraphBadge | null;
   /** One or two plain sentences: why the dot is in this state, or what it waits for. */
   detail: string;
   actions: GraphAction[];
@@ -225,7 +237,7 @@ function checkOf(check: CheckState): GraphCheck {
   if (check.running) {
     const needs = check.running.state === 'needs';
     return {
-      name: check.name, state: needs ? 'needs' : 'current', running: !needs,
+      name: check.name, state: needs ? 'needs' : 'current', running: !needs, enabled: check.enabled,
       detail: needs ? 'Its session waits for you.' : 'A session is working on it.',
       actions: [{ kind: 'session', sessionId: check.running.sessionId, label: needs ? 'Answer its question' : 'Open its session', primary: true }],
     };
@@ -241,7 +253,26 @@ function checkOf(check: CheckState): GraphCheck {
     ...(check.enabled ? [{ kind: 'check' as const, name: check.name, label: run.kind === 'never' ? 'Run' : 'Run again' }] : []),
     ...(run.kind !== 'never' ? [{ kind: 'session' as const, sessionId: run.sessionId, label: 'Open last session' }] : []),
   ];
-  return { name: check.name, state, running: false, detail: `${detail}${wait}`, actions };
+  return { name: check.name, state, running: false, enabled: check.enabled, detail: `${detail}${wait}`, actions };
+}
+
+/** Every group of code checks that needs attention: one at-rest mark on Apply, with the full list in its tooltip. */
+function checkBadge(checks: GraphCheck[]): GraphBadge | null {
+  const flagged = checks.filter((check) => check.state === 'failed' || check.state === 'stale' || check.state === 'needs'
+    || check.running || (check.enabled && check.state === 'todo'));
+  const groups = (['failed', 'needs', 'stale', 'todo', 'current'] as const)
+    .map((state) => ({ state, checks: flagged.filter((check) => check.state === state) }))
+    .filter((group) => group.checks.length > 0);
+  if (!groups.length) return null;
+  const words: Record<(typeof groups)[number]['state'], string> = {
+    failed: 'failed', needs: 'waiting for you', stale: 'out of date', todo: 'not run', current: 'running',
+  };
+  const worst = groups[0]!.state;
+  return {
+    text: groups.map((group) => `${CHECK_MARK[group.state]}${group.checks.length}`).join(' '),
+    tone: worst === 'failed' ? 'error' : worst === 'current' ? 'accent' : 'warn',
+    tip: `Code checks: ${groups.map((group) => `${group.checks.length} ${words[group.state]} (${group.checks.map((check) => check.name).join(', ')})`).join('; ')}`,
+  };
 }
 
 /** Apply is one stage for the whole change: every branch shows it, with the change's task count. */
@@ -254,17 +285,19 @@ function applyNode(detail: ChangeDetail, lane: string, report: ChecksReport | nu
   const checks = (report?.checks ?? []).map(checkOf);
   const tasks = detail.taskList ?? detail.tasks;
   const rounds = detail.sessions.filter((session) => session.openspec?.stage === 'Apply').length;
-  const badge = rounds > 1 ? { text: `↻${rounds}`, tone: 'accent' as GraphTone, tip: `${plural(rounds, 'Apply session')} so far` } : null;
+  const badge = checkBadge(checks);
+  const roundNote = rounds > 1 ? ` ${plural(rounds, 'Apply session')} so far.` : '';
   const count = tasks && tasks.total > 0 ? `${tasks.done} of ${plural(tasks.total, 'task')} done.` : 'tasks.md has no tasks yet.';
   const upToDate = checks.filter((check) => check.state === 'done').length;
   const checked = `${checks.length ? ` Code checks: ${upToDate} of ${checks.length} up to date.` : ''}${updateWaits}`;
   const live = liveState(stage);
   const id = `${lane}:Apply`;
   const extra = { badge, checks };
-  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}`, [...sessionAction(stage), ...update], { ...extra, running: live.running });
-  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).${checked}`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again'), ...update], extra);
-  if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage), ...update], extra);
-  return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}`, [...stageAction(stage, 'Start Apply', true), ...update], extra);
+  const running = !!live?.running || checks.some((check) => check.running);
+  if (live) return node(id, 'Apply', live.state, `Apply is working. ${count}${checked}${roundNote}`, [...sessionAction(stage), ...update], { ...extra, running });
+  if (tasks && tasks.total > 0 && tasks.done === tasks.total) return node(id, 'Apply', 'done', `Every task is done (${tasks.total}).${checked}${roundNote}`, [...sessionAction(stage), ...stageAction(stage, 'Run Apply again'), ...update], { ...extra, running });
+  if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage), ...update], { ...extra, running });
+  return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Start Apply', true), ...update], { ...extra, running });
 }
 function specsNode(detail: ChangeDetail, lane: string, facts: Invalidation[]): GraphNode {
   const stage = actionOf(detail, 'Update change');
@@ -334,7 +367,9 @@ function linkNode(lane: string, links: GraphLinks): GraphNode {
 
 function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null, openPr: StageAction | null): GraphNode {
   const id = `${lane}:PR`;
-  const pr = repo?.pr ?? null;
+  const reported = repo?.pr ?? null;
+  const listed = target?.pr ?? null;
+  const pr = reported ?? listed;
   if (!pr) {
     const live = liveState(openPr);
     if (live) return node(id, 'PR', live.state, 'Open PR is writing the description and opening the pull request.', sessionAction(openPr), { running: live.running });
@@ -343,34 +378,44 @@ function prNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null
   const web: GraphAction = { kind: 'url', url: pr.url, label: `Open #${pr.number} on GitHub` };
   if (pr.state === 'MERGED') return node(id, 'PR', 'done', `#${pr.number} is merged.`, [web]);
   if (pr.state === 'CLOSED') return node(id, 'PR', 'failed', `#${pr.number} was closed without merging.`, [web]);
-  const open = repo!.comments?.open ?? 0;
-  const conflict = target?.pr?.conflict === true;
-  const approvals = pr.approvals ?? null;
-  const required = pr.requiredApprovals ?? null;
+  const open = repo?.comments?.open ?? 0;
+  const conflict = listed?.conflict === true;
+  const approvals = reported?.approvals ?? listed?.approvers?.length ?? null;
+  const required = reported?.requiredApprovals ?? null;
+  const behind = reported?.behindBy ?? 0;
+  const changesRequested = pr.review === 'changes_requested';
   const blockers = [
     conflict ? 'conflicts with its base' : '',
-    pr.review === 'changes_requested' ? 'changes are requested' : '',
+    changesRequested ? 'changes are requested' : '',
+    behind > 0 ? `${plural(behind, 'commit')} behind its base` : '',
     open ? plural(open, 'open comment') : '',
     pr.draft ? 'it is a draft' : '',
     required && approvals !== null && approvals < required ? `${approvals} of ${plural(required, 'approval')}` : '',
   ].filter(Boolean);
-  const badge = conflict
-    ? { text: 'conflict', tone: 'error' as GraphTone, tip: 'Merging would conflict with its base' }
-    : open
-      ? { text: String(open), tone: 'error' as GraphTone, tip: plural(open, 'open review comment') }
-      : required && approvals !== null
-        ? { text: `${approvals}/${required}`, tone: (approvals >= required ? 'ok' : 'accent') as GraphTone, tip: `${approvals} of ${plural(required, 'required approval')}` }
-        : null;
+  const badge: GraphBadge | null = conflict
+    ? { text: 'conflict', tone: 'error', icon: 'triangle-alert', tip: 'Merging would conflict with its base' }
+    : changesRequested
+      ? { text: 'changes', tone: 'error', icon: 'circle-alert', tip: 'A reviewer requested changes' }
+      : behind > 0
+        ? { text: `${behind} behind`, tone: 'warn', icon: 'git-branch', tip: `${plural(behind, 'commit')} behind its base branch` }
+        : open
+          ? { text: String(open), tone: 'error', icon: 'message-square', tip: plural(open, 'open review comment') }
+          : pr.draft
+            ? { text: 'draft', tone: 'accent', tip: 'This pull request is still a draft' }
+            : required && approvals !== null
+              ? { text: `${approvals}/${required}`, tone: approvals >= required ? 'ok' : 'accent', tip: `${approvals} of ${plural(required, 'required approval')}` }
+              : null;
   const actions: GraphAction[] = [{ ...web, primary: true }];
   if (blockers.length) return node(id, 'PR', 'current', `#${pr.number}: ${blockers.join(', ')}.`, actions, { badge });
   return node(id, 'PR', 'done', `#${pr.number} has what it needs to merge.`, actions, { badge });
 }
 
-function mergeNode(lane: string, repo: ReportRepo | null, pr: GraphNode, ci: GraphNode): GraphNode {
+function mergeNode(lane: string, target: TargetRepo | null, repo: ReportRepo | null, pr: GraphNode, ci: GraphNode): GraphNode {
   const id = `${lane}:Merge`;
-  const state = repo?.pr?.state;
-  const web: GraphAction[] = repo?.pr ? [{ kind: 'url', url: repo.pr.url, label: `Open #${repo.pr.number} on GitHub`, primary: true }] : [];
-  if (state === 'MERGED') return node(id, 'Merge', 'done', `#${repo!.pr!.number} is merged.`);
+  const remote = repo?.pr ?? target?.pr ?? null;
+  const state = remote?.state;
+  const web: GraphAction[] = remote ? [{ kind: 'url', url: remote.url, label: `Open #${remote.number} on GitHub`, primary: true }] : [];
+  if (state === 'MERGED') return node(id, 'Merge', 'done', `#${remote!.number} is merged.`);
   if (state === 'OPEN' && pr.state === 'done' && ci.state === 'done') return node(id, 'Merge', 'current', 'Ready to merge on GitHub.', web);
   if (state === 'OPEN') return node(id, 'Merge', 'todo', 'Waits for the review and CI.', web);
   return node(id, 'Merge', 'todo', 'Waits for a pull request.');
@@ -427,10 +472,10 @@ export function changeGraph(input: GraphInput): ChangeGraph {
         specsNode(detail, name, facts),
         commitNode(name, target, repo, apply),
         pushNode(name, repo, openPr),
+        pr,
         ci,
         linkNode(name, links),
-        pr,
-        mergeNode(name, repo, pr, ci),
+        mergeNode(name, target, repo, pr, ci),
       ],
     };
   });
@@ -454,11 +499,14 @@ function relatedOf(pr: RelatedPrState): GraphRelated {
     pr.requiredApprovals && pr.approvals !== null && pr.approvals < pr.requiredApprovals ? `${pr.approvals} of ${plural(pr.requiredApprovals, 'approval')}` : '',
     pr.behindBy ? `${plural(pr.behindBy, 'commit')} behind its base` : '',
   ].filter(Boolean);
-  const badge = pr.conflict
+  const behind = pr.behindBy ?? 0;
+  const badge: GraphBadge | null = pr.conflict
     ? { text: 'conflict', tone: 'error' as GraphTone, tip: 'Merging would conflict with its base' }
-    : pr.requiredApprovals && pr.approvals !== null
-      ? { text: `${pr.approvals}/${pr.requiredApprovals}`, tone: (pr.approvals >= pr.requiredApprovals ? 'ok' : 'accent') as GraphTone, tip: `${pr.approvals} of ${plural(pr.requiredApprovals, 'required approval')}` }
-      : null;
+    : behind > 0
+      ? { text: `${behind} behind`, tone: 'warn' as GraphTone, icon: 'git-branch', tip: `${plural(behind, 'commit')} behind its base branch` }
+      : pr.requiredApprovals && pr.approvals !== null
+        ? { text: `${pr.approvals}/${pr.requiredApprovals}`, tone: (pr.approvals >= pr.requiredApprovals ? 'ok' : 'accent') as GraphTone, tip: `${pr.approvals} of ${plural(pr.requiredApprovals, 'required approval')}` }
+        : null;
   return { ...base, badge, state: 'current', detail: `${title}Open${needs.length ? `: ${needs.join(', ')}` : ', waiting to merge'}. Sync waits for it.` };
 }
 

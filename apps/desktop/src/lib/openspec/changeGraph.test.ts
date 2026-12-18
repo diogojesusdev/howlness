@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
+import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
 import { changeGraph, engineNext, focusNode, graphNext, graphNextChoices, linkId, menuStepOf, nodeTip, REPO_STEPS, stepPanelActions } from './changeGraph';
 
@@ -57,6 +57,7 @@ describe('changeGraph', () => {
   it('gives every repo the same steps, dots for what has not happened included', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')) });
     expect(graph.lanes.map((lane) => lane.nodes.map((item) => item.label))).toEqual([[...REPO_STEPS], [...REPO_STEPS]]);
+    expect(REPO_STEPS).toEqual(['Apply', 'Specs update', 'Commit', 'Push', 'PR', 'CI', 'Link', 'Merge']);
     expect(stateOf(graph, 'desk-web', 'Merge').state).toBe('todo');
     expect(graph.start.map((item) => item.label)).toEqual(['Propose', 'Review']);
     expect(graph.end.map((item) => item.label)).toEqual(['Sync', 'Archive']);
@@ -117,6 +118,37 @@ describe('changeGraph', () => {
     expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks }), 'a', 'Commit').checks).toEqual([]);
     expect(stateOf(changeGraph({ detail: detail(), repos: repos(target('a')) }), 'a', 'Apply').checks).toEqual([]);
   });
+  it('marks code checks that need attention on Apply at rest, including not run and out of date', () => {
+    const check = (name: string, run: CheckState['run'], overrides: Partial<CheckState> = {}): CheckState => ({ name, icon: null, run, enabled: true, waitText: null, running: null, ...overrides });
+    const checks = (...list: CheckState[]): ChecksReport => ({ change: 'desk-412', order: [], code: [], queued: [], checks: list });
+    const applyOf = (report: ChecksReport) => stateOf(changeGraph({ detail: detail(), repos: repos(target('a')), checks: report }), 'a', 'Apply');
+    const never = check('Code Review', { kind: 'never' });
+    const stale = check('SonarQube', { kind: 'stale', at: '2026-12-03T00:00:00Z', sessionId: 's1', changedAt: '2026-12-04T00:00:00Z', sources: ['a'] });
+    const fresh = check('Code quality', { kind: 'fresh', at: '2026-12-03T00:00:00Z', sessionId: 'q1' });
+
+    const due = applyOf(checks(never, stale, fresh));
+    expect(due.state).toBe('done');
+    expect(due.badge).toMatchObject({ text: '↻1 ○1', tone: 'warn' });
+    expect(due.badge?.tip).toContain('1 out of date (SonarQube); 1 not run (Code Review)');
+    expect(due.badge?.tip).toContain('SonarQube');
+    expect(nodeTip(due)).toContain('\n↻ SonarQube · out of date');
+    expect(applyOf(checks(fresh)).badge).toBeNull();
+    // A check that cannot start yet is not a warning.
+    expect(applyOf(checks(check('Local env', { kind: 'never' }, { enabled: false, waitText: 'no env' }))).badge).toBeNull();
+    // Waiting for the user is shown even before the check has finished a run.
+    expect(applyOf(checks(never, check('Security', { kind: 'never' }, { running: { sessionId: 'c1', state: 'needs' } }))).badge)
+      .toMatchObject({ text: '!1 ○1', tone: 'warn' });
+    expect(applyOf(checks(never)).badge).toMatchObject({ text: '○1', tone: 'warn' });
+  });
+  it('keeps running checks visibly moving on Apply', () => {
+    const check: CheckState = { name: 'Code Review', icon: null, run: { kind: 'never' }, enabled: true, waitText: null, running: { sessionId: 'c1', state: 'running' } };
+    const apply = stateOf(changeGraph({
+      detail: detail(), repos: repos(target('a')),
+      checks: { change: 'desk-412', order: [], code: [], queued: [], checks: [check] },
+    }), 'a', 'Apply');
+    expect(apply.running).toBe(true);
+    expect(apply.badge).toMatchObject({ text: '●1', tone: 'accent' });
+  });
   it('reads commit, push, CI, PR and merge from the repo report', () => {
     const graph = changeGraph({
       detail: detail(),
@@ -144,6 +176,39 @@ describe('changeGraph', () => {
     const notifyCi = stateOf(graph, 'notify', 'CI');
     expect(notifyCi.state).toBe('failed');
     expect(notifyCi.detail).toContain('test');
+  });
+
+  it('marks every PR blocker without opening the step, most blocking first', () => {
+    const openPr = (overrides: Partial<NonNullable<ReportRepo['pr']>> = {}): NonNullable<ReportRepo['pr']> => pr({ approvals: 0, requiredApprovals: 2, ...overrides });
+    const listed = (overrides: Partial<PullRequest> = {}): PullRequest => ({
+      number: 88, title: 'Show bookers', url: 'https://github.com/acme/a/pull/88', state: 'OPEN', draft: false, review: null, ...overrides,
+    });
+    const prOf = (targetOver: Partial<TargetRepo>, reportRepo: ReportRepo | null) => stateOf(changeGraph({
+      detail: detail(), repos: repos(target('a', targetOver)), report: report(...(reportRepo ? [reportRepo] : [])),
+    }), 'a', 'PR');
+    const comments = { open: 2, byAuthor: [], sinceLastCommit: 0 };
+
+    const conflict = prOf({ pr: listed({ conflict: true }) }, reportRepo('a', { pr: openPr({ review: 'changes_requested', behindBy: 3 }), comments }));
+    expect(conflict.badge).toMatchObject({ text: 'conflict', tone: 'error', icon: 'triangle-alert' });
+    expect(conflict.detail).toContain('conflicts with its base');
+    expect(conflict.detail).toContain('changes are requested');
+    expect(conflict.detail).toContain('3 commits behind its base');
+    expect(conflict.detail).toContain('2 open comments');
+
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ review: 'changes_requested' }), comments })).badge)
+      .toMatchObject({ text: 'changes', tone: 'error', icon: 'circle-alert' });
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr({ behindBy: 3 }), comments })).badge)
+      .toMatchObject({ text: '3 behind', tone: 'warn', icon: 'git-branch' });
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr(), comments })).badge)
+      .toMatchObject({ text: '2', tone: 'error', icon: 'message-square' });
+    expect(prOf({ pr: listed({ draft: true }) }, reportRepo('a', { pr: openPr({ draft: true }) })).badge)
+      .toMatchObject({ text: 'draft', tone: 'accent' });
+    expect(prOf({ pr: listed() }, reportRepo('a', { pr: openPr() })).badge)
+      .toMatchObject({ text: '0/2', tone: 'accent' });
+    // A pull request already known from the repo list shows its conflict even before the report arrives.
+    const early = prOf({ pr: listed({ conflict: true }) }, null);
+    expect(early.state).toBe('current');
+    expect(early.badge?.text).toBe('conflict');
   });
 
   it('calls a clean, passing pull request ready to merge, and a merged one done', () => {
@@ -268,6 +333,14 @@ describe('related pull requests', () => {
     expect(graph.related[0]!.detail).toContain('0 of 1 approval');
     expect(graph.related[2]!.badge?.text).toBe('conflict');
     expect(graph.end[0]!.detail).toBe('Waits for a, notify#212, notify#9 to merge.');
+  });
+  it('marks a related pull request that is behind its base even when its approvals are met', () => {
+    const graph = changeGraph({
+      detail: detail(), repos: repos(target('a')),
+      related: { change: 'desk-412', prs: [related({ behindBy: 3, approvals: 2, requiredApprovals: 2 })] },
+    });
+    expect(graph.related[0]!.badge).toMatchObject({ text: '3 behind', tone: 'warn', icon: 'git-branch' });
+    expect(graph.related[0]!.detail).toContain('3 commits behind its base');
   });
 });
 

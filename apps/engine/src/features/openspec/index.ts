@@ -125,7 +125,10 @@ export function registerOpenSpec(
     });
   };
   const turns = new TurnTracker();
-  const reportSources = { runner, repos, prComments: deps.prComments, prChecks: deps.prChecks, requiredApprovals: deps.requiredApprovals };
+  const reportSources = {
+    runner, repos, prComments: deps.prComments, prChecks: deps.prChecks,
+    requiredApprovals: deps.requiredApprovals, prStanding: deps.prStanding,
+  };
   // The engine's one environment store and the cluster links: the next steps read when a change's K8S links were last set.
   const envs = deps.envs ?? new LocalEnvs();
   const clusterLinks = new ClusterLinks({ settings: () => deps.settings.get().cliTools });

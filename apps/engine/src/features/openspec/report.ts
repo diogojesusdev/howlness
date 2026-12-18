@@ -34,6 +34,8 @@ export interface RepoFacts {
   specChanged: number;
   /** Approving reviews the PR's base branch requires; null when none is set or the settings could not be read. */
   requiredApprovals?: number | null;
+  /** Commits the base branch has that the PR's branch lacks; null when it could not be counted. */
+  behindBy?: number | null;
 }
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -162,6 +164,7 @@ export function buildReport(input: {
         number: pr.number, title: pr.title, url: pr.url, state: pr.state, draft: pr.draft, review: pr.review ?? null,
         ...(pr.approvers && { approvals: pr.approvers.length }),
         requiredApprovals: item.facts.requiredApprovals ?? null,
+        behindBy: item.facts.behindBy ?? null,
       } : null,
       failingChecks: failingNames(item.facts.checks),
       pendingChecks: item.facts.checks

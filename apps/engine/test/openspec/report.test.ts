@@ -67,6 +67,12 @@ describe('change report', () => {
     expect(text({})).toEqual(['Approved']);
   });
 
+  it('keeps how far a pull request is behind its base in the report', () => {
+    const report = build([repo({ facts: facts({ behindBy: 3 }) })]);
+    expect(report.repos[0]!.pr?.behindBy).toBe(3);
+    expect(build([repo({ facts: facts({ behindBy: null }) })]).repos[0]!.pr?.behindBy).toBeNull();
+  });
+
   it('writes the report as text with the pull request as a chip link, and feeds it to the digest', () => {
     const report = build([repo({ facts: facts({ checks: [{ name: 'unit', state: 'FAILURE' }] }) })]);
     const text = reportText(report);

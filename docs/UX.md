@@ -75,6 +75,11 @@ the thing being read get emphasis.
 - **A drawn progress shows every step, done or not.** In a graph or timeline (the Change graph), each step is a dot
   with its label beside it, on its own line: a step that has not happened yet is a hollow dot, never left out, and
   parallel lines (one per code repo) have the same steps in the same columns so they can be compared at a glance.
+- **A step's trouble is visible before hover or click.** In the Change graph, missing, stale, failed or blocked work
+  puts one compact mark above the step's dot: code checks summarize the checks that need attention in Checks' own
+  glyphs (○ not run, ↻ out of date, ✗ failed), and a pull request marks a conflict, a change request, being behind its
+  base (N behind), open comments, a draft or its approvals. The hover text names every check or blocker and picking the step
+  opens its panel; the badge shares the step's hit area and is not a second control.
 - **A repo lane is one visual group.** In the Change graph, its Code row, controls, branch and every step share one
   subtly hue-tinted band; the shared trunk steps stay outside, so it is clear at rest what belongs to that repo.
 - **Next suggestions stay compact.** In the Change graph the artifacts row sits between the title and up to four ranked
