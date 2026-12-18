@@ -74,7 +74,7 @@
 /* The Code header keeps its actions together: beside the environment switch when they fit, on a second line pushed to
    the right in a narrow panel instead of clipping them. */
 .os-code-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.os-code-actions { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.os-code-actions { display: inline-flex; align-items: center; flex: none; flex-wrap: nowrap; gap: 6px; margin-left: auto; }
 
 /* A link hangs under the service it starts from, on a line that says "this one calls that one". The line is green while the
    link is on, amber when it is on but the target is down, and dashed grey when it is off. */

@@ -177,26 +177,25 @@ const storeGroup = $derived(groups.byRepo.get(STORE) ?? null);
 
 /** The env facts the Code header's menu decides on. */
 const envStatus = $derived(env.env);
-const remoteServices = $derived((envStatus?.services ?? []).filter((service) => service.remote).length > 0);
 const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.type === 'configmap'));
 const readable = $derived(clusterLinks.filter((link) => link.cluster?.approval && !link.cluster.blocked));
 const featureWorking = $derived(!!featureEnv?.running);
 const startAllShown = $derived(!!repos && !locked && !!envStatus?.canStartAll && mode !== 'feature');
 /** The Code actions the header shows: the rare cluster and link jobs, only in the feature environment. Each is its own
- *  labelled button in the header row — no menu hides them behind a ⋯. */
-type CodeAction = { key: string; label: string; icon: IconName; title: string; disabled: boolean; run: () => void };
+ *  icon button in the header row, its tip naming what it does — no menu hides them behind a ⋯. */
+type CodeAction = { key: string; tip: string; icon: IconName; disabled: boolean; run: () => void };
 const codeActions = $derived.by((): CodeAction[] => {
   // In the graph both environments are on show, so the cluster jobs are offered whenever they apply, not by a mode.
   if (!repos || locked || (!embedded && mode !== 'feature')) return [];
   const out: CodeAction[] = [];
   if (featureEnv && envStatus?.manifest && envStatus.services.length >= 2) {
-    out.push({ key: 'link', label: 'Link services…', icon: 'link-2', title: 'Find and set up the link. Cluster targets need approval before switching.', disabled: !!env.busy || featureWorking, run: openPair });
+    out.push({ key: 'link', tip: 'Link services', icon: 'link-2', disabled: !!env.busy || featureWorking, run: openPair });
   }
   if (featureEnv) {
-    out.push({ key: 'find', label: remoteServices ? 'Find again' : 'Find deployment', icon: 'search', title: "A Feature env session finds this change's deployment in the cluster (it only reads) and describes it in env.json", disabled: !!env.busy || featureWorking, run: () => void env.session('find', { kind: 'find' }) });
+    out.push({ key: 'find', tip: 'Find deployment', icon: 'search', disabled: !!env.busy || featureWorking, run: () => void env.session('find', { kind: 'find' }) });
   }
   if (clusterLinks.length > 0) {
-    out.push({ key: 'read', label: 'Read cluster', icon: 'rotate-cw', title: 'Check ConfigMap values for approved links without changing the cluster', disabled: !!env.busy || featureWorking || readable.length === 0, run: () => void env.actCluster(readable, 'read') });
+    out.push({ key: 'read', tip: "Read the cluster's ConfigMap values", icon: 'rotate-cw', disabled: !!env.busy || featureWorking || readable.length === 0, run: () => void env.actCluster(readable, 'read') });
   }
   return out;
 });
@@ -418,7 +417,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
          line in a narrow panel (never cut off). -->
     <span class="os-code-actions">
       {#if startAllShown && !embedded}
-        <Button immediate size="sm" quiet icon="play-all" busy={env.busy === 'start:*'} disabled={!!env.busy} title="Run the start command of every service of this environment, from env.json" onclick={() => void env.start(null)}>Start all</Button>
+        <IconButton immediate quiet icon="play-all" label="Start every service in this environment" busy={env.busy === 'start:*'} disabled={!!env.busy} onclick={() => void env.start(null)} />
       {/if}
       {#if locked}
         <span class="os-code-lock" data-tip-immediate data-tip="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
@@ -426,7 +425,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         <!-- Adding a repo lives here, beside the other Code actions, in the graph too: one row, no second add row below. -->
         <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
           {#snippet trigger({ open, toggle })}
-            <Button immediate size="sm" quiet icon="plus" aria-haspopup="dialog" aria-expanded={open} disabled={!!busy} onclick={toggle}>Add repo or folder</Button>
+            <IconButton immediate quiet icon="plus" label="Add a repo or folder" aria-haspopup="dialog" expanded={open} disabled={!!busy} onclick={toggle} />
           {/snippet}
           <Menu>
             <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
@@ -434,9 +433,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           </Menu>
         </Popover>
       {/if}
-      <!-- The rare cluster and link jobs are buttons of their own, not entries behind a ⋯: each says what it does. -->
+      <!-- The rare cluster and link jobs are buttons of their own, not entries behind a ⋯: each names what it does in its tip. -->
       {#each codeActions as action (action.key)}
-        <Button immediate size="sm" icon={action.icon} title={action.title} disabled={action.disabled} onclick={action.run}>{action.label}</Button>
+        <IconButton immediate quiet icon={action.icon} label={action.tip} disabled={action.disabled} onclick={action.run} />
       {/each}
     </span>
   </div>
