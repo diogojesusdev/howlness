@@ -46,12 +46,15 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
     };
     if (options.signal?.aborted) onAbort();
     else options.signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
+    // setEncoding decodes across chunk boundaries, so a multi-byte character split between chunks stays whole.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk;
       if (stdout.length > 4_000_000) stdout = stdout.slice(-4_000_000);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
       if (stderr.length > 1_000_000) stderr = stderr.slice(-1_000_000);
     });
     child.on('error', (error) => {

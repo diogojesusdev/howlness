@@ -265,8 +265,10 @@ export class CliInstaller {
     }
     push(`${plan.command} ${(plan.args ?? []).join(' ')}`);
     const child = spawn(plan.command, plan.args ?? [], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: toolEnv() });
-    child.stdout.on('data', (chunk: Buffer) => push(chunk.toString('utf8')));
-    child.stderr.on('data', (chunk: Buffer) => push(chunk.toString('utf8')));
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk: string) => push(chunk));
+    child.stderr.on('data', (chunk: string) => push(chunk));
     child.on('error', (error) => fail(`The installer could not start (${error.message}).`));
     child.on('close', (code) => {
       if (job.state !== 'running') return;

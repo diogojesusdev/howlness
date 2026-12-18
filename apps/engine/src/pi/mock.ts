@@ -118,8 +118,10 @@ export async function startMockProvider(): Promise<MockProvider> {
       return;
     }
     if (url.pathname.endsWith('/chat/completions')) {
+      // A multi-byte character can straddle two chunks; decoding with setEncoding keeps it whole.
       let body = '';
-      req.on('data', (chunk) => (body += chunk));
+      req.setEncoding('utf8');
+      req.on('data', (chunk: string) => (body += chunk));
       req.on('end', () => {
         let payload: { messages?: ChatMessage[]; model?: string; tools?: Array<{ function?: { name?: string } }> } = {};
         try {
