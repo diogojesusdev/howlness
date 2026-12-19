@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
 import { withoutInternalTurns } from './internalTurns';
-import { focusView, groupTimeline, leadLine, isGroupFolded, processHeader, processSummary, splitTurn, toggleGroupFold } from './processGroups';
+import { focusView, groupTimeline, leadLine, isGroupFolded, processHeader, processSummary, repeatsReply, splitTurn, toggleGroupFold } from './processGroups';
+
+const ANSWER = 'Yes — as the record, ADRs are the right fit for howlness. But the record alone will not prevent bad prompts from undoing decisions; what prevents it is what howlness already works: a rule at the start of work to check the decisions, and the habit of writing one when a decision is made.';
+const TYPO = ANSWER.replace('what prevents it is', 'what prevents it si');
 
 let counter = 0;
 const id = () => `i${(counter += 1)}`;
@@ -43,6 +46,17 @@ describe('splitTurn', () => {
     // A real tool after the next steps means the agent kept working.
     expect(splitTurn([user(), say('the reply'), book('howlness-suggest_next_steps'), tool(), say('more')], true).answer).toEqual([]);
     expect(splitTurn([user(), tool(), say('the reply'), book('howlness-todo_write')], true).answer).toEqual([]);
+  });
+
+  it('hides a reply repeated after a bookkeeping call and shows the later wording at the first reply\'s place', () => {
+    const book: TimelineItem = { kind: 'tool', id: id(), at, callId: id(), name: 'suggest_next_steps', title: 'suggest_next_steps' };
+    const first = say(TYPO);
+    const again = say(ANSWER);
+    const split = splitTurn([user(), tool(), first, book, think(), again]);
+    expect([...split.repeated]).toEqual([again.id]);
+    expect(split.latest.get(first.id)).toBe(ANSWER);
+    expect(splitTurn([user(), tool(), say(ANSWER), book, say('Want me to go on?')]).repeated.size).toBe(0);
+    expect(splitTurn([user(), tool(), say(ANSWER), tool(), say(ANSWER)]).repeated.size).toBe(0);
   });
 
   const ids = (items: TimelineItem[]) => items.map((item) => item.kind);
@@ -136,7 +150,33 @@ describe('liftedProse', () => {
   });
 });
 
+describe('repeatsReply', () => {
+  it('treats the same text, or a close rewrite with a fixed typo, as a repeat', () => {
+    expect(repeatsReply(ANSWER, ANSWER)).toBe(true);
+    expect(repeatsReply(TYPO, ANSWER)).toBe(true);
+    expect(repeatsReply('Done.', 'Done.')).toBe(true);
+  });
+
+  it('does not treat a short recap, a new answer or a two-word change as a repeat', () => {
+    expect(repeatsReply(ANSWER, 'Want me to set up the first few?')).toBe(false);
+    expect(repeatsReply(ANSWER, 'Done!')).toBe(false);
+    expect(repeatsReply('Done.', 'Done!')).toBe(false);
+    expect(repeatsReply(ANSWER, 'ADRs in howlness: a README index, a decision log, and a check that runs before each landing.')).toBe(false);
+  });
+});
+
 describe('groupTimeline', () => {
+  it('draws an answer the model wrote again after suggest_next_steps once, with its latest wording', () => {
+    const book: TimelineItem = { kind: 'tool', id: id(), at, callId: id(), name: 'suggest_next_steps', title: 'suggest_next_steps' };
+    const first = say(TYPO);
+    const again = say(ANSWER);
+    const entries = groupTimeline([user(), tool(), first, think(), book, again]);
+    expect(shape(entries)).toEqual(['user', 'process:1', 'assistant', 'process:2']);
+    const answers = entries.filter((entry) => entry.kind === 'item' && entry.item.kind === 'assistant');
+    expect(answers.map((entry) => (entry.kind === 'item' && entry.item.kind === 'assistant' ? entry.item.text : ''))).toEqual([ANSWER]);
+    expect(answers[0]).toMatchObject({ answer: { label: true }, item: { id: first.id } });
+  });
+
   it('shows next steps after the answer, and not before the turn has ended', () => {
     const next = (): TimelineItem => ({ kind: 'next', id: id(), at, steps: [] });
     const book: TimelineItem = { kind: 'tool', id: id(), at, callId: id(), name: 'suggest_next_steps', title: 'next' };
@@ -313,5 +353,12 @@ describe('focusView', () => {
   it('keeps the last text of a running turn, and of a turn that ended on a tool call', () => {
     expect(texts(focusView([user(), read(), say('Checking now.')], true).items)).toEqual(['Checking now.']);
     expect(texts(focusView([user(), say('About to run it.'), read()]).items)).toEqual(['About to run it.']);
+  });
+
+  it('keeps one copy of an answer the model wrote again after suggest_next_steps, with no lead line from it', () => {
+    const turn = [user(), read(), say(TYPO), book('suggest_next_steps'), think(), say(ANSWER)];
+    const { items, leads } = focusView(turn);
+    expect(texts(items)).toEqual([ANSWER]);
+    expect([...leads.values()]).toEqual([]);
   });
 });

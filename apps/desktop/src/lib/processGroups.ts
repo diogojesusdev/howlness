@@ -42,7 +42,53 @@ const BOOKKEEPING_TOOLS = new Set([
 const isBookkeeping = (name: string) =>
   BOOKKEEPING_TOOLS.has(/^(?:mcp__)?howlness(?:__|-|\/|\()([A-Za-z0-9_]+)\)?$/i.exec(name.trim())?.[1] ?? name);
 
-export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[]; lifted: ReadonlySet<string> } {
+/**
+ * Whether the second reply repeats the first: the same text, or a close rewrite of it (a fixed typo, a reworded
+ * sentence). A model that wrote its answer and called suggest_next_steps sometimes writes the whole answer again
+ * after the tool returns; a short recap or a new answer shares far fewer words. The engine keeps one row for the same
+ * repeat when it can (`repeatsReply` in apps/engine/src/sessions.ts); this also folds transcripts written before it.
+ */
+export function repeatsReply(previous: string, next: string): boolean {
+  const a = previous.trim();
+  const b = next.trim();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const words = (text: string): Set<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const left = words(a);
+  const right = words(b);
+  if (Math.min(left.size, right.size) < 8) return false;
+  let shared = 0;
+  for (const word of left) if (right.has(word)) shared += 1;
+  const overlap = shared / Math.max(left.size, right.size);
+  const length = Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  return overlap >= 0.85 && length >= 0.8;
+}
+
+const NONE_LATEST: ReadonlyMap<string, string> = new Map();
+
+/**
+ * Answer replies that repeat an earlier one: the later copy is hidden and the first keeps the latest wording, so the
+ * answer stays where the reply was first written (before the bookkeeping call) and is shown once.
+ */
+function repeatedReplies(answer: readonly TimelineItem[]): { hidden: Set<string>; latest: Map<string, string> } {
+  const hidden = new Set<string>();
+  const latest = new Map<string, string>();
+  const kept: Array<{ id: string; text: string }> = [];
+  for (const item of answer) {
+    if (item.kind !== 'assistant' || !item.text.trim()) continue;
+    const earlier = kept.find((reply) => repeatsReply(reply.text, item.text));
+    if (!earlier) {
+      kept.push({ id: item.id, text: item.text });
+      continue;
+    }
+    hidden.add(item.id);
+    earlier.text = item.text;
+    latest.set(earlier.id, item.text);
+  }
+  return { hidden, latest };
+}
+
+export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[]; lifted: ReadonlySet<string>; repeated: ReadonlySet<string>; latest: ReadonlyMap<string, string> } {
   let lastTool = -1;
   let wrappedUp = false;
   items.forEach((item, index) => {
@@ -51,12 +97,13 @@ export function splitTurn(items: readonly TimelineItem[], running = false): { pr
   });
   // A running turn has no answer yet, except once the agent has offered next steps: that is how it wraps up, so the
   // reply it wrote is the answer now rather than a muted note until the turn's last model call returns.
-  if (running && !wrappedUp) return { process: items.slice(), answer: [], lifted: NONE };
+  if (running && !wrappedUp) return { process: items.slice(), answer: [], lifted: NONE, repeated: NONE, latest: NONE_LATEST };
   const first = items.findIndex((item, index) => index > lastTool && item.kind === 'assistant');
-  if (first === -1) return { process: items.slice(), answer: [], lifted: NONE };
+  if (first === -1) return { process: items.slice(), answer: [], lifted: NONE, repeated: NONE, latest: NONE_LATEST };
   const process = items.slice(0, first);
   const answer = items.slice(first);
-  return { process, answer, lifted: liftedProse(process, answer) };
+  const repeats = repeatedReplies(answer);
+  return { process, answer, lifted: liftedProse(process, answer), repeated: repeats.hidden, latest: repeats.latest };
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -134,19 +181,27 @@ export function focusView(items: readonly TimelineItem[], running = false): { it
   items.forEach((item, index) => { if (item.kind === 'user' && index > 0) starts.push(index); });
   const keep = new Set<string>();
   const dropped = new Set<string>();
+  const repeated = new Set<string>();
+  const latestText = new Map<string, string>();
   starts.forEach((start, turn) => {
     const turnItems = items.slice(start, turn + 1 === starts.length ? items.length : starts[turn + 1]);
     const live = running && turn + 1 === starts.length;
-    const { answer, lifted } = splitTurn(turnItems, live);
-    const answers = [...turnItems.filter((item) => lifted.has(item.id)), ...answer.filter((item) => item.kind === 'assistant')];
+    const split = splitTurn(turnItems, live);
+    const { answer, lifted, latest } = split;
+    for (const id of split.repeated) repeated.add(id);
+    for (const [id, text] of latest) latestText.set(id, text);
+    const answers = [...turnItems.filter((item) => lifted.has(item.id)), ...answer.filter((item) => item.kind === 'assistant' && !split.repeated.has(item.id))];
     const kept = answers.length ? answers : turnItems.filter((item) => item.kind === 'assistant').slice(-1);
     for (const item of kept) keep.add(item.id);
-    for (const item of turnItems) if (item.kind === 'assistant' && !keep.has(item.id)) dropped.add(item.id);
+    for (const item of turnItems) if (item.kind === 'assistant' && !keep.has(item.id) && !split.repeated.has(item.id)) dropped.add(item.id);
   });
   const out: TimelineItem[] = [];
   const leads = new Map<string, string>();
   let pending = '';
   for (const item of items) {
+    // A reply the model wrote again after a bookkeeping call: the later copy is hidden, with no lead line, and the
+    // reply that stands shows the latest wording.
+    if (repeated.has(item.id)) continue;
     if (dropped.has(item.id)) {
       const line = item.kind === 'assistant' ? leadLine(item.text) : '';
       if (line && !pending) pending = line;
@@ -154,7 +209,12 @@ export function focusView(items: readonly TimelineItem[], running = false): { it
     }
     if (item.kind === 'user') pending = '';
     if (pending && item.kind === 'tool') { leads.set(item.id, pending); pending = ''; }
-    out.push(item);
+    const text = item.kind === 'assistant' ? latestText.get(item.id) : undefined;
+    if (text === undefined || item.kind !== 'assistant') {
+      out.push(item);
+      continue;
+    }
+    out.push({ ...item, text });
   }
   return { items: out, leads };
 }
@@ -190,7 +250,7 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
     const end = last ? items.length : starts[turn + 1];
     const turnItems = items.slice(start, end);
     const live = running && last;
-    const { process, answer, lifted } = splitTurn(turnItems, live);
+    const { process, answer, lifted, repeated, latest } = splitTurn(turnItems, live);
     // The answer is a suffix of the turn, so an index says which rows are the answer: no Set of its ids per turn.
     const answerStart = turnItems.length - answer.length;
     let answerShown = false;
@@ -230,6 +290,7 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
     // answer yet, so it shows them once it ends.
     const nextSteps: TimelineItem[] = [];
     turnItems.forEach((item, index) => {
+      if (repeated.has(item.id)) return;
       if (item.kind === 'next') {
         nextSteps.push(item);
         return;
@@ -242,7 +303,8 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
       }
       flush(item);
       if (inAnswer && item.kind === 'assistant') {
-        entries.push({ kind: 'item', item, answer: { label: !answerShown && hasWork } });
+        const text = latest.get(item.id);
+        entries.push({ kind: 'item', item: text === undefined ? item : { ...item, text }, answer: { label: !answerShown && hasWork } });
         answerShown = true;
       } else entries.push({ kind: 'item', item });
     });

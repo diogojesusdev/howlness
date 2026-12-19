@@ -480,6 +480,12 @@ interface LiveSession {
   hookSettling?: boolean;
   /** The final answer stays private until the finish checks pass. Tool-call commentary is still published live. */
   pendingReply?: Extract<TimelineItem, { kind: 'assistant' }>;
+  /**
+   * The reply published in this turn while it still stands (no real tool call after it): the model often writes the
+   * same answer again after bookkeeping tools (suggest_next_steps), and that repeat replaces this row instead of
+   * showing the answer twice.
+   */
+  lastReply?: { id: string; text: string };
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -600,6 +606,40 @@ const cleanTitle = (text: string): string => String(text ?? '')
   .replace(/^\s*(\[[^\]]+\]\s*)+/, '')
   .replace(/\s+/g, ' ')
   .trim();
+
+/**
+ * Tools that only label, annotate or record state: a reply written before one of them is still the turn's answer
+ * (the chat classifies the same tools in apps/desktop/src/lib/processGroups.ts). After a real tool call a reply is
+ * commentary, so a later reply is not a repeat of it.
+ */
+const BOOKKEEPING_TOOLS = new Set([
+  'suggest_next_steps', 'report_outcome', 'set_session_emoji', 'rename_session', 'todo_write', 'todo_tick', 'set_goal',
+  'record_decision', 'record_correction', 'glossary_set',
+  'memory_save', 'memory_update', 'memory_delete', 'user_memory_save', 'user_memory_update',
+]);
+
+const isBookkeepingTool = (name: string): boolean => BOOKKEEPING_TOOLS.has(ownMcpToolName(name) ?? name.trim());
+
+/**
+ * Whether a reply repeats the one already published in this turn: the same text, or a close rewrite of it (a fixed
+ * typo, a reworded sentence). Models write their whole answer again after suggest_next_steps returns, while a short
+ * recap or a new answer shares far fewer words.
+ */
+export function repeatsReply(previous: string, next: string): boolean {
+  const a = previous.trim();
+  const b = next.trim();
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const words = (text: string): Set<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const left = words(a);
+  const right = words(b);
+  if (Math.min(left.size, right.size) < 8) return false;
+  let shared = 0;
+  for (const word of left) if (right.has(word)) shared += 1;
+  const overlap = shared / Math.max(left.size, right.size);
+  const length = Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  return overlap >= 0.85 && length >= 0.8;
+}
 
 /**
  * The short subject of a stage run (see `OpenSpecSessionTag.subject`): one line, single spaces, cut at 80 characters.
@@ -3755,6 +3795,7 @@ export class SessionHost {
     live.lastText = '';
     live.thinkingText = '';
     live.pendingReply = undefined;
+    live.lastReply = undefined;
     live.hookSettling = false;
     live.nextStepsChecked = false;
     live.nextStepsRetried = false;
@@ -3995,6 +4036,7 @@ export class SessionHost {
     const item: TimelineItem = { ...last, text, original: last.original ?? original, rewrittenBy: [...new Set([...(last.rewrittenBy ?? []), ...by])] };
     this.#timeline.replace(live.record.id, item);
     this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });
+    if (live.lastReply?.id === item.id) live.lastReply = { id: item.id, text };
     live.lastText = text;
   }
 
@@ -4003,6 +4045,7 @@ export class SessionHost {
     this.#withdrawInbox(live);
     if (!aborted && live.pendingReply) this.#publishReply(live, live.pendingReply);
     live.pendingReply = undefined;
+    live.lastReply = undefined;
     live.hookSettling = false;
     this.#clearTransient(live);
     live.running = false;
@@ -4171,6 +4214,7 @@ export class SessionHost {
    */
   #toolStarted(live: LiveSession, name: string): void {
     live.turn?.toolStart();
+    if (!isBookkeepingTool(name)) live.lastReply = undefined;
     const work = live.turnWork;
     if (!work || PLAN_TOOLS.has(name)) return;
     if (name === 'suggest_next_steps' || ownMcpToolName(name) === 'suggest_next_steps') {
@@ -4263,6 +4307,7 @@ export class SessionHost {
     this.#withdrawInbox(live);
     this.#clearTransient(live);
     live.pendingReply = undefined;
+    live.lastReply = undefined;
     live.hookSettling = false;
     const message = error instanceof Error ? error.message : String(error);
     const runId = live.runId ?? '';
@@ -4756,7 +4801,28 @@ export class SessionHost {
 
   #publishReply(live: LiveSession, item: Extract<TimelineItem, { kind: 'assistant' }>): void {
     if (item.text.trim() && !isQuietReply(item.text)) live.answerPublished = true;
-    if (item.text.trim()) this.#timeline.append(live.record.id, item);
+    const repeated = live.lastReply && item.text.trim() && repeatsReply(live.lastReply.text, item.text) ? live.lastReply : undefined;
+    const existing = repeated ? this.#timeline.list(live.record.id).find((entry) => entry.id === repeated.id) : undefined;
+    if (repeated && existing?.kind === 'assistant') {
+      // The model wrote the same answer again after a bookkeeping tool: keep one row, with the latest wording (it
+      // may have fixed a typo), and clear the provisional stream. `timeline.item` updates the row in place.
+      if (existing.text !== item.text) {
+        const merged: TimelineItem = {
+          ...existing,
+          text: item.text,
+          ...(item.original !== undefined ? { original: item.original, rewrittenBy: item.rewrittenBy } : {}),
+        };
+        this.#timeline.replace(live.record.id, merged);
+        this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item: merged });
+        live.lastReply = { id: repeated.id, text: item.text };
+      }
+      this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
+      return;
+    }
+    if (item.text.trim()) {
+      this.#timeline.append(live.record.id, item);
+      live.lastReply = { id: item.id, text: item.text };
+    }
     this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
     if (item.original !== undefined) this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });
   }
