@@ -267,7 +267,7 @@ export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string): s
   }
   if (want('skills')) {
     lines.push('Skills (on = loaded into sessions; read a skill\'s SKILL.md to use it):');
-    for (const skill of snapshot.skills) lines.push(`- ${skill.name}: ${skill.enabled ? 'on' : 'OFF'}${skill.overridden ? here : ''}${skill.optIn ? ' (ships off)' : ''} — ${skill.description.slice(0, 110)}${skill.enabled ? '' : ` [file: ${skill.path}] (${whyOff(skill.offBy, 'skill', skill.name)})`}`);
+    for (const skill of snapshot.skills) lines.push(`- ${skill.name}: ${skill.enabled ? 'on' : 'OFF'}${skill.overridden ? here : ''}${skill.optIn ? ' (ships off)' : ''} — ${skill.description.slice(0, 110)} [file: ${skill.path}]${skill.enabled ? '' : ` (${whyOff(skill.offBy, 'skill', skill.name)})`}`);
   }
   if (want('mcp')) {
     lines.push('MCP servers:');

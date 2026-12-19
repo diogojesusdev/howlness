@@ -38,6 +38,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0006](0006-providers-pi-default-copilot-optional.md) | OpenRouter first, DeepSeek a second PI provider, Copilot CLI an optional ACP backend | Accepted | 2026-12-08 (DeepSeek 2026-12-17) |
 | [0007](0007-no-read-only-review-scope.md) | No read-only reviewer scope: review sessions run like any other | Accepted | 2026-12-15 |
 | [0008](0008-no-workspace-scratch-scope.md) | Sessions with no workspace run in an internal scratch scope shown as their own section | Accepted | 2026-12-13 |
+| [0015](0015-orchestration-patterns.md) | Teach and propose seven orchestration patterns from one catalog; native executors come in later phases | Accepted | 2026-12-19 |
 
 ### Security & secrets
 

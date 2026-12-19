@@ -7,6 +7,7 @@
   import RichRefs from './RichRefs.svelte';
   import RichStatus from './RichStatus.svelte';
   import RichTabs from './RichTabs.svelte';
+  import RichApproach from './RichApproach.svelte';
   import RichTasks from './RichTasks.svelte';
 
   let { text = '', sessionId = null, durationMs = null }: { text?: string; sessionId?: string | null; durationMs?: number | null } = $props();
@@ -29,6 +30,8 @@
     <RichRefs block={segment.block} durationMs={last ? durationMs : null} />
   {:else if segment.block.kind === 'tabs'}
     <RichTabs block={segment.block} durationMs={last ? durationMs : null} />
+  {:else if segment.block.kind === 'approach'}
+    <RichApproach block={segment.block} durationMs={last ? durationMs : null} />
   {:else if segment.block.kind === 'status'}
     <RichStatus block={segment.block} {sessionId} durationMs={last ? durationMs : null} />
   {/if}

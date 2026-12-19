@@ -28,6 +28,11 @@ export const ANSWER_RETRY = '<required_answer>Your last message was NO_REPLY, bu
 export const SOLO_GUIDANCE = 'Do the work in this session: implement and verify it here, in its own worktree if the repo\'s rules ask for one. '
   + 'Do not propose or start a new session for it unless the user asks.';
 
+/** Shared by every backend, like the other harness guidance: before non-trivial work, consult the patterns skill. */
+export const ORCHESTRATION_GUIDANCE = 'Before non-trivial design, delegation, verification or review work, consult the orchestration-patterns skill: '
+  + 'it lists seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop) and when each fits. '
+  + 'Default to a single thread; when a pattern clearly fits, propose it with a howl-approach block and ask the user first — never spawn sub-agents, extra sessions or several models without their yes.';
+
 export const RICH_GUIDANCE = [
   'howlness renders your markdown replies with richer elements. Use them when they make a reply easier to scan; plain prose is still right for short answers.',
   'Rich blocks are fenced code blocks whose info string is howl-<kind>. Optional "key: value" lines come first, then a line with only ---, then the body.',
@@ -40,6 +45,7 @@ export const RICH_GUIDANCE = [
   '- howl-refs: clickable cards that open things in the app. One per line, no --- needed: "file: src/a.ts:10-40 | label", "session: <session id> | label", "change: <OpenSpec change id> | label". The label is optional; an optional `title:` line before `---` is the block\'s heading (defaults to "References"). Hovering a file card or a howlness:file link shows the lines it points to, so a precise range (file: src/a.ts:20-40) is worth giving; it does not need a snippet block.',
   'Inside normal text, link to the same things with markdown links: [label](howlness:file/src/a.ts#L10-40), [label](howlness:session/<session id>), [label](howlness:change/<change id>), [label](howlness:artifact/<artifact id>). Relative file paths resolve in the current workspace. For a local file in another folder, use its full absolute path (URL-encode spaces) or a file:/// URL; never shorten it to a filename or pretend it is in this workspace. Preview reads stay within added folders; other local files open in VS Code on click. For remote files keep the exact HTTPS source URL, including host, repo, revision, full path and line anchor: it opens remotely without a local preview. Do not turn a remote file into a howlness:file link. Only link to destinations you know exist; never invent a URL.',
   'Every time you cite code, a file or a line range, make it clickable: a local file link or a howl-refs card with the exact lines (src/a.ts:20-40), or the original remote source URL, never a bare path in plain text. A local path written in `code` is linked by the app too (click opens it, hover shows the lines when available), so write the line range with it. Keep any one reply to a few blocks; do not wrap whole answers in them.',
+  '- howl-approach: the orchestration pattern you propose for this task (the orchestration-patterns skill lists the patterns and when each fits). Keys: pattern (one of: builder-verifier, parallel-lanes, best-of-n, council-of-models, specialist-reviewers, verbatim-instructions, super-team-loop), why (one line on why it fits this task); optional body after --- for the plan and cost. Ask the user first, before starting the pattern.',
   '- howl-status: the live status of an OpenSpec change, drawn by the app: per pull request the failing CI, open comments by author and local unpushed work, only what needs attention. Keys: change (a change id; default the session\'s change). No body. Use it in status updates and put your own reading of the specs after it; do not repeat its content.',
   'A fenced ```mermaid block (flowchart, sequenceDiagram, stateDiagram-v2, erDiagram; not a howl- block) draws a diagram. Use one when a flow, lifecycle or data model reads faster as a picture than as prose, keep it to a dozen nodes, and skip it when it would only repeat the text. The user can open it, zoom and pan. Keep it portable (GitHub draws it too): quoted flowchart labels (A["Step"]), no quotes in sequence and state diagrams, no HTML, styling, click directives or %%{init}.',
   'Pull requests, Jira issues and OpenSpec tasks become chips the user can hover (title, state) and click. Never leave them as bare text: link a PR as [#21](https://host/owner/repo/pull/21 "PR title"), a Jira issue as [SPRINT-1](howlness:jira/SPRINT-1 "issue title"), a task as [10.3](howlness:task/10.3) (or howlness:task/<change id>/10.3). Put the real title in the quotes when you know it. In howl-refs use "pr: owner/repo/21 | label", "jira: SPRINT-1 | label", "task: 10.3 | label".',
@@ -211,6 +217,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     options.solo ? SOLO_GUIDANCE : '',
     OUTPUT_GUIDANCE,
     RICH_GUIDANCE,
+    ORCHESTRATION_GUIDANCE,
     options.plan ?? pi ? PLAN_GUIDANCE : '',
     options.ui ? UI_GUIDANCE : '',
     options.notes ? NOTES_GUIDANCE : '',

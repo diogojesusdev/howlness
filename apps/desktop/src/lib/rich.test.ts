@@ -120,6 +120,54 @@ describe('parseRich', () => {
   });
 });
 
+describe('howl-approach blocks', () => {
+  it('reads a fenced approach block with its pattern, one-line why and optional plan body', () => {
+    const [segment] = parseRich([
+      '```howl-approach',
+      'pattern: best-of-n',
+      'why: Three cheap attempts and the tests pick the winner.',
+      '---',
+      'Run three task sub-agents and score them with the test suite.',
+      '```',
+    ].join('\n'));
+    expect(segment).toMatchObject({
+      type: 'block',
+      block: {
+        kind: 'approach',
+        meta: { pattern: 'best-of-n', why: 'Three cheap attempts and the tests pick the winner.' },
+        body: 'Run three task sub-agents and score them with the test suite.',
+      },
+    });
+  });
+
+  it('reads the tag form and a bare why in the body', () => {
+    const [tagged] = parseRich('<howl-approach pattern="council-of-models" why="Different model families help here.">Two proposals and a vote.</howl-approach>');
+    expect(tagged).toMatchObject({
+      type: 'block',
+      block: { kind: 'approach', meta: { pattern: 'council-of-models', why: 'Different model families help here.' }, body: 'Two proposals and a vote.' },
+    });
+    const [bare] = parseRich('```howl-approach\npattern: parallel-lanes\n---\nThree independent lanes.\n```');
+    expect(bare).toMatchObject({ type: 'block', block: { kind: 'approach', meta: { pattern: 'parallel-lanes' }, body: 'Three independent lanes.' } });
+  });
+
+  it('leaves an unknown or missing pattern id as plain text/code, with nothing lost and no card', () => {
+    const unknown = parseRich('Before\n```howl-approach\npattern: made-up\nwhy: nope\n---\nbody text\n```\nAfter');
+    expect(unknown.every((segment) => segment.type === 'text')).toBe(true);
+    expect(unknown.map((segment) => (segment.type === 'text' ? segment.text : '')).join('\n')).toContain('pattern: made-up');
+    expect(unknown.map((segment) => (segment.type === 'text' ? segment.text : '')).join('\n')).toContain('body text');
+    const metaOnly = parseRich('```howl-approach\npattern: council-of-models\nwhy: Two model families help.\n```');
+    expect(metaOnly).toHaveLength(1);
+    expect(metaOnly[0]).toMatchObject({ type: 'block', block: { kind: 'approach', meta: { pattern: 'council-of-models', why: 'Two model families help.' }, body: '' } });
+    const inlineBody = parseRich('```howl-approach\npattern: parallel-lanes\nwhy: Three lanes.\nLane A owns docs, lane B the API.\n```');
+    expect(inlineBody[0]).toMatchObject({ type: 'block', block: { kind: 'approach', meta: { pattern: 'parallel-lanes', why: 'Three lanes.' }, body: 'Lane A owns docs, lane B the API.' } });
+    const missing = parseRich('```howl-approach\nwhy: no pattern given\n```');
+    expect(missing.every((segment) => segment.type === 'text')).toBe(true);
+    const unknownTag = parseRich('Intro <howl-approach pattern="not-real">keep me</howl-approach> done');
+    expect(unknownTag.every((segment) => segment.type === 'text')).toBe(true);
+    expect(unknownTag.map((segment) => (segment.type === 'text' ? segment.text : '')).join('')).toContain('not-real');
+  });
+});
+
 describe('parseTasks', () => {
   it('parses groups, states, ids and details', () => {
     const groups = parseTasks([

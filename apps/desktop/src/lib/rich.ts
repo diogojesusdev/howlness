@@ -1,4 +1,6 @@
-export type RichKind = 'code' | 'tasks' | 'details' | 'diff' | 'tabs' | 'refs' | 'status';
+import { orchestrationPattern } from '@howlness/protocol';
+
+export type RichKind = 'code' | 'tasks' | 'details' | 'diff' | 'tabs' | 'refs' | 'status' | 'approach';
 
 export interface RichBlock {
   kind: RichKind;
@@ -26,9 +28,9 @@ export interface TabPane {
 }
 
 /** `mai-` is the old prefix: sessions saved before the rename still draw. */
-const OPEN = /^\s*(`{3,}|~{3,})\s*(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status)\s*$/;
+const OPEN = /^\s*(`{3,}|~{3,})\s*(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status|approach)\s*$/;
 /** Models sometimes write `<howl-tabs title="x">…</howl-tabs>` instead of a fence: accepted as the same block. */
-const TAG_OPEN = /<(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status)((?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))*)\s*>/i;
+const TAG_OPEN = /<(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status|approach)((?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))*)\s*>/i;
 const TAG_ATTR = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g;
 const CLOSE = (char: string, length: number) => new RegExp(`^\\s*${char}{${length},}\\s*$`);
 
@@ -54,7 +56,7 @@ export function parseRich(input: string): Segment[] {
       const line = lines[index] ?? '';
       const tag = TAG_OPEN.exec(line);
       const tagged = tag ? readTag(lines, index, tag) : null;
-      if (!tag || !tagged) {
+      if (!tag || !tagged || !drawable(tagged.block)) {
         text.push(line);
         continue;
       }
@@ -82,8 +84,15 @@ export function parseRich(input: string): Segment[] {
       text.push(lines[index] ?? '');
       continue;
     }
+    const block = toBlock(kind, body);
+    if (!drawable(block)) {
+      // An approach block without a known pattern stays plain code (the fence and its body), never a broken card.
+      text.push(...lines.slice(index, cursor + 1));
+      index = cursor;
+      continue;
+    }
     flush();
-    segments.push({ type: 'block', block: toBlock(kind, body) });
+    segments.push({ type: 'block', block });
     index = cursor;
   }
   flush();
@@ -114,7 +123,33 @@ function readTag(lines: string[], index: number, tag: RegExpExecArray): { block:
   return null;
 }
 
+/** A block the app can draw: an approach block needs a pattern id the protocol catalog knows; anything else stays text. */
+function drawable(block: RichBlock): boolean {
+  if (block.kind !== 'approach') return true;
+  return orchestrationPattern(block.meta.pattern) !== null;
+}
+
 function toBlock(kind: RichKind, body: string[]): RichBlock {
+  // An approach block is a pattern id and a reason: keys alone (no `---`), keys before `---`, or keys followed
+  // directly by a plan body all read the same.
+  if (kind === 'approach') {
+    const sep = body.findIndex((line) => line.trim() === '---');
+    const meta: Record<string, string> = {};
+    if (sep >= 0) {
+      for (const line of body.slice(0, sep)) {
+        const match = /^\s*([\w-]+)\s*:\s*(.+?)\s*$/.exec(line);
+        if (match) meta[match[1]!.toLowerCase()] = match[2]!;
+      }
+      return { kind, meta, body: body.slice(sep + 1).join('\n').replace(/\s+$/, '') };
+    }
+    let start = 0;
+    for (; start < body.length; start += 1) {
+      const match = /^\s*(pattern|why)\s*:\s*(.+?)\s*$/.exec(body[start] ?? '');
+      if (!match) break;
+      meta[match[1]!.toLowerCase()] = match[2]!;
+    }
+    return { kind, meta, body: body.slice(start).join('\n').replace(/\s+$/, '') };
+  }
   // A status block is only keys: no `---` needed.
   const separator = kind === 'status' ? body.length : body.findIndex((line) => line.trim() === '---');
   const metaLines = separator >= 0 ? body.slice(0, separator) : [];

@@ -282,6 +282,12 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   choice); the note editor takes the same two actions, and Back and the other controls keep their own keys.
 - **Things that look like links are links.** A PR URL, a file in inline code, a session id: clickable, and they go to
   what they name. A hover card may preview it.
+- **A proposed orchestration pattern is one quiet card with a fixed explanation.** A `howl-approach` block in a reply
+  shows a compact card: the pattern's title and one-line summary from the catalog (`@howlness/protocol`) plus the
+  agent's "why here" reason. Hovering or keyboard-focusing the card shows the full deterministic explanation (what it
+  is, when it fits, when not and its cost, how howlness runs it today) in the app's own tooltip (`data-tip`, never a
+  native `title`); the agent's text never writes that explanation. An unknown or missing pattern id is not a card: the
+  block stays plain code or text, with nothing lost (the same honesty as a missing file reference).
 - **A file reference that does not exist stays plain text.** An inline path or a markdown file link becomes a link only
   when the file is there, by the same resolution its hover card and click use; when it is not, it stays plain code or
   text with no accent underline and no hover card (a file item in `howl-refs` stays a plain label, not a dead button).

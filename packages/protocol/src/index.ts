@@ -3429,3 +3429,4 @@ export * from './leaked-tools.js';
 export * from './hooks.js';
 export * from './feedback.js';
 export * from './settings-defaults.js';
+export * from './orchestrationPatterns.js';
