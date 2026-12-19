@@ -68,6 +68,7 @@ import {
   ListChecks,
   LoaderCircle,
   Maximize2,
+  Megaphone,
   MessageCircleQuestion,
   MessageSquare,
   MessageSquarePlus,
@@ -207,6 +208,8 @@ export const ICONS = {
   'list-checks': ListChecks,
   'loader-circle': LoaderCircle,
   'maximize-2': Maximize2,
+  /** Provide feedback: speak up about the app to its own repository. */
+  megaphone: Megaphone,
   /** Memory: what the workspace remembers between sessions. */
   memory: Brain,
   'message-circle-question': MessageCircleQuestion,

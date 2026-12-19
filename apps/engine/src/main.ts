@@ -35,6 +35,7 @@ import { UserMemoryStore, userMemoryBridge, userMemoryInstruction, userMemoryLim
 import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
 import { parseDraftAttachments } from './references.js';
 import { GitHubHosts } from './hosts.js';
+import { feedbackService } from './feedback.js';
 import { userName } from './github.js';
 import { deleteAgent, installAgentFromGithub, invalidateAgents, listAgents, migrateLegacyPresets, readAgent, restoreAgent, revertAgent, saveAgent } from './agents.js';
 import { applyScopeCapability, clearScopeCapabilities, scopeCapabilitiesView } from './capabilities.js';
@@ -201,6 +202,7 @@ async function main(): Promise<void> {
   const reviews = new ReviewStore(scopes, reviewSessionPort(sessions), { onFindings: (input) => sessions.hookReviewFindings(input) });
   const cliInstaller = new CliInstaller();
   const hosts = new GitHubHosts(settings);
+  const feedback = feedbackService();
 
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
   // A session's shell commands inherit this environment: they must not get the token that opens the API (secret values among it).
@@ -548,6 +550,16 @@ async function main(): Promise<void> {
       return saved;
     })
     .get('/api/hosts', () => ({ hosts: settings.get().hosts, available: hosts.available() }))
+    // 'Provide feedback': opens a GitHub issue in howlness's repository with gh; only offered when gh is installed.
+    .get('/api/feedback', () => feedback.available())
+    .post('/api/feedback', async ({ body }) => {
+      try {
+        return await feedback.open(jsonBody<unknown>(body));
+      } catch (error) {
+        // The draft checks and gh's own failures are both things the user can act on, so they answer 400 with the line.
+        throw new HttpError(400, error instanceof Error ? error.message : String(error));
+      }
+    })
     .get('/api/github/user-name', async ({ url }) => {
       const host = (url.searchParams.get('host') ?? '').trim().toLowerCase();
       const login = (url.searchParams.get('login') ?? '').trim();

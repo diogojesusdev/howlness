@@ -257,6 +257,8 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   comments…) are smaller than the tab's own icon, sit low right beside it and close together, never growing the
   tab's height or pushing its neighbours. The tab's description lists them all and each mark has its own tooltip.
 
+- **Feedback is offered only where it can work.** The TopBar's `Provide feedback` button (megaphone icon, quiet, left of Capabilities) shows only when `gh` is installed (`/api/hosts` `available.gh`). Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
+
 ## 5. Big, honest click targets
 
 - **The whole row is the target.** A click anywhere on a workspace row toggles it, on the first click; a collapsed

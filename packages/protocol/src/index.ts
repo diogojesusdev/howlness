@@ -3433,4 +3433,5 @@ export * from './cli-tools.js';
 export * from './capabilities.js';
 export * from './leaked-tools.js';
 export * from './hooks.js';
+export * from './feedback.js';
 export * from './settings-defaults.js';

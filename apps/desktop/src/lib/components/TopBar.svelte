@@ -5,6 +5,8 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import type { BackendId } from '@howlness/protocol';
 import { settingsHealth, settingsHealthTip, worstSeverity } from '../settingsHealth';
+import { feedback } from '../feedback.svelte';
+import FeedbackDialog from './FeedbackDialog.svelte';
 
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
@@ -94,6 +96,11 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     {#if store.runningCount > 0}
       <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
     {/if}
+    {#if store.hosts?.available.gh}
+      <Button quiet onclick={() => feedback.show()} title="Open an issue in howlness's GitHub repository: something that broke, or a feature you would like">
+        <Icon name="megaphone" size={15} />Provide feedback
+      </Button>
+    {/if}
     <Button quiet class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Manage capabilities: skills, personas, MCP servers and agentic hooks">
       <Icon name="wrench" size={15} />Capabilities
     </Button>
@@ -103,3 +110,4 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
     </Button>
   </div>
 </header>
+<FeedbackDialog />
