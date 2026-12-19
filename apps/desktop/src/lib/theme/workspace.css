@@ -756,7 +756,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 /* composer and pickers */
 /* No outline: the caret says where focus is, and the box keeps its 1px edge transparent so nothing moves when it would
    have been drawn. */
-.ws-composer { display: grid; gap: 2px; padding: 8px 12px; border-radius: 0; border: 1px solid transparent; background: var(--surface-panel); }
+/* One shrinkable column: with the implicit auto column a wide child of the composer could size the column to its own min-content and push the composer past the chat pane (clipped by the side panel). */
+.ws-composer { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; padding: 8px 12px; border-radius: 0; border: 1px solid transparent; background: var(--surface-panel); }
 .ws-composer-row { display: flex; align-items: flex-end; gap: 8px; }
 /* secrets: the 🔑 button, its popover and the warning under the message box */
 .ws-secrets { position: relative; }

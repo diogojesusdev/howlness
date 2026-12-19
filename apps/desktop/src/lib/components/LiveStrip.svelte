@@ -33,7 +33,8 @@ let { steps, earlier, label, elapsedMs }: { steps: LiveStep[]; earlier: number; 
 <style>
   /* No box: the 2px accent bar on the left says this is the turn running, and the rows sit on the chat with nothing
      drawn around them — only a hairline along the top that fades out to the right, the same idiom as the composer's. */
-  .hl-strip { position: relative; display: grid; gap: 1px; padding: 4px 8px; border: 0; border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: 11px var(--mono); }
+  /* One shrinkable column: the rows' text is nowrap and ellipsizes, so it must not size the strip past the chat pane. */
+  .hl-strip { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1px; padding: 4px 8px; border: 0; border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: 11px var(--mono); }
   .hl-strip::before {
     content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; pointer-events: none;
     background: linear-gradient(to right, var(--border-strong), transparent 80%);

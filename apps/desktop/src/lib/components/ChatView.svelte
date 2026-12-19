@@ -2193,7 +2193,11 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-fold-toggle:hover { opacity: 1; }
   .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-fold-preview:hover { color: var(--text); }
-  .hl-composer-wrap { display: grid; gap: 0; }
+  /* One shrinkable column and children that may shrink: with the implicit auto column the queue head's nowrap hint
+     sized the track to its min-content (521px), pushing the composer's right edge under the side panel wherever the
+     chat pane was narrower. Every child keeps its own ellipsis or wrap instead of widening the row. */
+  .hl-composer-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; }
+  .hl-composer-wrap > :global(*) { min-width: 0; }
   .hl-return-row { display: flex; min-width: 0; padding: 2px 4px; }
   .hl-return-row :global(.hl-return) { min-width: 0; max-width: 100%; padding-inline: 8px; }
   .hl-return-row :global(.hl-return.orch) { color: var(--lead-workspace-master-text); border-color: var(--lead-workspace-master); }
@@ -2229,9 +2233,10 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-toggle[aria-checked='true'] .hl-toggle-track { background: color-mix(in srgb, var(--primary) 35%, transparent); border-color: var(--primary); }
   .hl-toggle[aria-checked='true'] .hl-toggle-track i { transform: translateX(12px); background: var(--primary); }
   .hl-draft-note { padding: 8px 4px; }
-  /* The queue sits right above the composer: it is the next thing the agent will do. */
-  .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-input); display: grid; }
-  .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  /* The queue sits right above the composer: it is the next thing the agent will do. One shrinkable column, and
+     items that may shrink: the head's hint is nowrap, so its min-content must not size the queue (or the composer). */
+  .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-input); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .hl-queue-toggle { flex: none; display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
   .hl-queue-toggle:hover { color: var(--text); }
   .hl-queue-toggle:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
@@ -2239,7 +2244,7 @@ const kindLabel = $derived(session && !lead && !stage
   /* The hint gives way before the count does: cut it, never wrap the head into a second line in a narrow window. */
   .hl-queue-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
-  .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 5px 9px; border-top: 1px solid color-mix(in srgb, var(--neutral) 8%, transparent); }
+  .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 5px 9px; border-top: 1px solid color-mix(in srgb, var(--neutral) 8%, transparent); }
   .hl-queue-item:first-of-type { border-top: 0; }
   /* The row follows the pointer as the browser's drag image, and dims where it came from until it lands. */
   .hl-queue-item.dragging { opacity: .45; }
@@ -2251,7 +2256,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-queue-item.drop-before::after { top: 0; }
   .hl-queue-item.drop-after::after { bottom: 0; }
   /* Four rows at most, the rest scrolls: the header and its line stay outside this viewport. */
-  .hl-queue-list { display: grid; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  .hl-queue-list { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
   .hl-queue-list.scrolling { box-shadow: inset 0 -6px 6px -6px color-mix(in srgb, var(--black) 55%, transparent); }
   /* The grip holds the row's place in the queue: only it drags, so the text stays selectable and the buttons click. */
   .hl-queue-grip {
