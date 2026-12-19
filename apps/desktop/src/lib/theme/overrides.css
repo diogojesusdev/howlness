@@ -117,7 +117,8 @@ body { overflow: hidden; }
 .hl-prose img { max-width: 100%; border: 1px solid var(--border); }
 /* Readable measure, session history only (`.hl-prose-history`, set by Markdown in the chat thread): text blocks keep 76ch
    of the chat face and centre in a wider pane. Every other `.hl-prose` surface (Notes, OpenSpec markdown files, the
-   artifact viewer, hover-card snippets, PR comments, ask cards) keeps the plain full-width, left-aligned layout.
+   artifact viewer, hover-card snippets, PR comments, the markdown inside a question card) keeps the plain full-width,
+   left-aligned layout.
    Wide elements may use the full pane width and bleed out on both sides; one narrower than the pane centres in it (a
    table, a diagram's svg, an image alone in its paragraph). Below the measure this is a no-op. Lists and blockquotes
    cap as whole blocks, so tight and loose list items read the same. */
@@ -181,7 +182,10 @@ body { overflow: hidden; }
 .hl-syntax .hljs-tag, .hl-syntax .hljs-selector-class, .hl-syntax .hljs-selector-id { color: #e06c75; }
 
 /* questions + approvals */
-.hl-ask { border: 1px solid var(--warn); background: #1c180c; padding: 5px 7px; display: grid; gap: 4px; min-width: 0; }
+/* The question block reads like the agent's own turns, so it keeps the same readable measure and centres in a wider
+   pane: the card never stretches longer than a reply line, whether it sits in the thread or pinned above the composer.
+   Inside the card the text stays left-aligned. */
+.hl-ask { border: 1px solid var(--warn); background: #1c180c; padding: 5px 7px; display: grid; gap: 4px; min-width: 0; width: 100%; max-width: var(--prose-measure); margin-inline: auto; }
 .hl-ask-q { font: 600 15px var(--chat); border-left: 2px solid var(--warn); padding: 1px 0 1px 7px; }
 /* A settled question is history, not a decision: smaller type and tighter padding, like an answered permission. */
 .hl-ask.settled { padding: 3px 7px 4px; gap: 2px; }

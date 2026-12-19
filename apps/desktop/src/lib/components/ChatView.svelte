@@ -2201,8 +2201,10 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-return-row :global(.hl-return.master) { color: var(--lead-master-text); border-color: var(--lead-master); }
   .hl-return-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* A waiting question sits just under the live strip, where the reader is looking. It scrolls inside itself when the
-     answer form is tall, so it never takes the whole window. */
-  .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; }
+     answer form is tall, so it never takes the whole window. The card is centred on the thread's text column: the
+     composer spans the pane, while the messages stop short on the right by their 24px prompt-rail gutter plus the 12px
+     reserved scrollbar (base.css's scrollbar width), so the pinned row pads the same on its right. */
+  .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; padding-right: 36px; }
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
   /* The context line and the verbose toggle fill the composer's actions column, whose width the Composer caps at
      Stop+Queue when both are shown. The single minmax column lets the bar take the width it is given and the readout

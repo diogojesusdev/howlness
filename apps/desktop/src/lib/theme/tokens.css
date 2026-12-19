@@ -77,7 +77,8 @@
   --chat-agent-size: 15.5px;
   /* Readable measure of prose in the session history only: 76ch of the agent's chat face (Source Sans 3 at 15.5px). A
      wider pane centers the text column in it; tables, code, diagrams, images and rich blocks may still use the full
-     width. Notes, OpenSpec markdown, artifacts, hover cards, ask cards and PR comments keep their full-width layout. */
+     width. The question block takes the same measure and centres too; its own markdown stays left-aligned. Notes,
+     OpenSpec markdown, artifacts, hover cards and PR comments keep their full-width layout. */
   --prose-measure: 587px;
   color-scheme: dark;
 
