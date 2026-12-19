@@ -111,17 +111,16 @@ describe('the fallback notes', () => {
     assert.equal(fallbackGroup('Update readme'), 'Improved');
   });
 
-  it('makes grouped markdown from the commits, with the changelog link', () => {
-    const notes = fallbackNotes({ tag: 'v0.1.248', previous: 'v0.1.247', commits: [commit('feat: add filters'), commit('fix: login crash'), commit('docs: readme')] });
+  it('makes grouped markdown from the commits, without a changelog line of its own', () => {
+    const notes = fallbackNotes({ tag: 'v0.1.248', commits: [commit('feat: add filters'), commit('fix: login crash'), commit('docs: readme')] });
     assert.match(notes, /## What's new\n- Add filters/);
     assert.match(notes, /## Fixed\n- Login crash/);
     assert.match(notes, /## Improved\n- Readme/);
-    assert.match(notes, /\*\*Full Changelog\*\*: https:\/\/github\.com\/diogojesusdev\/howlness\/compare\/v0\.1\.247\.\.\.v0\.1\.248$/);
+    assert.doesNotMatch(notes, /Full Changelog/);
   });
 
-  it('covers the oldest tag with the release page as the link, and an empty range', () => {
-    assert.match(fallbackNotes({ tag: 'v0.1.2', previous: null, commits: [] }), /releases\/tag\/v0\.1\.2$/);
-    assert.match(fallbackNotes({ tag: 'v0.1.2', previous: null, commits: [] }), /No commit messages/);
+  it('covers an empty range', () => {
+    assert.match(fallbackNotes({ tag: 'v0.1.2', commits: [] }), /No commit messages/);
   });
 });
 
@@ -131,10 +130,17 @@ describe('the final notes', () => {
     assert.equal(notes, "## What's new\n- Filters for every list\n\n**Full Changelog**: https://github.com/diogojesusdev/howlness/compare/v0.1.247...v0.1.248");
   });
 
-  it('falls back to the commit list when the model gave nothing usable', () => {
+  it('falls back to the commit list when the model gave nothing usable, with the changelog link once', () => {
     const notes = composeNotes({ tag: 'v0.1.248', previous: 'v0.1.247', commits: [commit('fix: a crash')], ai: '   ' });
     assert.match(notes, /## Fixed\n- A crash/);
+    assert.equal(notes.match(/\*\*Full Changelog\*\*/g)?.length, 1);
     assert.ok(notes.endsWith('...v0.1.248'));
+  });
+
+  it('links the oldest tag to its release page, once', () => {
+    const notes = composeNotes({ tag: 'v0.1.185', previous: null, commits: [commit('feat: first')] });
+    assert.equal(notes.match(/\*\*Full Changelog\*\*/g)?.length, 1);
+    assert.ok(notes.endsWith('https://github.com/diogojesusdev/howlness/releases/tag/v0.1.185'));
   });
 });
 

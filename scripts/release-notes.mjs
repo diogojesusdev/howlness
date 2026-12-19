@@ -112,8 +112,9 @@ async function notesFor(tag, previous, options) {
   if (!key) {
     log(`${tag}: DEEPSEEK_API_KEY is not set, using the commit list`);
   } else {
-    const model = options.model ?? process.env.RELEASE_NOTES_MODEL?.trim() ?? DEFAULT_MODEL;
-    const apiUrl = options.apiUrl ?? process.env.RELEASE_NOTES_API_URL?.trim() ?? API_URL;
+    // An unset repository variable arrives as an empty string, not as undefined: an empty value means "not set".
+    const model = options.model ?? (process.env.RELEASE_NOTES_MODEL?.trim() || DEFAULT_MODEL);
+    const apiUrl = options.apiUrl ?? (process.env.RELEASE_NOTES_API_URL?.trim() || API_URL);
     try {
       const messages = buildMessages({ tag, previous, commits: kept, dropped, diffStat: previous ? diffStatOf(`${previous}..${tag}`) : '' });
       const response = await fetch(apiUrl, {

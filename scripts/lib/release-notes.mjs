@@ -154,10 +154,10 @@ export function fallbackGroup(subject) {
 
 /**
  * The deterministic notes used when the model cannot be called (no key, offline, a failed or unusable answer): the
- * commit subjects grouped into the same sections, cleaned of their conventional-commit prefixes, plus the changelog
- * line. A release is never blocked by the notes.
+ * commit subjects grouped into the same sections, cleaned of their conventional-commit prefixes. The changelog line is
+ * added once by `composeNotes`. A release is never blocked by the notes.
  */
-export function fallbackNotes({ tag, previous, commits }) {
+export function fallbackNotes({ tag, commits }) {
   const groups = { "What's new": [], Improved: [], Fixed: [] };
   for (const commit of commits) {
     const subject = String(commit.subject ?? '').trim();
@@ -172,14 +172,13 @@ export function fallbackNotes({ tag, previous, commits }) {
   for (const [heading, items] of sections) {
     lines.push(`## ${heading}`, ...items.slice(0, 60), '');
   }
-  lines.push(changelogLine(previous, tag));
   return lines.join('\n').trim();
 }
 
-/** The final notes: the model's text (cleaned) when there is one, else the fallback, always ending with the link. */
+/** The final notes: the model's text (cleaned) when there is one, else the fallback, ending with the changelog link once. */
 export function composeNotes({ tag, previous, commits, ai = null }) {
   const cleaned = parseNotes(ai);
-  const body = cleaned ?? fallbackNotes({ tag, previous, commits });
+  const body = cleaned ?? fallbackNotes({ tag, commits });
   return `${body.trim()}\n\n${changelogLine(previous, tag)}`;
 }
 
