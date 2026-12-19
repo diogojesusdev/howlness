@@ -764,10 +764,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-composer { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; padding: 8px 12px; border-radius: 0; border: 1px solid transparent; background: var(--surface-panel); }
 .ws-composer-row { display: flex; align-items: flex-end; gap: 8px; }
 /* secrets: the 🔑 button, its popover and the warning under the message box */
-.ws-secrets { position: relative; }
 .ws-secrets-btn { position: relative; }
 .ws-secrets-count { margin-left: 3px; font-size: 10px; color: var(--primary); }
-.ws-secrets-pop { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 30; width: min(380px, 80vw); display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border-strong); background: #26211d; box-shadow: 0 6px 24px color-mix(in srgb, var(--black) 50%, transparent); }
 .ws-secrets-title { font-weight: 600; font-size: 13px; }
 .ws-secrets-pop p { margin: 0; }
 .ws-secrets-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }

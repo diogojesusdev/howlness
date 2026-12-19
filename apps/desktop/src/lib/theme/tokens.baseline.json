@@ -314,9 +314,9 @@
     "zIndex": 2
   },
   "lib/theme/workspace.css": {
-    "colour": 100,
+    "colour": 99,
     "fontSize": 270,
-    "zIndex": 17
+    "zIndex": 16
   },
   "lib/ui/CollapseToggle.svelte": {
     "fontSize": 2

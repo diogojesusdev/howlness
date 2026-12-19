@@ -275,7 +275,7 @@ function stored(name: string) {
      they leave is what lets the pickers show their chosen values. */
   .hl-composer-end :global(.hl-composer-main) { box-sizing: border-box; flex: none; width: max-content; min-width: 68px; min-height: 30px; padding: 4px 9px; gap: 5px; font-size: 12px; justify-content: center; }
   /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
-  .hl-composer-end :global(.hl-composer-tool), .hl-composer-end :global(.ws-secrets > button) {
+  .hl-composer-end :global(.hl-composer-tool), .hl-composer-end :global(.ws-secrets .ws-secrets-btn) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 28px; padding-inline: 6px;
   }
   .hl-quotes { display: flex; gap: 5px; flex-wrap: wrap; padding-bottom: 2px; }
