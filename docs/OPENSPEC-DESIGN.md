@@ -678,7 +678,14 @@ Updates need `confirm: true` (409 otherwise) and an inline confirmation in the U
 { version }` runs `npx --yes @fission-ai/openspec@<v> update` in the folder; `POST /versions/update-cli` runs the
 command the CLI names when it is one of `npm install -g @fission-ai/openspec@latest` / `openspec install`.
 `OpenSpecCli` gained `exec(args)` and `run(bin, args)` (npm/npx through the same `.cmd`-safe command building). The
-UI is a version tag in the panel header and the OpenSpec tab rail (`StoreVersion`).
+UI is one shared checker body (`VersionChecker`): two compact rows, CLI and Workspace, each with its version and its
+own update where one is needed (the Workspace row keeps the full version `Select` for switching or downgrading); the
+newest version and the check state show once in the header as one chip, and the explanations (where the folder's
+version came from, that the skills update runs through npx) live in the rows' tooltips. When both the CLI and the
+folder are behind and the CLI's update is one howlness can run, a primary `Update both to v<latest>` runs
+`update-cli` and then `update-store` at latest (`VersionCheck.updateBoth`); a failed CLI update stops there and a
+failed skills update still refreshes the rows to show the new CLI. It is the OpenSpec Validate tab's version section
+(`OpenSpecVersionPanel`) and the Workspace settings version tag's popover (`StoreVersion`).
 
 **4.9 Quick archive** (`archive.ts`): `POST /changes/:change/archive` runs `openspec archive <id> --json -y` only when
 the engine's own Archive action is enabled, so it is refused (409) while another session of the change runs or

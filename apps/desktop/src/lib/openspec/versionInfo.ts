@@ -2,9 +2,9 @@ import type { OpenSpecUpdateCheck, OpenSpecVersions } from '@howlness/protocol';
 
 /**
  * What the OpenSpec version checker says and offers, pure so it is unit-tested: how a version stands against the newest
- * on npm, the list of versions a folder's OpenSpec resources can be switched to (the whole npm list, never cut short),
- * and the words on the buttons and rows. Shared by the Workspace settings tag (`StoreVersion`) and the Validate tab's
- * panel (`OpenSpecVersionPanel`).
+ * on npm, whether an "Update both" moves the CLI and the folder's resources together, the list of versions a folder's
+ * OpenSpec resources can be switched to (the whole npm list, never cut short), and the words on the buttons and rows.
+ * Shared by the Workspace settings tag (`StoreVersion`) and the Validate tab's panel (`OpenSpecVersionPanel`).
  */
 
 /** Dotted numbers compared part by part; anything that is not a number counts as 0. */
@@ -21,6 +21,35 @@ export function compareVersions(a: string, b: string): number {
 /** The newest OpenSpec version known from a check: the newest on npm, else the one the CLI named; null when neither. */
 export function latestVersion(check: OpenSpecUpdateCheck | null | undefined): string | null {
   return check?.available[0] ?? check?.cli.latest ?? null;
+}
+
+/** Whether the CLI says a newer version exists and names an update command howlness may run for it. */
+export function cliUpdateReady(check: OpenSpecUpdateCheck | null | undefined): boolean {
+  return !!check?.cli.updateAvailable && check.cli.canUpdate;
+}
+
+/** Whether the CLI or the folder's OpenSpec resources are behind the newest version known (the section's status chip). */
+export function versionsBehind(versions: OpenSpecVersions | null | undefined, check: OpenSpecUpdateCheck | null | undefined): boolean {
+  const latest = latestVersion(check);
+  if (!versions || !latest) return false;
+  const cli = versions.cli?.found ? versions.cli.version : null;
+  const store = versions.store.version;
+  return (!!cli && compareVersions(latest, cli) > 0) || (!!store && compareVersions(latest, store) > 0);
+}
+
+/**
+ * The version an "Update both" action moves to: the newest one when the CLI can run its own update and the folder's
+ * OpenSpec resources are also behind it; null otherwise. A folder with skills of an unknown version (2.2.0+ without
+ * a record) counts as behind, since it may still be older.
+ */
+export function updateBothTarget(versions: OpenSpecVersions | null | undefined, check: OpenSpecUpdateCheck | null | undefined): string | null {
+  const latest = latestVersion(check);
+  if (!versions || !latest || !cliUpdateReady(check)) return null;
+  const cli = versions.cli?.found ? versions.cli.version : null;
+  if (!cli || compareVersions(latest, cli) <= 0) return null;
+  const store = versions.store;
+  const storeBehind = store.version ? compareVersions(latest, store.version) > 0 : store.hasSkills;
+  return storeBehind ? latest : null;
 }
 
 export type VersionStanding = 'missing' | 'unknown' | 'latest' | 'behind';
@@ -62,8 +91,9 @@ export function versionOptions(
   return [...all]
     .sort((a, b) => compareVersions(b, a))
     .map((version) => ({
+      // A version that is both the newest and the folder's own is marked once: it fits beside its action.
       value: version,
-      label: `${version}${version === latest ? ' (latest)' : ''}${version === current ? ' (current)' : ''}`,
+      label: `${version}${version === current ? ' (current)' : version === latest ? ' (latest)' : ''}`,
     }));
 }
 
@@ -74,10 +104,9 @@ export function chosenVersion(options: readonly VersionOption[], picked: string,
   return current && options.some((option) => option.value === current) ? current : (options[0]?.value ?? '');
 }
 
-/** The store update button's word: updating to a newer (or unknown) version, switching when it is an older one. */
-export function storeActionLabel(choice: string, current: string | null): string {
-  const verb = current && choice && compareVersions(choice, current) < 0 ? 'Switch' : 'Update';
-  return `${verb} to v${choice}`;
+/** The store update button's verb: switching when an older version is picked, updating otherwise. */
+export function storeActionVerb(choice: string, current: string | null): string {
+  return current && choice && compareVersions(choice, current) < 0 ? 'Switch' : 'Update';
 }
 
 /**

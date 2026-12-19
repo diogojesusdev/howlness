@@ -1,21 +1,27 @@
-import type { OpenSpecUpdateCheck, OpenSpecVersions } from '@howlness/protocol';
+import type { OpenSpecUpdateCheck, OpenSpecUpdateResult, OpenSpecVersions } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { checkUpdates, fetchVersions, updateCli, updateStoreSkills } from './openspec.svelte';
 import { chosenVersion, latestVersion, skillsOutdated, versionOptions, type VersionOption } from './versionInfo';
 
+/** The engine's failure text without the update preamble, so the caller can say which step failed. */
+function reasonOf(failure: unknown): string {
+  const message = failure instanceof Error ? failure.message : String(failure);
+  return message.replace(/^The update failed:\s*/i, '');
+}
+
 /**
  * The state behind the OpenSpec version checker, shared by the Workspace settings tag (`StoreVersion`, a tag with a
  * popover) and the Validate tab's panel (`OpenSpecVersionPanel`, shown in the page): the folder's own versions, the
- * network check for the newest one on npm, the version picked and the two updates (the folder's OpenSpec resources to
- * any version through npx, and the CLI with the command it names). Only the two shells differ; the facts, the picker
- * and the actions are the same components, so the two places can never disagree.
+ * network check for the newest one on npm, the version picked and the updates (the folder's OpenSpec resources to any
+ * version through npx, the CLI with the command it names, and both together). Only the two shells differ; the rows and
+ * the actions are the same component, so the two places can never disagree.
  */
 export class VersionCheck {
   versions = $state<OpenSpecVersions | null>(null);
   check = $state<OpenSpecUpdateCheck | null>(null);
   picked = $state('');
   busy = $state<string | null>(null);
-  confirm = $state<'store' | 'cli' | null>(null);
+  confirm = $state<'store' | 'cli' | 'both' | null>(null);
   output = $state<string | null>(null);
   error = $state<string | null>(null);
   #scopeId = '';
@@ -72,6 +78,7 @@ export class VersionCheck {
   async checkNow(): Promise<void> {
     const scopeId = this.#scopeId;
     if (!scopeId) return;
+    this.confirm = null;
     await this.act('check', async () => {
       const next = await checkUpdates(scopeId);
       if (this.#scopeId === scopeId) this.check = next;
@@ -103,11 +110,58 @@ export class VersionCheck {
       if (this.#scopeId !== scopeId) return;
       this.versions = result.versions;
       this.output = result.output || 'Updated.';
-      // The old check described the CLI that was just replaced: ask again so the row says where it stands now.
-      this.check = null;
-      const next = await checkUpdates(scopeId).catch(() => null);
-      if (this.#scopeId === scopeId && next) this.check = next;
+      await this.recheck(scopeId);
     });
+  }
+
+  /**
+   * Updates the CLI with its own command, then rewrites the folder's OpenSpec skills with `version` (latest by
+   * default) through npx. A failed CLI update stops there; if the skills update fails after the CLI changed, the
+   * rows are refreshed to show the new CLI before the error is reported.
+   */
+  async updateBoth(version = this.latest): Promise<void> {
+    const scopeId = this.#scopeId;
+    if (!scopeId || !version) return;
+    this.confirm = null;
+    await this.act('both', async () => {
+      try {
+        await updateCli(scopeId);
+      } catch (failure) {
+        throw new Error(`Updating the CLI failed: ${reasonOf(failure)}`);
+      }
+      let result: OpenSpecUpdateResult;
+      try {
+        result = await updateStoreSkills(scopeId, version);
+      } catch (failure) {
+        if (this.#scopeId === scopeId) {
+          await this.refreshVersions(scopeId);
+          await this.recheck(scopeId);
+        }
+        throw new Error(`Updating this folder's OpenSpec skills failed: ${reasonOf(failure)}`);
+      }
+      if (this.#scopeId !== scopeId) return;
+      this.versions = result.versions;
+      this.picked = '';
+      this.output = result.output || 'Updated.';
+      store.toast('info', `The OpenSpec CLI and this folder's skills are now v${version}: review and commit them`);
+      await this.recheck(scopeId);
+    });
+  }
+
+  /** The old check described the CLI that was just replaced: ask again, quietly, so the section says where it stands. */
+  private async recheck(scopeId: string): Promise<void> {
+    if (this.#scopeId !== scopeId) return;
+    const next = await checkUpdates(scopeId).catch(() => null);
+    if (this.#scopeId === scopeId && next) this.check = next;
+  }
+
+  private async refreshVersions(scopeId: string): Promise<void> {
+    try {
+      const next = await fetchVersions(scopeId);
+      if (this.#scopeId === scopeId) this.versions = next;
+    } catch {
+      // Keep the versions the section had rather than blanking it.
+    }
   }
 
   private async act(key: string, task: () => Promise<void>): Promise<void> {

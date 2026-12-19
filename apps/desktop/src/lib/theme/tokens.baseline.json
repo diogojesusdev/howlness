@@ -280,7 +280,7 @@
     "fontSize": 2
   },
   "lib/openspec/extras.css": {
-    "fontSize": 18,
+    "fontSize": 15,
     "zIndex": 1
   },
   "lib/openspec/openspec.css": {

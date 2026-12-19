@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenSpecUpdateCheck, OpenSpecVersions } from '@howlness/protocol';
 import {
-  checkNote, checkUnavailable, chosenVersion, compareVersions, latestVersion, skillsOutdated, skillsSourceNote, standingText,
-  storeActionLabel, storeChoiceDisabled, versionOptions, versionStanding,
+  checkNote, checkUnavailable, chosenVersion, cliUpdateReady, compareVersions, latestVersion, skillsOutdated, skillsSourceNote,
+  standingText, storeActionVerb, storeChoiceDisabled, updateBothTarget, versionOptions, versionStanding, versionsBehind,
 } from './versionInfo';
 
 const check = (available: string[], cli: Partial<OpenSpecUpdateCheck['cli']> = {}): OpenSpecUpdateCheck => ({
@@ -58,8 +58,8 @@ describe('versionOptions', () => {
     expect(options.find((option) => option.value === '1.17.0')).toBeDefined();
   });
 
-  it('marks one version as both latest and current, and offers the current or newest when the npm list is empty', () => {
-    expect(versionOptions(['2.4.1'], '2.4.1', '2.4.1')).toEqual([{ value: '2.4.1', label: '2.4.1 (latest) (current)' }]);
+  it('marks one version as both latest and current once, and offers the current or newest when the npm list is empty', () => {
+    expect(versionOptions(['2.4.1'], '2.4.1', '2.4.1')).toEqual([{ value: '2.4.1', label: '2.4.1 (current)' }]);
     expect(versionOptions([], '2.3.0', null)).toEqual([{ value: '2.3.0', label: '2.3.0 (current)' }]);
     expect(versionOptions([], null, '2.4.1', '2.3.0')).toEqual([{ value: '2.4.1', label: '2.4.1 (latest)' }]);
     expect(versionOptions([], null, null, '2.3.0')).toEqual([{ value: '2.3.0', label: '2.3.0' }]);
@@ -87,10 +87,10 @@ describe('chosenVersion', () => {
 
 describe('store action wording', () => {
   it('says Update to a newer version and Switch to an older one', () => {
-    expect(storeActionLabel('2.4.1', '2.3.0')).toBe('Update to v2.4.1');
-    expect(storeActionLabel('2.4.1', null)).toBe('Update to v2.4.1');
-    expect(storeActionLabel('2.1.0', '2.3.0')).toBe('Switch to v2.1.0');
-    expect(storeActionLabel('2.3.0', '2.3.0')).toBe('Update to v2.3.0');
+    expect(storeActionVerb('2.4.1', '2.3.0')).toBe('Update');
+    expect(storeActionVerb('2.4.1', null)).toBe('Update');
+    expect(storeActionVerb('2.3.0', '2.3.0')).toBe('Update');
+    expect(storeActionVerb('2.1.0', '2.3.0')).toBe('Switch');
   });
 
   it('disables the action when that version is already the folder\'s own, unless the version is only a minimum', () => {
@@ -127,5 +127,44 @@ describe('the rows\' notes', () => {
     expect(checkNote(check([], { latest: null, error: null }))).toBe('Could not check the newest version (npm could not be reached).');
     // A CLI-only answer still tells the newest version, so nothing is said about npm.
     expect(checkNote(check([], { latest: '2.4.1' }))).toBe('');
+  });
+});
+
+describe('updating the CLI and the folder together', () => {
+  const updatable = (cli: Partial<OpenSpecUpdateCheck['cli']> = {}) => check(['2.4.1', '2.3.0'], { updateAvailable: true, command: 'openspec install', canUpdate: true, ...cli });
+
+  it('offers the CLI update only when the CLI named a command the app can run', () => {
+    expect(cliUpdateReady(updatable())).toBe(true);
+    expect(cliUpdateReady(updatable({ canUpdate: false }))).toBe(false);
+    expect(cliUpdateReady(updatable({ updateAvailable: false }))).toBe(false);
+    expect(cliUpdateReady(null)).toBe(false);
+  });
+
+  it('says when either the CLI or the folder is behind the newest version', () => {
+    expect(versionsBehind(versions({ version: '2.3.0' }), check(['2.4.1']))).toBe(true);
+    expect(versionsBehind(versions({ version: '2.4.1' }), check(['2.4.1']))).toBe(true); // the CLI is still 2.3.0
+    expect(versionsBehind(versions({ version: '2.4.1' }, '2.4.1'), check(['2.4.1']))).toBe(false);
+    expect(versionsBehind(versions({ version: '2.2.0', minimum: true }, '2.4.1'), check(['2.4.1']))).toBe(true);
+    expect(versionsBehind(versions({ version: '2.3.0' }, null), check(['2.4.1']))).toBe(true);
+    expect(versionsBehind(versions(), check([]))).toBe(false);
+    expect(versionsBehind(null, check(['2.4.1']))).toBe(false);
+  });
+
+  it('offers Update both only when the CLI can update itself and the folder is behind latest', () => {
+    expect(updateBothTarget(versions({ version: '2.3.0' }), updatable())).toBe('2.4.1');
+    expect(updateBothTarget(versions({ version: '2.2.0', minimum: true }), updatable())).toBe('2.4.1');
+    // The folder's skills are of an unknown version: updating them with the CLI is still offered.
+    expect(updateBothTarget(versions({ version: null, hasSkills: true }), updatable())).toBe('2.4.1');
+    // No skills in the folder, nothing to rewrite there.
+    expect(updateBothTarget(versions({ version: null, hasSkills: false }), updatable())).toBeNull();
+    // The folder is already at latest: only the CLI row has an action.
+    expect(updateBothTarget(versions({ version: '2.4.1' }), updatable())).toBeNull();
+    // The CLI is up to date or cannot run its own update: no combined action.
+    expect(updateBothTarget(versions({ version: '2.3.0' }, '2.4.1'), updatable())).toBeNull();
+    expect(updateBothTarget(versions({ version: '2.3.0' }), updatable({ canUpdate: false }))).toBeNull();
+    expect(updateBothTarget(versions({ version: '2.3.0' }), updatable({ updateAvailable: false }))).toBeNull();
+    expect(updateBothTarget(versions({ version: '2.3.0' }, null), updatable())).toBeNull();
+    expect(updateBothTarget(null, updatable())).toBeNull();
+    expect(updateBothTarget(versions({ version: '2.3.0' }), null)).toBeNull();
   });
 });
