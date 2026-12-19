@@ -1013,6 +1013,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {@const dot = archived ? '' : info.dot ?? ''}
   {@const tag = info.tag}
   {@const stage = session.openspec?.stage}
+  {@const renamable = !archived && !stage && !leadRole(session)}
   {@const quiet = !!info.compact && !archived && dot !== 'needs' && dot !== 'failed'}
   <li class="hz-card-item">
     <div class="ws-card hz-card" class:unread={!archived && sessionUnread(session)} class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
@@ -1053,8 +1054,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 if (event.key === 'Escape') cancelSessionRename(shown);
               }} />
           {:else if !stage}
-            <span class="ws-card-title" title="Double-click to rename" role="presentation"
-              ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, shown); }}>
+            <span class="ws-card-title" title={renamable ? 'Double-click to rename' : undefined} role="presentation"
+              ondblclick={(event) => { event.stopPropagation(); if (renamable) startSessionRename(session, shown); }}>
               {#if session.emoji}<span aria-hidden="true">{session.emoji} </span>{/if}{shown}
             </span>
           {/if}

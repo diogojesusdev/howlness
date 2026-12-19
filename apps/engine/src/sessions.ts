@@ -920,6 +920,13 @@ export class SessionHost {
         record.kind = kind as SessionKind;
         changed = true;
       }
+      // The user can no longer rename a Change Master (its agent names it after the feature it drives), so a
+      // `titleEdited` flag an older user rename left on the record no longer pins the title: drop it and let the
+      // agent's own rename_session keep the name in step with the feature again. The stored title itself is kept.
+      if (leadRole(record) === 'change master' && record.titleEdited) {
+        delete record.titleEdited;
+        changed = true;
+      }
       if (record.presetId) {
         const presetId = canonicalSessionValue(record.presetId);
         if (presetId !== record.presetId) {
@@ -6220,6 +6227,11 @@ export class SessionHost {
     if (record.openspec?.stage) throw fail('An OpenSpec stage session has no name to change.', 409);
     // The Workspace Master is known by its role; a Change Master carries the title of the feature it drives.
     if (leadRole(record) === 'workspace-master') throw fail('The Workspace Master has no name to change: its role is its label.', 409);
+    // A Change Master's name is the feature it drives: its own agent picks it through rename_session, so the user
+    // has nothing to rename here.
+    if (options.byUser && leadRole(record) === 'change master') {
+      throw fail('A Change Master is named after the feature it drives, not by the user: its own agent names it.', 409);
+    }
     record.title = title.trim().slice(0, 120) || record.title;
     if (options.byUser) record.titleEdited = true;
     record.updatedAt = nowIso();
@@ -6847,9 +6859,6 @@ export class SessionHost {
           const target = sessionId || record.id;
           const refused = renameRefusal(record, this.#coordinated(target));
           if (refused) throw new Error(refused);
-          // A title the user typed is theirs: an agent leaves it alone (the Change Master most of all, it names itself once).
-          const named = this.#records.get(target);
-          if (named && leadRole(named) === 'change master' && named.titleEdited) throw new Error('the user named this session; leave its title as it is');
           await this.rename(target, title);
         },
         archiveSessions: async ({ sessionIds }) => {

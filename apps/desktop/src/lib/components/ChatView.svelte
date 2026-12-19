@@ -1357,8 +1357,12 @@ const parentLead = $derived(parent ? leadRole(parent.session) : null);
 /** The title without the lead's prefix, which its badge already says. */
 const stage = $derived(session?.openspec?.stage);
 const headTitle = $derived(session ? (lead ? session.title.replace(/^(Workspace Master|Change Master)\s·\s/i, '') : session.parentId && !stage ? workerTitle(session.title) : session.title) : '');
-/** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it. */
-const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '', 'Double-click to rename'].filter(Boolean).join(' · '));
+/** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it (not for a lead: its name is its agent's). */
+const titleTooltip = $derived([
+  headTitle,
+  askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '',
+  lead ? '' : 'Double-click to rename',
+].filter(Boolean).join(' · '));
 
 const hookReturn = $derived(session && store.app ? hookReturnTarget(session, store.app.sessions) : null);
 const parentLabel = $derived(parent ? `Back to ${parentLead ? leadTitle(parentLead) : parent.session.title}` : '');
@@ -1449,28 +1453,19 @@ const kindLabel = $derived(session && !lead && !stage
         </div>
         {#if lead}
           <!-- A Change Master's badge is its title: the role on the first line and the change it drives, small, under it,
-               so the header has no separate name to the right of it. The Workspace Master is known by its role alone. The
-               double-click is a shortcut for the pencil beside it, which is the keyboard path to the same rename. -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
+               so the header has no separate name to the right of it. The Workspace Master is known by its role alone.
+               Neither lead can be renamed by the user: a Change Master's agent names it after the feature it drives. -->
           <span class="hl-lead-badge" class:hl-lead-master={lead === 'change master'}
             title={`${lead === 'change master'
               ? 'The Change Master: it handles everything inside this change and hands what lies outside it to the Workspace Master'
-              : 'The Workspace Master: it sees the whole workspace and delegates to the Change Masters and to new sessions'}${lead === 'change master' ? ` · ${titleTooltip}` : ''}`}
-            ondblclick={() => { if (lead === 'change master') { renaming = true; renameText = headTitle; } }}>
+              : 'The Workspace Master: it sees the whole workspace and delegates to the Change Masters and to new sessions'}${lead === 'change master' ? ` · ${titleTooltip}` : ''}`}>
             {#if lead === 'change master'}
               <span class="hl-lead-role"><Icon name="target" size={11} stroke={2.2} /><span class="hl-lead-text">{lead}</span></span>
-              {#if renaming}
-                <Input value={renameText} oninput={(event) => (renameText = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Enter') void saveRename(); if (event.key === 'Escape') renaming = false; }} onblur={saveRename} aria-label="Change name" class="hl-lead-name" />
-              {:else}
-                <span class="hl-lead-change">{headTitle}</span>
-              {/if}
+              <span class="hl-lead-change">{headTitle}</span>
             {:else}
               <Icon name="workflow" size={13} stroke={2.2} /><span class="hl-lead-text">{lead}</span>
             {/if}
           </span>
-          {#if lead === 'change master' && !renaming}
-            <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename: the feature this Change Master drives" onclick={() => { renaming = true; renameText = headTitle; }} />
-          {/if}
           <!-- What the lead launched folds from this same line; its rows open in the strip under the header. A session
                that is not a lead keeps its groups in the strip. -->
           <LaunchedSessions workspaceMaster={session} part="toggle" bind:open={launchedOpen} />
@@ -1511,8 +1506,8 @@ const kindLabel = $derived(session && !lead && !stage
             <IconButton quiet icon="more" label={lead ? 'Clear' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
-                {#if lead !== 'workspace-master' && !stage}
-                  <MenuItem onclick={() => { menu = false; renaming = true; renameText = lead ? headTitle : session.title; }}>
+                {#if !lead && !stage}
+                  <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
                     <Icon name="pencil" size={14} />Rename…
                   </MenuItem>
                 {/if}
@@ -2117,8 +2112,6 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-lead-badge.hl-lead-master { display: inline-grid; justify-items: center; gap: 0; padding: 0 9px; line-height: 1; }
   .hl-lead-role { display: inline-flex; align-items: center; gap: 5px; }
   .hl-lead-change { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 0.82em var(--mono); line-height: 1.05; letter-spacing: 0; text-transform: none; color: color-mix(in srgb, var(--bg) 72%, transparent); }
-  /* The rename field takes the change id's place inside the badge: small, so the header barely grows while it is open. */
-  .hl-lead-badge > :global(.hl-lead-name) { width: 20ch; height: 1.7em; padding: 0 4px; font-size: 0.82em; }
   /* Sub-agent and hook context belongs beside the title, rather than with the toolbar actions. */
   .hl-kind-stack { flex: none; display: flex; align-items: center; gap: 2px; min-width: 0; }
   :global(.hl-launcher) { flex: none; color: var(--muted); }

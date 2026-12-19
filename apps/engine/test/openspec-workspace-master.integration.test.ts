@@ -137,6 +137,20 @@ describe('OpenSpec orchestration (engine)', () => {
     expect((await sessionsOf('harden-auth')).find((item) => item.id === child.id)?.title).toBe('Code review · harden-auth');
   }, 120_000);
 
+  it('refuses a user rename of a Change Master while its agent can still name it', async () => {
+    const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/add-dark-mode/change-master`, {});
+    const id = opened.session.id;
+    expect(opened.session).toMatchObject({ title: 'Change Master · add-dark-mode', openspec: { change: 'add-dark-mode', stage: null } });
+    await expect(harness.api('POST', `/api/sessions/${id}/rename`, { title: 'My own name' })).rejects.toThrow(/409.*named after the feature it drives/);
+    expect((await sessionsOf('add-dark-mode')).find((item) => item.id === id)?.title).toBe('Change Master · add-dark-mode');
+
+    await harness.api('POST', `/api/sessions/${id}/message`, { text: `${call('rename_session', { title: 'Toggle the theme' })} Say what you changed.` });
+    const tool = await waitForItem(harness, id, (item) => item.kind === 'tool' && item.name === 'rename_session' && item.resultText !== undefined);
+    expect(tool.resultText).toBe('Renamed this session to "Toggle the theme".');
+    expect((await sessionsOf('add-dark-mode')).find((item) => item.id === id)?.title).toBe('Toggle the theme');
+    await expect(harness.api('POST', `/api/sessions/${id}/rename`, { title: 'My own name' })).rejects.toThrow(/409.*named after the feature it drives/);
+  }, 60_000);
+
   it('returns the gate text as the tool result when Apply cannot start', async () => {
     const { session } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/gated-change/change-master`, {});
     await harness.api('POST', `/api/sessions/${session.id}/message`, { text: call('openspec_run_stage', { stage: 'Apply', name: 'Apply it' }) });
@@ -249,6 +263,7 @@ describe('OpenSpec orchestration (engine)', () => {
     const ordinary = await harness.api<SessionSummary>('POST', `/api/scopes/${storeScope.id}/sessions`, { prompt: 'Keep this chat.', title: 'Ordinary title' });
     const chat = async () => (await harness.api<{ items: TimelineLike[] }>('GET', `/api/sessions/${stage.id}/chat`)).items;
     await waitForItem(harness, stage.id, (item) => item.kind === 'assistant');
+    const changeMaster = (await sessionsOf('harden-auth')).find((item) => item.kind === 'workspace-master' && !item.openspec?.stage)!;
     const before = (await chat()).filter((item) => item.kind === 'user').map((item) => item.text);
     const { workspace, dataDir } = harness;
     const file = path.join(dataDir, 'sessions', 'index.json');
@@ -259,6 +274,7 @@ describe('OpenSpec orchestration (engine)', () => {
     await harness.stop({ keep: true });
     const records = JSON.parse(fs.readFileSync(file, 'utf8')) as Array<{ id: string; title?: string; titleEdited?: boolean }>;
     Object.assign(records.find((item) => item.id === stage.id)!, { title: 'Legacy named review', titleEdited: true });
+    Object.assign(records.find((item) => item.id === changeMaster.id)!, { title: 'Desk 201 by its booker', titleEdited: true });
     fs.writeFileSync(file, JSON.stringify(records));
     harness = await startEngine(await freePort(), { workspace, dataDir });
 
@@ -268,8 +284,15 @@ describe('OpenSpec orchestration (engine)', () => {
       return written.find((item) => item.id === stage.id)?.title === undefined ? written : null;
     });
     expect(migrated.find((item) => item.id === stage.id)).not.toHaveProperty('titleEdited');
+    expect(migrated.find((item) => item.id === changeMaster.id)).not.toHaveProperty('titleEdited');
+    expect(migrated.find((item) => item.id === changeMaster.id)?.title).toBe('Desk 201 by its booker');
     expect(migrated.find((item) => item.id === ordinary.id)?.title).toBe('Ordinary title');
     expect((await chat()).filter((item) => item.kind === 'user').map((item) => item.text)).toEqual(before);
     await expect(harness.api('POST', `/api/sessions/${ordinary.id}/rename`, { title: 'Renamed ordinary session' })).resolves.toEqual({ ok: true });
+    // The old flag no longer blocks the Change Master's own agent from naming it after its feature.
+    await harness.api('POST', `/api/sessions/${changeMaster.id}/message`, { text: `${call('rename_session', { title: 'Desks named after their bookers' })} Done.` });
+    const renamed = await waitForItem(harness, changeMaster.id, (item) => item.kind === 'tool' && item.name === 'rename_session' && item.resultText !== undefined);
+    expect(renamed.resultText).toBe('Renamed this session to "Desks named after their bookers".');
+    expect((await sessionsOf('harden-auth')).find((item) => item.id === changeMaster.id)?.title).toBe('Desks named after their bookers');
   }, 120_000);
 });

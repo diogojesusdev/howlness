@@ -50,6 +50,10 @@ the thing being read get emphasis.
   header or badge does not repeat it. Drop the chip rather than add a second one.
 - **A lead is named by its badge.** The Workspace Master's badge is its role alone; a Change Master's badge carries the
   change it drives as a second line under the role, in the same small block — never as a separate title beside it.
+- **A lead's name is not the user's to edit.** Neither the Workspace Master nor a Change Master offers a rename: no
+  pencil beside the badge, no double-click on it, no Rename… in the header's ⋯ menu, and no "Double-click to rename"
+  hint on its rail card. A Change Master is named after the feature it drives by its own agent; an ordinary session
+  keeps its pencil and double-click rename.
 - **A stage tag names the kind, a short subject names which one.** Where a stage runs more than once per change for
   different things (a Runbook per env and repo), the rail and the chat header show that subject in quiet text after
   the tag; the stages that run once per change keep the tag alone.

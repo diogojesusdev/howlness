@@ -81,6 +81,35 @@ describe('the Workspace Master rename', () => {
     expect(leadRole(cm)).toBe('change master');
   });
 
+  it('refuses a user rename of a Change Master while its agent can still name it, and drops a legacy user-edit flag', async () => {
+    const dir = paths.sessionsDir();
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'index.json');
+    const existing = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as unknown[] : [];
+    fs.writeFileSync(file, JSON.stringify([...existing,
+      {
+        id: 'cm-rename', scopeId: scope.id, title: 'Old user title', kind: 'workspace-master', presetId: 'workspace-master', state: 'idle',
+        createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', cwd: dataDir, costUsd: 0, tokens: 0,
+        titleEdited: true,
+        openspec: { change: 'harden-auth', stage: null },
+      },
+    ]));
+    const { host: loaded } = await makeHost();
+    const cm = loaded.record('cm-rename')!;
+    expect(leadRole(cm)).toBe('change master');
+    // The flag an old user rename left no longer pins the title; the stored title itself is kept.
+    expect(cm).not.toHaveProperty('titleEdited');
+    expect(cm.title).toBe('Old user title');
+    await expect(loaded.rename('cm-rename', 'My own name', { byUser: true })).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringMatching(/named after the feature it drives/),
+    });
+    expect(loaded.record('cm-rename')!.title).toBe('Old user title');
+    // The Change Master's agent still names it (rename_session goes through rename without byUser).
+    await loaded.rename('cm-rename', 'Show who booked each desk');
+    expect(loaded.summaries(scope.id).find((item) => item.id === 'cm-rename')?.title).toBe('Show who booked each desk');
+  });
+
   it('reads a stored message origin of "orchestrator" as the Workspace Master, in the timeline and the queue', async () => {
     const dir = paths.sessionsDir();
     fs.mkdirSync(dir, { recursive: true });
