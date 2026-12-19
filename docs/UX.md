@@ -107,6 +107,12 @@ the thing being read get emphasis.
 - **Text gets the room; controls take their size.** A title or name gets the whole row until hover reveals actions.
   Long names are cut with an ellipsis, paths in the middle, never wrapped into a second line of chrome. Show the full
   value in a tooltip or hover card.
+- **The top bar is the window's title bar.** The desktop window hides its OS title bar, so the app's own top bar is the
+  top of the window: dragging its background moves the window, and the OS-drawn minimize/maximize/close buttons sit over
+  its right end (Window Controls Overlay; macOS keeps its native traffic lights). The bar stays one control height
+  (`--titlebar-h`), reserves the caption buttons' corner from `titlebar-area-*` so no control sits under them, and every
+  tab, button, chip and link in it remains clickable (controls opt out of the drag region, the bar's background does
+  not).
 - **Adapt to narrow, don't break.** Every surface must work in a narrow pane: hide optional values (picker labels,
   counts) before anything wraps or clips. Popovers and menus stay inside the window.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can

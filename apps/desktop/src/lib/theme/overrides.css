@@ -13,17 +13,41 @@ body { overflow: hidden; }
 }
 
 /* ---------- top bar ---------- */
+/* In the desktop window the native title bar is hidden and this bar is the top of the window: it drags the window
+   (`-webkit-app-region: drag`, with every control opting out below) and stops short of the OS-drawn caption buttons over
+   its right end (Window Controls Overlay: `titlebar-area-*` describe what they leave free). In a plain browser those
+   env() values are unset, so the fallbacks put the bar back to the full window, exactly as before. */
 .hl-top {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 2px 14px;
+  box-sizing: border-box;
+  /* The bar is --titlebar-h tall, where the caption overlay ends, plus a hairline under it that stays visible below the
+     overlay's opaque strip. */
+  min-height: calc(var(--titlebar-h) + 1px);
+  width: 100%;
+  /* Left inset, and the caption buttons' strip kept clear on the right. */
+  padding: 2px calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) 2px calc(env(titlebar-area-x, 0px) + 14px);
   border-bottom: 1px solid var(--border);
   background: var(--bg);
   min-width: 0;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+/* The row scrolls inside the safe area, so a control pushed out at a narrow width never slides under the caption
+   buttons (the OS keeps every click there for itself). */
+.hl-top-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding-right: 14px;
   overflow-x: auto;
   scrollbar-width: thin;
 }
+/* Anything in the bar that takes a click, a hover tip, focus or a selection is no-drag; the brand and the gaps drag. */
+.hl-top :is(button, a, input, select, textarea, .hl-tabs, .hl-top-right) { -webkit-app-region: no-drag; }
 /* The bar is one small control tall (--ctl-sm), not the ordinary button height. */
 .hl-top .ws-btn-small { height: var(--ctl-sm); min-height: var(--ctl-sm); }
 .hl-brand {

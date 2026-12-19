@@ -21,6 +21,10 @@ import {
   parseVersion,
   trayIconSize,
   trayLabel,
+  TITLEBAR_BG,
+  TITLEBAR_FG,
+  TITLEBAR_HEIGHT,
+  windowChrome,
   zoomActionForKey,
 } from './logic';
 
@@ -326,6 +330,31 @@ describe('edition', () => {
     expect(parseEdition('{"howlness":{"edition":"full"}}')).toBeNull();
     expect(parseEdition('not json')).toBeNull();
     expect(parseEdition(null)).toBeNull();
+  });
+});
+
+describe('the window frame', () => {
+  const overlay = { color: TITLEBAR_BG, symbolColor: TITLEBAR_FG, height: TITLEBAR_HEIGHT };
+
+  it('hides the title bar and keeps the native caption buttons over it on Windows and Linux', () => {
+    expect(windowChrome('win32')).toEqual({ titleBarStyle: 'hidden', titleBarOverlay: overlay });
+    expect(windowChrome('linux')).toEqual({ titleBarStyle: 'hidden', titleBarOverlay: overlay });
+    expect(TITLEBAR_HEIGHT).toBe(32);
+  });
+
+  it('keeps the native traffic lights on macOS and the framed window elsewhere', () => {
+    expect(windowChrome('darwin')).toEqual({ titleBarStyle: 'hiddenInset' });
+    expect(windowChrome('darwin').titleBarOverlay).toBeUndefined();
+    expect(windowChrome('freebsd')).toEqual({});
+  });
+
+  it('matches the top bar: the overlay takes the header colours and the bar height', () => {
+    const tokens = fs.readFileSync(new URL('../src/lib/theme/tokens.css', import.meta.url), 'utf8');
+    const overrides = fs.readFileSync(new URL('../src/lib/theme/overrides.css', import.meta.url), 'utf8');
+    expect(tokens).toContain(`--bg: ${TITLEBAR_BG};`);
+    expect(tokens).toContain(`--text: ${TITLEBAR_FG};`);
+    expect(tokens).toContain(`--titlebar-h: ${TITLEBAR_HEIGHT}px;`);
+    expect(overrides).toContain('var(--titlebar-h)');
   });
 });
 

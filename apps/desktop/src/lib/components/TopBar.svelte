@@ -53,72 +53,74 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
 </script>
 
 <header class="hl-top">
-  <div class="hl-brand">
-    <span class="hl-logo" aria-hidden="true">◇</span>
-    <span>howlness</span>
-    {#if store.app}
-      <span class="hl-brand-meta">
-        <span class="hl-version" title="howlness version">{#if releases.version}v{releases.version}{/if}</span>
-        <button type="button" class="hl-release-link" onclick={() => void releases.openNotes()}>Release notes</button>
-      </span>
-    {/if}
-  </div>
-  <nav class="hl-tabs" aria-label="Sections">
-    <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => go('workspace')}>
-      <Icon name="panels-top-left" size={15} />
-      Workspace
-      {#if store.waitingCount > 0}<span class="ws-tab-badge warn" title="Questions or approvals for you">{store.waitingCount}</span>{/if}
-    </Tab>
-    <Tab variant="top" selected={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
-      <Icon name="git-pull-request" size={15} />
-      PR Reviews (BETA)
-    </Tab>
-  </nav>
-  <div class="hl-top-right">
-    {#if backend === 'copilot'}
-      {#if !copilotReady}
-        <button type="button" class="ws-chip warn" title={copilotWarning} onclick={() => go('settings')}>
-          <Icon name="terminal" size={12} />Copilot CLI not ready
+  <div class="hl-top-row">
+    <div class="hl-brand">
+      <span class="hl-logo" aria-hidden="true">◇</span>
+      <span>howlness</span>
+      {#if store.app}
+        <span class="hl-brand-meta">
+          <span class="hl-version" title="howlness version">{#if releases.version}v{releases.version}{/if}</span>
+          <button type="button" class="hl-release-link" onclick={() => void releases.openNotes()}>Release notes</button>
+        </span>
+      {/if}
+    </div>
+    <nav class="hl-tabs" aria-label="Sections">
+      <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => go('workspace')}>
+        <Icon name="panels-top-left" size={15} />
+        Workspace
+        {#if store.waitingCount > 0}<span class="ws-tab-badge warn" title="Questions or approvals for you">{store.waitingCount}</span>{/if}
+      </Tab>
+      <Tab variant="top" selected={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
+        <Icon name="git-pull-request" size={15} />
+        PR Reviews (BETA)
+      </Tab>
+    </nav>
+    <div class="hl-top-right">
+      {#if backend === 'copilot'}
+        {#if !copilotReady}
+          <button type="button" class="ws-chip warn" title={copilotWarning} onclick={() => go('settings')}>
+            <Icon name="terminal" size={12} />Copilot CLI not ready
+          </button>
+        {/if}
+      {:else if store.app && !keyReady && !store.app.mock}
+        <button type="button" class="ws-chip warn" title={keyProblem?.text ?? `Add a ${keyBackend} key in Settings`} onclick={() => go('settings')}>
+          <Icon name="key-round" size={12} />{keyProblem ? `key is not ${keyBackend}'s` : 'no API key'}
         </button>
       {/if}
-    {:else if store.app && !keyReady && !store.app.mock}
-      <button type="button" class="ws-chip warn" title={keyProblem?.text ?? `Add a ${keyBackend} key in Settings`} onclick={() => go('settings')}>
-        <Icon name="key-round" size={12} />{keyProblem ? `key is not ${keyBackend}'s` : 'no API key'}
-      </button>
-    {/if}
-    {#if store.app?.mock}
-      <span class="ws-chip" title="The engine runs the deterministic mock provider; no API calls are made">
-        <Icon name="flask" size={12} />mock provider
+      {#if store.app?.mock}
+        <span class="ws-chip" title="The engine runs the deterministic mock provider; no API calls are made">
+          <Icon name="flask" size={12} />mock provider
+        </span>
+      {/if}
+      {#if !store.connected && !store.loading}
+        <span class="ws-chip warn hl-engine-warn" role="status" title="The engine is not reachable. howlness keeps trying to reconnect.">
+          <Icon name="triangle-alert" size={12} />Engine offline
+        </span>
+      {/if}
+      <span class="hl-conn hl-runtime" title={runtimeTitle}>
+        <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
       </span>
-    {/if}
-    {#if !store.connected && !store.loading}
-      <span class="ws-chip warn hl-engine-warn" role="status" title="The engine is not reachable. howlness keeps trying to reconnect.">
-        <Icon name="triangle-alert" size={12} />Engine offline
-      </span>
-    {/if}
-    <span class="hl-conn hl-runtime" title={runtimeTitle}>
-      <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
-    </span>
-    {#if store.tab === 'workspace' && store.activeSession && sessionRuntime !== backend}
-      <span class="hl-conn hl-runtime" title={sessionRuntimeTitle}>
-        <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}{#if sessionRuntime !== 'copilot'}<span class="hl-runtime-gate">({sessionRuntime})</span>{/if}
-      </span>
-    {/if}
-    {#if store.runningCount > 0}
-      <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
-    {/if}
-    {#if store.hosts?.available.gh}
-      <Button quiet onclick={() => feedback.show()} title="Open an issue in howlness's GitHub repository: something that broke, or a feature you would like">
-        <Icon name="megaphone" size={15} />Provide feedback
+      {#if store.tab === 'workspace' && store.activeSession && sessionRuntime !== backend}
+        <span class="hl-conn hl-runtime" title={sessionRuntimeTitle}>
+          <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}{#if sessionRuntime !== 'copilot'}<span class="hl-runtime-gate">({sessionRuntime})</span>{/if}
+        </span>
+      {/if}
+      {#if store.runningCount > 0}
+        <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
+      {/if}
+      {#if store.hosts?.available.gh}
+        <Button quiet onclick={() => feedback.show()} title="Open an issue in howlness's GitHub repository: something that broke, or a feature you would like">
+          <Icon name="megaphone" size={15} />Provide feedback
+        </Button>
+      {/if}
+      <Button quiet class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Manage capabilities: skills, personas, MCP servers and agentic hooks">
+        <Icon name="wrench" size={15} />Capabilities
       </Button>
-    {/if}
-    <Button quiet class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Manage capabilities: skills, personas, MCP servers and agentic hooks">
-      <Icon name="wrench" size={15} />Capabilities
-    </Button>
-    <Button quiet class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title={settingsTip} immediate>
-      <Icon name="settings" size={15} />Settings
-      {#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
-    </Button>
+      <Button quiet class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title={settingsTip} immediate>
+        <Icon name="settings" size={15} />Settings
+        {#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
+      </Button>
+    </div>
   </div>
 </header>
 <FeedbackDialog />

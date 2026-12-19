@@ -24,6 +24,7 @@ import {
   npmRelaunchCommand,
   parseEdition,
   originOf,
+  windowChrome,
   zoomActionForKey,
   type NodeStatus,
 } from './logic.js';
@@ -282,6 +283,9 @@ function createWindow(): BrowserWindow {
     show: false,
     autoHideMenuBar: true,
     icon: iconPath(),
+    // No OS title bar: the page's top bar is the top of the window, with the native caption buttons over its right end
+    // (or the native traffic lights on macOS); see windowChrome().
+    ...windowChrome(process.platform),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

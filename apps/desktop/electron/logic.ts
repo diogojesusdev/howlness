@@ -323,3 +323,36 @@ export function appDetails(input: AppDetailsInput): AppDetails {
     relaunchDisplayName: input.fakeModel ? 'howlness (dev, mock)' : 'howlness (dev)',
   };
 }
+
+/**
+ * The app's top bar is the desktop window's title bar: the native caption buttons and the bar share this height, in
+ * DIPs (the top bar is `--titlebar-h` in src/lib/theme/tokens.css; a test keeps the two in step).
+ */
+export const TITLEBAR_HEIGHT = 32;
+/** The top bar's colours, from src/lib/theme/tokens.css (`--bg`, `--text`). There is one theme (dark); the OS draws the
+ *  caption buttons over the bar, so Electron is given the colours rather than CSS styling them. */
+export const TITLEBAR_BG = '#1f1b18';
+export const TITLEBAR_FG = '#e3d9cc';
+
+export interface WindowChrome {
+  titleBarStyle?: 'default' | 'hidden' | 'hiddenInset';
+  titleBarOverlay?: { color: string; symbolColor: string; height: number };
+}
+
+/**
+ * How the main window is framed on each platform. The OS title bar is hidden so the app's own top bar is the top of the
+ * window: on Windows and Linux the native minimize/maximize/close buttons are kept, drawn by the OS over the right end
+ * of that bar (Window Controls Overlay: no HTML buttons, so Snap Layouts, drag-to-edge snap, Win+arrow, double-click
+ * maximize/restore and the system menu stay native). macOS keeps its native traffic lights (hiddenInset), and anything
+ * else keeps the framed window it always had.
+ */
+export function windowChrome(platform: string): WindowChrome {
+  if (platform === 'darwin') return { titleBarStyle: 'hiddenInset' };
+  if (platform === 'win32' || platform === 'linux') {
+    return {
+      titleBarStyle: 'hidden',
+      titleBarOverlay: { color: TITLEBAR_BG, symbolColor: TITLEBAR_FG, height: TITLEBAR_HEIGHT },
+    };
+  }
+  return {};
+}

@@ -85,4 +85,7 @@
   /* Shared control heights: sm = badges, chips, tiny and icon buttons; md = ordinary buttons and fields. */
   --ctl-sm: 24px;
   --ctl-md: 30px;
+  /* The desktop window has no OS title bar: the app's TopBar is the title bar, and the OS-drawn caption buttons share
+     its height (electron/logic.ts TITLEBAR_HEIGHT; a test keeps the two in step). */
+  --titlebar-h: 32px;
 }
