@@ -71,6 +71,22 @@ export function isUnread(session: SessionSummary, seen: SessionsSeen): boolean {
   return finishedAt(session) > (Date.parse(seen[session.id] ?? '') || 0);
 }
 
+/** What happened to the window, as far as whether the user is looking at the app goes. */
+export type WindowActivity = 'focus' | 'blur' | 'hidden' | 'shown' | 'use';
+
+/**
+ * Whether the window counts as looked at after `activity`. The focus and blur events decide it themselves: a `focus`
+ * event is never second-guessed with `document.hasFocus()`, which Electron can still answer false for the window that
+ * is already in front (so the session open there stayed unread), and the click or key (`use`) that brings a window
+ * forward counts too. A window shown again counts only if it has focus; anything else leaves the state as it was.
+ */
+export function nextAttended(attended: boolean, activity: WindowActivity, focused = false): boolean {
+  if (activity === 'focus' || activity === 'use') return true;
+  if (activity === 'blur' || activity === 'hidden') return false;
+  if (activity === 'shown') return focused;
+  return attended;
+}
+
 /** How many of `sessions` finished a turn the user has not read: what a collapsed workspace or group header announces. */
 export const countUnread = (sessions: SessionSummary[], seen: SessionsSeen): number =>
   sessions.filter((session) => isUnread(session, seen)).length;

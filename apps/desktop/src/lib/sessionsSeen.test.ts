@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { countUnread, isUnread, markSeen, markUnread, readSeen, sameSeen, SeenCache, writeSeen } from './sessionsSeen';
+import { countUnread, isUnread, markSeen, markUnread, nextAttended, readSeen, sameSeen, SeenCache, writeSeen } from './sessionsSeen';
 
 const session = (id: string, overrides: Partial<SessionSummary> = {}): SessionSummary => ({
   id,
@@ -77,6 +77,23 @@ describe('what the user has read of a repo\'s sessions', () => {
     expect(sameSeen({ a: 'x' }, { a: 'x' })).toBe(true);
     expect(sameSeen({ a: 'x' }, { a: 'y' })).toBe(false);
     expect(sameSeen({ a: 'x' }, { a: 'x', b: 'y' })).toBe(false);
+  });
+});
+
+describe('whether the window is looked at', () => {
+  it('takes focus and blur from the events themselves, and a click or key in the window counts as looking', () => {
+    // A focus event is the window saying it is in front: hasFocus() can still be false at that moment (Electron).
+    expect(nextAttended(false, 'focus')).toBe(true);
+    expect(nextAttended(true, 'blur')).toBe(false);
+    expect(nextAttended(false, 'use')).toBe(true);
+    expect(nextAttended(true, 'use')).toBe(true);
+  });
+
+  it('leaves a hidden window away, and a shown one attended only when it has focus', () => {
+    expect(nextAttended(true, 'hidden')).toBe(false);
+    expect(nextAttended(false, 'shown', true)).toBe(true);
+    expect(nextAttended(false, 'shown', false)).toBe(false);
+    expect(nextAttended(true, 'shown', false)).toBe(false);
   });
 });
 

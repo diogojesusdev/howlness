@@ -4,6 +4,7 @@ import Card from '../ui/Card.svelte';
 import { readSize, writeSize } from '../layout';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import { store } from '../store.svelte';
+import { nextAttended, type WindowActivity } from '../sessionsSeen';
 import { untrack } from 'svelte';
 import Icon from './Icon.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
@@ -28,18 +29,31 @@ const openTurnEnd = $derived(store.session(store.sessionId)?.lastTurnEndedAt ?? 
 // while it is open is read as it happens. One effect here keeps every rail and card mark in step; it only runs when
 // the session or its last turn changes, so marking the open session unread by hand stays that way.
 // "Looking" also means the window is in front: a turn that ends while the user is in another app stays unread until
-// they come back.
-const isAttended = () => typeof document === 'undefined' || (document.visibilityState === 'visible' && document.hasFocus());
-let attended = $state(isAttended());
+// they come back. The window's own focus, blur and visibility events say whether it is; a visible window starts out
+// attended because a reloaded one never loses focus (no focus event follows to undo a wrong `document.hasFocus()`).
+let attended = $state(typeof document === 'undefined' || document.visibilityState === 'visible');
 $effect(() => {
-  const update = () => (attended = isAttended());
-  window.addEventListener('focus', update);
-  window.addEventListener('blur', update);
-  document.addEventListener('visibilitychange', update);
+  if (typeof window === 'undefined') return;
+  const on = (activity: WindowActivity) => () => {
+    attended = nextAttended(attended, activity, activity === 'shown' && document.hasFocus());
+  };
+  const focus = on('focus');
+  const blur = on('blur');
+  const use = on('use');
+  const hidden = on('hidden');
+  const shown = on('shown');
+  const visibility = () => (document.visibilityState === 'hidden' ? hidden() : shown());
+  window.addEventListener('focus', focus);
+  window.addEventListener('blur', blur);
+  window.addEventListener('pointerdown', use, true);
+  window.addEventListener('keydown', use, true);
+  document.addEventListener('visibilitychange', visibility);
   return () => {
-    window.removeEventListener('focus', update);
-    window.removeEventListener('blur', update);
-    document.removeEventListener('visibilitychange', update);
+    window.removeEventListener('focus', focus);
+    window.removeEventListener('blur', blur);
+    window.removeEventListener('pointerdown', use, true);
+    window.removeEventListener('keydown', use, true);
+    document.removeEventListener('visibilitychange', visibility);
   };
 });
 $effect(() => {
