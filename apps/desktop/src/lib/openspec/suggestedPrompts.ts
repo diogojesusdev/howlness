@@ -13,6 +13,28 @@ export interface SuggestedPrompt {
   icon: IconName;
 }
 
+/** One clickable row of the empty Change Master card's "Things you can ask it" list. */
+export interface AskItem {
+  label: string;
+  prompt: string;
+  icon?: IconName;
+  /** An example ask, shown in quotes rather than as a short action label. */
+  quote?: boolean;
+}
+
+/** The state-driven suggestions first, then the role's example asks, every one a prompt to send on click. */
+export function changeMasterAskList(items: SuggestedPrompt[], examples: string[]): AskItem[] {
+  const asks: AskItem[] = [...items];
+  const seen = new Set(asks.map((item) => item.prompt));
+  for (const example of examples) {
+    const prompt = example.trim();
+    if (!prompt || seen.has(prompt)) continue;
+    seen.add(prompt);
+    asks.push({ label: prompt, prompt, quote: true });
+  }
+  return asks;
+}
+
 const isLiveSession = (session: SessionSummary, selfId?: string) =>
   session.id !== selfId && !session.archivedAt && !session.parentId && session.kind !== 'temporary';
 

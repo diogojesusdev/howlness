@@ -19,7 +19,6 @@ import { pickedChange } from '../openspec/changePick';
 import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
-import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
 import RightPanel from './RightPanel.svelte';
 import SideDock from '../ui/SideDock.svelte';
 import RunControl from './RunControl.svelte';
@@ -371,7 +370,6 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
 
 <div class="hz-main">
   {#snippet openspecHead(session: SessionSummary)}<SessionOpenSpec {session} />{/snippet}
-  {#snippet openspecSuggestions(session: SessionSummary, sendPrompt: (text: string) => Promise<void>)}<SuggestedPrompts {session} onSend={sendPrompt} />{/snippet}
   <div class="hz-head">
     <!-- Kind and path live in the icon and its tooltips, so the name row stays one short line. -->
     <span class="ws-key hz-kind" title={scope?.kind === 'repo' ? 'A repo' : scope?.internal ? 'No workspace' : 'A folder'}>
@@ -502,7 +500,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         {#if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
-          {#if scope?.openspec}<ChatView head={openspecHead} beforeComposer={openspecSuggestions} />{:else}<ChatView />{/if}
+          {#if scope?.openspec}<ChatView head={openspecHead} />{:else}<ChatView />{/if}
         {:else}
           <!-- A workspace with no session to open says so, in the app's empty-pane card (`hl-empty`): nothing is
                loading, so nothing spins. Starting one is the rail's and the header's job (`+ New session` in the

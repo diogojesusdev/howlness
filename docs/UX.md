@@ -186,7 +186,8 @@ the thing being read get emphasis.
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec
   session, "linked").
 - **Suggested prompts are for an empty session.** Once the conversation has a message (or after a view the user
-  cleared, it is empty again), the replies' own next steps lead on.
+  cleared, it is empty again), the replies' own next steps lead on. A clean Change Master lists them in its empty
+  card's ask list instead of a strip above the composer.
 - **A stage's runs are newest first.** Sessions of one OpenSpec stage sit together in stage order, the newest on top;
   finished older runs of a check are archived when a newer one starts.
 
@@ -345,8 +346,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - A clean lead session (a Workspace Master or Change Master with no history) explains its job first, then lists
   what to ask it. The empty chat card says what the role looks after (the workspace and its sessions for a Workspace
   Master, one OpenSpec change end to end for a Change Master, and what goes to the other), then "Things you can ask it"
-  with 3-4 short example asks written in the user's voice, apart from the state-driven SuggestedPrompts buttons above the
-  composer (no example repeats one of those buttons). Ordinary sessions keep the one-line start copy.
+  with 3-4 short example asks written in the user's voice. A Change Master lists its state-driven suggested actions
+  first in that same list, instead of in a strip above the composer, and every entry there is a clickable row that
+  sends its prompt (no example repeats a suggested action). A Workspace Master keeps the SuggestedPrompts strip above
+  the composer and its example asks as plain text (no example repeats one of those buttons). Ordinary sessions keep the
+  one-line start copy.
 
 ## Reference screens
 

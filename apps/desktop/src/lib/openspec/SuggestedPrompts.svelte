@@ -4,19 +4,25 @@ import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import { leadRole } from '../orchestration';
 import { ChangeWatch, fetchChecks, fetchOverview, fetchRepos, onOpenSpecChanged } from './openspec.svelte';
-import { changeMasterSuggestions, workspaceMasterSuggestions, type SuggestedPrompt } from './suggestedPrompts';
+import { changeMasterAskList, changeMasterSuggestions, workspaceMasterSuggestions, type AskItem, type SuggestedPrompt } from './suggestedPrompts';
 
 /**
- * Deterministic suggested prompts (up to 5) shown above the composer on OpenSpec
- * Change Master and Workspace Master sessions. Clicking a suggestion sends it straight
+ * Deterministic suggested prompts (up to 5) for OpenSpec Change Master and Workspace Master sessions. In the default
+ * `row` variant they sit above the composer; `card` stacks them inside a clean Change Master's empty card, under its
+ * "Things you can ask it" heading, followed by the role's example asks. Clicking any entry sends its prompt straight
  * into the session.
  */
 let {
   session,
   onSend,
+  variant = 'row',
+  examples = [],
 }: {
   session: SessionSummary;
   onSend: (text: string) => Promise<void>;
+  variant?: 'row' | 'card';
+  /** Example asks appended to the state-driven suggestions in the `card` variant. */
+  examples?: string[];
 } = $props();
 
 const role = $derived(leadRole(session));
@@ -105,7 +111,9 @@ const items = $derived.by<SuggestedPrompt[]>(() => {
   return [];
 });
 
-async function pick(item: SuggestedPrompt) {
+const asks = $derived.by<AskItem[]>(() => (variant === 'card' ? changeMasterAskList(items, examples) : items));
+
+async function pick(item: AskItem) {
   if (sending !== null) return;
   sending = item.prompt;
   try {
@@ -118,13 +126,25 @@ async function pick(item: SuggestedPrompt) {
 }
 </script>
 
-{#if items.length > 0}
+{#if variant === 'card'}
+  {#each asks as item (item.prompt)}
+    <li class="os-ask-item" class:master={role === 'change master'}>
+      <Button size="sm" quiet class="os-ask-btn" icon={item.icon}
+        title={item.prompt !== item.label ? item.prompt : undefined}
+        busy={sending === item.prompt}
+        disabled={sending !== null}
+        onclick={() => void pick(item)}>
+        {#if item.quote}<span class="os-ask-quote">{item.label}</span>{:else}{item.label}{/if}
+      </Button>
+    </li>
+  {/each}
+{:else if items.length > 0}
   <div class="os-suggest" class:master={role === 'change master'} class:orch={role === 'workspace-master'}
     role="group" aria-label="Suggested prompts">
     <span class="os-suggest-label">Suggested</span>
     {#each items as item (item.label)}
       <Button size="sm" icon={item.icon} class="os-suggest-btn"
-        title={item.prompt}
+        title={item.prompt !== item.label ? item.prompt : undefined}
         busy={sending === item.prompt}
         disabled={sending !== null}
         onclick={() => void pick(item)}>
@@ -173,4 +193,31 @@ async function pick(item: SuggestedPrompt) {
     background: color-mix(in srgb, var(--lead) 20%, var(--bg-soft));
     color: var(--lead-text);
   }
+  /* The card's ask list: the same prompt buttons as the Suggested strip, stacked as full-row targets that wrap their
+     text instead of clipping it in a narrow pane. */
+  .os-ask-item { --lead: var(--lead-workspace-master); --lead-text: var(--lead-workspace-master-text); min-width: 0; }
+  .os-ask-item.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
+  .os-ask-item :global(.os-ask-btn) {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 5px;
+    padding: 3px 8px;
+    min-height: 24px;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    white-space: normal;
+    text-align: left;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--lead) 8%, transparent);
+    color: var(--text);
+  }
+  .os-ask-item :global(.os-ask-btn .hl-icon) { flex: none; color: var(--lead-text); }
+  .os-ask-item :global(.os-ask-btn:hover:not(:disabled)),
+  .os-ask-item :global(.os-ask-btn:focus-visible) {
+    background: color-mix(in srgb, var(--lead) 18%, transparent);
+    color: var(--lead-text);
+  }
+  .os-ask-item :global(.os-ask-btn:focus-visible) { border-color: var(--border-strong); }
+  .os-ask-quote::before { content: '“'; color: var(--faint); }
+  .os-ask-quote::after { content: '”'; color: var(--faint); }
 </style>

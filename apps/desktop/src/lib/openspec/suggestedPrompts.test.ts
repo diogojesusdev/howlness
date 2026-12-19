@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeSummary, ChecksReport, SessionSummary, StageAction } from '@howlness/protocol';
-import { changeMasterSuggestions, MAX_SUGGESTIONS, workspaceMasterSuggestions } from './suggestedPrompts';
+import { changeMasterAskList, changeMasterSuggestions, MAX_SUGGESTIONS, workspaceMasterSuggestions } from './suggestedPrompts';
 
 function makeAction(overrides: Partial<StageAction> & { name: string }): StageAction {
   return {
@@ -305,6 +305,24 @@ describe('changeMasterSuggestions', () => {
     const fallback = changeMasterSuggestions({ detail: null, sessions: [] });
     expect(fallback.length).toBeLessThanOrEqual(MAX_SUGGESTIONS);
     expect(fallback[0]?.label).toBe('Status update');
+  });
+});
+
+describe('changeMasterAskList', () => {
+  it('puts the state-driven suggestions first, then the example asks as quoted prompts', () => {
+    const suggestions = changeMasterSuggestions({ detail: makeDetail(), sessions: [] });
+    const asks = changeMasterAskList(suggestions, ['Where does desk-201 stand?', "What's blocking Apply?"]);
+    expect(asks.slice(0, suggestions.length)).toEqual(suggestions);
+    expect(asks.slice(suggestions.length)).toEqual([
+      { label: 'Where does desk-201 stand?', prompt: 'Where does desk-201 stand?', quote: true },
+      { label: "What's blocking Apply?", prompt: "What's blocking Apply?", quote: true },
+    ]);
+  });
+
+  it('drops an example that repeats a suggestion prompt or is empty', () => {
+    const suggestions = [{ label: 'Status update', prompt: 'Status update', icon: 'activity' as const }];
+    const asks = changeMasterAskList(suggestions, ['Status update', '  ', '  What is next?  ']);
+    expect(asks.map((item) => item.prompt)).toEqual(['Status update', 'What is next?']);
   });
 });
 
