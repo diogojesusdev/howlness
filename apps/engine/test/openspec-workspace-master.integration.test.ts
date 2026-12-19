@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChangeNextSteps, ChecksReport, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness, type TimelineLike } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
+import { removeTempDir } from './helpers/tmp.js';
 
 /**
  * Phase 3 on a booted engine with the mock model: the openspec_* tools reach
@@ -73,9 +74,9 @@ describe('OpenSpec orchestration (engine)', () => {
     plainScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    if (store) fs.rmSync(store, { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    if (store) removeTempDir(store);
   });
 
   it('gives sessions in an OpenSpec root the openspec tools, and no one else', async () => {
@@ -234,8 +235,8 @@ describe('OpenSpec orchestration (engine)', () => {
       fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, name), { recursive: true });
       await harness.api('POST', `${base()}/changes/${name}/change-master`, {});
     }
-    fs.rmSync(path.join(changes, 'aa-one'), { recursive: true });
-    fs.rmSync(path.join(changes, 'bb-two'), { recursive: true });
+    removeTempDir(path.join(changes, 'aa-one'));
+    removeTempDir(path.join(changes, 'bb-two'));
     fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, 'cc-three'), { recursive: true });
     await harness.api('GET', base());
     // Nothing relates them, so both masters are archived with their change instead of one following a guess.

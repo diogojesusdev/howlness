@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChangeReviews, ChangeReviewText, FeatureLinkResult, LocalEnvActionResult, LocalEnvStatus, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
+import { removeTempDir } from './helpers/tmp.js';
 
 /**
  * Phase 5.2/5.3/5.5 on a booted engine with the mock model: the Local env
@@ -56,10 +57,10 @@ describe('OpenSpec local env, review documents and per-stage MCP (engine)', () =
     // Both env stages ship with howlness, on by default: nothing to switch on.
   }, 90_000);
 
-  afterAll(() => {
+  afterAll(async () => {
     killService();
-    harness?.stop();
-    if (store) fs.rmSync(store, { recursive: true, force: true });
+    await harness?.stop();
+    if (store) removeTempDir(store);
   });
 
   it('starts the Local env stage with its env folder and the change\'s code repos, without the Kubernetes MCP', async () => {

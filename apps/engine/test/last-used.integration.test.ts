@@ -44,7 +44,7 @@ describe('the last used model, effort and context', () => {
     scopeId = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace })).id;
   }, 90_000);
 
-  afterAll(() => harness?.stop());
+  afterAll(async () => { await harness?.stop(); });
 
   it('starts the next session on all three, and keeps them in the settings file', async () => {
     const chosen = await createSession({ model: 'mock/mock-alt', thinking: 'low', contextLimit: 64_000 });

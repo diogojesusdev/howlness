@@ -20,7 +20,7 @@ describe.skipIf(!browserAvailable)('agent verifies the UI itself (mock provider)
   }, 120_000);
 
   afterAll(async () => {
-    harness?.stop();
+    await harness?.stop();
     await app?.close();
   });
 

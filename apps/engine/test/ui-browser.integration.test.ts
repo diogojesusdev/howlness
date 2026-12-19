@@ -8,6 +8,7 @@ import { probeUniqueApp } from '../src/ui/target.js';
 import { startFixtureApp, type FixtureApp } from './helpers/fixture-app.js';
 import { detectBrowser } from './helpers/browser-availability.js';
 import { startBrowserWithCdp } from './helpers/chrome-cdp.js';import { repoRoot } from './helpers/engine.js';
+import { removeTempDir } from './helpers/tmp.js';
 
 /**
  * Drives the real browser against a real page. These are the tests that would
@@ -59,7 +60,7 @@ describe.skipIf(!browserAvailable)('UI tools in a real browser', () => {
   afterAll(async () => {
     await browser?.closeAll();
     await app?.close();
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    removeTempDir(dataDir);
   });
 
   it('opens the app and returns a snapshot with usable refs', async () => {

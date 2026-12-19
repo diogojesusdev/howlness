@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { removeTempDir } from './tmp.js';
 
 export const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 const TOKEN = 'integration-token';
@@ -138,8 +139,8 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
       await Promise.race([ended, sleep(8_000)]);
       if (stopOptions.keep) return;
       // The engine may still be writing while it exits: retry instead of failing the suite on ENOTEMPTY/EBUSY.
-      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      removeTempDir(dataDir);
+      removeTempDir(workspace);
     },
   };
 }

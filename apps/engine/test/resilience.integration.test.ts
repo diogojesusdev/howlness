@@ -30,7 +30,7 @@ describe('failure handling (mock provider)', () => {
     await harness.api('POST', '/api/settings', { resilience: { transientRetries: 3, commandTimeoutSeconds: 1 }, approvalPolicy: { mode: 'all' } });
   }, 90_000);
 
-  afterAll(() => harness?.stop());
+  afterAll(async () => { await harness?.stop(); });
 
   // PI retries a failed request three times by itself (four requests); the sixth failure is only survived by the engine's retry.
   it('retries a transient provider error by itself and finishes the turn without an error', async () => {

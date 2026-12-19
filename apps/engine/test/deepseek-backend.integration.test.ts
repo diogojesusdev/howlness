@@ -28,7 +28,7 @@ describe('the DeepSeek backend on the PI loop', () => {
     await harness.api('POST', '/api/settings', { backend: 'deepseek' });
   }, 90_000);
 
-  afterAll(() => harness?.stop());
+  afterAll(async () => { await harness?.stop(); });
 
   it('reports a stored key that cannot be DeepSeek\'s, without echoing it', async () => {
     const state = await harness.api<AppState>('GET', '/api/state');

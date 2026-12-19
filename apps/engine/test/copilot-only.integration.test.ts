@@ -38,7 +38,7 @@ describe('the Copilot-only edition', () => {
     scopeId = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace })).id;
   }, 90_000);
 
-  afterAll(() => harness?.stop());
+  afterAll(async () => { await harness?.stop(); });
 
   it('reports its edition, the Copilot backend, and neither PI backend or its key hint', async () => {
     const state = await harness.api<AppState>('GET', '/api/state');

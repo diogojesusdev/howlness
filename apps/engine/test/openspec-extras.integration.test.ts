@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeLog, ChecksReport, ChecksRunResult, OpenSpecConfigPayload, Question, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
+import { removeTempDir } from './helpers/tmp.js';
 
 /**
  * Phase 4 (4.4-4.9) on a booted engine with the mock model: a custom check
@@ -57,9 +58,9 @@ describe('OpenSpec extras (engine)', () => {
     await harness.api('PUT', `/api/scopes/${scope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    if (store) fs.rmSync(store, { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    if (store) removeTempDir(store);
   });
 
   it('runs a custom check stage from the Checks strip as a tagged session', async () => {

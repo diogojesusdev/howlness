@@ -16,6 +16,7 @@ import type {
 } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
+import { removeTempDir } from './helpers/tmp.js';
 
 /**
  * The OpenSpec feature on a booted engine: a folder scope on a temp copy of
@@ -71,9 +72,9 @@ describe('OpenSpec (engine)', () => {
     plainScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace });
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    if (store) fs.rmSync(store, { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    if (store) removeTempDir(store);
   });
 
   it('decorates the store scope and leaves a plain folder alone', async () => {

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PostedReviewComment, Review, ReviewFreshness, Scope } from '@howlness/protocol';
 import { startEngine, type Harness } from './helpers/engine.js';
-import { tempDir } from './helpers/tmp.js';
+import { removeTempDir, tempDir } from './helpers/tmp.js';
 
 /**
  * PR Reviews on a booted engine with the mock model and a fake gh CLI: a
@@ -47,11 +47,11 @@ describe('PR reviews (engine)', () => {
     harness = await startEngine(await freePort());
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
+  afterAll(async () => {
+    await harness?.stop();
     delete process.env.HOWLNESS_GH_STUB;
     delete process.env.FAKE_GH_HEAD_FILE;
-    if (sourceRoot) fs.rmSync(sourceRoot, { recursive: true, force: true });
+    if (sourceRoot) removeTempDir(sourceRoot);
   });
 
   it('resolves GitHub profile names and falls back when a profile has no name', async () => {

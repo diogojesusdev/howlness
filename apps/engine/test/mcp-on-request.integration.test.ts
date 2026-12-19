@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { McpPresetInfo, McpPresetInstallResult, SessionSummary } from '@howlness/protocol';
 import { repoRoot, startEngine, type Harness } from './helpers/engine.js';
 import { sessionMcpConfig } from '../src/mcp.js';
+import { removeTempDir } from './helpers/tmp.js';
 
 // A stand-in for the npx program (HOWLNESS_KUBERNETES_MCP_BINARY): the preset starts it instead of npx,
 // so the test never downloads anything nor needs a cluster.
@@ -33,9 +34,9 @@ describe('on-request MCP servers (mock provider)', () => {
     harness = await startEngine(await freePort());
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    fs.rmSync(path.dirname(fakeBinary), { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    removeTempDir(path.dirname(fakeBinary));
     delete process.env.HOWLNESS_KUBERNETES_MCP_BINARY;
   });
 

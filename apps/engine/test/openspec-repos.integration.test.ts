@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, RepoCandidates, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
-import { repoRoot, tempDir } from './helpers/tmp.js';
+import { removeTempDir, repoRoot, tempDir } from './helpers/tmp.js';
 import { copyFixture } from './openspec/fixtures.js';
 
 /**
@@ -70,9 +70,9 @@ describe('OpenSpec target repos (engine)', () => {
     appScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: app });
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    for (const dir of [store, app]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    for (const dir of [store, app]) if (dir) removeTempDir(dir);
     if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
     else process.env.GIT_CEILING_DIRECTORIES = ceiling;
     if (ghStub === undefined) delete process.env.HOWLNESS_GH_STUB;

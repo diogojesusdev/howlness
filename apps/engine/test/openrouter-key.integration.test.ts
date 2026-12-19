@@ -34,7 +34,7 @@ describe('an engine given a key that cannot be an OpenRouter key', () => {
     scopeId = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace })).id;
   }, 90_000);
 
-  afterAll(() => harness?.stop());
+  afterAll(async () => { await harness?.stop(); });
 
   it('reports no usable key, and why, in the state Settings reads', async () => {
     const state = await harness.api<AppState>('GET', '/api/state');

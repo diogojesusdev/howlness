@@ -1,9 +1,8 @@
-import fs from 'node:fs';
 import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Scope, SessionSummary, UserMemoryState } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
-import { tempDir } from './helpers/tmp.js';
+import { removeTempDir, tempDir } from './helpers/tmp.js';
 
 /**
  * The user memory on a booted engine with the mock model: a note or a term any session saves with its tools is in the
@@ -58,9 +57,9 @@ describe('user memory (engine)', () => {
     scopeB = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: folders[1] });
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    for (const folder of folders) removeTempDir(folder);
   });
 
   it('shows what a session saved to a session of another folder', async () => {

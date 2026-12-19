@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RelatedPrCandidates, RelatedPrReason, PullRequest, Scope } from '@howlness/protocol';
 import { startEngine, type Harness } from './helpers/engine.js';
-import { repoRoot, tempDir } from './helpers/tmp.js';
+import { removeTempDir, repoRoot, tempDir } from './helpers/tmp.js';
 import { copyFixture } from './openspec/fixtures.js';
 
 /**
@@ -76,9 +76,9 @@ describe('related PRs on a GitHub Enterprise host (engine)', () => {
     scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    for (const dir of [store, stubDir]) if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    for (const dir of [store, stubDir]) if (dir) removeTempDir(dir);
     if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES; else process.env.GIT_CEILING_DIRECTORIES = ceiling;
     if (saved.stub === undefined) delete process.env.HOWLNESS_GH_STUB; else process.env.HOWLNESS_GH_STUB = saved.stub;
     if (saved.log === undefined) delete process.env.FAKE_GH_LOG; else process.env.FAKE_GH_LOG = saved.log;

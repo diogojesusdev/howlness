@@ -50,7 +50,7 @@ describe('agentic hooks', () => {
     scopeId = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: harness.workspace })).id;
   }, 90_000);
 
-  afterAll(() => harness?.stop());
+  afterAll(async () => { await harness?.stop(); });
 
   it('keeps hooks as files in the home folder and refuses an action the trigger does not offer', async () => {
     const saved = await save(hook({ name: 'No shell', triggers: [{ on: 'before-tool-call', tools: ['bash'] }], actions: ['deny'], reason: 'the shell is off-limits here' }));

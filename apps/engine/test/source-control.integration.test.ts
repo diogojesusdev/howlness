@@ -39,8 +39,8 @@ describe('source control (fake gh)', () => {
     harness = await startEngine(await freePort());
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
+  afterAll(async () => {
+    await harness?.stop();
     delete process.env.HOWLNESS_GH_STUB;
   });
 

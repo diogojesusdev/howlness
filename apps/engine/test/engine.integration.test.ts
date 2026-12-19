@@ -143,7 +143,7 @@ describe('engine and chat flows (mock provider)', () => {
     scopeId = scope.id;
   }, 90_000);
 
-  afterAll(() => harness?.stop());
+  afterAll(async () => { await harness?.stop(); });
 
   it('previews explicit file references across added folders without widening the ordinary file route', async () => {
     const source = await createScope('file-reference-source');

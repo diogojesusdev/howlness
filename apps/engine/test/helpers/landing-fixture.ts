@@ -93,7 +93,7 @@ export function fixture() {
       if (!fs.existsSync(link)) continue;
       try { fs.unlinkSync(link); } catch { fs.rmdirSync(link); }
     }
-    fs.rmSync(parent, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    fs.rmSync(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
   const logs = () => {
     const dir = path.join(root, '.worktrees/logs');

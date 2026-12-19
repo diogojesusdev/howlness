@@ -1,9 +1,9 @@
-import fs from 'node:fs';
 import net from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentMemoryState, ChangeDetail, ChecksReport, OpenSpecConfigPayload, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
+import { removeTempDir } from './helpers/tmp.js';
 
 /**
  * Phase 5 (5.1, 5.4) on a booted engine with the mock model: a note any
@@ -41,9 +41,9 @@ describe('OpenSpec parity (engine)', () => {
     await harness.api('PUT', `/api/scopes/${scope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
   }, 90_000);
 
-  afterAll(() => {
-    harness?.stop();
-    if (store) fs.rmSync(store, { recursive: true, force: true });
+  afterAll(async () => {
+    await harness?.stop();
+    if (store) removeTempDir(store);
   });
 
   it('shows a note saved with memory_save to the next tagged session only', async () => {
