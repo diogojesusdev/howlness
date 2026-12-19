@@ -908,6 +908,15 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
      kit's own stack/note classes, so it is one implementation with the kit's Button and the Next row). */
   /* Inside a lane (the graph draws its box and its hue edge): no card of its own, and its own padding. */
   .cg-zoom.cg-inline { margin: 0; border: 0; background: transparent; }
+  /* Inside the graph's detail the container is the one surface: the step head and any block under it keep their text
+     and controls but draw no background or left border of their own (the detail container has both). */
+  :global(.cg-trunk-detail) .cg-zoom :global(.ws-rail-step),
+  :global(.cg-lane-detail) .cg-zoom :global(.ws-rail-step) { border-left: 0; background: transparent; }
+  :global(.cg-trunk-detail) .cg-zoom :global(.os-banner),
+  :global(.cg-lane-detail) .cg-zoom :global(.os-banner),
+  :global(.cg-trunk-detail) .cg-zoom :global(.os-repo),
+  :global(.cg-lane-detail) .cg-zoom :global(.os-repo) { border: 0; background: transparent; padding-left: 0; }
+  :global(.cg-lane-head.on) :global(.os-repo) { border: 0; background: transparent; }
   .cg-zoom.cg-inline .cg-zoom-body { padding: 2px 2px 4px; }
   .cg-caret { position: absolute; top: -8px; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 6px solid var(--primary); }
   .cg-zoom-head { margin: 0; padding: 2px 4px 0; }

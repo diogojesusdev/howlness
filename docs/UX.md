@@ -151,6 +151,7 @@ the thing being read get emphasis.
   picking the same step again or the ✕ in its header closes it. A second repo's detail opens beside the first. The
   change's own steps (Propose, Review, Sync, Archive) put their detail under the trunk's line, above the first lane,
   pushing the lanes down; only a related pull request still uses the panel under the drawing.
+- **A graph step's detail is one flat surface.** The detail container (the lane band for a lane's detail, the trunk's box for its own) is the only background and the only left border: both use the app background (`--bg`) with a single 2px left border in the lane's hue (primary on the trunk), and the step head and every block inside it (the `ws-rail-step` head row, the repo box, banners) keep their text and controls but draw no background or left border of their own.
 - **A graph node's detail adds what the node does not.** Its panel hangs under the row it belongs to, so it never draws
   that row again: the repo's name and its buttons are on the lane box above, and the detail holds only what the box
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it

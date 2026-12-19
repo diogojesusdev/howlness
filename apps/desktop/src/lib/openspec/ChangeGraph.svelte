@@ -532,7 +532,8 @@ const tipOf = nodeTip;
   .cg-line.cg-todo { stroke-width: 1.25; stroke-dasharray: 3 3; opacity: .45; }
   /* A repo's band is a little lift off the panel with its own hue at the edges: a group, not another control. */
   .cg-lane-band { position: absolute; pointer-events: none; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--lane-hue) 26%, var(--border)); border-left: 2px solid color-mix(in srgb, var(--lane-hue) 72%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 6%, var(--surface)); }
-  .cg-lane-band.on { border-color: color-mix(in srgb, var(--lane-hue) 45%, var(--border)); border-left-color: color-mix(in srgb, var(--lane-hue) 88%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
+  /* A picked lane's band is the container of that lane's step detail: the same surface as the trunk's detail (one background), with the single left border in the lane's hue and no other edge. */
+  .cg-lane-band.on { border: 0; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 72%, var(--border)); background: var(--bg); }
   /* A drawn link carries its own state: solid green linked, dashed muted not linked, dashed amber state unknown. */
   .cg-link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 3; }
   /* The link being made (preview, or starting now): the same dashed line as a drawn link, primary while it starts. */
@@ -579,7 +580,7 @@ const tipOf = nodeTip;
   /* A repo's real Code row sits in its band, so its name, state and controls read as part of the branch. The outer
      band carries the hue; the inner row drops its own spine to keep one marker per repo. */
   .cg-lane-head { position: absolute; display: flex; justify-content: stretch; align-items: center; min-width: 0; background: color-mix(in srgb, var(--lane-hue) 6%, var(--surface)); }
-  .cg-lane-head.on { background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
+  .cg-lane-head.on { background: transparent; }
   .cg-lane-head :global(.os-repo) { flex: 1 1 auto; min-width: 0; gap: 0; border-left-color: transparent; }
   .cg-lane-head :global(.os-repo-head .ws-env-repo-name) { color: var(--lane-hue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cg-lane-head :global(.os-repo-state) { flex: 0 0 auto; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -624,7 +625,8 @@ const tipOf = nodeTip;
      below and the trunk's lanes move down by it, and the whole drawing scrolls with the page when it gets long. */
   .cg-trunk-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; background: var(--bg); border-left: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); }
   /* Its surface matches the picked band's, so the link lines drawn between lanes never show through the detail's rows. */
-  .cg-lane-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 55%, transparent); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface)); }
+  /* The lane's band already draws the surface and the one left border, so the detail box inside it adds neither. */
+  .cg-lane-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; background: transparent; }
   /* The confirm popover of a link: a quiet box under the source dot, the pair's names, the optional hint and Start/Cancel. */
   .cg-link-pop { position: absolute; box-sizing: border-box; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-raised); box-shadow: var(--shadow-pop); }
   .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: 0.5625rem; font-weight: 700; line-height: 11px; white-space: nowrap; }
