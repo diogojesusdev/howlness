@@ -348,6 +348,35 @@ test('long question choices scroll without leaving empty space below the answer 
   await expect(send).toBeEnabled();
 });
 
+test('keeps a tall pinned question inside a short zoomed pane and scrolls the card to its actions', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 340 });
+  await openScope(page);
+  const question = {
+    context: 'On Windows, the Snap Layouts flyout appears when you hover the native maximize button on Windows 11) belongs to the OS caption buttons. With our own HTML minimize/maximize/close buttons that flyout cannot be triggered from Electron without native code; everything else stays native: resizing from edges, drag to move, drag-to-edge snap, Win+arrow snap, double-click to maximize/restore, taskbar/preview, Alt+F4, and minimize/maximize animations. The alternative is hiding the title bar but letting Windows draw its own caption buttons over our header (titleBarOverlay) — you get Snap Layouts, but the buttons are Windows-styled rather than our own compact aesthetic. I recommend our own buttons and documenting the Snap Layouts flyout as the one loss.',
+    question: 'Custom window buttons cost the Windows 11 Snap Layouts hover flyout — which way do you want it?',
+    choices: [
+      'Own compact buttons — accept losing the Snap Layouts flyout (recommended)',
+      'Keep native Windows caption buttons, only hide the title bar',
+      'Keep both: own buttons inside, titleBarOverlay for snap',
+    ],
+  };
+  await startSession(page, `[call ask_user ${JSON.stringify({ questions: [question] })}]`);
+  const card = page.locator('.hl-ask-pinned .hl-ask');
+  await expect(card.getByRole('radio').first()).toBeVisible({ timeout: 30_000 });
+  const viewport = page.viewportSize()!;
+  const box = (await card.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  await expect.poll(() => card.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  const choices = card.locator('.hl-ask-choices');
+  expect(await choices.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  // Scrolling the card brings the answer actions into view and they are clickable.
+  await card.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const send = card.getByRole('button', { name: 'Send answer' });
+  await expect(send).toBeInViewport();
+  await card.getByRole('radio', { name: /Own compact buttons/ }).click();
+  await expect(send).toBeEnabled();
+});
+
 test('a batched question takes Enter as Next, with one action height and quiet answer tools', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[ask-batch]');

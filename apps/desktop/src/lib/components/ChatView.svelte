@@ -2130,7 +2130,7 @@ const kindLabel = $derived(session && !lead && !stage
   /* The kind of session is a quiet tag: its glyph and name in a colour, no filled block. */
   .ws-key.hl-kind-tag { gap: 5px; padding: 0 2px; background: transparent; color: var(--accent); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .09em; }
   .ws-key.hl-kind-tag.hl-worker-key { color: var(--info); background: transparent; }
-  .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+  .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, auto); height: 100%; }
   .hl-find-item { display: contents; }
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   .ws-messages-wrap > :global(.hl-jump-latest) {
@@ -2202,7 +2202,7 @@ const kindLabel = $derived(session && !lead && !stage
   /* One shrinkable column and children that may shrink: with the implicit auto column the queue head's nowrap hint
      sized the track to its min-content (521px), pushing the composer's right edge under the side panel wherever the
      chat pane was narrower. Every child keeps its own ellipsis or wrap instead of widening the row. */
-  .hl-composer-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; }
+  .hl-composer-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
   .hl-composer-wrap > :global(*) { min-width: 0; }
   .hl-return-row { display: flex; min-width: 0; padding: 2px 4px; }
   .hl-return-row :global(.hl-return) { min-width: 0; max-width: 100%; padding-inline: 8px; }
@@ -2213,6 +2213,8 @@ const kindLabel = $derived(session && !lead && !stage
      answer form is tall, so it never takes the whole window. The card is centred on the thread's text column: the
      composer spans the pane, while the messages stop short on the right by their 24px prompt-rail gutter plus the 12px
      reserved scrollbar (base.css's scrollbar width), so the pinned row pads the same on its right. */
+  /* At a high zoom the chat pane can be shorter than the question card needs: the grid row gives the composer area
+     what is left under the session header, and the card scrolls inside itself instead of spilling past the pane. */
   .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; padding-right: 36px; }
   /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
   /* The context line and the verbose toggle fill the composer's actions column, whose width the Composer caps at
