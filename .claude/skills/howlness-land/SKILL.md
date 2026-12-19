@@ -19,4 +19,5 @@ Rules:
 - Resolve a conflict in the worktree, then run `land` again. Never overwrite the other side.
 - If a check fails after the rebase, fix it or ask. Someone else's change and yours disagree, and that is real information.
 - If the primary checkout has changes you did not make, stop: another session is running. Write your work in your own worktree and leave those files alone.
+- Did this change a decision? Write or supersede an ADR in `docs/adr/` and update its index before landing.
 - Report as `LANDED` or `NOT LANDED` from `land-status`, not from your intent.

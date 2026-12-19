@@ -1,8 +1,8 @@
 # AGENTS.md
 
 How an agent session contributes to howlness. `README.md` explains what the app is; `docs/PLAN.md` holds the
-milestones and the decisions behind them. This file covers how to change the code when several sessions are
-running at the same time.
+milestones and the history behind them; the living decisions are the ADRs in `docs/adr/` (index:
+`docs/adr/README.md`). This file covers how to change the code when several sessions are running at the same time.
 
 ## The short version
 
@@ -46,6 +46,12 @@ running at the same time.
    run reports back as a message: start or message it with `notify_me`, or `watch_session` it, end your turn, and act on
    the message that arrives. `wait_for_session` holds the turn — nothing else runs, the user cannot talk to you, and a
    long wait is refused without a `reason` — so it is only for an answer this very turn has to use.
+10. **Check the ADRs, and write one when a decision is made.** Before you design or change behaviour, read
+   `docs/adr/README.md` and any ADR in the area you touch. If the request or your plan conflicts with an Accepted ADR,
+   do not reverse it silently: name the ADR and ask the user first. When a real decision is made — one a future prompt
+   could plausibly reverse, including a choice the user makes in the conversation — write or supersede an ADR in
+   `docs/adr/` in the same change. Ask the user about anything you are not sure of and cannot infer from their prompt
+   or intent. See section 7.
 
 ## 1. Start a session
 
@@ -309,3 +315,28 @@ Honest state of the repo, so you do not mistake a missing safety net for a passi
   `npm run check` tells you. Do not paper over it — the fix belongs in the session that owns the change.
 - **Integration tests need a free port** and ~90 s; they boot a real engine rather than mocking it.
 - **E2E needs system Chrome or Edge**, not a downloaded browser.
+
+## 7. Decisions live in `docs/adr/`
+
+`docs/adr/README.md` indexes every Accepted decision: one small file per decision, immutable once accepted. This
+section is the detail behind rule 10; every session is expected to follow it without being asked.
+
+- **Read the index first.** `docs/adr/README.md` is short, and each ADR says what was decided and why. Check it, and
+  the ADRs in the area you are about to touch, before designing or changing behaviour. `docs/UX.md` rules bind what a
+  user sees; `docs/PLAN.md` §1/§13 and the topic docs hold the history and the designs behind the ADRs.
+- **Never reverse an Accepted ADR silently.** If the prompt or your plan contradicts one, do not implement the
+  change and do not quietly work around it: stop and ask the user (`ask_user`), naming the ADR, what it decided and
+  why, and what the change would give up. Only the user can supersede an Accepted decision.
+- **Write or supersede an ADR as part of the work.** When a real decision is made — a choice with trade-offs a
+  future prompt could plausibly reverse, including one the user makes in the conversation — write the ADR (or the
+  ADR that supersedes the old one) without waiting to be asked, and not only when the prompt is about ADRs. Do not
+  write one for a bug fix, a routine feature, or anything already covered by `docs/UX.md` or an existing ADR.
+- **Ask when the prompt and the code do not settle it.** When two ways are both defensible and the user's prompt or
+  intent does not tell you which, ask the user rather than guessing; never invent a decision silently. Record the
+  answer as an ADR when it has lasting consequences.
+- **Flow:** copy `docs/adr/TEMPLATE.md` to `docs/adr/NNNN-kebab-title.md` with the next number, Status `Accepted`,
+  the date and the sources (PLAN entry ids, docs, commits — never an invented reason or date). Add it to the
+  `docs/adr/README.md` index (its area's table) in the same commit. To change an Accepted decision, write a new ADR
+  that says what it supersedes and mark the old one `Superseded by ADR-NNNN`; never rewrite its why or date.
+- ADRs are docs: a docs-only landing runs no checks and does not trigger a release. In the fixed-shape final
+  report, name any ADR you added or superseded (one short line in the bullets).

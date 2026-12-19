@@ -460,6 +460,9 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 
 ## 13. Decisions log
 
+> The decisions in force are indexed as ADRs in [adr/README.md](adr/README.md); this log stays as history (the
+> original entries, with their dates and ids that the ADRs cite).
+
 Closed (from the review round):
 
 | # | Question | Decision |

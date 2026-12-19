@@ -1,0 +1,85 @@
+# Architecture and decision records (ADRs)
+
+One accepted decision per file, written when the decision is made and kept afterwards as the reason it was made.
+An ADR is **immutable**: to change an Accepted decision, write a new ADR that supersedes it and mark the old one
+`Superseded by ADR-NNNN`; never rewrite the old why or date.
+
+`docs/adr/` is where the live, reversal-prone decisions live:
+
+- **`docs/UX.md`** holds the binding rules for anything a user sees (checked and added to like code rules).
+- **`docs/adr/`** (this folder) holds the decisions a future request could plausibly reverse: scope, architecture,
+  providers, secrets, release, workflow. The index below is the short list to check before designing a change.
+- **`docs/PLAN.md`** is the plan and the history: §1 (D1–D10) and §13 (the full decisions log with its dates and ids,
+  `R…`, `E…`, `W…`, `N…`, `AH…`…) stay as written; the ADRs cite those entries instead of copying the log.
+- **Topic docs** hold the designs behind the decisions: `ELECTRON-MIGRATION.md`, `COPILOT-BACKEND.md`,
+  `DISTRIBUTION.md`, `AGENTIC-HOOKS.md`, `OPENSPEC-DESIGN.md`, `UX.md`.
+
+## Index
+
+### Workflow & landing
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0001](0001-landing-local-push-is-release.md) | Landing moves local `main` only; pushing is a release | Accepted | 2026-12-19 (recorded) |
+| [0002](0002-never-touch-the-running-app.md) | Never touch the user's running app, its data folder or `~/.howlness` | Accepted | 2026-12-19 (recorded) |
+| [0003](0003-one-session-one-worktree.md) | One session, one worktree; at most three local sessions; `land` is the only gate | Accepted | 2026-12-19 (recorded) |
+
+### Architecture & shell
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0004](0004-electron-shell-and-page-boundary.md) | Electron shell, single window, engine on Electron's Node, page behind `window.howlness` | Accepted | 2026-12-09 |
+
+### Engine, providers & sessions
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0005](0005-pi-pinned-and-isolated.md) | PI runs in-process, pinned exactly and isolated in `apps/engine/src/pi` (lazy imports) | Accepted | 2026-12-08 (updated 2026-12-12) |
+| [0006](0006-providers-pi-default-copilot-optional.md) | OpenRouter first, DeepSeek a second PI provider, Copilot CLI an optional ACP backend | Accepted | 2026-12-08 (DeepSeek 2026-12-17) |
+| [0007](0007-no-read-only-review-scope.md) | No read-only reviewer scope: review sessions run like any other | Accepted | 2026-12-15 |
+| [0008](0008-no-workspace-scratch-scope.md) | Sessions with no workspace run in an internal scratch scope shown as their own section | Accepted | 2026-12-13 |
+
+### Security & secrets
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0009](0009-secrets-never-in-the-repo.md) | Credentials are OS-encrypted or from the environment and never enter the repo | Accepted | 2026-12-09 |
+| [0010](0010-web-search-hidden-browser-bridge.md) | Web search is a keyless chain through a hidden shell browser, never the user's profile | Accepted | 2026-12-13 |
+
+### UI & UX
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0011](0011-missing-file-references-stay-plain.md) | A file reference that does not exist stays plain code or text | Accepted | 2026-12-19 |
+
+### Distribution & release
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0012](0012-npm-launcher-and-editions.md) | npm launcher and payload, self-update with rollback, a Copilot-only edition | Accepted | 2026-12-09 (updated 2026-12-12) |
+
+### Agentic hooks
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0013](0013-agentic-hooks.md) | Hooks are user-owned files, fail-open, with the shipped experimental ones off by default | Accepted | 2026-12-14 (updated 2026-12-15) |
+
+### Product scope
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0014](0014-product-scope-without-jira-figma.md) | 1.0 covers every Workspace-tab capability except Jira and Figma, PR Reviews included | Accepted | 2026-12-08 |
+
+## Add one
+
+1. Copy [`TEMPLATE.md`](TEMPLATE.md) to `docs/adr/NNNN-kebab-title.md` with the next free number.
+2. Keep it one screen: Context, Decision, Why / alternatives considered, Consequences. Cite the sources (PLAN entry
+   ids, docs, commits) — do not invent a reason or a date the sources do not have; say "recorded" if the decision had
+   no date of its own.
+3. Status `Accepted`; add the row to the index above, in its area, **in the same commit**.
+4. If an Accepted ADR is contradicted by the request or plan, do not implement it silently: tell the user which ADR,
+   what it decided and why, and what would change — only the user can supersede it.
+5. Superseding: write the new ADR (it says what it supersedes), change the old one's Status to
+   `Superseded by ADR-NNNN`, and update both index rows.
+
+ADRs are docs: a docs-only landing runs no checks and does not trigger a release.

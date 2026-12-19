@@ -115,7 +115,7 @@ Contributions go through per-session worktrees and a verification gate: read [AG
 apps/desktop      Electron shell + Svelte 5 UI
 apps/engine       Node service: HTTP + WebSocket API, PI host, features
 packages/protocol shared wire types
-docs/             plan, design notes, development guide
+docs/             plan, decisions (adr/), design notes, development guide
 ```
 
 ## Known limits
