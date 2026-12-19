@@ -270,6 +270,10 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   choice); the note editor takes the same two actions, and Back and the other controls keep their own keys.
 - **Things that look like links are links.** A PR URL, a file in inline code, a session id: clickable, and they go to
   what they name. A hover card may preview it.
+- **A file reference that does not exist stays plain text.** An inline path or a markdown file link becomes a link only
+  when the file is there, by the same resolution its hover card and click use; when it is not, it stays plain code or
+  text with no accent underline and no hover card (a file item in `howl-refs` stays a plain label, not a dead button).
+  Until the answer is in, it is plain too, so a missing file is never briefly clickable.
 - **Every icon has a label.** `IconButton`'s `label` is its tooltip and aria-label. Use the app's own tooltip, never a
   native `title` on top of it. On a plain element (an icon, a mark, a tag) the hover text is `data-tip="…"`, never
   `title="…"`: the browser's own tooltip can show beside the app's. `lib/ui/nativeTitle.test.ts` fails when a file

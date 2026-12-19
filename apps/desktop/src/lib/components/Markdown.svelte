@@ -6,6 +6,7 @@ import { inlineSessionRef } from '../inlineSessionRef';
 import type { RefScope } from '../refInfo.svelte';
 import PromptChip from './PromptChip.svelte';
 import { fileNames } from '../fileNames.svelte';
+import { fileExists, type FileRefContext } from '../fileExists.svelte';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
 import { replyTime } from '../replyTime';
@@ -24,7 +25,17 @@ const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
 // A bare file name (`PromptEditor.svelte`) becomes a link once the scope's file names are known; that read is what
 // makes the message render again with them.
 const names = $derived(fileNames.lookup(store.scopeId));
-let rendered = $derived(renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names }));
+const fileContext = $derived<FileRefContext>({ scopeId: store.scopeId, sessionId: store.sessionId, change });
+// A file reference is a link only when the file exists: the scope's file index answers at once for the files it lists,
+// and `fileExists.ensure` asks the engine about the rest and redraws the message with the answer. Anything unknown
+// stays plain code or text, so a missing file is never clickable, even for the moment before the answer arrives.
+const drawn = $derived.by(() => {
+  const seen = new Set<string>();
+  const exists = fileExists.lookup(fileContext, seen);
+  const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists });
+  return { html, seen };
+});
+let rendered = $derived(drawn.html);
 let mermaidReady = false;
 
 /**
@@ -178,6 +189,10 @@ function onKeyDown(event: KeyboardEvent) {
 $effect(() => {
   const scopeId = store.scopeId;
   if (scopeId) void fileNames.ensure(scopeId);
+});
+
+$effect(() => {
+  if (drawn.seen.size > 0) void fileExists.ensure(fileContext, drawn.seen);
 });
 
 $effect(() => {

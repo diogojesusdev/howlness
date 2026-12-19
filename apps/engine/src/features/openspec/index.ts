@@ -24,6 +24,7 @@ import { leadRole } from '../../coordination.js';
 import { listMcpServers } from '../../mcp.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
 import { registerRepoRoutes } from './repo-routes.js';
+import { registerFileRefsRoute } from './file-refs.js';
 import { RelatedPrTracker } from './related-prs.js';
 import { registerRelatedPrRoutes } from './related-pr-routes.js';
 import type { PrStanding } from '../../github.js';
@@ -45,7 +46,7 @@ const REPORT_DELAY_MS = 150;
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener'
+  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener' | 'hasLinkedFile'
 >;
 
 /**
@@ -330,6 +331,11 @@ export function registerOpenSpec(
   registerRepoRoutes(server, {
     scopes: deps.scopes, detector, repos, notify: publish,
     workflows: deps.workflows, deployWorkflow: deps.deployWorkflow, deployRun: deps.deployRun,
+  });
+  // Which files a reply cites that really exist: the UI links a file reference only when it resolves to a file.
+  registerFileRefsRoute(server, {
+    scopes: deps.scopes, detector, repos,
+    hasLinkedFile: (sessionId, path) => deps.sessions.hasLinkedFile(sessionId, path),
   });
   registerReportRoute(server, { scopes: deps.scopes, detector, sources: reportSources });
   registerNextStepsRoute(server, { scopes: deps.scopes, detector, sources: nextSources });

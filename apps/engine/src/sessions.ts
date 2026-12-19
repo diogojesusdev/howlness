@@ -3533,6 +3533,19 @@ export class SessionHost {
     return { content: buffer.subarray(0, 400_000).toString('utf8'), truncated: buffer.length > 400_000, binary: false, title, artifact };
   }
 
+  /** Whether `wanted` is a file in a Copilot session's own state folder, without reading a byte of it. */
+  hasLinkedFile(sessionId: string, wanted: string): boolean {
+    const record = this.#records.get(sessionId);
+    if (!record?.copilotSessionId) return false;
+    const relative = String(wanted ?? '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+    if (!relative) return false;
+    try {
+      return fs.statSync(safeJoin(path.join(copilotHome(), 'session-state', record.copilotSessionId), relative)).isFile();
+    } catch {
+      return false;
+    }
+  }
+
   /** Claims the session synchronously, so a message arriving while this run is prepared queues instead of racing it. */
   async #startRun(
     live: LiveSession,

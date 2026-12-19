@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import { ChatCache } from './chatCache';
 import hljs from 'highlight.js/lib/common';
 import { Marked } from 'marked';
-import { fileCodeHref, fileOfHref, parseInternalHref, type BareFileResolver } from './internalLinks';
+import { fileCodeHrefOf, fileOfCode, fileOfHref, parseInternalHref, type BareFileResolver, type FileExistsLookup } from './internalLinks';
 import { chipContextVersion, chipHtml, defaultLabel, isChipTarget, learnJira, linkifyText, NO_CHIPS, parseJiraUrl, targetOfUrl, type ChipContext } from './chips';
 
 /** The chip context of the render in progress; `marked` renders synchronously, so a module variable is safe. */
@@ -11,6 +11,13 @@ let chipContext: ChipContext = NO_CHIPS;
 let fileNameResolver: BareFileResolver | null = null;
 /** Whether the inline element being rendered sits inside a link: a link inside a link is not valid HTML. */
 let insideLink = false;
+/** The existence answers of the render in progress, set the same way as `fileNameResolver`. */
+let fileExistsLookup: FileExistsLookup | null = null;
+
+/** A file path becomes a link only when the lookup confirms it exists; with no lookup (a bare render) as before. */
+function fileKnown(path: string): boolean {
+  return !fileExistsLookup || fileExistsLookup.has(path);
+}
 
 /**
  * Two parsers: one that highlights code and one that only escapes it. A
@@ -50,9 +57,10 @@ function createMarked(highlight: boolean, github = false): Marked {
         if (!insideLink && /^https?:\/\/\S+$/i.test(text) && URL.canParse(text)) {
           return `<a href="${escapeAttr(text)}" class="hl-urlcode" target="_blank" rel="noreferrer noopener"><code>${escapeHtml(text)}</code></a>`;
         }
-        const href = insideLink ? null : fileCodeHref(text, fileNameResolver ?? undefined);
-        if (!href) return false;
-        return `<a href="#" class="hl-ilink hl-filecode" data-hl="${escapeAttr(href)}"><code>${escapeHtml(text)}</code></a>`;
+        // A missing file stays plain code: no link, no underline, no hover card.
+        const file = insideLink ? null : fileOfCode(text, fileNameResolver ?? undefined);
+        if (!file || !fileKnown(file.path)) return false;
+        return `<a href="#" class="hl-ilink hl-filecode" data-hl="${escapeAttr(fileCodeHrefOf(file))}"><code>${escapeHtml(text)}</code></a>`;
       },
       link({ href, title, tokens }: { href: string; title?: string | null; tokens: unknown[] }) {
         const wasInside = insideLink;
@@ -72,6 +80,8 @@ function createMarked(highlight: boolean, github = false): Marked {
           return `<span class="hl-ref-session" data-session-id="${escapeAttr(internal.id)}">${text}</span>`;
         }
         if (internal) {
+          // A file that does not exist is not a link: its label stays as the plain text (or code) it was written as.
+          if (internal.kind === 'file' && !fileKnown(internal.path)) return text;
           const target = internal.kind === 'file' ? `howlness:file/${encodeURIComponent(internal.path)}${internal.from ? `#L${internal.from}${internal.to ? `-${internal.to}` : ''}` : ''}` : href;
           return `<a href="#" class="hl-ilink" data-hl="${escapeAttr(target)}"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
         }
@@ -135,22 +145,26 @@ const CACHED_HTML_LIMIT = 16_000;
  * Markdown → sanitised HTML, with mermaid blocks left as placeholders and references turned into chips. `github` is
  * for text written on GitHub (comments, descriptions): its raw HTML renders, sanitised, instead of showing as source.
  * `fileNames` is the workspace's file names, so an inline `PromptEditor.svelte` becomes the link to the one file of
- * that name; the render stays synchronous, and `key` (scope included) makes the cache tell two indexes apart.
+ * that name. `fileExists` decides whether a file reference is clickable at all: a path it does not confirm stays plain
+ * code or text. The render stays synchronous, and the keys (scope and answers included) make the cache tell two
+ * indexes and two answer sets apart.
  */
 export function renderMarkdown(
   text: string,
-  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver } } = {},
+  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver }; fileExists?: FileExistsLookup } = {},
 ): string {
   if (!text) return '';
   const parser = options.highlight === false ? streamingMarked : options.github ? githubMarked : marked;
   const chips = options.chips ?? NO_CHIPS;
   // The chips decide the HTML (a reference becomes a chip with its own label), so they are part of the key; so are the
-  // file names, which decide whether an inline code is a link and where it points.
-  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${text}`;
+  // file names, which decide whether an inline code is a link and where it points, and the existence answers, which
+  // decide whether a file reference is a link at all.
+  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${options.fileExists?.key ?? ''}\u0000${text}`;
   const cached = options.highlight === false ? undefined : renderedCache.get(key);
   if (cached !== undefined) return cached;
   chipContext = chips;
   fileNameResolver = options.fileNames?.resolve ?? null;
+  fileExistsLookup = options.fileExists ?? null;
   let html: string;
   try {
     html = linkifyText(parser.parse(text) as string, chipContext);
@@ -159,6 +173,7 @@ export function renderMarkdown(
   }
   chipContext = NO_CHIPS;
   fileNameResolver = null;
+  fileExistsLookup = null;
   const rendered = DOMPurify.sanitize(html, {
     ADD_ATTR: ['target', 'rel', 'data-mermaid'],
     ALLOW_DATA_ATTR: true,

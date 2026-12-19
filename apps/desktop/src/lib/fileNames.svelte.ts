@@ -8,6 +8,8 @@ import { bareFilePaths, uniqueBarePath, type BareFileResolver } from './internal
 export interface FileNameLookup {
   key: string;
   resolve: BareFileResolver;
+  /** Whether the scope holds this exact path: a positive answer is a file that exists, absence proves nothing. */
+  has(path: string): boolean;
 }
 
 /**
@@ -45,7 +47,8 @@ class FileNameIndexes {
       const { files, truncated } = await api.get<{ files: string[]; truncated: boolean }>(`/api/scopes/${encodeURIComponent(scopeId)}/file-names`);
       if (truncated) return;
       const index = bareFilePaths(files);
-      this.entries[scopeId] = { key: `${scopeId}#1`, resolve: (name) => uniqueBarePath(index, name) };
+      const paths = new Set(files);
+      this.entries[scopeId] = { key: `${scopeId}#1`, resolve: (name) => uniqueBarePath(index, name), has: (path) => paths.has(path) };
     } catch {
       // No index for this scope: a bare name renders as code, which is what it did before there was one.
     }

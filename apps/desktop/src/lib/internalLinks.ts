@@ -156,6 +156,16 @@ export function fileOfCode(text: string, resolve?: BareFileResolver): Extract<In
  */
 export type BareFileResolver = (name: string) => string | null;
 
+/**
+ * Whether a file path a message points at resolves to an existing file. The render stays synchronous: `has` answers
+ * from what is already known, and unknown counts as absent so a missing file is never clickable; `key` covers the
+ * answers and the context they were resolved in, so markdown's render cache re-renders when an answer arrives.
+ */
+export interface FileExistsLookup {
+  key: string;
+  has(path: string): boolean;
+}
+
 /** The map a `BareFileResolver` is built on: a file name → every workspace path that ends in it. Pure. */
 export function bareFilePaths(paths: readonly string[]): Map<string, string[]> {
   const byName = new Map<string, string[]>();
@@ -199,11 +209,15 @@ export function fileOfBlobUrl(href: string): Extract<InternalTarget, { kind: 'fi
   return { kind: 'file', path, ...range(/^L?\d+(?:-L?\d+)?$/i.test(hash) ? hash : '') };
 }
 
+/** The `howlness:file` link of a parsed file target, as inline code writes it. */
+export function fileCodeHrefOf(file: Extract<InternalTarget, { kind: 'file' }>): string {
+  return `howlness:file/${file.path}${file.from ? `#L${file.from}${file.to ? `-${file.to}` : ''}` : ''}`;
+}
+
 /** The `howlness:file` link of a file written as inline code, or null when the text is not one. */
 export function fileCodeHref(text: string, resolve?: BareFileResolver): string | null {
   const file = fileOfCode(text, resolve);
-  if (!file) return null;
-  return `howlness:file/${file.path}${file.from ? `#L${file.from}${file.to ? `-${file.to}` : ''}` : ''}`;
+  return file ? fileCodeHrefOf(file) : null;
 }
 
 /**

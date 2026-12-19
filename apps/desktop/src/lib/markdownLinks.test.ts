@@ -50,6 +50,52 @@ describe('file destinations in agent replies', () => {
     expect(renderMarkdown('[bad](javascript:alert)')).not.toContain('data-hl=');
   });
 
+  describe('a file reference that does not exist', () => {
+    const lookup = (known: string[]) => ({ key: `known:${known.join(',')}`, has: (path: string) => known.includes(path) });
+
+    it('keeps missing inline code as plain code and links the one that exists', () => {
+      const html = renderMarkdown('See `docs/HOSTED-ENGINE.md` and `src/a.ts`.', { fileExists: lookup(['src/a.ts']) });
+      expect(html).toContain('<code>docs/HOSTED-ENGINE.md</code>');
+      expect(html).not.toContain('howlness:file/docs/HOSTED-ENGINE.md');
+      expect(html).toContain('data-hl="howlness:file/src/a.ts"');
+    });
+
+    it('renders a missing markdown file link as its plain label, and keeps an existing one a link', () => {
+      const missing = renderMarkdown('[docs/HOSTED-ENGINE.md](docs/HOSTED-ENGINE.md)', { fileExists: lookup([]) });
+      expect(missing).not.toContain('<a ');
+      expect(missing).not.toContain('data-hl');
+      expect(missing).toContain('docs/HOSTED-ENGINE.md');
+      const code = renderMarkdown('[`docs/HOSTED-ENGINE.md`](docs/HOSTED-ENGINE.md)', { fileExists: lookup([]) });
+      expect(code).toContain('<code>docs/HOSTED-ENGINE.md</code>');
+      expect(code).not.toContain('<a ');
+      const exists = renderMarkdown('[the doc](docs/HOSTED-ENGINE.md)', { fileExists: lookup(['docs/HOSTED-ENGINE.md']) });
+      expect(exists).toContain('data-hl="howlness:file/docs%2FHOSTED-ENGINE.md"');
+    });
+
+    it('checks explicit outside paths and howlness:file links the same way', () => {
+      expect(renderMarkdown('[action](../shared/action.yml)', { fileExists: lookup([]) })).not.toContain('data-hl');
+      expect(renderMarkdown('[action](../shared/action.yml)', { fileExists: lookup(['../shared/action.yml']) })).toContain('data-hl="howlness:file/..%2Fshared%2Faction.yml"');
+      expect(renderMarkdown('[a](howlness:file/docs/x.md)', { fileExists: lookup([]) })).not.toContain('<a ');
+    });
+
+    it('leaves a bare name plain when its resolved file is missing', () => {
+      const resolve = () => 'apps/x/PromptEditor.svelte';
+      const html = renderMarkdown('See `PromptEditor.svelte`.', { fileNames: { key: 'scope-1', resolve }, fileExists: lookup([]) });
+      expect(html).toContain('<code>PromptEditor.svelte</code>');
+      expect(html).not.toContain('hl-filecode');
+    });
+
+    it('keeps the existence answers and the context in the render cache key', () => {
+      const text = 'see [doc](docs/x.md)';
+      const missing = renderMarkdown(text, { fileExists: { key: 'scope-1#0', has: () => false } });
+      const linked = renderMarkdown(text, { fileExists: { key: 'scope-1#1', has: () => true } });
+      expect(missing).not.toContain('data-hl');
+      expect(linked).toContain('data-hl');
+      // Another context with the same text does not share the answer either.
+      expect(renderMarkdown(text, { fileExists: { key: 'scope-2#0', has: () => false } })).not.toContain('data-hl');
+    });
+  });
+
   describe('a session reference', () => {
     it('becomes a placeholder the thread mounts the composer chip into, keeping its label as the fallback text', () => {
     const html = renderMarkdown('[Sub-agent visibility](howlness:session/abc-123)');
