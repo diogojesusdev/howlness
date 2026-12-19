@@ -1636,17 +1636,17 @@ describe('engine and chat flows (mock provider)', () => {
       + 'without calling any other tool, and start the next one when the result of the first arrives.');
 
     const list = await sessions();
-    expect(list.filter((item) => item.launchedBy === Workspace Master.id).map((item) => item.title)).toEqual(['Release notes']);
-    expect(list.find((item) => item.id === idle.id)?.messagedBy).toBe(Workspace Master.id);
-    expect(list.find((item) => item.id === Workspace Master.id)?.requestAt).toBeTruthy();
+    expect(list.filter((item) => item.launchedBy === workspaceMaster.id).map((item) => item.title)).toEqual(['Release notes']);
+    expect(list.find((item) => item.id === idle.id)?.messagedBy).toBe(workspaceMaster.id);
+    expect(list.find((item) => item.id === workspaceMaster.id)?.requestAt).toBeTruthy();
 
     // Both the started and the messaged session report back, from the app.
-    const started = list.find((item) => item.launchedBy === Workspace Master.id)!;
-    const fromStarted = await waitForItem(harness, Workspace Master.id, (item) => item.kind === 'user'
+    const started = list.find((item) => item.launchedBy === workspaceMaster.id)!;
+    const fromStarted = await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'user'
       && (item.text ?? '').startsWith(`howlness: The session "Release notes" (\`${started.id}\`) finished its turn.`), 90_000);
     expect((fromStarted as TimelineLike & { from?: string }).from).toBe('app');
     expect(fromStarted.text).toContain('Its last message:\n> You said: “Write the release notes”');
-    await waitForItem(harness, Workspace Master.id, (item) => item.kind === 'user'
+    await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'user'
       && (item.text ?? '').startsWith(`howlness: The session "Idle helper" (\`${idle.id}\`) finished its turn.`), 90_000);
     const done = await harness.waitFor(async () => (await sessions()).find((item) => item.id === started.id && item.lastResult) ?? null, 30_000);
     expect(done.lastResult).toMatch(/^You said: “Write the release notes”/);
