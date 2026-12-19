@@ -100,6 +100,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     environment: npm-publish # add required reviewers on this environment if you want a manual gate
+    # The tag pushed here is the release the release-notes job writes; empty when publishing is off (the job is skipped).
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     permissions:
       contents: write # push the vX.Y.Z tag
       id-token: write # npm trusted publishing (OIDC): no stored npm token
@@ -142,11 +145,13 @@ jobs:
         run: npm publish ./dist/npm-copilot --access public --tag latest
 
       - name: Tag the release
+        id: tag
         if: env.PUBLISH == 'true'
         shell: bash
         run: |
           git tag "v${VERSION}"
           git push origin "v${VERSION}"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
 
       # The launcher (`howlness`, packages/launcher) is versioned by hand: it publishes only when the version in its
       # package.json is not on npm yet, so most runs skip this step. Bump that version to release a new launcher.
@@ -161,3 +166,31 @@ jobs:
           else
             npm publish ./packages/launcher --access public --tag latest
           fi
+
+  # The GitHub release of the version just published: notes written by DeepSeek from the commits since the last release
+  # (scripts/release-notes.mjs), published on their own with no approval gate. Without the DEEPSEEK_API_KEY secret, or
+  # when the call fails, the script falls back to a grouped commit list: a release is never blocked by its notes.
+  # Skipped when publish did not run or PUBLISH is off (the tag output is empty).
+  release-notes:
+    name: release notes
+    needs: [publish]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.publish.outputs.tag != ''
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the GitHub release of the tag publish pushed
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Write the release notes and publish the GitHub release
+        shell: bash
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          RELEASE_NOTES_MODEL: ${{ vars.RELEASE_NOTES_MODEL }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-notes.mjs --tag "${{ needs.publish.outputs.tag }}" --publish

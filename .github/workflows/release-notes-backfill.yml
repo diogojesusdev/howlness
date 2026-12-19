@@ -1,0 +1,60 @@
+# Writes the AI release notes for the release tags that have no GitHub release yet (the tags from before the
+# release-notes job existed). Manual on purpose: Actions -> release-notes-backfill -> Run workflow. Safe to run again:
+# a tag that already has a release is skipped unless "force" is ticked. Same script and secret as release.yml.
+name: release-notes-backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'First tag to cover (vX.Y.Z); leave empty for the oldest'
+        required: false
+        default: ''
+      to:
+        description: 'Last tag to cover (vX.Y.Z); leave empty for the newest'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Print the notes in the log; create or update nothing'
+        type: boolean
+        required: false
+        default: false
+      force:
+        description: 'Rewrite releases that already have notes'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  backfill:
+    name: backfill release notes
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Write the missing release notes and publish the releases
+        shell: bash
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          RELEASE_NOTES_MODEL: ${{ vars.RELEASE_NOTES_MODEL }}
+          GH_TOKEN: ${{ github.token }}
+          INPUT_FROM: ${{ inputs.from }}
+          INPUT_TO: ${{ inputs.to }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          args=(--backfill --publish)
+          if [ -n "$INPUT_FROM" ]; then args+=(--from "$INPUT_FROM"); fi
+          if [ -n "$INPUT_TO" ]; then args+=(--to "$INPUT_TO"); fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$INPUT_FORCE" = "true" ]; then args+=(--force); fi
+          node scripts/release-notes.mjs "${args[@]}"
