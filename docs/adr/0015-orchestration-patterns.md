@@ -34,13 +34,16 @@ ignore them or spawn several agents without asking.
 - **The card's explanation is deterministic**: the reply shows a compact card with the catalog title and summary and
   the agent's own reason; the full explanation (what, fits, avoid/cost, how) comes only from the catalog, in the app's
   tooltip on hover or keyboard focus (no native `title`, no model-written explanation).
-- **Later phases (agreed direction, not built yet)** add native executors on top of this consent and advice layer:
+- **Later phases (agreed direction, not built yet)** land on top of this consent and advice layer:
   - *council of models*: models from different families propose, vote anonymously, a coordinator synthesises, the
     user approves the outcome;
   - *best-of-N*: an automated eval picks a unique winner, which is applied automatically, the losers discarded, with
     guards for ties, failures and errors;
   - *parallel lanes*: independent lanes with isolated worktrees;
-  - *verbatim instructions*: the user's exact words carried automatically by delegated prompts;
+  - *verbatim instructions*: **instruction-based, not an automatic engine injection** of the user's last message.
+    Phase 4 updates the Workspace Master / Change Master prompt (the shared `WORKSPACE_MASTER_PROMPT`), the ordinary
+    session prompts and the delegation tool descriptions (`task`, `start_session`, `message_session`) to instruct
+    agents to include the relevant user request(s) verbatim, quoted and attributed, alongside their own brief;
   - *super-team loop*: the composition of council → builder + verifier → specialist reviewers as one flow.
 
 ## Why / alternatives considered
@@ -65,5 +68,8 @@ a model thought it fit (no consent, against the coordination tax); a separate UI
 - Copilot sessions reach the skill through `list_capabilities` (which now shows every skill's path) and the shared
   pointer; the builtin skill is not auto-loaded into the Copilot CLI's own skill list (a documented gap, not a
   blocker).
+- The verbatim hand-off is instruction-based: the skill already tells an agent to quote the user's own words when it
+  delegates, and later prompts and tool descriptions make that systematic; the engine never injects the user's last
+  message into a delegated prompt on its own.
 - A later native executor supersedes this ADR or adds a new one for its own approval, winner and merge rules; the
   advise-and-consent rule here (never auto-spawn multi-agent work) stays.
