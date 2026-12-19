@@ -621,15 +621,17 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         + 'Use it for independent exploration or implementation work that would otherwise flood this conversation. '
         + (agentList ? `Choose the agent with \`preset\`: ${agentList}. ` : 'Choose the agent with `preset`. ')
         + 'A sub-agent that needs a decision asks you with ask_user when it runs in the background; one that runs inside this turn asks the user instead, so give it everything it needs and expect a written result. '
+        + 'The sub-agent does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. '
         + 'Several task calls in one message run in parallel (up to 3 at a time); `model` and `effort` pick what it runs on '
         + '(list_sessions prints the choices), and `background: true` returns at once: the result then arrives as your next message.',
       promptSnippet: 'task: delegate a self-contained job to a sub-agent session and get its result (parallel when called several times in one message).',
       promptGuidelines: [
         'Independent pieces of work go out as several task calls in the same message, so they run in parallel.',
         'Use a cheaper model or a lower effort for reading and searching; keep the strong model for design and verification.',
+        'Include the user\'s relevant request(s) verbatim and attributed (e.g. The user asked, verbatim: "…") in the task, never only a paraphrase, and name files, quotes or attachments the sub-agent cannot see.',
       ],
       parameters: schema({
-        task: { type: 'string', description: 'Full instructions for the sub-agent: goal, context, files, constraints, definition of done.' },
+        task: { type: 'string', description: 'Full instructions for the sub-agent: goal, context, files, constraints, definition of done; include the user\'s relevant request(s) verbatim and attributed, and name files/quotes/attachments it cannot see.' },
         name: { type: 'string', description: 'Short name shown on the sub-agent card.' },
         preset: { type: 'string', description: `Persona id for the sub-agent (default: explorer)${agentList ? `. Available: ${agentList}` : ''}.` },
         read_only: { type: 'boolean', description: 'Give the sub-agent read-only tools.' },
@@ -1368,7 +1370,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           'Start a new session in this repo/folder that works in the background on its own, and return its id without '
           + 'waiting for it. Choose the agent with `preset` and the extra skills with `skills`; list_sessions shows what '
           + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
-          + 'constraints and definition of done. Use task instead when you need the result inside this turn. '
+          + 'constraints and definition of done. The new session does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. Use task instead when you need the result inside this turn. '
           + 'You can also pick its `model`, `effort`, `mode` and `backend` (list_sessions prints the valid values). '
           + (coordinator
             ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message. '
@@ -1382,9 +1384,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           'Never invent preset, skill, model, effort or mode names: list_sessions returns the ones this scope offers.',
           'Pick a preset that can do the job: list_sessions and your state say what each one cannot do. '
             + 'Never give a session work its preset refuses; start one that can.',
+          'Include the user\'s relevant request(s) verbatim and attributed (e.g. The user asked, verbatim: "…") in the prompt, never only a paraphrase, and name files, quotes or attachments the new session cannot see.',
         ],
         parameters: schema({
-          prompt: { type: 'string', description: 'Full instructions for the new session.' },
+          prompt: { type: 'string', description: 'Full instructions for the new session; include the user\'s relevant request(s) verbatim and attributed, and name files/quotes/attachments it cannot see.' },
           title: { type: 'string', description: `Short name for the session card (up to ${SESSION_NAME_MAX} characters) that says what it is for.` },
           preset: { type: 'string', description: 'Preset id for the new session (developer, explorer, code-reviewer…).' },
           skills: { type: 'array', items: { type: 'string' }, description: 'Skill names the new session should load.' },
@@ -1432,7 +1435,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'returns immediately and does not wait for an answer. Never for a session that waits for the user\'s answer, and never '
           + 'to answer a question for the user. An idle target starts a turn; a running PI target takes the message at its next '
           + 'supported model boundary. A running Copilot target receives it privately for after its active prompt, without interruption. '
-          + 'The other session does not see your conversation: write the whole request. '
+          + 'The other session does not see your conversation: write the whole request, including the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. '
           + (coordinator
             ? 'Then end your turn: when that session finishes, its last message arrives as the next message. '
             : 'For its answer: notify_me (it arrives as your next message after you end your turn) or wait_for_session (block here). ')
@@ -1440,7 +1443,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         promptSnippet: 'message_session: privately hand work or context to another session (any scope; asynchronous, earliest safe delivery).',
         parameters: schema({
           session_id: { type: 'string', description: 'The id of the session, or its link (howlness://session/<id>).' },
-          text: { type: 'string', description: 'The whole request, as the user would write it.' },
+          text: { type: 'string', description: 'The whole request: the user\'s relevant request(s) verbatim and attributed, plus your framing and any files, quotes or attachments it cannot see.' },
           notify_me: { type: 'boolean', description: `Hear when it ends its next turn: its last message arrives as your next message${coordinator ? ' (always on for Workspace Masters)' : ''}.` },
           immediate: { type: 'boolean', description: 'Deprecated; messages already take the earliest safe delivery path.' },
         }, ['session_id', 'text']),
@@ -1513,7 +1516,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           promptSnippet: 'message_change_master: hand work on one change to its Change Master (the reply comes back).',
           parameters: schema({
             change: { type: 'string', description: 'The name of the change (openspec_status with change "*" lists them).' },
-            text: { type: 'string', description: 'The whole request, as the user would write it.' },
+            text: { type: 'string', description: 'The whole request: the user\'s relevant request(s) verbatim and attributed, plus your framing and any files, quotes or attachments it cannot see.' },
           }, ['change', 'text']),
           async execute(_callId: string, params: any) {
             const change = String(params.change ?? '').trim();
@@ -1539,7 +1542,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             + 'see your conversation: write the whole request, and name your change.',
           promptSnippet: 'message_workspace_master: hand work outside your change to the Workspace Master.',
           parameters: schema({
-            text: { type: 'string', description: 'The whole request, as the user would write it.' },
+            text: { type: 'string', description: 'The whole request: the user\'s relevant request(s) verbatim and attributed, plus your framing and any files, quotes or attachments it cannot see.' },
           }, ['text']),
           async execute(_callId: string, params: any) {
             return handOff(

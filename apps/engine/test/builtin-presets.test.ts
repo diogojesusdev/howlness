@@ -25,6 +25,12 @@ describe('built-in presets', () => {
     expect(prompt).toContain('stands on its own');
     expect(prompt).toContain('definition of done');
     expect(prompt).toContain('End your turn');
+    // Phase 4: the brief carries the user's words verbatim, quoted and attributed, plus the parent's instruction and
+    // any attachments/references the worker cannot see; the same rule covers every delegation tool.
+    for (const phrase of ['verbatim', 'quoted and attributed', 'not a paraphrase', 'parent session', 'attachments', 'file references', 'message_session', 'start_session', 'task']) {
+      expect(prompt, phrase).toContain(phrase);
+    }
+    expect(prompt).toContain('The same rule applies to the briefs you write for start_session and the messages you send with message_session or task');
     // The rules it already had.
     for (const rule of ['at most 3 sessions', 'Rename'.toLowerCase(), 'link_sessions', 'howlness:', 'NO_REPLY']) expect(prompt.toLowerCase()).toContain(rule.toLowerCase());
     // It never tells the session to make the change itself.

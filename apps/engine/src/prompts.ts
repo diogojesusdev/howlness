@@ -30,7 +30,7 @@ export const SOLO_GUIDANCE = 'Do the work in this session: implement and verify 
 
 /** Shared by every backend, like the other harness guidance: before non-trivial work, consult the patterns skill. */
 export const ORCHESTRATION_GUIDANCE = 'Before non-trivial design, delegation, verification or review work, consult the orchestration-patterns skill: '
-  + 'it lists seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop), when each fits and how to run it with today\'s tools. '
+  + 'it lists seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop), when each fits and how to run it today (five have a native run_approach executor, verbatim-instructions is an instruction rule, and super-team-loop composes the native executors). '
   + 'Use a fitting pattern on your own judgement: announce it with a howl-approach block and go ahead; ask the user only when the choice is genuinely theirs, you do not know their preference, or the cost is significant. Default to a single thread.';
 
 export const RICH_GUIDANCE = [

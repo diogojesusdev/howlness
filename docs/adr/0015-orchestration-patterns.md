@@ -39,7 +39,9 @@ ignore them or spawn several agents without telling the user what it was doing o
   the agent's own reason; the full explanation (what, fits, avoid/cost, how) comes only from the catalog, in the app's
   tooltip on hover or keyboard focus (no native `title`, no model-written explanation).
 - **Later phases (agreed direction, not built yet)** land on top of this announce-and-run layer (phase 2 built
-  builder-verifier, council-of-models, specialist-reviewers and run cards: see [`ADR-0017`](0017-orchestration-run-cards.md)):
+  builder-verifier, council-of-models, specialist-reviewers and run cards: see [`ADR-0017`](0017-orchestration-run-cards.md);
+  phase 3 built best-of-n and parallel-lanes: see [`ADR-0018`](0018-worktree-orchestration-executors.md); phase 4 built
+  the instruction-based verbatim hand-off and the super-team composition recipe: see [`ADR-0019`](0019-verbatim-handoff-and-super-team-loop.md)):
   - *council of models*: models from different families propose, vote anonymously, a coordinator synthesises, the
     user approves the outcome;
   - *best-of-N*: an automated eval picks a unique winner, which is applied automatically, the losers discarded, with

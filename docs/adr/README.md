@@ -41,6 +41,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0015](0015-orchestration-patterns.md) | Teach seven orchestration patterns from one catalog; agents choose and announce them, native executors come later | Accepted | 2026-12-19 |
 | [0017](0017-orchestration-run-cards.md) | A native `run_approach` executor and live run cards for builder-verifier, council-of-models and specialist-reviewers | Accepted | 2026-12-19 |
 | [0018](0018-worktree-orchestration-executors.md) | Worktree-backed `run_approach` executors (best-of-n, parallel-lanes) with apply-as-uncommitted and guard-kept worktrees | Accepted | 2026-12-19 |
+| [0019](0019-verbatim-handoff-and-super-team-loop.md) | Verbatim hand-off lives in prompts and tool descriptions; the super-team loop is a composition over native executors | Accepted | 2026-12-19 |
 
 ### Security & secrets
 

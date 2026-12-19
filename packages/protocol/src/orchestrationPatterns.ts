@@ -3,9 +3,11 @@
  * orchestration-patterns research the feature is based on. This catalog is the one source of truth, read by the
  * built-in `orchestration-patterns` skill (engine) and by the `howl-approach` rich block (desktop), so what an agent
  * is taught and what the card explains to the user can never drift. See `docs/adr/0015-orchestration-patterns.md` and
- * `docs/adr/0017-orchestration-run-cards.md` and `docs/adr/0018-worktree-orchestration-executors.md`: agents choose
- * and announce a pattern, five of them have a native `run_approach` executor today (three single-session patterns and
- * the two worktree-backed ones), and the rest run with today's tools until later phases add their executors.
+ * `docs/adr/0017-orchestration-run-cards.md`, `docs/adr/0018-worktree-orchestration-executors.md` and
+ * `docs/adr/0019-verbatim-handoff-and-super-team-loop.md`: agents choose and announce a pattern; five have a native
+ * `run_approach` executor today (three single-session patterns and the two worktree-backed ones), `verbatim-instructions`
+ * is an instruction rule carried by the prompts and delegation tool descriptions, and `super-team-loop` is the
+ * agent's composition recipe over the native executors.
  */
 
 export type OrchestrationPatternId =
@@ -97,7 +99,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'A coordinator hands the user\'s exact words to whoever does the work, not a paraphrase of them.',
     fits: 'Every delegation whose wording carries constraints, scope boundaries, tone or acceptance criteria, especially multi-step hand-offs.',
     avoid: 'Nothing to avoid: this is how to delegate, not a reason to add agents. Keep the prompt tight, but never replace the user\'s requirements with your summary.',
-    how: 'Quote the relevant user request(s) verbatim, quoted and attributed, in the `task`, `start_session` or `message_session` prompt, then say which part the delegate owns and what done means; do not rewrite requirements into your own assumptions.',
+    how: 'Apply this as an instruction rule in every brief or message that delegates work — `task`, `start_session`, `message_session`, and a session\'s own brief to a sub-agent — not an automatic engine injection. Quote the relevant user request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…") alongside your framing: the brief still stands on its own (goal, context, files, constraints, definition of done) and the quote preserves the user\'s exact requirements. Choose the relevant request(s); when a lead works from an instruction its parent session gave it, pass that instruction verbatim too; when the message carried quotes, attachments or file references the worker cannot see, name those files and quotes explicitly next to the exact words. Never replace the user\'s requirements with your own paraphrase.',
   },
   {
     id: 'super-team-loop',
@@ -105,7 +107,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'A full loop for big work: a council decides the design, a builder and verifier implement and check it, specialist reviewers review it, and the team loops until clean.',
     fits: 'Large or high-stakes changes where both the design and the quality bar justify a full team.',
     avoid: 'Small or simple tasks: this composes every other pattern, so it costs the most time, tokens and context, and it is not for sequential fixes one agent can do.',
-    how: 'Partly native today: run `council-of-models`, `best-of-n`, `parallel-lanes`, `builder-verifier` (with a `task`) and `specialist-reviewers` through `run_approach`; build in this session or a `start_session` worktree and repeat until clean. A native super-team loop comes in a later phase. It spawns several agents and worktrees, a significant spend: state the plan and cost in the approach block and ask the user before spawning the team.',
+    how: 'Run it as the agent\'s composition over the native `run_approach` executors, not a separate tool: announce `super-team-loop` with a howl-approach block and, because it spawns a team and several runs, ask the user first and state the plan and cost. Then: (1) `council-of-models` on the design question through `run_approach`; synthesise the chosen design in this session. (2) Build it with `builder-verifier` (give it a `task` in this session\'s working tree) or `best-of-n` when a deterministic `eval` fits the task (clean git base; the winner is applied uncommitted). (3) `specialist-reviewers` on the result through `run_approach`. (4) Loop back with a fix round (another `builder-verifier` task or `best-of-n`) and re-verify/re-review until the verifier verdict is APPROVE and reviewers report no blocking (high-severity) findings; stop at your cost/round cap and report what remains. It composes several native runs and agents (possibly worktrees), so it is the most expensive pattern.',
   },
 ];
 

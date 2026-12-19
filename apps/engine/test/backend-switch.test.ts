@@ -348,6 +348,13 @@ describe('moving a lead to the other backend', () => {
     ]));
     expect(workspaceMasterTools).not.toContain('ask_user');
     expect(host.copilotMcpTools('s2').tools().map((tool) => tool.name)).toEqual(expect.arrayContaining(['start_session', 'message_session']));
+    // The Copilot MCP bridge reuses the engine's own tool descriptions, so it carries the verbatim hand-off rule too.
+    for (const name of ['start_session', 'message_session']) {
+      const description = host.copilotMcpTools('s1').tools().find((tool) => tool.name === name)?.description ?? '';
+      expect(description, name).toContain('verbatim');
+      expect(description, name).toContain('quoted and attributed');
+      expect(description, name).toContain('cannot see');
+    }
     await host.dispose();
   });
 });

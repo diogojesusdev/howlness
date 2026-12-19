@@ -44,6 +44,22 @@ const outputOf = (result: unknown): string => {
 };
 
 describe('session tools', () => {
+  it('tells every delegation tool to quote the user\'s request verbatim, attributed, with unseen files named', () => {
+    const tools = createCustomTools(makeHost(makeBridge()));
+    for (const name of ['task', 'start_session', 'message_session'] as const) {
+      const description = findTool(tools, name).description;
+      for (const phrase of ['does not see', 'verbatim', 'quoted and attributed', 'never just a paraphrase', 'attachments']) {
+        expect(description, `${name}: ${phrase}`).toContain(phrase);
+      }
+      expect(description).toContain('The user asked, verbatim: "…"');
+    }
+    // The whole-request field descriptions carry the same rule.
+    expect(findTool(tools, 'task').parameters.properties.task.description).toContain('verbatim');
+    expect(findTool(tools, 'start_session').parameters.properties.prompt.description).toContain('verbatim');
+    expect(findTool(tools, 'message_session').parameters.properties.text.description).toContain('verbatim');
+    expect(findTool(tools, 'message_session').parameters.properties.text.description).toContain('cannot see');
+  });
+
   it('runs ask_user alone, so the other tool calls of the message cannot carry on past an open question', () => {
     expect(findTool(createCustomTools(makeHost()), 'ask_user').executionMode).toBe('sequential');
   });

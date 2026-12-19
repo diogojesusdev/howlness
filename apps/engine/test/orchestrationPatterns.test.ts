@@ -35,6 +35,41 @@ describe('orchestration-patterns built-in skill', () => {
       expect(content).toContain(pattern.how);
     }
   });
+
+  it('teaches the final verbatim hand-off rule and the super-team composition recipe with no later-phase leftovers', () => {
+    const content = orchestrationPatternsSkill();
+    const verbatim = ORCHESTRATION_PATTERNS.find((pattern) => pattern.id === 'verbatim-instructions')!;
+    expect(verbatim.how).toContain('instruction rule');
+    expect(verbatim.how).toContain('not an automatic engine injection');
+    expect(verbatim.how).toContain('quoted and attributed');
+    expect(verbatim.how).toContain('The brief still stands on its own'.toLowerCase());
+    expect(verbatim.how).toContain('parent session');
+    expect(verbatim.how).toContain('attachments');
+    expect(verbatim.how).toContain('paraphrase');
+    const superTeam = ORCHESTRATION_PATTERNS.find((pattern) => pattern.id === 'super-team-loop')!;
+    expect(superTeam.how).toContain('composition over the native');
+    for (const stage of ['council-of-models', 'builder-verifier', 'best-of-n', 'specialist-reviewers']) {
+      expect(superTeam.how, stage).toContain(stage);
+    }
+    expect(superTeam.how).toContain('ask the user first');
+    expect(superTeam.how).toContain('APPROVE');
+    expect(superTeam.how).toMatch(/no blocking/i);
+    expect(superTeam.how).toContain('most expensive pattern');
+    for (const pattern of ORCHESTRATION_PATTERNS) {
+      expect(pattern.how, pattern.id).not.toMatch(/later phase/i);
+      expect(pattern.how, pattern.id).not.toMatch(/today's tools/i);
+    }
+    expect(content).not.toMatch(/later phase/i);
+    expect(content).not.toMatch(/still use today's tools/i);
+    expect(content).not.toMatch(/still run with your existing tools/i);
+    expect(content).toContain('verbatim-instructions` is an instruction rule');
+    expect(content).toContain('super-team-loop` is the agent\'s composition recipe');
+    expect(content).toContain('The user asked, verbatim: "…"');
+    const skill = BUILTIN_SKILLS.find((entry) => entry.name === 'orchestration-patterns')!;
+    expect(skill.description).toContain('instruction rule');
+    expect(skill.description).toContain('composition recipe');
+    expect(skill.description).not.toMatch(/still use today/i);
+  });
 });
 
 describe('the shared prompt pointer', () => {
@@ -49,6 +84,8 @@ describe('the shared prompt pointer', () => {
     }
     expect(ORCHESTRATION_GUIDANCE).not.toMatch(/never spawn|without their yes/i);
     expect(ORCHESTRATION_GUIDANCE).not.toContain('ask_user');
+    expect(ORCHESTRATION_GUIDANCE).toContain('run_approach');
+    expect(ORCHESTRATION_GUIDANCE).not.toContain("today's tools");
   });
 
   it('names the howl-approach block and its ids in the rich-block guidance', () => {

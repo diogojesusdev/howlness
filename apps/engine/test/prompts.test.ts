@@ -25,6 +25,17 @@ describe('binding repo instructions', () => {
     }
     expect(BUILTIN_PRESETS.find((preset) => preset.id === 'developer')?.systemPromptAppend).toContain('Sessions run in parallel');
   });
+
+  it('tells default and developer sessions to pass the user\'s words verbatim, attributed and with unseen files named', () => {
+    for (const id of ['default', 'developer']) {
+      const prompt = BUILTIN_PRESETS.find((preset) => preset.id === id)?.systemPromptAppend ?? '';
+      for (const phrase of ['task', 'start_session', 'message_session', 'verbatim', 'attributed', 'never just a paraphrase', 'attachments']) {
+        expect(prompt, `${id}: ${phrase}`).toContain(phrase);
+      }
+      expect(prompt).toContain('The user asked, verbatim: "…"');
+      expect(prompt).toContain('cannot see');
+    }
+  });
 });
 
 describe('harnessSections', () => {
