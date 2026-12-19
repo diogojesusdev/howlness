@@ -135,21 +135,35 @@ export function listFiles(root: string, limit = MAX_INDEX_FILES): { files: strin
 }
 
 const MAX_SEARCH_VISITS = 20_000;
+/** How long a folder's file list is reused by `searchFiles`: the reference menu searches on every keystroke. */
+const SEARCH_INDEX_TTL_MS = 3000;
+const MAX_SEARCH_INDEX = 20_000;
 
-/**
- * Paths matching `query` (case-insensitive), for the Artifacts filter. Skips the
- * same generated folders as `listTree`, never descends into hidden folders (tool
- * state such as .git, .dev-data or a worktree store) and stops after `limit`
- * hits, so a broad query cannot walk an entire checkout.
- */
-export function searchFiles(root: string, query: string, limit = 200): FileEntry[] {
-  const needle = query.trim().toLowerCase();
-  const found: FileEntry[] = [];
-  if (!needle) return found;
+interface SearchEntry {
+  path: string;
+  name: string;
+  dir: boolean;
+  lower: string;
+}
+
+const searchIndexes = new Map<string, { at: number; entries: SearchEntry[] }>();
+
+/** Drop the cached file list of one folder (or every folder): a file written through the app is found at once. */
+export function invalidateSearchFiles(root?: string): void {
+  if (root === undefined) searchIndexes.clear();
+  else searchIndexes.delete(path.resolve(root));
+}
+
+/** Every entry under `root` in the order the search visits it, walked once and reused for SEARCH_INDEX_TTL_MS. */
+function searchIndex(root: string): SearchEntry[] {
+  const key = path.resolve(root);
+  const now = Date.now();
+  const cached = searchIndexes.get(key);
+  if (cached && now - cached.at < SEARCH_INDEX_TTL_MS) return cached.entries;
+  const entries: SearchEntry[] = [];
   let visited = 0;
-
   const walk = (dir: string, prefix: string): void => {
-    if (found.length >= limit || visited > MAX_SEARCH_VISITS) return;
+    if (visited > MAX_SEARCH_VISITS || entries.length >= MAX_SEARCH_INDEX) return;
     let names: fs.Dirent[] = [];
     try {
       names = fs.readdirSync(dir, { withFileTypes: true });
@@ -161,25 +175,54 @@ export function searchFiles(root: string, query: string, limit = 200): FileEntry
       if (IGNORED.has(entry.name)) continue;
       visited += 1;
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (entry.name.startsWith('.')) continue;
-        if (rel.toLowerCase().includes(needle)) found.push({ path: rel, name: entry.name, dir: true, size: 0 });
-        walk(full, rel);
-      } else if (entry.isFile() && rel.toLowerCase().includes(needle)) {
-        let size = 0;
-        try {
-          size = fs.statSync(full).size;
-        } catch {
-          size = 0;
-        }
-        found.push({ path: rel, name: entry.name, dir: false, size });
+        entries.push({ path: rel, name: entry.name, dir: true, lower: rel.toLowerCase() });
+        walk(path.join(dir, entry.name), rel);
+      } else if (entry.isFile()) {
+        entries.push({ path: rel, name: entry.name, dir: false, lower: rel.toLowerCase() });
       }
-      if (found.length >= limit || visited > MAX_SEARCH_VISITS) return;
+      if (visited > MAX_SEARCH_VISITS || entries.length >= MAX_SEARCH_INDEX) return;
     }
   };
-
   walk(safeJoin(root, ''), '');
+  searchIndexes.set(key, { at: now, entries });
+  if (searchIndexes.size > 32) {
+    const stale = [...searchIndexes.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, searchIndexes.size - 32);
+    for (const [old] of stale) searchIndexes.delete(old);
+  }
+  return entries;
+}
+
+/**
+ * Paths matching `query` (case-insensitive), for the Artifacts filter and the reference menu. Skips the same
+ * generated folders as `listTree`, never descends into hidden folders (tool state such as .git, .dev-data or a
+ * worktree store) and stops after `limit` hits, so a broad query cannot walk an entire checkout. The walk itself is
+ * cached per folder for a few seconds: typing `/src/...` in the menu filters the cached list instead of walking the
+ * checkout on every keystroke.
+ */
+export function searchFiles(root: string, query: string, limit = 200): FileEntry[] {
+  const needle = query.trim().toLowerCase();
+  const found: FileEntry[] = [];
+  if (!needle) return found;
+  // Paths come from the walk under the (already safe-joined) root, so matching entries are joined directly: the
+  // per-match safeJoin realpath checks are two filesystem round-trips each and the menu asks for a batch on every key.
+  const base = path.resolve(root);
+  for (const entry of searchIndex(root)) {
+    if (!entry.lower.includes(needle)) continue;
+    if (entry.dir) {
+      found.push({ path: entry.path, name: entry.name, dir: true, size: 0 });
+    } else {
+      let size = 0;
+      try {
+        size = fs.statSync(path.join(base, entry.path)).size;
+      } catch {
+        size = 0;
+      }
+      found.push({ path: entry.path, name: entry.name, dir: false, size });
+    }
+    if (found.length >= limit) break;
+  }
   return found;
 }
 
@@ -270,6 +313,7 @@ export function writeTextFile(root: string, relative: string, content: string, g
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content, 'utf8');
+  invalidateSearchFiles(root);
   return { etag: etagOf(Buffer.from(content, 'utf8')) };
 }
 

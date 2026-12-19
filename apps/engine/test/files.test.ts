@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { listFiles, listTree, readTextFile, referencedFile, safeJoin, writeTextFile } from '../src/files.js';
+import { listFiles, listTree, readTextFile, referencedFile, safeJoin, searchFiles, writeTextFile } from '../src/files.js';
 import { tempDir } from './helpers/tmp.js';
 
 let dir = '';
@@ -97,6 +97,18 @@ describe('files', () => {
     expect(read.content).toContain('export const a = 1');
     writeTextFile(dir, 'src/new.ts', 'hello\n');
     expect(fs.readFileSync(path.join(dir, 'src', 'new.ts'), 'utf8')).toBe('hello\n');
+  });
+
+  it('finds paths by query from a cached walk, and a write through the app is seen at once', () => {
+    writeTextFile(dir, 'src/feature.ts', 'export const f = 1;\n');
+    expect(searchFiles(dir, 'feature').map((entry) => entry.path)).toEqual(['src/feature.ts']);
+    // The walk is cached for a few seconds: a file dropped on disk behind the app's back waits for the cache.
+    fs.writeFileSync(path.join(dir, 'src', 'feature-late.ts'), 'late\n');
+    expect(searchFiles(dir, 'feature').map((entry) => entry.path)).toEqual(['src/feature.ts']);
+    // A write through the engine drops the cache, so the next search sees the new file.
+    writeTextFile(dir, 'src/feature-app.ts', 'app\n');
+    expect(searchFiles(dir, 'feature').map((entry) => entry.path).sort()).toEqual(['src/feature-app.ts', 'src/feature-late.ts', 'src/feature.ts']);
+    expect(searchFiles(dir, '').length).toBe(0);
   });
 
   it('detects binary content', () => {

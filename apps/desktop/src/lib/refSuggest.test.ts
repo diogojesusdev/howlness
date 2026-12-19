@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttachmentRef, RefCandidate } from '@howlness/protocol';
-import { attachmentCandidates, bestIndex, orderCandidates, quietCandidates } from './refSuggest';
+
+const get = vi.hoisted(() => vi.fn());
+vi.mock('./api', () => ({ api: { get } }));
+
+import { attachmentCandidates, bestIndex, clearCandidateCache, loadCandidates, orderCandidates, quietCandidates } from './refSuggest';
 
 const c = (group: RefCandidate['group'], kind: RefCandidate['ref']['kind'], id: string, label = id): RefCandidate => ({ group, ref: { kind, id }, label });
 
@@ -66,5 +70,56 @@ describe('bestIndex', () => {
     ];
     expect(bestIndex(rows, 'READ')).toBe(1);
     expect(bestIndex(rows, '')).toBe(0);
+  });
+});
+
+describe('engine answer cache', () => {
+  const request = { scopeId: 'f-1', sessionId: 's-1', query: 'com', attachments: [] };
+  const answer = (rows: RefCandidate[]) => ({ candidates: rows });
+  beforeEach(() => {
+    get.mockReset();
+    clearCandidateCache();
+  });
+
+  it('asks the engine once for the same query and reuses the answer across keystrokes that come back to it', async () => {
+    get.mockResolvedValue(answer([c('files', 'file', 'src/composer.ts', 'composer.ts')]));
+    const first = await loadCandidates(request);
+    const second = await loadCandidates({ ...request, query: 'com' });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0]![0]).toContain('/api/refs/suggest?');
+    expect(get.mock.calls[0]![0]).toContain('q=com');
+    expect(second).toEqual(first);
+    await loadCandidates({ ...request, query: 'change' });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one request between two callers asking the same query at once', async () => {
+    let release: (value: unknown) => void = () => {};
+    get.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+    const a = loadCandidates(request);
+    const b = loadCandidates({ ...request });
+    expect(get).toHaveBeenCalledTimes(1);
+    release(answer([c('files', 'file', 'src/composer.ts', 'composer.ts')]));
+    await expect(Promise.all([a, b])).resolves.toHaveLength(2);
+  });
+
+  it('does not cache a failed request, so the next keystroke tries again', async () => {
+    get.mockRejectedValueOnce(new Error('engine offline'));
+    await expect(loadCandidates(request)).rejects.toThrow('engine offline');
+    get.mockResolvedValueOnce(answer([c('files', 'file', 'src/composer.ts', 'composer.ts')]));
+    await expect(loadCandidates(request)).resolves.toHaveLength(1);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the page attachments in the key and merges the current ones even from a cached answer', async () => {
+    const shot = { id: 'a1', name: 'login.png', kind: 'image', mime: 'image/png', size: 1, number: 1 } as AttachmentRef;
+    get.mockResolvedValue(answer([c('files', 'file', 'src/login.ts', 'login.ts')]));
+    await loadCandidates({ ...request, query: '', attachments: [] });
+    await loadCandidates({ ...request, query: '', attachments: [shot] });
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get.mock.calls[1]![0]).toContain('att=image');
+    const again = await loadCandidates({ ...request, query: '', attachments: [shot] });
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(again.map((row) => row.ref.kind)).toEqual(expect.arrayContaining(['file', 'att']));
   });
 });

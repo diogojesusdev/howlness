@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseTaskItems } from './features/openspec/parse.js';
 import { searchFiles } from './files.js';
-import { commitInfo, detectDefaultBranchCached, listBranches, recentCommits, repoStatus } from './git.js';
+import { commitInfo, detectDefaultBranchCached, headBranchSync, listBranches, recentCommits, repoStatus } from './git.js';
 import type { RefSources } from './references.js';
 
 type Own = Pick<RefSources, 'attachments' | 'sessions' | 'session' | 'workspaces' | 'artifacts' | 'agents' | 'skills' | 'models' | 'hooks'>;
@@ -22,6 +22,31 @@ function dirs(folder: string): string[] {
 /** The step number a tasks.md line starts with (`10.3`), or its line number when it has none. */
 const stepId = (item: { text: string; line: number }): string => /^(?:\*\*|__)?(\d+(?:\.\d+)*)\.?(?=\s|\*|_|:|\)|$)/.exec(item.text)?.[1] ?? `L${item.line}`;
 
+/**
+ * Short-lived answers for the menu's git lookups: `listBranches` and `recentCommits` each start a git process, and
+the menu asks on every keystroke. The promise is cached, so calls in the same tick share one process. A branch the
+user just switched to (or commits just landed) show up after REF_CACHE_TTL_MS at most. `repoStatus` (the current
+branch and the changed count) already has git.ts's own 2s cache.
+ */
+const REF_CACHE_TTL_MS = 4000;
+const refCache = new Map<string, { at: number; value: Promise<unknown> }>();
+
+function memoRef<T>(key: string, read: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const cached = refCache.get(key);
+  if (cached && now - cached.at < REF_CACHE_TTL_MS) return cached.value as Promise<T>;
+  const value = read();
+  refCache.set(key, { at: now, value });
+  value.catch(() => {
+    if (refCache.get(key)?.value === value) refCache.delete(key);
+  });
+  if (refCache.size > 64) {
+    const stale = [...refCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, refCache.size - 64);
+    for (const [old] of stale) refCache.delete(old);
+  }
+  return value;
+}
+
 export function folderRefSources(cwd: string, own: Own, openspecRoots: string[] = [cwd]): RefSources {
   const root = openspecRoots.find((candidate) => fs.existsSync(path.join(candidate, 'openspec'))) ?? null;
   return {
@@ -35,10 +60,11 @@ export function folderRefSources(cwd: string, own: Own, openspecRoots: string[] 
       }
     },
     git: {
-      branches: () => listBranches(cwd),
-      currentBranch: async () => (await repoStatus(cwd, { defaultBranch: null }).catch(() => null))?.branch ?? null,
+      branches: () => memoRef(`branches\u0000${cwd}`, () => listBranches(cwd)),
+      // Read from .git/HEAD (no git process), the same value repoStatus reports, so a keystroke costs no status spawn.
+      currentBranch: async () => headBranchSync(cwd) ?? null,
       defaultBranch: () => detectDefaultBranchCached(cwd).catch(() => null),
-      commits: (limit) => recentCommits(cwd, limit),
+      commits: (limit) => memoRef(`commits\u0000${cwd}\u0000${limit}`, () => recentCommits(cwd, limit)),
       commit: (hash) => commitInfo(cwd, hash),
       changed: async () => (await repoStatus(cwd, { defaultBranch: null }).catch(() => null))?.changed ?? 0,
     },

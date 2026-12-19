@@ -276,6 +276,44 @@ describe('the reference menu', () => {
     expect(rows.find((item) => item.ref.kind === 'branch')).toMatchObject({ label: 'feat/login', detail: 'current branch' });
   });
 
+  it('asks the scm git lookups together and skips the groups that were narrowed away', async () => {
+    let active = 0;
+    let peak = 0;
+    const slow = async <T>(value: T): Promise<T> => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      active -= 1;
+      return value;
+    };
+    const concurrent = fake('/nowhere', {
+      git: {
+        branches: () => slow(['main']),
+        currentBranch: () => slow('main'),
+        defaultBranch: async () => 'main',
+        commits: () => slow([]),
+        commit: async () => null,
+        changed: async () => 0,
+      },
+    });
+    const rows = await suggestRefs(concurrent, 'ma', { groups: ['scm'] });
+    expect(peak).toBe(3);
+    expect(rows.some((row) => row.ref.kind === 'branch')).toBe(true);
+
+    const untouched = fake('/nowhere', {
+      git: {
+        branches: async () => { throw new Error('git must not be asked'); },
+        currentBranch: async () => { throw new Error('git must not be asked'); },
+        defaultBranch: async () => { throw new Error('git must not be asked'); },
+        commits: async () => { throw new Error('git must not be asked'); },
+        commit: async () => { throw new Error('git must not be asked'); },
+        changed: async () => { throw new Error('git must not be asked'); },
+      },
+    });
+    const files = await suggestRefs(untouched, 'app', { groups: ['files'] });
+    expect(files.map((item) => item.ref.id).sort()).toEqual(['src/app.ts', 'src/apps']);
+  });
+
   it('reads the draft attachments the route passes, capped and tolerant of a name with colons', () => {
     expect(parseDraftAttachments(['image:1:shot.png', 'document::spec:final.pdf', 'nonsense:2:x', 'image:3:', 'text:4:notes.txt'])).toEqual([
       { name: 'shot.png', kind: 'image', number: 1 },

@@ -349,8 +349,8 @@ export async function suggestRefs(sources: RefSources, query: string, options: S
       }
     },
     scm: async () => {
-      const branches = await sources.git.branches();
-      const current = await sources.git.currentBranch();
+      // The three git lookups are independent processes: ask for them together rather than one after the other.
+      const [branches, current, commits] = await Promise.all([sources.git.branches(), sources.git.currentBranch(), sources.git.commits(40)]);
       branches.forEach((name, order) => items.push({
         group: 'scm',
         ref: { kind: 'branch', id: name },
@@ -360,7 +360,6 @@ export async function suggestRefs(sources: RefSources, query: string, options: S
         order,
         ...(name === current ? { current: true } : {}),
       }));
-      const commits = await sources.git.commits(40);
       commits.forEach((commit, order) => items.push({
         group: 'scm',
         ref: { kind: 'commit', id: commit.hash.slice(0, 10) },
@@ -435,8 +434,8 @@ export async function suggestRefs(sources: RefSources, query: string, options: S
       items.push(...[...byNumber.values()].sort((a, b) => Number(a.ref.id) - Number(b.ref.id)));
     },
   };
-  for (const group of REF_GROUPS.map((entry) => entry.id)) {
-    if (want(group)) await parts[group]();
-  }
+  // The wanted groups are independent gathers; the async ones (scm's git processes) run together instead of in
+  // sequence, and a group that was narrowed away does no work at all.
+  await Promise.all(REF_GROUPS.map((entry) => entry.id).filter(want).map((group) => Promise.resolve(parts[group]())));
   return rankCandidates(items, { query, cwd: sources.cwd, attachments }, limit);
 }

@@ -69,9 +69,47 @@ export interface MenuRequest {
 /** The key a row is unique by: a group lists one row per reference. */
 const rowKey = (candidate: RefCandidate): string => `${candidate.group}:${candidate.ref.kind}:${candidate.ref.id}`;
 
+/** How long an engine answer for one query is reused: retyping or backspacing to a query seen a moment ago is instant. */
+const ENGINE_CACHE_TTL_MS = 10_000;
+const ENGINE_CACHE_MAX = 60;
+const engineCache = new Map<string, { at: number; rows: RefCandidate[] }>();
+/** Requests for the same query already on the wire: two callers share the one request instead of starting a second. */
+const engineInflight = new Map<string, Promise<RefCandidate[]>>();
+
+/** Forgets every cached answer (tests, and a full refresh if a caller ever needs one). */
+export function clearCandidateCache(): void {
+  engineCache.clear();
+  engineInflight.clear();
+}
+
+/** The engine request for a menu query: cached for ENGINE_CACHE_TTL_MS, and shared while in flight. A failure is not
+ * cached, so the next keystroke tries again. */
+async function engineCandidates(path: string, key: string): Promise<RefCandidate[]> {
+  const now = Date.now();
+  const cached = engineCache.get(key);
+  if (cached && now - cached.at < ENGINE_CACHE_TTL_MS) return cached.rows;
+  const pending = engineInflight.get(key);
+  if (pending) return pending;
+  const request = api.get<{ candidates: RefCandidate[] }>(path).then((answer) => {
+    engineCache.set(key, { at: Date.now(), rows: answer.candidates });
+    if (engineCache.size > ENGINE_CACHE_MAX) {
+      const stale = [...engineCache.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, engineCache.size - ENGINE_CACHE_MAX);
+      for (const [old] of stale) engineCache.delete(old);
+    }
+    return answer.candidates;
+  });
+  const shared = request.finally(() => {
+    if (engineInflight.get(key) === shared) engineInflight.delete(key);
+  });
+  engineInflight.set(key, shared);
+  return shared;
+}
+
 /**
  * The menu rows for a request: the engine's ranked rows, with the page's own attachment rows where the engine put
  * that block (it lists them itself when the draft carries some; the page knows the current names and numbers).
+ * The engine's answer is cached per query for a few seconds, so the menu filtering as the reader types does not ask
+ * the engine again for a query it just answered.
  */
 export async function loadCandidates(request: MenuRequest): Promise<RefCandidate[]> {
   const wantAttachments = !request.groups || request.groups.includes('attachments');
@@ -81,12 +119,11 @@ export async function loadCandidates(request: MenuRequest): Promise<RefCandidate
     const params = new URLSearchParams({ scope: request.scopeId, q: request.query });
     if (request.sessionId) params.set('session', request.sessionId);
     if (request.groups?.length) params.set('groups', request.groups.join(','));
-    if (withAttachments) {
-      for (const item of request.attachments.slice(0, MAX_ATTACHMENT_CONTEXT)) {
-        params.append('att', `${item.kind}:${item.number ?? ''}:${item.name}`);
-      }
-    }
-    engine = (await api.get<{ candidates: RefCandidate[] }>(`/api/refs/suggest?${params}`)).candidates
+    const atts = withAttachments ? request.attachments.slice(0, MAX_ATTACHMENT_CONTEXT) : [];
+    for (const item of atts) params.append('att', `${item.kind}:${item.number ?? ''}:${item.name}`);
+    // The draft's attachments feed the engine's ranking, so they are part of the key the answer is cached under.
+    const key = [request.scopeId, request.sessionId ?? '', request.groups?.join(',') ?? '*', request.query, atts.map((item) => `${item.kind}:${item.number ?? ''}:${item.name}`).join('|')].join('\u0000');
+    engine = (await engineCandidates(`/api/refs/suggest?${params}`, key))
       .filter((item) => item.group !== 'attachments' || withAttachments);
   }
   const own = withAttachments ? attachmentCandidates(request.attachments, request.query) : [];
