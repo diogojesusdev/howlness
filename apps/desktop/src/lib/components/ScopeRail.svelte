@@ -16,6 +16,7 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
 import SubagentMark from './SubagentMark.svelte';
+import QueuedMark from './QueuedMark.svelte';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import LeadCard from './LeadCard.svelte';
@@ -981,9 +982,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             {/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
-            {#if (session.queued ?? 0) > 0}
-              <span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>
-            {/if}
+            <QueuedMark count={session.queued ?? 0} />
           </span>
           {#if session.openspec && !stage}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
@@ -1039,7 +1038,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {/if}
               {#if info.cost}<span class="ws-credits" title="What this session has cost so far">{info.cost}</span>{/if}
               {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
-              {#if (session.queued ?? 0) > 0}<span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>{/if}
+              <QueuedMark count={session.queued ?? 0} />
             </div>
           {/if}
           {#if !stage && renamingSession === session.id}

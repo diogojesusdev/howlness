@@ -38,7 +38,7 @@
   "components/ScmColumn.svelte": 2,
   "components/ScopeCapabilities.svelte": 10,
   "components/ScopePage.svelte": 10,
-  "components/ScopeRail.svelte": 31,
+  "components/ScopeRail.svelte": 29,
   "components/SearchSelect.svelte": 2,
   "components/SecretsList.svelte": 2,
   "components/SessionArtifacts.svelte": 5,
