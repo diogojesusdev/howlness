@@ -15,7 +15,8 @@ interface OwnVersion {
 
 /**
  * The version this engine ships in: the published payload stamps it into its package.json (the release number), so
- * the nearest howlness package.json above this module wins. A source checkout reads its own and gets 0.1.0.
+ * the nearest howlness package.json above this module wins. A source checkout reads its own workspace package.json
+ * (apps/engine), which holds only a placeholder version rather than a release number.
  */
 function readVersion(): OwnVersion {
   try {
@@ -43,7 +44,7 @@ const own = readVersion();
 export const VERSION = own.version;
 /**
  * True when this engine runs from a source checkout rather than a published payload: its own version is then only the
- * 0.1.0 placeholder, and the page asks GitHub for the latest published release to show a real version.
+ * package placeholder, and the page asks GitHub for the latest published release to show a real version.
  */
 export const DEV_BUILD = !own.packaged;
 

@@ -30,7 +30,7 @@ $effect(() => {
   window.addEventListener('focus', refresh);
   return () => window.removeEventListener('focus', refresh);
 });
-// A source checkout's own version is the 0.1.0 placeholder: show the latest published release instead.
+// A source checkout's own version is only its package.json placeholder: show the latest published release instead.
 $effect(() => {
   if (store.app?.devBuild) void releases.ensureLatest();
 });

@@ -5,8 +5,9 @@ import { store } from './store.svelte';
 
 /**
  * The app's version and its release notes. A published payload knows its own version from the engine; a source checkout
- * only has the 0.1.0 placeholder, so it shows the latest published release's version instead. Opening the dialog reads
- * the notes of the version shown (the latest release on a checkout, the engine's version on a payload).
+ * only has the placeholder version from its own package.json, so it shows the latest published release's version
+ * instead. Opening the dialog reads the notes of the version shown (the latest release on a checkout, the engine's
+ * version on a payload).
  */
 export class ReleasesStore {
   open = $state(false);
