@@ -632,7 +632,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {:else if !overview}
     <p class="ws-faint small cg-pad"><Spinner size={11} /> Reading openspec/…</p>
   {:else if !change}
-    <p class="ws-faint small cg-pad">No change yet. Ask the workspace orchestrator to create one, or use <strong>New change…</strong> in the workspace header above.</p>
+    <p class="ws-faint small cg-pad">No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</p>
   {:else if !detail || !graph}
     {#if watch.error}
       <div class="os-banner err cg-pad" role="alert">{watch.error}</div>

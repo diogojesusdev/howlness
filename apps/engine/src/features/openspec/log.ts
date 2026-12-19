@@ -181,7 +181,7 @@ export class OpenSpecLog {
 
 // ---------- the log of a change ----------
 
-/** Logged questions by step index; a question of no stage (an orchestrator's) goes to `current`. Oldest first. */
+/** Logged questions by step index; a question of no stage (a Workspace Master's) goes to `current`. Oldest first. */
 export function questionsByStep(questions: LoggedQuestion[], stages?: StageDef[], current = 0): Map<number, LoggedQuestion[]> {
   const result = new Map<number, LoggedQuestion[]>();
   for (const question of [...questions].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {

@@ -65,9 +65,9 @@ const INTERNAL_TOOLS = new Set([
   'task',
   'start_session',
   'message_session',
-  // A lead handing work to another lead: the orchestrator to a change master, and a change master to the orchestrator.
+  // A lead handing work to another lead: the Workspace Master to a Change Master, and a Change Master to the Workspace Master.
   'message_change_master',
-  'message_orchestrator',
+  'message_workspace_master',
   'rename_session',
   'archive_sessions',
   // Stopping another session's turn ends howlness's own work on it, not the machine: its files stay.

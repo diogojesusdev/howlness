@@ -61,7 +61,7 @@ let dragSession = $state<{ id: string; scopeId: string } | null>(null);
 let sessionDrop = $state<{ scopeId: string; rootId: string; side: 'before' | 'after' } | null>(null);
 /** A scope being opened or removed, or a session being archived: the answer can be a clone on disk. */
 let busyId = $state<string | null>(null);
-/** The lead whose Clear… dialog is open: only orchestrators and change masters have Clear in the rail menu. */
+/** The lead whose Clear… dialog is open: only Workspace Masters and Change Masters have Clear in the rail menu. */
 let clearTarget = $state<SessionSummary | null>(null);
 const clearRole = $derived(clearTarget ? leadRole(clearTarget) : null);
 const clearLaunched = $derived(clearTarget ? store.sessionIndex.launched(clearTarget) : []);
@@ -175,7 +175,7 @@ const railList = $derived(store.sessionIndex.rail.filter((session) => session.id
  * The sessions under each scope, in the order the user put them in. A session the order does not know
  * yet (a new one, a restored one) goes above them, newest created first; `temporary` runs last. A
  * session that updates never moves: the list is the user's, not the newest first. The leads (the
- * workspace's orchestrator, a change's change master) are cards of their own, never rows here.
+ * workspace's Workspace Master, a change's Change Master) are cards of their own, never rows here.
  */
 const sessionsByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
@@ -218,7 +218,7 @@ const reviewsByScope = $derived.by(() => {
 /**
  * The app's own folder: where the sessions that belong to no repo or folder run. It is a real scope (artifacts,
  * My Notes, memory and terminals are keyed by a scope id) but never a workspace, so it gets no row and no
- * orchestrator — the rail shows its sessions in a section of their own.
+ * Workspace Master — the rail shows its sessions in a section of their own.
  */
 const internalScope = $derived((store.app?.scopes ?? []).find((scope) => scope.internal === true) ?? null);
 
@@ -516,7 +516,7 @@ function clickScope(scope: Scope) {
   void openWorkspace(scope.id);
 }
 
-/** A workspace row opens the workspace's orchestrator (the one its Orchestrator button opens); if that fails, the workspace itself. */
+/** A workspace row opens the workspace's Workspace Master (the one its Workspace Master button opens); if that fails, the workspace itself. */
 async function openWorkspace(id: string) {
   if (store.scopeId === id) {
     if (openingWorkspace && busyId === openingWorkspace.id) busyId = null;
@@ -552,7 +552,7 @@ async function openSession(scopeId: string, session: SessionSummary) {
 
 async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore' | 'delete') {
   menu = null;
-  // The orchestrator and the change masters are permanent: the menu does not offer these, and nothing else may do it either.
+  // The Workspace Master and the Change Masters are permanent: the menu does not offer these, and nothing else may do it either.
   if (kind !== 'restore' && leadRole(session)) return;
   if (kind === 'delete' && !window.confirm(`Delete ${session.title}?`)) return;
   busyId = session.id;
@@ -613,7 +613,7 @@ async function forgetLead(options: { launched: boolean }) {
     await store.forgetSession(target.id);
     if (wasOpen) {
       if (role === 'change master' && change) await openChangeMaster(target.scopeId, change);
-      else await store.openOrchestrator(target.scopeId);
+      else await store.openWorkspaceMaster(target.scopeId);
     }
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
@@ -1147,11 +1147,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       {@const all = sessionsByScope.get(scope.id) ?? []}
       {@const sessions = query.trim() ? all.filter((session) => matches(session.title)) : all}
       {@const index = store.sessionIndex}
-      {@const orchestrator = index.orchestrator(scope.id)}
-      {@const underOrchestrator = new Set(orchestrator ? index.launched(orchestrator).map((session) => session.id) : [])}
-      <!-- A session the orchestrator launched is drawn once, in its launched block: not again in a
+      {@const workspaceMaster = index.workspaceMaster(scope.id)}
+      {@const underWorkspaceMaster = new Set(workspaceMaster ? index.launched(workspaceMaster).map((session) => session.id) : [])}
+      <!-- A session the Workspace Master launched is drawn once, in its launched block: not again in a
            change's group or in "Other". -->
-      {@const groups = railGroups(scope, sessions.filter((session) => !underOrchestrator.has(session.id)))}
+      {@const groups = railGroups(scope, sessions.filter((session) => !underWorkspaceMaster.has(session.id)))}
       {@const inGroups = new Set((groups ?? []).filter(groupShown).flatMap((group) => (group.archived ?? []).map((session) => session.id)))}
       <!-- A search that matches only an archived session of a change still has something to show: that change's group. -->
       {@const archivedInGroups = (groups ?? []).filter(groupShown).reduce((total, group) => total + groupArchived(group).length, 0)}
@@ -1311,7 +1311,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const groupKey = `${scope.id}\n${group.key}`}
                   {@const groupOpen = !groupClosed[groupKey]}
                   {@const Lead = group.lead}
-                  <!-- The change master's own card draws its block (what it launched), so the group's
+                  <!-- The Change Master's own card draws its block (what it launched), so the group's
                        list leaves those rows out: a launch is listed once, inside its launcher's block. -->
                   {@const groupLead = Lead ? index.changeMaster(scope.id, group.key) : null}
                   {@const inGroupBlock = new Set(groupLead ? index.blockRows(groupLead).map((row) => row.session.id) : [])}
@@ -1352,7 +1352,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                               onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
                           </li>
                         {/if}
-                        <!-- The draft sits with the sessions, after the change master's card, where its final row will be. -->
+                        <!-- The draft sits with the sessions, after the Change Master's card, where its final row will be. -->
                         {#if draftHere?.group === group.key}{@render draftRow(scope.id, describe)}{/if}
                         <!-- Inside a change every session sits at one indentation, in the group's order: no row is nested
                              under the session that launched it. -->
@@ -1365,7 +1365,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                         {/each}
                         <!-- Only with nothing of its own to list: what the lead's card draws is already on screen above this line. -->
                         {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && groupDone.length === 0 && draftHere?.group !== group.key && !query.trim()}
-                          <li class="ws-faint small hz-group-empty">No session yet. Ask the change master, or start a stage.</li>
+                          <li class="ws-faint small hz-group-empty">No session yet. Ask the Change Master, or start a stage.</li>
                         {/if}
                         <!-- Its archived sessions sit at the bottom of their own change, not in a block below every group. -->
                         {@render archivedOfGroup(scope, group)}
@@ -1376,7 +1376,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {/each}
             {:else}
               <!-- A row and the ones it launched are one block: dragging moves them together (see railBlocks). -->
-              {@const blocks = railBlocks(nestLaunched(sessions.filter((session) => !underOrchestrator.has(session.id))))}
+              {@const blocks = railBlocks(nestLaunched(sessions.filter((session) => !underWorkspaceMaster.has(session.id))))}
               {#each blocks as block (block.rootId)}
                 {#each block.rows as row (row.session.id)}
                   {@render sessionRow(scope.id, row.session, false, row.nested, rowDrag(scope.id, blocks, block, row))}
@@ -1583,7 +1583,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     :global(.hz-bulk-icon) { display: inline-block; }
     .hz-bulk-archive, .hz-bulk-delete { padding: 2px 6px; }
   }
-  /* A workspace and everything in it (its orchestrator, change masters, sessions) are set apart by the space between the
+  /* A workspace and everything in it (its Workspace Master, Change Masters, sessions) are set apart by the space between the
      blocks and one hairline, not by a tint: colour is left to the states that ask for it (hover, selection, unread). */
   .hz-scope-node { padding-bottom: 3px; }
   .hz-scope-node + .hz-scope-node { padding-top: 3px; border-top: 1px solid var(--border); }
@@ -1596,13 +1596,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
-  /* Everything under a group header (the change master card, its sessions, Archived, the empty note) takes the same one
+  /* Everything under a group header (the Change Master card, its sessions, Archived, the empty note) takes the same one
      step in, so the header, the card and the rows read as one column and none pokes out left of its parent. */
   /* One tree: the change's own card starts at the change's chevron, and the stage runs under it sit one step in, so a
-     row reads as a session of the change rather than as the change master's own row. */
+     row reads as a session of the change rather than as the Change Master's own row. */
   .hz-group-list > li { margin-left: 0; }
   .hz-group-list > .hz-sess, .hz-group-list > .hz-card-item { margin-left: 10px; }
-  /* The workspace orchestrator's card sits right under the workspace row, tucked in left of the session rows below it. */
+  /* The Workspace Master's card sits right under the workspace row, tucked in left of the session rows below it. */
   .hz-lead { margin: 1px 0 2px 2px; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
   .hz-lead:has(:global(.ws-menu)), .hz-group-lead:has(:global(.ws-menu)) { position: relative; z-index: 25; }

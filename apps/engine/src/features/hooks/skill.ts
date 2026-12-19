@@ -72,7 +72,7 @@ triggers:
   - on: before-tool-call
     tools: [write, edit, bash]
 when:                      # optional: only for some sessions
-  sessionKinds: [work]     # work, review, orchestrator, temporary, subagent
+  sessionKinds: [work]     # work, review, workspace-master, temporary, subagent
   agents: [developer]
   textMatches: '(?i)(api[_-]?key|secret|token)'
 actions: [deny]

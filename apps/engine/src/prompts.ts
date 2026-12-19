@@ -24,7 +24,7 @@ export const NEXT_STEPS_RETRY = '<required_next_steps>Your answer is ready, but 
 export const ANSWER_RETRY = '<required_answer>Your last message was NO_REPLY, but the user has not received an answer in this turn. '
   + 'Write the answer to the user\'s request now, in full. Do not answer NO_REPLY again.</required_answer>';
 
-/** Regular sessions do the work; handing it to a new session is the job of the orchestrator and the change master. */
+/** Regular sessions do the work; handing it to a new session is the job of the Workspace Master and the Change Master. */
 export const SOLO_GUIDANCE = 'Do the work in this session: implement and verify it here, in its own worktree if the repo\'s rules ask for one. '
   + 'Do not propose or start a new session for it unless the user asks.';
 
@@ -113,7 +113,7 @@ export const UI_GUIDANCE = 'You can drive the app in a headless browser with the
  * only, scoped to the final report, so they cannot push the model into skipping the
  * investigation that makes its answers right.
  */
-/** For the orchestrator and the change masters: what to do when a session of theirs fails or is interrupted. */
+/** For the Workspace Master and the Change Masters: what to do when a session of theirs fails or is interrupted. */
 export const LEAD_RECOVERY_GUIDANCE = [
   'When a session you started or watch fails or is interrupted, a message from the app ("howlness:") tells you, with its error and last message.',
   'Look at the failure first (read_session): a retry only helps when the cause was temporary (a network or provider hiccup, a crash of the app).',
@@ -145,7 +145,7 @@ function workingPrinciples(lead: boolean): string {
 }
 
 export const WORKING_PRINCIPLES = workingPrinciples(false);
-/** The same principles for the orchestrator and the change masters, who delegate the change instead of making it. */
+/** The same principles for the Workspace Master and the Change Masters, who delegate the change instead of making it. */
 export const LEAD_WORKING_PRINCIPLES = workingPrinciples(true);
 
 /**
@@ -180,9 +180,9 @@ export interface HarnessOptions {
   nextSteps?: boolean;
   /** The session can publish artifacts (PI's tool, or the howlness MCP server of a Copilot session). */
   artifacts?: boolean;
-  /** The session is the orchestrator or a change master: it can recover failed sessions. */
+  /** The session is the Workspace Master or a Change Master: it can recover failed sessions. */
   lead?: boolean;
-  /** The session does its own work (every session but an orchestrator or change master): it is told not to hand it to a new session. */
+  /** The session does its own work (every session but a Workspace Master or Change Master): it is told not to hand it to a new session. */
   solo?: boolean;
   /** Tool results arrive in the untrusted-data envelope (PI sessions only: the Copilot CLI's results cannot be wrapped). */
   untrusted?: boolean;

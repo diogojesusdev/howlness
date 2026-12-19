@@ -1,4 +1,4 @@
-import { canonicalStageName } from '@howlness/protocol';
+import { canonicalSessionValue, canonicalStageName } from '@howlness/protocol';
 import type {
   AssetOrigin,
   CheckState,
@@ -175,7 +175,7 @@ export const stageByName = (name: string | null | undefined, stages: StageDef[] 
  * agent to name the commit in its document; its own writes never count as the user's work in progress.
  */
 export const reportingStage = (name: string): boolean => /review|e2e/i.test(name) || stageByName(name)?.preset === CODE_REVIEW_PRESET;
-/** Stages a user (or an orchestrator) can start now: hidden ones are left out. `stages` adds custom ones (custom.ts). */
+/** Stages a user (or a Workspace Master) can start now: hidden ones are left out. `stages` adds custom ones (custom.ts). */
 export const visibleStages = (stages: StageDef[] = STAGES): StageDef[] => stages.filter((stage) => !stage.hidden);
 
 /** The step index of a stage: the bar's own lists first, else the step a custom stage names. */
@@ -520,7 +520,9 @@ export function sanitizeStageChoice(value: unknown): OpenSpecStageChoice | undef
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;
   const choice: OpenSpecStageChoice = {};
-  const presetId = cleanText(raw.presetId);
+  // A persona saved under a renamed preset id (the Workspace Master was 'orchestrator') keeps its choice.
+  const preset = cleanText(raw.presetId);
+  const presetId = preset ? canonicalSessionValue(preset) : undefined;
   const model = cleanText(raw.model);
   const thinking = cleanText(raw.thinking);
   if (presetId) choice.presetId = presetId;
@@ -758,9 +760,9 @@ export function stageView(change: StageChange, sessions: SessionSummary[], stage
   reviewGate: string | null;
 } {
   const live = sessions.filter((session) => !session.archivedAt);
-  // A change's change master thinks about the change; it does not work on a step.
+  // A change's Change Master thinks about the change; it does not work on a step.
   const items = live
-    .filter((session) => !(session.kind === 'orchestrator' && !session.openspec?.stage))
+    .filter((session) => !(session.kind === 'workspace-master' && !session.openspec?.stage))
     .map((session) => ({ sessionId: session.id, stage: session.openspec?.stage ?? null, kind: stateKind(session) }));
   const runs = stageRuns(items);
   // Checks waiting in a one-by-one run count as busy: the queue will start them.

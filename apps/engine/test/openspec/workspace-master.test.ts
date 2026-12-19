@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { createCustomTools, type OpenSpecBridge, type ToolHost } from '../../src/pi/tools.js';
 import { changeDigest, storeDigest } from '../../src/features/openspec/digest.js';
-import { APP_MESSAGE_PREFIX, changeMasterInstruction, orchestratorInstruction } from '../../src/features/openspec/prompt.js';
+import { APP_MESSAGE_PREFIX, changeMasterInstruction, workspaceMasterInstruction } from '../../src/features/openspec/prompt.js';
 import { StageRunner, type CodeReading, type RunnerDeps } from '../../src/features/openspec/runner.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
@@ -101,7 +101,7 @@ function bridge(sessionId = 'orch', change: string | null = 'harden-auth', turns
 describe('the openspec_status digest', () => {
   it('describes one change: step, tasks, review, next, stages, checks, open tasks and sessions', async () => {
     sessions.push(
-      summary({ id: 'orch', kind: 'orchestrator', openspec: { change: 'harden-auth', stage: null } }),
+      summary({ id: 'orch', kind: 'workspace-master', openspec: { change: 'harden-auth', stage: null } }),
       summary({ id: 'cr1', title: 'Code review · harden-auth', openspec: { change: 'harden-auth', stage: 'Code review' }, updatedAt: '2026-12-08T10:00:00Z', launchedBy: 'orch' }),
       summary({ id: 'ap1', title: 'Apply · harden-auth', state: 'running', hasQuestions: true, openspec: { change: 'harden-auth', stage: 'Apply' } }),
     );
@@ -120,7 +120,7 @@ describe('the openspec_status digest', () => {
     expect(text).toContain('- Code Review: OUT OF DATE (the code changed 2026-12-08 11:00, after the run at 2026-12-08 10:00)');
     expect(text).toMatch(/Open tasks \(4\): /);
     expect(text).toContain('Sessions (3), 1 waiting for the user:');
-    expect(text).toContain('- `orch` · change master · "orch" · idle · updated 2026-12-08 10:00 · this is you');
+    expect(text).toContain('- `orch` · Change Master · "orch" · idle · updated 2026-12-08 10:00 · this is you');
     expect(text).toContain('- `cr1` · Code review · "Code review · harden-auth" · idle · updated 2026-12-08 10:00 · started by you');
     expect(text).toContain('- `ap1` · Apply · "Apply · harden-auth" · waits for the user');
   });
@@ -147,13 +147,13 @@ describe('the openspec_status digest', () => {
 });
 
 describe('openspec_new_change', () => {
-  it('creates the folder with the Jira key in front, and its change master, but starts no stage', async () => {
+  it('creates the folder with the Jira key in front, and its Change Master, but starts no stage', async () => {
     const { bridge: tools } = bridge('root', null);
     const text = await tools.newChange!({ description: 'Add rate limiting to login', jiraKey: 'SPRINT-123456' });
-    expect(text).toMatch(/^Created change "sprint-123456-add-rate-limiting-to-login" and its change master \(session s1\)/);
+    expect(text).toMatch(/^Created change "sprint-123456-add-rate-limiting-to-login" and its Change Master \(session s1\)/);
     expect(fs.existsSync(path.join(root, 'openspec/changes/sprint-123456-add-rate-limiting-to-login/.openspec.yaml'))).toBe(true);
     expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({ kind: 'orchestrator', openspec: { change: 'sprint-123456-add-rate-limiting-to-login', stage: null } });
+    expect(created[0]).toMatchObject({ kind: 'workspace-master', openspec: { change: 'sprint-123456-add-rate-limiting-to-login', stage: null } });
   });
 
   it('names a change from its description alone, adds a suffix when the name is taken, and refuses a bad Jira key or an empty description', async () => {
@@ -197,7 +197,7 @@ describe('openspec_run_stage', () => {
       openspec: { change: 'harden-auth', stage: 'Code review' },
     });
     expect(created[0]).not.toHaveProperty('title');
-    expect(created[0]!.prompt).toMatch(/Notes from the change master:\nLook at the reset flow\.$/);
+    expect(created[0]!.prompt).toMatch(/Notes from the Change Master:\nLook at the reset flow\.$/);
   });
 
   it('returns the gate text when the review does not pass, and the clash text when the stage runs', async () => {
@@ -271,11 +271,11 @@ describe('openspec_run_stage', () => {
   });
 });
 
-describe('the change master', () => {
-  it('starts one change master per change, tagged without a stage, and reopens it afterwards', async () => {
+describe('the Change Master', () => {
+  it('starts one Change Master per change, tagged without a stage, and reopens it afterwards', async () => {
     const first = await runner.changeMaster(scope, root, schema(), 'harden-auth');
     expect(first.created).toBe(true);
-    expect(created[0]).toMatchObject({ title: 'Change master · harden-auth', kind: 'orchestrator', presetId: 'orchestrator', openspec: { change: 'harden-auth', stage: null }, mcp: ['jira'] });
+    expect(created[0]).toMatchObject({ title: 'Change Master · harden-auth', kind: 'workspace-master', presetId: 'workspace-master', openspec: { change: 'harden-auth', stage: null }, mcp: ['jira'] });
     expect(created[0]!.prompt).toBeUndefined();
     const again = await runner.changeMaster(scope, root, schema(), 'harden-auth', { prompt: 'Status?' });
     expect(again).toEqual({ session: first.session, created: false });
@@ -304,15 +304,15 @@ describe('the change master', () => {
     };
     const fake = {
       summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
-      create: async () => { throw new Error('a restored change master is not a new session'); },
+      create: async () => { throw new Error('a restored Change Master is not a new session'); },
     };
     const keeper = new StageRunner({
       sessions: fake as unknown as RunnerDeps['sessions'], archive, state, settings: { get: () => ({ defaultPresetId: null }) } as unknown as RunnerDeps['settings'],
     });
     sessions.push(
-      summary({ id: 'cm1', kind: 'orchestrator', openspec: { change: 'harden-auth', stage: null } }),
-      summary({ id: 'cm2', kind: 'orchestrator', openspec: { change: 'gone', stage: null } }),
-      summary({ id: 'cm3', kind: 'orchestrator', archivedAt: NOW, openspec: { change: 'add-dark-mode', stage: null } }),
+      summary({ id: 'cm1', kind: 'workspace-master', openspec: { change: 'harden-auth', stage: null } }),
+      summary({ id: 'cm2', kind: 'workspace-master', openspec: { change: 'gone', stage: null } }),
+      summary({ id: 'cm3', kind: 'workspace-master', archivedAt: NOW, openspec: { change: 'add-dark-mode', stage: null } }),
       summary({ id: 'work', openspec: { change: 'gone', stage: 'Apply' } }),
     );
     keeper.reconcileChangeMasters(scope.id, new Set(['harden-auth', 'add-dark-mode']));
@@ -322,32 +322,32 @@ describe('the change master', () => {
     expect(reopened).toMatchObject({ created: false, session: { id: 'cm3' } });
   });
 
-  it('gets its own instruction, and the orchestrator gets the delegation one; a backend without tools gets none', () => {
+  it('gets its own instruction, and the Workspace Master gets the delegation one; a backend without tools gets none', () => {
     const info = scope.openspec!;
     const text = changeMasterInstruction(info, 'harden-auth');
-    expect(text).toMatch(/^You are the change master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
-    for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_orchestrator', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
+    expect(text).toMatch(/^You are the Change Master of the OpenSpec change "harden-auth" in the planning store "fixture-store"/);
+    for (const tool of ['openspec_status', 'openspec_run_stage', 'message_session', 'message_workspace_master', 'link_sessions', 'archive_sessions', 'rename_session']) expect(text).toContain(tool);
     expect(text).toContain(`Messages that start with "${APP_MESSAGE_PREFIX}" come from the app`);
     expect(text).toContain('You never edit files');
     expect(text).toContain('never do the work yourself as a fallback');
     expect(text).not.toMatch(/make a small edit/i);
     expect(text).not.toMatch(/do it yourself/i);
-    // What changes goes to a session; a stage that cannot start is the user's to start, never the change master's work.
+    // What changes goes to a session; a stage that cannot start is the user's to start, never the Change Master's work.
     expect(text).toContain('tell the user which stage to start from the OpenSpec panel');
     expect(text).not.toContain('jira_get_issue');
     expect(changeMasterInstruction(info, 'harden-auth', { tools: true, jira: true })).toContain('jira_get_issue');
     const copilot = changeMasterInstruction(info, 'harden-auth', { tools: false });
     expect(copilot).toContain('does not get howlness\'s session tools');
     expect(copilot).not.toContain('- openspec_run_stage:');
-    expect(copilot).not.toContain('message_orchestrator');
+    expect(copilot).not.toContain('message_workspace_master');
     expect(text).toContain('howl-status');
     expect(copilot).toContain('howl-status');
 
-    const lead = orchestratorInstruction(info);
-    expect(lead).toMatch(/^You are the orchestrator of the planning store "fixture-store"/);
+    const lead = workspaceMasterInstruction(info);
+    expect(lead).toMatch(/^You are the Workspace Master of the planning store "fixture-store"/);
     for (const tool of ['openspec_status', 'message_change_master', 'openspec_new_change', 'start_session', 'link_sessions']) expect(lead).toContain(tool);
     expect(lead).not.toContain('- openspec_run_stage:');
-    const plain = orchestratorInstruction(info, { tools: false });
+    const plain = workspaceMasterInstruction(info, { tools: false });
     expect(plain).toContain('does not get howlness\'s session tools');
     expect(plain).not.toContain('- message_change_master:');
     // The Copilot CLI backend reaches the same tools over MCP, so it gets the full instruction plus a note.
@@ -355,12 +355,12 @@ describe('the change master', () => {
     expect(viaMcp).toContain('- openspec_run_stage:');
     expect(viaMcp).toContain('MCP server "howlness"');
     expect(text).not.toContain('MCP server "howlness"');
-    expect(orchestratorInstruction(info, { tools: true, viaMcp: true })).toContain('MCP server "howlness"');
+    expect(workspaceMasterInstruction(info, { tools: true, viaMcp: true })).toContain('MCP server "howlness"');
   });
 
   it('hears what a child said when it finished, with the change state', () => {
     const items = [
-      { kind: 'user', id: 'u1', at: NOW, text: 'Do it', from: 'orchestrator' },
+      { kind: 'user', id: 'u1', at: NOW, text: 'Do it', from: 'workspace-master' },
       { kind: 'assistant', id: 'a1', at: NOW, text: 'Found 2 issues.\nN1 and N2.' },
       { kind: 'assistant', id: 'a2', at: NOW, text: '  ' },
     ] as const;
@@ -374,7 +374,7 @@ describe('the change master', () => {
   it('reads the ended turn only, even when a queued message already started the next one', () => {
     const at = NOW;
     const ended = [
-      { kind: 'user', id: 'u1', at, text: 'Review it', from: 'orchestrator' },
+      { kind: 'user', id: 'u1', at, text: 'Review it', from: 'workspace-master' },
       { kind: 'tool', id: 't1', at, callId: 'c', name: 'read', title: 'read' },
     ] as const;
     const fresh = [

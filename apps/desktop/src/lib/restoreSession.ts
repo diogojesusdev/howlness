@@ -13,9 +13,9 @@ import { isVisibleSession } from './sessionReturn';
  * A workspace with nothing to open gets null, and the pane says it has no session yet.
  *
  * It still never falls back to the newest session. That fallback was removed (commit d77c0d30) because after an
- * orchestrator started work, the newest session was exactly the one it had just launched, so coming back to the
+ * Workspace Master started work, the newest session was exactly the one it had just launched, so coming back to the
  * window looked like being moved into a new session the user never asked for. The ranking keeps that lesson: a
- * session an orchestrator launched is the last choice, behind every user-facing one, unless it is waiting on the user
+ * session a Workspace Master launched is the last choice, behind every user-facing one, unless it is waiting on the user
  * or nothing else is left.
  */
 export function sessionToRestore(sessions: readonly SessionSummary[], remembered: string | null): SessionSummary | null {
@@ -32,15 +32,15 @@ export function sessionToRestore(sessions: readonly SessionSummary[], remembered
  *
  * 0. A session waiting on the user (as the app marks it: `launchedState === 'needs'`, which covers `state === 'needs'`
  *    and a question or permission open on a running turn), where the question is the user's, not one a launched session
- *    asked of its parent through `questionFor`, and that the user can call their own (not started by an orchestrator):
+ *    asked of its parent through `questionFor`, and that the user can call their own (not started by a Workspace Master):
  *    the only state that needs the user to do something.
- * 1. Such a waiting session started by the orchestrator. Attention outranks the d77c0d30 demotion: the user is the
+ * 1. Such a waiting session started by the Workspace Master. Attention outranks the d77c0d30 demotion: the user is the
  *    only one who can unblock it, wherever it came from.
- * 2. The workspace's orchestrator (`leadRole === 'orchestrator'`): the lead the user talks to, and where work it
- *    launched is reported. A change master is not the workspace's lead, so it ranks with ordinary sessions.
- * 3. An ordinary session the user can call their own (no `launchedBy`): a change master, a stage run, a plain work
+ * 2. The workspace's Workspace Master (`leadRole === 'workspace-master'`): the lead the user talks to, and where work it
+ *    launched is reported. A Change Master is not the workspace's lead, so it ranks with ordinary sessions.
+ * 3. An ordinary session the user can call their own (no `launchedBy`): a Change Master, a stage run, a plain work
  *    session, or one continued from another.
- * 4. A session an orchestrator launched (`launchedBy`) that the user never had open — the d77c0d30 case: a worker's
+ * 4. A session a Workspace Master launched (`launchedBy`) that the user never had open — the d77c0d30 case: a worker's
  *    session is reached from the rail or the lead's card, not by opening the app. It still opens when it is the only
  *    thing left, which beats an empty pane.
  *
@@ -49,7 +49,7 @@ export function sessionToRestore(sessions: readonly SessionSummary[], remembered
 export function autoOpenRank(session: SessionSummary): number {
   const waitsOnUser = launchedState(session) === 'needs' && !session.questionFor;
   if (waitsOnUser) return session.launchedBy ? 1 : 0;
-  if (leadRole(session) === 'orchestrator') return 2;
+  if (leadRole(session) === 'workspace-master') return 2;
   return session.launchedBy ? 4 : 3;
 }
 

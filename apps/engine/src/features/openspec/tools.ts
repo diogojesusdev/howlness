@@ -83,9 +83,9 @@ export function openspecBridge(deps: {
   sessionId: string;
   /** Its tag: the default change of both tools. */
   change: string | null;
-  /** The stage of its tag (null for the change master and untagged sessions). */
+  /** The stage of its tag (null for the Change Master and untagged sessions). */
   stage?: string | null;
-  /** The role of the session the tools belong to: the orchestrator may reach the change masters. */
+  /** The role of the session the tools belong to: the Workspace Master may reach the Change Masters. */
   lead?: LeadRole | null;
   /** Every stage the folder can run, custom ones included (default: the built-ins). */
   stages?: () => StageDef[];
@@ -171,7 +171,7 @@ export function openspecBridge(deps: {
         const related = deps.related
           ? await deps.related.tracker.read(scope.id, detail.name).then((value) => relatedPrsText(value.prs), () => '')
           : '';
-        // Ranked for the asking session's stage when it asks about its own change, else as the change master sees it.
+        // Ranked for the asking session's stage when it asks about its own change, else as the Change Master sees it.
         const stage = detail.name === deps.change ? deps.stage ?? null : null;
         const steps = await changeNextSteps(stepSources(), scope, root, detail.name, { stage, detail, checks }).catch(() => null);
         return changeDigest({
@@ -197,7 +197,7 @@ export function openspecBridge(deps: {
         let session: SessionSummary;
         try {
           session = await deps.runner.start(scope, root, schema, change, stage.name, {
-            notes: notes ? `Notes from the change master:\n${notes}` : undefined,
+            notes: notes ? `Notes from the Change Master:\n${notes}` : undefined,
             launchedBy: deps.sessionId,
             coordinated: true,
           });
@@ -228,14 +228,14 @@ export function openspecBridge(deps: {
         const change = await deps.runner.createChange(scope, root, { description, id: input.id, prefix: key ? key.toLowerCase() : undefined });
         const { session } = await deps.runner.changeMaster(scope, root, schema, change);
         deps.log?.notify(change);
-        return `Created change "${change}" and its change master (session ${session.id}). It is in the workspace's Change picker. `
-          + 'No stage has started: hand the work to the change master with message_change_master, and let it ask the user whether to start Propose.';
+        return `Created change "${change}" and its Change Master (session ${session.id}). It is in the workspace's Change picker. `
+          + 'No stage has started: hand the work to the Change Master with message_change_master, and let it ask the user whether to start Propose.';
       } catch (error) {
         return `Not created: ${error instanceof Error ? error.message : String(error)}`;
       }
     },
 
-    ...(deps.lead === 'orchestrator'
+    ...(deps.lead === 'workspace-master'
       ? {
         async changeMasterId(change: string) {
           const { scope, root, schema } = where();
@@ -443,14 +443,14 @@ export function repoTargetOf(text: string, defaultHost: string | null): RepoTarg
 }
 
 /**
- * How a tagged session is named in the report its orchestrator gets when it
+ * How a tagged session is named in the report its Workspace Master gets when it
  * ends a turn (the core writes the report: coordination.ts `childReport`).
  */
 export function reportContribution(child: SessionSummary, digest: string): ReportContribution | null {
   const tag = child.openspec;
   if (!tag) return null;
   return {
-    label: tag.stage ? `The ${tag.stage} session` : 'The change master',
+    label: tag.stage ? `The ${tag.stage} session` : 'The Change Master',
     context: `of change ${tag.change}`,
     extra: digest,
   };

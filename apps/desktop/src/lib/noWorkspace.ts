@@ -4,7 +4,7 @@ import { orderedSessions } from './railOrder';
 /**
  * The sessions of the app's own folder — the ones that belong to no repo or folder — split the way the rail's
  * "No workspace" section shows them. It is not a workspace, so it has no lead card and no change groups, and the
- * engine refuses to make an orchestrator for it, so one an older install left there is not listed.
+ * engine refuses to make a Workspace Master for it, so one an older install left there is not listed.
  */
 export interface NoWorkspaceSessions {
   /** The open sessions, in the rail's own order. */
@@ -32,7 +32,7 @@ export function noWorkspaceSessions(
   const reviews: SessionSummary[] = [];
   const archived: SessionSummary[] = [];
   for (const session of sessions) {
-    if (session.scopeId !== scopeId || session.kind === 'orchestrator') continue;
+    if (session.scopeId !== scopeId || session.kind === 'workspace-master') continue;
     if (session.archivedAt) archived.push(session);
     else if (session.kind === 'review') reviews.push(session);
     else live.push(session);

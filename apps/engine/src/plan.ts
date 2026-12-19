@@ -204,7 +204,7 @@ export interface PlanWork {
   toolCalls: number;
   /** Sessions this turn started (`start_session`). */
   started: number;
-  /** Messages it sent to other sessions (`message_session` and the change master / orchestrator hand-offs). */
+  /** Messages it sent to other sessions (`message_session` and the Change Master / Workspace Master hand-offs). */
   messaged: number;
   /**
    * Tool calls since the last plan write: 0 means the plan was the last thing the turn did. What `planned` used to say
@@ -228,7 +228,7 @@ export function planNotCurrent(plan: SessionPlan): boolean {
 /**
  * What the agent is told at the start of a request from the user when the plan the header draws is the previous
  * request's: finished (goal done or blocked) or a list with no goal. The end-of-turn nudge comes too late for that — it
- * is skipped once the turn wrote any plan, and an orchestrator that explored for several calls before rewriting it left
+ * is skipped once the turn wrote any plan, and a Workspace Master that explored for several calls before rewriting it left
  * a finished plan on screen as if it were current. Nothing for a session that never wrote a plan.
  */
 export function planBeforeRequestNote(plan: SessionPlan): string | null {
@@ -252,7 +252,7 @@ function didWhat(work: PlanWork): string {
 
 /**
  * What the agent is told after a turn that did work while the plan it shows the user was empty or finished. An
- * orchestrator that marked its goal done and then took four more requests left the header drawing a finished plan for
+ * Workspace Master that marked its goal done and then took four more requests left the header drawing a finished plan for
  * hours; this is the backstop for the silence, where `PlanWatch` only catches a goal changed under an open list.
  */
 export function stalePlanNudge(plan: SessionPlan, work: PlanWork): string | null {

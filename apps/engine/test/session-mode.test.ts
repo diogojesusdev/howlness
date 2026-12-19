@@ -40,7 +40,7 @@ describe('session modes', () => {
   it('treats leads, hook runs, reviews, runbooks, sub-agents and OpenSpec stage runs as unattended', () => {
     expect(unattendedSession({ kind: 'work' })).toBe(false);
     expect(unattendedSession({ kind: 'work', parentId: null, hookRun: null, openspec: null })).toBe(false);
-    expect(unattendedSession({ kind: 'orchestrator' })).toBe(true);
+    expect(unattendedSession({ kind: 'workspace-master' })).toBe(true);
     expect(unattendedSession({ kind: 'review' })).toBe(true);
     expect(unattendedSession({ kind: 'temporary' })).toBe(true);
     expect(unattendedSession({ kind: 'work', parentId: 'abc' })).toBe(true);

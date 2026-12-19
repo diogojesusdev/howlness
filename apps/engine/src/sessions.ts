@@ -53,7 +53,7 @@ import type {
   TodoStatus,
   ToolImage,
 } from '@howlness/protocol';
-import { backendDefaults, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
+import { backendDefaults, canonicalSessionValue, canonicalStageName, findLeakedToolCalls, isQuietReply, mapRefs, QUIET_REPLY, settingsHref } from '@howlness/protocol';
 import type { AgentSession, AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { deepSeekKey, deepSeekKeyProblem, openRouterKey, openRouterKeyProblem, type SettingsStore } from './config.js';
 import { BACKEND_LABELS, BACKEND_NAMES, PI_BACKENDS, backendOfModel, isPiBackend, piModelsFor, type PiBackend } from './backends.js';
@@ -181,6 +181,12 @@ export function currentStage(tag: OpenSpecSessionTag | null | undefined): OpenSp
   return stage === tag.stage ? tag : { ...tag, stage };
 }
 
+/** A queued message or timeline item with an origin renamed since it was stored; everything else unchanged. */
+const withCurrentOrigin = <T extends { from?: string | null }>(item: T): T => {
+  const from = item.from ? canonicalSessionValue(item.from) : item.from;
+  return from && from !== item.from ? { ...item, from } : item;
+};
+
 export function sessionLabel({ openspec, title }: { openspec?: OpenSpecSessionTag | null; title?: string }): string {
   return openspec?.stage ? `${openspec.stage}${openspec.subject ? ` · ${openspec.subject}` : ''} · ${openspec.change}` : title || 'Session';
 }
@@ -257,7 +263,7 @@ export interface SessionRecord {
   mcpUses?: UsageEntry[];
   parentId?: string | null;
   launchedBy?: string | null;
-  /** Leads (orchestrator, change master) that hear every failure of this session; set by watch_session, notify_me and message_session. */
+  /** Leads (Workspace Master, Change Master) that hear every failure of this session; set by watch_session, notify_me and message_session. */
   watchedBy?: string[] | null;
   /** How often a lead recovered this session (retry_session, resume_session) since the user last wrote to it. */
   recoveries?: number | null;
@@ -273,7 +279,7 @@ export interface SessionRecord {
   messagedAt?: string | null;
   /** The final message of the last finished turn, on one line (the "Finished · …" line). */
   lastResult?: string | null;
-  /** Orchestrators: when the user last wrote to it. */
+  /** Workspace Masters: when the user last wrote to it. */
   requestAt?: string | null;
   reviewId?: string | null;
   /** The OpenSpec change and stage this session was started for (features/openspec). */
@@ -346,7 +352,7 @@ interface SessionMeta {
 
 type InboxMessage = QueuedMessage & { notifySessionId?: string; parentQuestion?: true };
 
-const isSessionDelivery = (item: QueuedMessage): boolean => item.from === 'session' || item.from === 'orchestrator'
+const isSessionDelivery = (item: QueuedMessage): boolean => item.from === 'session' || item.from === 'workspace-master'
   || (item.from === 'app' && !!item.sender?.sessionId);
 const inboxTranscriptId = (itemId: string): string => `u_inbox_${itemId}`;
 
@@ -566,7 +572,7 @@ function presetToolList(preset: Preset, finishCheck: boolean, subagent = false):
 /** The howlness tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
 const COPILOT_MCP_TOOLS = new Set([
   'list_capabilities', 'request_capability',
-  'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_orchestrator',
+  'suggest_next_steps', 'link_sessions', 'start_session', 'message_session', 'message_change_master', 'message_workspace_master',
   'rename_session', 'archive_sessions', 'list_sessions', 'read_session', 'read_session_artifacts', 'watch_session',
   'configure_session', 'answer_question', 'openspec_status', 'openspec_run_stage', 'openspec_new_change', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction',
   // The visible plan, the emoji, My Notes (read-only) and the agent memory only touch howlness's own state.
@@ -607,10 +613,10 @@ export function cleanStageSubject(text: unknown): string | undefined {
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
 /**
- * Why the app's own folder has no orchestrator: it is where sessions that belong to no repo or folder run,
+ * Why the app's own folder has no Workspace Master: it is where sessions that belong to no repo or folder run,
  * so there is no workspace for one to lead. Exported so the route and the host refuse with the same words.
  */
-export const NO_ORCHESTRATOR = 'A session with no workspace has no orchestrator';
+export const NO_WORKSPACE_MASTER = 'A session with no workspace has no Workspace Master';
 
 /**
  * Extra system-prompt text for a session, added by a feature module at
@@ -701,7 +707,7 @@ export interface SessionHostOptions {
 
 /**
  * Owns every agent session: PI session objects, our records, the event stream,
- * questions, approvals, sub-agents and the orchestrator tools.
+ * questions, approvals, sub-agents and the Workspace Master tools.
  */
 /** One line of an artifact list an agent reads. */
 function artifactLine(item: RepoArtifact): string {
@@ -737,9 +743,9 @@ export class SessionHost {
   /** Summaries waiting for the end of the coalescing window (see `#publishSummary`). */
   #summaryPending = new Map<string, SessionRecord>();
   #summaryTimer: ReturnType<typeof setTimeout> | null = null;
-  /** MAI's orchestrator limits, per turn and per user message (coordination.ts). */
+  /** MAI's Workspace Master limits, per turn and per user message (coordination.ts). */
   #limits = new CoordinationLimits();
-  /** Tells orchestrators when a session they started or messaged ends a turn. */
+  /** Tells Workspace Masters when a session they started or messaged ends a turn. */
   #reports: CoordinatorReports;
   #opening = new Map<string, Promise<LiveSession>>();
   #boot: ReturnType<typeof setTimeout>;
@@ -862,6 +868,33 @@ export class SessionHost {
         delete record.titleEdited;
         changed = true;
       }
+      // The Workspace Master was stored as "orchestrator" before the rename: its kind, preset and stored title migrate
+      // once here, so the role, the rail's lead card, restore and the tools all read the same record (an old value in a
+      // meta file or timeline is mapped where it is read, see `canonicalSessionValue`).
+      const kind = canonicalSessionValue(String(record.kind));
+      if (kind !== record.kind) {
+        record.kind = kind as SessionKind;
+        changed = true;
+      }
+      if (record.presetId) {
+        const presetId = canonicalSessionValue(record.presetId);
+        if (presetId !== record.presetId) {
+          record.presetId = presetId;
+          changed = true;
+        }
+      }
+      const title = typeof record.title === 'string' ? record.title : '';
+      if (title === 'Orchestrator') {
+        record.title = 'Workspace Master';
+        changed = true;
+      } else if (title.startsWith('Orchestrator · ')) {
+        record.title = `Workspace Master${title.slice('Orchestrator'.length)}`;
+        changed = true;
+      } else if (title.startsWith('Change master · ')) {
+        // A Change Master's title says its role in the app's words; capitalize the one saved before the rename.
+        record.title = `Change Master${title.slice('Change master'.length)}`;
+        changed = true;
+      }
       if (record.state === 'running' || record.state === 'needs') wasLive.add(record.id);
       if (record.state === 'running') {
         record.state = 'interrupted';
@@ -887,7 +920,7 @@ export class SessionHost {
         record.parentWaits = null;
         changed = true;
       }
-      // Sessions that predate the emoji still get one, so every row has a face. A lead (the orchestrator, a change
+      // Sessions that predate the emoji still get one, so every row has a face. A lead (the Workspace Master, a change
       // master) has none: its role chip is its face, so one saved by an older version is dropped.
       if (leadRole(record)) {
         if (record.emoji) {
@@ -995,8 +1028,9 @@ export class SessionHost {
       secrets: stored.secrets ?? [],
       approvals: stored.approvals ?? [],
       subagents: stored.subagents ?? [],
-      queue: legacy.length ? queue.filter((item) => !isSessionDelivery(item)) : queue,
-      inbox: [...legacy, ...pending.filter((item) => !legacyIds.has(item.id))],
+      // A queued message written before the rename carries `from: 'orchestrator'`: read it as the Workspace Master's.
+      queue: (legacy.length ? queue.filter((item) => !isSessionDelivery(item)) : queue).map((item) => withCurrentOrigin(item)),
+      inbox: [...legacy, ...pending.filter((item) => !legacyIds.has(item.id))].map((item) => withCurrentOrigin(item)),
       plan: sanitizePlan(stored.plan),
       artifacts: sanitizeArtifacts(stored.artifacts),
       turns: sanitizeTurns(stored.turns),
@@ -1085,7 +1119,7 @@ export class SessionHost {
   }
 
   /**
-   * Adds to the report an orchestrator gets when a session it started or
+   * Adds to the report a Workspace Master gets when a session it started or
    * messaged ends a turn (OpenSpec names the stage and adds the change's digest).
    */
   addReportContributor(contributor: ReportContributor): () => void {
@@ -1502,7 +1536,7 @@ export class SessionHost {
       id: record.id,
       scopeId: record.scopeId,
       title: sessionLabel(record),
-      kind: record.kind,
+      kind: canonicalSessionValue(record.kind) as SessionKind,
       state: live?.running ? 'running' : record.state,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -1523,7 +1557,7 @@ export class SessionHost {
       contextTier: record.contextTier ?? null,
       contextOptions: record.contextOptions ?? [],
       mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
-      presetId: record.presetId,
+      presetId: canonicalSessionValue(record.presetId),
       presetName: this.preset(record.presetId, record.cwd, record.scopeId).name,
       skills: record.skills,
       skillsUsed: record.skillUses?.length ? [...new Set(record.skillUses.map((use) => use.name))] : undefined,
@@ -1565,7 +1599,7 @@ export class SessionHost {
   }
 
   /**
-   * Whether `record` is in active communication with the lead (orchestrator or change master) that started or messaged
+   * Whether `record` is in active communication with the lead (Workspace Master or Change Master) that started or messaged
    * it, and why: the lead blocks on it (wait_for_session), it has a question open for the lead, it sent the lead a
    * message the lead has not read yet (still queued), the lead's message to it is still queued, or the lead asked to
    * hear its next turn (message_session / notify_me) and that has not happened. Null when none of these remain.
@@ -1574,7 +1608,7 @@ export class SessionHost {
     const leads = [record.launchedBy, record.messagedBy, ...(record.watchedBy ?? [])]
       .filter((id, index, all): id is string => !!id && id !== record.id && all.indexOf(id) === index)
       .map((id) => this.#records.get(id))
-      .filter((lead): lead is SessionRecord => !!lead && lead.kind === 'orchestrator' && !lead.archivedAt);
+      .filter((lead): lead is SessionRecord => !!lead && lead.kind === 'workspace-master' && !lead.archivedAt);
     if (!leads.length || record.archivedAt) return null;
     const inbox = (owner: SessionRecord) => this.#meta(owner).inbox;
     const meta = this.#live.get(record.id)?.meta ?? this.#meta(record);
@@ -1726,7 +1760,7 @@ export class SessionHost {
     softContext?: boolean;
     mode?: string | null;
     skills?: string[];
-    /** Override the default backend for this session (tests, orchestrator tools). */
+    /** Override the default backend for this session (tests, Workspace Master tools). */
     backend?: BackendId;
     attachments?: AttachmentRef[];
     worktree?: boolean;
@@ -1774,7 +1808,7 @@ export class SessionHost {
       if (!this.#models.runtime) throw fail(`The model runtime is not ready. Check the ${BACKEND_NAMES[backend]} key in Settings.`, 409);
     }
     const scope = input.scope;
-    const kind: SessionKind = input.kind ?? 'work';
+    const kind: SessionKind = canonicalSessionValue(input.kind ?? 'work') as SessionKind;
     let cwd = input.cwd ?? null;
     let branch: string | null = null;
     let worktree: string | null = null;
@@ -1907,7 +1941,7 @@ export class SessionHost {
     this.#records.set(record.id, record);
     this.#inheritLinks(record);
     if (!input.parentId) this.#remember(record);
-    // A session created with skills (from its preset, or an orchestrator) starts its history with them.
+    // A session created with skills (from its preset, or a Workspace Master) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
     this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
@@ -1937,10 +1971,10 @@ export class SessionHost {
         this.#hookNotes(live, before.context);
       }
       const numbered = this.numberAttachments(record.id, input.attachments ?? [], input.prompt);
-      // A prompt another session wrote (a change master starting a stage, say) is marked as that session's message even when
+      // A prompt another session wrote (a Change Master starting a stage, say) is marked as that session's message even when
       // the caller did not say so, so the chat folds it like every other message between sessions.
       const launcher = !input.from && input.launchedBy ? this.#records.get(input.launchedBy) : undefined;
-      const from = input.from ?? (launcher ? (launcher.kind === 'orchestrator' ? 'orchestrator' : 'session') : undefined);
+      const from = input.from ?? (launcher ? (launcher.kind === 'workspace-master' ? 'workspace-master' : 'session') : undefined);
       const sender = input.sender ?? (launcher ? this.#senderOf(launcher) : undefined);
       const started = await this.#startRun(live, numbered.text, numbered.attachments, from, input.quotes, undefined, sender);
       settled = started.settled;
@@ -1949,29 +1983,29 @@ export class SessionHost {
     return { record, summary: this.summary(record), settled };
   }
 
-  /** The workspace's orchestrator that is not archived (the oldest, if an old workspace has several), or null. */
-  orchestratorOf(scopeId: string): SessionSummary | null {
+  /** The workspace's Workspace Master that is not archived (the oldest, if an old workspace has several), or null. */
+  workspaceMasterOf(scopeId: string): SessionSummary | null {
     const found = this.records()
-      .filter((record) => record.scopeId === scopeId && !record.archivedAt && leadRole(record) === 'orchestrator')
+      .filter((record) => record.scopeId === scopeId && !record.archivedAt && leadRole(record) === 'workspace-master')
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
     return found ? this.summary(found) : null;
   }
 
   /**
-   * The workspace's orchestrator: the existing one, or a new idle session on the
-   * `orchestrator` preset. The app creates it when the user or another lead first
+   * The workspace's Workspace Master: the existing one, or a new idle session on the
+   * `Workspace Master` preset. The app creates it when the user or another lead first
    * needs it, so a workspace never has two. The app's own folder (sessions that
    * belong to no repo or folder) is no workspace and has none, ever.
    */
-  ensureOrchestrator(
+  ensureWorkspaceMaster(
     scope: Scope,
     choices: Pick<Parameters<SessionHost['create']>[0], 'model' | 'thinking' | 'mode' | 'approvals' | 'contextLimit' | 'contextTier'> = {},
   ): Promise<{ session: SessionSummary; created: boolean }> {
-    if (scope.internal) return Promise.reject(fail(NO_ORCHESTRATOR, 409));
+    if (scope.internal) return Promise.reject(fail(NO_WORKSPACE_MASTER, 409));
     return this.#leads.ensure(
-      `orchestrator:${scope.id}`,
-      () => this.orchestratorOf(scope.id),
-      async () => (await this.create({ scope, title: 'Orchestrator', kind: 'orchestrator', presetId: 'orchestrator', ...choices })).summary,
+      `workspace-master:${scope.id}`,
+      () => this.workspaceMasterOf(scope.id),
+      async () => (await this.create({ scope, title: 'Workspace Master', kind: 'workspace-master', presetId: 'workspace-master', ...choices })).summary,
     );
   }
 
@@ -2088,7 +2122,7 @@ export class SessionHost {
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
-    // A lead (orchestrator, change master) has no emoji at all, so it neither gets the tool nor the guidance.
+    // A lead (Workspace Master, Change Master) has no emoji at all, so it neither gets the tool nor the guidance.
     const emojiAllowed = !leadRole(record) && (!preset.tools?.length || preset.tools.includes('set_session_emoji'));
     // Any session may name itself, so the guidance follows the tool rather than the preset's job.
     const renameAllowed = !record.openspec?.stage && (!preset.tools?.length || preset.tools.includes('rename_session'));
@@ -2128,7 +2162,7 @@ export class SessionHost {
         notes: notesAllowed,
         artifacts: artifactsAllowed,
         lead: !!leadRole(record),
-        solo: record.kind !== 'orchestrator',
+        solo: record.kind !== 'workspace-master',
         untrusted: true,
         capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), !preset.tools?.length || preset.tools.includes('request_capability')),
         contributed: this.#contributedPrompt(record),
@@ -2532,10 +2566,10 @@ export class SessionHost {
     const old = this.#records.get(sessionId);
     if (!old) throw fail('session not found', 404);
     if (old.parentId) throw fail('A sub-agent cannot be continued on its own: continue the session that started it.', 409);
-    // A hand-off starts a second session, and a workspace has one orchestrator and a change one change master: a lead
+    // A hand-off starts a second session, and a workspace has one Workspace Master and a change one Change Master: a lead
     // moves in place instead (switchBackend).
     if (old.kind === 'review' || leadRole(old)) {
-      throw fail('Only work sessions can be continued on another backend or model, not the orchestrator, a change master or a review.', 409);
+      throw fail('Only work sessions can be continued on another backend or model, not the Workspace Master, a Change Master or a review.', 409);
     }
     if (old.cwd && !fs.existsSync(old.cwd)) {
       throw fail('The folder of this session is gone (its worktree was removed), so it cannot be continued there.', 409);
@@ -2668,7 +2702,7 @@ export class SessionHost {
   /**
    * Moves this same session to the other backend: same id, transcript, plan, artifacts, cost and token totals, preset,
    * skills, mode, approvals and folder. Only the runtime it runs on changes, and its next turn runs on the target one.
-   * A lead (the workspace orchestrator or a change master) moves the same way and stays the lead of its scope: it keeps
+   * A lead (the Workspace Master or a Change Master) moves the same way and stays the lead of its scope: it keeps
    * its kind, its preset and its instruction, and on Copilot gets the harness block for a lead and its tools over the
    * engine's MCP endpoint like any other session there. A review is the one kind that stays where it was made.
    *
@@ -3607,7 +3641,7 @@ export class SessionHost {
         nextSteps: live.canSuggest,
         ui: mcp && this.#copilotUiTools(record).length > 0,
         lead: !!leadRole(record),
-        solo: record.kind !== 'orchestrator',
+        solo: record.kind !== 'workspace-master',
         untrusted: true,
         capabilities: mcp ? capabilitySummary(await this.#capabilitySnapshot(record)) : undefined,
         contributed: this.#contributedPrompt(record),
@@ -3657,8 +3691,8 @@ export class SessionHost {
     // the agent hears it before its first tool call (the end-of-turn nudge is too late, and skipped once the turn wrote any plan).
     const planNote = byUser && !retry && !live.silentPlanTurn && live.canPlan !== false ? planBeforeRequestNote(live.meta.plan) : null;
     if (planNote) prompt = `<internal_plan_note>${planNote}\nDo not acknowledge this note.</internal_plan_note>\n\n${prompt}`;
-    if (byUser && record.kind === 'orchestrator') record.requestAt = nowIso();
-    if (record.kind === 'orchestrator') {
+    if (byUser && record.kind === 'workspace-master') record.requestAt = nowIso();
+    if (record.kind === 'workspace-master') {
       const digest = await this.#digest(record);
       if (digest) prompt = `<session_state>\n${digest}\n</session_state>\n\n${prompt}`;
     }
@@ -3859,7 +3893,7 @@ export class SessionHost {
   #mustAnswer(live: LiveSession): boolean {
     if (live.silentPlanTurn || live.notificationReply || live.record.hookRun) return false;
     const from = live.turnFrom;
-    return from === undefined || from === 'resend' || from === 'orchestrator' || from === 'session' || from === 'review';
+    return from === undefined || from === 'resend' || from === 'workspace-master' || from === 'session' || from === 'review';
   }
 
   /** Whether this turn already put an answer in front of the user: published, or held for settlement. */
@@ -4046,7 +4080,7 @@ export class SessionHost {
    *   usual "finished, but the header still shows pending steps");
    * - it changed the goal and left the old steps open (PlanWatch: one per changed goal);
    * - it did work a plan should describe while showing no plan, or one whose goal is marked done or blocked, and never
-   *   touched the plan in that turn. Silence is invisible to PlanWatch, and an orchestrator that marked its goal done and
+   *   touched the plan in that turn. Silence is invisible to PlanWatch, and a Workspace Master that marked its goal done and
    *   then took four more requests left the header drawing a finished plan for hours.
    * Either way it is one follow-up through the queue, at most once per prompt, never for a preset without the plan tools
    * and never after a stopped turn.
@@ -6112,8 +6146,8 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
     if (record.openspec?.stage) throw fail('An OpenSpec stage session has no name to change.', 409);
-    // The orchestrator is known by its role; a change master carries the title of the feature it drives.
-    if (leadRole(record) === 'orchestrator') throw fail('The orchestrator has no name to change: its role is its label.', 409);
+    // The Workspace Master is known by its role; a Change Master carries the title of the feature it drives.
+    if (leadRole(record) === 'workspace-master') throw fail('The Workspace Master has no name to change: its role is its label.', 409);
     record.title = title.trim().slice(0, 120) || record.title;
     if (options.byUser) record.titleEdited = true;
     record.updatedAt = nowIso();
@@ -6129,7 +6163,7 @@ export class SessionHost {
   setEmoji(sessionId: string, value: string): SessionSummary {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
-    if (leadRole(record)) throw fail('An orchestrator or change master has no emoji: its role is its label.', 409);
+    if (leadRole(record)) throw fail('A Workspace Master or Change Master has no emoji: its role is its label.', 409);
     const emoji = firstEmoji(value);
     if (!emoji) throw fail('Pass one emoji, e.g. 🛠️: a letter, a word or punctuation is not an emoji.', 400);
     if (record.emoji !== emoji) {
@@ -6142,8 +6176,8 @@ export class SessionHost {
   }
 
   /**
-   * Archives or restores a session. The orchestrator and the change masters are
-   * always kept: only the app itself (`system`: a change master follows its
+   * Archives or restores a session. The Workspace Master and the Change Masters are
+   * always kept: only the app itself (`system`: a Change Master follows its
    * change) may archive one.
    */
   async archive(sessionId: string, archived: boolean, options: { system?: boolean; why?: string } = {}): Promise<void> {
@@ -6458,15 +6492,15 @@ export class SessionHost {
       return live;
     };
     const scope = () => this.#scopes.get(record.scopeId);
-    // The orchestrator hears every session it messages, a change master included. A change master
-    // handing work to the orchestrator does not wait for it: that could be a loop.
+    // The Workspace Master hears every session it messages, a Change Master included. A Change Master
+    // handing work to the Workspace Master does not wait for it: that could be a loop.
     const sendTo = async (sessionId: string, text: string, notifyMe: boolean): Promise<MessageDelivery> => {
       const refused = messageRefusal(record, this.#coordinated(sessionId));
       if (refused) throw new Error(refused);
       const target = this.#records.get(sessionId)!;
-      const subscribe = (notifyMe || record.kind === 'orchestrator')
-        && !(leadRole(record) === 'change master' && leadRole(target) === 'orchestrator');
-      const delivery = await this.#receiveSessionMessage(sessionId, text, record.kind === 'orchestrator' ? 'orchestrator' : 'session',
+      const subscribe = (notifyMe || record.kind === 'workspace-master')
+        && !(leadRole(record) === 'change master' && leadRole(target) === 'workspace-master');
+      const delivery = await this.#receiveSessionMessage(sessionId, text, record.kind === 'workspace-master' ? 'workspace-master' : 'session',
         this.#senderOf(record), { notifySessionId: subscribe ? record.id : undefined });
       if (subscribe) this.#watchFailures(record, sessionId);
       target.messagedBy = record.id;
@@ -6552,7 +6586,7 @@ export class SessionHost {
         },
       },
       // Every session may coordinate the others: start, message, rename and
-      // archive sessions of its own scope. The Orchestrator preset differs only
+      // archive sessions of its own scope. The Workspace Master preset differs only
       // in its prompt, which tells it to delegate instead of doing the work.
       sessions: {
         startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe }) => {
@@ -6587,11 +6621,11 @@ export class SessionHost {
             model: choices.model,
             thinking: choices.thinking,
             mode: choices.mode,
-            from: record.kind === 'orchestrator' ? 'orchestrator' : 'session',
+            from: record.kind === 'workspace-master' ? 'workspace-master' : 'session',
             sender: this.#senderOf(record),
           });
-          // Orchestrators hear every turn of what they launched; others ask for the first one.
-          if (notifyMe && record.kind !== 'orchestrator') this.#reports.asked(created.record.id, record.id);
+          // Workspace Masters hear every turn of what they launched; others ask for the first one.
+          if (notifyMe && record.kind !== 'workspace-master') this.#reports.asked(created.record.id, record.id);
           if (notifyMe) this.#watchFailures(record, created.record.id);
           this.#markWork(record.id, 'started');
           return created.record.id;
@@ -6605,11 +6639,11 @@ export class SessionHost {
           await this.abort(sessionId);
           return { id: target.id, title };
         },
-        orchestratorId: leadRole(record) === 'change master'
+        workspaceMasterId: leadRole(record) === 'change master'
           ? async () => {
             const target = scope();
             if (!target) throw new Error('the scope of this session is gone');
-            return (await this.ensureOrchestrator(target)).session.id;
+            return (await this.ensureWorkspaceMaster(target)).session.id;
           }
           : undefined,
         renameSession: async ({ sessionId, title }) => {
@@ -6617,7 +6651,7 @@ export class SessionHost {
           const target = sessionId || record.id;
           const refused = renameRefusal(record, this.#coordinated(target));
           if (refused) throw new Error(refused);
-          // A title the user typed is theirs: an agent leaves it alone (the change master most of all, it names itself once).
+          // A title the user typed is theirs: an agent leaves it alone (the Change Master most of all, it names itself once).
           const named = this.#records.get(target);
           if (named && leadRole(named) === 'change master' && named.titleEdited) throw new Error('the user named this session; leave its title as it is');
           await this.rename(target, title);
@@ -6635,8 +6669,8 @@ export class SessionHost {
           }
           return outcome;
         },
-        coordinator: record.kind === 'orchestrator',
-        claim: (action, count) => this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'orchestrator' }),
+        coordinator: record.kind === 'workspace-master',
+        claim: (action, count) => this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'workspace-master' }),
         release: (action, count) => this.#limits.release(record.id, action, count),
         sessionRoster: (input) => this.records()
           .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
@@ -7297,10 +7331,10 @@ function parseBackend(value: string): BackendId | null {
   return null;
 }
 
-/** The place a lead holds: one orchestrator per workspace, one change master per change. */
+/** The place a lead holds: one Workspace Master per workspace, one Change Master per change. */
 function leadSlot(record: SessionRecord): string | null {
   const role = leadRole(record);
-  if (role === 'orchestrator') return `orchestrator:${record.scopeId}`;
+  if (role === 'workspace-master') return `workspace-master:${record.scopeId}`;
   if (role === 'change master' && record.openspec) return `change-master:${record.scopeId}:${record.openspec.change}`;
   return null;
 }

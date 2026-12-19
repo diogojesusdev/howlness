@@ -4,11 +4,11 @@ import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import { leadRole } from '../orchestration';
 import { ChangeWatch, fetchChecks, fetchOverview, fetchRepos, onOpenSpecChanged } from './openspec.svelte';
-import { changeMasterSuggestions, orchestratorSuggestions, type SuggestedPrompt } from './suggestedPrompts';
+import { changeMasterSuggestions, workspaceMasterSuggestions, type SuggestedPrompt } from './suggestedPrompts';
 
 /**
  * Deterministic suggested prompts (up to 5) shown above the composer on OpenSpec
- * Change Master and Orchestrator sessions. Clicking a suggestion sends it straight
+ * Change Master and Workspace Master sessions. Clicking a suggestion sends it straight
  * into the session.
  */
 let {
@@ -62,7 +62,7 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (role !== 'orchestrator') return;
+  if (role !== 'workspace-master') return;
   const s = scopeId;
   let cancelled = false;
   overview = null;
@@ -92,10 +92,10 @@ const items = $derived.by<SuggestedPrompt[]>(() => {
       selfId: session.id,
     });
   }
-  if (role === 'orchestrator') {
+  if (role === 'workspace-master') {
     if (!overview) return [];
     const scopeSessions = allSessions.filter((item) => item.scopeId === scopeId);
-    return orchestratorSuggestions({
+    return workspaceMasterSuggestions({
       changes: overview.changes,
       archivedCount: overview.archived.length,
       sessions: scopeSessions,
@@ -119,7 +119,7 @@ async function pick(item: SuggestedPrompt) {
 </script>
 
 {#if items.length > 0}
-  <div class="os-suggest" class:master={role === 'change master'} class:orch={role === 'orchestrator'}
+  <div class="os-suggest" class:master={role === 'change master'} class:orch={role === 'workspace-master'}
     role="group" aria-label="Suggested prompts">
     <span class="os-suggest-label">Suggested</span>
     {#each items as item (item.label)}
@@ -136,8 +136,8 @@ async function pick(item: SuggestedPrompt) {
 
 <style>
   .os-suggest {
-    --lead: var(--lead-orchestrator);
-    --lead-text: var(--lead-orchestrator-text);
+    --lead: var(--lead-workspace-master);
+    --lead-text: var(--lead-workspace-master-text);
     display: flex;
     align-items: center;
     flex-wrap: wrap;

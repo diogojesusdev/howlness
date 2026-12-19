@@ -10,7 +10,7 @@ green and the feature usable. Estimates are rough single-developer days, agent-a
 | 0 | Decision recorded, fixtures, CLI JSON shapes known | 1–2 d |
 | 1 | Detect stores; read-only OpenSpec tab (changes, artifacts, tasks, deltas, specs, validate) | 8–10 d |
 | 2 | Stage actions start tagged sessions; gates, prompts, skills, editing tasks | 8–10 d |
-| 3 | Orchestrator tools; Sessions tab in OpenSpec mode (change groups, orchestrator card, change progress panel, stale checks) | 6–9 d |
+| 3 | Workspace Master tools; Sessions tab in OpenSpec mode (change groups, Workspace Master card, change progress panel, stale checks) | 6–9 d |
 | 4 | MAI extras: Open PR, target repos, code-check staleness, summaries, logs, CLI/skill updates, custom stages | 10–15 d |
 | 5 | MAI retirement parity: OpenSpec, Harness and PR Reviews gaps that gate removing them from MAI | 10–20 d |
 
@@ -140,40 +140,40 @@ Sessions tab's OpenSpec panel, with sessions tagged and gates enforced in the en
 
 ## Phase 3 — Orchestration
 
-**Slug:** `openspec-orchestrator`
+**Slug:** `openspec-Workspace Master`
 
 | # | Task | Files |
 |---|---|---|
 | 3.1 | `ToolHost.openspec?: OpenSpecBridge` (`status(change?)`, `runStage(input)`), set in `#toolHost` only when the scope is an OpenSpec root, via a contributor hook like 2.6 | `pi/tools.ts` (interface), `sessions.ts` (hook), `features/openspec/tools.ts` |
 | 3.2 | Tools `openspec_status` (read-only digest: step, label, tasks, verdict/gate, sessions by stage with state, next action) and `openspec_run_stage` (`coordinationGate`, one per turn, `launchedBy`, tag, short name required) | `features/openspec/tools.ts` |
-| 3.3 | Add both names to `CUSTOM_TOOLS` in `agents.ts` so user presets with a tool allowlist can name them (the builtin `orchestrator` preset has no allowlist, so it gets them automatically) | `agents.ts` |
-| 3.4 | Per-change orchestrator: button in `ChangeDetail` → orchestrator session tagged `{ change, stage: null }`; system prompt adds the adapted MAI `orchestratorInstruction` (delegate, never edit; use `openspec` router skill read-only) | `features/openspec/prompt.ts`, `ChangeDetail.svelte` |
-| 3.5 | Confirm that child-finished messages reach the orchestrator as they do for the Harness orchestrator; add the change digest to that message when the child is tagged | `sessions.ts` (if needed), `features/openspec/` |
+| 3.3 | Add both names to `CUSTOM_TOOLS` in `agents.ts` so user presets with a tool allowlist can name them (the builtin `Workspace Master` preset has no allowlist, so it gets them automatically) | `agents.ts` |
+| 3.4 | Per-change Workspace Master: button in `ChangeDetail` → Workspace Master session tagged `{ change, stage: null }`; system prompt adds the adapted MAI `workspaceMasterInstruction` (delegate, never edit; use `openspec` router skill read-only) | `features/openspec/prompt.ts`, `ChangeDetail.svelte` |
+| 3.5 | Confirm that child-finished messages reach the Workspace Master as they do for the Harness Workspace Master; add the change digest to that message when the child is tagged | `sessions.ts` (if needed), `features/openspec/` |
 
 **Sessions tab in OpenSpec mode (user-directed, 2026-12-08).** The Sessions tab is the primary OpenSpec surface:
-Phase 2 (2.17) puts the OpenSpec panel there; Phase 3 adds the change groups, orchestrator cards, stale checks and
-orchestrator status. The OpenSpec tab is only for deeper browsing.
+Phase 2 (2.17) puts the OpenSpec panel there; Phase 3 adds the change groups, Workspace Master cards, stale checks and
+Workspace Master status. The OpenSpec tab is only for deeper browsing.
 
 | # | Task | Files |
 |---|---|---|
-| 3.6 | **Rail grouping:** in an OpenSpec scope, the session rail groups sessions by change (untagged sessions under "Other"), each group headed by the change name, its step label and task progress, with the per-change **orchestrator card** first (open it, or start it if none) and every session showing its stage tag and state (running / needs you) | `ScopeRail.svelte` (generic group hook), `lib/openspec/` |
-| 3.7 | **Checks and orchestrator in the panel:** mount the Checks strip of 3.8 in the 2.17 panel right after `ChangeProgress`, plus an "Orchestrator" button for the selected change (open its orchestrator, or start one) | `lib/openspec/OpenSpecPanel.svelte` |
+| 3.6 | **Rail grouping:** in an OpenSpec scope, the session rail groups sessions by change (untagged sessions under "Other"), each group headed by the change name, its step label and task progress, with the per-change **Workspace Master card** first (open it, or start it if none) and every session showing its stage tag and state (running / needs you) | `ScopeRail.svelte` (generic group hook), `lib/openspec/` |
+| 3.7 | **Checks and Workspace Master in the panel:** mount the Checks strip of 3.8 in the 2.17 panel right after `ChangeProgress`, plus an "Workspace Master" button for the selected change (open its Workspace Master, or start one) | `lib/openspec/OpenSpecPanel.svelte` |
 | 3.8 | **Check staleness** (pulled forward from 4.3 for the scope's own repo): port `actionRunState`, `checkStates`, `checksToRun`, `orderChecks`/`moveCheck`, `CODE_CHECKS`. A check is `never` / `fresh` / `stale`: stale when the code changed after the last finished session of that check (5 s slack), where "code changed" = the newest of the last commit time on the change's branch and the mtime of uncommitted files, **excluding `openspec/`**. The strip shows ○ / ✓ / ↻ with tooltips ("Out of date: changed after the last run at …"), ticks the stale/never ones, and starts the ticked checks in parallel or one after another (order saved per scope). 4.1 later extends "code" to the change's target repos | `features/openspec/checks.ts`, routes, `lib/openspec/ChecksStrip.svelte` |
-| 3.9 | **Orchestrator status in the chat:** the orchestrator session's chat header shows the change it coordinates and which stage sessions it is waiting for ("Orchestrating… waiting for Review") | `lib/openspec/`, `ChatView.svelte` (slot only) |
+| 3.9 | **Workspace Master status in the chat:** the Workspace Master session's chat header shows the change it coordinates and which stage sessions it is waiting for ("Orchestrating… waiting for Review") | `lib/openspec/`, `ChatView.svelte` (slot only) |
 
 **Tests:** unit for the digest text and the gate refusal; integration with the mock provider scripting an
 `openspec_run_stage` call → tagged child session exists, `launchedBy` set; a refused Apply returns the gate text as
 the tool result. Plus: unit tests for `checks.ts` (never/fresh/stale with the slack, `openspec/` excluded,
 uncommitted files count, ordering); integration: a finished Code review session then a code commit → the check reports
 `stale`; e2e: the panel's Checks strip shows ↻ for a stale check and ticks it, the rail shows the change group with
-its orchestrator card, and starting the orchestrator from the panel selects it.
+its Workspace Master card, and starting the Workspace Master from the panel selects it.
 
-**Done when:** "orchestrator, review the change and then apply it" drives Review, then Apply, on the fixture
-store, and the orchestrator reports each child's result; and from the Sessions tab alone the user can see each
+**Done when:** "Workspace Master, review the change and then apply it" drives Review, then Apply, on the fixture
+store, and the Workspace Master reports each child's result; and from the Sessions tab alone the user can see each
 change's step, what is running or waiting, and which checks are stale, and start the next stage or the stale checks.
 
 *Status (Phase 3 landed):* all of 3.1–3.9 built; deviations and the hooks are in the design §4.6 and §4.9 "As built
-(Phase 3)". With the mock model the orchestrator starts a stage via `openspec_run_stage`, gets the gate text back
+(Phase 3)". With the mock model the Workspace Master starts a stage via `openspec_run_stage`, gets the gate text back
 when it is closed, and is told when its child finishes; a real-model run of "review, then apply" was not done (no
 key in the build environment), and the Tauri window was not checked (another howlness window was running).
 
@@ -237,7 +237,7 @@ Each item below is a gate on that removal: it must be done here, or explicitly a
 |---|---|---|
 | 5.7 | Chat: tool images, attachment/document extraction, next-step buttons, session links, metrics/context line | Done: tool images from PI, MCP and Copilot results with full-screen view; extraction, next steps and links already shipped; metrics line gained context used/window and skills ([PLAN.md](PLAN.md) §13 H1–H2) |
 | 5.8 | Source control: PR-comment triage, commit/push handoff, safe worktree removal at parity | Done: review comments of a checkout's PR with reply/resolve, read-only triage session (`pr-comment-triage`), hand-off/edit/discuss; MAI's commit-and-push request and next action; removal refuses unpushed work ([PLAN.md](PLAN.md) §13 H3–H7) |
-| 5.9 | Orchestrator: launched-session UI and limits | Done: MAI's per-turn and per-request limits with refusals (never a session that works or waits for the user), child-finished `howlness:` reports for every orchestrator (OpenSpec adds its digest through a hook), launched list and "Orchestrating… waiting for" under the orchestrator's header, nested rows and a badge in the rail ([PLAN.md](PLAN.md) §13 C1–C6) |
+| 5.9 | Workspace Master: launched-session UI and limits | Done: MAI's per-turn and per-request limits with refusals (never a session that works or waits for the user), child-finished `howlness:` reports for every Workspace Master (OpenSpec adds its digest through a hook), launched list and "Orchestrating… waiting for" under the Workspace Master's header, nested rows and a badge in the rail ([PLAN.md](PLAN.md) §13 C1–C6) |
 | — | Accepted as dropped: importing Copilot desktop app projects, show/hide in the Copilot app |
 
 **PR Reviews — beyond the shipped first cut ([PLAN.md](PLAN.md) §11.10)**

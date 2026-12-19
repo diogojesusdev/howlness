@@ -27,7 +27,7 @@ describe('pickedChange', () => {
 });
 
 describe('the prompt + New change… writes', () => {
-  it('asks the orchestrator for a change and leaves the sentence to the user', () => {
+  it('asks the Workspace Master for a change and leaves the sentence to the user', () => {
     expect(NEW_CHANGE_PROMPT).toBe('Create a new OpenSpec change: ');
   });
 

@@ -92,17 +92,17 @@ describe('OpenSpec extras (engine)', () => {
     const question = await questionOf(session.id);
     await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'The focused change (recommended)' });
 
-    // The change's orchestrator settles another question and records a fix.
-    const { session: orchestrator } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/add-dark-mode/change-master`, {});
-    await harness.api('POST', `/api/sessions/${orchestrator.id}/message`, {
+    // The change's Workspace Master settles another question and records a fix.
+    const { session: workspaceMaster } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/add-dark-mode/change-master`, {});
+    await harness.api('POST', `/api/sessions/${workspaceMaster.id}/message`, {
       text: call('record_decision', { question: 'Which theme is the default?', decision: 'Follow the OS setting', reason: 'Most users expect it' }),
     });
-    const decided = await waitForItem(harness, orchestrator.id, (item) => item.kind === 'tool' && item.name === 'record_decision' && item.resultText !== undefined, 60_000);
+    const decided = await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'tool' && item.name === 'record_decision' && item.resultText !== undefined, 60_000);
     expect(decided.resultText).toBe('The decision was recorded in the change\'s log. Continue with your task.');
-    await harness.api('POST', `/api/sessions/${orchestrator.id}/message`, {
+    await harness.api('POST', `/api/sessions/${workspaceMaster.id}/message`, {
       text: call('record_correction', { summary: 'Dark mode ignored the high-contrast setting', fix: 'Read the contrast preference too', category: 'missed-requirement', noticed_by: 'user' }),
     });
-    await waitForItem(harness, orchestrator.id, (item) => item.kind === 'tool' && item.name === 'record_correction' && item.resultText !== undefined, 60_000);
+    await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'tool' && item.name === 'record_correction' && item.resultText !== undefined, 60_000);
 
     const log = await harness.waitFor(async () => {
       const next = await changeLog('add-dark-mode');

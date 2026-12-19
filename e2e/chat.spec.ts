@@ -551,7 +551,7 @@ test('notifies the desktop bridge once for each real background run', async ({ p
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   const scope = await ensureScope();
-  const created = await fetch(`${ENGINE}/api/scopes/${scope.id}/orchestrator`, {
+  const created = await fetch(`${ENGINE}/api/scopes/${scope.id}/workspace-master`, {
     method: 'POST',
     headers: { authorization: `Bearer ${TOKEN}` },
   });
@@ -585,7 +585,7 @@ test('notifies the desktop bridge once for each real background run', async ({ p
   send({ type: 'notice', level: 'info', text: 'All synthetic events delivered' });
 
   await expect(page.getByText('All synthetic events delivered')).toBeVisible();
-  const real = { title: 'howlness — Orchestrator finished', body: title };
+  const real = { title: 'howlness — Workspace Master finished', body: title };
   expect(await notices.jsonValue()).toEqual([real, real]);
   expect(pageErrors).toEqual([]);
 });

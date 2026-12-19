@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  canonicalSessionValue,
   globMatch,
   hookAction,
   hookRegex,
@@ -1002,8 +1003,8 @@ function conditionsMatch(hook: HookInfo, event: HookEvent): boolean {
   const session = event.session;
   if (when.sessionKinds?.length) {
     if (!session) return false;
-    const kind = session.subagent ? 'subagent' : session.kind;
-    if (!when.sessionKinds.includes(kind)) return false;
+    const kind = session.subagent ? 'subagent' : canonicalSessionValue(String(session.kind));
+    if (!when.sessionKinds.includes(kind as (typeof when.sessionKinds)[number])) return false;
   }
   if (when.agents?.length && !(session && when.agents.includes(session.agent))) return false;
   if (when.backends?.length && !(session && when.backends.includes(session.backend))) return false;

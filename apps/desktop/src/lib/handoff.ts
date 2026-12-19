@@ -13,7 +13,7 @@ export type SwitchTarget = { id: BackendId; label: string };
 /**
  * The backend a switch would move `session` to: the one the app itself runs new sessions on, and only when that is not
  * the one this session already runs on. A sub-agent (its parent moves it), a hook's run, a temporary session and a
- * review stay where they are; the workspace orchestrator and a change master — the leads — move like any work session.
+ * review stay where they are; the Workspace Master and a Change Master — the leads — move like any work session.
  */
 export function switchTargetOf(
   session: Pick<SessionSummary, 'kind' | 'parentId' | 'hookRun' | 'backend'>,

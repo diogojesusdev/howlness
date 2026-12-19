@@ -4,7 +4,7 @@ import { stateKind } from './stages.js';
 
 /**
  * The text `openspec_status` returns: where a change stands, for an agent that
- * coordinates it (MAI Workstation's orchestrator state digest, adapted: the
+ * coordinates it (MAI Workstation's Workspace Master state digest, adapted: the
  * engine computes it on each call instead of writing state.md before a turn).
  * Pure: the bridge in tools.ts gathers the facts.
  */
@@ -48,8 +48,8 @@ export function sessionState(session: SessionSummary): string {
 }
 
 export function sessionLine(session: SessionSummary, self: string | null): string {
-  const role = session.kind === 'orchestrator' && !session.openspec ? 'orchestrator'
-    : session.kind === 'orchestrator' && !session.openspec?.stage ? 'change master'
+  const role = session.kind === 'workspace-master' && !session.openspec ? 'Workspace Master'
+    : session.kind === 'workspace-master' && !session.openspec?.stage ? 'Change Master'
     : session.openspec?.stage ?? 'no stage';
   const bits = [
     role,

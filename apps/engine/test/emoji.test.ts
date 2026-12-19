@@ -11,7 +11,7 @@ describe('session emoji', () => {
     expect(defaultEmoji('work', 'developer')).toBe('🛠️');
     expect(defaultEmoji('work', 'code-reviewer')).toBe('🔍');
     expect(defaultEmoji('work', 'a-user-agent')).toBe('💬');
-    expect(defaultEmoji('orchestrator')).toBe('🧭');
+    expect(defaultEmoji('workspace-master')).toBe('🧭');
     expect(defaultEmoji('temporary', null)).toBe('🏃');
     // A run session says more about its kind than about the preset it borrows.
     expect(defaultEmoji('temporary', 'default')).toBe('🏃');

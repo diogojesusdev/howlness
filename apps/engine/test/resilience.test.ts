@@ -74,7 +74,7 @@ describe('recoveryRefusal', () => {
   });
 
   it('refuses everyone but the leads, and sessions the lead has no claim on', () => {
-    expect(recoveryRefusal({ id: 'w', lead: false }, failed, 'retry', 3)).toMatch(/only the orchestrator/);
+    expect(recoveryRefusal({ id: 'w', lead: false }, failed, 'retry', 3)).toMatch(/only the Workspace Master/);
     expect(recoveryRefusal(lead, { ...failed, launchedBy: 'other' }, 'retry', 3)).toMatch(/did not start/);
     expect(recoveryRefusal(lead, null, 'retry', 3)).toMatch(/no session/);
     expect(recoveryRefusal(lead, { ...failed, id: 'lead' }, 'retry', 3)).toMatch(/itself/);

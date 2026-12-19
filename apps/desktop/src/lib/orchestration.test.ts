@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, blockingWaitText, findChangeMaster, findOrchestrator, isOrchestrator, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
+import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -8,11 +8,11 @@ const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary
   id, scopeId: 'scope', title: id, kind: 'work', state: 'idle', createdAt: at(0), updatedAt: at(0), cwd: '/x', costUsd: 0, tokens: 0, ...over,
 });
 
-const orchestrator = session('orch', { kind: 'orchestrator', requestAt: at(30) });
+const workspaceMaster = session('orch', { kind: 'workspace-master', requestAt: at(30) });
 
 describe('launched sessions (MAI orchestratedSessions)', () => {
   const list = [
-    orchestrator,
+    workspaceMaster,
     session('old', { launchedBy: 'orch', createdAt: at(10), lastResult: 'Old work done.' }),
     session('fresh', { launchedBy: 'orch', createdAt: at(31), lastResult: 'All tests pass.', updatedAt: at(40) }),
     session('busy', { launchedBy: 'orch', createdAt: at(5), state: 'running' }),
@@ -26,33 +26,33 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
   it('keeps a stopped session in the block, and again once it is resumed', () => {
     // Stop leaves the session `interrupted` with the lead that launched it; resuming runs it again. Neither detaches it.
     const stopped = session('stopped', { launchedBy: 'orch', createdAt: at(31), state: 'interrupted', lastTurnEndedAt: at(33) });
-    expect(launchedSessions(orchestrator, [orchestrator, stopped]).map((item) => item.id)).toEqual(['stopped']);
-    expect(launchedSessions(orchestrator, [orchestrator, stopped], { sinceRequest: true }).map((item) => item.id)).toEqual(['stopped']);
+    expect(launchedSessions(workspaceMaster, [workspaceMaster, stopped]).map((item) => item.id)).toEqual(['stopped']);
+    expect(launchedSessions(workspaceMaster, [workspaceMaster, stopped], { sinceRequest: true }).map((item) => item.id)).toEqual(['stopped']);
     expect(launchedLine(stopped).text).toBe('Stopped');
     const resumed = { ...stopped, state: 'running' as const };
-    expect(launchedSessions(orchestrator, [orchestrator, resumed]).map((item) => item.id)).toEqual(['stopped']);
-    expect(waitingFor(orchestrator, [orchestrator, resumed]).map((item) => item.id)).toEqual(['stopped']);
+    expect(launchedSessions(workspaceMaster, [workspaceMaster, resumed]).map((item) => item.id)).toEqual(['stopped']);
+    expect(waitingFor(workspaceMaster, [workspaceMaster, resumed]).map((item) => item.id)).toEqual(['stopped']);
   });
 
-  it('keeps a change master out of the orchestrator\'s block, but still waits for it', () => {
-    const master = session('master', { messagedBy: 'orch', messagedAt: at(35), state: 'running', kind: 'orchestrator', openspec: { change: 'desk-201', stage: null } });
-    expect(launchedSessions(orchestrator, [orchestrator, master]).map((item) => item.id)).toEqual([]);
-    expect(launchedSessions(orchestrator, [orchestrator, master], { leads: true }).map((item) => item.id)).toEqual(['master']);
-    expect(waitingFor(orchestrator, [orchestrator, master]).map((item) => item.id)).toEqual(['master']);
+  it('keeps a Change Master out of the Workspace Master\'s block, but still waits for it', () => {
+    const master = session('master', { messagedBy: 'orch', messagedAt: at(35), state: 'running', kind: 'workspace-master', openspec: { change: 'desk-201', stage: null } });
+    expect(launchedSessions(workspaceMaster, [workspaceMaster, master]).map((item) => item.id)).toEqual([]);
+    expect(launchedSessions(workspaceMaster, [workspaceMaster, master], { leads: true }).map((item) => item.id)).toEqual(['master']);
+    expect(waitingFor(workspaceMaster, [workspaceMaster, master]).map((item) => item.id)).toEqual(['master']);
   });
 
   it('lists every session it started or messaged, needs-you first then running, failed and idle', () => {
-    expect(launchedSessions(orchestrator, list).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh', 'old']);
+    expect(launchedSessions(workspaceMaster, list).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh', 'old']);
     // The OpenSpec panel's narrower view: what still runs or waits, plus what it launched for the last request.
-    expect(launchedSessions(orchestrator, list, { sinceRequest: true }).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh']);
-    expect(waitingFor(orchestrator, list).map((item) => item.id)).toEqual(['asks', 'busy']);
+    expect(launchedSessions(workspaceMaster, list, { sinceRequest: true }).map((item) => item.id)).toEqual(['asks', 'busy', 'failed', 'fresh']);
+    expect(waitingFor(workspaceMaster, list).map((item) => item.id)).toEqual(['asks', 'busy']);
   });
 
   it('keeps a finished session after the lead gets a new request, or messages it again', () => {
     const finished = session('finished', { launchedBy: 'orch', createdAt: at(5), messagedBy: 'orch', messagedAt: at(6), lastTurnEndedAt: at(7), updatedAt: at(7), lastResult: 'Done.' });
-    const afterRequest = session('orch', { kind: 'orchestrator', requestAt: at(50) });
+    const afterRequest = session('orch', { kind: 'workspace-master', requestAt: at(50) });
     expect(launchedSessions(afterRequest, [afterRequest, finished]).map((item) => item.id)).toEqual([finished.id]);
-    const messagedAgain = session('orch', { kind: 'orchestrator', requestAt: at(50) });
+    const messagedAgain = session('orch', { kind: 'workspace-master', requestAt: at(50) });
     expect(launchedSessions(messagedAgain, [messagedAgain, finished]).map((item) => item.id)).toEqual([finished.id]);
     // It is only the last-request view that puts it away.
     expect(launchedSessions(afterRequest, [afterRequest, finished], { sinceRequest: true })).toEqual([]);
@@ -60,15 +60,15 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
 
   it('leaves out archived, temporary and sub-agent sessions, and the ones it did not drive', () => {
     const other = [
-      orchestrator,
+      workspaceMaster,
       session('kept', { launchedBy: 'orch' }),
       session('archived', { launchedBy: 'orch', archivedAt: at(36) }),
       session('temp', { messagedBy: 'orch', kind: 'temporary' }),
       session('sub', { launchedBy: 'orch', parentId: 'kept' }),
       session('stranger', { launchedBy: 'someone' }),
     ];
-    expect(launchedSessions(orchestrator, other).map((item) => item.id)).toEqual(['kept']);
-    expect(waitingFor(orchestrator, [...other, session('busy', { messagedBy: 'orch', state: 'running' })]).map((item) => item.id)).toEqual(['busy']);
+    expect(launchedSessions(workspaceMaster, other).map((item) => item.id)).toEqual(['kept']);
+    expect(waitingFor(workspaceMaster, [...other, session('busy', { messagedBy: 'orch', state: 'running' })]).map((item) => item.id)).toEqual(['busy']);
   });
 
   it('says how each one stands, with the last result once finished', () => {
@@ -109,41 +109,41 @@ describe('launched sessions (MAI orchestratedSessions)', () => {
   });
 
   it('nests the sessions a session started under it in the rail', () => {
-    const rail = [orchestrator, session('a'), session('child', { launchedBy: 'orch' }), session('b', { messagedBy: 'orch' }), session('byWork', { launchedBy: 'a' })];
+    const rail = [workspaceMaster, session('a'), session('child', { launchedBy: 'orch' }), session('b', { messagedBy: 'orch' }), session('byWork', { launchedBy: 'a' })];
     expect(nestLaunched(rail).map(({ session: item, nested }) => `${item.id}${nested ? '>' : ''}`)).toEqual(['orch', 'child>', 'a', 'byWork>', 'b']);
     // A launcher that is not in the list leaves its sessions where they are.
     expect(nestLaunched(rail.slice(1)).filter((row) => row.nested).map((row) => row.session.id)).toEqual(['byWork']);
   });
 });
 
-describe('isOrchestrator', () => {
-  it('is true for the orchestrator kind and for the Orchestrator preset', () => {
-    expect(isOrchestrator(orchestrator)).toBe(true);
-    expect(isOrchestrator(session('p', { presetId: 'orchestrator' }))).toBe(true);
-    expect(isOrchestrator(session('w', { presetId: 'default' }))).toBe(false);
+describe('isWorkspaceMaster', () => {
+  it('is true for the Workspace Master kind and for the Workspace Master preset', () => {
+    expect(isWorkspaceMaster(workspaceMaster)).toBe(true);
+    expect(isWorkspaceMaster(session('p', { presetId: 'workspace-master' }))).toBe(true);
+    expect(isWorkspaceMaster(session('w', { presetId: 'default' }))).toBe(false);
   });
 });
 
-describe('leads: the workspace orchestrator and a change\'s change master', () => {
-  const master = session('master', { kind: 'orchestrator', openspec: { change: 'c1', stage: null } });
-  const other = session('master2', { kind: 'orchestrator', openspec: { change: 'c2', stage: null } });
+describe('leads: the Workspace Master and a change\'s Change Master', () => {
+  const master = session('master', { kind: 'workspace-master', openspec: { change: 'c1', stage: null } });
+  const other = session('master2', { kind: 'workspace-master', openspec: { change: 'c2', stage: null } });
 
   it('tells the two roles apart by the change tag', () => {
-    expect(leadRole(orchestrator)).toBe('orchestrator');
+    expect(leadRole(workspaceMaster)).toBe('workspace-master');
     expect(leadRole(master)).toBe('change master');
     expect(leadRole(session('stage', { openspec: { change: 'c1', stage: 'Apply' } }))).toBeNull();
-    expect(leadRole(session('tagged', { kind: 'orchestrator', openspec: { change: 'c1', stage: 'Apply' } }))).toBeNull();
+    expect(leadRole(session('tagged', { kind: 'workspace-master', openspec: { change: 'c1', stage: 'Apply' } }))).toBeNull();
     expect(leadRole(session('plain'))).toBeNull();
   });
 
-  it('finds the orchestrator of a workspace and the change master of a change, never an archived or another workspace\'s', () => {
+  it('finds the Workspace Master of a workspace and the Change Master of a change, never an archived or another workspace\'s', () => {
     const list = [
-      session('gone', { kind: 'orchestrator', archivedAt: at(5) }),
-      session('elsewhere', { kind: 'orchestrator', scopeId: 'other' }),
-      master, other, orchestrator,
+      session('gone', { kind: 'workspace-master', archivedAt: at(5) }),
+      session('elsewhere', { kind: 'workspace-master', scopeId: 'other' }),
+      master, other, workspaceMaster,
     ];
-    expect(findOrchestrator(list, 'scope')?.id).toBe('orch');
-    expect(findOrchestrator([list[0]!, list[1]!], 'scope')).toBeNull();
+    expect(findWorkspaceMaster(list, 'scope')?.id).toBe('orch');
+    expect(findWorkspaceMaster([list[0]!, list[1]!], 'scope')).toBeNull();
     expect(findChangeMaster(list, 'scope', 'c1')?.id).toBe('master');
     expect(findChangeMaster(list, 'scope', 'c2')?.id).toBe('master2');
     expect(findChangeMaster(list, 'scope', 'c3')).toBeNull();
@@ -151,8 +151,8 @@ describe('leads: the workspace orchestrator and a change\'s change master', () =
 
   it('calls a lead empty until the user wrote to it, and again once the view was cleared past that prompt', () => {
     expect(leadIsEmpty(null)).toBe(true);
-    expect(leadIsEmpty(session('fresh', { kind: 'orchestrator' }))).toBe(true);
-    const asked = session('asked', { kind: 'orchestrator', requestAt: at(30) });
+    expect(leadIsEmpty(session('fresh', { kind: 'workspace-master' }))).toBe(true);
+    const asked = session('asked', { kind: 'workspace-master', requestAt: at(30) });
     expect(leadIsEmpty(asked)).toBe(false);
     expect(leadIsEmpty(asked, null)).toBe(false);
     expect(leadIsEmpty(asked, at(40))).toBe(true);
@@ -161,33 +161,33 @@ describe('leads: the workspace orchestrator and a change\'s change master', () =
 
 });
 
-describe('parentOf (Back to orchestrator)', () => {
-  const byPreset = session('lead', { presetId: 'orchestrator' });
+describe('parentOf (Back to Workspace Master)', () => {
+  const byPreset = session('lead', { presetId: 'workspace-master' });
   const work = session('work');
-  const all = [orchestrator, byPreset, work];
+  const all = [workspaceMaster, byPreset, work];
 
-  it('finds the orchestrator that started the session', () => {
-    expect(parentOf(session('c', { launchedBy: 'orch' }), all)).toEqual({ session: orchestrator, orchestrator: true });
-    expect(parentOf(session('c', { launchedBy: 'lead' }), all)).toEqual({ session: byPreset, orchestrator: true });
+  it('finds the Workspace Master that started the session', () => {
+    expect(parentOf(session('c', { launchedBy: 'orch' }), all)).toEqual({ session: workspaceMaster, workspaceMaster: true });
+    expect(parentOf(session('c', { launchedBy: 'lead' }), all)).toEqual({ session: byPreset, workspaceMaster: true });
   });
 
-  it('names a plain session that started it as not an orchestrator', () => {
-    expect(parentOf(session('c', { launchedBy: 'work' }), all)).toEqual({ session: work, orchestrator: false });
+  it('names a plain session that started it as not a Workspace Master', () => {
+    expect(parentOf(session('c', { launchedBy: 'work' }), all)).toEqual({ session: work, workspaceMaster: false });
   });
 
-  it('falls back to the orchestrator that messaged it', () => {
+  it('falls back to the Workspace Master that messaged it', () => {
     expect(parentOf(session('c', { messagedBy: 'orch' }), all)?.session.id).toBe('orch');
     expect(parentOf(session('c', { launchedBy: 'gone', messagedBy: 'orch' }), all)?.session.id).toBe('orch');
   });
 
-  it('does not give the workspace orchestrator a Back link when a worker messages it', () => {
+  it('does not give the Workspace Master a Back link when a worker messages it', () => {
     const worker = session('worker', { launchedBy: 'orch' });
-    expect(parentOf({ ...orchestrator, messagedBy: worker.id }, [...all, worker])).toBeNull();
+    expect(parentOf({ ...workspaceMaster, messagedBy: worker.id }, [...all, worker])).toBeNull();
   });
 
-  it('still links a change master back to the workspace orchestrator that messaged it', () => {
-    const master = session('master', { kind: 'orchestrator', openspec: { change: 'c1', stage: null }, messagedBy: 'orch' });
-    expect(parentOf(master, all)?.session).toBe(orchestrator);
+  it('still links a Change Master back to the Workspace Master that messaged it', () => {
+    const master = session('master', { kind: 'workspace-master', openspec: { change: 'c1', stage: null }, messagedBy: 'orch' });
+    expect(parentOf(master, all)?.session).toBe(workspaceMaster);
   });
 
   it('is null with no parent, a missing one, or itself', () => {
@@ -197,8 +197,8 @@ describe('parentOf (Back to orchestrator)', () => {
   });
 });
 
-it('nests the sessions a preset orchestrator started under it', () => {
-  const lead = session('lead', { presetId: 'orchestrator' });
+it('nests the sessions a preset Workspace Master started under it', () => {
+  const lead = session('lead', { presetId: 'workspace-master' });
   const rows = nestLaunched([lead, session('a'), session('child', { launchedBy: 'lead' })]);
   expect(rows.map((row) => [row.session.id, row.nested])).toEqual([['lead', false], ['child', true], ['a', false]]);
 });
@@ -258,8 +258,8 @@ describe('subagentActivityBySpawner (the mark on the spawner\'s row)', () => {
 });
 
 describe('leadBlockRows (the block under a lead\'s card)', () => {
-  it('lists a change master\'s rows in stage order, all at one indentation (no nested follow-up stages)', () => {
-    const master = session('m', { kind: 'orchestrator', openspec: { change: 'c', stage: null } });
+  it('lists a Change Master\'s rows in stage order, all at one indentation (no nested follow-up stages)', () => {
+    const master = session('m', { kind: 'workspace-master', openspec: { change: 'c', stage: null } });
     const tagged = (id: string, stage: string, minute: number) => session(id, { launchedBy: 'm', createdAt: at(minute), openspec: { change: 'c', stage } });
     const ids = (items: SessionSummary[]) => leadBlockRows(master, [master, ...items]).map((row) => row.session.id);
     expect(ids([tagged('cr', 'Code review', 3), tagged('apply', 'Apply', 1), tagged('rev', 'Review', 2)])).toEqual(['rev', 'apply', 'cr']);
@@ -269,7 +269,7 @@ describe('leadBlockRows (the block under a lead\'s card)', () => {
     expect(ids([tagged('prop', 'Propose', 1), tagged('rev', 'Review', 2)])).toEqual(['prop', 'rev']);
   });
 
-  const lead = session('orch', { kind: 'orchestrator', requestAt: at(30) });
+  const lead = session('orch', { kind: 'workspace-master', requestAt: at(30) });
   const stage = session('stage', { launchedBy: 'orch', createdAt: at(10) });
   const ownWorker = session('own', { parentId: 'orch', createdAt: at(12) });
   const stageWorker = session('stage-worker', { parentId: 'stage', createdAt: at(13) });
@@ -283,30 +283,30 @@ describe('leadBlockRows (the block under a lead\'s card)', () => {
 
 describe('contactTitle (in contact with the lead)', () => {
   it('is empty without engine contact and names the lead role when there is', () => {
-    const lead = session('o1', { kind: 'orchestrator', title: 'Orchestrator' });
+    const lead = session('o1', { kind: 'workspace-master', title: 'Workspace Master' });
     expect(contactTitle(session('a', { launchedBy: 'o1' }), [lead])).toBe('');
-    expect(contactTitle(session('a', { launchedBy: 'o1', contact: { with: 'o1', reason: 'waiting' } }), [lead])).toMatch(/orchestrator: it is waiting/);
-    const master = session('m1', { kind: 'orchestrator', openspec: { change: 'c', stage: null } as never });
-    expect(contactTitle(session('b', { launchedBy: 'm1', contact: { with: 'm1', reason: 'question' } }), [master])).toMatch(/change master: a question/);
-    expect(contactTitle(session('c', { contact: { with: 'gone', reason: 'unread' } }), [])).toMatch(/its orchestrator: a message/);
+    expect(contactTitle(session('a', { launchedBy: 'o1', contact: { with: 'o1', reason: 'waiting' } }), [lead])).toMatch(/Workspace Master: it is waiting/);
+    const master = session('m1', { kind: 'workspace-master', openspec: { change: 'c', stage: null } as never });
+    expect(contactTitle(session('b', { launchedBy: 'm1', contact: { with: 'm1', reason: 'question' } }), [master])).toMatch(/Change Master: a question/);
+    expect(contactTitle(session('c', { contact: { with: 'gone', reason: 'unread' } }), [])).toMatch(/the Workspace Master: a message/);
   });
 });
 
 describe('failure visibility', () => {
   it('names the lead that was told, and the engine retry', () => {
-    const master = session('m1', { kind: 'orchestrator', openspec: { change: 'c', stage: null } });
-    expect(contactTitle(session('a', { contact: { with: 'm1', reason: 'failed' } }), [master])).toMatch(/failed and the change master was told/);
-    expect(contactTitle(session('a', { contact: { with: 'm1', reason: 'retrying' } }), [master])).toMatch(/change master is retrying/);
+    const master = session('m1', { kind: 'workspace-master', openspec: { change: 'c', stage: null } });
+    expect(contactTitle(session('a', { contact: { with: 'm1', reason: 'failed' } }), [master])).toMatch(/failed and the Change Master was told/);
+    expect(contactTitle(session('a', { contact: { with: 'm1', reason: 'retrying' } }), [master])).toMatch(/Change Master is retrying/);
     expect(recoveryLabel(session('a'), [])).toBeNull();
     expect(recoveryLabel(session('a', { recovery: { phase: 'retrying', attempt: 2, max: 3 } }), [])?.label).toBe('retrying 2/3');
     const told = recoveryLabel(session('a', { state: 'error', recovery: { phase: 'notified', lead: 'm1', recoveries: 1, cap: 3 } }), [master]);
-    expect(told?.label).toBe('change master told');
+    expect(told?.label).toBe('Change Master told');
     expect(told?.title).toMatch(/1 of 3 recoveries used/);
   });
 });
 
 describe('inStageOrder', () => {
-  it('lists a change master\'s sessions in OpenSpec order, the newest run of a stage first', () => {
+  it('lists a Change Master\'s sessions in OpenSpec order, the newest run of a stage first', () => {
     const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
     const make = (id: string, stage: string | null, minute: number) => ({ id, createdAt: at(minute), openspec: stage ? { change: 'c', stage } : null }) as unknown as SessionSummary;
     const order = inStageOrder([make('apply', 'Apply', 1), make('none', null, 0), make('review', 'Review', 2), make('propose', 'Propose', 3), make('custom', 'Lint', 0)]);

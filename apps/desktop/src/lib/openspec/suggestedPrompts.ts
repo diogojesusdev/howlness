@@ -292,10 +292,10 @@ export function changeMasterSuggestions(input: {
 }
 
 /**
- * Deterministic suggested prompts (up to 5) for the OpenSpec workspace Orchestrator,
+ * Deterministic suggested prompts (up to 5) for the OpenSpec workspace Workspace Master,
  * driven by active/archived changes and live sessions across the workspace.
  */
-export function orchestratorSuggestions(input: {
+export function workspaceMasterSuggestions(input: {
   changes: ChangeSummary[];
   archivedCount: number;
   sessions: SessionSummary[];
@@ -340,7 +340,7 @@ export function orchestratorSuggestions(input: {
       const name = blockedByReview[0]!.name;
       return {
         label: `Unblock ${name} review`,
-        prompt: `Ask the ${name} change master to summarize the review findings and address them.`,
+        prompt: `Ask the ${name} Change Master to summarize the review findings and address them.`,
         icon: 'scan-search',
       };
     }
@@ -355,7 +355,7 @@ export function orchestratorSuggestions(input: {
       const name = readyToArchive[0]!.name;
       return {
         label: `Archive ${name}`,
-        prompt: `Ask the ${name} change master to archive ${name} if everything is verified and merged.`,
+        prompt: `Ask the ${name} Change Master to archive ${name} if everything is verified and merged.`,
         icon: 'archive',
       };
     }
@@ -370,7 +370,7 @@ export function orchestratorSuggestions(input: {
       const name = readyToApply[0]!.name;
       return {
         label: `Start Apply on ${name}`,
-        prompt: `Ask the ${name} change master to start the Apply stage.`,
+        prompt: `Ask the ${name} Change Master to start the Apply stage.`,
         icon: 'play',
       };
     }

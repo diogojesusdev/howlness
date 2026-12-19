@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
-import { awaitsApproval, launchedLine, launchedState, leadRole, stateMark } from '../orchestration';
+import { awaitsApproval, launchedLine, launchedState, leadRole, leadTitle, stateMark } from '../orchestration';
 import { store } from '../store.svelte';
 import ContactMark from './ContactMark.svelte';
 import HeaderGroup from './HeaderGroup.svelte';
@@ -9,15 +9,15 @@ import Icon from './Icon.svelte';
 import StateMark from './StateMark.svelte';
 
 /**
- * Under an orchestrator's chat header: the compact list of every session it
+ * Under a Workspace Master's chat header: the compact list of every session it
  * started or messaged (MAI's `LaunchedSessions`): state, name, the last result
  * once finished; a click opens one, and its chevron unfolds the session's live
  * todo list. A finished one stays in the list rather than dropping out when its
  * turn ends. It is one of the header's two groups (see `HeaderGroup`); a
  * session's own sub-agents sit in the group beside it.
  */
-let { orchestrator, part = 'all', open = $bindable(false) }: {
-  orchestrator: SessionSummary;
+let { workspaceMaster, part = 'all', open = $bindable(false) }: {
+  workspaceMaster: SessionSummary;
   /** `toggle` sits on the header's role line, `list` in the strip under it; the header owns `open` for both. */
   part?: 'all' | 'toggle' | 'list';
   open?: boolean;
@@ -31,14 +31,14 @@ function toggleTodos(session: SessionSummary): void {
   if (unfolded[session.id]) void store.watchPlan(session.id);
 }
 
-const shown = $derived(store.sessionIndex.launched(orchestrator));
+const shown = $derived(store.sessionIndex.launched(workspaceMaster));
 
 const openOne = (session: SessionSummary) => void store.openSessionFromCard(session.scopeId, session.id);
 
 /** Open while this lead stays on screen; another lead's header starts folded. */
 let shownId: string | undefined;
 $effect(() => {
-  const id = orchestrator.id;
+  const id = workspaceMaster.id;
   if (shownId === undefined || shownId === id) { shownId = id; return; }
   shownId = id;
   if (part !== 'list') open = false;
@@ -47,8 +47,8 @@ $effect(() => {
 
 <HeaderGroup
   icon="orbit"
-  label={`Launched by this ${leadRole(orchestrator) ?? 'orchestrator'}`}
-  ariaLabel={`Sessions launched by this ${leadRole(orchestrator) ?? 'orchestrator'}`}
+  label={`Launched by this ${leadTitle(leadRole(workspaceMaster))}`}
+  ariaLabel={`Sessions launched by this ${leadTitle(leadRole(workspaceMaster))}`}
   count={shown.length}
   {part}
   {open}

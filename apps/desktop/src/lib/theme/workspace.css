@@ -544,16 +544,16 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-delete { padding: 12px; border-radius: 0; border: 1px solid var(--error); background: #181113; display: grid; gap: 8px; }
 .ws-delete p { margin: 0; color: var(--muted); font-size: 12px; }
 .ws-delete-actions { display: flex; gap: 8px; }
-/* A lead's card on top of the rail: the workspace orchestrator (purple) and a change's change master (teal), in a filled, edged look no other session has. Gold marks the selection. */
+/* A lead's card on top of the rail: the Workspace Master (purple) and a change's Change Master (teal), in a filled, edged look no other session has. Gold marks the selection. */
 /* A lead is recognisable by its accent (border, name, stage tag), not by a tinted slab: the rail leaves colour to states. */
-.ws-card.ws-lead { --lead: var(--lead-orchestrator); --lead-text: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); }
+.ws-card.ws-lead { --lead: var(--lead-workspace-master); --lead-text: var(--lead-workspace-master-text); border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); }
 .ws-card.ws-lead.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
 .ws-card.ws-lead:hover { border-color: var(--lead); }
 .ws-card.ws-lead.selected { border-color: var(--primary); background: color-mix(in srgb, var(--lead) 13%, #2a241f); }
 .ws-card.ws-lead.selected.needs { border-color: var(--warn); background: #1e1a10; }
 .ws-lead-name { color: var(--lead-text); }
-.ws-launched.lead-orchestrator { --launched-line: color-mix(in srgb, var(--lead-orchestrator) 70%, transparent); }
-.ws-stage-tag.ws-lead-tag { color: var(--lead-orchestrator-text); border-color: color-mix(in srgb, var(--lead-orchestrator) 65%, transparent); background: color-mix(in srgb, var(--lead-orchestrator) 14%, transparent); }
+.ws-launched.lead-workspace-master { --launched-line: color-mix(in srgb, var(--lead-workspace-master) 70%, transparent); }
+.ws-stage-tag.ws-lead-tag { color: var(--lead-workspace-master-text); border-color: color-mix(in srgb, var(--lead-workspace-master) 65%, transparent); background: color-mix(in srgb, var(--lead-workspace-master) 14%, transparent); }
 .ws-stage-tag.ws-lead-tag.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 65%, transparent); background: color-mix(in srgb, var(--lead-master) 14%, transparent); }
 .ws-clear-confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 6px; border: 1px solid var(--error); background: #181113; }
 .ws-clear-confirm .ws-btn-danger { padding: 2px 10px; font-size: 12px; }
@@ -626,9 +626,9 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 /* messages that did not come from the user: folded by default, on a soft tint of their sender's colour */
 .ws-bubble-folded { width: 85%; padding-top: 3px; padding-bottom: 3px; }
 .ws-bubble-folded .ws-msg-label { margin-bottom: 0; }
-/* the first prompt of a session the orchestrator started: same purple as the messages it sends later */
-.ws-bubble-orchestrator { border: 1px solid color-mix(in srgb, var(--lead-orchestrator) 35%, transparent); border-left: 3px solid var(--lead-orchestrator); background: linear-gradient(90deg, color-mix(in srgb, var(--lead-orchestrator) 16%, transparent), color-mix(in srgb, var(--lead-orchestrator) 5%, transparent)), #1f1d27; }
-.ws-msg-from-orchestrator { color: var(--lead-orchestrator-text); margin-bottom: 4px; }
+/* the first prompt of a session the Workspace Master started: same purple as the messages it sends later */
+.ws-bubble-workspace-master { border: 1px solid color-mix(in srgb, var(--lead-workspace-master) 35%, transparent); border-left: 3px solid var(--lead-workspace-master); background: linear-gradient(90deg, color-mix(in srgb, var(--lead-workspace-master) 16%, transparent), color-mix(in srgb, var(--lead-workspace-master) 5%, transparent)), #1f1d27; }
+.ws-msg-from-workspace-master { color: var(--lead-workspace-master-text); margin-bottom: 4px; }
 /* a message another session wrote (message_session, start_session, a sub-agent's task): teal, names the sender */
 .ws-bubble-agent { border: 1px solid rgba(95, 179, 166, 0.32); border-left: 3px solid #5fb3a6; background: linear-gradient(90deg, rgba(95, 179, 166, 0.15), rgba(95, 179, 166, 0.04)), #1b2220; }
 /* the app's report on a session that ended its turn */
@@ -706,7 +706,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-agent-task > summary { cursor: pointer; padding: 3px 8px; display: flex; align-items: baseline; gap: 8px; }
 .ws-agent-task-body { padding: 4px 10px 8px; max-height: 320px; overflow: auto; color: var(--muted); overflow-wrap: anywhere; border-top: 1px dashed var(--border-strong); }
 .ws-agent-msg { border: 1px dashed var(--border-strong); border-left: 3px solid var(--border-strong); background: color-mix(in srgb, var(--text-bright) 2%, transparent); font-size: 12px; }
-.ws-agent-msg-orchestrator { border-left-color: var(--lead-orchestrator); }
+.ws-agent-msg-workspace-master { border-left-color: var(--lead-workspace-master); }
 .ws-agent-msg-app { border-left-color: #5f9fb5; }
 .ws-agent-msg > summary { cursor: pointer; padding: 3px 8px; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ws-agent-msg-peek { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }

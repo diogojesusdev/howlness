@@ -881,7 +881,7 @@ export function stateWord(state: GraphState, running: boolean, word?: string | n
 }
 
 /** The hue a branch keeps wherever it is drawn: the app's "kind" tokens, in turn. */
-const LANE_HUES = ['var(--stage-env)', 'var(--stage-pr)', 'var(--lead-master)', 'var(--subagent)', 'var(--lead-orchestrator-text)', 'var(--diff-add-text)'];
+const LANE_HUES = ['var(--stage-env)', 'var(--stage-pr)', 'var(--lead-master)', 'var(--subagent)', 'var(--lead-workspace-master-text)', 'var(--diff-add-text)'];
 export const laneHue = (index: number): string => LANE_HUES[index % LANE_HUES.length]!;
 export const TRUNK_HUE = 'var(--primary)';
 

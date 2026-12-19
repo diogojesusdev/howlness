@@ -1,5 +1,6 @@
 import {
   HOOK_DEFAULTS,
+  canonicalSessionValue,
   HOOK_SESSION_KINDS,
   isHookAction,
   isHookTrigger,
@@ -76,7 +77,8 @@ function when(value: unknown): HookWhen | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;
   const out: HookWhen = {};
-  const kinds = list(raw.sessionKinds)?.filter((kind): kind is HookSessionKind => (HOOK_SESSION_KINDS as readonly string[]).includes(kind));
+  // A saved hook that named the Workspace Master by its old kind ('orchestrator') matches the session as it is now.
+  const kinds = list(raw.sessionKinds)?.map(canonicalSessionValue).filter((kind): kind is HookSessionKind => (HOOK_SESSION_KINDS as readonly string[]).includes(kind));
   if (kinds?.length) out.sessionKinds = kinds;
   const agents = list(raw.agents);
   if (agents) out.agents = agents;

@@ -85,7 +85,7 @@ export function jiraServerConfig(input: { jiraUrl: string; confluenceUrl?: strin
     tools: [...JIRA_TOOLS],
     onRequest: true,
     disabledTools: [],
-    description: 'Jira and Confluence (mcp-atlassian). Attached only to the Change master until a preset or stage lists it.',
+    description: 'Jira and Confluence (mcp-atlassian). Attached only to the Change Master until a preset or stage lists it.',
   };
 }
 

@@ -136,7 +136,7 @@ describe('who may be messaged, renamed or archived', () => {
     expect(archiveRefusal(me, target({ waitingOn: 'q' }))).toBe('it waits for the user\'s answer');
     expect(archiveRefusal(me, target({ waitingOn: 'q', waitingOnSession: { id: 'p1', title: 'Launcher' } }))).toBe('it waits for another session\'s answer');
     expect(archiveRefusal(me, target({ id: 'o' }))).toBe('that is this session');
-    expect(archiveRefusal(me, target({ kind: 'orchestrator' }))).toBe('it is the orchestrator or a change master, which are always kept');
+    expect(archiveRefusal(me, target({ kind: 'workspace-master' }))).toBe('it is the Workspace Master or a Change Master, which are always kept');
     expect(renameRefusal(me, target({ running: true }))).toBeNull();
     expect(renameRefusal(me, target({ id: 'o' }))).toBeNull();
     expect(renameRefusal(me, target({ scopeId: 'other' }))).toMatch(/no session/);
@@ -168,12 +168,12 @@ describe('a launched session asks the session that started it', () => {
   });
 });
 
-describe('the leads: one orchestrator per workspace, one change master per change', () => {
+describe('the leads: one Workspace Master per workspace, one Change Master per change', () => {
   it('tells them apart by the OpenSpec tag', () => {
-    expect(leadRole({ kind: 'orchestrator' })).toBe('orchestrator');
-    expect(leadRole({ kind: 'orchestrator', openspec: null })).toBe('orchestrator');
-    expect(leadRole({ kind: 'orchestrator', openspec: { change: 'c', stage: null } })).toBe('change master');
-    expect(leadRole({ kind: 'orchestrator', openspec: { change: 'c', stage: 'Apply' } })).toBeNull();
+    expect(leadRole({ kind: 'workspace-master' })).toBe('workspace-master');
+    expect(leadRole({ kind: 'workspace-master', openspec: null })).toBe('workspace-master');
+    expect(leadRole({ kind: 'workspace-master', openspec: { change: 'c', stage: null } })).toBe('change master');
+    expect(leadRole({ kind: 'workspace-master', openspec: { change: 'c', stage: 'Apply' } })).toBeNull();
     expect(leadRole({ kind: 'work', openspec: { change: 'c', stage: null } })).toBeNull();
   });
 
@@ -184,7 +184,7 @@ describe('the leads: one orchestrator per workspace, one change master per chang
     const make = async () => {
       made += 1;
       await Promise.resolve();
-      const created = summary({ id: `lead${made}`, kind: 'orchestrator' });
+      const created = summary({ id: `lead${made}`, kind: 'workspace-master' });
       found.push(created);
       return created;
     };
@@ -226,9 +226,9 @@ describe('child-finished reports', () => {
   function setup() {
     type Rec = { id: string; scopeId: string; kind: SessionSummary['kind']; launchedBy?: string | null; archivedAt?: string | null };
     const records = new Map<string, Rec>([
-      ['orch', { id: 'orch', scopeId: 'scope', kind: 'orchestrator' }],
+      ['orch', { id: 'orch', scopeId: 'scope', kind: 'workspace-master' }],
       ['work', { id: 'work', scopeId: 'scope', kind: 'work' }],
-      ['gone', { id: 'gone', scopeId: 'scope', kind: 'orchestrator', archivedAt: NOW }],
+      ['gone', { id: 'gone', scopeId: 'scope', kind: 'workspace-master', archivedAt: NOW }],
       ['launched', { id: 'launched', scopeId: 'scope', kind: 'work', launchedBy: 'orch' }],
       ['byWork', { id: 'byWork', scopeId: 'scope', kind: 'work', launchedBy: 'work' }],
       ['byGone', { id: 'byGone', scopeId: 'scope', kind: 'work', launchedBy: 'gone' }],
@@ -246,11 +246,11 @@ describe('child-finished reports', () => {
     return { reports, items, sent };
   }
 
-  it('reports to the orchestrator that launched the session, every turn, and to any session that subscribed, once', () => {
+  it('reports to the Workspace Master that launched the session, every turn, and to any session that subscribed, once', () => {
     const { reports } = setup();
     expect(reports.coordinatorsOf('launched')).toEqual(['orch']);
     expect(reports.coordinatorsOf('launched')).toEqual(['orch']);
-    // Launching alone tells only an orchestrator, and never an archived one.
+    // Launching alone tells only a Workspace Master, and never an archived one.
     expect(reports.coordinatorsOf('byWork')).toEqual([]);
     expect(reports.coordinatorsOf('byGone')).toEqual([]);
     // A work session that asked (notify_me, watch_session) hears the one next turn.
@@ -269,7 +269,7 @@ describe('child-finished reports', () => {
     reports.asked('plain', 'orch');
     reports.unask('plain', 'orch');
     expect(reports.coordinatorsOf('plain')).toEqual([]);
-    // Launched and messaged by the same orchestrator: one report.
+    // Launched and messaged by the same Workspace Master: one report.
     reports.asked('launched', 'orch');
     expect(reports.coordinatorsOf('launched')).toEqual(['orch']);
   });
@@ -279,7 +279,7 @@ describe('child-finished reports', () => {
     const { reports, items, sent } = setup();
     reports.addContributor(({ child, coordinator }) => ({ context: `for ${coordinator.id}`, extra: `EXTRA ${child.id}` }));
     items.set('launched', [
-      { kind: 'user', id: 'u1', at: NOW, text: 'Do it', from: 'orchestrator' },
+      { kind: 'user', id: 'u1', at: NOW, text: 'Do it', from: 'workspace-master' },
       { kind: 'assistant', id: 'a1', at: NOW, text: 'It is done.' },
     ]);
     reports.ended({ sessionId: 'launched', runId: 'first', reason: 'done' });
@@ -328,12 +328,12 @@ describe('inter-session helpers', () => {
     const report = childReport({ child: summary(), reason: 'done', last: 'All good.' });
     expect(isAppNotification(report)).toBe(true);
     expect(isAppNotification('Continue the work from the old session.')).toBe(false);
-    expect(notificationRule('orchestrator')).toContain(`exactly ${QUIET_REPLY}`);
-    expect(notificationRule('orchestrator')).toContain('short briefing');
-    expect(notificationRule('orchestrator')).toContain('investigate');
-    expect(notificationRule('orchestrator')).toContain('suggest_next_steps');
-    expect(notificationRule('change master')).toContain('orchestrator asked for this work');
-    expect(notificationRule(null)).not.toContain('orchestrator asked');
+    expect(notificationRule('workspace-master')).toContain(`exactly ${QUIET_REPLY}`);
+    expect(notificationRule('workspace-master')).toContain('short briefing');
+    expect(notificationRule('workspace-master')).toContain('investigate');
+    expect(notificationRule('workspace-master')).toContain('suggest_next_steps');
+    expect(notificationRule('change master')).toContain('Workspace Master asked for this work');
+    expect(notificationRule(null)).not.toContain('Workspace Master asked');
   });
 
   it('does not report a silent reply as a session\'s last message', () => {

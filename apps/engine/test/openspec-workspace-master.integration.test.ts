@@ -9,9 +9,9 @@ import { copyFixture } from './openspec/fixtures.js';
 
 /**
  * Phase 3 on a booted engine with the mock model: the openspec_* tools reach
- * PI sessions through the tool-host contributor, a change's change master
+ * PI sessions through the tool-host contributor, a change's Change Master
  * starts stages with openspec_run_stage (the mock scripts the call), a closed
- * gate comes back as the tool result, the change master hears when its child
+ * gate comes back as the tool result, the Change Master hears when its child
  * finishes, and a commit after a finished Code review makes it stale.
  */
 let harness: Harness;
@@ -95,27 +95,27 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(plainTools).not.toContain('openspec_status');
   }, 60_000);
 
-  it('opens one change master per change, which starts a stage it is launched with and hears when it finishes', async () => {
+  it('opens one Change Master per change, which starts a stage it is launched with and hears when it finishes', async () => {
     const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/change-master`, {});
     expect(opened.created).toBe(true);
-    expect(opened.session).toMatchObject({ kind: 'orchestrator', presetId: 'orchestrator', title: 'Change master · harden-auth', openspec: { change: 'harden-auth', stage: null } });
+    expect(opened.session).toMatchObject({ kind: 'workspace-master', presetId: 'workspace-master', title: 'Change Master · harden-auth', openspec: { change: 'harden-auth', stage: null } });
     const again = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/harden-auth/change-master`, {});
     expect(again).toMatchObject({ created: false, session: { id: opened.session.id } });
-    const orchestrator = opened.session.id;
+    const workspaceMaster = opened.session.id;
 
-    await harness.api('POST', `/api/sessions/${orchestrator}/message`, {
+    await harness.api('POST', `/api/sessions/${workspaceMaster}/message`, {
       text: `Run a code review. ${call('openspec_run_stage', { stage: 'Code review', name: 'Code review: first pass', notes: 'Focus on the reset flow.' })}`,
     });
-    const result = await waitForItem(harness, orchestrator, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
+    const result = await waitForItem(harness, workspaceMaster, (item) => item.kind === 'tool' && item.name === 'openspec_run_stage' && item.resultText !== undefined);
     expect(result.resultText).toMatch(/^Started Code review for harden-auth as session \S+\./);
 
     const child = await harness.waitFor(async () => (await sessionsOf('harden-auth')).find((session) => session.openspec?.stage === 'Code review') ?? null);
-    expect(child).toMatchObject({ title: 'Code review · harden-auth', launchedBy: orchestrator, presetId: 'code-reviewer' });
+    expect(child).toMatchObject({ title: 'Code review · harden-auth', launchedBy: workspaceMaster, presetId: 'code-reviewer' });
     const prompt = await waitForItem(harness, child.id, (item) => item.kind === 'user');
-    expect(prompt.text).toMatch(/Notes from the change master:\nFocus on the reset flow\.$/);
+    expect(prompt.text).toMatch(/Notes from the Change Master:\nFocus on the reset flow\.$/);
 
-    // The child finishes its turn: the orchestrator gets its last message and the change's state.
-    const report = await waitForItem(harness, orchestrator, (item) => item.kind === 'user' && /^howlness: The Code review session/.test(item.text ?? ''), 60_000);
+    // The child finishes its turn: the Workspace Master gets its last message and the change's state.
+    const report = await waitForItem(harness, workspaceMaster, (item) => item.kind === 'user' && /^howlness: The Code review session/.test(item.text ?? ''), 60_000);
     expect(report.text).toContain(`"Code review · harden-auth" (\`${child.id}\`) of change harden-auth finished its turn.`);
     expect(report.sender).toMatchObject({ sessionId: child.id, title: 'Code review · harden-auth' });
     expect(report.text).toContain('## OpenSpec change `harden-auth`');
@@ -132,7 +132,7 @@ describe('OpenSpec orchestration (engine)', () => {
       return records.some((record) => record.id === child.id) ? records : null;
     });
     expect(saved.find((item) => item.id === child.id)).not.toHaveProperty('title');
-    expect(saved.find((item) => item.id === orchestrator)).toHaveProperty('title', 'Change master · harden-auth');
+    expect(saved.find((item) => item.id === workspaceMaster)).toHaveProperty('title', 'Change Master · harden-auth');
     expect((await sessionsOf('harden-auth')).find((item) => item.id === child.id)?.title).toBe('Code review · harden-auth');
   }, 120_000);
 
@@ -149,26 +149,26 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(status.resultText).toContain('review.md: REVISE, changes applied: n/a (does not pass yet: the review verdict is REVISE');
   }, 90_000);
 
-  it('lets the workspace orchestrator hand a change to its change master and hear when it finishes', async () => {
-    const { session: orchestrator } = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `/api/scopes/${storeScope.id}/orchestrator`, {});
-    expect(orchestrator).toMatchObject({ kind: 'orchestrator', title: 'Orchestrator' });
-    expect(orchestrator.openspec ?? null).toBeNull();
-    // The change master of the gated change is opened first, and has to be idle before it can be messaged.
+  it('lets the Workspace Master hand a change to its Change Master and hear when it finishes', async () => {
+    const { session: workspaceMaster } = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `/api/scopes/${storeScope.id}/workspace-master`, {});
+    expect(workspaceMaster).toMatchObject({ kind: 'workspace-master', title: 'Workspace Master' });
+    expect(workspaceMaster.openspec ?? null).toBeNull();
+    // The Change Master of the gated change is opened first, and has to be idle before it can be messaged.
     const { session: opened } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/gated-change/change-master`, {});
     await harness.waitFor(async () => ((await sessionsOf('gated-change')).find((item) => item.id === opened.id)?.state === 'idle' ? true : null), 60_000);
 
-    await harness.api('POST', `/api/sessions/${orchestrator.id}/message`, {
+    await harness.api('POST', `/api/sessions/${workspaceMaster.id}/message`, {
       text: call('message_change_master', { change: 'gated-change', text: 'Say where the change stands.' }),
     });
-    const sent = await waitForItem(harness, orchestrator.id, (item) => item.kind === 'tool' && item.name === 'message_change_master' && item.resultText !== undefined);
-    expect(sent.resultText).toMatch(/^Message sent to the change master of gated-change\./);
+    const sent = await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'tool' && item.name === 'message_change_master' && item.resultText !== undefined);
+    expect(sent.resultText).toMatch(/^Message sent to the Change Master of gated-change\./);
 
-    const master = (await sessionsOf('gated-change')).find((item) => item.kind === 'orchestrator')!;
-    expect(master).toMatchObject({ title: 'Change master · gated-change', messagedBy: orchestrator.id });
-    const received = await waitForItem(harness, master.id, (item) => item.kind === 'user' && item.from === 'orchestrator');
-    expect(received.sender).toMatchObject({ sessionId: orchestrator.id });
+    const master = (await sessionsOf('gated-change')).find((item) => item.kind === 'workspace-master')!;
+    expect(master).toMatchObject({ title: 'Change Master · gated-change', messagedBy: workspaceMaster.id });
+    const received = await waitForItem(harness, master.id, (item) => item.kind === 'user' && item.from === 'workspace-master');
+    expect(received.sender).toMatchObject({ sessionId: workspaceMaster.id });
     expect(received.text).toBe('Say where the change stands.');
-    await waitForItem(harness, orchestrator.id, (item) => item.kind === 'user' && item.from === 'app' && (item.text ?? '').includes(master.id), 60_000);
+    await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'user' && item.from === 'app' && (item.text ?? '').includes(master.id), 60_000);
   }, 120_000);
 
   it('reports a finished Code review as fresh, then stale once the code is committed again', async () => {
@@ -203,7 +203,7 @@ describe('OpenSpec orchestration (engine)', () => {
     expect(Array.isArray(next.candidates)).toBe(true);
   }, 90_000);
 
-  it('keeps a change master, with its history, when the change folder is renamed', async () => {
+  it('keeps a Change Master, with its history, when the change folder is renamed', async () => {
     const changes = path.join(store, 'openspec', 'changes');
     const rename = async (from: string, to: string, open: 'overview' | 'change-master') => {
       fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, from), { recursive: true });
@@ -214,16 +214,16 @@ describe('OpenSpec orchestration (engine)', () => {
       if (open === 'overview') await harness.api('GET', base());
       const opened = await harness.api<{ session: SessionSummary; created: boolean }>('POST', `${base()}/changes/${to}/change-master`, {});
       expect(opened.created).toBe(false);
-      expect(opened.session).toMatchObject({ id: session.id, title: `Change master · ${to}`, openspec: { change: to } });
+      expect(opened.session).toMatchObject({ id: session.id, title: `Change Master · ${to}`, openspec: { change: to } });
       expect(opened.session.archivedAt ?? null).toBeNull();
       // The history is still there, and nothing is left under the old name.
       const history = await harness.api<{ items: TimelineLike[] }>('GET', `/api/sessions/${session.id}/chat`);
       expect(history.items.some((item) => item.kind === 'user' && (item.text ?? '').includes('walrus'))).toBe(true);
       expect(await sessionsOf(from)).toEqual([]);
-      const masters = (await sessionsOf(to)).filter((item) => item.kind === 'orchestrator' && !item.archivedAt);
+      const masters = (await sessionsOf(to)).filter((item) => item.kind === 'workspace-master' && !item.archivedAt);
       expect(masters.map((item) => item.id)).toEqual([session.id]);
     };
-    // The panel loads first, or the change master is opened straight away: both find the same session.
+    // The panel loads first, or the Change Master is opened straight away: both find the same session.
     await rename('desk-201-show-who-booked-each-desk', 'desk-201', 'overview');
     await rename('typo-in-the-name', 'fixed-name', 'change-master');
   }, 120_000);

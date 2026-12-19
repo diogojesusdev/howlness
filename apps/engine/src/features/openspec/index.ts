@@ -19,7 +19,7 @@ import { RemovedCosts } from './cost.js';
 import { buildChangeLog, OpenSpecLog } from './log.js';
 import { OpenSpecVersionService } from './versions.js';
 import { changeDigest } from './digest.js';
-import { DONT_ASK_THE_USER, envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, orchestratorInstruction } from './prompt.js';
+import { DONT_ASK_THE_USER, envGuidance, openspecGuidance, openspecStoreNote, changeMasterInstruction, workspaceMasterInstruction } from './prompt.js';
 import { leadRole } from '../../coordination.js';
 import { listMcpServers } from '../../mcp.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
@@ -180,7 +180,7 @@ export function registerOpenSpec(
     if (change) publish(removed.scopeId, change);
   });
 
-  // The change master and the orchestrator each get their instruction; other tagged sessions
+  // The Change Master and the Workspace Master each get their instruction; other tagged sessions
   // hear about their change; other sessions in a root get one line.
   const jiraConfigured = (): boolean => {
     try {
@@ -206,7 +206,7 @@ export function registerOpenSpec(
       const jira = (record.mcp ?? []).includes(JIRA_SERVER_NAME) && jiraConfigured();
       return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira });
     }
-    if (role === 'orchestrator') return orchestratorInstruction(info, { tools, viaMcp });
+    if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp });
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
     return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);
@@ -245,7 +245,7 @@ export function registerOpenSpec(
   // one, so the prompt and tool contributors live in main.ts, not here.
 
   /**
-   * The core tells an orchestrator when a session it started or messaged ends
+   * The core tells a Workspace Master when a session it started or messaged ends
    * a turn (coordination.ts); for a tagged session the report names its stage
    * and change and carries the change's state.
    */
@@ -262,7 +262,7 @@ export function registerOpenSpec(
         const checks = await runner.checks(scope, root, schema, tag.change);
         const changeLogged = await changeLog(scope, root, tag.change).catch(() => null);
         const env = await envSummaries?.summary(scope.id, tag.change).catch(() => '');
-        // What the finished stage left out of date, and what that calls for next, as the change master sees it.
+        // What the finished stage left out of date, and what that calls for next, as the Change Master sees it.
         const steps = await changeNextSteps(nextSources, scope, root, tag.change, { detail, checks, event: tag.stage ? { kind: 'stage_finished', stage: tag.stage } : null }).catch(() => null);
         digest = changeDigest({
           detail, checks: checks.checks, code: checks.code, self: coordinator.id, log: changeLogged, env,

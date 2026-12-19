@@ -34,7 +34,7 @@ Parity is therefore a **product build**, not an engine rewrite. The plan's M1–
 | 10 | Questions from the agent (`ask_user`) | custom MCP server; turn ends; answer is the next message | custom blocking tool + `pi.appendEntry` | **No gap** (better) | The turn waits for the answer (or a stop) inside the turn; no timeout that lets the agent guess |
 | 11 | Next steps, session links, decisions, corrections | MCP tools detected in tool events | custom tools | **No gap** | Same tools, typed |
 | 12 | Sub-agents (cards, metrics, delegation) | `task` tool + `subagent.*` events, `--fleet` | **none** ("skips sub-agents by design") | **GAP 2** | `task` tool spawning child `AgentSession`s: separate context, read-only option, caps, usage roll-up |
-| 13 | Orchestrator (start/message/rename/archive sessions) | MCP tools + digest + run queue | custom tools + `context` hook | **No gap** | Same design, in-process |
+| 13 | Workspace Master (start/message/rename/archive sessions) | MCP tools + digest + run queue | custom tools + `context` hook | **No gap** | Same design, in-process |
 | 14 | Compaction | automatic ≈95% + `/compact` | automatic threshold + `/compact` + `session_before_compact` custom summary | **No gap** (configurable) | Expose threshold per preset; notify on compaction |
 | 15 | Steering a busy session | refused (composer disabled, 409) | `steer()` / `followUp()` | **Win** | Queue UI, "sent to the running turn" marker |
 | 16 | Project instructions (`AGENTS.md`) | combined instruction files | `AGENTS.md`/`CLAUDE.md` discovery, `resources_discover` | **No gap** | Custom resource loader policy |
@@ -103,7 +103,7 @@ The child session must **not** get the ask_user tool by default (matches Copilot
 { id, name, description, model?, thinking?, systemPromptAppend, tools: {allow[]|exclude[]},
   skills[], subagent?: {preset, readOnly}, approvalPolicy, ui: {icon, color} }
 ```
-Applied at session creation (and on model/thinking change mid-session). Ships with `default`, `code-reviewer`, `developer`, `orchestrator` (hidden). The editor is a form + raw JSON tab. Optional later: import `.agent.md` files for compatibility.
+Applied at session creation (and on model/thinking change mid-session). Ships with `default`, `code-reviewer`, `developer`, `Workspace Master` (hidden). The editor is a form + raw JSON tab. Optional later: import `.agent.md` files for compatibility.
 
 **Bonus**: because presets are ours, "un-picking" needs no sentinel hack.
 

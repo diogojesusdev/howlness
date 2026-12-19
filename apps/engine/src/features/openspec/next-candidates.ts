@@ -12,13 +12,13 @@ import { MERGED_CHECK } from './stages.js';
  * prompts; this is the engine's typed counterpart, and both read the same stage buttons.
  */
 
-/** Who is asking: the change master (no stage), or a stage session (`stage` names it). */
+/** Who is asking: the Change Master (no stage), or a stage session (`stage` names it). */
 export type CandidateRole = 'change master' | 'stage';
 
 export interface CandidateInput {
   /** The change id, for the typed step actions. */
   change?: string;
-  /** The asking session's stage, or null for the change master. */
+  /** The asking session's stage, or null for the Change Master. */
   stage: string | null;
   role: CandidateRole;
   detail: Pick<ChangeDetail, 'step' | 'archived' | 'actions' | 'review' | 'reviewGate' | 'reviewOverride' | 'taskList' | 'tasks' | 'artifacts'>

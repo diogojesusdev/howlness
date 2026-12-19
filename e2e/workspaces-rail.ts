@@ -2,13 +2,13 @@ import { expect, type Page } from '@playwright/test';
 import type { AppState, Scope, SessionSummary } from '@howlness/protocol';
 
 /**
- * A click on a workspace row opens the workspace's orchestrator (dd6a1eb). These specs fake their workspaces in
- * /api/state, which the engine does not know, so each gets an orchestrator in the faked state and an empty chat: the
+ * A click on a workspace row opens the workspace's Workspace Master (dd6a1eb). These specs fake their workspaces in
+ * /api/state, which the engine does not know, so each gets a Workspace Master in the faked state and an empty chat: the
  * row then opens it as it would a real one, instead of asking the engine to start one for a scope it has never seen.
  */
-function fakeOrchestrators(scopes: Scope[]): SessionSummary[] {
+function fakeWorkspaceMasters(scopes: Scope[]): SessionSummary[] {
   return scopes.map((scope) => ({
-    id: `orch-${scope.id}`, scopeId: scope.id, title: 'Orchestrator', kind: 'orchestrator', state: 'idle',
+    id: `orch-${scope.id}`, scopeId: scope.id, title: 'Workspace Master', kind: 'workspace-master', state: 'idle',
     createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-01T09:00:00.000Z', archivedAt: null, cwd: scope.path,
     costUsd: 0, tokens: 0, plan: { goal: null, todos: [] },
   } as unknown as SessionSummary));
@@ -21,7 +21,7 @@ const EMPTY_CHAT = {
   },
 };
 
-async function routeFakeOrchestrators(page: Page): Promise<void> {
+async function routeFakeWorkspaceMasters(page: Page): Promise<void> {
   await page.route(/\/api\/sessions\/orch-[^/]+\/chat$/, (route) => route.fulfill({ json: EMPTY_CHAT }));
   // The workspaces of these checks exist only in the faked state: the engine answers 404 for what a workspace page
   // reads on open, and the console check counts every 404. Empty answers stand in for them.
@@ -36,14 +36,14 @@ async function routeFakeOrchestrators(page: Page): Promise<void> {
   });
 }
 
-export async function checkOrchestratorPulse(page: Page): Promise<void> {
+export async function checkWorkspaceMasterPulse(page: Page): Promise<void> {
   const stamp = '2026-12-01T09:00:00.000Z';
   const scope: Scope = {
     id: 'delegation-workspace', label: 'Release workspace', kind: 'folder',
     path: process.env.E2E_WORKSPACE!, addedAt: stamp,
   };
   const lead: SessionSummary = {
-    ...fakeOrchestrators([scope])[0], requestAt: stamp, lastTurnEndedAt: stamp,
+    ...fakeWorkspaceMasters([scope])[0], requestAt: stamp, lastTurnEndedAt: stamp,
   };
   const child: SessionSummary = {
     id: 'release-notes', scopeId: scope.id, title: 'Write release notes', kind: 'work', state: 'running',
@@ -64,11 +64,11 @@ export async function checkOrchestratorPulse(page: Page): Promise<void> {
     }
     await route.fulfill({ json: { ...state, scopes: [scope], sessions: [lead, child] } }).catch(() => undefined);
   });
-  await routeFakeOrchestrators(page);
+  await routeFakeWorkspaceMasters(page);
   await page.route(`**/api/scopes/${scope.id}/git`, (route) => route.fulfill({ json: { repos: [] } }));
   await page.goto('/');
 
-  const card = page.getByRole('button', { name: `Open the orchestrator of ${scope.label}` });
+  const card = page.getByRole('button', { name: `Open the Workspace Master of ${scope.label}` });
   const delegated = page.getByRole('button', { name: `Open ${child.title}`, exact: true });
   await expect(delegated.locator('.ws-status')).toHaveCSS('animation-name', 'run-pulse');
   await expect(card).toHaveAttribute('title', /Orchestrating… Write release notes/);
@@ -111,9 +111,9 @@ export async function checkReviewSessions(page: Page, screenshotPath?: string): 
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
     const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes, sessions: [...sessions, ...fakeOrchestrators(scopes)] } });
+    await route.fulfill({ json: { ...state, scopes, sessions: [...sessions, ...fakeWorkspaceMasters(scopes)] } });
   });
-  await routeFakeOrchestrators(page);
+  await routeFakeWorkspaceMasters(page);
   await page.route('**/api/scopes/review-workspace/git', (route) => route.fulfill({ json: { repos: [] } }));
   await page.route('**/api/scopes/review-workspace/artifacts', (route) => route.fulfill({ json: { artifacts: [], deleted: [] } }));
   await page.route(/\/api\/sessions\/(?:review-1|other)\/chat$/, (route) => route.fulfill({ json: {
@@ -196,10 +196,10 @@ export async function checkReviewSessionSelection(page: Page, screenshotPath?: s
     const state: AppState = await response.json();
     await route.fulfill({ json: {
       ...state, scopes,
-      sessions: [...sessions, ...fakeOrchestrators(scopes.filter((entry) => !entry.internal))],
+      sessions: [...sessions, ...fakeWorkspaceMasters(scopes.filter((entry) => !entry.internal))],
     } });
   });
-  await routeFakeOrchestrators(page);
+  await routeFakeWorkspaceMasters(page);
   // These workspaces exist only in the faked state: the engine does not know them, and a read of one is a 404 toast.
   await page.route(/\/api\/scopes\/[^/]+\/git$/, (route) => route.fulfill({ json: { repos: [] } }));
   await page.route(/\/api\/sessions\/[^/]+\/chat$/, (route) => route.fulfill({ json: EMPTY_CHAT }));
@@ -290,9 +290,9 @@ export async function checkWorkspaceRename(page: Page, screenshotPath?: string):
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
     const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes: [scope], sessions: fakeOrchestrators([scope]) } });
+    await route.fulfill({ json: { ...state, scopes: [scope], sessions: fakeWorkspaceMasters([scope]) } });
   });
-  await routeFakeOrchestrators(page);
+  await routeFakeWorkspaceMasters(page);
   await page.route('**/api/scopes/rename-workspace/git', (route) => route.fulfill({ json: { repos: [] } }));
   await page.route('**/api/scopes/rename-workspace/rename', async (route) => {
     const { label }: { label: string } = route.request().postDataJSON();
@@ -364,9 +364,9 @@ export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   await page.route('**/api/state', async (route) => {
     const response = await route.fetch();
     const state: AppState = await response.json();
-    await route.fulfill({ json: { ...state, scopes, sessions: fakeOrchestrators(scopes) } });
+    await route.fulfill({ json: { ...state, scopes, sessions: fakeWorkspaceMasters(scopes) } });
   });
-  await routeFakeOrchestrators(page);
+  await routeFakeWorkspaceMasters(page);
   await page.route(/\/api\/(?:scopes\/cache-\d\/git|agents\?|skills\?|mcp(?:\?|-presets))/, async (route) => {
     const url = new URL(route.request().url());
     const key = url.pathname + url.search;
@@ -423,12 +423,12 @@ export async function checkWorkspaceSwitching(page: Page): Promise<void> {
   await expect(a).toHaveAttribute('aria-expanded', 'true');
 }
 
-/** First visits can wait for the engine to create the orchestrator. */
+/** First visits can wait for the engine to create the Workspace Master. */
 export async function checkPendingWorkspaceSwitch(page: Page): Promise<void> {
   const scopes: Scope[] = ['Open workspace', 'Pending workspace', 'Next workspace', 'Fallback workspace'].map((label, index) => ({
     id: `pending-${index}`, label, kind: 'folder', path: `C:\\pending-${index}`, addedAt: '2026-12-01T09:00:00.000Z',
   }));
-  const [open, pending, next] = fakeOrchestrators(scopes);
+  const [open, pending, next] = fakeWorkspaceMasters(scopes);
   let pendingCreated = false;
   await page.addInitScript(() => {
     localStorage.setItem('howlness.scope', 'pending-0');
@@ -445,11 +445,11 @@ export async function checkPendingWorkspaceSwitch(page: Page): Promise<void> {
     }
     await route.fulfill({ json: { ...state, scopes, sessions: pendingCreated ? [open, next, pending] : [open, next] } }).catch(() => undefined);
   });
-  await routeFakeOrchestrators(page);
+  await routeFakeWorkspaceMasters(page);
   await page.route(/\/api\/scopes\/pending-\d\/git$/, (route) => route.fulfill({ json: { repos: [] } }));
   let finish = () => {};
   let requests = 0;
-  await page.route('**/api/scopes/pending-1/orchestrator', async (route) => {
+  await page.route('**/api/scopes/pending-1/workspace-master', async (route) => {
     requests++;
     await new Promise<void>((resolve) => { finish = resolve; });
     pendingCreated = true;
@@ -457,7 +457,7 @@ export async function checkPendingWorkspaceSwitch(page: Page): Promise<void> {
   });
   let finishFailure = () => {};
   let fallbacks = 0;
-  await page.route('**/api/scopes/pending-3/orchestrator', async (route) => {
+  await page.route('**/api/scopes/pending-3/workspace-master', async (route) => {
     if (++fallbacks > 1) await new Promise<void>((resolve) => { finishFailure = resolve; });
     await route.fulfill({ status: 409, json: { error: 'Not available' } });
   });
@@ -492,7 +492,7 @@ export async function checkPendingWorkspaceSwitch(page: Page): Promise<void> {
   await pendingRow.click();
   await expect(pendingRow).toHaveClass(/active/);
   await expect(pendingRow).toHaveAttribute('aria-expanded', 'true');
-  const failed = page.waitForResponse((response) => response.url().endsWith('/scopes/pending-3/orchestrator'));
+  const failed = page.waitForResponse((response) => response.url().endsWith('/scopes/pending-3/workspace-master'));
   finishFailure();
   expect((await failed).status()).toBe(409);
   await expect(page.locator('.hz-scope-icon .ws-spinner')).toHaveCount(0);

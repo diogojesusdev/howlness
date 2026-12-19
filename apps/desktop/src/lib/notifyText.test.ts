@@ -16,9 +16,9 @@ describe('notifyTitle', () => {
     expect(notifyTitle('finished', review)).toBe('howlness — harden-auth · Review finished');
   });
 
-  it('calls a change master by its role, the workspace orchestrator by its own, and a stage-less session by its change', () => {
-    expect(notifyTitle('question', session({ id: 'o', kind: 'orchestrator', openspec: { change: 'harden-auth', stage: null } }))).toBe('howlness — harden-auth · Change master needs you');
-    expect(notifyTitle('finished', session({ id: 'x', kind: 'orchestrator' }))).toBe('howlness — Orchestrator finished');
+  it('calls a Change Master by its role, the Workspace Master by its own, and a stage-less session by its change', () => {
+    expect(notifyTitle('question', session({ id: 'o', kind: 'workspace-master', openspec: { change: 'harden-auth', stage: null } }))).toBe('howlness — harden-auth · Change Master needs you');
+    expect(notifyTitle('finished', session({ id: 'x', kind: 'workspace-master' }))).toBe('howlness — Workspace Master finished');
     expect(notifyTitle('finished', session({ id: 'w', openspec: { change: 'harden-auth', stage: null } }))).toBe('howlness — harden-auth finished');
   });
 
@@ -44,7 +44,7 @@ describe('needsByChange', () => {
   it('counts live sessions of each change that wait for the user, in one folder', () => {
     const sessions = [
       session({ id: 'a', state: 'needs', openspec: { change: 'harden-auth', stage: 'Review' } }),
-      session({ id: 'b', state: 'running', hasQuestions: true, openspec: { change: 'harden-auth', stage: null }, kind: 'orchestrator' }),
+      session({ id: 'b', state: 'running', hasQuestions: true, openspec: { change: 'harden-auth', stage: null }, kind: 'workspace-master' }),
       session({ id: 'c', state: 'running', openspec: { change: 'add-dark-mode', stage: 'Apply' } }),
       session({ id: 'd', state: 'needs', archivedAt: '2026-12-08T10:00:00Z', openspec: { change: 'add-dark-mode', stage: 'Apply' } }),
       session({ id: 'e', state: 'needs' }),

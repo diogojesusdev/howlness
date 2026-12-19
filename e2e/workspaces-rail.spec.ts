@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { checkOrchestratorPulse, checkPendingWorkspaceSwitch, checkReviewSessionSelection, checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
+import { checkWorkspaceMasterPulse, checkPendingWorkspaceSwitch, checkReviewSessionSelection, checkReviewSessions, checkWorkspaceRename, checkWorkspaceSwitching, checkWorkspacesRailHead, narrowWorkspacesRail } from './workspaces-rail';
 
-test('the workspace orchestrator pulses only while it is working', async ({ page }) => {
-  await checkOrchestratorPulse(page);
+test('the Workspace Master pulses only while it is working', async ({ page }) => {
+  await checkWorkspaceMasterPulse(page);
 });
 
 test('PR review sessions have a separate collapsible group above archived sessions', async ({ page }) => {

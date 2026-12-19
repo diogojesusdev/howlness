@@ -70,7 +70,7 @@ export interface NextStepCandidate {
 export interface ChangeNextSteps {
   change: string;
   readAt: string;
-  /** The stage the steps were ranked for (null: the change master's view). */
+  /** The stage the steps were ranked for (null: the Change Master's view). */
   stage: string | null;
   invalidations: Invalidation[];
   candidates: NextStepCandidate[];

@@ -29,10 +29,10 @@ const session = (id: string, updatedAt: string, extra: Partial<SessionSummary> =
 }) as unknown as SessionSummary;
 
 const at = (hour: number) => `2026-01-01T${String(hour).padStart(2, '0')}:00:00.000Z`;
-const orchestrator = (updatedAt: string) => session('orch', updatedAt, { kind: 'orchestrator' });
+const workspaceMaster = (updatedAt: string) => session('orch', updatedAt, { kind: 'workspace-master' });
 
 describe('sessionToRestore: the remembered session', () => {
-  const sessions = [session('oldest', at(10)), session('newest', at(12)), orchestrator(at(11))];
+  const sessions = [session('oldest', at(10)), session('newest', at(12)), workspaceMaster(at(11))];
 
   it('restores the session the user last had open, not the newest or the best-ranked one', () => {
     expect(sessionToRestore(sessions, 'oldest')?.id).toBe('oldest');
@@ -49,31 +49,31 @@ describe('sessionToRestore: the remembered session', () => {
 });
 
 describe('sessionToRestore: the ranked fallback', () => {
-  it('opens the workspace orchestrator when the workspace never remembered a session', () => {
-    expect(sessionToRestore([session('plain', at(10)), orchestrator(at(9))], null)?.id).toBe('orch');
+  it('opens the Workspace Master when the workspace never remembered a session', () => {
+    expect(sessionToRestore([session('plain', at(10)), workspaceMaster(at(9))], null)?.id).toBe('orch');
   });
 
-  it('prefers the orchestrator over an ordinary session and over one it launched', () => {
+  it('prefers the Workspace Master over an ordinary session and over one it launched', () => {
     const sessions = [
       session('newest-worker', at(13), { launchedBy: 'orch' }),
       session('ordinary', at(12)),
-      orchestrator(at(8)),
+      workspaceMaster(at(8)),
     ];
     expect(sessionToRestore(sessions, null)?.id).toBe('orch');
   });
 
-  it('opens a session waiting on the user before the orchestrator', () => {
+  it('opens a session waiting on the user before the Workspace Master', () => {
     const sessions = [
-      orchestrator(at(12)),
+      workspaceMaster(at(12)),
       session('needs-me', at(9), { state: 'needs' }),
       session('plain', at(13)),
     ];
     expect(sessionToRestore(sessions, null)?.id).toBe('needs-me');
   });
 
-  it('opens a session with a question open on a running turn before the orchestrator', () => {
+  it('opens a session with a question open on a running turn before the Workspace Master', () => {
     const sessions = [
-      orchestrator(at(12)),
+      workspaceMaster(at(12)),
       session('asking', at(9), { state: 'running', hasQuestions: true }),
     ];
     expect(sessionToRestore(sessions, null)?.id).toBe('asking');
@@ -81,14 +81,14 @@ describe('sessionToRestore: the ranked fallback', () => {
 
   it('does not count a question asked of a parent session as waiting on the user', () => {
     const sessions = [
-      orchestrator(at(8)),
-      session('child', at(13), { state: 'needs', launchedBy: 'orch', questionFor: { sessionId: 'orch', title: 'Orchestrator' } }),
+      workspaceMaster(at(8)),
+      session('child', at(13), { state: 'needs', launchedBy: 'orch', questionFor: { sessionId: 'orch', title: 'Workspace Master' } }),
     ];
     expect(sessionToRestore(sessions, null)?.id).toBe('orch');
   });
 
-  it('lets a launched session that waits on the user win over the orchestrator', () => {
-    const sessions = [orchestrator(at(12)), session('blocked-worker', at(9), { state: 'needs', launchedBy: 'orch' })];
+  it('lets a launched session that waits on the user win over the Workspace Master', () => {
+    const sessions = [workspaceMaster(at(12)), session('blocked-worker', at(9), { state: 'needs', launchedBy: 'orch' })];
     expect(sessionToRestore(sessions, null)?.id).toBe('blocked-worker');
   });
 
@@ -97,7 +97,7 @@ describe('sessionToRestore: the ranked fallback', () => {
     expect(sessionToRestore(sessions, null)?.id).toBe('newer');
   });
 
-  it('does not pick a session the orchestrator launched over one the user can call their own', () => {
+  it('does not pick a session the Workspace Master launched over one the user can call their own', () => {
     const sessions = [session('launched', at(13), { launchedBy: 'orch' }), session('mine', at(9))];
     expect(sessionToRestore(sessions, null)?.id).toBe('mine');
   });
@@ -107,8 +107,8 @@ describe('sessionToRestore: the ranked fallback', () => {
     expect(sessionToRestore(sessions, null)?.id).toBe('only-worker');
   });
 
-  it('treats a change master as an ordinary session, not the workspace orchestrator', () => {
-    const master = session('master', at(8), { kind: 'orchestrator', openspec: { change: 'c1', stage: null } });
+  it('treats a Change Master as an ordinary session, not the Workspace Master', () => {
+    const master = session('master', at(8), { kind: 'workspace-master', openspec: { change: 'c1', stage: null } });
     const sessions = [session('plain', at(9)), master];
     expect(sessionToRestore(sessions, null)?.id).toBe('plain');
   });

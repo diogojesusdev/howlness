@@ -41,7 +41,7 @@ export interface ModeSubject {
 }
 
 /**
- * A session that runs without the user at the keyboard: a lead (orchestrator), a hook's session, a review, a runbook
+ * A session that runs without the user at the keyboard: a lead (Workspace Master), a hook's session, a review, a runbook
  * generator (all `kind` other than `work`), a sub-agent, and an OpenSpec stage run. They never get normal mode's
  * "ask first" block, so they keep running as they did.
  */

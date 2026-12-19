@@ -10,7 +10,7 @@ When you get a UI correction from the user that is not covered here, add it as a
 
 - **The + on a workspace row offers what can start there.** On an OpenSpec workspace the rail row's `+` opens a menu
   with "New session" and "New OpenSpec change"; the change runs the same flow as the header's "New change…" (with a
-  Jira site set, the dialog picks the PBI first; without one the workspace's orchestrator opens with the prompt to
+  Jira site set, the dialog picks the PBI first; without one the workspace's Workspace Master opens with the prompt to
   edit), on whichever workspace the `+` belongs to. On any other workspace the `+` starts a new session directly. The
   button says it opens a menu (`aria-haspopup`, `aria-expanded`); Esc or a click elsewhere closes it.
 - **Copy the nearest existing pattern.** Before designing anything, find the screen that already does something
@@ -48,7 +48,7 @@ the thing being read get emphasis.
   `Settings → OpenSpec → Optional stages` and its Start stays disabled; it never starts and fails in a toast.
 - **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
   header or badge does not repeat it. Drop the chip rather than add a second one.
-- **A lead is named by its badge.** The orchestrator's badge is its role alone; a change master's badge carries the
+- **A lead is named by its badge.** The Workspace Master's badge is its role alone; a Change Master's badge carries the
   change it drives as a second line under the role, in the same small block — never as a separate title beside it.
 - **A stage tag names the kind, a short subject names which one.** Where a stage runs more than once per change for
   different things (a Runbook per env and repo), the rail and the chat header show that subject in quiet text after
@@ -95,7 +95,7 @@ the thing being read get emphasis.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
-- **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's orchestrator, else the most recently updated session the user can call their own, and only when nothing else is left a session an orchestrator launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
+- **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's Workspace Master, else the most recently updated session the user can call their own, and only when nothing else is left a session a Workspace Master launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
 - **OpenSpec workspaces open on OpenSpec Overview.** The side panel's first tab is OpenSpec Overview (the change
   graph), left of OpenSpec progress; a tab the user explicitly picked stays selected for that workspace.
 - **A drawn progress shows every step, done or not.** In a graph or timeline (OpenSpec Overview), each step is a dot
@@ -234,7 +234,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
-- **A permanent lead is cleared from its rail row too.** The orchestrator and change master cards' ⋯ menu carries
+- **A permanent lead is cleared from its rail row too.** The Workspace Master and Change Master cards' ⋯ menu carries
   Clear… (the same Clear view / Delete history dialog as the chat menu): they cannot be archived or deleted.
 - **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
   backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.

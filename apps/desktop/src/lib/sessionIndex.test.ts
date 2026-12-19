@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, launchedSessions, leadBlockRows, subagentActivityBySpawner, subagentsOf } from './orchestration';
+import { findChangeMaster, findWorkspaceMaster, launchedSessions, leadBlockRows, subagentActivityBySpawner, subagentsOf } from './orchestration';
 import { railSessions } from './railSessions';
 import { buildSessionIndex } from './sessionIndex';
 import { changeOf } from './openspec/changeOf';
@@ -22,8 +22,8 @@ const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}
  * list.
  */
 describe('the session index', () => {
-  const orchestrator = session('orch', { kind: 'orchestrator', scopeId: 'scope_a' });
-  const master = session('master', { kind: 'orchestrator', scopeId: 'scope_a', openspec: { change: 'change-1', stage: null } });
+  const workspaceMaster = session('orch', { kind: 'workspace-master', scopeId: 'scope_a' });
+  const master = session('master', { kind: 'workspace-master', scopeId: 'scope_a', openspec: { change: 'change-1', stage: null } });
   const dev = session('dev', { launchedBy: 'orch', messagedBy: null, createdAt: at(1), updatedAt: at(2), state: 'running' });
   const apply = session('apply', { scopeId: 'scope_a', openspec: { change: 'change-1', stage: 'Apply' }, parentId: 'dev', state: 'needs', createdAt: at(2), updatedAt: at(3) });
   const applyNew = session('apply2', { scopeId: 'scope_a', openspec: { change: 'change-1', stage: 'Apply' }, createdAt: at(4), updatedAt: at(5) });
@@ -31,7 +31,7 @@ describe('the session index', () => {
   const hookRun = session('hookrun', { scopeId: 'scope_a', kind: 'temporary', hookOf: 'dev', hookRun: true });
   const plain = session('plain', { scopeId: 'scope_a', updatedAt: at(6) });
   const done = session('done', { scopeId: 'scope_b', launchedBy: 'master', lastTurnEndedAt: at(7) });
-  const all = [orchestrator, master, dev, apply, applyNew, review, hookRun, plain, done];
+  const all = [workspaceMaster, master, dev, apply, applyNew, review, hookRun, plain, done];
   const index = buildSessionIndex(all);
 
   it('answers the same as the helpers over the whole list', () => {
@@ -39,13 +39,13 @@ describe('the session index', () => {
     expect(index.rail).toEqual(railSessions(all));
     expect(index.session('dev')).toBe(dev);
     expect(index.session('gone')).toBeNull();
-    expect(index.orchestrator('scope_a')).toEqual(findOrchestrator(all, 'scope_a'));
-    expect(index.orchestrator('scope_b')).toBeNull();
+    expect(index.workspaceMaster('scope_a')).toEqual(findWorkspaceMaster(all, 'scope_a'));
+    expect(index.workspaceMaster('scope_b')).toBeNull();
     expect(index.changeMaster('scope_a', 'change-1')).toEqual(findChangeMaster(all, 'scope_a', 'change-1'));
-    expect(index.launched(orchestrator)).toEqual(launchedSessions(orchestrator, all));
+    expect(index.launched(workspaceMaster)).toEqual(launchedSessions(workspaceMaster, all));
     expect(index.launched(master)).toEqual(launchedSessions(master, all));
     // Memoised: the same list comes back for the same lead, and the options are part of the answer.
-    expect(index.launched(orchestrator)).toBe(index.launched(orchestrator));
+    expect(index.launched(workspaceMaster)).toBe(index.launched(workspaceMaster));
     expect(index.launched(master, { sinceRequest: true })).toEqual(launchedSessions(master, all, { sinceRequest: true }));
     expect(index.blockRows(master)).toEqual(leadBlockRows(master, all));
     expect(index.children('dev')).toEqual(subagentsOf('dev', all));

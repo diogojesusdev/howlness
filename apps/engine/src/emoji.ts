@@ -6,7 +6,7 @@ import type { SessionKind } from '@howlness/protocol';
  * gets the emoji of its kind or preset, so every row has one to show.
  */
 const PRESET_EMOJI: Record<string, string> = {
-  orchestrator: '🧭',
+  'workspace-master': '🧭',
   'code-reviewer': '🔍',
   developer: '🛠️',
   explorer: '🗺️',
@@ -15,14 +15,14 @@ const PRESET_EMOJI: Record<string, string> = {
 
 const KIND_EMOJI: Record<SessionKind, string> = {
   work: '💬',
-  orchestrator: '🧭',
+  'workspace-master': '🧭',
   temporary: '🏃',
   review: '🔍',
 };
 
-/** Not used for a lead (the orchestrator, a change master): those sessions carry no emoji, see `leadRole`. */
+/** Not used for a lead (the Workspace Master, a Change Master): those sessions carry no emoji, see `leadRole`. */
 export function defaultEmoji(kind: SessionKind, presetId?: string | null): string {
-  // Orchestrators, reviews and run sessions say more about their kind than about the preset they happen to use.
+  // Workspace Masters, reviews and run sessions say more about their kind than about the preset they happen to use.
   if (kind !== 'work') return KIND_EMOJI[kind] ?? '💬';
   return PRESET_EMOJI[String(presetId ?? '')] ?? KIND_EMOJI.work;
 }

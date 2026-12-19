@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeSummary, ChecksReport, SessionSummary, StageAction } from '@howlness/protocol';
-import { changeMasterSuggestions, MAX_SUGGESTIONS, orchestratorSuggestions } from './suggestedPrompts';
+import { changeMasterSuggestions, MAX_SUGGESTIONS, workspaceMasterSuggestions } from './suggestedPrompts';
 
 function makeAction(overrides: Partial<StageAction> & { name: string }): StageAction {
   return {
@@ -258,10 +258,10 @@ describe('changeMasterSuggestions', () => {
     const out = changeMasterSuggestions({
       detail: makeDetail(),
       sessions: [
-        makeSession({ id: 'self', kind: 'orchestrator', state: 'error', openspec: { change: 'desk-201', stage: null } }),
+        makeSession({ id: 'self', kind: 'workspace-master', state: 'error', openspec: { change: 'desk-201', stage: null } }),
         makeSession({ id: 's-fail', state: 'error', openspec: { change: 'desk-201', stage: 'Apply' } }),
         makeSession({ id: 's-wait', state: 'needs', openspec: { change: 'desk-201', stage: 'Review' } }),
-        makeSession({ id: 's-parent-wait', state: 'needs', questionFor: { sessionId: 'self', title: 'Change master' } }),
+        makeSession({ id: 's-parent-wait', state: 'needs', questionFor: { sessionId: 'self', title: 'Change Master' } }),
         makeSession({ id: 's-archived', state: 'error', archivedAt: '2026-01-02T00:00:00Z' }),
       ],
       selfId: 'self',
@@ -308,17 +308,17 @@ describe('changeMasterSuggestions', () => {
   });
 });
 
-describe('orchestratorSuggestions', () => {
+describe('workspaceMasterSuggestions', () => {
   it('guides starting a new change when no active changes exist', () => {
-    const empty = orchestratorSuggestions({ changes: [], archivedCount: 0, sessions: [] });
+    const empty = workspaceMasterSuggestions({ changes: [], archivedCount: 0, sessions: [] });
     expect(empty.map((item) => item.label)).toEqual(['Start a new change', 'Summarize workspace specs', 'Check code repos']);
 
-    const withHistory = orchestratorSuggestions({ changes: [], archivedCount: 2, sessions: [] });
+    const withHistory = workspaceMasterSuggestions({ changes: [], archivedCount: 2, sessions: [] });
     expect(withHistory[2]?.label).toBe('Review recent changes');
   });
 
   it('names the single active change and proposes advancing it', () => {
-    const out = orchestratorSuggestions({
+    const out = workspaceMasterSuggestions({
       changes: [makeChangeSummary({ name: 'DESK-201', label: 'Ready to apply' })],
       archivedCount: 0,
       sessions: [],
@@ -327,14 +327,14 @@ describe('orchestratorSuggestions', () => {
   });
 
   it('prioritizes failed and waiting sessions, then workspace status, capped at 5', () => {
-    const out = orchestratorSuggestions({
+    const out = workspaceMasterSuggestions({
       changes: [
         makeChangeSummary({ id: 'a', name: 'A-1', review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }),
         makeChangeSummary({ id: 'b', name: 'B-2', label: 'Ready to archive' }),
       ],
       archivedCount: 0,
       sessions: [
-        makeSession({ id: 'orch', kind: 'orchestrator', state: 'running' }),
+        makeSession({ id: 'orch', kind: 'workspace-master', state: 'running' }),
         makeSession({ id: 's-err', state: 'interrupted' }),
         makeSession({ id: 's-ask', state: 'needs' }),
       ],
@@ -344,7 +344,7 @@ describe('orchestratorSuggestions', () => {
   });
 
   it('proposes unblocking reviews or archiving finished changes across multiple changes', () => {
-    const reviewBlocked = orchestratorSuggestions({
+    const reviewBlocked = workspaceMasterSuggestions({
       changes: [
         makeChangeSummary({ id: 'a', name: 'A-1', review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }),
         makeChangeSummary({ id: 'b', name: 'B-2', label: 'Applying' }),
@@ -354,7 +354,7 @@ describe('orchestratorSuggestions', () => {
     });
     expect(reviewBlocked.map((item) => item.label)).toEqual(['Workspace status', 'Unblock A-1 review', 'Start a new change', 'What should I focus on?']);
 
-    const readyArchive = orchestratorSuggestions({
+    const readyArchive = workspaceMasterSuggestions({
       changes: [
         makeChangeSummary({ id: 'a', name: 'A-1', label: 'Ready to archive' }),
         makeChangeSummary({ id: 'b', name: 'B-2', label: 'Applying' }),

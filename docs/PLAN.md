@@ -35,7 +35,7 @@ A single-window desktop app that runs many long-lived coding-agent sessions:
 - **Questions & approvals** — the agent asks with choice cards; tool calls can be gated with allow-once/always/deny instead of "everything is allowed".
 - **Presets** — user-editable agent definitions (model, thinking level, system prompt, tool allowlist, skills), e.g. the ported `code-reviewer` and `developer` agents.
 - **Sub-agents & sessions** — child sessions drawn as cards with metrics; any session can start/message/rename/archive
-  other sessions of its scope with a chosen preset and skills, and the Orchestrator preset is that capability plus a
+  other sessions of its scope with a chosen preset and skills, and the Workspace Master preset is that capability plus a
   delegation-first prompt.
 - **Project runner** — ▶ Run / ■ Stop works out how to run a project and keeps it running.
 - **Artifacts & source control** — file browser/editor, branch/worktree state, PR chips, commit-and-push handoffs, review-comment triage.
@@ -69,7 +69,7 @@ A single-window desktop app that runs many long-lived coding-agent sessions:
 │  HTTP/WS API · run queue · event hub                                     │
 │  ├─ scopes: repo/folder registry, app-owned clones, worktrees, hooks      │
 │  ├─ git/GitHub: git CLI, gh CLI, PR status                              │
-│  ├─ features: ask_user, permissions, subagents, orchestrator, presets,   │
+│  ├─ features: ask_user, permissions, subagents, Workspace Master, presets,   │
 │  │            skills, cost ledger, memory, notifications                │
 │  └─ pi/  ← adapter: the only place that imports @earendil-works/*        │
 │           createAgentSession · SessionManager · ModelRuntime ·           │
@@ -98,7 +98,7 @@ The engine is a **long-lived** Node process: PI sessions are in-process objects,
 |---|---|
 | `settings.json` | providers (OpenRouter only), hosts, limits, defaults, presets |
 | `scopes.json` | repos/folders, labels, order |
-| `sessions/index.json` | scope ↔ session mapping, title, branch, worktree, temporary/orchestrator/archived flags, preset, model, cost |
+| `sessions/index.json` | scope ↔ session mapping, title, branch, worktree, temporary/Workspace Master/archived flags, preset, model, cost |
 | `sessions/pi/<id>.jsonl` | **PI's own session file** (source of truth for the transcript) |
 | `sessions/<id>.meta.json` | app-side session metadata (questions, approvals, run ids) |
 | `repos/clones/<host>/<owner>/<name>` | app-owned clones (never the user's checkout) |
@@ -141,7 +141,7 @@ const { session } = await createAgentSession({
   thinkingLevel,               // off | minimal | low | medium | high | xhigh | max
   sessionManager,              // file-backed under sessions/pi, or in-memory for sub-agents
   resourceLoader,              // our skills, prompt templates, context files
-  customTools: [askUser, task, suggestNextSteps, linkSessions, orchestratorTools],
+  customTools: [askUser, task, suggestNextSteps, linkSessions, workspaceMasterTools],
 });
 session.bindExtensions();      // required after adding MCP factories
 session.subscribe(normalise);
@@ -158,8 +158,8 @@ session.subscribe(normalise);
 | Seam | Used for |
 |---|---|
 | `createAgentSession` options | model, thinking, cwd, tools, presets, in-memory sub-agents |
-| `customTools` | `ask_user`, `task` (sub-agent), `suggest_next_steps`, `link_sessions`, orchestrator tools |
-| `extensionFactories` + hooks | `tool_call` gate (permissions), `before_agent_start` (system prompt composition), `context` (orchestrator digest), `tool_execution_*` (cards/metrics), `session_before_compact`, `agent_settled` (idle + notifications) |
+| `customTools` | `ask_user`, `task` (sub-agent), `suggest_next_steps`, `link_sessions`, Workspace Master tools |
+| `extensionFactories` + hooks | `tool_call` gate (permissions), `before_agent_start` (system prompt composition), `context` (Workspace Master digest), `tool_execution_*` (cards/metrics), `session_before_compact`, `agent_settled` (idle + notifications) |
 | `ResourceLoader` | our bundled skills, project `.pi/skills`/`.agents/skills`, `AGENTS.md` discovery |
 | `SessionManager` | persistence, resume, fork, raw JSONL read for the chat view |
 | `ModelRuntime` / `ModelRegistry` | OpenRouter-only model list with prices/context, `setModel`/`setThinkingLevel` |
@@ -196,7 +196,7 @@ PI loads project-local extensions from `.pi/extensions` after project trust, and
 | Skills | resource loader, `/skill:name` | skill picker | — |
 | Models/cost | ModelRuntime, ledger | pickers, metrics line | — |
 | Sub-agents | child sessions, caps, usage | cards, badges | — |
-| Orchestrator | tools + digest | orchestrator card, launched list | — |
+| Workspace Master | tools + digest | Workspace Master card, launched list | — |
 | Scopes/clones/worktrees | registry, git, hooks | rails, chips | folder picker |
 | Source control | git/`gh` polling, prompts | chips, PR panel | open external |
 | Run/Stop | profile/run.json, process supervisor | run control | — |
@@ -261,7 +261,7 @@ howlness/
       src/
         main.ts  config.ts  http/  ws/  queue/
         pi/                       # adapter (only importer of @earendil-works/*)
-        features/                 # ask, permissions, subagents, orchestrator, presets, cost, notifications
+        features/                 # ask, permissions, subagents, Workspace Master, presets, cost, notifications
         scopes/  git/  runs/  store/  providers/
       test/                       # vitest
   packages/
@@ -365,7 +365,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] fork/clone a session (P1 — new capability)
 - [ ] rename, archive/restore, delete, clear (P1)
 - [ ] temporary sessions in their own group (P5)
-- [ ] orchestrator card, launched sessions, work sessions, archived view (P4/P1) — launched sessions done (OPENSPEC-PLAN 5.9): a list under the orchestrator's chat header, nested rows and a "waiting for" badge in the rail
+- [ ] Workspace Master card, launched sessions, work sessions, archived view (P4/P1) — launched sessions done (OPENSPEC-PLAN 5.9): a list under the Workspace Master's chat header, nested rows and a "waiting for" badge in the rail
 - [ ] session auto-selection and stickiness (P1)
 - [ ] "show/hide in Copilot app" — **dropped** (not applicable)
 
@@ -385,7 +385,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] prompt rail / jump to latest (P1)
 - [x] attachments: images + text (P1); PDF/Word/Excel/PowerPoint extraction (P3) — `attachments.ts` (pdfjs, mammoth, xlsx, pptx XML)
 - [x] secret guard (P3)
-- [x] orchestrator/app message markers (P4) — "from orchestrator" / "from howlness" on the bubble; the app's child-finished reports start with `howlness:` (§13 C3)
+- [x] Workspace Master/app message markers (P4) — "from Workspace Master" / "from howlness" on the bubble; the app's child-finished reports start with `howlness:` (§13 C3)
 - [x] session links as buttons (P4) — `link_sessions` (PI sessions; no ACP equivalent)
 - [x] suggested next steps as buttons (P3) — `suggest_next_steps`: here / new session / open link
 - [x] typed next-step actions and rich related-session cards — see [NEXT-ACTIONS.md](NEXT-ACTIONS.md)
@@ -408,11 +408,11 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 - [ ] starting/running/exited states, URL link, chat button (P5)
 - [ ] deterministic stop (command → pid tree), one run per scope (P5)
 
-### 11.7 Orchestrator
+### 11.7 Workspace Master
 - [ ] one per scope, canned openers (P4)
 - [ ] knowledge of sessions, branches, git, PRs via digest (P4)
-- [x] start/message/rename/archive/link tools with limits (P4) — MAI's limits and refusals (§13 C1–C2), child-finished reports for every orchestrator (C3)
-- [x] launched list, back-to-orchestrator, clear (P4) — launched list and "Orchestrating… waiting for" (C4), rail nesting (C5), Back also from a messaged session; MAI's "clear" is not ported: archive the orchestrator and start a new one
+- [x] start/message/rename/archive/link tools with limits (P4) — MAI's limits and refusals (§13 C1–C2), child-finished reports for every Workspace Master (C3)
+- [x] launched list, back-to-workspace-master, clear (P4) — launched list and "Orchestrating… waiting for" (C4), rail nesting (C5), Back also from a messaged session; MAI's "clear" is not ported: archive the Workspace Master and start a new one
 
 ### 11.8 Models, presets, skills, auth
 - [ ] OpenRouter model list with prices/context (P1)
@@ -502,16 +502,16 @@ Harness parity (OPENSPEC-PLAN.md 5.7–5.8), decided while the user was away:
 | H6 | Rewrite the PR description | A new session on the bundled `pr-description` skill, nothing more: it never commits or pushes. Off on a default branch or with no open PR. Uncommitted or unpushed work only warns (button tooltip and warning icon, and the session is told not to describe or ship it). |
 | H7 | PR of a folder scope | A folder's GitHub repository is read from its `origin` URL (https, ssh, scp forms), so folders get PR chips and comments like app clones. |
 
-Orchestrator parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
+Workspace Master parity (OPENSPEC-PLAN.md 5.9), decided while the user was away:
 
 | # | Question | Decision |
 |---|---|---|
-| C1 | Which limits, for whom? | MAI's numbers (`askServer.js`), in `apps/engine/src/coordination.ts`: at most 3 sessions started or messaged per user message (`openspec_run_stage` counts too), 3 messages, 10 renames and 10 archived sessions per turn, 1 to 5 `link_sessions` ids. They apply to every session that uses the tools; the one-start-per-turn rule applies only to orchestrators, because only they hear back (a developer session may still start several background sessions in one turn). Only a turn the user asked for (`from` empty or `resend`) resets the per-request cap: the app's reports and messages from other sessions never do, so two sessions cannot keep each other going. A refused call returns MAI's text as the tool result and gives its room back. |
+| C1 | Which limits, for whom? | MAI's numbers (`askServer.js`), in `apps/engine/src/coordination.ts`: at most 3 sessions started or messaged per user message (`openspec_run_stage` counts too), 3 messages, 10 renames and 10 archived sessions per turn, 1 to 5 `link_sessions` ids. They apply to every session that uses the tools; the one-start-per-turn rule applies only to Workspace Masters, because only they hear back (a developer session may still start several background sessions in one turn). Only a turn the user asked for (`from` empty or `resend`) resets the per-request cap: the app's reports and messages from other sessions never do, so two sessions cannot keep each other going. A refused call returns MAI's text as the tool result and gives its room back. |
 | C2 | Messaging a busy session | Refused, as in MAI, not queued: a session that waits for the user's answer (the question is quoted) or an approval, one that is working, an archived one, one of another scope, and the caller itself. The queue stays for the user. `archive_sessions` refuses running or waiting sessions and lists what it did not archive; `rename_session` refuses other scopes and cuts names to 60 characters. Leaving `session_id` out names the caller: a session may rename itself when its name stops fitting the work. |
-| C3 | Who hears when a session finishes? | Orchestrator sessions only (`kind: 'orchestrator'`), via a core `CoordinatorReports`: every turn of a session they launched (Phase 3's OpenSpec rule, kept) and the one turn they asked for with `message_session`. MAI reported only the turn asked for; keeping one rule for both avoids two report paths. The message starts with `howlness:` and is sent `from: 'app'`; OpenSpec adds the stage, change and digest through `addReportContributor`. Work sessions that start sessions get no reports, as before. |
-| C4 | The launched list | Under any orchestrator's chat header: the sessions it started (`launchedBy`) or messaged (new `messagedBy`/`messagedAt`), MAI's `orchestratedSessions` order (needs you, running, failed, rest; newest first), showing those still at work plus those of the user's last request (new `requestAt`), with "Show earlier" for the rest. Each row: state dot, name, "Waiting for your answer" / "Working…" / "Failed" / "Finished · “last message”" (new `lastResult`, the final message of the last turn on one line), time; a click opens it. Above it, while the orchestrator is idle, "Orchestrating… waiting for …" with links; the OpenSpec chat line no longer repeats that part. |
-| C5 | The rail | In an ungrouped scope, a session an orchestrator launched is nested right under it; the orchestrator's row has a badge with the number of sessions it waits for. OpenSpec's grouped rail is unchanged (its orchestrator cards already lead each change). |
-| C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so an orchestrator woken by a report does not act on a sibling's `[ask]` title. |
+| C3 | Who hears when a session finishes? | Workspace Master sessions only (`kind: 'workspace-master'`), via a core `CoordinatorReports`: every turn of a session they launched (Phase 3's OpenSpec rule, kept) and the one turn they asked for with `message_session`. MAI reported only the turn asked for; keeping one rule for both avoids two report paths. The message starts with `howlness:` and is sent `from: 'app'`; OpenSpec adds the stage, change and digest through `addReportContributor`. Work sessions that start sessions get no reports, as before. |
+| C4 | The launched list | Under any Workspace Master's chat header: the sessions it started (`launchedBy`) or messaged (new `messagedBy`/`messagedAt`), MAI's `orchestratedSessions` order (needs you, running, failed, rest; newest first), showing those still at work plus those of the user's last request (new `requestAt`), with "Show earlier" for the rest. Each row: state dot, name, "Waiting for your answer" / "Working…" / "Failed" / "Finished · “last message”" (new `lastResult`, the final message of the last turn on one line), time; a click opens it. Above it, while the Workspace Master is idle, "Orchestrating… waiting for …" with links; the OpenSpec chat line no longer repeats that part. |
+| C5 | The rail | In an ungrouped scope, a session a Workspace Master launched is nested right under it; the Workspace Master's row has a badge with the number of sessions it waits for. OpenSpec's grouped rail is unchanged (its Workspace Master cards already lead each change). |
+| C6 | Tests | The mock model runs several `[call …]` of one message one after another and ignores the `<session_state>` digest (other sessions' titles are not instructions), so a Workspace Master woken by a report does not act on a sibling's `[ask]` title. |
 | C7 | Questions from a launched session | `ask_user` takes `ask`: `user` (default) or `parent`, the session that started it (`parentId` for a sub-agent, `launchedBy` for `start_session`). The question stays on the asking session with `askedOf`, and the parent hears it as an app message it answers with `answer_question`; that answer is the asking session's tool result, and the card shows who answered. A parent that cannot answer (archived, removed, waiting on an answer itself, or blocked inside a foreground `task` call) is skipped and the user is asked; `messageRefusal` and every waiting text name who holds the answer. The user is not notified for a question aimed at another session, and can still answer it in the card. Copilot sessions can answer (`answer_question` is on the MCP tool list) but cannot ask a parent. |
 
 Session messages and automatic completion or failure reports go to a persistent inbox, not the user's editable
@@ -532,14 +532,14 @@ Capabilities per workspace (Phase 5, after the capability tools):
 | P3 | Where does an agent's `request_capability` click land? | On the asking session's workspace, worded as such on the card; installing a program stays app-wide (a machine fact), and a session with no workspace uses Configure. Builtins are overridable per workspace (hide an always-on one, turn on one that ships off); Configure keeps its own rule for them. An MCP override never grants trust: turning a project server on trusts it first, exactly as Configure does. |
 | P4 | Where does the UI put it? | A **Capabilities** tab on the workspace page, with a type tab per kind and the source sub-tabs Configure already groups by (This workspace / Your library / Copilot / Howlness). Rows only switch and reset; authoring (upload, edit, delete, install) stays in Configure, reachable from the tab. The Copilot CLI's own list stays app-wide and is shown read-only there, because howlness cannot scope a setting the CLI reads for itself. |
 
-Leads: one orchestrator per workspace, one change master per active change:
+Leads: one Workspace Master per workspace, one Change Master per active change:
 
 | # | Question | Decision |
 |---|---|---|
-| L1 | Who are the leads? | The **orchestrator** (one per workspace, OpenSpec or not) sees the whole workspace and delegates: to a change's change master, or to new sessions. A **change master** (one per active OpenSpec change, `kind: 'orchestrator'` tagged `{ change, stage: null }`) has the same tools and handles everything inside its change; only work outside the change goes to the orchestrator (`message_orchestrator`). The orchestrator reaches it with `message_change_master`, and makes the change first with `openspec_new_change` when it does not exist. A lead's messages to another lead have no hop limit or guard; the orchestrator is woken when a change master it messaged finishes a turn. |
-| L2 | Always there | Their rows are virtual: always shown (the orchestrator right under the workspace row, a change master first in its change), with no Start button. The engine makes the session on first use (the first message, delegation, or opening the row) with a get-or-create under a lock, so there are never two. Purple is the orchestrator and teal the change master (`--lead-orchestrator`, `--lead-master`); gold stays for selection. |
-| L3 | Cannot be removed | `archive`/`remove` refuse a lead (409) unless the engine itself does it. "Clear…" keeps working: the view is cleared, or "Forget" removes the session through `POST /api/sessions/:id/forget` and a fresh lead opens. A change master is archived with its change (history included) and comes back when the change is active again. |
-| L4 | Migration | None. Old per-change orchestrators have the same shape as a change master, so they would become one; instead every session was deleted once after landing (workspaces kept, a backup of the sessions folder made first). |
+| L1 | Who are the leads? | The **Workspace Master** (one per workspace, OpenSpec or not) sees the whole workspace and delegates: to a change's Change Master, or to new sessions. A **Change Master** (one per active OpenSpec change, `kind: 'workspace-master'` tagged `{ change, stage: null }`) has the same tools and handles everything inside its change; only work outside the change goes to the Workspace Master (`message_workspace_master`). The Workspace Master reaches it with `message_change_master`, and makes the change first with `openspec_new_change` when it does not exist. A lead's messages to another lead have no hop limit or guard; the Workspace Master is woken when a Change Master it messaged finishes a turn. |
+| L2 | Always there | Their rows are virtual: always shown (the Workspace Master right under the workspace row, a Change Master first in its change), with no Start button. The engine makes the session on first use (the first message, delegation, or opening the row) with a get-or-create under a lock, so there are never two. Purple is the Workspace Master and teal the Change Master (`--lead-workspace-master`, `--lead-master`); gold stays for selection. |
+| L3 | Cannot be removed | `archive`/`remove` refuse a lead (409) unless the engine itself does it. "Clear…" keeps working: the view is cleared, or "Forget" removes the session through `POST /api/sessions/:id/forget` and a fresh lead opens. A Change Master is archived with its change (history included) and comes back when the change is active again. |
+| L4 | Migration | None. Old per-change Workspace Masters have the same shape as a Change Master, so they would become one; instead every session was deleted once after landing (workspaces kept, a backup of the sessions folder made first). |
 
 Shell rewrite (2026-12-09), decided while the user was away; the reasoning, parity map and risks are in [ELECTRON-MIGRATION.md](ELECTRON-MIGRATION.md):
 
@@ -566,9 +566,9 @@ Sessions that belong to no workspace (2026-12-13), decided with the user:
 
 | # | Question | Decision |
 |---|---|---|
-| N1 | What holds a session with no repo or folder? | The app's own private folder (`paths.scratch()`, `<dataDir>/scratch`) as one real `Scope`, marked `internal` on every read from its path: artifacts, My Notes, agent memory, terminals, cost and retro are keyed by a scope id, so they keep working. It is never a workspace the user sees or picks and never gets an orchestrator (the route and `ensureOrchestrator` refuse, 409). |
+| N1 | What holds a session with no repo or folder? | The app's own private folder (`paths.scratch()`, `<dataDir>/scratch`) as one real `Scope`, marked `internal` on every read from its path: artifacts, My Notes, agent memory, terminals, cost and retro are keyed by a scope id, so they keep working. It is never a workspace the user sees or picks and never gets a Workspace Master (the route and `ensureWorkspaceMaster` refuse, 409). |
 | N2 | How does the rail show it? | One section of its own inside the workspace list, titled **No workspace**, dashed and muted: the sessions with the usual rows, their archived ones and PR reviews, search and its own collapse state, and none of a workspace row's parts (lead card, change picker, totals, drag, rename). |
-| N3 | What about an install whose `scopes.json` already has "Scratch"? | No migration: the scope is recognised by its path, so its tree disappears from the workspace list and its sessions (an orchestrator one included) show in the new section. |
+| N3 | What about an install whose `scopes.json` already has "Scratch"? | No migration: the scope is recognised by its path, so its tree disappears from the workspace list and its sessions (a Workspace Master one included) show in the new section. |
 
 Agentic hooks (2026-12-14), decided with the user; full design, spike results and milestones H0–H6 in
 [AGENTIC-HOOKS.md](AGENTIC-HOOKS.md):
@@ -592,10 +592,10 @@ Built and verified in this repository (see [SPIKE.md](SPIKE.md) for the evidence
 | Copilot CLI backend (ACP): Settings toggle + CLI status, streaming/tool cards, blocking approvals, elicitation questions (CLI 1.0.115+), stop, queue, model/effort, resume | shipped |
 | Sessions: create/resume/rename/archive/delete, streaming, tool cards, thinking, stop, steering, follow-ups | shipped |
 | Questions (`ask_user`, blocking) and tool approvals (once/session/always/deny, deny list) | shipped |
-| Presets (Default, Code reviewer, Developer, Explorer, Orchestrator) + editor, skills, model/effort pickers | shipped |
+| Presets (Default, Code reviewer, Developer, Explorer, Workspace Master) + editor, skills, model/effort pickers | shipped |
 | Capabilities: Configure (app-wide skills, agents, MCP servers, CLI modes) and a Capabilities tab per workspace that overrides it | shipped |
 | Scopes (repo/folder, plus the app's own private folder for sessions with no workspace), app clones, worktrees, push guard, git state | shipped |
-| Orchestrator tools (start/message/rename/archive/list/link) + digest | shipped |
+| Workspace Master tools (start/message/rename/archive/list/link) + digest | shipped |
 | Sub-agents (`task`) as child sessions with cards and usage | shipped |
 | Run/Stop (`profile.json`/`run.json`, deterministic stop) | shipped |
 | Artifacts browser/editor | shipped (scope folder) |

@@ -1,6 +1,6 @@
 import type { Component, Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
-import { isOrchestrator } from './orchestration';
+import { isWorkspaceMaster } from './orchestration';
 
 /**
  * A generic way for a feature to group the sessions of a scope in the rail
@@ -21,7 +21,7 @@ export interface RailGroup {
   state?: 'running' | 'needs' | null;
   sessions: SessionSummary[];
   /**
-   * Rendered at the top of the group, before its sessions (OpenSpec: the change's change master card). The rail hands
+   * Rendered at the top of the group, before its sessions (OpenSpec: the change's Change Master card). The rail hands
    * it its row menu and its multi-select, so the rows a lead card draws (the sessions it launched, their sub-agents)
    * tick and delete with the ordinary session rows below them.
    */
@@ -78,7 +78,7 @@ export function railGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[
   for (const grouper of groupers) {
     try {
       const groups = grouper(scope, sessions);
-      if (groups) return groups.map((group) => ({ ...group, sessions: orchestratorsFirst(group.sessions) }));
+      if (groups) return groups.map((group) => ({ ...group, sessions: workspaceMastersFirst(group.sessions) }));
     } catch (error) {
       console.error('[rail] a session grouper failed', error);
     }
@@ -87,9 +87,9 @@ export function railGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[
 }
 
 /**
- * The same sessions with the orchestrators moved to the top. Stable: whatever order the caller sorted
- * them in (newest first, a grouper's own order) holds among the orchestrators and among the rest.
+ * The same sessions with the Workspace Masters moved to the top. Stable: whatever order the caller sorted
+ * them in (newest first, a grouper's own order) holds among the Workspace Masters and among the rest.
  */
-export function orchestratorsFirst(sessions: SessionSummary[]): SessionSummary[] {
-  return [...sessions.filter(isOrchestrator), ...sessions.filter((session) => !isOrchestrator(session))];
+export function workspaceMastersFirst(sessions: SessionSummary[]): SessionSummary[] {
+  return [...sessions.filter(isWorkspaceMaster), ...sessions.filter((session) => !isWorkspaceMaster(session))];
 }

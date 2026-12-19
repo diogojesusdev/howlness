@@ -3,7 +3,7 @@ import type { Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtTime, fmtUsd } from '../format';
 import { sessionAge } from '../sessionAge.svelte';
-import { awaitsApproval, launchedState, leadIsEmpty, leadRole, stateMark, waitingFor, type LeadRole } from '../orchestration';
+import { awaitsApproval, launchedState, leadIsEmpty, leadRole, leadTitle, stateMark, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
 import { store } from '../store.svelte';
 import { clearedAt } from '../clearedView.svelte';
@@ -18,8 +18,8 @@ import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
 
 /**
- * A lead session's card at the top of the rail: the workspace's orchestrator (no `group`, purple, under the
- * workspace header) or a change's change master (with its `group`, teal, first in the change's group). Both are
+ * A lead session's card at the top of the rail: the workspace's Workspace Master (no `group`, purple, under the
+ * workspace header) or a change's Change Master (with its `group`, teal, first in the change's group). Both are
  * always listed and cannot be deleted. Until one was used there is no session behind the card: opening it makes
  * the session (the engine never makes a second), so there is no "Start" step. Right under the card are the
  * sessions it launched or messaged.
@@ -47,9 +47,9 @@ const index = $derived(store.sessionIndex);
 /** A stage run a newer run of the same stage replaced is struck through. */
 const superseded = $derived(index.superseded);
 const everySession = $derived(index.all);
-const role = $derived<LeadRole>(group ? 'change master' : 'orchestrator');
+const role = $derived<LeadRole>(group ? 'change master' : 'workspace-master');
 const master = $derived(role === 'change master');
-const session = $derived(group ? index.changeMaster(scope.id, group.key) : index.orchestrator(scope.id));
+const session = $derived(group ? index.changeMaster(scope.id, group.key) : index.workspaceMaster(scope.id));
 const runState = $derived(session ? liveState(session) : null);
 const active = $derived(!!session && store.sessionId === session.id && !store.draft);
 const dot = $derived(session
@@ -61,17 +61,17 @@ const launched = $derived(session ? index.launched(session) : []);
 const subagentActivity = $derived(index.subagentActivity);
 /** The block's rows: each session the lead launched, but not a draft's session that the rail is drawing in its place. */
 const block = $derived((session ? index.blockRows(session) : []).filter((row) => row.session.id !== store.draftSession?.id));
-const label = $derived(master ? 'Change master' : 'Orchestrator');
+const label = $derived(master ? 'Change Master' : 'Workspace Master');
 /** It finished a turn the user has not read: the card is louder, as an ordinary session row is. */
 const unread = $derived(!!session && isUnread(session, store.seenSessions(session.scopeId)));
 /** No prompt yet, or all of them hidden by "Clear visually": the card says so, so an unused lead is told from a used one. */
 const empty = $derived(leadIsEmpty(session, clearedAt(session?.id)));
 const emptyHint = $derived(!session || !session.requestAt
-  ? `Empty: nothing was asked of the ${label.toLowerCase()} yet`
-  : `Empty: the view was cleared (the ${label.toLowerCase()} still remembers the conversation; "Show them" in the chat brings it back)`);
+  ? `Empty: nothing was asked of the ${label} yet`
+  : `Empty: the view was cleared (the ${label} still remembers the conversation; "Show them" in the chat brings it back)`);
 const about = $derived(master
-  ? `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the orchestrator`
-  : `Sees every session${scope.openspec ? ', change' : ''} and repo of ${scope.label}: ask it anything, or have it delegate to ${scope.openspec ? 'the change masters and to ' : ''}new sessions`);
+  ? `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the Workspace Master`
+  : `Sees every session${scope.openspec ? ', change' : ''} and repo of ${scope.label}: ask it anything, or have it delegate to ${scope.openspec ? 'the Change Masters and to ' : ''}new sessions`);
 
 async function open() {
   if (busy) return;
@@ -82,7 +82,7 @@ async function open() {
       await store.openSession(scope.id, session.id);
     }
     else if (group) await openChangeMaster(scope.id, group.key);
-    else await store.openOrchestrator(scope.id);
+    else await store.openWorkspaceMaster(scope.id);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -99,7 +99,7 @@ const activate = (item: SessionSummary) => {
 
 <div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty class:unread
   role="button" tabindex="0"
-  aria-label={`Open the ${label.toLowerCase()} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
+  aria-label={`Open the ${label} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
   title={[empty ? emptyHint : '', line.text, session ? `Last active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : '', about].filter(Boolean).join('\n')}
   onclick={() => void open()}
   onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
@@ -121,7 +121,7 @@ const activate = (item: SessionSummary) => {
 </div>
 
 {#if block.length > 0}
-  <div class={`ws-launched ${master ? 'lead-master' : 'lead-orchestrator'}`} role="group" aria-label={`Sessions launched by the ${label.toLowerCase()}`}>
+  <div class={`ws-launched ${master ? 'lead-master' : 'lead-workspace-master'}`} role="group" aria-label={`Sessions launched by the ${label}`}>
     {#each block as row (row.session.id)}
       {@const item = row.session}
       {@const stage = item.openspec?.stage ?? null}
@@ -158,7 +158,7 @@ const activate = (item: SessionSummary) => {
             <span class="ws-launched-age" class:superseded={superseded.has(item.id)}>{sessionAge(item)}</span>
           {:else}
             {#if itemRole}
-              <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{itemRole}</span>
+              <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{leadTitle(itemRole)}</span>
             {/if}
             <span class="ws-launched-title">{name}</span>
           {/if}

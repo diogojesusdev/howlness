@@ -17,12 +17,12 @@ const GENERIC: Record<NotifyKind, string> = {
 
 type Tagged = Pick<SessionSummary, 'openspec' | 'kind'> | null | undefined;
 
-/** "Review", "Change master" for a change's change master, else null (a tagged session of no stage). */
+/** "Review", "Change Master" for a change's Change Master, else null (a tagged session of no stage). */
 function stageLabel(session: Tagged): string | null {
   const tag = session?.openspec;
   if (!tag) return null;
   if (tag.stage) return tag.stage;
-  return session?.kind === 'orchestrator' ? 'Change master' : null;
+  return session?.kind === 'workspace-master' ? 'Change Master' : null;
 }
 
 export function notifyTitle(kind: NotifyKind, session: Tagged, count = 1): string {
@@ -31,7 +31,7 @@ export function notifyTitle(kind: NotifyKind, session: Tagged, count = 1): strin
   // A batch of questions is one notification, and its title says how many are waiting.
   const many = kind === 'question' && count > 1 ? `${count} questions` : null;
   if (!change) {
-    if (session?.kind === 'orchestrator') return `howlness — Orchestrator ${verb}`;
+    if (session?.kind === 'workspace-master') return `howlness — Workspace Master ${verb}`;
     return many ? `howlness — ${many} for you` : GENERIC[kind];
   }
   const who = [change, stageLabel(session)].filter(Boolean).join(' · ');

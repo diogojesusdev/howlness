@@ -65,8 +65,8 @@ describe('the app\'s own folder', () => {
     expect(listed!.id).toBe(scopeIdOf({ kind: 'folder', path: dir }));
   });
 
-  it('refuses an orchestrator, and starts none there', async () => {
-    const { NO_ORCHESTRATOR, SessionHost } = await import('../src/sessions.js');
+  it('refuses a Workspace Master, and starts none there', async () => {
+    const { NO_WORKSPACE_MASTER, SessionHost } = await import('../src/sessions.js');
     const { EventHub } = await import('../src/ws.js');
     const { ScopeStore } = await import('../src/scopes.js');
     const store = new ScopeStore();
@@ -82,9 +82,9 @@ describe('the app\'s own folder', () => {
       secrets: { names: () => [] } as never,
     });
 
-    await expect(host.ensureOrchestrator(scratch as Scope)).rejects.toThrow(NO_ORCHESTRATOR);
-    await expect(host.ensureOrchestrator(scratch as Scope)).rejects.toMatchObject({ status: 409 });
-    expect(host.orchestratorOf(scratch.id)).toBeNull();
+    await expect(host.ensureWorkspaceMaster(scratch as Scope)).rejects.toThrow(NO_WORKSPACE_MASTER);
+    await expect(host.ensureWorkspaceMaster(scratch as Scope)).rejects.toMatchObject({ status: 409 });
+    expect(host.workspaceMasterOf(scratch.id)).toBeNull();
     expect(host.summaries(scratch.id)).toEqual([]);
   }, 30_000);
 });

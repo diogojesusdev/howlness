@@ -371,7 +371,7 @@ describe('the mid-turn plan reminder', () => {
   it('records a hidden boundary before a reminder reads status and updates the checklist', async () => {
     const r = await rig();
     const lead = (title: string, launchedBy?: string) => r.host.create({
-      scope: r.scope, title, kind: 'orchestrator', cwd: dataDir, backend: 'copilot', launchedBy,
+      scope: r.scope, title, kind: 'workspace-master', cwd: dataDir, backend: 'copilot', launchedBy,
     });
     const upstream = (await lead('Upstream')).record.id;
     const coordinator = (await lead('Coordinator', upstream)).record.id;

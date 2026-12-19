@@ -5,7 +5,7 @@ import Icon from './Icon.svelte';
 import StateMark from './StateMark.svelte';
 
 /**
- * Under a session's chat header, beside "Launched by this orchestrator": the sub-agents this session spawned with
+ * Under a session's chat header, beside "Launched by this Workspace Master": the sub-agents this session spawned with
  * `task`, as the quick viewer and teleport for delegated work. A row carries the rail's state mark, the sub-agent's
  * emoji and name and one quiet line of what it is doing or how it ended; a click jumps to its card in the thread (or,
  * when that card is not in the thread, to its own session). The live ones come first and are counted on the toggle, and

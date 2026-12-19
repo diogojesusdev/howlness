@@ -14,7 +14,7 @@ const at = (hhmm: string) => new Date(T(hhmm)).toISOString();
 const DIR = 'openspec/changes/desk-booking-owner';
 
 const session = (id: string, stage: string | null, ended: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
-  id, scopeId: 'store', title: stage ?? 'Show who booked each desk', kind: stage ? 'regular' : 'orchestrator', state: 'idle', createdAt: at('08:00'), updatedAt: at(ended),
+  id, scopeId: 'store', title: stage ?? 'Show who booked each desk', kind: stage ? 'regular' : 'workspace-master', state: 'idle', createdAt: at('08:00'), updatedAt: at(ended),
   cwd: '.', costUsd: 0, tokens: 0, openspec: { change: 'desk-booking-owner', stage }, lastTurnEndedAt: at(ended), ...over,
 } as SessionSummary);
 

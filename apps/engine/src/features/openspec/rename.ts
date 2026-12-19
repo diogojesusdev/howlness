@@ -1,12 +1,12 @@
 /**
  * A change is known to howlness by its folder name, and the agent (or the user) can rename the folder: the Jira key
  * is shortened, a typo is fixed. The sessions of the change keep the old name, so they would no longer find it and
- * a change master whose change vanished is archived. A rename shows as one change that vanished and one that
+ * a Change Master whose change vanished is archived. A rename shows as one change that vanished and one that
  * appeared; this pairs them so the sessions can follow.
  */
 
 /**
- * The changes that vanished (they had a change master) and the new ones, paired as renames.
+ * The changes that vanished (they had a Change Master) and the new ones, paired as renames.
  *
  * `seen` says the new ones are really new: they were not there the last time the folder was read. Then one vanished and
  * one new change are one rename. Without that (the engine just started, so every change without work looks new) only a

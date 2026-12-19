@@ -7,7 +7,7 @@ const LEAKED = `Assumption I'm making: you're asking what's left to build.
 
 <suggest_next_steps">
 <steps>
-<button label="Create the DESK-201 change" hint="Creates the change and its change master." action="send_prompt" prompt="Create a new change for DESK-201." />
+<button label="Create the DESK-201 change" hint="Creates the change and its Change Master." action="send_prompt" prompt="Create a new change for DESK-201." />
 <button label="Explain the workflow steps first" hint="I read README §5." action="send_prompt" prompt="Walk me through the stages." />
 </steps>
 </suggest_next_steps>`;
@@ -20,7 +20,7 @@ describe('leaked tool calls', () => {
     expect(errors).toEqual([]);
     expect(steps.map((step) => step.label)).toEqual(['Create the DESK-201 change', 'Explain the workflow steps first']);
     expect(steps[0].action).toEqual({ kind: 'send_prompt', prompt: 'Create a new change for DESK-201.' });
-    expect(steps[0].hint).toBe('Creates the change and its change master.');
+    expect(steps[0].hint).toBe('Creates the change and its Change Master.');
   });
 
   it('hides the block from the answer and keeps the prose', () => {

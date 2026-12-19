@@ -414,8 +414,8 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     </span>
     {#if scope?.openspec}
       <!-- What the rail's Change row used to offer (and the rail's + menu still offers as New OpenSpec change, through the
-           same flow): the orchestrator opens with a prompt to edit, so a change starts with a sentence and no set-up step. -->
-      <Button size="sm" icon="plus" class="hz-new-change" title="Start a new OpenSpec change: the workspace orchestrator opens with a prompt to edit"
+           same flow): the Workspace Master opens with a prompt to edit, so a change starts with a sentence and no set-up step. -->
+      <Button size="sm" icon="plus" class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"
         onclick={() => newChange.open(scope?.id)}>New change…</Button>
     {/if}
     <span class="hz-state">

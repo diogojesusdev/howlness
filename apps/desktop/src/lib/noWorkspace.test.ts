@@ -29,8 +29,8 @@ describe('noWorkspaceSessions', () => {
     expect(noWorkspaceSessions([], 'own')).toEqual({ live: [], reviews: [], archived: [] });
   });
 
-  it('never lists an orchestrator an older install left there, open or archived', () => {
-    const split = noWorkspaceSessions([session('orch', { kind: 'orchestrator' }), session('old', { kind: 'orchestrator', archivedAt: '2026-12-09T11:00:00.000Z' }), session('a')], 'own');
+  it('never lists a Workspace Master an older install left there, open or archived', () => {
+    const split = noWorkspaceSessions([session('orch', { kind: 'workspace-master' }), session('old', { kind: 'workspace-master', archivedAt: '2026-12-09T11:00:00.000Z' }), session('a')], 'own');
     expect(ids(split.live)).toEqual(['a']);
     expect(ids(split.archived)).toEqual([]);
   });

@@ -72,7 +72,7 @@ export type StageSessionHost = Pick<SessionHost, 'create' | 'summaries'>;
 
 export interface RunnerDeps {
   sessions: StageSessionHost;
-  /** Archives (or brings back) a session without the lead protection: a change master follows its change. */
+  /** Archives (or brings back) a session without the lead protection: a Change Master follows its change. */
   /** Archives or restores a session by the engine's own rule; `why` is kept with the record (`system:<rule>`). */
   archive?: (sessionId: string, archived: boolean, why?: string) => void;
   /** Moves every session of a change to its new name (the change folder was renamed). */
@@ -128,7 +128,7 @@ const defaultOperationsFile = (scopeId: string, change: string) =>
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_NOTES = 20_000;
 const MAX_DESCRIPTION = 8_000;
-export const ORCHESTRATOR_PRESET = 'orchestrator';
+export const WORKSPACE_MASTER_PRESET = 'workspace-master';
 
 /** The change as the stage rules see it, from what its files say. */
 export function toStageChange(files: ChangeFiles, schema: OpenSpecSchemaInfo, reviewOverride = false): StageChange {
@@ -454,7 +454,7 @@ export class StageRunner {
     return run ? dirtyWarning(run.stage, run.code) : null;
   }
 
-  // ---------- the change master ----------
+  // ---------- the Change Master ----------
 
   /** The change's master sessions, archived or not, oldest first. */
   #changeMasters(scopeId: string, change: string): SessionSummary[] {
@@ -463,19 +463,19 @@ export class StageRunner {
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   }
 
-  /** The change master of a change that is not archived, or null. */
+  /** The Change Master of a change that is not archived, or null. */
   changeMasterOf(scopeId: string, change: string): SessionSummary | null {
     return this.#changeMasters(scopeId, change).find((session) => !session.archivedAt) ?? null;
   }
 
   /**
-   * Opens the change's change master: the existing one (brought back when it was archived with
-   * the change and the change is active again), or a new idle session on the `orchestrator`
+   * Opens the change's Change Master: the existing one (brought back when it was archived with
+   * the change and the change is active again), or a new idle session on the `Workspace Master`
    * preset tagged `{ change, stage: null }`, or with a prompt to start on. Its instruction comes
    * from the prompt contributor. One per change, so two callers at once get the same session.
    */
   async changeMaster(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
-    // The change may have just been renamed: its sessions move first, so this does not open a second change master.
+    // The change may have just been renamed: its sessions move first, so this does not open a second Change Master.
     const names = changeNames(root);
     this.reconcileChangeMasters(scope.id, new Set(names.active), new Set(names.archived));
     const files = await changeDetail(root, schema, id);
@@ -494,12 +494,12 @@ export class StageRunner {
       },
       async () => (await this.#deps.sessions.create({
         scope,
-        title: `Change master · ${files.name}`,
-        kind: 'orchestrator',
-        presetId: ORCHESTRATOR_PRESET,
+        title: `Change Master · ${files.name}`,
+        kind: 'workspace-master',
+        presetId: WORKSPACE_MASTER_PRESET,
         prompt,
         openspec: { change: files.name, stage: null },
-        // The change master is the session that turns a Jira key into a change: it reads the
+        // The Change Master is the session that turns a Jira key into a change: it reads the
         // issue itself. Other stages ask for the server only when a preset or stage lists it.
         mcp: [JIRA_SERVER_NAME],
       })).summary,
@@ -507,7 +507,7 @@ export class StageRunner {
   }
 
   /**
-   * Keeps every change master with its change: one whose change is gone or archived is
+   * Keeps every Change Master with its change: one whose change is gone or archived is
    * archived with it (its history stays), and one whose change is active is brought back.
    */
   reconcileChangeMasters(scopeId: string, active: ReadonlySet<string>, archived: ReadonlySet<string> = new Set()): void {
@@ -516,7 +516,7 @@ export class StageRunner {
     const masters = this.#deps.sessions.summaries(scopeId)
       .filter((session) => leadRole(session) === 'change master')
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-    // One change master per change stays: the one the change opens (the oldest that is not archived, else the oldest).
+    // One Change Master per change stays: the one the change opens (the oldest that is not archived, else the oldest).
     const keep = new Set<string>();
     for (const session of masters) {
       const same = masters.filter((item) => item.openspec!.change === session.openspec!.change);
@@ -530,8 +530,8 @@ export class StageRunner {
 
   /**
    * Sessions follow a renamed change folder. A change whose folder vanished (it is neither active nor archived) while
-   * it had a change master, and a change that has no work yet, are the two halves of a rename: the sessions move to the
-   * new name, and a change master opened meanwhile for the new name with nothing in it is archived, so the one with the
+   * it had a Change Master, and a change that has no work yet, are the two halves of a rename: the sessions move to the
+   * new name, and a Change Master opened meanwhile for the new name with nothing in it is archived, so the one with the
    * history is the one the change uses.
    */
   /** The change names each folder had when it was last read, to tell a change that appeared from one that was always there. */

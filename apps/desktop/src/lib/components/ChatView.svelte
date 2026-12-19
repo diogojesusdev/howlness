@@ -25,7 +25,7 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
 import { switchTargetOf } from '../handoff';
-import { blockingWaitText, leadForgetNote, leadRole, parentOf, recoveryLabel, workerTitle } from '../orchestration';
+import { blockingWaitText, leadForgetNote, leadRole, leadTitle, parentOf, recoveryLabel, workerTitle } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
@@ -553,7 +553,7 @@ $effect(() => {
 
 // ---------- jumping to your own prompts ----------
 
-/** One mark per prompt the user typed; anything the app or an orchestrator sent is not a place to return to. */
+/** One mark per prompt the user typed; anything the app or a Workspace Master sent is not a place to return to. */
 const promptMarks = $derived(visibleTimeline
   .filter((item): item is Extract<TimelineItem, { kind: 'user' }> => item.kind === 'user' && !item.from)
   .map((item) => ({ id: item.id, label: promptLabel(item.text) })));
@@ -750,7 +750,7 @@ function putQuote(quote: Quote) {
 function quoteOrigin(node: Node | null): Pick<Quote, 'author' | 'source'> {
   const element = node instanceof Element ? node : node?.parentElement ?? null;
   const item = element?.closest<HTMLElement>('[data-find-id]');
-  const mine = !!element?.closest('.ws-msg-user') && !element?.closest('.ws-bubble-agent, .ws-bubble-orchestrator, .ws-bubble-report');
+  const mine = !!element?.closest('.ws-msg-user') && !element?.closest('.ws-bubble-agent, .ws-bubble-workspace-master, .ws-bubble-report');
   return { author: mine ? 'you' : 'agent', source: item?.dataset.findId };
 }
 
@@ -1093,7 +1093,7 @@ function showCleared() {
   setClearedAt(session.id, null);
 }
 
-/** A lead (the workspace orchestrator, a change's change master) cannot be deleted or archived; "forgetting" it starts it over. */
+/** A lead (the Workspace Master, a change's Change Master) cannot be deleted or archived; "forgetting" it starts it over. */
 const lead = $derived(session ? leadRole(session) : null);
 /** The backend the session menu's "Switch this session to …" would move this session to (a lead moves too). */
 const switchTarget = $derived(session ? switchTargetOf(session, store.app?.settings.backend) : null);
@@ -1101,7 +1101,7 @@ const switchTarget = $derived(session ? switchTargetOf(session, store.app?.setti
 let launchedOpen = $state(false);
 /** What the header's strip would hold: the sessions this one launched (a lead only). Sub-agents are not here: they live in the thread's cards. */
 const headSessions = $derived(session ? {
-  launched: session.kind === 'orchestrator' ? store.sessionIndex.launched(session).length : 0,
+  launched: session.kind === 'workspace-master' ? store.sessionIndex.launched(session).length : 0,
 } : null);
 /** What "Delete history" can take with the session: the sessions it launched (a lead only) and its sub-agents. */
 const launchedAlive = $derived(session && lead ? store.sessionIndex.launched(session) : []);
@@ -1171,7 +1171,7 @@ async function clearAndForget(options: { launched: boolean } = { launched: false
     if (role) {
       await store.forgetSession(session.id);
       if (role === 'change master' && change) await openChangeMaster(scopeId, change);
-      else await store.openOrchestrator(scopeId);
+      else await store.openWorkspaceMaster(scopeId);
     } else {
       await store.deleteSession(session.id);
       store.newSessionIn(scopeId);
@@ -1325,12 +1325,12 @@ const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
 /** The title without the lead's prefix, which its badge already says. */
 const stage = $derived(session?.openspec?.stage);
-const headTitle = $derived(session ? (lead ? session.title.replace(/^(Orchestrator|Change master)\s·\s/i, '') : session.parentId && !stage ? workerTitle(session.title) : session.title) : '');
+const headTitle = $derived(session ? (lead ? session.title.replace(/^(Workspace Master|Change Master)\s·\s/i, '') : session.parentId && !stage ? workerTitle(session.title) : session.title) : '');
 /** The title row's tooltip: the whole title (the row cuts it short), what the session was asked, and how to rename it. */
 const titleTooltip = $derived([headTitle, askedLine ? `Asked: ${askedLine.length > 160 ? `${askedLine.slice(0, 160)}…` : askedLine}` : '', 'Double-click to rename'].filter(Boolean).join(' · '));
 
 const hookReturn = $derived(session && store.app ? hookReturnTarget(session, store.app.sessions) : null);
-const parentLabel = $derived(parent ? `Back to ${parentLead ?? parent.session.title}` : '');
+const parentLabel = $derived(parent ? `Back to ${parentLead ? leadTitle(parentLead) : parent.session.title}` : '');
 /** The one-step "came from" session, only while the session the card click opened is on screen. */
 const cameFrom = $derived(visibleBack(store.sessionBack, session ? { id: session.id, scopeId: session.scopeId } : null));
 const cameFromSession = $derived(cameFrom ? store.session(cameFrom.id) : null);
@@ -1395,7 +1395,7 @@ const kindLabel = $derived(session && !lead && !stage
       </div>
     {:else if session}
       <div class="hz-id" bind:this={sessionHeader} tabindex="-1" role="group"
-        aria-label={lead === 'orchestrator' ? 'Orchestrator' : lead === 'change master' ? `Change master: ${headTitle}` : headTitle}>
+        aria-label={lead === 'workspace-master' ? 'Workspace Master' : lead === 'change master' ? `Change Master: ${headTitle}` : headTitle}>
         <div class="hl-kind-stack">
           {#if cameFrom && cameFromSession}
             <Button quiet size="sm" icon="arrow-left" class="hl-return hl-back-to" aria-label={`Go back to ${cameFromSession.title}`}
@@ -1417,14 +1417,14 @@ const kindLabel = $derived(session && !lead && !stage
           {/if}
         </div>
         {#if lead}
-          <!-- A change master's badge is its title: the role on the first line and the change it drives, small, under it,
-               so the header has no separate name to the right of it. The orchestrator is known by its role alone. The
+          <!-- A Change Master's badge is its title: the role on the first line and the change it drives, small, under it,
+               so the header has no separate name to the right of it. The Workspace Master is known by its role alone. The
                double-click is a shortcut for the pencil beside it, which is the keyboard path to the same rename. -->
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <span class="hl-lead-badge" class:hl-lead-master={lead === 'change master'}
             title={`${lead === 'change master'
-              ? 'The change master: it handles everything inside this change and hands what lies outside it to the orchestrator'
-              : 'The orchestrator: it sees the whole workspace and delegates to the change masters and to new sessions'}${lead === 'change master' ? ` · ${titleTooltip}` : ''}`}
+              ? 'The Change Master: it handles everything inside this change and hands what lies outside it to the Workspace Master'
+              : 'The Workspace Master: it sees the whole workspace and delegates to the Change Masters and to new sessions'}${lead === 'change master' ? ` · ${titleTooltip}` : ''}`}
             ondblclick={() => { if (lead === 'change master') { renaming = true; renameText = headTitle; } }}>
             {#if lead === 'change master'}
               <span class="hl-lead-role"><Icon name="target" size={11} stroke={2.2} /><span class="hl-lead-text">{lead}</span></span>
@@ -1438,11 +1438,11 @@ const kindLabel = $derived(session && !lead && !stage
             {/if}
           </span>
           {#if lead === 'change master' && !renaming}
-            <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename: the feature this change master drives" onclick={() => { renaming = true; renameText = headTitle; }} />
+            <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename: the feature this Change Master drives" onclick={() => { renaming = true; renameText = headTitle; }} />
           {/if}
           <!-- What the lead launched folds from this same line; its rows open in the strip under the header. A session
                that is not a lead keeps its groups in the strip. -->
-          <LaunchedSessions orchestrator={session} part="toggle" bind:open={launchedOpen} />
+          <LaunchedSessions workspaceMaster={session} part="toggle" bind:open={launchedOpen} />
         {/if}
         {#if stage}
           <h2 class="hl-stage-heading"><Chip variant="tag" title={session.title}><Icon name="layers" size={12} />{stage}</Chip>{#if session.openspec?.subject}<span class="hl-stage-subject">{session.openspec.subject}</span>{/if}</h2>
@@ -1481,7 +1481,7 @@ const kindLabel = $derived(session && !lead && !stage
             <IconButton quiet icon="more" label={lead ? 'Clear' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
-                {#if lead !== 'orchestrator' && !stage}
+                {#if lead !== 'workspace-master' && !stage}
                   <MenuItem onclick={() => { menu = false; renaming = true; renameText = lead ? headTitle : session.title; }}>
                     <Icon name="pencil" size={14} />Rename…
                   </MenuItem>
@@ -1520,7 +1520,7 @@ const kindLabel = $derived(session && !lead && !stage
       <!-- What a lead launched, in a strip under the header. A session that launched nothing adds no row. -->
       {#if (headSessions && (lead ? launchedOpen && headSessions.launched > 0 : headSessions.launched > 0)) || subagentGroups.length > 0}
         <div class="hl-head-sessions">
-          {#if lead && launchedOpen && headSessions && headSessions.launched > 0}<LaunchedSessions orchestrator={session} part="list" bind:open={launchedOpen} />{:else if !lead && session?.kind === 'orchestrator' && headSessions && headSessions.launched > 0}<LaunchedSessions orchestrator={session} />{/if}
+          {#if lead && launchedOpen && headSessions && headSessions.launched > 0}<LaunchedSessions workspaceMaster={session} part="list" bind:open={launchedOpen} />{:else if !lead && session?.kind === 'workspace-master' && headSessions && headSessions.launched > 0}<LaunchedSessions workspaceMaster={session} />{/if}
           {#if subagentGroups.length > 0}<SubagentSessions rows={subagentGroups} onjump={(childId) => void jumpToSubagent(childId)} bind:open={subagentsOpen} />{/if}
         </div>
       {/if}
@@ -1553,9 +1553,9 @@ const kindLabel = $derived(session && !lead && !stage
           {:else}
           <h2>Start the conversation</h2>
           <p>{lead === 'change master'
-            ? 'Ask where this change stands, or have it run its stages. It hands work outside the change to the orchestrator.'
-            : lead === 'orchestrator'
-              ? `Ask where the work stands, or have it ${scope?.openspec ? 'delegate to the change masters and ' : ''}start other sessions of this workspace.`
+            ? 'Ask where this change stands, or have it run its stages. It hands work outside the change to the Workspace Master.'
+            : lead === 'workspace-master'
+              ? `Ask where the work stands, or have it ${scope?.openspec ? 'delegate to the Change Masters and ' : ''}start other sessions of this workspace.`
               : 'Describe the task. Use the pickers below to choose the persona, model and effort.'}</p>
           {/if}
         </Card>
@@ -1570,7 +1570,7 @@ const kindLabel = $derived(session && !lead && !stage
           {#if item.kind === 'user'}
             {@const cancelledId = cancelledFor(item.id)}
             <div class="ws-msg-user hl-has-actions" class:hl-msg-other={!!item.from} data-prompt-id={item.from ? undefined : item.id}>
-              <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'orchestrator' ? 'ws-bubble-orchestrator' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' ? 'ws-bubble-report' : ''}">
+              <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'workspace-master' ? 'ws-bubble-workspace-master' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' ? 'ws-bubble-report' : ''}">
                 {#if cancelledId}<span class="ws-msg-label">cancelled</span>{/if}
                 {#if item.from}
                   {@const folded = !openedMsgs[item.id]}
@@ -1962,7 +1962,7 @@ const kindLabel = $derived(session && !lead && !stage
     {/if}
     {#if !draft && parent && parent.session.id !== launcher?.id && parent.session.id !== hookReturn?.id && parent.session.id !== cameFrom?.id}
       <div class="hl-return-row">
-        <Button size="sm" icon="arrow-left" class={`hl-return ${parentLead === 'orchestrator' ? 'orch' : parentLead === 'change master' ? 'master' : ''}`}
+        <Button size="sm" icon="arrow-left" class={`hl-return ${parentLead === 'workspace-master' ? 'orch' : parentLead === 'change master' ? 'master' : ''}`}
           aria-label={parentLabel} title={`Back to ${parent.session.title}`} onclick={() => void returnTo(parent.session)}>
           {#if parentLead}<Icon name={parentLead === 'change master' ? 'target' : 'workflow'} size={12} />{/if}
           <span>{parentLabel}</span>
@@ -2050,10 +2050,10 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-metrics-facts dt { color: var(--faint); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
   .hl-metrics-facts dd { margin: 0; text-align: right; }
 
-  /* A lead's header: an edge and tint in its colour, and a badge next to the title. The orchestrator is purple, a change master teal. */
+  /* A lead's header: an edge and tint in its colour, and a badge next to the title. The Workspace Master is purple, a Change Master teal. */
   .ws-chat-head.hl-head-lead {
-    --lead: var(--lead-orchestrator);
-    --lead-text: var(--lead-orchestrator-text);
+    --lead: var(--lead-workspace-master);
+    --lead-text: var(--lead-workspace-master-text);
     box-shadow: inset 3px 0 0 var(--lead);
     padding-left: 12px;
     background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 18%, transparent), transparent 70%);
@@ -2064,7 +2064,7 @@ const kindLabel = $derived(session && !lead && !stage
     padding: 2px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
     color: var(--bg); background: var(--lead); border: 1px solid var(--lead);
   }
-  /* A change master's badge carries the change it drives as a second line under the role: two tight lines keep it inside
+  /* A Change Master's badge carries the change it drives as a second line under the role: two tight lines keep it inside
      the one-line header (the row does not grow), and the header needs no separate title beside it. */
   .hl-lead-badge.hl-lead-master { display: inline-grid; justify-items: center; gap: 0; padding: 0 9px; line-height: 1; }
   .hl-lead-role { display: inline-flex; align-items: center; gap: 5px; }
@@ -2154,7 +2154,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-composer-wrap { display: grid; gap: 0; }
   .hl-return-row { display: flex; min-width: 0; padding: 2px 4px; }
   .hl-return-row :global(.hl-return) { min-width: 0; max-width: 100%; padding-inline: 8px; }
-  .hl-return-row :global(.hl-return.orch) { color: var(--lead-orchestrator-text); border-color: var(--lead-orchestrator); }
+  .hl-return-row :global(.hl-return.orch) { color: var(--lead-workspace-master-text); border-color: var(--lead-workspace-master); }
   .hl-return-row :global(.hl-return.master) { color: var(--lead-master-text); border-color: var(--lead-master); }
   .hl-return-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* A waiting question sits just under the live strip, where the reader is looking. It scrolls inside itself when the
@@ -2276,7 +2276,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-quote-btn:hover { background: #38301a; }
   .hl-has-actions { position: relative; }
   .ws-msg-user.hl-has-actions { align-items: flex-start; gap: 4px; }
-  /* What the user typed sits on the right; a message from another session, an orchestrator, a hook or the app sits on the left. */
+  /* What the user typed sits on the right; a message from another session, a Workspace Master, a hook or the app sits on the left. */
   .ws-msg-user.hl-msg-other { justify-content: flex-start; }
   /* The message's own actions: the look is the kit's bare IconButton, the reveal is this row's. */
   .ws-msg-user.hl-has-actions :global(.hl-msg-quote) { order: -1; }

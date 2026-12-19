@@ -30,7 +30,7 @@ export function sessionsByChange(
   const other: SessionSummary[] = [];
   const byId = index?.byId ?? new Map(everySession.map((session) => [session.id, session]));
   const spawner = (session: SessionSummary) => (index ? index.spawner(session) : spawnerOf(session, byId));
-  // A session a change master launched is drawn once, in that master's launched block: an
+  // A session a Change Master launched is drawn once, in that master's launched block: an
   // untagged one (a Developer session, say) must not show again under "Other".
   const underMaster = new Set<string>();
   const masterChangeOf = new Map<string, string>();
@@ -41,7 +41,7 @@ export function sessionsByChange(
     }
   }
   for (const session of sessions) {
-    // A lead is a card (the change master's, the orchestrator's), never a row.
+    // A lead is a card (the Change Master's, the Workspace Master's), never a row.
     if (leadRole(session)) continue;
     // A hook's hidden run belongs to the session the hook ran for, wherever that one is drawn (the master's change too).
     const hooked = session.hookOf ? byId.get(session.hookOf) : undefined;

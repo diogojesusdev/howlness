@@ -62,9 +62,9 @@ describe('switchTargetOf', () => {
     expect(switchTargetOf(session(), null)).toBeNull();
   });
 
-  it('lets the leads move too: the workspace orchestrator and a change master', () => {
-    expect(switchTargetOf(session({ kind: 'orchestrator' }), 'copilot')).toEqual({ id: 'copilot', label: 'GitHub Copilot CLI' });
-    expect(switchTargetOf(session({ kind: 'orchestrator', openspec: { change: 'add-x', stage: null } }), 'copilot')).toEqual({ id: 'copilot', label: 'GitHub Copilot CLI' });
+  it('lets the leads move too: the Workspace Master and a Change Master', () => {
+    expect(switchTargetOf(session({ kind: 'workspace-master' }), 'copilot')).toEqual({ id: 'copilot', label: 'GitHub Copilot CLI' });
+    expect(switchTargetOf(session({ kind: 'workspace-master', openspec: { change: 'add-x', stage: null } }), 'copilot')).toEqual({ id: 'copilot', label: 'GitHub Copilot CLI' });
   });
 
   it('leaves where it was a review, a temporary session, a sub-agent and a hook run', () => {

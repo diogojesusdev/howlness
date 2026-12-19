@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { canonicalSessionValue } from '@howlness/protocol';
 import type { AssetContent, AssetInstallResult, AssetOrigin, Preset, ResourceEditState } from '@howlness/protocol';
 import { AssetError, assertAssetName, slugify } from './assets.js';
 import { BUILTIN_PRESETS } from './config.js';
@@ -70,7 +71,7 @@ const CUSTOM_TOOLS = new Set([
   'start_session',
   'message_session',
   'message_change_master',
-  'message_orchestrator',
+  'message_workspace_master',
   'rename_session',
   'archive_sessions',
   'list_sessions',
@@ -278,6 +279,8 @@ export function copilotSubagentName(preset: Pick<Preset, 'id' | 'name' | 'path'>
 export function getAgent(id: string | null | undefined, cwd: string, scopeId?: string | null): Preset {
   const agents = listAgents(cwd, scopeId);
   return agents.find((agent) => agent.id === id)
+    // A session saved under the Workspace Master's old preset id still finds the preset it was created with.
+    ?? agents.find((agent) => agent.id === canonicalSessionValue(String(id ?? '')))
     ?? agents.find((agent) => agent.id === 'default')
     ?? BUILTIN_PRESETS[0]!;
 }

@@ -27,7 +27,7 @@ export function cardLine(session: SessionSummary, all: SessionSummary[]): NonNul
   // cannot act for minutes while it holds the turn.
   const held = blockingWaitText(session);
   if (held) return { text: held, tone: '' };
-  const driving = session.kind === 'orchestrator' && state !== 'needs' ? waitingFor(session, all) : [];
+  const driving = session.kind === 'workspace-master' && state !== 'needs' ? waitingFor(session, all) : [];
   if (driving.length > 0) return { text: `Orchestrating… ${driving.map((item) => item.openspec?.stage ?? item.title).join(', ')}`, tone: 'green' };
   switch (state) {
     case 'needs': return { text: waitingText(session), tone: 'amber' };
@@ -44,7 +44,7 @@ export function cardLine(session: SessionSummary, all: SessionSummary[]): NonNul
 export function rowInfo(session: SessionSummary, context: { all: SessionSummary[] }): RailRowInfo {
   const stage = session.openspec?.stage ?? null;
   const state = launchedState(session);
-  const orchestrating = session.kind === 'orchestrator' && state === 'idle' && waitingFor(session, context.all).length > 0;
+  const orchestrating = session.kind === 'workspace-master' && state === 'idle' && waitingFor(session, context.all).length > 0;
   return {
     title: stage ? undefined : session.title || 'Untitled session',
     tag: stage ? { text: stage, className: stageClass(stage), icon: stageIcon(stage) } : null,

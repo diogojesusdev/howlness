@@ -51,26 +51,26 @@ describe('ordering and the line under the name', () => {
   });
 
   it('says what a turn held by wait_for_session waits for, instead of working or orchestrating', () => {
-    const orchestrator = session('orch', {
-      kind: 'orchestrator', state: 'running', openspec: { change: 'c1', stage: null },
+    const workspaceMaster = session('orch', {
+      kind: 'workspace-master', state: 'running', openspec: { change: 'c1', stage: null },
       waiting: { sessionId: 'dev', title: 'Developer', until: 'idle', reason: 'the landing status it must report', since: at(2) },
     });
     const dev = session('dev', { state: 'running', launchedBy: 'orch', openspec: { change: 'c1', stage: 'Apply' } });
-    const all = [orchestrator, dev];
+    const all = [workspaceMaster, dev];
     // The wait is the reason it holds the turn: it reads better than "Orchestrating… Apply", and it is muted.
-    expect(cardLine(orchestrator, all)).toEqual({ text: 'Waiting on Developer — the landing status it must report', tone: '' });
+    expect(cardLine(workspaceMaster, all)).toEqual({ text: 'Waiting on Developer — the landing status it must report', tone: '' });
     expect(cardLine(session('a', { state: 'running', waiting: { sessionId: 'x', title: 'x', until: 'turn_end', since: at(2) } }), all))
       .toEqual({ text: 'Waiting on x', tone: '' });
   });
 
-  it('shows an orchestrator that waits for the sessions it started as orchestrating, with a running dot', () => {
-    const orchestrator = session('orch', { kind: 'orchestrator', openspec: { change: 'c1', stage: null } });
+  it('shows a Workspace Master that waits for the sessions it started as orchestrating, with a running dot', () => {
+    const workspaceMaster = session('orch', { kind: 'workspace-master', openspec: { change: 'c1', stage: null } });
     const child = session('child', { state: 'running', launchedBy: 'orch', openspec: { change: 'c1', stage: 'Code review' } });
-    const all = [orchestrator, child];
-    expect(cardLine(orchestrator, all)).toEqual({ text: 'Orchestrating… Code review', tone: 'green' });
-    expect(rowInfo(orchestrator, { all }).dot).toBe('running');
+    const all = [workspaceMaster, child];
+    expect(cardLine(workspaceMaster, all)).toEqual({ text: 'Orchestrating… Code review', tone: 'green' });
+    expect(rowInfo(workspaceMaster, { all }).dot).toBe('running');
     // Alone, it is only as busy as any finished session: a check, not a pulse.
-    expect(rowInfo(session('lone', { kind: 'orchestrator', openspec: { change: 'c1', stage: null } }), { all: [] }).dot).toBe('done');
+    expect(rowInfo(session('lone', { kind: 'workspace-master', openspec: { change: 'c1', stage: null } }), { all: [] }).dot).toBe('done');
   });
 });
 

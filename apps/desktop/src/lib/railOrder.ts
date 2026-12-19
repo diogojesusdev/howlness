@@ -6,7 +6,7 @@ import type { SessionSummary } from '@howlness/protocol';
  * it was left, and a session that updates does not move a row.
  *
  * A session the order does not know yet (a new one, a restored one, one that came back from the
- * orchestrator's card) shows above the ranked ones, newest created first. `createdAt` never changes, so
+ * Workspace Master's card) shows above the ranked ones, newest created first. `createdAt` never changes, so
  * an unranked row holds its place too, however often the session runs.
  */
 const KEY = 'howlness.rail.sessionOrder';

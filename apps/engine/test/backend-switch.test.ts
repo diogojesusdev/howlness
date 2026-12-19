@@ -293,23 +293,23 @@ describe('moving a session to the other backend', () => {
 });
 
 describe('moving a lead to the other backend', () => {
-  it('moves the orchestrator and the change master in place, and on the Copilot CLI they stay leads with their own instructions and tools', async () => {
+  it('moves the Workspace Master and the Change Master in place, and on the Copilot CLI they stay leads with their own instructions and tools', async () => {
     const { host, prompts } = await harness({
       records: [
-        record({ id: 's1', kind: 'orchestrator', presetId: 'orchestrator', backend: 'openrouter', model: 'mock/mock-alt' }),
-        record({ id: 's2', kind: 'orchestrator', presetId: 'orchestrator', backend: 'openrouter', model: 'mock/mock-alt', openspec: { change: 'add-x', stage: null } }),
+        record({ id: 's1', kind: 'workspace-master', presetId: 'workspace-master', backend: 'openrouter', model: 'mock/mock-alt' }),
+        record({ id: 's2', kind: 'workspace-master', presetId: 'workspace-master', backend: 'openrouter', model: 'mock/mock-alt', openspec: { change: 'add-x', stage: null } }),
       ],
       items: [{ kind: 'user', id: 'u1', at: AT, text: 'Where does add-x stand?' }],
     });
     // The engine's OpenSpec feature contributes the lead's own instruction through a prompt contributor; the switch
     // must not drop it on the target backend.
-    host.addPromptContributor(({ record: current }) => (current.kind === 'orchestrator' ? 'LEAD-INSTRUCTION-FOR-' + current.id : null));
+    host.addPromptContributor(({ record: current }) => (current.kind === 'workspace-master' ? 'LEAD-INSTRUCTION-FOR-' + current.id : null));
 
     const moved = await host.switchBackend('s1', { backend: 'copilot' });
     expect(moved.session.id).toBe('s1');
     expect(host.record('s1')).toMatchObject({
-      kind: 'orchestrator',
-      presetId: 'orchestrator',
+      kind: 'workspace-master',
+      presetId: 'workspace-master',
       backend: 'copilot',
       model: 'copilot/model-a',
       piFile: null,
@@ -317,12 +317,12 @@ describe('moving a lead to the other backend', () => {
       copilotGreeted: false,
       copilotRecap: true,
     });
-    // A change master moves the same way and keeps its change.
+    // A Change Master moves the same way and keeps its change.
     await host.switchBackend('s2', { backend: 'copilot' });
-    expect(host.record('s2')).toMatchObject({ kind: 'orchestrator', presetId: 'orchestrator', backend: 'copilot', openspec: { change: 'add-x', stage: null } });
+    expect(host.record('s2')).toMatchObject({ kind: 'workspace-master', presetId: 'workspace-master', backend: 'copilot', openspec: { change: 'add-x', stage: null } });
     expect(host.summary(host.record('s2')!).backend).toBe('copilot');
 
-    // Its first turn on the CLI gets the lead harness block (lead working principles, the orchestrator preset, the lead's
+    // Its first turn on the CLI gets the lead harness block (lead working principles, the Workspace Master preset, the lead's
     // own instruction) and the recap of the chat it never saw.
     await host.message('s1', 'What is going on?');
     expect(prompts).toHaveLength(1);
@@ -335,18 +335,18 @@ describe('moving a lead to the other backend', () => {
     expect(first).toContain('Where does add-x stand?');
     expect(host.record('s1')).toMatchObject({ copilotGreeted: true, copilotRecap: false });
 
-    // A lead on the CLI reaches its lead tools over the engine's MCP endpoint: the orchestrator messages change masters,
-    // the change master messages its orchestrator; both delegate, run stages and read sessions.
+    // A lead on the CLI reaches its lead tools over the engine's MCP endpoint: the Workspace Master messages Change Masters,
+    // the Change Master messages its Workspace Master; both delegate, run stages and read sessions.
     // A lead on the CLI reaches howlness's session tools over the engine's MCP endpoint, as it does on PI: delegation
-    // and the session management an orchestrator leads with. The OpenSpec feature's own tools (openspec_status,
-    // openspec_run_stage, message_change_master, message_orchestrator) come from the same tool host, which the switch
+    // and the session management a Workspace Master leads with. The OpenSpec feature's own tools (openspec_status,
+    // openspec_run_stage, message_change_master, message_workspace_master) come from the same tool host, which the switch
     // leaves alone; this unit host has no OpenSpec feature registered, so they are not listed here.
-    const orchestratorTools = host.copilotMcpTools('s1').tools().map((tool) => tool.name);
-    expect(orchestratorTools).toEqual(expect.arrayContaining([
+    const workspaceMasterTools = host.copilotMcpTools('s1').tools().map((tool) => tool.name);
+    expect(workspaceMasterTools).toEqual(expect.arrayContaining([
       'start_session', 'message_session', 'list_sessions', 'read_session', 'watch_session', 'configure_session',
       'rename_session', 'archive_sessions', 'link_sessions', 'suggest_next_steps',
     ]));
-    expect(orchestratorTools).not.toContain('ask_user');
+    expect(workspaceMasterTools).not.toContain('ask_user');
     expect(host.copilotMcpTools('s2').tools().map((tool) => tool.name)).toEqual(expect.arrayContaining(['start_session', 'message_session']));
     await host.dispose();
   });

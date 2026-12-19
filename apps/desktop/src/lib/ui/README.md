@@ -109,7 +109,7 @@ Write a colour as a token, `color: var(--muted)`. For a token at some opacity, w
 | Brand | `--primary`, `--primary-2`, `--accent`, `--primary-text` (on an amber wash), `--on-primary` (on a solid amber fill) | selection, focus and the main action |
 | Status | `--ok`, `--warn`, `--error`, `--info`, `--error-text`, `--error-bright` | outcomes; a wash of a status colour takes its `-text` colour on top |
 | Run state and diffs | `--running`, `--live`, `--env-up`, `--diff-add`, `--diff-add-text`, `--diff-del` | running sessions, live reviews, a started environment, added and removed lines |
-| Kinds | `--stage-env`, `--stage-pr`, `--subagent`, `--subagent-text`, `--quote-text`, `--lead-orchestrator(-text)`, `--lead-master(-text)` | things that keep their own hue everywhere they appear |
+| Kinds | `--stage-env`, `--stage-pr`, `--subagent`, `--subagent-text`, `--quote-text`, `--lead-workspace-master(-text)`, `--lead-master(-text)` | things that keep their own hue everywhere they appear |
 | Washes | `--neutral`, `--black`, `--white` | only at an opacity (`--neutral` for hover and tab washes, `--black` for shadows and scrims), or white behind images |
 | Sizes | `--ctl-sm` 24px, `--ctl-md` 30px, `--chat-prompt-size`, `--chat-agent-size` | control heights; conversation text |
 

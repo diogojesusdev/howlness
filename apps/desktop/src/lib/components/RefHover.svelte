@@ -305,7 +305,7 @@
   .hl-refcard-state { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }
   .hl-refcard-state.ok, .hl-refcard-facts .ok { color: var(--ok); }
   .hl-refcard-state.bad, .hl-refcard-facts .bad { color: var(--error); }
-  .hl-refcard-state.merged { color: var(--lead-orchestrator-text); }
+  .hl-refcard-state.merged { color: var(--lead-workspace-master-text); }
   .hl-refcard-facts .warn { color: var(--warn); }
   .hl-refcard-text { margin: 0; color: var(--text); overflow-wrap: anywhere; }
   .hl-refcard-md :global(.hl-prose > :first-child) { margin-top: 0; }

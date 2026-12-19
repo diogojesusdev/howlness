@@ -2,12 +2,12 @@
 import type { SessionSummary } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
-import { drivenBy, leadRole } from '../orchestration';
+import { drivenBy, leadRole, leadTitle } from '../orchestration';
 import { liveState } from './openspec.svelte';
 
 /**
  * The OpenSpec line of a tagged session's chat header. A change's
- * change master shows the other stage sessions of its change at work (what
+ * Change Master shows the other stage sessions of its change at work (what
  * it waits for is in the generic launched list under it,
  * LaunchedSessions.svelte); a stage session shows its change (the title row carries the stage), and
  * the lead that started it.
@@ -16,7 +16,7 @@ let { session }: { session: SessionSummary } = $props();
 
 const tag = $derived(session.openspec ?? null);
 const isMaster = $derived(!!tag && leadRole(session) === 'change master');
-/** Other stage sessions of the change at work, which the change master did not start or message. */
+/** Other stage sessions of the change at work, which the Change Master did not start or message. */
 const others = $derived(isMaster && tag
   ? (store.app?.sessions ?? []).filter((item) => item.scopeId === session.scopeId && item.openspec?.change === tag.change && item.openspec.stage
     && !drivenBy(item, session.id) && liveState(item))
@@ -25,7 +25,7 @@ const launcher = $derived(!isMaster && session.launchedBy ? store.session(sessio
 
 const open = (id: string) => void store.openSession(session.scopeId, id);
 const label = (item: SessionSummary) => `${item.openspec?.stage ?? item.title}${item.openspec?.subject ? ` · ${item.openspec.subject}` : ''}${liveState(item) === 'needs' ? ' (needs you)' : ''}`;
-const leadName = (item: SessionSummary) => leadRole(item) ?? item.title;
+const leadName = (item: SessionSummary) => { const role = leadRole(item); return role ? leadTitle(role) : item.title; };
 </script>
 
 {#if tag && (!isMaster || others.length)}

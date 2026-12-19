@@ -204,7 +204,7 @@ describe('session tools', () => {
       expect(decisions).toEqual([[]]);
     });
 
-    it('drops a "start a session" step from a regular session and keeps it for an orchestrator', async () => {
+    it('drops a "start a session" step from a regular session and keeps it for a Workspace Master', async () => {
       const steps = [
         { label: 'Fix it in a new session', action: { kind: 'start_session', prompt: 'Implement the fix', worktree: true } },
         { label: 'Legacy new session', prompt: 'Implement the fix', kind: 'session' },
@@ -219,12 +219,12 @@ describe('session tools', () => {
         const host = { ...makeHost(bridge), suggestNextSteps: (items: unknown[]) => void shown.push(items as Array<{ label: string }>) };
         const reply = outputOf(await findTool(createCustomTools(host), 'suggest_next_steps').execute('c', { steps }));
         expect(shown[0].map((step) => step.label)).toEqual(labels);
-        if (labels.length === 1) expect(reply).toContain('starting a new session is for orchestrators');
+        if (labels.length === 1) expect(reply).toContain('starting a new session is for Workspace Masters');
       }
     });
 
-    it('tells a regular session that starting a new session is for orchestrators, and leaves an orchestrator\'s tool as it was', () => {
-      const note = 'is for orchestrators only';
+    it('tells a regular session that starting a new session is for Workspace Masters, and leaves a Workspace Master\'s tool as it was', () => {
+      const note = 'is for Workspace Masters only';
       for (const bridge of [undefined, makeBridge()]) {
         expect(findTool(createCustomTools(makeHost(bridge)), 'suggest_next_steps').description).toContain(note);
         expect(findTool(createCustomTools(makeHost(bridge)), 'suggest_next_steps').description).toContain('replaces the block already shown');
@@ -461,7 +461,7 @@ describe('session tools', () => {
       return { bridge, limits, tools: createCustomTools(makeHost(bridge)) };
     }
 
-    it('starts one session per turn for an orchestrator, and tells it to end its turn', async () => {
+    it('starts one session per turn for a Workspace Master, and tells it to end its turn', async () => {
       const { bridge, tools } = limited();
       const first = outputOf(await findTool(tools, 'start_session').execute('c1', { prompt: 'A' }));
       expect(first).toMatch(/^Started session s1\. It works on its own\. End your turn now/);
@@ -560,7 +560,7 @@ describe('session tools', () => {
       expect(openspec.runStage).toHaveBeenCalledTimes(7);
     });
 
-    it('lets the orchestrator hand a change to its change master, and a change master hand work to the orchestrator', async () => {
+    it('lets the Workspace Master hand a change to its Change Master, and a Change Master hand work to the Workspace Master', async () => {
       const limits = new CoordinationLimits();
       limits.begin('me', true);
       const claim = (action: Parameters<NonNullable<SessionBridge['claim']>>[0], count?: number) => limits.claim('me', action, { count, oneStartPerTurn: true });
@@ -569,19 +569,19 @@ describe('session tools', () => {
       const openspec = { change: null, stages: ['Apply'], status: async () => '', runStage: async () => '', changeMasterId: vi.fn(async (change: string) => `cm-${change}`) };
       const lead = createCustomTools({ ...makeHost(master), openspec });
       expect(lead.map((entry) => entry.name)).toContain('message_change_master');
-      expect(lead.map((entry) => entry.name)).not.toContain('message_orchestrator');
+      expect(lead.map((entry) => entry.name)).not.toContain('message_workspace_master');
       const sent = outputOf(await findTool(lead, 'message_change_master').execute('c1', { change: 'harden-auth', text: 'Fix N1' }));
-      expect(sent).toMatch(/^Message sent to the change master of harden-auth\. When it finishes you get its last message/);
+      expect(sent).toMatch(/^Message sent to the Change Master of harden-auth\. When it finishes you get its last message/);
       expect(master.messageSession).toHaveBeenCalledWith({ sessionId: 'cm-harden-auth', text: 'Fix N1', notifyMe: true });
       expect(outputOf(await findTool(lead, 'message_change_master').execute('c2', { change: '', text: 'x' }))).toMatch(/^Not sent: say which change/);
       expect(outputOf(await findTool(lead, 'message_change_master').execute('c3', { change: 'a', text: ' ' }))).toMatch(/^Not sent: write the whole request/);
 
-      const orchestratorBridge = makeBridge({ orchestratorId: vi.fn(async () => 'orch1') });
-      const change = createCustomTools(makeHost(orchestratorBridge));
-      expect(change.map((entry) => entry.name)).toContain('message_orchestrator');
+      const workspaceMasterBridge = makeBridge({ workspaceMasterId: vi.fn(async () => 'orch1') });
+      const change = createCustomTools(makeHost(workspaceMasterBridge));
+      expect(change.map((entry) => entry.name)).toContain('message_workspace_master');
       expect(change.map((entry) => entry.name)).not.toContain('message_change_master');
-      expect(outputOf(await findTool(change, 'message_orchestrator').execute('c4', { text: 'Start a new change' }))).toMatch(/^Message sent to the orchestrator\./);
-      expect(orchestratorBridge.messageSession).toHaveBeenCalledWith({ sessionId: 'orch1', text: 'Start a new change', notifyMe: true });
+      expect(outputOf(await findTool(change, 'message_workspace_master').execute('c4', { text: 'Start a new change' }))).toMatch(/^Message sent to the Workspace Master\./);
+      expect(workspaceMasterBridge.messageSession).toHaveBeenCalledWith({ sessionId: 'orch1', text: 'Start a new change', notifyMe: true });
     });
 
     it('returns a refused hand-off as text and gives its message back', async () => {
@@ -591,12 +591,12 @@ describe('session tools', () => {
         coordinator: true,
         claim: (action, count) => limits.claim('me', action, { count }),
         release: (action, count) => limits.release('me', action, count),
-        orchestratorId: async () => 'orch1',
+        workspaceMasterId: async () => 'orch1',
         messageSession: vi.fn(async () => { throw new Error('that session is working right now. Wait for its result'); }),
       });
       const tools = createCustomTools(makeHost(bridge));
       for (let index = 0; index < 5; index += 1) {
-        expect(outputOf(await findTool(tools, 'message_orchestrator').execute(`c${index}`, { text: 'x' }))).toBe('Not sent: that session is working right now. Wait for its result.');
+        expect(outputOf(await findTool(tools, 'message_workspace_master').execute(`c${index}`, { text: 'x' }))).toBe('Not sent: that session is working right now. Wait for its result.');
       }
     });
   });

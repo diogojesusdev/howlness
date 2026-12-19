@@ -47,9 +47,9 @@ describe('OpenSpec parity (engine)', () => {
   });
 
   it('shows a note saved with memory_save to the next tagged session only', async () => {
-    const { session: orchestrator } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/change-master`, {});
-    await harness.api('POST', `/api/sessions/${orchestrator.id}/message`, { text: call('memory_save', { text: NOTE, priority: 'high' }) });
-    const saved = await waitForItem(harness, orchestrator.id, (item) => item.kind === 'tool' && item.name === 'memory_save' && item.resultText !== undefined, 60_000);
+    const { session: workspaceMaster } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/harden-auth/change-master`, {});
+    await harness.api('POST', `/api/sessions/${workspaceMaster.id}/message`, { text: call('memory_save', { text: NOTE, priority: 'high' }) });
+    const saved = await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'tool' && item.name === 'memory_save' && item.resultText !== undefined, 60_000);
     expect(saved.resultText).toMatch(/^Saved M-[0-9a-f]{6} \(high\)/);
     const memory = await harness.api<AgentMemoryState>('GET', `${base()}/memory`);
     expect(memory.memories).toEqual([expect.objectContaining({ text: NOTE, priority: 'high', by: 'agent' })]);

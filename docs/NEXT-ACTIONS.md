@@ -41,7 +41,7 @@ How it stays safe:
 - **Scope.** `open_session` / `send_message` ids must exist in the session's workspace; `open_url` is http(s) only.
 - **Regular sessions do the work.** A regular session is told (`SOLO_GUIDANCE`, `apps/engine/src/prompts.ts`, and a line in
   the `suggest_next_steps` description) to do the work itself, and the engine drops a `start_session` step (or the old
-  `kind: "session"`) it proposes, saying why (`refuseNewSession` in `normalizeNextSteps`). Orchestrators and change
+  `kind: "session"`) it proposes, saying why (`refuseNewSession` in `normalizeNextSteps`). Workspace Masters and change
   masters keep it; the registry is unchanged.
 - **OpenSpec actions** are refused by the engine outside a folder that uses OpenSpec, and when neither the action nor the
   session names a change. `openspec_sonarqube` fails at click time with the runner's reason when the folder has not turned
@@ -49,7 +49,7 @@ How it stays safe:
 - **Readable before clicking.** A row shows the bold label, the muted hint and where it runs (this session, a new session and
   its preset, a change, a link). Dismiss hides the block for that turn only.
 - Steps in the older shape (`prompt` + `kind: here|session|open`) are converted to actions, and old timeline items still render.
-- **Pinned steps of an OpenSpec change.** For a session tagged with a change (a stage session or the change master), the
+- **Pinned steps of an OpenSpec change.** For a session tagged with a change (a stage session or the Change Master), the
   engine puts up to `PINNED_STEPS_MAX` (2) steps that the change's state calls for in front of the model's own, drops the
   model's duplicates and stays within `MAX_NEXT_STEPS`; the model's grouped options are kept whole. The steps come from a
   pure rule table (`features/openspec/next-candidates.ts`) over what may be out of date (`invalidations.ts`: specs and
@@ -90,4 +90,4 @@ last activity and, once idle, the last result. A click opens the session. Source
 The card belongs to the turn's **last reply**: it sits under it at every view level, so focus still shows how to reach
 a session the answer talks about. A `links` item whose turn has no reply after it (still running, or it stopped before
 answering) keeps its own row; otherwise that row is not drawn twice. Archived, temporary and sub-agent sessions are left
-out. The orchestrator's header list (`LaunchedSessions.svelte`) is unchanged.
+out. The Workspace Master's header list (`LaunchedSessions.svelte`) is unchanged.

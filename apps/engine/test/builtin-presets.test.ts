@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_PRESETS, ORCHESTRATOR_PROMPT } from '../src/config.js';
+import { BUILTIN_PRESETS, WORKSPACE_MASTER_PROMPT } from '../src/config.js';
 
 describe('built-in presets', () => {
   it('limit no tool: only the hidden read-only preset, which hooks and read-only sub-agents run on, has a tool list', () => {
@@ -9,9 +9,9 @@ describe('built-in presets', () => {
     expect(BUILTIN_PRESETS.find((preset) => preset.id === 'explorer')?.tools).toBeUndefined();
   });
 
-  it('tells the Orchestrator to delegate the work: read-only exploration for itself, every change to a session, with a brief', () => {
-    const prompt = BUILTIN_PRESETS.find((preset) => preset.id === 'orchestrator')?.systemPromptAppend ?? '';
-    expect(prompt).toBe(ORCHESTRATOR_PROMPT);
+  it('tells the Workspace Master to delegate the work: read-only exploration for itself, every change to a session, with a brief', () => {
+    const prompt = BUILTIN_PRESETS.find((preset) => preset.id === 'workspace-master')?.systemPromptAppend ?? '';
+    expect(prompt).toBe(WORKSPACE_MASTER_PROMPT);
     // Its own work.
     expect(prompt).toContain('You do not do the work');
     expect(prompt).toContain('fast and read-only');

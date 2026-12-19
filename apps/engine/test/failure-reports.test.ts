@@ -11,8 +11,8 @@ type Rec = { id: string; scopeId: string; kind: SessionSummary['kind']; launched
 
 function setup(opts: { watchers?: Record<string, string[]> } = {}) {
   const records = new Map<string, Rec>([
-    ['orch', { id: 'orch', scopeId: 'scope', kind: 'orchestrator' }],
-    ['master', { id: 'master', scopeId: 'scope', kind: 'orchestrator' }],
+    ['orch', { id: 'orch', scopeId: 'scope', kind: 'workspace-master' }],
+    ['master', { id: 'master', scopeId: 'scope', kind: 'workspace-master' }],
     ['child', { id: 'child', scopeId: 'scope', kind: 'work', launchedBy: 'orch' }],
     ['watched', { id: 'watched', scopeId: 'scope', kind: 'work' }],
   ]);

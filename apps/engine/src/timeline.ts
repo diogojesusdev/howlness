@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { TimelineItem } from '@howlness/protocol';
+import { canonicalSessionValue, type TimelineItem } from '@howlness/protocol';
 import { paths } from './paths.js';
 import { redactValue } from './secrets.js';
 import { ensureDir } from './store.js';
@@ -88,6 +88,13 @@ export class TimelineStore {
       items = [];
     }
     items = dedupe(items);
+    // A message stored with an origin renamed since (the Workspace Master was 'orchestrator') reads under the name
+    // the chat checks for; new rows are written with it already.
+    items = items.map((item) => {
+      if (item.kind !== 'user' || !item.from) return item;
+      const from = canonicalSessionValue(item.from);
+      return from !== item.from ? { ...item, from: from as typeof item.from } : item;
+    });
     this.#cache.set(id, items);
     return items;
   }

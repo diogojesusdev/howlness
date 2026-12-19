@@ -268,7 +268,7 @@ function seedStagesStore(stagesDir: string): void {
   fs.writeFileSync(path.join(gated, 'review.md'), '# Review: gated-change\n\n1. (blocking) No rollback plan.\n\nVERDICT: REVISE\nCHANGES_APPLIED: n/a\n');
 }
 
-test('the rail gives every open change its own group, and "New change…" in the workspace header hands the orchestrator a prompt', async ({ page }) => {
+test('the rail gives every open change its own group, and "New change…" in the workspace header hands the Workspace Master a prompt', async ({ page }) => {
   test.setTimeout(180_000);
   const stagesDir = path.join(path.dirname(workspace), `openspec-picker-${test.info().retry}`);
   seedStagesStore(stagesDir);
@@ -286,13 +286,13 @@ test('the rail gives every open change its own group, and "New change…" in the
   await expect(changeGroup(page, 'add-dark-mode')).toBeVisible();
   await expect(changeGroup(page, 'gated-change')).toBeVisible();
 
-  // "+ New change…" moved from the rail into the workspace header (c5703232), and it opens the orchestrator with the
+  // "+ New change…" moved from the rail into the workspace header (c5703232), and it opens the Workspace Master with the
   // prompt ready to edit.
   await page.getByRole('button', { name: 'New change…', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('Create a new OpenSpec change: ');
 });
 
-test('with a Jira site set, "New change…" reads the PBI first and puts its URL in the orchestrator prompt', async ({ page }) => {
+test('with a Jira site set, "New change…" reads the PBI first and puts its URL in the Workspace Master prompt', async ({ page }) => {
   test.setTimeout(180_000);
   const dir = path.join(path.dirname(workspace), `openspec-jira-new-${test.info().retry}`);
   fs.cpSync(fixture, dir, { recursive: true });
@@ -423,7 +423,7 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
   await expect(panel.getByRole('button', { name: /^Apply:/ })).toBeVisible();
 });
 
-test('the Sessions tab drives a change: rail groups with change master cards, the change master from its card, and stale checks', async ({ page }) => {
+test('the Sessions tab drives a change: rail groups with Change Master cards, the Change Master from its card, and stale checks', async ({ page }) => {
   test.setTimeout(240_000);
   // A store in its own git repo, its code committed long ago.
   const orchDir = path.join(path.dirname(workspace), 'openspec-orch-store');
@@ -446,30 +446,30 @@ test('the Sessions tab drives a change: rail groups with change master cards, th
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-orch-store');
 
-  // The rail groups the folder by change, each with its change master card first, and the workspace's orchestrator on top.
+  // The rail groups the folder by change, each with its Change Master card first, and the workspace's Workspace Master on top.
   const rail = page.getByRole('list', { name: 'Sessions in openspec-orch-store' });
   const group = rail.locator('.hz-group', { has: page.locator('.hz-group-label', { hasText: /^harden-auth$/ }) });
   await expect(group.locator('.hz-group-hint')).toContainText('3/7');
-  await expect(group.locator('.ws-card.ws-lead.master')).toHaveText(/Change master/);
-  await expect(page.getByRole('button', { name: 'Open the orchestrator of openspec-orch-store' })).toHaveText(/Orchestrator/);
+  await expect(group.locator('.ws-card.ws-lead.master')).toHaveText(/Change Master/);
+  await expect(page.getByRole('button', { name: 'Open the Workspace Master of openspec-orch-store' })).toHaveText(/Workspace Master/);
   // Every open change keeps its own group now: the rail no longer hides the others behind a Change selector.
   await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toBeVisible();
 
-  // Opening the change master from its card makes the session right here, and the card follows. There is no Start step.
+  // Opening the Change Master from its card makes the session right here, and the card follows. There is no Start step.
   const panel = openspecPanel(page);
   await pickChange(page, 'harden-auth');
-  await group.getByRole('button', { name: 'Open the change master of harden-auth' }).click();
+  await group.getByRole('button', { name: 'Open the Change Master of harden-auth' }).click();
   // A lead session has no title heading, only its badge.
   await expect(page.locator('.ws-chat-head.hl-head-lead.master .hl-lead-badge')).toBeVisible();
   await expect(page.locator('.os-chat-line')).toHaveCount(0);
-  await expect(group.locator('.ws-card.ws-lead.master.selected')).toHaveText(/Change master/);
-  // The change master's rail ⋯ menu carries Clear… too, with the dialog saying it reopens from the current change.
+  await expect(group.locator('.ws-card.ws-lead.master.selected')).toHaveText(/Change Master/);
+  // The Change Master's rail ⋯ menu carries Clear… too, with the dialog saying it reopens from the current change.
   await group.locator('.ws-card.ws-lead.master').hover();
-  await group.getByRole('button', { name: 'Actions for Change master · harden-auth', exact: true }).click();
+  await group.getByRole('button', { name: 'Actions for Change Master · harden-auth', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Clear…' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Clear…' }).click();
   const clearMaster = page.getByRole('dialog', { name: 'Clear this session' });
-  await expect(clearMaster).toContainText('a fresh change master opens');
+  await expect(clearMaster).toContainText('a fresh Change Master opens');
   await page.keyboard.press('Escape');
   await expect(clearMaster).toHaveCount(0);
 

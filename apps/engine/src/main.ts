@@ -13,7 +13,7 @@ import { allowedCatalog } from './model-allow.js';
 import { ScopeStore } from './scopes.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
-import { NO_ORCHESTRATOR, SessionHost } from './sessions.js';
+import { NO_WORKSPACE_MASTER, SessionHost } from './sessions.js';
 import { SecretStore, setSecretStore } from './secrets.js';
 import { RunManager } from './runs.js';
 import { LocalEnvs } from './env/localenv.js';
@@ -262,6 +262,22 @@ async function main(): Promise<void> {
       capabilityOverrides: Object.fromEntries(scopes.list().map((scope) => [scope.id, scopeOverrideCount(scope.id)])),
       settings: current,
     };
+  };
+
+  /** The workspace's one Workspace Master, created idle on first use (POST /api/scopes/:id/workspace-master, and its legacy /orchestrator path). */
+  const ensureWorkspaceMasterRoute = async ({ params, body }: { params: Record<string, string>; body: unknown }) => {
+    const scope = scopes.get(params.id!);
+    if (!scope) throw new HttpError(404, 'scope not found');
+    // The app's own folder holds the sessions that belong to no workspace: no Workspace Master leads it.
+    if (scope.internal) throw new HttpError(409, NO_WORKSPACE_MASTER);
+    const input = body ? jsonBody<{
+      model?: string | null; thinking?: string | null; mode?: string | null; approvals?: ApprovalMode | null;
+      contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
+    }>(body) : {};
+    return sessions.ensureWorkspaceMaster(scope, {
+      model: input.model, thinking: input.thinking, mode: input.mode, approvals: input.approvals ?? null,
+      contextLimit: input.contextLimit, contextTier: input.contextTier,
+    });
   };
 
   server
@@ -643,7 +659,7 @@ async function main(): Promise<void> {
       const input = jsonBody<{
         prompt: string; title?: string; presetId?: string | null; model?: string | null; thinking?: string | null; mode?: string | null;
         contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
-        worktree?: boolean; kind?: 'session' | 'orchestrator' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
+        worktree?: boolean; kind?: 'session' | 'workspace-master' | 'temporary'; attachments?: AttachmentRef[]; skills?: string[]; quotes?: string[];
         mcp?: string[] | null; approvals?: ApprovalMode | null; cwd?: string;
         /** A caller-chosen id, so the composer's draft becomes this session the moment it appears. */
         sessionId?: string;
@@ -651,7 +667,8 @@ async function main(): Promise<void> {
         openspec?: { change?: string; stage?: string | null; subject?: string | null } | null;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
-      if (input.kind === 'orchestrator') throw new HttpError(400, 'the orchestrator is opened with POST /api/scopes/:id/orchestrator: a workspace has exactly one');
+      // 'orchestrator' is the Workspace Master's old name: an older caller asking for it gets the same refusal.
+      if (input.kind === 'workspace-master' || String(input.kind) === 'orchestrator') throw new HttpError(400, 'the Workspace Master is opened with POST /api/scopes/:id/workspace-master: a workspace has exactly one');
       if (input.cwd && !fs.existsSync(input.cwd)) throw new HttpError(400, 'that folder does not exist');
       const created = await sessions.create({
         scope,
@@ -678,21 +695,10 @@ async function main(): Promise<void> {
       });
       return created.summary;
     })
-    // The workspace's one orchestrator, created idle on first use; the first message goes through the usual message route.
-    .post('/api/scopes/:id/orchestrator', async ({ params, body }) => {
-      const scope = scopes.get(params.id);
-      if (!scope) throw new HttpError(404, 'scope not found');
-      // The app's own folder holds the sessions that belong to no workspace: no orchestrator leads it.
-      if (scope.internal) throw new HttpError(409, NO_ORCHESTRATOR);
-      const input = body ? jsonBody<{
-        model?: string | null; thinking?: string | null; mode?: string | null; approvals?: ApprovalMode | null;
-        contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
-      }>(body) : {};
-      return sessions.ensureOrchestrator(scope, {
-        model: input.model, thinking: input.thinking, mode: input.mode, approvals: input.approvals ?? null,
-        contextLimit: input.contextLimit, contextTier: input.contextTier,
-      });
-    })
+    // The workspace's one Workspace Master, created idle on first use; the first message goes through the usual message route.
+    .post('/api/scopes/:id/workspace-master', ensureWorkspaceMasterRoute)
+    // Legacy alias: the route was /orchestrator before the rename; a caller still posting there opens the same session.
+    .post('/api/scopes/:id/orchestrator', ensureWorkspaceMasterRoute)
     // The workspace environment: the same env.json/RUNBOOK.md code as a change's env,
     // plus the Run routes the header and the run dialog use.
     .get('/api/scopes/:id/run', async ({ params }) => {
@@ -1066,7 +1072,7 @@ async function main(): Promise<void> {
       await sessions.remove(params.id);
       return { ok: true };
     })
-    // "Clear… > Forget": the one way a lead (an orchestrator or a change master) is removed. Its row stays in the rail
+    // "Clear… > Forget": the one way a lead (a Workspace Master or a Change Master) is removed. Its row stays in the rail
     // and the next message opens a fresh session for it.
     .post('/api/sessions/:id/forget', async ({ params }) => {
       await sessions.remove(params.id, { system: true });

@@ -191,7 +191,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const scriptedMessages = messages.filter((message) => message.role !== 'user' || !textOf(message.content)?.startsWith('<session_report>'));
   const lastUserAt = scriptedMessages.map((message) => message.role).lastIndexOf('user');
   const last = scriptedMessages[lastUserAt];
-  // An orchestrator's prompt starts with the app's digest of the other sessions: their titles are not instructions.
+  // A Workspace Master's prompt starts with the app's digest of the other sessions: their titles are not instructions.
   // The session mode's own paragraph leads the prompt and is not the user's message either, nor is the note the engine
   // puts before a request while the header still draws the previous request's plan.
   const text = (textOf(last?.content) ?? '')
@@ -449,7 +449,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
       : wantsOrch
         ? {
           name: 'start_session',
-          args: { prompt: 'Child session work', title: 'Child from orchestrator' },
+          args: { prompt: 'Child session work', title: 'Child from Workspace Master' },
         }
         : wantsAskParent
           ? {

@@ -48,27 +48,27 @@ test.beforeEach(async ({ page }) => {
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
 });
 
-test('an orchestrator shows the sessions it launched with their state, and opens one', async ({ page }, testInfo) => {
+test('a Workspace Master shows the sessions it launched with their state, and opens one', async ({ page }, testInfo) => {
   test.setTimeout(180_000);
-  // A retry gets its own workspace folder and scope, so the orchestrator and its launched sessions start fresh.
-  const root = path.join(path.dirname(workspace), `orchestrator-spec-${testInfo.retry}`);
+  // A retry gets its own workspace folder and scope, so the Workspace Master and its launched sessions start fresh.
+  const root = path.join(path.dirname(workspace), `workspace-master-spec-${testInfo.retry}`);
   fs.rmSync(root, { recursive: true, force: true });
   fs.mkdirSync(root, { recursive: true });
-  fs.writeFileSync(path.join(root, 'README.md'), '# e2e orchestrator workspace\n');
+  fs.writeFileSync(path.join(root, 'README.md'), '# e2e Workspace Master workspace\n');
   const scopeName = path.basename(root);
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: root });
-  const { session: orchestrator } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/orchestrator`, {});
+  const { session: Workspace Master } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/workspace-master`, {});
   const helper = await api<Summary>('POST', `/api/scopes/${scope.id}/sessions`, {
-    prompt: call('message_session', { session_id: orchestrator.id, text: 'Ready to help.' }),
+    prompt: call('message_session', { session_id: Workspace Master.id, text: 'Ready to help.' }),
     title: 'Helper',
   });
   await expect.poll(async () => {
     const list = await sessions();
-    const lead = list.find((item) => item.id === orchestrator.id);
+    const lead = list.find((item) => item.id === Workspace Master.id);
     return lead?.messagedBy === helper.id && lead.state === 'idle'
       && list.find((item) => item.id === helper.id)?.state === 'idle';
   }, { timeout: 60_000 }).toBe(true);
-  await api('POST', `/api/sessions/${orchestrator.id}/message`, {
+  await api('POST', `/api/sessions/${Workspace Master.id}/message`, {
     text: [
       call('message_session', { session_id: helper.id, text: '[ask] which approach' }),
       call('start_session', { prompt: 'Write the release notes', title: 'Release notes' }),
@@ -77,7 +77,7 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   // The started session finishes; the messaged one waits for the user's answer.
   await expect.poll(async () => {
     const list = await sessions();
-    const notes = list.find((item) => item.launchedBy === orchestrator.id);
+    const notes = list.find((item) => item.launchedBy === Workspace Master.id);
     const asking = list.find((item) => item.id === helper.id);
     return !!notes?.lastResult && notes.state === 'idle' && !!asking?.hasQuestions;
   }, { timeout: 90_000 }).toBe(true);
@@ -89,49 +89,49 @@ test('an orchestrator shows the sessions it launched with their state, and opens
   const showSessions = page.getByRole('button', { name: `Show sessions in ${scopeName}` });
   if (await showSessions.isVisible()) await showSessions.click();
 
-  // The orchestrator is a card of its own above the sessions, never one of them; the sessions it launched sit under it.
+  // The Workspace Master is a card of its own above the sessions, never one of them; the sessions it launched sit under it.
   const scopeNode = page.locator('.hz-scope-node', { has: page.getByRole('button', { name: `New in ${scopeName}: a session or an OpenSpec change`, exact: true }) });
-  const orchestratorCard = scopeNode.getByRole('button', { name: `Open the orchestrator of ${scopeName}` });
-  await expect(orchestratorCard).toBeVisible({ timeout: 20_000 });
-  await expect(scopeNode.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: /^Orchestrator$/ }) })).toHaveCount(0);
+  const workspaceMasterCard = scopeNode.getByRole('button', { name: `Open the Workspace Master of ${scopeName}` });
+  await expect(workspaceMasterCard).toBeVisible({ timeout: 20_000 });
+  await expect(scopeNode.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: /^Workspace Master$/ }) })).toHaveCount(0);
   // A lead cannot be archived or deleted: its rail ⋯ menu carries Clear… and opens the same Clear dialog as the chat.
-  await orchestratorCard.hover();
-  await scopeNode.getByRole('button', { name: 'Actions for Orchestrator', exact: true }).click();
+  await workspaceMasterCard.hover();
+  await scopeNode.getByRole('button', { name: 'Actions for Workspace Master', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Clear…' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Clear…' }).click();
   const clearLead = page.getByRole('dialog', { name: 'Clear this session' });
-  await expect(clearLead).toContainText('a fresh orchestrator opens');
+  await expect(clearLead).toContainText('a fresh Workspace Master opens');
   await page.keyboard.press('Escape');
   await expect(clearLead).toHaveCount(0);
-  const railLaunched = scopeNode.locator('.ws-launched.lead-orchestrator');
+  const railLaunched = scopeNode.locator('.ws-launched.lead-workspace-master');
   await expect(railLaunched).toContainText('Release notes');
   // What it launched is shown there and not again in the flat list.
   await expect(scopeNode.locator('.hz-sess', { hasText: 'Release notes' })).toHaveCount(0);
-  await orchestratorCard.click();
+  await workspaceMasterCard.click();
   // A lead is known by its role, not by a title: the header shows its badge and no session name.
   const badge = page.locator('.hl-lead-badge');
-  await expect(badge).toContainText('orchestrator');
+  await expect(badge).toContainText('workspace-master');
   await expect(page.locator('h2.hl-session-title')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Back to / })).toHaveCount(0);
 
   // What it started or messaged sits in a folded header strip (e25d2a6 dropped the waiting line above it).
   // The toggle sits on the role line beside the badge; its rows open in the strip under the header.
-  await page.getByRole('button', { name: /^Launched by this orchestrator/ }).click();
-  const launched = page.getByRole('group', { name: 'Sessions launched by this orchestrator' });
+  await page.getByRole('button', { name: /^Launched by this Workspace Master/ }).click();
+  const launched = page.getByRole('group', { name: 'Sessions launched by this Workspace Master' });
   const notesRow = launched.locator('.hl-launched-row', { hasText: 'Release notes' });
   await expect(notesRow).toContainText('Finished · “You said: “Write the release notes”', { timeout: 30_000 });
   await expect(launched.locator('.hl-launched-row', { hasText: 'Helper' })).toContainText('Waiting for your answer');
   await expect(launched.locator('.hl-launched-row.needs')).toHaveCount(1);
 
-  // A click on the session card opens it; its header offers the way back to the orchestrator it came from.
+  // A click on the session card opens it; its header offers the way back to the Workspace Master it came from.
   await notesRow.click();
   await expect(page.locator('h2.hl-session-title')).toHaveText('Release notes');
-  const back = page.getByRole('button', { name: 'Go back to Orchestrator', exact: true });
+  const back = page.getByRole('button', { name: 'Go back to Workspace Master', exact: true });
   await expect(back).toHaveCount(1);
   await expect(back).toBeVisible();
   await back.press('Enter');
-  await expect(badge).toContainText('orchestrator');
-  await expect(page.getByRole('group', { name: 'Orchestrator', exact: true })).toBeFocused();
+  await expect(badge).toContainText('workspace-master');
+  await expect(page.getByRole('group', { name: 'Workspace Master', exact: true })).toBeFocused();
 
   // A lead cannot be deleted or archived, only cleared: its menu button says so.
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
@@ -142,10 +142,10 @@ test('an orchestrator shows the sessions it launched with their state, and opens
 
   await railLaunched.getByRole('button', { name: 'Open Helper', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
-  await footerBack(page, 'Back to orchestrator');
+  await footerBack(page, 'Back to Workspace Master');
 });
 
-test('a narrow chat can return to its change master without covering the conversation', async ({ page }, testInfo) => {
+test('a narrow chat can return to its Change Master without covering the conversation', async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   const root = path.join(path.dirname(workspace), `chat-navigation-spec-${testInfo.retry}`);
   fs.rmSync(root, { recursive: true, force: true });
@@ -168,7 +168,7 @@ test('a narrow chat can return to its change master without covering the convers
   const log = page.getByRole('log', { name: 'Conversation' });
   const related = log.getByRole('group', { name: 'Related sessions', exact: true });
   await expect(related).toBeInViewport({ ratio: 1 });
-  const back = await footerBack(page, 'Back to change master');
+  const back = await footerBack(page, 'Back to Change Master');
   const prompt = page.getByRole('textbox', { name: 'Message', exact: true });
   const height = () => prompt.evaluate((editor) => editor.getBoundingClientRect().height);
   const emptyHeight = await height();
@@ -192,7 +192,7 @@ test('a narrow chat can return to its change master without covering the convers
   await prompt.press('Shift+Tab');
   await expect(back).toBeFocused();
   await back.press('Space');
-  await expect(page.getByRole('group', { name: 'Change master: harden-auth', exact: true })).toBeFocused();
+  await expect(page.getByRole('group', { name: 'Change Master: harden-auth', exact: true })).toBeFocused();
   await expect(back).toHaveCount(0);
 
   await newSessionFromRail(page, page.getByRole('button', { name: `New in ${path.basename(root)}: a session or an OpenSpec change`, exact: true }));

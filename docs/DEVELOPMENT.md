@@ -157,7 +157,7 @@ The suite is built to stay quick and offline:
   policy and formatters. No engine, no network.
 - **Integration** (`test/engine.integration.test.ts`) boots the engine once and drives it over HTTP with the
   deterministic mock provider: streaming and cost, `ask_user`, quotes, cancellation + delete, retry, steering,
-  attachments and session files, sub-agents, the orchestrator and worktree creation. It uses a pre-bundled engine
+  attachments and session files, sub-agents, the Workspace Master and worktree creation. It uses a pre-bundled engine
   (`.test-tmp/engine-test.mjs`) because importing PI through tsx costs ~10s per boot; the bundle starts in under a second.
 - **Desktop shell** — `electron/*.test.ts` covers the pure shell logic (launch spec, READY handshake, URL policy, zoom)
   and the engine supervisor against a fake engine process. `e2e/desktop.spec.ts` launches the real Electron window (the

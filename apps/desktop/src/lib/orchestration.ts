@@ -1,35 +1,39 @@
 import type { SessionSummary } from '@howlness/protocol';
 
 /**
- * What an orchestrator drives: the sessions it started (`launchedBy`) or
+ * What a Workspace Master drives: the sessions it started (`launchedBy`) or
  * messaged (`messagedBy`), as MAI Workstation shows them under its
- * orchestrator card (`orchestratedSessions` in pbiBoard.js).
+ * Workspace Master card (`orchestratedSessions` in pbiBoard.js).
  */
 
-/** The two kinds of lead session: one orchestrator per workspace, one change master per active change. */
-export type LeadRole = 'orchestrator' | 'change master';
+/** The two kinds of lead session: one Workspace Master per workspace, one Change Master per active change. */
+export type LeadRole = 'workspace-master' | 'change master';
 
 /**
- * What a session leads, or null for an ordinary one. Mirrors the engine's `leadRole`: a lead has the orchestrator kind,
- * and a change master also carries the tag of its change (with no stage).
+ * What a session leads, or null for an ordinary one. Mirrors the engine's `leadRole`: a lead has the Workspace Master kind,
+ * and a Change Master also carries the tag of its change (with no stage).
  */
 export function leadRole(session: Pick<SessionSummary, 'kind' | 'openspec'>): LeadRole | null {
-  if (session.kind !== 'orchestrator') return null;
-  if (!session.openspec) return 'orchestrator';
+  if (session.kind !== 'workspace-master') return null;
+  if (!session.openspec) return 'workspace-master';
   return session.openspec.stage ? null : 'change master';
 }
+
+/** The role's name in the app's words: "Workspace Master" or "Change Master". */
+export const leadTitle = (role: LeadRole | null): string => (role === 'change master' ? 'Change Master' : 'Workspace Master');
 
 /** What "Delete history" does to a lead, in one sentence (the Clear dialog's confirmation). */
 export function leadForgetNote(session: Pick<SessionSummary, 'state' | 'openspec'>, role: LeadRole): string {
   const running = session.state === 'running';
-  return `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${role} opens from the current state of ${role === 'change master' ? `the change${session.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${role} stays.`;
+  const name = leadTitle(role);
+  return `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${name} opens from the current state of ${role === 'change master' ? `the change${session.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${name} stays.`;
 }
 
-/** The workspace's orchestrator among `sessions` (not archived), or null before it was first used. */
-export const findOrchestrator = (sessions: SessionSummary[], scopeId: string): SessionSummary | null =>
-  sessions.find((session) => session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'orchestrator') ?? null;
+/** The workspace's Workspace Master among `sessions` (not archived), or null before it was first used. */
+export const findWorkspaceMaster = (sessions: SessionSummary[], scopeId: string): SessionSummary | null =>
+  sessions.find((session) => session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'workspace-master') ?? null;
 
-/** The change master of `change` among `sessions` (not archived), or null before it was first used. */
+/** The Change Master of `change` among `sessions` (not archived), or null before it was first used. */
 export const findChangeMaster = (sessions: SessionSummary[], scopeId: string, change: string): SessionSummary | null =>
   sessions.find((session) => session.scopeId === scopeId && !session.archivedAt && session.openspec?.change === change
     && leadRole(session) === 'change master') ?? null;
@@ -77,16 +81,16 @@ const pending = (session: SessionSummary) => {
   return state === 'needs' || state === 'running';
 };
 
-/** Whether `orchestrator` started or messaged `session`. */
-export const drivenBy = (session: SessionSummary, orchestratorId: string): boolean =>
-  session.id !== orchestratorId && (session.launchedBy === orchestratorId || session.messagedBy === orchestratorId);
+/** Whether `Workspace Master` started or messaged `session`. */
+export const drivenBy = (session: SessionSummary, workspaceMasterId: string): boolean =>
+  session.id !== workspaceMasterId && (session.launchedBy === workspaceMasterId || session.messagedBy === workspaceMasterId);
 
 const time = (value: string | null | undefined) => Date.parse(value ?? '') || 0;
 
-/** When the orchestrator last started or messaged it. */
-const launchedAt = (session: SessionSummary, orchestratorId: string) => Math.max(
-  session.launchedBy === orchestratorId ? time(session.createdAt) : 0,
-  session.messagedBy === orchestratorId ? time(session.messagedAt) : 0,
+/** When the Workspace Master last started or messaged it. */
+const launchedAt = (session: SessionSummary, workspaceMasterId: string) => Math.max(
+  session.launchedBy === workspaceMasterId ? time(session.createdAt) : 0,
+  session.messagedBy === workspaceMasterId ? time(session.messagedAt) : 0,
 );
 
 const RANK: Record<LaunchedState, number> = { needs: 0, running: 1, error: 2, idle: 3 };
@@ -96,26 +100,26 @@ const RANK: Record<LaunchedState, number> = { needs: 0, running: 1, error: 2, id
  * the ones that already finished and the ones of earlier requests, so the block
  * does not lose a session the moment it ends or the user asks the lead something
  * new. Needs-you first, then running, failed, the rest; newest first within each.
- * Archived, temporary and sub-agent sessions are left out, and so is a change master: it
- * belongs to its change (the rail nests it there), not to the orchestrator that messaged it.
- * `leads` keeps it, for "what is this lead waiting for", which includes a change master it handed work to.
+ * Archived, temporary and sub-agent sessions are left out, and so is a Change Master: it
+ * belongs to its change (the rail nests it there), not to the Workspace Master that messaged it.
+ * `leads` keeps it, for "what is this lead waiting for", which includes a Change Master it handed work to.
  * `sinceRequest` narrows that to what still works or waits plus what this lead
  * started or messaged since the user's last request to it (`requestAt`), which is
  * what the OpenSpec panel folds away as "earlier".
  */
-export function launchedSessions(orchestrator: SessionSummary, sessions: SessionSummary[], options: { sinceRequest?: boolean; leads?: boolean } = {}): SessionSummary[] {
-  const since = time(orchestrator.requestAt ?? orchestrator.createdAt);
+export function launchedSessions(workspaceMaster: SessionSummary, sessions: SessionSummary[], options: { sinceRequest?: boolean; leads?: boolean } = {}): SessionSummary[] {
+  const since = time(workspaceMaster.requestAt ?? workspaceMaster.createdAt);
   return sessions
-    .filter((session) => drivenBy(session, orchestrator.id) && !session.archivedAt && !session.parentId
+    .filter((session) => drivenBy(session, workspaceMaster.id) && !session.archivedAt && !session.parentId
       && session.kind !== 'temporary' && (options.leads || leadRole(session) !== 'change master'))
-    .filter((session) => !options.sinceRequest || pending(session) || launchedAt(session, orchestrator.id) >= since)
+    .filter((session) => !options.sinceRequest || pending(session) || launchedAt(session, workspaceMaster.id) >= since)
     .sort((a, b) => RANK[launchedState(a)] - RANK[launchedState(b)]
       || time(b.lastTurnEndedAt ?? b.updatedAt) - time(a.lastTurnEndedAt ?? a.updatedAt));
 }
 
 /** The sessions it started or messaged that still work or wait for the user ("Orchestrating… waiting for …"). */
-export function waitingFor(orchestrator: SessionSummary, sessions: SessionSummary[]): SessionSummary[] {
-  return launchedSessions(orchestrator, sessions, { leads: true }).filter(pending);
+export function waitingFor(workspaceMaster: SessionSummary, sessions: SessionSummary[]): SessionSummary[] {
+  return launchedSessions(workspaceMaster, sessions, { leads: true }).filter(pending);
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -159,7 +163,7 @@ export const workerTitle = (title: string): string => title.replace(/^sub-agent\
 
 /**
  * The rail's order with the sessions a session started (`launchedBy`) right under their launcher, marked `nested`:
- * an orchestrator's, or any other session's. Sessions it only messaged stay where they are; a launcher that is not in
+ * a Workspace Master's, or any other session's. Sessions it only messaged stay where they are; a launcher that is not in
  * the list leaves its sessions where they are. Everything else keeps its order. Sub-agents (`parentId`) are not rail
  * rows at all (see `railSessions`): they live in their spawner's thread.
  */
@@ -235,7 +239,7 @@ const stageRank = (session: SessionSummary): number => {
 };
 
 /**
- * A change master's sessions in OpenSpec order, so the list never reshuffles as they run: by stage, then the newest
+ * A Change Master's sessions in OpenSpec order, so the list never reshuffles as they run: by stage, then the newest
  * run of a stage first (an older run of the same stage is history under it). Custom stages come after the built-in
  * ones, each stage together, sessions of no stage last. Ordered by when a session started, not by its activity.
  */
@@ -244,7 +248,7 @@ export function inStageOrder(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => stageRank(a) - stageRank(b) || stageName(a).localeCompare(stageName(b)) || time(b.createdAt) - time(a.createdAt));
 }
 
-/** The rows under a lead's card, in the order the rail draws them: each session it launched (a change master's in stage order), at one indentation. */
+/** The rows under a lead's card, in the order the rail draws them: each session it launched (a Change Master's in stage order), at one indentation. */
 export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]): LeadBlockRow[] {
   const launchedList = launchedSessions(lead, sessions);
   const ordered = leadRole(lead) === 'change master' ? inStageOrder(launchedList) : launchedList;
@@ -252,22 +256,22 @@ export function leadBlockRows(lead: SessionSummary, sessions: SessionSummary[]):
 }
 
 /**
- * Whether a session is an orchestrator: one opened as such (`kind`), or a work session that runs the
- * Orchestrator agent preset.
+ * Whether a session is a Workspace Master: one opened as such (`kind`), or a work session that runs the
+ * Workspace Master agent preset.
  */
-export const isOrchestrator = (session: Pick<SessionSummary, 'kind' | 'presetId'>): boolean =>
-  session.kind === 'orchestrator' || session.presetId === 'orchestrator';
+export const isWorkspaceMaster = (session: Pick<SessionSummary, 'kind' | 'presetId'>): boolean =>
+  session.kind === 'workspace-master' || session.presetId === 'workspace-master';
 
 /**
- * Where "Back" goes from a session: the session that started it (`launchedBy`), or else the orchestrator
- * that last messaged it (`messagedBy`). The workspace orchestrator is a navigation root and has no Back link.
+ * Where "Back" goes from a session: the session that started it (`launchedBy`), or else the Workspace Master
+ * that last messaged it (`messagedBy`). The Workspace Master is a navigation root and has no Back link.
  */
-export function parentOf(session: SessionSummary, sessions: SessionSummary[]): { session: SessionSummary; orchestrator: boolean } | null {
-  if (leadRole(session) === 'orchestrator') return null;
+export function parentOf(session: SessionSummary, sessions: SessionSummary[]): { session: SessionSummary; workspaceMaster: boolean } | null {
+  if (leadRole(session) === 'workspace-master') return null;
   for (const id of [session.launchedBy, session.messagedBy]) {
     if (!id || id === session.id) continue;
     const parent = sessions.find((item) => item.id === id);
-    if (parent) return { session: parent, orchestrator: isOrchestrator(parent) };
+    if (parent) return { session: parent, workspaceMaster: isWorkspaceMaster(parent) };
   }
   return null;
 }
@@ -281,7 +285,7 @@ export function contactTitle(session: SessionSummary, sessions: SessionSummary[]
   const contact = session.contact;
   if (!contact) return '';
   const lead = sessions.find((item) => item.id === contact.with);
-  const name = lead ? leadRole(lead) ?? lead.title : 'its orchestrator';
+  const name = lead ? (leadRole(lead) ? leadTitle(leadRole(lead)) : lead.title) : 'Workspace Master';
   switch (contact.reason) {
     case 'waiting': return `In contact with the ${name}: it is waiting for this session`;
     case 'question': return `In contact with the ${name}: a question is open between them`;
@@ -296,7 +300,7 @@ export function recoveryLabel(session: SessionSummary, sessions: SessionSummary[
   const recovery = session.recovery;
   if (!recovery) return null;
   const lead = recovery.lead ? sessions.find((item) => item.id === recovery.lead) : null;
-  const name = lead ? leadRole(lead) ?? lead.title : 'the orchestrator';
+  const name = lead ? (leadRole(lead) ? leadTitle(leadRole(lead)) : lead.title) : 'Workspace Master';
   const used = recovery.cap ? ` (${recovery.recoveries ?? 0} of ${recovery.cap} recoveries used)` : '';
   switch (recovery.phase) {
     case 'retrying':

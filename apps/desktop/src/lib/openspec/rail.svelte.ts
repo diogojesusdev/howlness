@@ -15,7 +15,7 @@ import './openspec.css';
 
 /**
  * The rail in an OpenSpec folder: its sessions grouped by change (the change
- * name, its step and task progress, the change master's card first),
+ * name, its step and task progress, the Change Master's card first),
  * untagged sessions under "Other". Registered once from main.ts through the
  * generic `addRailGrouper` hook, so the rail itself knows nothing of OpenSpec.
  */
@@ -57,7 +57,7 @@ class RailChanges {
   async load(scopeId: string): Promise<void> {
     try {
       const overview = await fetchOverview(scopeId);
-      // A change that appears after the first load (the orchestrator just created it) becomes the shown one.
+      // A change that appears after the first load (the Workspace Master just created it) becomes the shown one.
       const before = this.byScope[scopeId];
       const added = before ? overview.changes.filter((change) => !before.some((old) => old.id === change.id)) : [];
       if (added.length) progressView.choose(scopeId, added[0]!.id);
@@ -106,7 +106,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
       title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks${tasks.slice(2)}` : ''}${spent ? `\n${spentTitle(summary.spent)}` : ''}` : `${name} (archived or not on disk)`,
       state: groupState(master ? [...list, master] : list),
       sessions: list,
-      // Every active change has a change master, even before it is first used.
+      // Every active change has a Change Master, even before it is first used.
       lead: summary || master ? LeadCard : undefined,
       keepEmpty: !!summary || !!master,
       archived,

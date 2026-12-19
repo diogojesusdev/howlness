@@ -196,7 +196,7 @@ export const HOOK_SESSION_VARIABLES = [
 ] as const;
 
 export type HookSessionKind = SessionKind | 'subagent';
-export const HOOK_SESSION_KINDS: readonly HookSessionKind[] = ['work', 'review', 'orchestrator', 'temporary', 'subagent'];
+export const HOOK_SESSION_KINDS: readonly HookSessionKind[] = ['work', 'review', 'workspace-master', 'temporary', 'subagent'];
 
 export interface HookSchedule {
   /** Every this many minutes (at least 5). */
@@ -489,7 +489,7 @@ export function commonVariablesFor(triggers: readonly HookTriggerId[]): string[]
 export const HOOK_VARIABLE_INFO: Record<string, string> = {
   'session.id': 'The session id.',
   'session.title': 'The session title.',
-  'session.kind': 'work, review, orchestrator, temporary or subagent.',
+  'session.kind': 'work, review, Workspace Master, temporary or subagent.',
   'session.cwd': 'The session folder.',
   'session.branch': 'The checked-out branch.',
   'session.repo': 'host/owner/name of the repo.',

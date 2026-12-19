@@ -10,10 +10,10 @@ export function pickedChange(pick: string | null, active: ChangeSummary[], archi
   return active[0]?.id ?? null;
 }
 
-/** The text "+ New change…" puts in the orchestrator's composer. */
+/** The text "+ New change…" puts in the Workspace Master's composer. */
 export const NEW_CHANGE_PROMPT = 'Create a new OpenSpec change: ';
 
-/** The orchestrator prompt for a change started from a Jira PBI: the issue link comes first, the user can add context. */
+/** The Workspace Master prompt for a change started from a Jira PBI: the issue link comes first, the user can add context. */
 export function newChangePrompt(jiraUrl?: string | null): string {
   return jiraUrl ? `Create a new OpenSpec change from this Jira PBI: ${jiraUrl}` : NEW_CHANGE_PROMPT;
 }

@@ -65,15 +65,15 @@ describe('failure handling (mock provider)', () => {
     expect(String(tool.resultText)).toMatch(/timed out after 1 seconds/i);
   }, 60_000);
 
-  it('tells the orchestrator that a session it launched failed, and lets it retry that session up to the cap', async () => {
+  it('tells the Workspace Master that a session it launched failed, and lets it retry that session up to the cap', async () => {
     const dir = path.join(harness.workspace, 'lead');
     fs.mkdirSync(dir, { recursive: true });
     const lead = (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: dir })).id;
     await harness.api('POST', '/api/settings', { resilience: { transientRetries: 0, leadRecoveries: 1 } });
-    const { session } = await harness.api<{ session: { id: string } }>('POST', `/api/scopes/${lead}/orchestrator`, {});
+    const { session } = await harness.api<{ session: { id: string } }>('POST', `/api/scopes/${lead}/workspace-master`, {});
     const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
     await harness.api('POST', `/api/sessions/${session.id}/message`, { text: '[call start_session {"prompt":"\\u005bflaky 99] do the work","title":"flaky child"}]' });
-    // (the bracket is escaped so the tag is only in the child's prompt, not in the orchestrator's own message)
+    // (the bracket is escaped so the tag is only in the child's prompt, not in the Workspace Master's own message)
 
     const childOf = async () => (await harness.api<{ sessions: Array<{ id: string; launchedBy?: string | null; state: string; recovery?: { phase: string } | null }> }>('GET', '/api/state'))
       .sessions.find((item) => item.launchedBy === session.id);

@@ -98,7 +98,7 @@ export interface Scope {
   /**
    * The app's own folder, where sessions that belong to no repo or folder run. It is a real scope so
    * artifacts, My Notes, memory and terminals keep working, but it is never a workspace the user sees
-   * or picks, and it has no orchestrator. Derived from the folder's path, never stored.
+   * or picks, and it has no Workspace Master. Derived from the folder's path, never stored.
    */
   internal?: boolean;
   /** Added by the app so an OpenSpec change can use a code repo: not listed as a workspace. Adding it by hand clears this. */
@@ -288,7 +288,7 @@ export interface ChangeFiles extends ChangeSummary {
   deltas: DeltaFile[];
 }
 
-/** The tag of a session started for an OpenSpec change (`stage` is null for a change's change master). */
+/** The tag of a session started for an OpenSpec change (`stage` is null for a change's Change Master). */
 export interface OpenSpecSessionTag {
   change: string;
   stage: string | null;
@@ -1244,7 +1244,7 @@ export interface CustomStageExport {
 /** What the sessions of a change cost (`costUsd`, subagents included), per step of the bar. */
 export interface ChangeCost {
   steps: Array<{ step: OpenSpecStep; usd: number; credits?: number }>;
-  /** Sessions of no stage (the change's orchestrator, untagged stages). */
+  /** Sessions of no stage (the change's Workspace Master, untagged stages). */
   other: number;
   total: number;
   /** GitHub Copilot AI credits in total, when any of the change's sessions used Copilot. */
@@ -1766,14 +1766,23 @@ export interface TaskRefInfo {
   filePath: string | null;
 }
 
-export type SessionKind = 'work' | 'orchestrator' | 'temporary' | 'review';
+export type SessionKind = 'work' | 'workspace-master' | 'temporary' | 'review';
 
 /**
- * Where a message that the user did not type came from: an orchestrator or another session (message_session), the app
+ * Stored values a rename replaced: a session kind, message origin or preset id saved under an old name still means
+ * the session or message it names now. Read through `canonicalSessionValue`; new writes use the current names.
+ */
+export const RENAMED_SESSION_VALUES: Readonly<Record<string, string>> = { orchestrator: 'workspace-master' };
+
+/** The current name of a stored session kind, message origin or preset id (see `RENAMED_SESSION_VALUES`). */
+export const canonicalSessionValue = (value: string): string => RENAMED_SESSION_VALUES[value] ?? value;
+
+/**
+ * Where a message that the user did not type came from: a Workspace Master or another session (message_session), the app
  * itself (a report on a session that ended its turn), a review, or a resend of the user's own message. `internal` is
  * howlness steering its own agent (the stale-plan nudge, a leaked tool call): the chat hides it and the turn it starts.
  */
-export type MessageOrigin = 'orchestrator' | 'session' | 'app' | 'internal' | 'review' | 'resend' | 'hook';
+export type MessageOrigin = 'workspace-master' | 'session' | 'app' | 'internal' | 'review' | 'resend' | 'hook';
 
 /** A reply that acknowledges an app notification without anything to tell the user. */
 export const QUIET_REPLY = 'NO_REPLY';
@@ -1888,7 +1897,7 @@ export interface SessionSummary {
   hookOf?: string | null;
   /** Set on the hidden session an agentic hook runs in (with or without a session it ran for): the rail never lists it. */
   hookRun?: true;
-  /** For orchestrator-started sessions, and the session a hand-off continued. */
+  /** For workspace-master-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;
   /** "Continue on another backend/model": the session this one continues (its first prompt is the hand-off). */
   continuedFrom?: string | null;
@@ -1903,7 +1912,7 @@ export interface SessionSummary {
   /** When the open question was asked of another session (a launched session's parent), which one answers it. */
   questionFor?: MessageSender | null;
   /**
-   * Set while this session is in active communication with the lead (orchestrator / change master) that started or
+   * Set while this session is in active communication with the lead (Workspace Master / Change Master) that started or
    * messaged it: the lead waits on it, a question is open for the lead, or a message between them is still unread.
    * Absent when none remain.
    */
@@ -1931,12 +1940,12 @@ export interface SessionSummary {
   openspec?: OpenSpecSessionTag | null;
   /** When the last turn ended (done, stopped or failed); `updatedAt` also moves on a rename or an archive. */
   lastTurnEndedAt?: string | null;
-  /** The orchestrator that last sent this session a message (`message_session`), and when. */
+  /** The Workspace Master that last sent this session a message (`message_session`), and when. */
   messagedBy?: string | null;
   messagedAt?: string | null;
   /** The final message of the last finished turn, on one line and cut short ("Finished · …"). */
   lastResult?: string | null;
-  /** Orchestrators: when the user last wrote to it, so its launched list shows that request's sessions. */
+  /** Workspace Masters: when the user last wrote to it, so its launched list shows that request's sessions. */
   requestAt?: string | null;
   /** On-request MCP servers attached to this session (`McpServerConfig.onRequest`). */
   mcp?: string[];
@@ -2723,7 +2732,7 @@ export interface QueuedMessage {
   quotes?: string[];
   /** The page's id for this prompt, echoed so its optimistic queue row is replaced rather than copied. */
   clientId?: string;
-  /** Set when the message was not typed in the composer (orchestrator, review…). */
+  /** Set when the message was not typed in the composer (Workspace Master, review…). */
   from?: MessageOrigin | null;
   /** The session that sent it, when another session did. */
   sender?: MessageSender | null;
@@ -3052,7 +3061,7 @@ export interface ResilienceSettings {
   commandTimeoutSeconds?: number;
   /** The longest timeout a shell command may ask for, in seconds. Default 3600. */
   commandMaxTimeoutSeconds?: number;
-  /** How often an orchestrator or change master may recover one session before it has to ask the user. Default 3. */
+  /** How often a Workspace Master or Change Master may recover one session before it has to ask the user. Default 3. */
   leadRecoveries?: number;
 }
 

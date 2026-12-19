@@ -34,7 +34,7 @@ The OpenSpec workspace is roughly 5–6k LOC of OpenSpec-specific code, spread o
 | Artifact files (list/read/write with etag) | `src/artifacts.js` | Yes, adapted to scope paths |
 | Stage model, gates, prompts | `public/js/openspecStages.js` (`STAGES`, `STEPS`, `reviewGate`, `actionEnabled`, `nextAction`, `composeStagePrompt`, `resolveStageSkill`, …) | **Mostly** (pure; drop PBI/Jira variables) |
 | OpenSpec CLI status/update | `src/openspecCli.js` | Yes, on `exec.ts` |
-| Orchestrator prompt and tools | `src/copilot/orchestrator.js`, `askServer.js` (`run_stage`) | Prompt yes; tools re-implemented as PI custom tools |
+| Workspace Master prompt and tools | `src/copilot/Workspace Master.js`, `askServer.js` (`run_stage`) | Prompt yes; tools re-implemented as PI custom tools |
 | Session ↔ PBI/stage tagging | `src/copilot/workspaceSessions.js` | Re-modelled on `SessionRecord` |
 | PR-based change discovery | `src/openspec.js` (`findChange`, `OpenSpecDetector`) | **No** — replaced by on-disk detection |
 | Jira auto-propose | `src/openspecAuto.js`, `core.js` | **No** (Jira is a non-goal) |
@@ -51,7 +51,7 @@ Everything the feature needs already has a seam:
 | Agent tools | `createCustomTools(host)` in `pi/tools.ts` |
 | Per-session system prompt | `appendSystemPrompt` in `sessions.ts` `#open` |
 | Start/message/rename/archive sessions | `SessionBridge` + `start_session`, `message_session`, … tools |
-| Orchestrator | `orchestrator` preset + session kind `orchestrator` |
+| Workspace Master | `Workspace Master` preset + session kind `Workspace Master` |
 | Sub-agents | `task` tool / `spawnSubagent`; `developer` and `code-reviewer` presets |
 | Skills from the store | `skills.ts` already reads `.github/skills`, `.claude/skills`, `.agents/skills` — the folders `openspec init` writes |
 | Run a CLI | `exec.ts` (shell-free spawn with timeout) |
@@ -92,7 +92,7 @@ howlness is keyed by **scope** (a folder or repo). The new model:
 | `run_stage` on the ask server | **`openspec_run_stage`** PI custom tool |
 | `mai-workstation:developer` / `code-reviewer` agents | Builtin **`developer`** / **`code-reviewer`** presets (already ported) |
 | Copilot model picks (Opus/Sonnet) per stage | **Per-stage preset/model/thinking** defaults in settings |
-| Jira auto-propose | **"New change"** button (and orchestrator), user-written description |
+| Jira auto-propose | **"New change"** button (and Workspace Master), user-written description |
 
 PR discovery stays available as an optional enrichment (Phase 4): a change's branch → PR chip, using the existing
 `hosts.prFor`.
@@ -147,7 +147,7 @@ apps/engine/src/features/openspec/
   state.ts        <dataDir>/openspec/<scopeId>.json: stage skills/prompts/preset overrides, review override, last runs
   runner.ts       start a stage: compose prompt, choose preset/model/skill, create the tagged session
   tools.ts        openspec_status, openspec_run_stage (Phase 3)
-  prompt.ts       OPENSPEC_GUIDANCE appended to tagged sessions; orchestrator instruction
+  prompt.ts       OPENSPEC_GUIDANCE appended to tagged sessions; Workspace Master instruction
 apps/engine/test/openspec/…   ported MAI tests + fixture store
 
 apps/desktop/src/lib/openspec/
@@ -339,15 +339,15 @@ effort, long context for Propose, Review and Code review". It becomes `openspec.
 
 ### 4.6 Orchestration
 
-howlness already ported MAI's *Harness* orchestrator (`orchestrator` preset; `start_session`, `message_session`,
-`rename_session`, `archive_sessions`, `list_sessions`, `link_sessions`). The OpenSpec orchestrator adds:
+howlness already ported MAI's *Harness* Workspace Master (`Workspace Master` preset; `start_session`, `message_session`,
+`rename_session`, `archive_sessions`, `list_sessions`, `link_sessions`). The OpenSpec Workspace Master adds:
 
 - **`openspec_status`** (read-only): a digest of one change or all changes. It covers step, label, tasks done/total,
   review verdict and gate, stage sessions with state, and the next action. It replaces MAI's `state.md`.
 - **`openspec_run_stage`** `{ change, stage, notes }`: refuses with `coordinationGate` text, creates the tagged
   session with `launchedBy`, one per turn.
-- **Per-change orchestrator:** a button in the change detail starts an `orchestrator` session tagged
-  `{ change, stage: null }`. Its prompt is MAI's `orchestratorInstruction`, adapted to the howlness tool names.
+- **Per-change Workspace Master:** a button in the change detail starts an `Workspace Master` session tagged
+  `{ change, stage: null }`. Its prompt is MAI's `workspaceMasterInstruction`, adapted to the howlness tool names.
 
 The tools are exposed through an optional `ToolHost.openspec` bridge. It is set only when the session's scope is
 an OpenSpec root. Presets can list the tools by name, so the names are
@@ -363,7 +363,7 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   plan's list:** both tool names joined `INTERNAL_TOOLS` in `policy.ts` (otherwise every call waits on an approval
   card, like `start_session` would), and the mock provider (`pi/mock.ts`) learned a generic
   `[call <tool> <json args>]` trigger so integration tests can script any tool call.
-- **Every session in an OpenSpec root gets the tools**, not only orchestrators: a stage session may read the state,
+- **Every session in an OpenSpec root gets the tools**, not only Workspace Masters: a stage session may read the state,
   and the gates make starting a stage safe from anywhere. Without `change` they default to the session's tag;
   `openspec_status` with `"*"` (or untagged) lists every active change.
 - **Gate.** `openspec_run_stage` calls `StageRunner.start(..., { coordinated: true, launchedBy })`, which uses
@@ -371,36 +371,36 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   as the buttons; the 409 text comes back as `Not started: …`. One stage per turn is tracked from the hub's
   `run.start`/`run.end` (a `TurnTracker`), claimed before the start is awaited because PI runs the tool calls of
   one message in parallel (a refused call frees the turn again); MAI's "3 sessions per coordination" limit was not
-  ported: one per turn already makes the orchestrator report between stages. The session is identified by its
+  ported: one per turn already makes the Workspace Master report between stages. The session is identified by its
   stage, change and session ID, not an individual title.
 - **Digest** (`digest.ts`): computed on each call (no `state.md`): step and label, tasks, review line and gate,
   "Apply anyway", artifacts present, Next, stages running / startable / waiting with reasons, the code checks with
   fresh/out-of-date times, open tasks, and the change's sessions (stage, name, state, "this is you", "started by
   you"). Capped at 6.5 kB by listing fewer sessions, as MAI did. MAI's decisions/corrections lines wait for 4.5.
-- **Per-change orchestrator:** `POST /changes/:change/orchestrator` returns `{ session, created }`, reusing the
-  change's orchestrator that is not archived, else creating an idle `orchestrator`-preset session tagged
-  `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`orchestratorInstruction` in
+- **Per-change Workspace Master:** `POST /changes/:change/workspace-master` returns `{ session, created }`, reusing the
+  change's Workspace Master that is not archived, else creating an idle `Workspace Master`-preset session tagged
+  `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`workspaceMasterInstruction` in
   `prompt.ts`) comes through the prompt contributor; the generic `<session_state>` digest of the Harness
-  orchestrator still precedes each of its turns. It is left out of step activity (it thinks about the change; it
+  Workspace Master still precedes each of its turns. It is left out of step activity (it thinks about the change; it
   does not work on a step).
-- **Child-finished messages (3.5).** howlness had none: the Harness orchestrator only saw the roster on its next
+- **Child-finished messages (3.5).** howlness had none: the Harness Workspace Master only saw the roster on its next
   turn. The feature now listens to `run.end` and, when the session is tagged and was started by the change's
-  orchestrator (`launchedBy`) or its last turn was asked by an orchestrator (`from: 'orchestrator'`), sends the
-  orchestrator `howlness: The <stage> session "<stage> · <change>" (<id>) of change <c> finished its turn | waits for the
+  Workspace Master (`launchedBy`) or its last turn was asked by a Workspace Master (`from: 'workspace-master'`), sends the
+  Workspace Master `howlness: The <stage> session "<stage> · <change>" (<id>) of change <c> finished its turn | waits for the
   user's answer | failed: …`, the child's last message quoted, and the change digest, as a message `from: 'app'`
-  (queued if the orchestrator is mid-turn). Who asked for a turn is read at `run.start` and the child's state at
+  (queued if the Workspace Master is mid-turn). Who asked for a turn is read at `run.start` and the child's state at
   `run.end`, both synchronously, because a queued message starts the next turn right after `run.end`; only the
-  final text is read 150 ms later, cut at the next user message. Untagged children of the Harness orchestrator are
+  final text is read 150 ms later, cut at the next user message. Untagged children of the Harness Workspace Master are
   unchanged.
   *Since 5.9:* the report moved to the core (`apps/engine/src/coordination.ts`, `CoordinatorReports`) so every
-  orchestrator gets it, tagged child or not: an orchestrator hears every turn of a session it launched and the one
-  turn it asked for with `message_session` (tracked exactly, not inferred from `from: 'orchestrator'`). The feature
+  Workspace Master gets it, tagged child or not: a Workspace Master hears every turn of a session it launched and the one
+  turn it asked for with `message_session` (tracked exactly, not inferred from `from: 'workspace-master'`). The feature
   only adds its part through `SessionHost.addReportContributor` (`reportContribution` in `tools.ts`: "The
   <stage> session", "of change <c>" and the digest), so the text above is unchanged. Core edit beyond §4.1's list:
   that one hook, plus `openspec_run_stage` counting towards the per-request cap of `pi/tools.ts`.
 - **Copilot CLI backend gap.** howlness's custom tools (`start_session`, `ask_user`, `openspec_*`, …) are PI tools;
   the Copilot CLI backend only gets MCP servers from `mcp.json` and no howlness tool server exists yet. So on that
-  backend the orchestrator cannot call the tools: the contributor still adds the instruction (before the first
+  backend the Workspace Master cannot call the tools: the contributor still adds the instruction (before the first
   turn), in a variant that says so and points the user at the panel. Exposing howlness's tools to Copilot sessions
   as an MCP server is future work, not OpenSpec-specific.
 
@@ -475,18 +475,18 @@ default templates, the template variables and the skills that can run a stage. Q
 > one), a folded **Files** row of chips, and the Tasks bar (opens tasks.md). What belongs to the whole store moved
 > to page tabs: **OpenSpec artifacts** (specs, validation, settings, memory) and **Retro** (the change's questions,
 > decisions and corrections). The scope header carries an `OpenSpec · <step> x/y` tag and the store version.
-> `OpenSpecPanel`, `ChangeSessions` and `OrchestratorButton` are gone (the rail groups sessions by change and has
-> the orchestrator card).
+> `OpenSpecPanel`, `ChangeSessions` and `WorkspaceMasterButton` are gone (the rail groups sessions by change and has
+> the Workspace Master card).
 >
 > **Change selector moved to the rail (12 December 2026, user-directed):** the column lost its change dropdown and its
 > **+ New change** button (and `NewChangeDialog`). The folder's card in the Workspaces rail has a **Change** row
 > (`ChangePicker.svelte`, helpers in `changePick.ts`): open changes, then archived ones, then a pinned **+ New change…**
-> that opens the workspace orchestrator with "Create a new OpenSpec change: " in its composer. The rail shows only the
+> that opens the Workspace Master with "Create a new OpenSpec change: " in its composer. The rail shows only the
 > picked change's group (plus any group that needs the user, and "Other"); the other changes' sessions keep running.
-> The orchestrator card is one compact row. Changes are created by talking to the orchestrator: the engine tool
+> The Workspace Master card is one compact row. Changes are created by talking to the Workspace Master: the engine tool
 > `openspec_new_change` (`features/openspec/tools.ts`, `StageRunner.createChange`) creates the folder (id
-> `<jira-key>-<slug>` when the orchestrator passes a key it looked up, else a slug of the description, with a numeric
-> suffix when taken) and the change's orchestrator, starts no stage, and the rail then shows the new change. The route
+> `<jira-key>-<slug>` when the Workspace Master passes a key it looked up, else a slug of the description, with a numeric
+> suffix when taken) and the change's Workspace Master, starts no stage, and the rail then shows the new change. The route
 > `POST /changes` is unchanged. Not built yet: a per-change branch and worktree in the store repo, "Start Propose now",
 > "Move to a branch" and cleanup after Archive.
 > **Tidied (10 December 2026, user-directed):** the Code row is grouped **per repo** (`ChangeRepos`, with
@@ -539,7 +539,7 @@ the scope explicitly (the tab's client is not needed outside the tab).
 Mount points for Phase 3: `ChangeProgress` takes `{ scopeId, change, detail?, compact?, after? }`: without `detail`
 it loads and refreshes its own data (`ChangeWatch`), and `after(detail)` renders below it. `OpenSpecPanel` takes
 `{ scopeId, extras? }` and passes `extras` to `after`, so the Checks strip goes there. The rail grouping by change
-with orchestrator cards, the Checks strip (stale/fresh) and the orchestrator header are Phase 3. One more core edit
+with Workspace Master cards, the Checks strip (stale/fresh) and the Workspace Master header are Phase 3. One more core edit
 than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when `scope.openspec` is set.
 
 *As built (Phase 3), the Sessions tab in OpenSpec mode:*
@@ -548,13 +548,13 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   archived? }` and `lead` is a Svelte component rendered first in the group (`describe` and `archived`: 4.16). `ScopeRail.svelte` asks the groupers per scope (first
   non-null wins), renders collapsible group headers, and falls back to the flat list; it imports nothing from the
   feature. `main.ts` calls `registerOpenSpecRail()` once (`lib/openspec/rail.svelte.ts`). In an OpenSpec scope the
-  groups are the active changes (newest first; up to five without sessions still show, so their orchestrator card
+  groups are the active changes (newest first; up to five without sessions still show, so their Workspace Master card
   can start one), then changes that only have sessions (archived, "not active"), then **Other** for untagged
   sessions. Each header shows the change, its step label and task progress, and a running/needs dot; the
-  orchestrator card is MAI's (4.16): "Whole change" and what it does ("Orchestrating… Code review"), or "Not started". The change list comes
+  Workspace Master card is MAI's (4.16): "Whole change" and what it does ("Orchestrating… Code review"), or "Not started". The change list comes
   from the overview route, refreshed on `openspec.changed`.
-- **Panel (3.7):** after `ChangeProgress` the panel shows the Checks strip (the orchestrator button that sat here
-  moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its orchestrator button and gets the strip too.
+- **Panel (3.7):** after `ChangeProgress` the panel shows the Checks strip (the Workspace Master button that sat here
+  moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its Workspace Master button and gets the strip too.
 - **Checks (3.8, `checks.ts`).** A stage is a check when its definition has `check: true` (E2E Validation, Code review,
   Code quality today), so Phase 4 custom check stages join by setting the flag; `actionEnabled`/`actionWaitText` treat any check
   stage like the built-in ones. E2E Validation is its own row before the merged pair: it validates the change end to end
@@ -584,9 +584,9 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   change without anything under `openspec/` moving. Phase 4.1 adds target repos as more `CodeChange` sources
   through `RunnerDeps.codeChanges`.
 - **Chat header (3.9):** `ChatView` got a generic `head` snippet prop (rendered under the chips; the second extra
-  core UI edit). In an OpenSpec scope `ScopePage` passes `SessionOpenSpec`: an orchestrator shows "Orchestrating
+  core UI edit). In an OpenSpec scope `ScopePage` passes `SessionOpenSpec`: a Workspace Master shows "Orchestrating
   <change> · waiting for <stage sessions it started that run or wait for the user>" as links, plus other stages of
-  the change that run; a stage session shows its change, stage and "started by the orchestrator".
+  the change that run; a stage session shows its change, stage and "started by the Workspace Master".
 - **Verified** with Playwright against `dev:fake` and the e2e suite (browser only). The Tauri window was not checked:
   other howlness processes were running on this machine, and only one window may run at a time.
 
@@ -646,10 +646,10 @@ pieces for deeper browsing (a `log` tab, the version tag, the custom-stage edito
   question's text (exact, then substring), or omitted (the session's newest answered question); with no match the
   decision stands on its own (listed as its own row). MAI's `noticed_by: copilot` became `agent` (`copilot` is still
   accepted). MAI's `delegated` ("Copilot decided") has no howlness equivalent and was not ported.
-- Grouping: by the step of the session's stage (custom stages included); a session of no stage (the orchestrator)
+- Grouping: by the step of the session's stage (custom stages included); a session of no stage (the Workspace Master)
   counts for the change's current step. `GET /changes/:change/log` → `ChangeLog` with per-step `markdown`
   (`questionsMarkdown`) and `correctionsMarkdown` (`CORRECTION_CATEGORY_LABELS`). The `openspec_status` digest and
-  the orchestrator's child reports now carry "Questions and decisions" and "Corrections" lines (deferred in Phase 3).
+  the Workspace Master's child reports now carry "Questions and decisions" and "Corrections" lines (deferred in Phase 3).
 
 **4.6 Human summary.** A `Summary` stage (`summary.ts`, step Propose, extra, 📝, needs the proposal) runs the new
 builtin skill `openspec-human-summary` (MAI's, Figma removed; text in `builtin.ts`, since core cannot import the
@@ -665,7 +665,7 @@ line endings ignored) and asks the agent to end the file with `<!-- sources: <ha
 says `exists`/`stale` (a missing marker counts as stale). The panel shows a `summary` chip (amber "out of date").
 
 **4.7 Cost per step.** `creditsByStep` on `costUsd` (`cost.ts`); a session counts for its stage's step, the
-orchestrator for `other`, and **subagents count for their tagged ancestor** (Apply's `developer` subagents are most of
+Workspace Master for `other`, and **subagents count for their tagged ancestor** (Apply's `developer` subagents are most of
 the spend; MAI's credits were per Copilot session). Archived sessions count. `ChangeDetail.cost`; the step bar shows
 each step's cost and the panel title the total.
 
@@ -800,7 +800,7 @@ overview and the change in a loop (hundreds of requests a second while the tab w
 the scope id (`untrack`).
 
 **UI:** the Repos row sits in the Sessions-tab OpenSpec panel (and the tab's change detail) right after the
-orchestrator button, before the Checks strip: the change's branch, the store's PR chip (when the store is not a
+Workspace Master button, before the Checks strip: the change's branch, the store's PR chip (when the store is not a
 target itself), one line per repo ("this folder" for the store) with branch or checkout warnings such as
 "no branch", "no worktree yet", or "not in howlness", its PR chip and Add, and **Prepare N worktrees**.
 The expected branch has no status text. Uncommitted files show a dot icon with the count in its tooltip and
@@ -861,7 +861,7 @@ New code is in new files (engine: `memory.ts`, `shipped.ts`, `parityRoutes.ts`, 
 **5.6 Notifications and badges.** Checked: desktop notifications (`store.svelte.ts` → `notify`) already fired for
 tagged sessions on questions, approvals and finished turns, and the rail's change groups already showed a needs dot.
 Added: `notifyTitle` gives tagged sessions "howlness — harden-auth · Review needs you" / "… · Review finished"
-("Orchestrator" for a change's orchestrator; untagged sessions keep the generic titles), and the panel's change picker
+("Workspace Master" for a change's Workspace Master; untagged sessions keep the generic titles), and the panel's change picker
 shows a **needs you** badge next to the picked change, marks the other changes' options, and lists the other changes
 that need you as buttons that pick them (`needsByChange`, the `liveState` rule).
 
@@ -952,7 +952,7 @@ detail): Code reviews, PR comments, then Local env.
   servers screen has a Presets row with Install and an "on request" badge.
 - **Who gets it:** a custom or shipped stage may list `mcp` (`CustomStage.mcp`, validated names, at most 5); the
   runner passes it to `create`. K8s env lists `kubernetes`; nothing else does, and no session gets it globally.
-- **Gaps:** `start_session` does not pass `mcp` (an orchestrator's children get their preset's list only); clicking
+- **Gaps:** `start_session` does not pass `mcp` (a Workspace Master's children get their preset's list only); clicking
   Install again overwrites a hand-edited `kubernetes` entry; the exact MCP tool names the Copilot CLI reports are
   inferred, not observed.
 
@@ -1006,10 +1006,10 @@ behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out a
   confirmations of the rail say so in an OpenSpec folder.
 - **Earlier sessions are archived by the panel** (MAI replaced its Earlier view with auto-archive plus an Archived
   view). `earlierSessions` (`lib/openspec/earlier.ts`, MAI's `splitSessions`) picks the finished sessions of a change
-  that no longer belong to the conversation: with the change's orchestrator, everything it did not start or message
+  that no longer belong to the conversation: with the change's Workspace Master, everything it did not start or message
   since the user's last request; without one, sessions older than a day or superseded by a newer session of the same
   stage. Never picked: sessions that work, wait for the user, failed or were interrupted, the open one, ones that never
-  ran a turn, orchestrators, sub-agents, temporary and untagged sessions. `archiveEarlier` runs from an `$effect` of
+  ran a turn, Workspace Masters, sub-agents, temporary and untagged sessions. `archiveEarlier` runs from an `$effect` of
   `ScopePage` (every tab of an OpenSpec folder, since 4.15; the panel ran it before), asks once per session and
   never removes a worktree. They are listed under their change's own Archived fold in the rail (4.15); **Restore also
   opens the session** (it is opened first, then unarchived), otherwise the next pass would put it straight back.
@@ -1037,9 +1037,9 @@ behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out a
   value only if that config revision and rollout are still its own. A timeout or unknown result is not a reason to
   roll back. The panel reports config and rollout separately; readiness does not verify runtime requests.
 - **The environment for agents** (`localEnvText`): `env-routes.ts` keeps the last text per change; a tagged session gets
-  it with its prompt (a snapshot, `envGuidance`), `openspec_status` and the orchestrator's child-finished reports carry a
+  it with its prompt (a snapshot, `envGuidance`), `openspec_status` and the Workspace Master's child-finished reports carry a
   fresh one in the digest (probe given up after 4 s, 1200 characters). Nothing is told until an env.json exists.
-- **Next steps:** tagged sessions and the orchestrator are told to offer "Local env" once runnable code exists and before
+- **Next steps:** tagged sessions and the Workspace Master are told to offer "Local env" once runnable code exists and before
   any commit, push or pull request.
 - **UI:** the section has MAI's two tabs, **Local** and **K8s env** (a dot per tab, a spinner while a K8s env
   session works), the Find deployment / Read cluster / Link services buttons, target review and one-click Link/Unlink, and
@@ -1062,7 +1062,7 @@ A browser walk and a feature-by-feature comparison, run before MAI's OpenSpec wo
   hidden for archived changes, like Local env. (3) The OpenSpec tab's toolbar clipped its reload button in the 270 px
   list column: the row wraps. (4) A MAI feature that was missing: **Clear** in the chat menu. *Clear view* hides the
   conversation up to now (kept per session in the browser; a waiting question or approval stays) and *Clear and forget*
-  removes the session and opens a new draft, or, for a change's orchestrator, a new orchestrator that starts from the
+  removes the session and opens a new draft, or, for a change's Workspace Master, a new Workspace Master that starts from the
   current state of the change; its cost stays in the change.
 - **Accepted differences from MAI** (all by design, see §2.2 and PLAN.md §1): Jira auto-propose and the PBI/specs-repo
   set-up (`AutoProposeSettings`, `PbiSetup`, `ProposeSetup`; a change is found on disk, not through a PBI), Figma
@@ -1083,7 +1083,7 @@ and visuals. MAI's `ws-*` styles were already in `theme/workspace.css`, so the S
 | Identity | Every Apply session had a stored title | Stage sessions keep their ID and structured stage/change, with no stored or editable title. The rail and chat show the stage tag; search, links and notifications use a derived `Stage · change` label. Separate runs keep their own history, status and timestamps. |
 | Order | Newest first | Needs you, running, failed, idle; newest first inside each (`byAttention`) |
 | Job stages | A full row | One line for Open PR, E2E Validation, Code review, Code quality, SonarQube and Local env; the line under the name only while one needs you or failed |
-| Orchestrator | A small dashed button ("Start orchestrator") per change, and a second one in the panel | MAI's **Orchestrator** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the orchestrator** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |
+| Workspace Master | A small dashed button ("Start Workspace Master") per change, and a second one in the panel | MAI's **Workspace Master** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the Workspace Master** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |
 | Earlier sessions | Archived only while the panel was mounted, and listed together in one Archived fold of the folder | `archiveEarlier` runs from `ScopePage` (every tab of the folder); each change has **its own Archived · N** fold (Restore, Delete all…) and the empty list says "Nothing pending. N sessions are archived." A session that never ended a turn is also put away after a day |
 | Restore | Unarchived, then opened: the folder put it straight back as an earlier session | Opened first, then unarchived |
 | Step rail | A three-segment bar plus every stage button of every step in one grid (Code review and Code quality twice, again in Checks) | MAI's step rail: ✓ / number / spinner / "?" marker, name and a line (done, `96/97 tasks`, ready to archive), the step's cost, **Open / Answer** while a session works on it, and a **⋯ menu with the other actions of that step** (hint: again, working, why it waits); **one Next: … button** under it; the review gate is one "🔒 Apply is locked" row. Checks keep their own section and are left out of the menus (Local env and K8s env stay in the Apply menu: the section for them only shows once env.json exists); Quick archive moved into the Archive menu (`StepMenu`, `steps.ts`) |
@@ -1146,7 +1146,7 @@ and the feature now only contributes it.
 | Stage prompts/skills settings | 2 | |
 | Sessions per change/stage | 2 | |
 | Follow-up prompts | 2 | |
-| Orchestrator + run_stage | 3 | Mostly existing infrastructure |
+| Workspace Master + run_stage | 3 | Mostly existing infrastructure |
 | Open PR stage | 4 | Needs a builtin PR-description skill |
 | Code checks staleness (`actionRunState`) | 4 | |
 | Target repos / worktrees per change | 4 | Explicit per-store setup and per-change picks since 14 December 2026 (4.11) |

@@ -91,7 +91,7 @@ export function normalizeNextSteps(
       return;
     }
     if (options.refuseNewSession && parsed.action.kind === 'start_session') {
-      errors.push(`${at}: starting a new session is for orchestrators; do the work in this session and offer a step that runs here (send_prompt, run_check, …)`);
+      errors.push(`${at}: starting a new session is for Workspace Masters; do the work in this session and offer a step that runs here (send_prompt, run_check, …)`);
       return;
     }
     const refused = openSpecRefusal(parsed.action, options.openspec);

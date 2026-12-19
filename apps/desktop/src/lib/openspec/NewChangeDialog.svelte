@@ -12,8 +12,8 @@ import { jiraKeyFromInput } from './changePick';
 
 /**
  * "New change…" asks for the PBI first when a Jira site is configured. Typing a Jira ID or pasting its link looks the
- * PBI up (the title and acceptance criteria show before anything starts); confirming hands the orchestrator a prompt
- * with the issue URL. Without a Jira setting the button keeps opening the orchestrator with the plain prompt.
+ * PBI up (the title and acceptance criteria show before anything starts); confirming hands the Workspace Master a prompt
+ * with the issue URL. Without a Jira setting the button keeps opening the Workspace Master with the plain prompt.
  */
 let { baseUrl, onClose, onConfirm }: {
   baseUrl: string;

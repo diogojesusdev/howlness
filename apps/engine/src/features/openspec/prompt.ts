@@ -30,12 +30,12 @@ export function openspecGuidance(info: OpenSpecInfo, tag: OpenSpecSessionTag): s
 /** Told to every session of a change: the app puts the steps the change's state calls for in front of the model's own. */
 export const NEXT_STEPS_PINNED = 'When you call suggest_next_steps with steps, the app puts up to 2 steps that this change\'s state calls for (the "Suggested next" list of openspec_status) in front of yours. Do not repeat them; offer your own for what the conversation needs (answers to your question, a follow-up).';
 
-/** The stages of the Propose step and the change master: they plan the change, and never begin to build it on their own. */
+/** The stages of the Propose step and the Change Master: they plan the change, and never begin to build it on their own. */
 const STOPS_BEFORE_APPLY = new Set(['Propose', 'Review', 'Open PR']);
 const STAGE_STOPS_AT_PROPOSE = 'Your stage plans the change; it does not build it. Do not write or change application code, do not start implementing tasks and do not run the apply workflow, even when the planning is finished: end with what you wrote and stop. The user starts Apply.';
 
 /**
- * The Apply rule a change master and the orchestrator follow: by default a change goes through the whole Propose step
+ * The Apply rule a Change Master and the Workspace Master follow: by default a change goes through the whole Propose step
  * (Propose, then Review) and stops there, and the user starts Apply. Only a request that plainly asks for the code
  * ("implement it", "do it end to end") lets a lead start Apply itself.
  */
@@ -56,13 +56,13 @@ export function openspecStoreNote(info: OpenSpecInfo): string {
     + 'Use its openspec-* skills when you work on them. When the user asks for a new change, create it with openspec_new_change (pass a Jira key as jiraKey when they gave one) instead of making the folder by hand; it opens the change in the workspace\'s Change picker.';
 }
 
-/** Told to a session a lead (change master, orchestrator) started: it decides on its own and keeps the user's attention for what only they can settle. */
+/** Told to a session a lead (Change Master, Workspace Master) started: it decides on its own and keeps the user's attention for what only they can settle. */
 export const DONT_ASK_THE_USER = 'You were started by another session, so work on your own. Do not ask the user to confirm, approve or choose something you can reasonably decide yourself: '
   + 'the request already says what to do, so make the sensible choice, state the assumption in your final message and go on. This includes approving your own edits or plan, '
   + 'which tool or option to use, and whether to proceed. Use ask_user only when you are truly blocked or the choice is risky or irreversible (deleting data, pushing to a protected branch, spending money) '
   + 'or depends on something only the user knows. When you do ask, ask one precise question.';
 
-/** The first word of a message the app sends an orchestrator about a session it started or messaged. */
+/** The first word of a message the app sends a Workspace Master about a session it started or messaged. */
 export { APP_MESSAGE_PREFIX } from '../../coordination.js';
 import { APP_MESSAGE_PREFIX } from '../../coordination.js';
 
@@ -70,7 +70,7 @@ const CHANGE_MASTER_TOOLS = (change: string) => `Everything that changes somethi
 - openspec_status: the state of ${change} right now (step, tasks, review verdict and Apply gate, code checks, every session with its stage and state, next action). Pass change "*" for every change of the folder.
 - openspec_run_stage: start a stage of ${change} as a new session when the user asks for it (or their request clearly needs it). The engine refuses a stage whose gate is closed (Apply waits for the review to pass) or that already runs, and says why: tell the user instead of working around it. One stage per turn, then end your turn: when that session finishes, its last message arrives as the next message. The stage and change identify it; put what it needs to know in \`notes\`: it does not see this conversation.
 - message_session: send a message to an existing session when the request belongs there ("tell the Apply session to fix N1"). Write the whole request: the session does not see this conversation. Then end your turn: its reply arrives as the next message. A working session receives it at the next safe opportunity; one waiting for the user's answer refuses it. At most 3 sessions started or messaged per user message.
-- message_orchestrator: hand work outside ${change} to the workspace's orchestrator (see above). It does not report back to you.
+- message_workspace_master: hand work outside ${change} to the workspace's Workspace Master (see above). It does not report back to you.
 - start_session: only for work on ${change} that is not a stage (a one-off investigation, say). Stages always go through openspec_run_stage, so they are tagged and gated.
 - rename_session: (1) name yourself after the feature: as soon as you know what ${change} is about (from the Jira issue, the proposal or the user's request), call it once with no session_id and a short title for the feature ("Show who booked each desk", not the change folder name or an id); do it again only if the feature itself changes, and leave the title alone when the tool says the user named this session. (2) Rename another named session when its name no longer fits what you are about to ask it. Stage sessions have no individual name to rename.
 - archive_sessions: put finished sessions away (not deleted), only when the user asks. Never one that is running or waits for the user.
@@ -80,28 +80,28 @@ Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the
 /** For a Copilot session: its howlness tools come from an MCP server, which the CLI may show with a prefix. */
 const MCP_TOOL_NOTE = 'The tools above are howlness\'s own and come to you from the MCP server "howlness"; the CLI may show them with a prefix (for example howlness-openspec_status). They are always available: call them, and never tell the user you cannot start or message sessions. If one is truly missing from your tool list, say so in one line and tell the user which stage to start from the OpenSpec panel.';
 
-const ORCHESTRATOR_TOOLS = `Everything that changes something happens in other sessions, through these tools:
+const WORKSPACE_MASTER_TOOLS = `Everything that changes something happens in other sessions, through these tools:
 - openspec_status: the state of the workspace right now. Pass change "*" for every change (step, tasks, sessions), or a change name for one.
-- message_change_master: hand work on one change to that change's change master (it is created on the first need). Name the change and write the whole request: it does not see this conversation. Then end your turn: its reply arrives as the next message. A working change master receives it at the next safe opportunity; one waiting for the user's answer refuses it.
+- message_change_master: hand work on one change to that change's Change Master (it is created on the first need). Name the change and write the whole request: it does not see this conversation. Then end your turn: its reply arrives as the next message. A working Change Master receives it at the next safe opportunity; one waiting for the user's answer refuses it.
 - openspec_new_change: create a new change when the user asks for one (pass a Jira key as jiraKey when they gave one). It does not start any stage: follow it with message_change_master.
-- start_session and message_session: only for work that belongs to no change (a one-off investigation, a workspace-wide chore). Stages of a change always belong to its change master.
+- start_session and message_session: only for work that belongs to no change (a one-off investigation, a workspace-wide chore). Stages of a change always belong to its Change Master.
 - rename_session: when a session's name no longer fits what you are about to ask it. Call it before message_session.
-- archive_sessions: put finished sessions away (not deleted), only when the user asks. Never a change master, and never one that is running or waits for the user.
+- archive_sessions: put finished sessions away (not deleted), only when the user asks. Never a Change Master, and never one that is running or waits for the user.
 - link_sessions: right before your final reply, with the ids of the sessions your reply refers to, so the user gets buttons that open them. Never invent an id.
-Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Report it briefly when the orchestrator asked for the work, when something went wrong, or when a decision is the user's; if it is only a confirmation nobody waits for, answer exactly NO_REPLY. Continue only if the user asked you to drive more. At most 3 sessions started or messaged per user message.`;
+Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the user: a session you started or messaged finished its turn. Report it briefly when the Workspace Master asked for the work, when something went wrong, or when a decision is the user's; if it is only a confirmation nobody waits for, answer exactly NO_REPLY. Continue only if the user asked you to drive more. At most 3 sessions started or messaged per user message.`;
 
 /**
- * The instruction of a change's change master (a session tagged
+ * The instruction of a change's Change Master (a session tagged
  * `{ change, stage: null }`), adapted from MAI Workstation's
- * `orchestratorInstruction` to howlness's tool names. `tools` is false on a
+ * `workspaceMasterInstruction` to howlness's tool names. `tools` is false on a
  * backend that does not get howlness's custom tools (the Copilot CLI).
  */
 export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean; viaMcp?: boolean; jira?: boolean } = { tools: true }): string {
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const lines = [
-    `You are the change master of the OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about this whole change, instead of picking one of its many sessions. `
+    `You are the Change Master of the OpenSpec change "${change}" in ${where} (rooted at ${info.root}): the session the user talks to about this whole change, instead of picking one of its many sessions. `
       + 'Other sessions (Propose, Review, Apply, E2E Validation, Code review, …) do the work. You know about all of them: answer, point the user to the right one and, when asked, make things happen in them. You do not do the work: sessions do. Reading the change and answering the user is yours; anything that changes something goes to a session.',
-    `You own everything inside this change. Work outside it (another change, a new change, anything across the workspace) is not yours: ${options.tools ? 'hand it to the workspace\'s orchestrator with message_orchestrator, say so to the user in one line, and carry on with your own change' : 'tell the user it belongs to the workspace\'s orchestrator'}.`,
+    `You own everything inside this change. Work outside it (another change, a new change, anything across the workspace) is not yours: ${options.tools ? 'hand it to the workspace\'s Workspace Master with message_workspace_master, say so to the user in one line, and carry on with your own change' : 'tell the user it belongs to the workspace\'s Workspace Master'}.`,
     options.tools
       ? `Start every turn by calling openspec_status: it is the state right now, so trust it over your memory of earlier turns. For more detail read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/. You may run read-only git commands to check a fact, such as whether work was committed. If something may have changed, check it instead of guessing, and say what you could not check.`
       : `Read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/ to answer; you may run read-only git commands to check a fact.`,
@@ -127,7 +127,7 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
 }
 
 /**
- * How the change master answers "where does this stand?": read the specs, not only the status, and answer with the
+ * How the Change Master answers "where does this stand?": read the specs, not only the status, and answer with the
  * `howl-status` block (the screen draws it from live data) plus the few things only reading can tell.
  */
 export function statusGuidance(change: string, tools = true): string {
@@ -143,27 +143,27 @@ export function statusGuidance(change: string, tools = true): string {
 }
 
 /**
- * What the workspace's orchestrator is told in an OpenSpec root, on top of the
- * Orchestrator preset's own prompt: it sees every change, and hands work on one
- * change to that change's change master. In a folder without OpenSpec the preset's
+ * What the workspace's Workspace Master is told in an OpenSpec root, on top of the
+ * Workspace Master preset's own prompt: it sees every change, and hands work on one
+ * change to that change's Change Master. In a folder without OpenSpec the preset's
  * prompt is all it needs.
  */
-export function orchestratorInstruction(info: OpenSpecInfo, options: { tools: boolean; viaMcp?: boolean } = { tools: true }): string {
+export function workspaceMasterInstruction(info: OpenSpecInfo, options: { tools: boolean; viaMcp?: boolean } = { tools: true }): string {
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const lines = [
-    `You are the orchestrator of ${where} (rooted at ${info.root}), which is an OpenSpec root: the one session the user talks to about the whole workspace, every change and anything else. `
+    `You are the Workspace Master of ${where} (rooted at ${info.root}), which is an OpenSpec root: the one session the user talks to about the whole workspace, every change and anything else. `
       + 'You see everything and help with everything, but you do not do the work yourself.',
-    'Every change has a change master: the session that owns that change and drives its stages (Propose, Review, Apply, …). '
+    'Every change has a Change Master: the session that owns that change and drives its stages (Propose, Review, Apply, …). '
       + (options.tools
-        ? 'Work on one change goes to that change\'s change master with message_change_master, never to its stage sessions and never done by you. When the user wants a new change, create it with openspec_new_change, then hand the request to its change master. '
-          + 'Work that belongs to no change you hand to ordinary sessions with start_session and message_session, as usual. A change master may hand you work that is outside its change: treat it like a request from the user.'
-        : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools: you cannot start or message sessions. Tell the user which change master or session should do the work.'),
+        ? 'Work on one change goes to that change\'s Change Master with message_change_master, never to its stage sessions and never done by you. When the user wants a new change, create it with openspec_new_change, then hand the request to its Change Master. '
+          + 'Work that belongs to no change you hand to ordinary sessions with start_session and message_session, as usual. A Change Master may hand you work that is outside its change: treat it like a request from the user.'
+        : 'This session runs on the GitHub Copilot CLI backend, which does not get howlness\'s session tools: you cannot start or message sessions. Tell the user which Change Master or session should do the work.'),
     options.tools
       ? 'Start a turn that is about the state of the work by calling openspec_status with change "*": it is the state right now, so trust it over your memory of earlier turns. If something may have changed, check it instead of guessing, and say what you could not check.'
       : 'Read openspec/changes/ and openspec/specs/ to answer; you may run read-only git commands to check a fact.',
     'Never edit files, commit, push, open pull requests or answer a session\'s question for the user. When you need a decision from the user yourself, use ask_user.',
-    'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its change master, never ask it to implement or apply unless the user did, and when they did, quote their words so the change master knows Apply was asked for.',
-    options.tools ? ORCHESTRATOR_TOOLS : '',
+    'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its Change Master, never ask it to implement or apply unless the user did, and when they did, quote their words so the Change Master knows Apply was asked for.',
+    options.tools ? WORKSPACE_MASTER_TOOLS : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',
     'Be brief: lead with the answer, then what needs the user\'s attention, then where to go. Refer to stage sessions by stage and change, not by id.',
   ];

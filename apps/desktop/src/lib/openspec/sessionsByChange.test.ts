@@ -16,9 +16,9 @@ function split(all: SessionSummary[]) {
 }
 
 describe('sessionsByChange, hook runs', () => {
-  const master = session('master', { kind: 'orchestrator', openspec: { change: 'sprint-1', stage: null } });
+  const master = session('master', { kind: 'workspace-master', openspec: { change: 'sprint-1', stage: null } });
 
-  it('draws the hook run of a change master in that change, not in Other', () => {
+  it('draws the hook run of a Change Master in that change, not in Other', () => {
     expect(split([master, hookRun('run', 'master')])).toEqual({ byChange: { 'sprint-1': ['run'] }, other: [] });
   });
 

@@ -93,8 +93,8 @@ export interface RecoveryTarget {
 export type RecoveryAction = 'retry' | 'resume';
 
 /**
- * Why a lead may not retry (an `error` session) or resume (an `interrupted` one) a session, or null. Only an orchestrator
- * or change master may, only for sessions it launched or watches, and only `cap` times before the user has to decide.
+ * Why a lead may not retry (an `error` session) or resume (an `interrupted` one) a session, or null. Only a Workspace Master
+ * or Change Master may, only for sessions it launched or watches, and only `cap` times before the user has to decide.
  */
 export function recoveryRefusal(
   by: { id: string; lead: boolean },
@@ -102,7 +102,7 @@ export function recoveryRefusal(
   action: RecoveryAction,
   cap: number,
 ): string | null {
-  if (!by.lead) return 'only the orchestrator and the change masters can recover other sessions.';
+  if (!by.lead) return 'only the Workspace Master and the Change Masters can recover other sessions.';
   if (!target) return 'there is no session with this id.';
   if (target.id === by.id) return 'a session cannot recover itself.';
   if (target.archivedAt) return 'that session is archived.';

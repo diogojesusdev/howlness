@@ -180,8 +180,8 @@ class Store {
   scopeView = $state<Tab>('sessions');
   /**
    * Counts the views the user picked from the scope's tab row, and remembers the last one. Opening a workspace from the
-   * rail shows its Sessions view once the engine has made (or found) its orchestrator; a view picked while that was
-   * happening is newer than the click, so it wins. See `#openOrchestrator`.
+   * rail shows its Sessions view once the engine has made (or found) its Workspace Master; a view picked while that was
+   * happening is newer than the click, so it wins. See `#openWorkspaceMaster`.
    */
   #viewPicked = 0;
   #viewPickedTab: Tab = 'sessions';
@@ -1238,46 +1238,46 @@ class Store {
   }
 
   get workSessions(): SessionSummary[] {
-    return this.scopeSessions.filter((session) => !session.archivedAt && session.kind !== 'orchestrator' && session.kind !== 'temporary' && !session.parentId);
+    return this.scopeSessions.filter((session) => !session.archivedAt && session.kind !== 'workspace-master' && session.kind !== 'temporary' && !session.parentId);
   }
 
   get archivedSessions(): SessionSummary[] {
     return this.scopeSessions.filter((session) => !!session.archivedAt);
   }
 
-  get orchestrator(): SessionSummary | null {
-    return this.scopeSessions.find((session) => leadRole(session) === 'orchestrator' && !session.archivedAt) ?? null;
+  get workspaceMaster(): SessionSummary | null {
+    return this.scopeSessions.find((session) => leadRole(session) === 'workspace-master' && !session.archivedAt) ?? null;
   }
 
   /**
-   * The workspace's orchestrator, started when it has none (it is one per workspace, so this never
+   * The workspace's Workspace Master, started when it has none (it is one per workspace, so this never
    * adds a second), selected in the Sessions tab. Returns the session, which `prefillComposer` can then fill.
    */
-  async openOrchestrator(scopeId: string): Promise<SessionSummary> {
+  async openWorkspaceMaster(scopeId: string): Promise<SessionSummary> {
     this.#railWorkspaceRequest = null;
-    return this.#openOrchestrator(scopeId);
+    return this.#openWorkspaceMaster(scopeId);
   }
 
-  async #openOrchestrator(scopeId: string, railRequest?: { id: string }): Promise<SessionSummary> {
+  async #openWorkspaceMaster(scopeId: string, railRequest?: { id: string }): Promise<SessionSummary> {
     const since = this.navEpoch;
     const viewsPicked = this.#viewPicked;
     const open = async (session: SessionSummary) => {
       if (!railRequest || this.#railWorkspaceRequest === railRequest) {
         await this.openSession(scopeId, session.id, railRequest ? 'keep' : 'expand', since);
         // Opening a row shows its workspace in the Sessions view. A workspace opened for the first time asks the engine
-        // for an orchestrator, and a view picked while that request was out is newer than the click that opened the
+        // for a Workspace Master, and a view picked while that request was out is newer than the click that opened the
         // row: a late arrival never moves the user, so that view is put back.
         if (railRequest && this.#viewPicked !== viewsPicked && this.scopeId === scopeId) this.scopeView = this.#viewPickedTab;
       }
     };
-    // The POST is only get-or-create. A known orchestrator opens without invalidating cached reads.
+    // The POST is only get-or-create. A known Workspace Master opens without invalidating cached reads.
     const known = (this.app?.sessions ?? []).find((session) =>
-      session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'orchestrator');
+      session.scopeId === scopeId && !session.archivedAt && leadRole(session) === 'workspace-master');
     if (known) {
       await open(known);
       return known;
     }
-    const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/orchestrator`, {});
+    const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/workspace-master`, {});
     this.upsertSession(session);
     await open(session);
     void this.refreshState();
@@ -1285,7 +1285,7 @@ class Store {
   }
 
   /**
-   * Wipes a lead (orchestrator or change master) for good, which `deleteSession` refuses: the Clear dialog's
+   * Wipes a lead (Workspace Master or Change Master) for good, which `deleteSession` refuses: the Clear dialog's
    * "forget it" choice. A fresh lead is made the next time its row is opened.
    */
   async forgetSession(id: string): Promise<void> {
@@ -1350,7 +1350,7 @@ class Store {
     const request = { id };
     this.#railWorkspaceRequest = request;
     try {
-      await this.#openOrchestrator(id, request);
+      await this.#openWorkspaceMaster(id, request);
     } catch {
       if (this.#railWorkspaceRequest === request) await this.selectScope(id, 'keep');
     } finally {
@@ -2972,7 +2972,7 @@ class Store {
 // One store per page even if the dev server serves this module under several URLs (see sharedInstance).
 export const store = sharedInstance('store', () => new Store());
 
-const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['orchestrator', 'session', 'app', 'internal', 'review', 'resend', 'hook']);
+const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['workspace-master', 'session', 'app', 'internal', 'review', 'resend', 'hook']);
 /** The page's own id for a prompt, so the engine's row can take the place of the one drawn before it answered. */
 function clientMessageId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;

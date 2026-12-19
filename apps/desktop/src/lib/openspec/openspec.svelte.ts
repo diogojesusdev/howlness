@@ -208,7 +208,7 @@ export async function newChange(scopeId: string, description: string, id: string
   return created;
 }
 
-/** The change's change master, started when it has none, selected in the Sessions tab. */
+/** The change's Change Master, started when it has none, selected in the Sessions tab. */
 export async function openChangeMaster(scopeId: string, change: string): Promise<SessionSummary> {
   const since = store.navEpoch;
   const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/change-master`, {});
@@ -216,7 +216,7 @@ export async function openChangeMaster(scopeId: string, change: string): Promise
   return session;
 }
 
-/** The change master of a change among the store's sessions (not archived), or null. */
+/** The Change Master of a change among the store's sessions (not archived), or null. */
 export const changeMasterOf = (scopeId: string, change: string): SessionSummary | null => store.sessionIndex.changeMaster(scopeId, change);
 
 /** A session waiting on a question is still mid-turn for the engine, but it waits on the user. */
@@ -226,9 +226,9 @@ export const liveState = (session: SessionSummary): 'running' | 'needs' | null =
   return session.state === 'running' ? 'running' : null;
 };
 
-/** The sessions a lead (orchestrator or change master) is waiting for: see `waitingFor`. */
-export function orchestratorWaiting(orchestrator: SessionSummary): SessionSummary[] {
-  return waitingFor(orchestrator, store.sessionIndex.all);
+/** The sessions a lead (Workspace Master or Change Master) is waiting for: see `waitingFor`. */
+export function workspaceMasterWaiting(workspaceMaster: SessionSummary): SessionSummary[] {
+  return waitingFor(workspaceMaster, store.sessionIndex.all);
 }
 
 /** Which code checks of a change are fresh, out of date or never ran. */

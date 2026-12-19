@@ -72,7 +72,7 @@ Grouped the way the tab groups them: by when they happen in a session.
 | | `git-branch-changed` | A session's checkout moved to another branch | — |
 | Time | `schedule` | Every N minutes, daily at a time, weekly, or by **Run now** | `every`, `at`, `day` |
 
-Every trigger also takes the common filters: `sessionKinds` (work, review, orchestrator, temporary, sub-agent),
+Every trigger also takes the common filters: `sessionKinds` (work, review, Workspace Master, temporary, sub-agent),
 `agents`, `backends`, and the hook's scope (H7).
 
 ## 3. Actions per trigger

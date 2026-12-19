@@ -59,9 +59,9 @@
   --subagent: #7fb7d9;
   --subagent-text: #a9d3ec;
   --quote-text: #9fbccb;
-  /* The two lead sessions: the workspace orchestrator (purple) and a change's change master (teal). Gold stays for selection. */
-  --lead-orchestrator: #8c7fd1;
-  --lead-orchestrator-text: #b9aef0;
+  /* The two lead sessions: the Workspace Master (purple) and a change's Change Master (teal). Gold stays for selection. */
+  --lead-workspace-master: #8c7fd1;
+  --lead-workspace-master-text: #b9aef0;
   --lead-master: #46b3a3;
   --lead-master-text: #8fd9cb;
   --radius: 0;

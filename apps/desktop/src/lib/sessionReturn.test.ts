@@ -83,8 +83,8 @@ describe('sessionReturn', () => {
     expect(next).toEqual(place('c'));
   });
 
-  it('counts the orchestrator as any other visible session by its activity, and leaves out hidden ones', () => {
-    const orchestrator = session('lead', at(13), { kind: 'orchestrator' });
+  it('counts the Workspace Master as any other visible session by its activity, and leaves out hidden ones', () => {
+    const workspaceMaster = session('lead', at(13), { kind: 'workspace-master' });
     const review = session('review', at(14), { kind: 'review' });
     const child = session('child', at(14), { parentId: 'a' });
     const hook = session('hook', at(14), { hookRun: true });
@@ -93,7 +93,7 @@ describe('sessionReturn', () => {
     const next = sessionReturn({
       history: [],
       removed: ['active'],
-      sessions: [orchestrator, review, child, hook, archived, otherScope, a, b],
+      sessions: [workspaceMaster, review, child, hook, archived, otherScope, a, b],
       scopeId: 's-1',
     });
     expect(next).toEqual(place('lead'));
@@ -119,7 +119,7 @@ describe('sessionReturn', () => {
 
   it('is only shown the sessions a user can be in', () => {
     expect(isVisibleSession(a)).toBe(true);
-    expect(isVisibleSession(session('lead', at(1), { kind: 'orchestrator' }))).toBe(true);
+    expect(isVisibleSession(session('lead', at(1), { kind: 'workspace-master' }))).toBe(true);
     expect(isVisibleSession(session('x', at(1), { archivedAt: at(2) }))).toBe(false);
     expect(isVisibleSession(session('x', at(1), { kind: 'review' }))).toBe(false);
     expect(isVisibleSession(session('x', at(1), { kind: 'temporary' }))).toBe(false);
@@ -142,6 +142,6 @@ describe('store wiring', () => {
     // Archiving one, or several at once, under the same guard.
     expect(store).toMatch(/if \(archived && this\.sessionId === id\) await this\.#returnAfter\(\[id\]\)/);
     expect(store).toMatch(/await this\.refreshState\(\);\n    if \(this\.sessionId && unique\.includes\(this\.sessionId\)\) \{\n      await this\.#returnAfter\(unique\);/);
-    expect(store).not.toContain('this.workSessions[0] ?? this.orchestrator');
+    expect(store).not.toContain('this.workSessions[0] ?? this.Workspace Master');
   });
 });

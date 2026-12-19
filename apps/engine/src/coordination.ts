@@ -1,8 +1,8 @@
 import { isQuietReply, QUIET_REPLY, type EngineEvent, type SessionKind, type SessionSummary, type TimelineItem } from '@howlness/protocol';
 
 /**
- * How sessions coordinate other sessions (the orchestrator tools in
- * pi/tools.ts): MAI Workstation's limits (`askServer.js`, `orchestratorHub.js`)
+ * How sessions coordinate other sessions (the Workspace Master tools in
+ * pi/tools.ts): MAI Workstation's limits (`askServer.js`, `workspaceMasterHub.js`)
  * and the report a coordinator gets when a session it started or messaged ends
  * a turn. Core code: features add to the report through `addContributor`
  * (OpenSpec names the stage and adds the change's digest).
@@ -17,7 +17,7 @@ export const isAppNotification = (text: string): boolean => text.trimStart().sta
 /** Appended to the prompt of a notification turn, not to the text the chat shows. */
 export function notificationRule(role: LeadRole | null): string {
   const asked = role === 'change master'
-    ? 'If the orchestrator asked for this work and the notification completes it, reply with a short report: the orchestrator receives your last message. '
+    ? 'If the Workspace Master asked for this work and the notification completes it, reply with a short report: the Workspace Master receives your last message. '
     : '';
   return `<notification_rule>\nThe message above is an automatic notification. The user did not write it and did not see it as a message. `
     + 'The user talks to you, not to the sessions you started, so what those sessions find reaches them only through you. '
@@ -260,21 +260,21 @@ export function stopRefusal(by: { id: string; scopeId: string }, target: Coordin
   return null;
 }
 
-/** The two lead sessions: one orchestrator per workspace, one change master per OpenSpec change. */
-export type LeadRole = 'orchestrator' | 'change master';
+/** The two lead sessions: one Workspace Master per workspace, one Change Master per OpenSpec change. */
+export type LeadRole = 'workspace-master' | 'change master';
 
-export const LEAD_KEPT = 'The orchestrator and the change masters are always kept: they can be cleared, never deleted or archived';
+export const LEAD_KEPT = 'The Workspace Master and the Change Masters are always kept: they can be cleared, never deleted or archived';
 
-/** What a session leads, or null for an ordinary session. A change master carries the tag of its change and no stage. */
+/** What a session leads, or null for an ordinary session. A Change Master carries the tag of its change and no stage. */
 export function leadRole(session: { kind: SessionKind; openspec?: { change: string; stage: string | null } | null }): LeadRole | null {
-  if (session.kind !== 'orchestrator') return null;
-  if (!session.openspec) return 'orchestrator';
+  if (session.kind !== 'workspace-master') return null;
+  if (!session.openspec) return 'workspace-master';
   return session.openspec.stage ? null : 'change master';
 }
 
 /**
  * Makes sure a lead exists once. Callers that ask at the same time share one
- * creation, so two first messages never make two orchestrators.
+ * creation, so two first messages never make two Workspace Masters.
  */
 export class LeadLocks {
   #pending = new Map<string, Promise<SessionSummary>>();
@@ -299,7 +299,7 @@ export class LeadLocks {
 export function archiveRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
   if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
   if (target.id === by.id) return 'that is this session';
-  if (target.kind === 'orchestrator') return 'it is the orchestrator or a change master, which are always kept';
+  if (target.kind === 'workspace-master') return 'it is the Workspace Master or a Change Master, which are always kept';
   if (target.archivedAt) return 'it is already archived';
   if (target.waitingOn) return target.waitingOnSession ? 'it waits for another session\'s answer' : 'it waits for the user\'s answer';
   if (target.running) return 'it is working right now';
@@ -469,8 +469,8 @@ export interface ReporterDeps {
 
 /**
  * Tells coordinators when a session they started or messaged ends a turn. An
- * orchestrator hears every reportable turn of the sessions it launched. Any session (an
- * orchestrator by default, others when they ask with notify_me or
+ * Workspace Master hears every reportable turn of the sessions it launched. Any session (an
+ * Workspace Master by default, others when they ask with notify_me or
  * watch_session) hears the one next turn it subscribed to, in any scope.
  */
 export class CoordinatorReports {
@@ -520,7 +520,7 @@ export class CoordinatorReports {
     if (!child) return [];
     const out: string[] = [];
     const launcher = child.launchedBy ? this.#deps.record(child.launchedBy) : null;
-    if (launcher && launcher.id !== childId && launcher.kind === 'orchestrator' && !launcher.archivedAt && launcher.scopeId === child.scopeId) out.push(launcher.id);
+    if (launcher && launcher.id !== childId && launcher.kind === 'workspace-master' && !launcher.archivedAt && launcher.scopeId === child.scopeId) out.push(launcher.id);
     for (const id of asked) {
       if (id === childId || out.includes(id)) continue;
       const subscriber = this.#deps.record(id);
@@ -558,7 +558,7 @@ export class CoordinatorReports {
     const targets: string[] = [];
     const child = this.#deps.record(childId);
     const launcher = child?.launchedBy ? this.#deps.record(child.launchedBy) : null;
-    if (launcher && launcher.id !== childId && launcher.kind === 'orchestrator' && !launcher.archivedAt && launcher.scopeId === child?.scopeId) targets.push(launcher.id);
+    if (launcher && launcher.id !== childId && launcher.kind === 'workspace-master' && !launcher.archivedAt && launcher.scopeId === child?.scopeId) targets.push(launcher.id);
     this.#addWatchers(childId, targets);
     this.#notify(childId, targets, 'interrupted', null);
   }
@@ -625,7 +625,7 @@ export function authorOf(item: Extract<TimelineItem, { kind: 'user' }>): string 
   }
   if (item.from === 'app' || item.from === 'internal') return 'howlness';
   if (item.from === 'review') return 'review';
-  if (item.from === 'orchestrator' || item.from === 'session') return 'another session';
+  if (item.from === 'workspace-master' || item.from === 'session') return 'another session';
   return 'user';
 }
 

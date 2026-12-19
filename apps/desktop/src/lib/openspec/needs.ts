@@ -5,7 +5,7 @@ import type { SessionIndex } from '../sessionIndex';
 /**
  * Which changes of a folder have a session that waits for the user (a
  * question or an approval), from the live session list: the change's
- * orchestrator included, archived sessions not. The rule is `liveState`'s
+ * Workspace Master included, archived sessions not. The rule is `liveState`'s
  * (openspec.svelte.ts), kept here without the store so it is unit-tested.
  */
 export function needsYou(session: SessionSummary): boolean {

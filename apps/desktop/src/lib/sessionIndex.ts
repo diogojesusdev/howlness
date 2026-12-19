@@ -1,5 +1,5 @@
 import type { SessionSummary } from '@howlness/protocol';
-import { findChangeMaster, findOrchestrator, launchedSessions, leadBlockRows, subagentActivityBySpawner, type LeadBlockRow, type SubagentActivity } from './orchestration';
+import { findChangeMaster, findWorkspaceMaster, launchedSessions, leadBlockRows, subagentActivityBySpawner, type LeadBlockRow, type SubagentActivity } from './orchestration';
 import { spawnerOf } from './openspec/sessionsByChange';
 import { supersededStageSessions } from './openspec/stageSupersede';
 import { changeOfIn } from './openspec/changeOf';
@@ -34,7 +34,7 @@ export class SessionIndex {
   /** Stage runs a newer run of the same stage replaced (see `supersededStageSessions`). */
   readonly superseded: Set<string>;
 
-  readonly #orchestrators = new Map<string, SessionSummary | null>();
+  readonly #workspaceMasters = new Map<string, SessionSummary | null>();
   readonly #changeMasters = new Map<string, SessionSummary | null>();
   readonly #launched = new Map<string, SessionSummary[]>();
   readonly #blocks = new Map<string, LeadBlockRow[]>();
@@ -73,13 +73,13 @@ export class SessionIndex {
     return id ? this.byId.get(id) ?? null : null;
   }
 
-  /** The workspace's orchestrator among the sessions, or null before it was first used. */
-  orchestrator(scopeId: string): SessionSummary | null {
-    if (!this.#orchestrators.has(scopeId)) this.#orchestrators.set(scopeId, findOrchestrator(this.all, scopeId));
-    return this.#orchestrators.get(scopeId) ?? null;
+  /** The workspace's Workspace Master among the sessions, or null before it was first used. */
+  workspaceMaster(scopeId: string): SessionSummary | null {
+    if (!this.#workspaceMasters.has(scopeId)) this.#workspaceMasters.set(scopeId, findWorkspaceMaster(this.all, scopeId));
+    return this.#workspaceMasters.get(scopeId) ?? null;
   }
 
-  /** The change master of `change` in `scopeId`, or null before it was first used. */
+  /** The Change Master of `change` in `scopeId`, or null before it was first used. */
   changeMaster(scopeId: string, change: string): SessionSummary | null {
     const key = `${scopeId}\n${change}`;
     if (!this.#changeMasters.has(key)) this.#changeMasters.set(key, findChangeMaster(this.all, scopeId, change));

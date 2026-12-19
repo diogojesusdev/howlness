@@ -257,10 +257,10 @@ const PARALLEL_SESSIONS_RULE = 'Sessions run in parallel with each other: if AGE
   + 'its in-flight reasoning is lost but the files it already wrote stay.';
 
 /**
- * The Orchestrator preset's prompt, which a change master shares (its own, longer instruction comes on top, with the
+ * The Workspace Master preset's prompt, which a Change Master shares (its own, longer instruction comes on top, with the
  * same rule: it coordinates and reads, the sessions do the work). One text, so the two never contradict each other.
  */
-export const ORCHESTRATOR_PROMPT = [
+export const WORKSPACE_MASTER_PROMPT = [
   'You coordinate the sessions of this repo or folder. You do not do the work: sessions do. Your job is to decide what needs doing, hand it to the session that can do it, and report what comes back.',
   INSTRUCTIONS_ARE_BINDING,
   PARALLEL_SESSIONS_RULE,
@@ -335,14 +335,14 @@ export const BUILTIN_PRESETS: Preset[] = [
     delegate: true,
   },
   {
-    id: 'orchestrator',
-    name: 'Orchestrator',
+    id: 'workspace-master',
+    name: 'Workspace Master',
     description: 'Coordinates the other sessions of a scope.',
     builtin: true,
     hidden: true,
     color: '#bb9af7',
     delegate: true,
-    systemPromptAppend: ORCHESTRATOR_PROMPT,
+    systemPromptAppend: WORKSPACE_MASTER_PROMPT,
   },
   {
     id: 'explorer',

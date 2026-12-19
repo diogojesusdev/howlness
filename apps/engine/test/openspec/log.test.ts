@@ -134,7 +134,7 @@ describe('buildChangeLog', () => {
     session('rev', 'Review'),
     session('apply', 'Apply'),
     session('sonar', 'SonarQube'),
-    session('orch', null, { kind: 'orchestrator' }),
+    session('orch', null, { kind: 'workspace-master' }),
     session('broken', 'Apply'),
   ];
   const asked: Record<string, Question[]> = {

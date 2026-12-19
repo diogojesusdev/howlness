@@ -21,7 +21,7 @@ tested.
 - **Questions and approvals** — the agent asks with choice cards, and every tool call can be gated (allow once, for the
   session, always, or deny) with deny-by-default rules for dangerous commands and secret paths.
 - **Visible plan** — the goal and todo progress stay above the chat. Expand the bar to see the steps.
-- **Sub-agents and orchestrator** — delegate to child sessions, or let an orchestrator start, message and link the
+- **Sub-agents and Workspace Master** — delegate to child sessions, or let a Workspace Master start, message and link the
   sessions of a workspace.
 - **Personas, skills and MCP servers** — built-in and your own personas (Copilot `.agent.md` agent files) and `SKILL.md` skills (project, personal
   or installed from GitHub), and stdio or HTTP MCP servers in the Copilot `mcpServers` format, with a trust step for a

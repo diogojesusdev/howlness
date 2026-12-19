@@ -97,7 +97,7 @@ describe('next-step rule table', () => {
     expect(list.map((item) => item.label)).toEqual(['Re-run Review', 'Re-verify']);
   });
 
-  it('asks a code-writing stage to fix failing CI and commit, and the change master to delegate', () => {
+  it('asks a code-writing stage to fix failing CI and commit, and the Change Master to delegate', () => {
     const invalidations = [fact('ci', 'stale', { repo: 'api', cause: 'CI fails on #21 in api: unit.' }), fact('push', 'stale', { repo: 'api', cause: 'api: 1 commit not pushed.' })];
     const apply = nextStepCandidates(input({ stage: 'Apply', role: 'stage', invalidations, lastEvent: { kind: 'ci_changed', repo: 'api' } }));
     expect(apply.map((item) => item.label)).toEqual(['Fix CI in api', 'Commit and push']);

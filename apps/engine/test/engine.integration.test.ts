@@ -16,7 +16,7 @@ process.env.HOWLNESS_COPILOT_VERSION = '1.0.115';
 /**
  * The whole engine surface, on one booted engine with the deterministic mock
  * provider: sessions, questions, quotes, cancellation, retry, steering,
- * attachments, sub-agents, the orchestrator and worktrees.
+ * attachments, sub-agents, the Workspace Master and worktrees.
  *
  * One `startEngine` for the file keeps the suite fast: PI's import alone costs
  * several seconds, so every extra boot is expensive.
@@ -28,16 +28,16 @@ async function createSession(prompt: string, extra: Record<string, unknown> = {}
   return harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt, title: prompt.slice(0, 40), ...extra });
 }
 
-/** A workspace of its own: a workspace has one orchestrator, so tests that drive one each need a workspace. */
+/** A workspace of its own: a workspace has one Workspace Master, so tests that drive one each need a workspace. */
 async function createScope(name: string): Promise<string> {
   const dir = path.join(harness.workspace, name);
   fs.mkdirSync(dir, { recursive: true });
   return (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: dir })).id;
 }
 
-/** Opens the workspace's orchestrator and gives it its first message. */
-async function createOrchestrator(prompt: string, scope: string): Promise<{ id: string }> {
-  const { session } = await harness.api<{ session: { id: string } }>('POST', `/api/scopes/${scope}/orchestrator`, {});
+/** Opens the workspace's Workspace Master and gives it its first message. */
+async function createWorkspaceMaster(prompt: string, scope: string): Promise<{ id: string }> {
+  const { session } = await harness.api<{ session: { id: string } }>('POST', `/api/scopes/${scope}/workspace-master`, {});
   await harness.api('POST', `/api/sessions/${session.id}/message`, { text: prompt });
   return session;
 }
@@ -1403,22 +1403,22 @@ describe('engine and chat flows (mock provider)', () => {
     expect(items.some((item) => item.kind === 'subagent')).toBe(true);
   }, 90_000);
 
-  it('lets an orchestrator start a session in its scope', async () => {
-    const orchestrator = await createOrchestrator('[orch] start the work', await createScope('orchestrator-starts'));
+  it('lets a Workspace Master start a session in its scope', async () => {
+    const workspaceMaster = await createWorkspaceMaster('[orch] start the work', await createScope('workspace-master-starts'));
     const child = await harness.waitFor(async () => {
       const state = await harness.api<{ sessions: Array<{ id: string; launchedBy?: string | null }> }>('GET', '/api/state');
-      return state.sessions.find((item) => item.launchedBy === orchestrator.id) ?? null;
+      return state.sessions.find((item) => item.launchedBy === workspaceMaster.id) ?? null;
     }, 45_000);
-    expect(child.launchedBy).toBe(orchestrator.id);
+    expect(child.launchedBy).toBe(workspaceMaster.id);
   }, 90_000);
 
-  it('keeps a session attached to the orchestrator that launched it after it is stopped and resumed', async () => {
+  it('keeps a session attached to the Workspace Master that launched it after it is stopped and resumed', async () => {
     type Summary = { id: string; state: string; launchedBy?: string | null; messagedBy?: string | null; parentId?: string | null; archivedAt?: string | null; kind: string };
-    const orchestrator = await createOrchestrator('[orch] start the work', await createScope('orchestrator-stop-keeps'));
+    const workspaceMaster = await createWorkspaceMaster('[orch] start the work', await createScope('workspace-master-stop-keeps'));
     const summaryOf = async (id: string) => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === id);
     const child = await harness.waitFor(async () => {
       const state = await harness.api<{ sessions: Summary[] }>('GET', '/api/state');
-      return state.sessions.find((item) => item.launchedBy === orchestrator.id) ?? null;
+      return state.sessions.find((item) => item.launchedBy === workspaceMaster.id) ?? null;
     }, 45_000);
     // Give the child a turn that is still going, then stop it the way the Stop button does.
     await harness.api('POST', `/api/sessions/${child.id}/message`, { text: '[slow] keep working until I am stopped' });
@@ -1426,43 +1426,43 @@ describe('engine and chat flows (mock provider)', () => {
     await harness.api('POST', `/api/sessions/${child.id}/abort`, {});
     await harness.waitFor(async () => ((await summaryOf(child.id))?.state !== 'running' ? true : null));
     const stopped = await summaryOf(child.id);
-    expect(stopped?.launchedBy).toBe(orchestrator.id);
+    expect(stopped?.launchedBy).toBe(workspaceMaster.id);
     expect(stopped?.archivedAt ?? null).toBeNull();
     expect(stopped?.parentId ?? null).toBeNull();
     expect(stopped?.kind).not.toBe('temporary');
 
     await harness.api('POST', `/api/sessions/${child.id}/message`, { text: 'Continue from where you stopped.' });
     await harness.waitFor(async () => ((await summaryOf(child.id))?.state === 'running' ? true : null)).catch(() => null);
-    expect((await summaryOf(child.id))?.launchedBy).toBe(orchestrator.id);
+    expect((await summaryOf(child.id))?.launchedBy).toBe(workspaceMaster.id);
   }, 120_000);
 
-  it('gives an orchestrator and a change master no emoji and no way to set one', async () => {
+  it('gives a Workspace Master and a Change Master no emoji and no way to set one', async () => {
     type Summary = { id: string; kind: string; emoji?: string | null };
-    const orchestrator = await createOrchestrator('[emoji] pick a face', await createScope('orchestrator-no-emoji'));
-    await waitForItem(harness, orchestrator.id, (item) => item.kind === 'assistant');
-    const summary = (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === orchestrator.id);
-    expect(summary?.kind).toBe('orchestrator');
+    const workspaceMaster = await createWorkspaceMaster('[emoji] pick a face', await createScope('workspace-master-no-emoji'));
+    await waitForItem(harness, workspaceMaster.id, (item) => item.kind === 'assistant');
+    const summary = (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions.find((item) => item.id === workspaceMaster.id);
+    expect(summary?.kind).toBe('workspace-master');
     expect(summary?.emoji ?? null).toBeNull();
-    const tools = (await chat(orchestrator.id)).items.filter((item) => item.kind === 'tool' && item.name === 'set_session_emoji');
+    const tools = (await chat(workspaceMaster.id)).items.filter((item) => item.kind === 'tool' && item.name === 'set_session_emoji');
     expect(tools.every((item) => item.kind === 'tool' && item.ok === false)).toBe(true);
   }, 90_000);
 
-  it('keeps one orchestrator per workspace that cannot be archived or deleted, only forgotten', async () => {
-    const scope = await createScope('orchestrator-kept');
+  it('keeps one Workspace Master per workspace that cannot be archived or deleted, only forgotten', async () => {
+    const scope = await createScope('workspace-master-kept');
     const sessionsOf = async () => (await harness.api<{ sessions: Array<{ id: string; scopeId: string; kind: string }> }>('GET', '/api/state')).sessions
-      .filter((item) => item.scopeId === scope && item.kind === 'orchestrator');
+      .filter((item) => item.scopeId === scope && item.kind === 'workspace-master');
     expect(await sessionsOf()).toEqual([]);
 
     const [first, second] = await Promise.all([
-      harness.api<{ session: { id: string; title: string; kind: string }; created: boolean }>('POST', `/api/scopes/${scope}/orchestrator`, {}),
-      harness.api<{ session: { id: string }; created: boolean }>('POST', `/api/scopes/${scope}/orchestrator`, {}),
+      harness.api<{ session: { id: string; title: string; kind: string }; created: boolean }>('POST', `/api/scopes/${scope}/workspace-master`, {}),
+      harness.api<{ session: { id: string }; created: boolean }>('POST', `/api/scopes/${scope}/workspace-master`, {}),
     ]);
-    expect(first.session).toMatchObject({ title: 'Orchestrator', kind: 'orchestrator' });
+    expect(first.session).toMatchObject({ title: 'Workspace Master', kind: 'workspace-master' });
     expect(second.session.id).toBe(first.session.id);
     expect([first.created, second.created].sort()).toEqual([false, true]);
     expect(await sessionsOf()).toHaveLength(1);
 
-    await expect(harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt: 'Another one', kind: 'orchestrator' })).rejects.toThrow(/exactly one/);
+    await expect(harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt: 'Another one', kind: 'workspace-master' })).rejects.toThrow(/exactly one/);
     await expect(harness.api('POST', `/api/sessions/${first.session.id}/archive`, { archived: true })).rejects.toThrow(/always kept/);
     await expect(harness.api('DELETE', `/api/sessions/${first.session.id}`)).rejects.toThrow(/always kept/);
     expect(await sessionsOf()).toHaveLength(1);
@@ -1470,7 +1470,7 @@ describe('engine and chat flows (mock provider)', () => {
 
     await harness.api('POST', `/api/sessions/${first.session.id}/forget`, {});
     expect(await sessionsOf()).toEqual([]);
-    const reopened = await harness.api<{ session: { id: string }; created: boolean }>('POST', `/api/scopes/${scope}/orchestrator`, {});
+    const reopened = await harness.api<{ session: { id: string }; created: boolean }>('POST', `/api/scopes/${scope}/workspace-master`, {});
     expect(reopened.created).toBe(true);
     expect(reopened.session.id).not.toBe(first.session.id);
   }, 60_000);
@@ -1491,7 +1491,7 @@ describe('engine and chat flows (mock provider)', () => {
     const helper = await createSession('Look around', { title: 'Helper' });
     await harness.waitFor(async () => ((await sessions()).find((item) => item.id === helper.id)?.lastResult ? true : null), 45_000);
 
-    // An ordinary session (not an orchestrator) messages it by its copied link, waits for it, then reads its transcript.
+    // An ordinary session (not a Workspace Master) messages it by its copied link, waits for it, then reads its transcript.
     const asker = await createSession([
       'Ask the helper.',
       call('message_session', { session_id: `howlness://session/${helper.id}`, text: 'Summarise the folder please', notify_me: true }),
@@ -1600,19 +1600,19 @@ describe('engine and chat flows (mock provider)', () => {
     expect((await subagentRow(silent.id))?.outcome ?? null).toBeNull();
   }, 240_000);
 
-  it('holds an orchestrator to MAI\'s limits and tells it when the sessions it started or messaged finish', async () => {
+  it('holds a Workspace Master to MAI\'s limits and tells it when the sessions it started or messaged finish', async () => {
     type Summary = { id: string; title: string; launchedBy?: string | null; messagedBy?: string | null; lastResult?: string | null; hasQuestions?: boolean; requestAt?: string | null };
     const sessions = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;
     const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;
     // One session waits for the user's answer, one is idle.
-    const team = await createScope('orchestrator-limits');
+    const team = await createScope('workspace-master-limits');
     const waiting = await createSession('[ask] pick one', { title: 'Needs an answer' }, team);
     await harness.waitFor(async () => ((await sessions()).find((item) => item.id === waiting.id)?.hasQuestions ? true : null), 45_000);
     const idle = await createSession('Look around', { title: 'Idle helper' }, team);
     await waitForItem(harness, idle.id, (item) => item.kind === 'assistant');
     await harness.waitFor(async () => ((await sessions()).find((item) => item.id === idle.id)?.lastResult ? true : null), 30_000);
 
-    const orchestrator = await createOrchestrator([
+    const workspaceMaster = await createWorkspaceMaster([
       'Coordinate.',
       call('message_session', { session_id: waiting.id, text: 'Use the focused change.' }),
       call('message_session', { session_id: idle.id, text: 'Summarise the folder please [slow]' }),
@@ -1624,7 +1624,7 @@ describe('engine and chat flows (mock provider)', () => {
     const coordinationTools = (items: TimelineLike[]) => items
       .filter((item) => item.kind === 'tool' && (item.name === 'message_session' || item.name === 'start_session') && item.resultText !== undefined);
     const texts = (await harness.waitFor(async () => {
-      const found = coordinationTools((await chat(orchestrator.id)).items);
+      const found = coordinationTools((await chat(workspaceMaster.id)).items);
       return found.length >= 5 ? found : null;
     }, 90_000)).map((item) => item.resultText ?? '');
     expect(texts[0]).toBe('Could not message that session: that session waits for the user\'s answer to "Which approach should I take for the change?". '
@@ -1636,17 +1636,17 @@ describe('engine and chat flows (mock provider)', () => {
       + 'without calling any other tool, and start the next one when the result of the first arrives.');
 
     const list = await sessions();
-    expect(list.filter((item) => item.launchedBy === orchestrator.id).map((item) => item.title)).toEqual(['Release notes']);
-    expect(list.find((item) => item.id === idle.id)?.messagedBy).toBe(orchestrator.id);
-    expect(list.find((item) => item.id === orchestrator.id)?.requestAt).toBeTruthy();
+    expect(list.filter((item) => item.launchedBy === Workspace Master.id).map((item) => item.title)).toEqual(['Release notes']);
+    expect(list.find((item) => item.id === idle.id)?.messagedBy).toBe(Workspace Master.id);
+    expect(list.find((item) => item.id === Workspace Master.id)?.requestAt).toBeTruthy();
 
     // Both the started and the messaged session report back, from the app.
-    const started = list.find((item) => item.launchedBy === orchestrator.id)!;
-    const fromStarted = await waitForItem(harness, orchestrator.id, (item) => item.kind === 'user'
+    const started = list.find((item) => item.launchedBy === Workspace Master.id)!;
+    const fromStarted = await waitForItem(harness, Workspace Master.id, (item) => item.kind === 'user'
       && (item.text ?? '').startsWith(`howlness: The session "Release notes" (\`${started.id}\`) finished its turn.`), 90_000);
     expect((fromStarted as TimelineLike & { from?: string }).from).toBe('app');
     expect(fromStarted.text).toContain('Its last message:\n> You said: “Write the release notes”');
-    await waitForItem(harness, orchestrator.id, (item) => item.kind === 'user'
+    await waitForItem(harness, Workspace Master.id, (item) => item.kind === 'user'
       && (item.text ?? '').startsWith(`howlness: The session "Idle helper" (\`${idle.id}\`) finished its turn.`), 90_000);
     const done = await harness.waitFor(async () => (await sessions()).find((item) => item.id === started.id && item.lastResult) ?? null, 30_000);
     expect(done.lastResult).toMatch(/^You said: “Write the release notes”/);
@@ -1655,7 +1655,7 @@ describe('engine and chat flows (mock provider)', () => {
   it('keeps completion and failure reports out of a waiting lead’s human queue', async () => {
     const team = await createScope('report-inbox');
     const title = 'Report probe';
-    const lead = await createOrchestrator(`[call start_session ${JSON.stringify({ prompt: '[ask] Wait for the user', title })}]`, team);
+    const lead = await createWorkspaceMaster(`[call start_session ${JSON.stringify({ prompt: '[ask] Wait for the user', title })}]`, team);
     const child = await harness.waitFor(async () => {
       const { sessions } = await harness.api<{ sessions: Array<{ id: string; launchedBy?: string }> }>('GET', '/api/state');
       return sessions.find((item) => item.launchedBy === lead.id) ?? null;

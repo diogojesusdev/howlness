@@ -213,7 +213,7 @@ async function chooseModel(item: ModelInfo) {
 {/snippet}
 
 <div class="hl-pickers" class:compact class:inline>
-  <!-- A hidden preset (the orchestrator) is implicit to its session: nothing to choose, so no picker. -->
+  <!-- A hidden preset (the Workspace Master) is implicit to its session: nothing to choose, so no picker. -->
   {#if store.presets.length > 0 && !preset?.hidden}
     <div class="hl-picker">
       <button type="button" class="hl-picker-btn" class:on={open === 'preset'} class:pending={waits('preset')} title={pickTitle('preset', 'Persona: the system prompt and tools the agent starts with')} onclick={() => toggle('preset')}>

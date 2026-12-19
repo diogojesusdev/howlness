@@ -4,7 +4,7 @@ import { contactTitle } from '../orchestration';
 import { store } from '../store.svelte';
 
 /**
- * A small pulsing magenta ring on a session that is in active communication with the orchestrator or change master
+ * A small pulsing magenta ring on a session that is in active communication with the Workspace Master or Change Master
  * that started it (the lead waits on it, a question is open between them, or a message is still unread). It is a
  * different colour and shape from the blue "launched by" marks, and it takes no space of its own in the row's layout
  * beyond the ring, so it never reorders the list. The engine decides (`session.contact`); this only draws it.

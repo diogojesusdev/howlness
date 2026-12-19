@@ -14,7 +14,7 @@ let { from, sender, group }: { from?: MessageOrigin; sender?: MessageSender; gro
 const live = $derived(sender ? store.session(sender.sessionId) : null);
 const title = $derived(live?.title ?? sender?.title ?? '');
 const emoji = $derived(live?.emoji ?? sender?.emoji ?? '');
-const prefix = $derived(from === 'app' ? 'howlness · about' : from === 'orchestrator' ? 'from orchestrator' : 'from session');
+const prefix = $derived(from === 'app' ? 'howlness · about' : from === 'workspace-master' ? 'from Workspace Master' : 'from session');
 /** The notification head names every session it heard from; the sender of a single message is the first one. */
 const heard = $derived((group?.senders ?? (sender ? [sender] : [])).map((entry) => {
   const known = store.session(entry.sessionId);
@@ -53,5 +53,5 @@ function openSession(id: string): void {
 {:else if from === 'hook'}
   <span class="ws-msg-label ws-msg-sender"><Icon name="zap" size={11} />from an agentic hook</span>
 {:else if from}
-  <span class="ws-msg-label">{from === 'orchestrator' ? 'from orchestrator' : from === 'app' ? 'from howlness' : from === 'session' ? 'from another session' : from}</span>
+  <span class="ws-msg-label">{from === 'workspace-master' ? 'from Workspace Master' : from === 'app' ? 'from howlness' : from === 'session' ? 'from another session' : from}</span>
 {/if}

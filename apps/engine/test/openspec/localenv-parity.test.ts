@@ -223,7 +223,7 @@ describe('cluster links read by the app', () => {
 describe('what agents are told about the environment', () => {
   const info = { root: '/store', storeId: null, schema: 'spec-driven', activeChanges: 1, cli: null };
 
-  it('gives a tagged session the environment snapshot and the Local env next step, the change master the next-step hint', () => {
+  it('gives a tagged session the environment snapshot and the Local env next step, the Change Master the next-step hint', () => {
     expect(envGuidance('Local environment (a snapshot):\n- api · running')).toMatch(/- api · running\nUse this when the user asks how to run, test or call something locally/);
     expect(openspecGuidance(info, { change: 'add-x', stage: 'Apply' })).toMatch(/offer it as a next step[\s\S]*before you suggest committing, pushing or opening a pull request/);
     expect(changeMasterInstruction(info, 'add-x')).toMatch(/point out the "Local env" stage/);

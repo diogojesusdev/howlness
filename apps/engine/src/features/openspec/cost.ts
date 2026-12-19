@@ -10,7 +10,7 @@ import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
  * `creditsByStep` added up Copilot credits; howlness adds up each session's
  * `costUsd` and, for Copilot sessions, the AI credits the CLI reported. A
  * session counts for the step of its stage; one of no stage (the change's
- * orchestrator) counts as `other`.
+ * Workspace Master) counts as `other`.
  */
 
 const round = (value: number) => Math.round(value * 10_000) / 10_000;

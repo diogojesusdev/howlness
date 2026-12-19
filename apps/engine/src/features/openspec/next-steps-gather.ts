@@ -192,7 +192,7 @@ async function deployInput(sources: NextStepSources, scope: Scope, root: string,
 
 /**
  * What just happened, for a session that is about to end its turn: code it changed during the turn (any code place
- * newer than the turn's start), else for a stage session its own stage finishing, else for the change master the newest
+ * newer than the turn's start), else for a stage session its own stage finishing, else for the Change Master the newest
  * stage session that finished after the master's previous turn.
  */
 export function turnEvent(input: { self: SessionSummary | null; stage: string | null; turnStartedAt: number | null; code: ChecksReport['code']; sessions: SessionSummary[] }): NextStepEvent | null {
