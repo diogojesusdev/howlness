@@ -1095,6 +1095,39 @@ function showCleared() {
 
 /** A lead (the Workspace Master, a change's Change Master) cannot be deleted or archived; "forgetting" it starts it over. */
 const lead = $derived(session ? leadRole(session) : null);
+/** The OpenSpec change a Change Master owns, for its empty-chat examples. */
+const leadChange = $derived(session?.openspec?.change ?? '');
+/**
+ * Examples of what to ask a clean Workspace Master or Change Master: the role's scope is explained above them in the
+ * empty card. They are worded as things to type, apart from the state-driven SuggestedPrompts buttons above the
+ * composer ("Status update", "Start a new change"), so the two do not repeat each other.
+ */
+const leadExamples = $derived.by((): string[] => {
+  if (lead === 'change master') {
+    return [
+      `Where does ${leadChange ? `${leadChange} ` : 'this change '}stand, and what's next?`,
+      // Not "Continue Apply": the state-driven SuggestedPrompts above the composer already offer that button.
+      "What's blocking Apply?",
+      'Update the specs to match the code',
+      "What's left before archive?",
+    ];
+  }
+  if (lead !== 'workspace-master') return [];
+  if (scope?.openspec) {
+    return [
+      "What's going on in this workspace?",
+      'Which changes need my attention?',
+      'Create a new OpenSpec change for exporting reports',
+      'Start a session to fix the failing tests in the billing repo',
+    ];
+  }
+  return [
+    "What's going on in this workspace?",
+    'Which sessions need my attention?',
+    'Start a session to fix the failing tests in this folder',
+    'Summarize what changed here recently',
+  ];
+});
 /** The backend the session menu's "Switch this session to …" would move this session to (a lead moves too). */
 const switchTarget = $derived(session ? switchTargetOf(session, store.app?.settings.backend) : null);
 /** Whether a lead's launched sessions are unfolded: its toggle is on the role line, its rows in the strip below. */
@@ -1550,13 +1583,22 @@ const kindLabel = $derived(session && !lead && !stage
           {#if clearedAt}
             <h2>View cleared</h2>
             <p>The conversation is still there; this view only hides it. <Button onclick={showCleared}>Show it again</Button></p>
+          {:else if lead === 'workspace-master' || lead === 'change master'}
+            <div class="hl-empty-lead">
+              <h2>Start the conversation</h2>
+              <p class="hl-empty-scope">{lead === 'change master'
+                ? `Your Change Master owns ${leadChange ? `${leadChange} ` : 'this change '}end to end: its proposal, specs, tasks, stages and sessions. It tells you where the change stands and what comes next, and hands anything outside the change to the Workspace Master.`
+                : `Your Workspace Master looks after the whole workspace: it sees every ${scope?.openspec ? 'change and session' : 'session'}, tells you where the work stands,${scope?.openspec ? ' delegates each change to its Change Master,' : ''} and starts ${scope?.openspec ? 'new changes or sessions across its repos' : 'sessions in this folder'}.`}</p>
+              <p class="hl-empty-try">Things you can ask it</p>
+              <ul class="hl-empty-examples">
+                {#each leadExamples as example (example)}
+                  <li>{example}</li>
+                {/each}
+              </ul>
+            </div>
           {:else}
-          <h2>Start the conversation</h2>
-          <p>{lead === 'change master'
-            ? 'Ask where this change stands, or have it run its stages. It hands work outside the change to the Workspace Master.'
-            : lead === 'workspace-master'
-              ? `Ask where the work stands, or have it ${scope?.openspec ? 'delegate to the Change Masters and ' : ''}start other sessions of this workspace.`
-              : 'Describe the task. Use the pickers below to choose the persona, model and effort.'}</p>
+            <h2>Start the conversation</h2>
+            <p>Describe the task. Use the pickers below to choose the persona, model and effort.</p>
           {/if}
         </Card>
       </div>
@@ -2298,4 +2340,13 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-error-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ws-bubble-cancelled { opacity: .72; border-style: dashed; }
   .hl-original-label { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+  /* The empty-chat card of a clean Workspace Master or Change Master: what the role looks after, then a few things to
+     ask it. The examples are left-aligned inside the centred card so they read as a short list. */
+  .hl-empty-lead { display: grid; gap: 10px; min-width: 0; }
+  .hl-empty-scope { margin: 0; line-height: 1.5; }
+  .hl-empty-try { margin: 4px 0 0; font-family: var(--mono); font-size: 0.625rem; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .hl-empty-examples { display: grid; gap: 4px; min-width: 0; margin: 0 auto; padding: 0; list-style: none; text-align: left; font-size: 0.75rem; line-height: 1.45; color: var(--text); }
+  .hl-empty-examples li { position: relative; padding-left: 14px; overflow-wrap: anywhere; }
+  .hl-empty-examples li::before { content: '“'; position: absolute; left: 0; color: var(--faint); }
+  .hl-empty-examples li::after { content: '”'; color: var(--faint); }
 </style>

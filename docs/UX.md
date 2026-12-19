@@ -316,6 +316,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - Errors and empty states are one plain sentence that says what to do next. No "Oops", no emoji.
 - Show full names (model names, branch names, GitHub names as "Given Surname"), cut visually if needed, never
   abbreviated in the data.
+- A clean lead session (a Workspace Master or Change Master with no history) explains its job first, then lists
+  what to ask it. The empty chat card says what the role looks after (the workspace and its sessions for a Workspace
+  Master, one OpenSpec change end to end for a Change Master, and what goes to the other), then "Things you can ask it"
+  with 3-4 short example asks written in the user's voice, apart from the state-driven SuggestedPrompts buttons above the
+  composer (no example repeats one of those buttons). Ordinary sessions keep the one-line start copy.
 
 ## Reference screens
 
