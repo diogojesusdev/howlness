@@ -104,6 +104,13 @@ body { overflow: hidden; }
 .hl-msg-copilot .hl-prose :is(h1, h2, h3, h4) { font-family: inherit; }
 .hl-msg-copilot .hl-prose h1 { font-size: 19px; }
 .hl-msg-copilot .hl-prose h2, .hl-msg-copilot .hl-prose h3, .hl-msg-copilot .hl-prose h4 { font-size: 16px; }
+/* Readable measure: text blocks keep 76ch and centre in a wider pane, while wide elements (a table's scroller, code,
+   a diagram, an image alone in its paragraph) stay full width and bleed out on both sides. Below the measure this is a
+   no-op. Lists and blockquotes cap as whole blocks, so tight and loose list items read the same. */
+.hl-prose > :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, dl, dt, dd, hr):not(:has(> img:only-child)) {
+  max-width: var(--prose-measure);
+  margin-inline: auto;
+}
 .hl-prose p { margin: 0 0 8px; }
 .hl-prose p:last-child { margin-bottom: 0; }
 .hl-prose ul, .hl-prose ol { margin: 4px 0 8px; padding-left: 22px; }
@@ -111,10 +118,18 @@ body { overflow: hidden; }
 .hl-prose h1, .hl-prose h2, .hl-prose h3, .hl-prose h4 { margin: 14px 0 6px; text-transform: none; letter-spacing: 0; font-size: 14px; }
 .hl-prose h1 { font-size: 17px; }
 .hl-prose blockquote { margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--border-strong); color: var(--muted); }
-.hl-prose table { border-collapse: collapse; margin: 6px 0; font-size: 12.5px; }
-.hl-prose th, .hl-prose td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; }
+/* width: auto undoes the app-wide table width: 100%: a small table keeps its natural width, and one too wide for the
+   pane is as wide as its cells' minimum and scrolls in its wrapper. */
+.hl-prose table { border-collapse: collapse; margin: 6px 0; font-size: 12.5px; width: auto; }
+/* Cells keep a readable minimum so a many-column table scrolls inside its wrapper rather than squeezing every column
+   into a few characters; a table with fewer columns still sizes to its content, never forced to the pane's width. */
+.hl-prose th, .hl-prose td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; min-width: 10ch; }
 .hl-prose th { background: var(--surface); }
 .hl-prose img { max-width: 100%; border: 1px solid var(--border); }
+/* A table keeps its natural width up to the pane and scrolls inside its wrapper when wider, so it never stretches
+   the thread or gets clipped by its card. */
+.hl-prose .md-table-wrap { max-width: 100%; overflow-x: auto; margin: 6px 0 8px; }
+.hl-prose .md-table-wrap > table { margin: 0; }
 .hl-prose pre { margin: 8px 0; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border); overflow-x: auto; }
 .hl-prose pre code { background: transparent; border: 0; padding: 0; font-size: 12px; line-height: 1.5; }
 .hl-prose :not(pre) > code { white-space: break-spaces; }

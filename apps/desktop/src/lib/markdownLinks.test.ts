@@ -96,6 +96,12 @@ describe('file destinations in agent replies', () => {
     });
   });
 
+  it('wraps a table in its own horizontal scroller so a wide one cannot widen the message', () => {
+    const html = renderMarkdown('| Name | Value |\n| --- | --- |\n| alpha | 1 |');
+    expect(html).toContain('<div class="md-table-wrap"><table>');
+    expect(html).toContain('</table></div>');
+  });
+
   describe('a session reference', () => {
     it('becomes a placeholder the thread mounts the composer chip into, keeping its label as the fallback text', () => {
     const html = renderMarkdown('[Sub-agent visibility](howlness:session/abc-123)');

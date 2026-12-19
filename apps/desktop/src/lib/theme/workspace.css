@@ -608,7 +608,9 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 }
 .ws-prompt-mark:hover .ws-prompt-tip, .ws-prompt-mark:focus-visible .ws-prompt-tip { visibility: visible; opacity: 1; }
 .ws-messages > .empty, .ws-messages > p { margin: 2px 0; }
-.ws-msg-user { display: flex; justify-content: flex-end; }
+/* The prompt row sits in the same centred measure column as the replies, so a prompt bubble is capped on a wide pane
+   instead of running to the pane's edge; in a narrower pane the cap does nothing. */
+.ws-msg-user { display: flex; justify-content: flex-end; max-width: var(--prose-measure); margin-inline: auto; }
 .ws-bubble { max-width: 85%; padding: 5px 10px; border-radius: 0; background: var(--surface-lift); border: 1px solid color-mix(in srgb, var(--primary) 32%, var(--border)); border-left: 3px solid color-mix(in srgb, var(--primary) 55%, var(--border)); font-size: var(--chat-prompt-size); overflow-wrap: anywhere; }
 .ws-bubble .md { white-space: normal; }
 .ws-bubble .md p, .ws-bubble .md ul, .ws-bubble .md ol, .ws-bubble .md blockquote, .ws-bubble .md .md-code { margin-bottom: 6px; }

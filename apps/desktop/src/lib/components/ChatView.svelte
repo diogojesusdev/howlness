@@ -2332,7 +2332,10 @@ const kindLabel = $derived(session && !lead && !stage
   :global(.hl-msg-quote) { opacity: 0; flex: none; align-self: flex-start; }
   /* A reply carries the same pair (quote, what it ran with) at its top and its bottom: both ends of a long reply are
      a place to reach for it. They sit on the text instead of beside it, so they never move it when they appear. */
-  .hl-msg-actions { position: absolute; right: 0; display: flex; gap: 2px; opacity: 0; z-index: 2; transition: opacity .1s; }
+  /* Anchored at the prose measure's right edge, not the pane's: on a wide pane the text column is centred, so the
+     actions stay beside the text; in a narrower pane the offset clamps to 0 (the message's own right edge, already
+     inside the prompt-rail gutter). */
+  .hl-msg-actions { position: absolute; right: max(0px, calc((100% - var(--prose-measure)) / 2)); display: flex; gap: 2px; opacity: 0; z-index: 2; transition: opacity .1s; }
   .hl-msg-actions-top { top: 0; display: none; }
   .hl-msg-copilot:global(.hl-long-reply) .hl-msg-actions-top { display: flex; }
   .hl-msg-actions-bottom { bottom: 0; }

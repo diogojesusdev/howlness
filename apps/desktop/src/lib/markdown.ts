@@ -116,6 +116,11 @@ export function githubHtml(text: string): string {
     .replace(/<a\b(?![^>]*\btarget=)([^>]*)>/gi, '<a$1 target="_blank" rel="noreferrer noopener">');
 }
 
+/** Tables scroll sideways inside their own box, so a wide one never widens its card or the thread. */
+function wrapTables(html: string): string {
+  return html.replace(/<table(\s[^>]*)?>/g, (open) => `<div class="md-table-wrap">${open}`).replace(/<\/table>/g, '</table></div>');
+}
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -167,7 +172,7 @@ export function renderMarkdown(
   fileExistsLookup = options.fileExists ?? null;
   let html: string;
   try {
-    html = linkifyText(parser.parse(text) as string, chipContext);
+    html = wrapTables(linkifyText(parser.parse(text) as string, chipContext));
   } catch {
     html = `<p>${escapeHtml(text)}</p>`;
   }

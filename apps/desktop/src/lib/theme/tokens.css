@@ -75,6 +75,9 @@
   /* Conversation text sizes: what the user types and reads back, and what the agent writes. */
   --chat-prompt-size: 15px;
   --chat-agent-size: 15.5px;
+  /* Readable measure of prose: 76ch of the agent's chat face (Source Sans 3 at 15.5px). A wider pane centers the text
+     column in it; tables, code, diagrams, images and rich blocks still take the full width. */
+  --prose-measure: 587px;
   color-scheme: dark;
 
   /* Shared control heights: sm = badges, chips, tiny and icon buttons; md = ordinary buttons and fields. */
