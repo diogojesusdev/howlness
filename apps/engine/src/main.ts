@@ -1065,6 +1065,11 @@ async function main(): Promise<void> {
       await sessions.steer(params.id, input.text ?? '');
       return { ok: true };
     })
+    // Stops a running orchestration pattern run (`run_approach`): aborts its participant children and keeps what they had.
+    .post('/api/sessions/:id/approach-runs/:runId/stop', ({ params }) => {
+      if (!sessions.stopApproachRun(params.id!, params.runId!)) throw new HttpError(404, 'no running approach run with that id');
+      return { ok: true };
+    })
     .post('/api/sessions/:id/abort', async ({ params }) => {
       await sessions.abort(params.id);
       return { ok: true };

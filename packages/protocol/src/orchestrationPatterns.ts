@@ -2,8 +2,9 @@
  * Orchestration patterns: seven ways a session can shape bigger work with more than one agent or model, from the
  * orchestration-patterns research the feature is based on. This catalog is the one source of truth, read by the
  * built-in `orchestration-patterns` skill (engine) and by the `howl-approach` rich block (desktop), so what an agent
- * is taught and what the card explains to the user can never drift. See `docs/adr/0015-orchestration-patterns.md`:
- * phase 1 only teaches and proposes the patterns (the agent runs a chosen one with its existing tools).
+ * is taught and what the card explains to the user can never drift. See `docs/adr/0015-orchestration-patterns.md` and
+ * `docs/adr/0016-orchestration-run-cards.md`: agents choose and announce a pattern, three of them have a native
+ * `run_approach` executor today, and the rest run with today's tools until later phases add their executors.
  */
 
 export type OrchestrationPatternId =
@@ -14,6 +15,11 @@ export type OrchestrationPatternId =
   | 'specialist-reviewers'
   | 'verbatim-instructions'
   | 'super-team-loop';
+
+/** The patterns the native `run_approach` executor can run today (phase 2). The rest run with today's tools. */
+export type ApproachPatternId = 'builder-verifier' | 'council-of-models' | 'specialist-reviewers';
+
+export const APPROACH_PATTERN_IDS: readonly ApproachPatternId[] = ['builder-verifier', 'council-of-models', 'specialist-reviewers'];
 
 export interface OrchestrationPattern {
   /** Stable kebab-case id used in a `howl-approach` block's `pattern:` key. */
@@ -50,7 +56,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'One agent builds the change; a separate, fresh-context verifier checks it against the brief and its checks.',
     fits: 'Changes with clear acceptance criteria (tests, lint, typecheck or a rubric) where the builder grading its own work would be too generous.',
     avoid: 'A one-line change whose checks already run in the same thread. Each verifier is another session and context, and a vague brief gives it nothing solid to verify against.',
-    how: 'Build in this session (or a `start_session`), then hand the diff, the original brief and the acceptance criteria to a fresh `task` sub-agent with `read_only: true` and `background: true`; it runs the checks with `bash` and reports, and you fix what it finds and verify again.',
+    how: 'Call `run_approach` with `pattern: "builder-verifier"`. With a `task`, the engine spawns a fresh builder sub-agent (developer preset) and then a separate verifier sub-agent (code-reviewer preset, fresh context, given the task and what the builder reported) that inspects the real files and returns a verdict; without a task (work already done), pass `what` was done and the `files` or `diff` so the verifier checks that directly. It returns the builder summary, the verifier verdict (APPROVE / APPROVE_WITH_CHANGES / REVISE) and its findings; the run card shows live progress and a Stop button.',
   },
   {
     id: 'parallel-lanes',
@@ -58,7 +64,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'Split the work into clean, disjoint lanes that independent agents run in parallel, then integrate them.',
     fits: 'Parts that touch different files and do not depend on each other (separate modules or packages, docs beside code, independent tasks), each ownable by one agent.',
     avoid: 'Sequential or overlapping work (one part deciding another\'s design, shared files or one build that must stay green). Merges, duplicated context and the user\'s attention are the cost, and it grows with every lane.',
-    how: 'Brief each lane with its files and "do not touch" boundaries; run `task` sub-agents (or `start_session` in its own worktree when branches must stay apart) in parallel, then integrate and run the checks in this session.',
+    how: 'Brief each lane with its files and "do not touch" boundaries; run `task` sub-agents (or `start_session` in its own worktree when branches must stay apart) in parallel, then integrate and run the checks in this session. A native executor for parallel lanes comes in a later phase.',
   },
   {
     id: 'best-of-n',
@@ -66,7 +72,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'Run several independent attempts at the same task and let an automated evaluation pick the winner.',
     fits: 'A cheap automatic way to score attempts (tests, a benchmark, a scripted check or a rubric) and room for several plausible approaches, where one attempt might get stuck.',
     avoid: 'No automated evaluation (picking by taste is not best-of-N), expensive or tool-heavy tasks, or work with one obvious answer. Cost is N attempts plus the evaluation; with more than one or two attempts that is significant spend, so state it in the approach block and ask the user first.',
-    how: 'Give each `task` sub-agent (or `start_session` in a worktree) the same brief with its own isolated copy of the work; score each result with a `bash` eval or test script agreed before starting, keep the best one and discard the rest, and report the scores.',
+    how: 'Give each `task` sub-agent (or `start_session` in a worktree) the same brief with its own isolated copy of the work; score each result with a `bash` eval or test script agreed before starting, keep the best one and discard the rest, and report the scores. A native executor for best-of-N comes in a later phase.',
   },
   {
     id: 'council-of-models',
@@ -74,7 +80,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'Different model families propose solutions, vote anonymously on the proposals, and one coordinator synthesises the best ideas.',
     fits: 'Open design, architecture or strategy questions with real trade-offs, where diverse perspectives help and no single model reliably wins.',
     avoid: 'Mechanical or correctness-checked tasks. Models from one family give correlated answers, and N proposals plus N votes is a significant spend: state it in the approach block and ask the user before running several models.',
-    how: 'Run proposal `task` sub-agents with different `model`s and presets on the same brief; send the proposals back anonymised (shuffled, labelled A/B/C with no model names) for votes; have a coordinator (this session or a `task`) synthesise the winner with the best ideas from the rest.',
+    how: 'Call `run_approach` with `pattern: "council-of-models"`, the `question` and optional `context`, `models` (2-4 explicit refs) or `count`: it picks models from different available families/backends (2-3 by default), spawns one proposer sub-agent per model, anonymises the proposals as A/B/C with no model names, has the proposer models vote on them, tallies the votes and returns the proposals with their real model names, the anonymous tally and a recommendation. You synthesise the final design in your reply; the run card shows the models, proposals, votes, spend and a Stop button. Council is significant spend: ask the user first per the coordination tax.',
   },
   {
     id: 'specialist-reviewers',
@@ -82,7 +88,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'One reviewer per aspect — security, edge cases, UX, simplicity, performance — instead of one general reviewer.',
     fits: 'Changes where several quality dimensions matter or the risk is high: security, user-facing behaviour, performance, tricky edge cases.',
     avoid: 'Trivial changes and low-risk edits. Overlapping aspects repeat comments, too many reviewers add noise, and cost grows with each reviewer.',
-    how: 'After the work, start one `task` sub-agent per aspect with `read_only: true` and `background: true` (or the `code-reviewer` preset), each given one lens and the diff or brief; merge duplicates in this session and fix or report each finding.',
+    how: 'Call `run_approach` with `pattern: "specialist-reviewers"`, the `target` to review (or `files`/`diff`) and optional `aspects` (default: security, edge cases, UX and user-visible behaviour, code simplicity, performance): it spawns one fresh reviewer sub-agent per aspect (code-reviewer preset), merges and dedupes their findings, orders them by severity and returns the consolidated report with per-reviewer status; the run card shows live progress, the findings and a Stop button.',
   },
   {
     id: 'verbatim-instructions',
@@ -98,7 +104,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'A full loop for big work: a council decides the design, a builder and verifier implement and check it, specialist reviewers review it, and the team loops until clean.',
     fits: 'Large or high-stakes changes where both the design and the quality bar justify a full team.',
     avoid: 'Small or simple tasks: this composes every other pattern, so it costs the most time, tokens and context, and it is not for sequential fixes one agent can do.',
-    how: 'With today\'s tools: council-of-models for the design, build in this session or a `start_session` worktree, a fresh-context verifier `task`, specialist-reviewer `task`s, then fix and repeat until clean. It spawns several agents and worktrees, a significant spend: state the plan and cost in the approach block and ask the user before spawning the team.',
+    how: 'Partly native today: run `council-of-models`, `builder-verifier` (with a `task`) and `specialist-reviewers` through `run_approach`; build in this session or a `start_session` worktree and repeat until clean. A native super-team loop comes in a later phase. It spawns several agents and worktrees, a significant spend: state the plan and cost in the approach block and ask the user before spawning the team.',
   },
 ];
 

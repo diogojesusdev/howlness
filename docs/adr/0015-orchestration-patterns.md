@@ -38,7 +38,8 @@ ignore them or spawn several agents without telling the user what it was doing o
 - **The card's explanation is deterministic**: the reply shows a compact card with the catalog title and summary and
   the agent's own reason; the full explanation (what, fits, avoid/cost, how) comes only from the catalog, in the app's
   tooltip on hover or keyboard focus (no native `title`, no model-written explanation).
-- **Later phases (agreed direction, not built yet)** land on top of this announce-and-run layer:
+- **Later phases (agreed direction, not built yet)** land on top of this announce-and-run layer (phase 2 built
+  builder-verifier, council-of-models, specialist-reviewers and run cards: see [`ADR-0016`](0016-orchestration-run-cards.md)):
   - *council of models*: models from different families propose, vote anonymously, a coordinator synthesises, the
     user approves the outcome;
   - *best-of-N*: an automated eval picks a unique winner, which is applied automatically, the losers discarded, with

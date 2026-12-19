@@ -1,4 +1,4 @@
-import { describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus } from '@howlness/protocol';
+import { APPROACH_PATTERN_IDS, describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus } from '@howlness/protocol';
 import { normalizeNextSteps, pinNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import { WEB_TOOLS } from '../web.js';
@@ -40,6 +40,8 @@ export interface SubagentRequest {
   effort?: string;
   /** Return at once; the result arrives as this session's next message. */
   background?: boolean;
+  /** A participant of a native orchestration run: the run card shows it, so no sub-agent card/event is added. */
+  quiet?: boolean;
 }
 
 export interface SubagentResult {
@@ -49,6 +51,12 @@ export interface SubagentResult {
   /** What the sub-agent reported with report_outcome; absent when it ended without. */
   outcome?: SubagentOutcome | null;
   reason?: string;
+  /** What the child session cost, when it ended (for the run card's spend). */
+  costUsd?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  /** The child's turn was stopped (interrupted) rather than finishing or failing on its own. */
+  stopped?: boolean;
 }
 
 /** How text sent to another session reached it: steered into the running turn, queued for its next turn, or it was not
@@ -322,6 +330,8 @@ export interface ToolHost extends ToolHostExtensions {
   openspecContext?(): { enabled: boolean; change: string | null };
   linkSessions(sessionIds: string[], note?: string): void;
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
+  /** Run a native orchestration pattern (`run_approach`, phase 2): builder-verifier, council-of-models or specialist-reviewers. */
+  runApproach?(input: unknown, signal?: AbortSignal): Promise<string>;
   /** Other sessions of this scope: every session may coordinate them. */
   sessions?: SessionBridge;
   /** The visible plan of this session (always present in production). */
@@ -642,6 +652,49 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       },
     },
   ];
+
+  if (host.runApproach) {
+    const runApproach = host.runApproach;
+    tools.push({
+      name: 'run_approach',
+      label: 'Run an orchestration pattern',
+      description:
+        'Run a native orchestration pattern with its own live run card (participants, spend, result and a Stop button). '
+        + 'Patterns: builder-verifier (a fresh builder sub-agent then a separate fresh-context verifier, or verify work already done), '
+        + 'council-of-models (different available model families propose, vote anonymously on the anonymised proposals, and a tally/recommendation comes back for you to synthesise), '
+        + 'specialist-reviewers (one fresh reviewer per aspect; findings are merged, deduped and ordered by severity). '
+        + 'Announce the pattern with a howl-approach block before calling. Ask the user first only when the choice is genuinely theirs or the cost is significant (council-of-models, several sessions/worktrees); cheap patterns need no approval step.',
+      promptSnippet: 'run_approach: run a native orchestration pattern (builder-verifier, council-of-models, specialist-reviewers) with a live run card and Stop button.',
+      promptGuidelines: [
+        'Use run_approach for builder-verifier, council-of-models and specialist-reviewers instead of hand-rolling task calls; announce the pattern with a howl-approach block first.',
+        'Council-of-models is significant spend: ask the user first (per the orchestration-patterns skill).',
+      ],
+      parameters: schema({
+        pattern: { type: 'string', enum: [...APPROACH_PATTERN_IDS], description: 'Which native pattern to run.' },
+        reason: { type: 'string', description: 'One line on why this pattern fits this task; shown on the run card.' },
+        task: { type: 'string', description: 'builder-verifier: the task for the builder (developer preset); a fresh verifier (code-reviewer preset) checks the work afterwards. Omit to verify work already done.' },
+        what: { type: 'string', description: 'builder-verifier / specialist-reviewers: what was done or what to review when there is no builder task.' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Files involved (optional context for the verifier or reviewers).' },
+        diff: { type: 'string', description: 'A diff or patch to verify/review (optional).' },
+        model: { type: 'string', description: "Model for the builder or reviewers, as list_sessions prints it (default: this session's)." },
+        verifier_model: { type: 'string', description: "builder-verifier: model for the verifier (default: this session's)." },
+        effort: { type: 'string', description: 'Reasoning effort for the participants: off, minimal, low, medium, high, xhigh.' },
+        target: { type: 'string', description: 'specialist-reviewers: what to review (a change, design or path description).' },
+        aspects: { type: 'array', items: { type: 'string' }, description: 'specialist-reviewers: aspects to review (default: security, edge cases, UX and user-visible behaviour, code simplicity, performance).' },
+        question: { type: 'string', description: 'council-of-models: the design or strategy question for the models.' },
+        context: { type: 'string', description: 'council-of-models: context for the question.' },
+        models: { type: 'array', items: { type: 'string' }, description: 'council-of-models: 2-4 explicit model refs from list_sessions; omit to pick different families automatically.' },
+        count: { type: 'number', description: 'council-of-models: how many models to use when not naming them (2-4, default 3).' },
+      }, ['pattern']),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        try {
+          return text(await runApproach(params ?? {}, signal));
+        } catch (error) {
+          return text(`Approach run failed to start: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      },
+    });
+  }
 
   if (host.reportOutcome) {
     const report = host.reportOutcome;

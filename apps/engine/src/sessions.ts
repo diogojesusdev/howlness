@@ -79,6 +79,7 @@ import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
+import { executeApproachRun, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
@@ -562,12 +563,14 @@ const isCapabilityCard = (steps: NextStep[]): boolean =>
  * session told to keep its plan current must be able to tick a step (todo_tick). User-facing sessions also need the
  * non-executing finish check.
  */
-function presetToolList(preset: Preset, finishCheck: boolean, subagent = false): string[] | undefined {
+export function presetToolList(preset: Preset, finishCheck: boolean, subagent = false): string[] | undefined {
   if (!preset.tools?.length) return undefined;
   const tools = [...preset.tools];
   if (finishCheck && !tools.includes('suggest_next_steps')) tools.push('suggest_next_steps');
   // A sub-agent says how its task went (the card of its spawner shows it): the preset cannot leave that out.
   if (subagent && !tools.includes('report_outcome')) tools.push('report_outcome');
+  // A preset that can delegate with task can also run the native orchestration patterns.
+  if (tools.includes('task') && !tools.includes('run_approach')) tools.push('run_approach');
   if (tools.includes('publish_artifact') && !tools.includes('read_artifacts')) tools.push('read_artifacts');
   if (tools.includes('todo_write') && !tools.includes('todo_tick')) tools.push('todo_tick');
   return tools;
@@ -806,6 +809,8 @@ export class SessionHost {
   #planWatches = new Map<string, PlanWatch>();
   /** Sub-agents being created, per parent, so parallel task calls respect the cap. */
   #spawning = new Map<string, number>();
+  /** Native orchestration runs in flight (`run_approach`), by run id, so Stop and a session stop reach their children. */
+  #approachRuns = new Map<string, { sessionId: string; runId: string; controller: AbortController }>();
   /**
    * Where this host keeps its files, fixed when it is created. The index is written from a timer, so reading
    * `paths` again at write time would follow a data directory that changed in between (a test restoring
@@ -985,6 +990,7 @@ export class SessionHost {
       // thread's card: nothing is working on it, so it is marked interrupted (the same word the session uses) rather
       // than left claiming work that cannot be happening.
       if (this.#settleOrphanSubagents(record, meta, nowIso())) changed = true;
+      if (this.#settleOrphanApproachRuns(record.id, nowIso())) changed = true;
     }
     // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
     if (changed) this.#save();
@@ -1018,6 +1024,18 @@ export class SessionHost {
       });
     }
     if (changed) this.#saveMeta(record, meta);
+    return changed;
+  }
+
+  /** Approach runs a restart or crash left saying `running`: nothing is working on them, so they read interrupted with what they had. */
+  #settleOrphanApproachRuns(sessionId: string, at: string): boolean {
+    let changed = false;
+    for (const item of this.#timeline.list(sessionId)) {
+      if (item.kind !== 'approach-run' || item.state !== 'running') continue;
+      const participants = item.participants.map((participant) => (participant.state === 'running' ? { ...participant, state: 'interrupted' as const, summary: participant.summary ?? 'The app stopped while it ran' } : participant));
+      this.#timeline.replace(sessionId, { ...item, state: 'interrupted', endedAt: item.endedAt ?? at, error: item.error ?? 'the app stopped while the run was running', participants });
+      changed = true;
+    }
     return changed;
   }
 
@@ -4333,6 +4351,9 @@ export class SessionHost {
       return;
     }
     live.stopBy = by;
+    // A native orchestration run of this session stops with it: its participant children are aborted and the run card
+    // settles as stopped with whatever it had.
+    for (const run of this.#approachRuns.values()) if (run.sessionId === sessionId) run.controller.abort();
     this.#hooks?.cancel(sessionId);
     for (const [, pending] of live.questions) {
       pending.resolve({ text: 'The user dismissed the question and stopped the turn.', images: [] });
@@ -6371,35 +6392,38 @@ export class SessionHost {
       if (left > 0) this.#spawning.set(parent.record.id, left);
       else this.#spawning.delete(parent.record.id);
     });
-    parent.meta.subagents.push({
-      childId: child.record.id,
-      parentId: parent.record.id,
-      name,
-      task: request.task,
-      presetId,
-      state: 'running',
-      startedAt: nowIso(),
-      tokens: 0,
-      toolCalls: 0,
-    });
-    this.#saveMeta(parent.record, parent.meta);
-    this.#hub.publish({ type: 'subagent.start', sessionId: parent.record.id, childId: child.record.id, name, task: request.task });
-    this.#timeline.append(parent.record.id, {
-      kind: 'subagent',
-      id: `sa_${child.record.id}`,
-      at: nowIso(),
-      childId: child.record.id,
-      name,
-      task: request.task,
-      state: 'running',
-    });
-    this.#publishSummary(parent.record);
+    const quiet = request.quiet === true;
+    if (!quiet) {
+      parent.meta.subagents.push({
+        childId: child.record.id,
+        parentId: parent.record.id,
+        name,
+        task: request.task,
+        presetId,
+        state: 'running',
+        startedAt: nowIso(),
+        tokens: 0,
+        toolCalls: 0,
+      });
+      this.#saveMeta(parent.record, parent.meta);
+      this.#hub.publish({ type: 'subagent.start', sessionId: parent.record.id, childId: child.record.id, name, task: request.task });
+      this.#timeline.append(parent.record.id, {
+        kind: 'subagent',
+        id: `sa_${child.record.id}`,
+        at: nowIso(),
+        childId: child.record.id,
+        name,
+        task: request.task,
+        state: 'running',
+      });
+      this.#publishSummary(parent.record);
+    }
 
     if (request.background) {
       // The parent carries on; its card updates when the child settles, and the child's
       // turn end arrives as the parent's next message (the same report coordinators get).
       this.#reports.asked(child.record.id, parent.record.id);
-      void (child.settled ?? Promise.resolve()).catch(() => undefined).then(() => this.#subagentEnded(parent, child.record, name, request.task));
+      void (child.settled ?? Promise.resolve()).catch(() => undefined).then(() => this.#subagentEnded(parent, child.record, name, request.task, quiet));
       return { childId: child.record.id, ok: true, text: '' };
     }
     const onAbort = () => void this.abort(child.record.id);
@@ -6411,10 +6435,10 @@ export class SessionHost {
     } finally {
       signal?.removeEventListener('abort', onAbort);
     }
-    return this.#subagentEnded(parent, child.record, name, request.task);
+    return this.#subagentEnded(parent, child.record, name, request.task, quiet);
   }
 
-  #subagentEnded(parent: LiveSession, childRecord: SessionRecord, name: string, task: string): SubagentResult {
+  #subagentEnded(parent: LiveSession, childRecord: SessionRecord, name: string, task: string, quiet = false): SubagentResult {
     const childLive = this.#live.get(childRecord.id);
     // Only a turn that ended on its own is a result: a stopped or failed one is reported as such,
     // and its last message (an intermediate one) is labelled, not passed off as the answer.
@@ -6430,32 +6454,127 @@ export class SessionHost {
     // The parent is no longer blocked inside a task call: it can answer questions again.
     childRecord.parentWaits = null;
     this.#save();
-    const subagent = parent.meta.subagents.find((item) => item.childId === childRecord.id);
-    if (subagent) {
-      subagent.state = ok ? 'done' : 'error';
-      subagent.outcome = outcome?.status ?? null;
-      subagent.reason = outcome?.reason;
-      subagent.endedAt = nowIso();
-      subagent.text = text;
-      subagent.tokens = childRecord.tokens;
+    if (!quiet) {
+      const subagent = parent.meta.subagents.find((item) => item.childId === childRecord.id);
+      if (subagent) {
+        subagent.state = ok ? 'done' : 'error';
+        subagent.outcome = outcome?.status ?? null;
+        subagent.reason = outcome?.reason;
+        subagent.endedAt = nowIso();
+        subagent.text = text;
+        subagent.tokens = childRecord.tokens;
+      }
+      this.#saveMeta(parent.record, parent.meta);
+      this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: childRecord.id, ok, outcome: outcome?.status ?? null, reason: outcome?.reason, text });
+      this.#timeline.replace(parent.record.id, {
+        kind: 'subagent',
+        id: `sa_${childRecord.id}`,
+        at: nowIso(),
+        childId: childRecord.id,
+        name,
+        task: task,
+        state: ok ? 'done' : 'error',
+        outcome: outcome?.status ?? null,
+        reason: outcome?.reason,
+        text,
+      });
+      this.#publishSummary(parent.record);
     }
-    this.#saveMeta(parent.record, parent.meta);
-    this.#hub.publish({ type: 'subagent.end', sessionId: parent.record.id, childId: childRecord.id, ok, outcome: outcome?.status ?? null, reason: outcome?.reason, text });
-    this.#timeline.replace(parent.record.id, {
-      kind: 'subagent',
-      id: `sa_${childRecord.id}`,
-      at: nowIso(),
-      childId: childRecord.id,
-      name,
-      task: task,
-      state: ok ? 'done' : 'error',
-      outcome: outcome?.status ?? null,
-      reason: outcome?.reason,
-      text,
-    });
-    this.#publishSummary(parent.record);
     this.#fireHooksLater(parent.record, { trigger: 'subagent-end', subagent: { name, task, result: text }, text });
-    return { childId: childRecord.id, ok, text, outcome: outcome?.status ?? null, reason: outcome?.reason };
+    return {
+      childId: childRecord.id, ok, text, outcome: outcome?.status ?? null, reason: outcome?.reason,
+      ...(childRecord.costUsd != null ? { costUsd: childRecord.costUsd } : {}),
+      tokensIn: childRecord.inputTokens ?? 0, tokensOut: childRecord.outputTokens ?? 0,
+      stopped: childRecord.state === 'interrupted',
+    };
+  }
+
+  // ---------- native orchestration runs (run_approach) ----------
+
+  /**
+   * Run a native orchestration pattern for `sessionId` (builder-verifier, council-of-models, specialist-reviewers) and
+   * return the tool result text. The run is a persisted timeline item (`approach-run`) updated live; its participants
+   * are quiet child sessions (no sub-agent cards), all abortable by `stopApproachRun` or a session stop.
+   */
+  async runApproach(sessionId: string, raw: unknown, signal?: AbortSignal): Promise<string> {
+    const record = this.#records.get(sessionId);
+    if (!record) return 'Not started: session not found.';
+    const available = this.#modelRefs('all');
+    const prepared = prepareApproach(raw, available);
+    if (!prepared.ok) return `Not started: ${prepared.error}`;
+    const parent = this.#live.get(record.id);
+    if (!parent) return 'Not started: the session is not open.';
+    const now = nowIso();
+    const runId = timelineItemId('ap');
+    const initial: ApproachRunTimelineItem = {
+      kind: 'approach-run', id: runId, at: now, runId, pattern: prepared.params.pattern,
+      ...(prepared.params.reason ? { reason: prepared.params.reason } : {}),
+      state: 'running', participants: [], startedAt: now,
+    };
+    const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    this.#approachRuns.set(runId, { sessionId: record.id, runId, controller });
+    this.#timeline.append(record.id, initial);
+    this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item: initial });
+    const latest = (): ApproachRunTimelineItem => (this.#timeline.list(record.id).find((item) => item.id === runId) as ApproachRunTimelineItem | undefined) ?? initial;
+    const host: ApproachRunHost = {
+      models: () => available,
+      now: () => nowIso(),
+      update: (item) => {
+        this.#timeline.replace(record.id, item);
+        this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
+      },
+      spawn: async (request, runSignal) => {
+        const result = await this.spawnSubagent(parent, {
+          task: request.prompt,
+          name: request.label,
+          preset: request.preset,
+          model: request.model,
+          effort: request.effort,
+          readOnly: request.readOnly === true,
+          quiet: true,
+        }, runSignal);
+        return {
+          ok: result.ok,
+          text: result.text,
+          ...(result.childId ? { childId: result.childId } : {}),
+          costUsd: result.costUsd ?? 0,
+          tokensIn: result.tokensIn ?? 0,
+          tokensOut: result.tokensOut ?? 0,
+          stopped: result.stopped === true,
+          ...(result.ok ? {} : { error: result.childId ? result.text : `The participant failed to start: ${result.text}` }),
+        };
+      },
+    };
+    try {
+      const outcome = await executeApproachRun(initial, prepared.params, host, controller.signal);
+      return outcome.text;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const item = latest();
+      const failed: ApproachRunTimelineItem = {
+        ...item, state: 'failed', endedAt: nowIso(), error: message,
+        participants: item.participants.map((participant) => (participant.state === 'running' ? { ...participant, state: 'failed', summary: message } : participant)),
+      };
+      this.#timeline.replace(record.id, failed);
+      this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item: failed });
+      return `Approach run ${runId} (${prepared.params.pattern}) failed: ${message}`;
+    } finally {
+      this.#approachRuns.delete(runId);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  /** Stop a running approach run: aborts its participant children; the run settles as stopped with partial results kept. */
+  stopApproachRun(sessionId: string, runId: string): boolean {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const run = this.#approachRuns.get(runId);
+    if (!run || run.sessionId !== sessionId) return false;
+    run.controller.abort();
+    return true;
   }
 
   // ---------- other sessions ----------
@@ -6617,6 +6736,7 @@ export class SessionHost {
         this.setEmoji(record.id, emoji);
       },
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
+      runApproach: (input, signal) => this.runApproach(record.id, input, signal),
       notes: {
         read: async () => notesForSession(record.scopeId, scope()?.label || 'this repo/folder'),
       },

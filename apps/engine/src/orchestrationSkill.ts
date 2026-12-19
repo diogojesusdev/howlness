@@ -37,10 +37,12 @@ ask for permission every time.
    \`\`\`
 
    Valid \`pattern\` ids: ${ids}. A missing or unknown id is not rendered as a card: it stays plain code or text.
-3. **Go ahead and run it with the tools you have today** (see "How howlness runs it today" under each pattern),
-   then verify the result in this session and report what was done. Cheap, clearly fitting patterns — a fresh verifier
-   or specialist reviewers after the work, a builder+verifier loop — need no approval step. There is no separate
-   orchestration executor yet.
+3. **Go ahead and run it** (see "How howlness runs it today" under each pattern), then verify the result in this
+   session and report what was done. \`builder-verifier\`, \`council-of-models\` and \`specialist-reviewers\` have a native
+   executor: call \`run_approach\` with the pattern and its fields — it shows a live run card with participants, spend,
+   the result and a Stop button, and returns the result to you. The other four patterns run with your existing tools
+   until their later phases. Cheap, clearly fitting patterns — a fresh verifier or specialist reviewers after the work,
+   a builder+verifier loop — need no approval step.
 4. **Ask the user with \`ask_user\` only when it is genuinely their call:** a choice between competing designs or
    approaches they should pick, a session or repo preference you do not know (e.g. where a winner is applied), or a
    clearly significant cost or impact (an N-attempt best-of-N, several models or sessions, spawning worktrees). Put
@@ -55,10 +57,11 @@ ${patterns}
 - Default to a single thread: independent, parallelizable parts scale, while sequential work and simple tasks get
   slower and less reliable with more hands on them.
 - Announce the pattern you chose with the \`howl-approach\` block and proceed on your judgement; the user keeps control
-  through the block and its tooltip, and in later phases a run card carries a stop control.
+  through the block and its tooltip, and a native run card carries the live progress, spend and a Stop button.
 - Name the trigger you saw and state the cost honestly; keep the spend proportionate to the task.
-- Today's tools: \`task\` for sub-agents (model, \`read_only\`, \`background\`), \`start_session\` with a worktree when
-  branches must stay apart, \`message_session\` for hand-offs, \`bash\` for tests and evals, \`ask_user\` for every
+- Today's tools: \`run_approach\` for the three native patterns (builder-verifier, council-of-models,
+  specialist-reviewers), \`task\` for sub-agents (model, \`read_only\`, \`background\`), \`start_session\` with a worktree
+  when branches must stay apart, \`message_session\` for hand-offs, \`bash\` for tests and evals, \`ask_user\` for every
   choice that is genuinely the user's.
 - Keep the user's own words verbatim when you delegate: include the relevant user request(s), quoted and attributed,
   alongside your own brief — their constraints and acceptance criteria, not a paraphrase.

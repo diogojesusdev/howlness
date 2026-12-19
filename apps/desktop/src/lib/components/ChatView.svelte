@@ -62,6 +62,7 @@ import Spinner from './Spinner.svelte';
 import UsageChip from './UsageChip.svelte';
 import { showsResume } from '../interruptedTurn';
 import SubagentCard from './SubagentCard.svelte';
+import ApproachRunCard from './ApproachRunCard.svelte';
 import HookRow from './HookRow.svelte';
 import Thinking from './Thinking.svelte';
 import LiveStrip from './LiveStrip.svelte';
@@ -1758,6 +1759,8 @@ const kindLabel = $derived(session && !lead && !stage
             <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
           {:else if item.kind === 'subagent'}
             <SubagentCard {item} flash={subagentFlash === item.childId} />
+          {:else if item.kind === 'approach-run'}
+            <ApproachRunCard {item} />
           {:else if item.kind === 'next'}
             <NextSteps id={item.id} steps={item.steps} />
           {:else if item.kind === 'links' && !coveredLinks.has(item.id)}

@@ -4,6 +4,7 @@
  */
 
 import type { DeepSeekKeyProblem, OpenRouterKeyProblem } from './keys.js';
+import type { ApproachPatternId } from './orchestrationPatterns.js';
 
 export type ScopeKind = 'repo' | 'folder';
 
@@ -2608,6 +2609,70 @@ export interface RequestUsage {
   served?: { models: string[]; efforts: string[]; contextWindow?: number };
 }
 
+/** One participant (a child session) of a native orchestration run (`run_approach`). */
+export interface ApproachParticipant {
+  /** Stable id within the run: `builder`, `verifier`, `proposer-1`, `voter-1`, `reviewer-security`… */
+  id: string;
+  role: 'builder' | 'verifier' | 'proposer' | 'voter' | 'reviewer';
+  /** Short human label shown on the card (Builder, Verifier, Security reviewer…). */
+  label: string;
+  /** What this participant is for: the aspect, the proposal label, the model family… */
+  detail?: string;
+  childId?: string;
+  preset?: string;
+  model?: string | null;
+  state: 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
+  costUsd?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  /** Short result line: the verdict, the vote, the findings count, an error… */
+  summary?: string;
+}
+
+export type ApproachVerdict = 'APPROVE' | 'APPROVE_WITH_CHANGES' | 'REVISE' | 'UNKNOWN';
+
+export interface ApproachFinding {
+  severity: 'high' | 'medium' | 'low' | 'unknown';
+  aspect: string;
+  location: string;
+  problem: string;
+  fix: string;
+}
+
+export interface ApproachProposal {
+  /** Anonymised label the voters saw: A, B, C… */
+  label: string;
+  /** The real model that wrote it (shown to the user, hidden from the voters). */
+  model: string;
+  summary: string;
+  text: string;
+}
+
+export interface ApproachVote {
+  voterLabel: string;
+  voterModel: string;
+  ok: boolean;
+  winner?: string;
+  ranking?: string[];
+  reason?: string;
+  raw?: string;
+}
+
+/** What a native orchestration run produced: only the fields of its pattern are set. */
+export interface ApproachRunResult {
+  pattern: ApproachPatternId;
+  verdict?: ApproachVerdict;
+  builderSummary?: string;
+  verifierReport?: string;
+  files?: string[];
+  proposals?: ApproachProposal[];
+  votes?: ApproachVote[];
+  tally?: Array<{ label: string; votes: number }>;
+  recommendation?: string;
+  findings?: ApproachFinding[];
+  reviewers?: Array<{ aspect: string; ok: boolean; count: number }>;
+}
+
 export type TimelineItem =
   | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; }
   | {
@@ -2633,6 +2698,28 @@ export type TimelineItem =
   | { kind: 'secret'; id: string; at: string; request: SecretRequest; }
   | { kind: 'approval'; id: string; at: string; approval: Approval; }
   | { kind: 'subagent'; id: string; at: string; childId: string; name: string; task: string; state: 'running' | 'done' | 'error' | 'interrupted'; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
+  /**
+   * A native orchestration run (`run_approach`): the pattern, its participants, live state, total spend, result and (while
+   * running) the Stop control. Persisted like any other timeline item; updates in place via `timeline.item` events.
+   */
+  | {
+      kind: 'approach-run';
+      id: string;
+      at: string;
+      runId: string;
+      pattern: ApproachPatternId;
+      /** The agent's one-line reason for this run, when it gave one. */
+      reason?: string;
+      state: 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
+      participants: ApproachParticipant[];
+      startedAt: string;
+      endedAt?: string;
+      costUsd?: number;
+      tokensIn?: number;
+      tokensOut?: number;
+      result?: ApproachRunResult;
+      error?: string;
+    }
   | { kind: 'next'; id: string; at: string; steps: NextStepItem[]; }
   | { kind: 'links'; id: string; at: string; sessionIds: string[]; note?: string; }
   | { kind: 'cancelled'; id: string; at: string; text: string; runId?: string; attachments?: AttachmentRef[]; quotes?: string[]; }
@@ -2903,7 +2990,7 @@ export type EngineEvent =
   /** One workspace switched a capability: a window showing its Capabilities tab reloads it. */
   | { type: 'capabilities.changed'; sessionId: ''; seq: number; at: string; scopeId: string; }
   | { type: 'scope.clone'; sessionId: ''; seq: number; at: string; scopeId: string; clone: ScopeClone; }
-  /** A timeline item changed in place (a hook rewrote an answer, a hook row got another run): the chat swaps it by id. */
+  /** A timeline item changed in place or arrived outside a turn's events (a hook row, an approach run starting/updating): the chat swaps it by id. */
   | { type: 'timeline.item'; sessionId: string; seq: number; at: string; item: TimelineItem; }
   /** An agentic hook asked to tell the user something: a desktop notification and a toast. */
   | { type: 'hook.notify'; sessionId: string; seq: number; at: string; hook: string; text: string; }

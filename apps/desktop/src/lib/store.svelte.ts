@@ -2340,6 +2340,12 @@ class Store {
     await api.post(`/api/sessions/${this.sessionId}/abort`, {});
   }
 
+  /** Stops a running native orchestration run (`run_approach`); its card settles as stopped with partial results kept. */
+  async stopApproachRun(runId: string): Promise<void> {
+    if (!this.sessionId) return;
+    await api.post(`/api/sessions/${this.sessionId}/approach-runs/${encodeURIComponent(runId)}/stop`, {});
+  }
+
   /** Records the wizard's answers so far without submitting: the agent is still waiting. */
   async saveAnswers(answers: QuestionAnswer[]): Promise<void> {
     if (!this.sessionId) return;
