@@ -123,6 +123,7 @@ function fake(cwd: string, over: Partial<RefSources> = {}): RefSources {
     agents: () => [{ id: 'reviewer', name: 'Reviewer', description: 'Reviews a change' }],
     skills: () => [{ name: 'playwright', description: 'Drives a browser' }],
     models: () => [{ id: 'openrouter/gpt-x', name: 'GPT X', detail: 'reasoning · 200k context' }],
+    secrets: () => [{ name: 'GITHUB_TOKEN', updatedAt: '2026-12-19T00:00:00.000Z' }, { name: 'SHARED_KEY', updatedAt: '2026-12-18T00:00:00.000Z', shared: true }],
     searchFiles: (query) => (query.includes('app') ? [{ path: 'src/app.ts', dir: false, size: 10 }, { path: 'src/apps', dir: true, size: 0 }] : []),
     git: {
       branches: async () => ['main', 'feat/login'],
@@ -201,6 +202,21 @@ describe('resolving references', () => {
     expect(out).toContain('An agent, skill or model reference does not start anything');
   });
 
+  it('resolves a workspace secret by name with a usage hint and never its value', async () => {
+    const sources = fake(tmp());
+    const infos = await resolveRefs([{ kind: 'secret', id: 'GITHUB_TOKEN' }, { kind: 'secret', id: 'SHARED_KEY' }, { kind: 'secret', id: 'GONE_KEY' }], sources);
+    expect(infos.map((info) => info.ok)).toEqual([true, true, false]);
+    expect(infos[0]).toMatchObject({ label: 'GITHUB_TOKEN' });
+    expect(infos[0]!.detail).toContain('$GITHUB_TOKEN');
+    expect(infos[0]!.detail).toContain('this workspace');
+    expect(infos[0]!.detail).toContain('never shown');
+    expect(infos[1]!.detail).toContain('shared by every workspace');
+    expect(infos[2]!.problem).toBe('there is no such secret in this workspace');
+    const out = await withReferenceTable('use ' + refToken({ kind: 'secret', id: 'GITHUB_TOKEN' }), sources);
+    expect(out).toContain('- ⟦secret:GITHUB_TOKEN⟧ · secret · secret `GITHUB_TOKEN`');
+    expect(out).toContain('$GITHUB_TOKEN');
+  });
+
   it('keeps a path inside the folder', () => {
     const cwd = tmp();
     expect(insideFolder(cwd, 'a/b.ts')).toBe(path.join(cwd, 'a', 'b.ts'));
@@ -251,6 +267,13 @@ describe('the reference menu', () => {
     expect((await suggestRefs(sources, '', { groups: ['agents'] })).map((item) => item.ref)).toEqual([{ kind: 'agent', id: 'reviewer' }]);
     expect((await suggestRefs(sources, 'play', { groups: ['skills'] })).map((item) => item.ref)).toEqual([{ kind: 'skill', id: 'playwright' }]);
     expect((await suggestRefs(sources, 'gpt', { groups: ['models'] })).map((item) => item.ref)).toEqual([{ kind: 'model', id: 'openrouter/gpt-x' }]);
+  });
+
+  it('offers workspace secrets by name, in their own group', async () => {
+    expect((await suggestRefs(sources, '', { groups: ['secrets'] })).map((item) => item.ref)).toEqual([{ kind: 'secret', id: 'GITHUB_TOKEN' }, { kind: 'secret', id: 'SHARED_KEY' }]);
+    expect((await suggestRefs(sources, 'gh', { groups: ['secrets'] })).map((item) => item.label)).toEqual(['GITHUB_TOKEN']);
+    expect((await suggestRefs(sources, 'token', { groups: ['secrets'] })).map((item) => item.detail)).toEqual(['secret · this workspace']);
+    expect(await suggestRefs(sources, 'GITHUB_TOKEN', { groups: ['secrets'] })).toHaveLength(1);
   });
 
   it('keeps the attachments group for a draft attachment only', async () => {

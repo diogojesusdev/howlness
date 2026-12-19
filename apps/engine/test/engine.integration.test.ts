@@ -582,6 +582,41 @@ describe('engine and chat flows (mock provider)', () => {
     expect(withDraft.candidates[0]).toMatchObject({ group: 'attachments', ref: { kind: 'att', id: '7' }, detail: 'shot.png' });
   }, 90_000);
 
+  it('references a workspace secret by name: the menu and the agent get the name and a usage hint, never the value', async () => {
+    const value = 'vault-value-9f3a7c1e';
+    const stored = await harness.api<{ secrets: Array<{ name: string }> }>('POST', '/api/secrets', { name: 'DEPLOY_TOKEN', value, scope: scopeId });
+    expect(stored.secrets.map((item) => item.name)).toContain('DEPLOY_TOKEN');
+    try {
+      const secretRef = { kind: 'secret', id: 'DEPLOY_TOKEN' };
+      const session = await createSession('Hello secret');
+      await waitForAssistant(session.id);
+
+      const menu = await harness.api<{ candidates: Array<{ group: string; ref: { kind: string; id: string }; label: string; detail?: string }> }>('GET', `/api/refs/suggest?scope=${scopeId}&session=${session.id}&q=deploy&groups=secrets`);
+      expect(menu.candidates).toEqual([expect.objectContaining({ group: 'secrets', ref: secretRef, label: 'DEPLOY_TOKEN' })]);
+      expect(JSON.stringify(menu)).not.toContain(value);
+
+      const resolved = await harness.api<{ refs: Array<{ ref: { kind: string; id: string }; ok: boolean; label: string; detail?: string }> }>('POST', '/api/refs/resolve', {
+        scope: scopeId, session: session.id, refs: [secretRef, { kind: 'secret', id: 'GONE_TOKEN' }],
+      });
+      expect(resolved.refs.map((item) => item.ok)).toEqual([true, false]);
+      expect(resolved.refs[0]).toMatchObject({ label: 'DEPLOY_TOKEN' });
+      expect(resolved.refs[0]!.detail).toContain('$DEPLOY_TOKEN');
+      expect(resolved.refs[0]!.detail).toContain('never shown');
+      expect(JSON.stringify(resolved)).not.toContain(value);
+
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text: `[echo] use ⟦secret:DEPLOY_TOKEN⟧ please` });
+      const echoed = await harness.waitFor(async () => {
+        const data = await chat(session.id);
+        return data.items.find((item) => item.kind === 'assistant' && item.text?.includes('PROMPT-END') && item.text.includes('use')) ?? null;
+      });
+      expect(echoed.text).toContain('- ⟦secret:DEPLOY_TOKEN⟧ · secret · secret `DEPLOY_TOKEN`');
+      expect(echoed.text).toContain('$DEPLOY_TOKEN');
+      expect(echoed.text).not.toContain(value);
+    } finally {
+      await harness.api('DELETE', `/api/secrets/DEPLOY_TOKEN?scope=${scopeId}`).catch(() => undefined);
+    }
+  }, 90_000);
+
   it('delivers files attached to a question answer', async () => {
     const session = await createSession('[ask] Which screenshot should I use?');
     const question = await waitForQuestion(session.id);

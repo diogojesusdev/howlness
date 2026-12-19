@@ -29,6 +29,9 @@ describe('where the menu opens', () => {
     expect(narrowQuery('files foo')).toEqual({ query: 'foo', groups: ['files'] });
     expect(narrowQuery('branch  feat')).toEqual({ query: 'feat', groups: ['scm'] });
     expect(narrowQuery('openspec ')).toEqual({ query: '', groups: ['openspec'] });
+    expect(narrowQuery('secret ')).toEqual({ query: '', groups: ['secrets'] });
+    expect(narrowQuery('secrets deploy')).toEqual({ query: 'deploy', groups: ['secrets'] });
+    expect(narrowQuery('env GITHUB')).toEqual({ query: 'GITHUB', groups: ['secrets'] });
     expect(narrowQuery('plain words')).toEqual({ query: 'plain words' });
     expect(triggerAt('/files foo', 10)).toEqual({ kind: 'slash', start: 0, end: 10, query: 'foo', groups: ['files'] });
   });

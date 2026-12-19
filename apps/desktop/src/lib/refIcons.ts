@@ -21,6 +21,7 @@ export const REF_ICONS: Record<RefKind, IconName> = {
   quote: 'quote',
   hook: 'zap',
   hookvar: 'code',
+  secret: 'key-round',
 };
 
 export const GROUP_ICONS: Record<RefGroupId, IconName> = {
@@ -30,6 +31,7 @@ export const GROUP_ICONS: Record<RefGroupId, IconName> = {
   artifacts: 'artifact',
   sessions: 'message-square',
   workspaces: 'folder-open',
+  secrets: 'key-round',
   attachments: 'paperclip',
   agents: 'bot',
   skills: 'sparkles',

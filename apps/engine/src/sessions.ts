@@ -4612,6 +4612,8 @@ export class SessionHost {
         .map((skill) => ({ name: skill.name, description: skill.description })),
       models: () => this.#refModels(),
       hooks: () => (this.#hooks?.store.active() ?? []).map((hook) => ({ id: hook.id, name: hook.name, description: hook.description ?? '', enabled: hook.enabled })),
+      // Names only: `SecretStore.list` never hands out a value, and nothing below adds one.
+      secrets: () => this.#secrets.list(scopeId).map((item) => ({ name: item.name, updatedAt: item.updatedAt, ...(item.shared ? { shared: true } : {}) })),
     }, [cwd, scope?.path].filter((item): item is string => !!item));
   }
 

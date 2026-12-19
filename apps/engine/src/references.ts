@@ -55,6 +55,8 @@ export interface RefSources {
   models: () => Array<{ id: string; name: string; detail?: string }>;
   /** Agentic hooks (the user's and the shipped ones), for `/hooks`. */
   hooks?: () => Array<{ id: string; name: string; description: string; enabled: boolean }>;
+  /** The names of the secrets this workspace's sessions can use (never their values). */
+  secrets?: () => Array<{ name: string; updatedAt: string; shared?: boolean }>;
   searchFiles: (query: string) => Array<{ path: string; dir: boolean; size: number }>;
   git: {
     branches: () => Promise<string[]>;
@@ -200,6 +202,13 @@ export async function resolveRef(ref: PromptRef, sources: RefSources): Promise<R
     }
     case 'hookvar':
       return { ref, ok: true, label: ref.id, detail: `hook value \`${ref.id}\`: filled in when an agentic hook runs` };
+    case 'secret': {
+      // Only the name is ever resolved: the sources do not carry values, so none can reach the prompt or the page.
+      const found = sources.secrets?.().find((item) => item.name === ref.id);
+      return found
+        ? { ref, ok: true, label: found.name, detail: `secret \`${found.name}\` (${found.shared ? 'shared by every workspace' : 'this workspace'}): a session reads it as $${found.name} in its shell commands; the value stays in the engine and is never shown or sent` }
+        : broken(ref, 'there is no such secret in this workspace');
+    }
   }
 }
 
@@ -413,6 +422,12 @@ export async function suggestRefs(sources: RefSources, query: string, options: S
     },
     hooks: () => {
       (sources.hooks?.() ?? []).forEach((item, order) => items.push({ group: 'hooks', ref: { kind: 'hook', id: item.id }, label: item.name, detail: `${item.enabled ? 'on' : 'off'}${item.description ? ` · ${item.description}` : ''}`, match: [item.name, item.id], order }));
+    },
+    secrets: () => {
+      // Names only: the list comes from the store as names, and a value never enters the menu or the page.
+      for (const item of sources.secrets?.() ?? []) {
+        items.push({ group: 'secrets', ref: { kind: 'secret', id: item.name }, label: item.name, detail: item.shared ? 'secret · shared by every workspace' : 'secret · this workspace', match: [item.name] });
+      }
     },
     attachments: () => {
       // Only a draft attachment makes this group worth offering: then `#1`, `#2` are numbers the prompt can name.

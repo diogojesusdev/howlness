@@ -12,7 +12,7 @@
  * A reference is never a command: nothing is executed because a token is in a prompt.
  */
 
-export const REF_KINDS = ['file', 'folder', 'artifact', 'session', 'workspace', 'att', 'branch', 'commit', 'diff', 'change', 'spec', 'step', 'quote', 'agent', 'skill', 'model', 'hook', 'hookvar'] as const;
+export const REF_KINDS = ['file', 'folder', 'artifact', 'session', 'workspace', 'att', 'branch', 'commit', 'diff', 'change', 'spec', 'step', 'quote', 'agent', 'skill', 'model', 'hook', 'hookvar', 'secret'] as const;
 export type RefKind = (typeof REF_KINDS)[number];
 
 /** What a reference points at: its kind, and an id that is meaningful for that kind (see `REF_KIND_INFO`). */
@@ -21,7 +21,7 @@ export interface PromptRef {
   id: string;
 }
 
-export type RefGroupId = 'openspec' | 'scm' | 'files' | 'artifacts' | 'sessions' | 'workspaces' | 'attachments' | 'agents' | 'skills' | 'models' | 'hooks';
+export type RefGroupId = 'openspec' | 'scm' | 'files' | 'artifacts' | 'sessions' | 'workspaces' | 'secrets' | 'attachments' | 'agents' | 'skills' | 'models' | 'hooks';
 
 export interface RefKindInfo {
   /** The menu group that offers it; null for a kind the menu never lists (a quote is made by the quote action). */
@@ -50,6 +50,7 @@ export const REF_KIND_INFO: Record<RefKind, RefKindInfo> = {
   model: { group: 'models', noun: 'model', id: 'model reference, the `model` value of start_session (`provider/model` or `copilot/model`)' },
   hook: { group: 'hooks', noun: 'agentic hook', id: 'hook id: the file name in ~/.howlness/customize/agentic-hooks without `.hook.md`, or a shipped hook id' },
   hookvar: { group: 'hooks', noun: 'hook value', id: 'a value the hook\'s trigger fills (`tool.args`, `reply`, …); in a hook prompt it is replaced by the value before the hook runs' },
+  secret: { group: 'secrets', noun: 'secret', id: 'secret name (an uppercase environment variable name from this workspace\'s secrets, like GITHUB_TOKEN). The value is never part of the prompt: a session reads it as $NAME in its shell commands' },
   quote: { group: null, noun: 'quote', id: '`author|text` or `author#message|text`: who said it and the quoted text' },
 };
 
@@ -61,6 +62,7 @@ export const REF_GROUPS: Array<{ id: RefGroupId; label: string; /** Words that n
   { id: 'artifacts', label: 'Artifacts', words: ['artifact', 'artifacts'] },
   { id: 'sessions', label: 'Sessions', words: ['session', 'sessions', 'chat', 'chats'] },
   { id: 'workspaces', label: 'Workspaces', words: ['workspace', 'workspaces', 'repo', 'repos'] },
+  { id: 'secrets', label: 'Secrets', words: ['secret', 'secrets', 'env', 'envvar', 'envvars', 'credential', 'credentials'] },
   { id: 'attachments', label: 'Attachments', words: ['att', 'attachment', 'attachments', 'image', 'images', 'paste'] },
   { id: 'agents', label: 'Agents', words: ['agent', 'agents', 'preset', 'presets'] },
   { id: 'skills', label: 'Skills', words: ['skill', 'skills'] },
