@@ -44,7 +44,9 @@ describe('orchestration pattern catalog', () => {
     expect(explanation).toContain(`When not to use / cost: ${pattern.avoid}`);
     expect(explanation).toContain(`How to run it: ${pattern.how}`);
     expect(COORDINATION_TAX).toMatch(/single thread/i);
-    expect(COORDINATION_TAX).toMatch(/user's yes/i);
     expect(COORDINATION_TAX).toMatch(/independent parts scale/i);
+    expect(COORDINATION_TAX).toMatch(/on your own judgement/i);
+    expect(COORDINATION_TAX).toMatch(/ask the user only when/i);
+    expect(COORDINATION_TAX).not.toMatch(/without the user's yes/i);
   });
 });

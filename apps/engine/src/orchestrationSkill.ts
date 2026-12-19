@@ -1,9 +1,9 @@
 import { COORDINATION_TAX, ORCHESTRATION_PATTERNS, ORCHESTRATION_PATTERN_IDS } from '@howlness/protocol';
 
 /**
- * The built-in `orchestration-patterns` skill: the seven orchestration patterns and how a session proposes one.
- * Everything about the patterns comes from the protocol catalog, so the skill an agent reads and the card the user
- * sees in a `howl-approach` block can never describe different techniques.
+ * The built-in `orchestration-patterns` skill: the seven orchestration patterns and how a session chooses, announces
+ * and runs one. Everything about the patterns comes from the protocol catalog, so the skill an agent reads and the
+ * card the user sees in a `howl-approach` block can never describe different techniques.
  */
 export function orchestrationPatternsSkill(): string {
   const ids = ORCHESTRATION_PATTERN_IDS.map((id) => `\`${id}\``).join(', ');
@@ -21,12 +21,13 @@ ${COORDINATION_TAX}
 ## When to reach for a pattern
 
 Before non-trivial design, delegation, verification or review work — and whenever the user asks how to approach a
-bigger task — check this list for a pattern that clearly fits. Propose; the user chooses.
+bigger task — check this list for a pattern that clearly fits. Use it on your own judgement and tell the user; do not
+ask for permission every time.
 
 1. **Check the fit.** Pick the one pattern (or a short composition) whose trigger signals match this task. If none
    clearly fits, stay in this single thread and do the work directly — say nothing about patterns.
-2. **Write a \`howl-approach\` block** in your reply for each approach you propose, so the user sees the pattern and
-   your reason as a card. Fence lines alone on their lines:
+2. **Announce it with a \`howl-approach\` block** in your reply before (or as) you start, so the user sees which
+   pattern you chose and why, and the card's tooltip explains the technique. Fence lines alone on their lines:
 
    \`\`\`howl-approach
    pattern: builder-verifier
@@ -36,11 +37,14 @@ bigger task — check this list for a pattern that clearly fits. Propose; the us
    \`\`\`
 
    Valid \`pattern\` ids: ${ids}. A missing or unknown id is not rendered as a card: it stays plain code or text.
-3. **Ask the user with \`ask_user\`.** Put the choices with your recommended one first, and the concrete cost in the
-   context (how many sub-agents, sessions or models, and what extra time or tokens). Spawn no sub-agents, extra
-   sessions or several models until the user chooses a pattern.
-4. **Run the chosen pattern with the tools you have today** (see "How howlness runs it today" under each pattern),
-   verify the result in this session, and report what was done. There is no separate orchestration executor yet.
+3. **Go ahead and run it with the tools you have today** (see "How howlness runs it today" under each pattern),
+   then verify the result in this session and report what was done. Cheap, clearly fitting patterns — a fresh verifier
+   or specialist reviewers after the work, a builder+verifier loop — need no approval step. There is no separate
+   orchestration executor yet.
+4. **Ask the user with \`ask_user\` only when it is genuinely their call:** a choice between competing designs or
+   approaches they should pick, a session or repo preference you do not know (e.g. where a winner is applied), or a
+   clearly significant cost or impact (an N-attempt best-of-N, several models or sessions, spawning worktrees). Put
+   your recommended option first with the concrete cost in the context; otherwise do not interrupt.
 
 ## The patterns
 
@@ -50,11 +54,13 @@ ${patterns}
 
 - Default to a single thread: independent, parallelizable parts scale, while sequential work and simple tasks get
   slower and less reliable with more hands on them.
-- Name the trigger you saw and state the cost before asking; if the user says no, continue in this thread.
+- Announce the pattern you chose with the \`howl-approach\` block and proceed on your judgement; the user keeps control
+  through the block and its tooltip, and in later phases a run card carries a stop control.
+- Name the trigger you saw and state the cost honestly; keep the spend proportionate to the task.
 - Today's tools: \`task\` for sub-agents (model, \`read_only\`, \`background\`), \`start_session\` with a worktree when
   branches must stay apart, \`message_session\` for hand-offs, \`bash\` for tests and evals, \`ask_user\` for every
-  choice that is the user's.
-- Keep the user's own words verbatim when you delegate: carry their constraints and acceptance criteria, not a
-  paraphrase.
+  choice that is genuinely the user's.
+- Keep the user's own words verbatim when you delegate: include the relevant user request(s), quoted and attributed,
+  alongside your own brief — their constraints and acceptance criteria, not a paraphrase.
 `;
 }

@@ -32,15 +32,16 @@ export interface OrchestrationPattern {
 
 /**
  * The principle every session hears before any pattern: more agents is not always better. Independent parts scale;
- * sequential work and simple tasks get slower, costlier and less reliable with more hands on them. A pattern is
- * proposed only on a clear trigger, with its cost stated, and never spawned without the user's yes.
+ * sequential work and simple tasks get slower, costlier and less reliable with more hands on them. The agent uses a
+ * pattern on its own judgement when a trigger clearly fits, announces it, and asks the user only for genuine choices,
+ * unknown preferences or significant spend.
  */
 export const COORDINATION_TAX =
   'More agents is not always better. Independent parts scale; sequential work and simple tasks get slower, costlier '
   + 'and less reliable with more hands on them, because every extra agent, model call or round of voting adds cost, '
-  + 'latency and context that has to be coordinated. Default to a single thread: propose a pattern only when a trigger '
-  + 'clearly fits this task, state what it costs and why it is worth it, and never spawn sub-agents, extra sessions or '
-  + 'several models without the user\'s yes.';
+  + 'latency and context that has to be coordinated. Default to a single thread: use a pattern only when a trigger '
+  + 'clearly fits this task, state what it costs and why it is worth it, and choose it on your own judgement. Ask the '
+  + 'user only when the choice is genuinely theirs, you do not know their preference, or the cost is significant.';
 
 export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
   {
@@ -64,7 +65,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     title: 'Best of N',
     what: 'Run several independent attempts at the same task and let an automated evaluation pick the winner.',
     fits: 'A cheap automatic way to score attempts (tests, a benchmark, a scripted check or a rubric) and room for several plausible approaches, where one attempt might get stuck.',
-    avoid: 'No automated evaluation (picking by taste is not best-of-N), expensive or tool-heavy tasks, or work with one obvious answer. Cost is N attempts plus the evaluation.',
+    avoid: 'No automated evaluation (picking by taste is not best-of-N), expensive or tool-heavy tasks, or work with one obvious answer. Cost is N attempts plus the evaluation; with more than one or two attempts that is significant spend, so state it in the approach block and ask the user first.',
     how: 'Give each `task` sub-agent (or `start_session` in a worktree) the same brief with its own isolated copy of the work; score each result with a `bash` eval or test script agreed before starting, keep the best one and discard the rest, and report the scores.',
   },
   {
@@ -72,7 +73,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     title: 'Council of models',
     what: 'Different model families propose solutions, vote anonymously on the proposals, and one coordinator synthesises the best ideas.',
     fits: 'Open design, architecture or strategy questions with real trade-offs, where diverse perspectives help and no single model reliably wins.',
-    avoid: 'Mechanical or correctness-checked tasks. Models from one family give correlated answers, the cost is N proposals plus N votes, and it needs the user\'s approval for several models.',
+    avoid: 'Mechanical or correctness-checked tasks. Models from one family give correlated answers, and N proposals plus N votes is a significant spend: state it in the approach block and ask the user before running several models.',
     how: 'Run proposal `task` sub-agents with different `model`s and presets on the same brief; send the proposals back anonymised (shuffled, labelled A/B/C with no model names) for votes; have a coordinator (this session or a `task`) synthesise the winner with the best ideas from the rest.',
   },
   {
@@ -89,7 +90,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'A coordinator hands the user\'s exact words to whoever does the work, not a paraphrase of them.',
     fits: 'Every delegation whose wording carries constraints, scope boundaries, tone or acceptance criteria, especially multi-step hand-offs.',
     avoid: 'Nothing to avoid: this is how to delegate, not a reason to add agents. Keep the prompt tight, but never replace the user\'s requirements with your summary.',
-    how: 'Quote the user\'s message (and their quotes or briefs) verbatim in the `task` or `start_session` prompt, then say which part the delegate owns and what done means; do not rewrite requirements into your own assumptions.',
+    how: 'Quote the relevant user request(s) verbatim, quoted and attributed, in the `task`, `start_session` or `message_session` prompt, then say which part the delegate owns and what done means; do not rewrite requirements into your own assumptions.',
   },
   {
     id: 'super-team-loop',
@@ -97,7 +98,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'A full loop for big work: a council decides the design, a builder and verifier implement and check it, specialist reviewers review it, and the team loops until clean.',
     fits: 'Large or high-stakes changes where both the design and the quality bar justify a full team.',
     avoid: 'Small or simple tasks: this composes every other pattern, so it costs the most time, tokens and context, and it is not for sequential fixes one agent can do.',
-    how: 'With today\'s tools: council-of-models for the design, build in this session or a `start_session` worktree, a fresh-context verifier `task`, specialist-reviewer `task`s, then fix and repeat until clean; ask the user before spawning the team.',
+    how: 'With today\'s tools: council-of-models for the design, build in this session or a `start_session` worktree, a fresh-context verifier `task`, specialist-reviewer `task`s, then fix and repeat until clean. It spawns several agents and worktrees, a significant spend: state the plan and cost in the approach block and ask the user before spawning the team.',
   },
 ];
 

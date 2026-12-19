@@ -13,7 +13,8 @@ describe('orchestration-patterns built-in skill', () => {
     expect(OPT_IN_SKILL_NAMES.has('orchestration-patterns')).toBe(false);
     expect(skill!.description).toMatch(/orchestration patterns/i);
     expect(skill!.description).toMatch(/howl-approach/);
-    expect(skill!.description).toMatch(/ask the user/i);
+    expect(skill!.description).toMatch(/announce it/i);
+    expect(skill!.description).toMatch(/only when the choice is genuinely theirs|cost is significant/i);
   });
 
   it('is generated from the catalog: the coordination tax, every id, every explanation and the block syntax', () => {
@@ -23,6 +24,9 @@ describe('orchestration-patterns built-in skill', () => {
     expect(content).toContain('```howl-approach');
     expect(content).toContain('pattern: builder-verifier');
     expect(content).toContain('ask_user');
+    expect(content).toMatch(/on your own judgement/i);
+    expect(content).toMatch(/need no approval step/i);
+    expect(content).toMatch(/only when it is genuinely their call/i);
     for (const id of ORCHESTRATION_PATTERN_IDS) expect(content).toContain(`\`${id}\``);
     for (const pattern of ORCHESTRATION_PATTERNS) {
       expect(content).toContain(pattern.what);
@@ -40,9 +44,11 @@ describe('the shared prompt pointer', () => {
       expect(text).toContain(ORCHESTRATION_GUIDANCE);
       expect(text).toContain('orchestration-patterns');
       expect(text).toContain('howl-approach');
-      expect(text).toMatch(/ask the user first/i);
+      expect(text).toMatch(/on your own judgement/i);
+      expect(text).toMatch(/ask the user only when/i);
     }
-    expect(ORCHESTRATION_GUIDANCE).toMatch(/never spawn sub-agents, extra sessions or several models without their yes/i);
+    expect(ORCHESTRATION_GUIDANCE).not.toMatch(/never spawn|without their yes/i);
+    expect(ORCHESTRATION_GUIDANCE).not.toContain('ask_user');
   });
 
   it('names the howl-approach block and its ids in the rich-block guidance', () => {

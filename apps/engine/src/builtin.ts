@@ -547,7 +547,7 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
     name: 'orchestration-patterns',
     description:
-      'Choose how to shape bigger work: seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop), their trigger signals, cost and how to run each with today\'s tools. Use when planning non-trivial design, delegation, verification or review work: propose a fitting pattern with a howl-approach block and ask the user before spawning sub-agents, extra sessions or several models.',
+      'Choose how to shape bigger work: seven orchestration patterns (builder-verifier, parallel lanes, best-of-N, council of models, specialist reviewers, verbatim instructions, super-team loop), their trigger signals, cost and how to run each with today\'s tools. Use when planning non-trivial design, delegation, verification or review work: when one clearly fits, announce it with a howl-approach block and run it on your judgement — ask the user only when the choice is genuinely theirs or the cost is significant.',
     content: orchestrationPatternsSkill(),
   },
   {
