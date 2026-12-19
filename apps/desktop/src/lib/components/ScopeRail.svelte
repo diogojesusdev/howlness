@@ -22,8 +22,6 @@ import LeadCard from './LeadCard.svelte';
 import Spinner from './Spinner.svelte';
 import StateMark from './StateMark.svelte';
 import SelectionTick from './SelectionTick.svelte';
-import PlanStaleMark from './PlanStaleMark.svelte';
-import { showsPlanStale } from '../planStale';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import RepoPicker from './RepoPicker.svelte';
@@ -981,7 +979,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
             {/if}
-            {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
             {#if (session.queued ?? 0) > 0}
@@ -1035,13 +1032,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">
-          {#if tag || info.cost || (!archived && subagentActivity.has(session.id)) || (session.queued ?? 0) > 0 || (!archived && showsPlanStale(session))}
+          {#if tag || info.cost || (!archived && subagentActivity.has(session.id)) || (session.queued ?? 0) > 0}
             <div class="ws-card-meta">
               {#if tag}
                 <span class={`ws-stage-tag ${tag.className ?? ''}`} title={`OpenSpec stage: ${tag.text}`}>{#if tag.icon}<span class="hz-tag-ico" aria-hidden="true">{tag.icon}</span>{/if}{tag.text}</span>
               {/if}
               {#if info.cost}<span class="ws-credits" title="What this session has cost so far">{info.cost}</span>{/if}
-              {#if !archived && showsPlanStale(session)}<PlanStaleMark />{/if}
               {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
               {#if (session.queued ?? 0) > 0}<span class="hz-sess-count" title={`${session.queued} queued`}>{session.queued}</span>{/if}
             </div>

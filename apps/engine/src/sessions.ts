@@ -290,8 +290,6 @@ export interface SessionRecord {
   approvals?: ApprovalMode | null;
   /** When the last turn ended (done, stopped or failed). */
   lastTurnEndedAt?: string | null;
-  /** The plan the header draws is not current (see SessionSummary.planStale); unset means it is. */
-  planStale?: boolean;
   depth: number;
   temporary?: boolean;
   createdAt: string;
@@ -1634,7 +1632,6 @@ export class SessionHost {
       goalStatus: meta.plan.goal?.status ?? null,
       todosDone: progress.done,
       todosTotal: progress.total,
-      ...(record.planStale ? { planStale: true } : {}),
     };
   }
 
@@ -3114,20 +3111,15 @@ export class SessionHost {
     if (changed) this.#saveMeta(record, meta);
     // The session is named after what it is doing, unless the user chose its name themselves.
     const name = goal ? shortTitle(input.title?.trim() || goal.objective) : '';
-    let published = false;
     if (name && !record.openspec?.stage && !record.titleEdited && !leadRole(record) && record.title !== name) {
       record.title = name;
       record.updatedAt = nowIso();
       this.#save();
       this.#publishSummary(record);
-      published = true;
     }
     this.#planWatch(sessionId).goalSet(previous, goal);
-    const wasStale = !!record.planStale;
     this.#planWritten(sessionId);
     if (changed) this.#publishPlan(record, meta.plan);
-    // The stale plan mark was cleared by the write: that lives in the summary, not in the plan event.
-    else if (wasStale && !published) this.#publishSummary(record);
     const stale = staleTodoNote(previous, goal, meta.plan.todos);
     return { plan: meta.plan, text: `${goal ? 'Goal set.' : 'Goal cleared.'}${stale ? ` ${stale}` : ''}` };
   }
@@ -3212,10 +3204,8 @@ export class SessionHost {
       this.#saveMeta(record, meta);
     }
     this.#planWatch(sessionId).todosWritten();
-    const wasStale = !!record.planStale;
     this.#planWritten(sessionId);
     if (changed) this.#publishPlan(record, meta.plan);
-    else if (wasStale) this.#publishSummary(record);
     return { plan: meta.plan, text: 'Todo list updated.' };
   }
 
@@ -3237,10 +3227,8 @@ export class SessionHost {
       this.#saveMeta(record, meta);
     }
     this.#planWatch(sessionId).todosWritten();
-    const wasStale = !!record.planStale;
     this.#planWritten(sessionId);
     if (changed) this.#publishPlan(record, meta.plan);
-    else if (wasStale) this.#publishSummary(record);
     return { plan: meta.plan, text: 'Todo step updated.' };
   }
 
@@ -3770,7 +3758,6 @@ export class SessionHost {
       this.#publishSummary(record);
       return { settled: Promise.resolve() };
     }
-    if (planNote) this.#setPlanStale(record, true);
     const settled = new Promise<void>((resolve, reject) => {
       live.settleResolve = resolve;
       live.settleReject = reject;
@@ -4157,22 +4144,8 @@ export class SessionHost {
       });
     const nudge = changed ?? stale;
     if (!nudge) return;
-    if (stale) {
-      live.planNudged = true;
-      this.#setPlanStale(live.record, true);
-    }
+    if (stale) live.planNudged = true;
     (live.planReminders ??= []).push(nudge);
-  }
-
-  /**
-   * The plan the header draws is not current, or is current again: the summary's `planStale`, which the rail and the
-   * session header show as a mark. Set with the nudge that asks for a rewrite, cleared by the plan tools.
-   */
-  #setPlanStale(record: SessionRecord, stale: boolean): void {
-    if ((record.planStale === true) === stale) return;
-    record.planStale = stale || undefined;
-    this.#save();
-    this.#publishSummary(record);
   }
 
   #planWatch(sessionId: string): PlanWatch {
@@ -4194,10 +4167,6 @@ export class SessionHost {
       work.sincePlan = 0;
       work.wrotePlan = true;
     }
-    const record = this.#records.get(sessionId);
-    if (!record?.planStale) return;
-    record.planStale = undefined;
-    this.#save();
   }
 
   /** Records what the running turn did, for the plan reminders (when it ends, and while it runs). */

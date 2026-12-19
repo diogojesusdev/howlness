@@ -27,7 +27,6 @@
   "components/MessageFrom.svelte": 2,
   "components/Pickers.svelte": 14,
   "components/PlanPanel.svelte": 2,
-  "components/PlanStaleMark.svelte": 1,
   "components/PrComments.svelte": 2,
   "components/RefMenu.svelte": 2,
   "components/RepoArtifacts.svelte": 1,

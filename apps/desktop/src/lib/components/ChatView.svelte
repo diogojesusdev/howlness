@@ -59,8 +59,6 @@ import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
 import UsageChip from './UsageChip.svelte';
-import PlanStaleMark from './PlanStaleMark.svelte';
-import { showsPlanStale } from '../planStale';
 import { showsResume } from '../interruptedTurn';
 import SubagentCard from './SubagentCard.svelte';
 import HookRow from './HookRow.svelte';
@@ -1490,7 +1488,6 @@ const kindLabel = $derived(session && !lead && !stage
         {/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
-        {#if showsPlanStale(session)}<PlanStaleMark size={13} />{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
           {#if reviewOf}
