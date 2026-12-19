@@ -79,7 +79,8 @@ import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
 import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
-import { executeApproachRun, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
+import { executeApproachRun, isWorktreePattern, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
+import { checkWorktreeBase } from './approach-worktrees.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
@@ -6372,7 +6373,7 @@ export class SessionHost {
       scope,
       title: request.name?.trim() ? `${name} · ${request.task.slice(0, 40)}` : request.task.slice(0, 60),
       kind: 'work',
-      cwd: parent.record.cwd,
+      cwd: request.cwd ?? parent.record.cwd,
       presetId,
       skills: undefined,
       parentId: parent.record.id,
@@ -6393,6 +6394,12 @@ export class SessionHost {
       else this.#spawning.delete(parent.record.id);
     });
     const quiet = request.quiet === true;
+    if (request.worktree || request.branch) {
+      child.record.worktree = request.worktree ?? child.record.worktree ?? null;
+      child.record.branch = request.branch ?? child.record.branch ?? null;
+      this.#save();
+      this.#publishSummary(child.record);
+    }
     if (!quiet) {
       parent.meta.subagents.push({
         childId: child.record.id,
@@ -6492,9 +6499,11 @@ export class SessionHost {
   // ---------- native orchestration runs (run_approach) ----------
 
   /**
-   * Run a native orchestration pattern for `sessionId` (builder-verifier, council-of-models, specialist-reviewers) and
-   * return the tool result text. The run is a persisted timeline item (`approach-run`) updated live; its participants
-   * are quiet child sessions (no sub-agent cards), all abortable by `stopApproachRun` or a session stop.
+   * Run a native orchestration pattern for `sessionId` (builder-verifier, council-of-models, specialist-reviewers, and
+   * the worktree-backed best-of-n / parallel-lanes) and return the tool result text. The run is a persisted timeline
+   * item (`approach-run`) updated live; its participants are quiet child sessions (no sub-agent cards), all abortable
+   * by `stopApproachRun` or a session stop. Worktree-backed patterns refuse early unless the session folder is a clean
+   * git repository and each attempt/lane child runs in its own worktree.
    */
   async runApproach(sessionId: string, raw: unknown, signal?: AbortSignal): Promise<string> {
     const record = this.#records.get(sessionId);
@@ -6504,8 +6513,13 @@ export class SessionHost {
     if (!prepared.ok) return `Not started: ${prepared.error}`;
     const parent = this.#live.get(record.id);
     if (!parent) return 'Not started: the session is not open.';
+    if (isWorktreePattern(prepared.params.pattern)) {
+      const checked = await checkWorktreeBase(record.cwd);
+      if (!checked.ok) return `Not started (${prepared.params.pattern}): ${checked.error}.`;
+    }
     const now = nowIso();
     const runId = timelineItemId('ap');
+    const worktreesRoot = path.join(paths.worktrees(), record.scopeId, 'approach', runId);
     const initial: ApproachRunTimelineItem = {
       kind: 'approach-run', id: runId, at: now, runId, pattern: prepared.params.pattern,
       ...(prepared.params.reason ? { reason: prepared.params.reason } : {}),
@@ -6526,6 +6540,15 @@ export class SessionHost {
         this.#timeline.replace(record.id, item);
         this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
       },
+      workspace: () => ({ baseDir: record.cwd, worktreesRoot }),
+      discard: async (childId) => {
+        if (!childId) return;
+        try {
+          await this.remove(childId, { system: true });
+        } catch {
+          // best effort: the run result already records the outcome
+        }
+      },
       spawn: async (request, runSignal) => {
         const result = await this.spawnSubagent(parent, {
           task: request.prompt,
@@ -6535,6 +6558,9 @@ export class SessionHost {
           effort: request.effort,
           readOnly: request.readOnly === true,
           quiet: true,
+          ...(request.cwd ? { cwd: request.cwd } : {}),
+          ...(request.worktree ? { worktree: request.worktree } : {}),
+          ...(request.branch ? { branch: request.branch } : {}),
         }, runSignal);
         return {
           ok: result.ok,

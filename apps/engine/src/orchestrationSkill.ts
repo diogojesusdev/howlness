@@ -38,15 +38,23 @@ ask for permission every time.
 
    Valid \`pattern\` ids: ${ids}. A missing or unknown id is not rendered as a card: it stays plain code or text.
 3. **Go ahead and run it** (see "How howlness runs it today" under each pattern), then verify the result in this
-   session and report what was done. \`builder-verifier\`, \`council-of-models\` and \`specialist-reviewers\` have a native
-   executor: call \`run_approach\` with the pattern and its fields — it shows a live run card with participants, spend,
-   the result and a Stop button, and returns the result to you. The other four patterns run with your existing tools
-   until their later phases. Cheap, clearly fitting patterns — a fresh verifier or specialist reviewers after the work,
-   a builder+verifier loop — need no approval step.
+   session and report what was done. \`builder-verifier\`, \`parallel-lanes\`, \`best-of-n\`, \`council-of-models\` and
+   \`specialist-reviewers\` have a native executor: call \`run_approach\` with the pattern and its fields — it shows a
+   live run card with participants, spend, the result and a Stop button, and returns the result to you. Cheap, clearly
+   fitting patterns — a fresh verifier or specialist reviewers after the work, a builder+verifier loop — need no approval step. The two worktree-backed patterns need the session folder to be a git repository with a clean working
+   tree: \`best-of-n\` also needs a deterministic \`eval\` command (exit 0 = pass), runs 2-3 attempts in isolated
+   worktrees, applies a unique passing attempt to the base working tree as uncommitted changes and removes the
+   worktrees; \`parallel-lanes\` runs 2-4 disjoint lanes in isolated worktrees and applies them together only when every
+   lane succeeds and the diffs apply cleanly. When a run ends **Needs attention** (a tie, no passing attempt, an eval
+   timeout/error, a failed participant, a dirty/moved base or a lane conflict), nothing was applied and the attempt/lane
+   worktrees are kept: read the card comparison and the kept worktree/branch paths, then resolve it yourself or ask the
+   user; do not discard the kept worktrees blindly. \`verbatim-instructions\` and the full \`super-team-loop\` still run
+   with your existing tools (the loop uses the native executors for its parts).
 4. **Ask the user with \`ask_user\` only when it is genuinely their call:** a choice between competing designs or
    approaches they should pick, a session or repo preference you do not know (e.g. where a winner is applied), or a
    clearly significant cost or impact (an N-attempt best-of-N, several models or sessions, spawning worktrees). Put
-   your recommended option first with the concrete cost in the context; otherwise do not interrupt.
+   your recommended option first with the concrete cost in the context; otherwise do not interrupt. Best-of-n is
+   significant spend and should be asked about before running; state the per-lane cost of parallel lanes too.
 
 ## The patterns
 
@@ -59,10 +67,13 @@ ${patterns}
 - Announce the pattern you chose with the \`howl-approach\` block and proceed on your judgement; the user keeps control
   through the block and its tooltip, and a native run card carries the live progress, spend and a Stop button.
 - Name the trigger you saw and state the cost honestly; keep the spend proportionate to the task.
-- Today's tools: \`run_approach\` for the three native patterns (builder-verifier, council-of-models,
-  specialist-reviewers), \`task\` for sub-agents (model, \`read_only\`, \`background\`), \`start_session\` with a worktree
-  when branches must stay apart, \`message_session\` for hand-offs, \`bash\` for tests and evals, \`ask_user\` for every
-  choice that is genuinely the user's.
+- Today's tools: \`run_approach\` for the five native patterns (builder-verifier, parallel-lanes, best-of-n,
+  council-of-models, specialist-reviewers), \`task\` for sub-agents (model, \`read_only\`, \`background\`),
+  \`start_session\` with a worktree when branches must stay apart, \`message_session\` for hand-offs, \`bash\` for tests
+  and evals, \`ask_user\` for every choice that is genuinely the user's.
+- Worktree-backed patterns (best-of-n, parallel-lanes) only act on a clean git base: uncommitted work is never
+  mixed in automatically. A Needs attention run means nothing was applied; the kept worktrees and branches are the
+  comparison to resolve or re-run from.
 - Keep the user's own words verbatim when you delegate: include the relevant user request(s), quoted and attributed,
   alongside your own brief — their constraints and acceptance criteria, not a paraphrase.
 `;

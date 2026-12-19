@@ -2611,12 +2611,12 @@ export interface RequestUsage {
 
 /** One participant (a child session) of a native orchestration run (`run_approach`). */
 export interface ApproachParticipant {
-  /** Stable id within the run: `builder`, `verifier`, `proposer-1`, `voter-1`, `reviewer-security`… */
+  /** Stable id within the run: `builder`, `verifier`, `proposer-1`, `voter-1`, `reviewer-security`, `attempt-1`, `lane-api`… */
   id: string;
-  role: 'builder' | 'verifier' | 'proposer' | 'voter' | 'reviewer';
-  /** Short human label shown on the card (Builder, Verifier, Security reviewer…). */
+  role: 'builder' | 'verifier' | 'proposer' | 'voter' | 'reviewer' | 'attempt' | 'lane';
+  /** Short human label shown on the card (Builder, Verifier, Security reviewer, Attempt 1, lane name…). */
   label: string;
-  /** What this participant is for: the aspect, the proposal label, the model family… */
+  /** What this participant is for: the aspect, the proposal label, the model family, a lane's area… */
   detail?: string;
   childId?: string;
   preset?: string;
@@ -2625,8 +2625,58 @@ export interface ApproachParticipant {
   costUsd?: number;
   tokensIn?: number;
   tokensOut?: number;
-  /** Short result line: the verdict, the vote, the findings count, an error… */
+  /** Short result line: the verdict, the vote, the findings count, an error, a lane summary… */
   summary?: string;
+  /** best-of-n / parallel-lanes: the isolated worktree and branch this participant ran in. */
+  worktree?: string;
+  branch?: string;
+  /** best-of-n: the eval command result for this attempt. */
+  eval?: ApproachEvalResult;
+  /** best-of-n / parallel-lanes: this attempt or lane's diff against the run's base commit. */
+  diff?: ApproachDiffStat;
+  /** best-of-n: this attempt uniquely passed its eval and its changes were applied. */
+  winner?: boolean;
+}
+
+/** One file in an approach attempt or lane's diff against the base commit. */
+export interface ApproachDiffFile {
+  path: string;
+  added: number;
+  removed: number;
+}
+
+/** An approach attempt or lane's diff stat against the base commit (including untracked files). */
+export interface ApproachDiffStat {
+  added: number;
+  removed: number;
+  files: ApproachDiffFile[];
+}
+
+/** The result of running a best-of-n attempt's eval command in its worktree. */
+export interface ApproachEvalResult {
+  command: string;
+  status: 'passed' | 'failed' | 'timeout' | 'error' | 'stopped';
+  exitCode?: number;
+  timedOut?: boolean;
+  durationMs: number;
+  /** Bounded excerpt of the command's combined output. */
+  output?: string;
+}
+
+/** Why a worktree-backed run did not auto-apply its changes: the guard kept every attempt/lane for a person to resolve. */
+export type ApproachGuardCode = 'tie' | 'none-passed' | 'participant-failed' | 'eval-unreliable' | 'base-changed' | 'conflict' | 'apply-failed' | 'stopped';
+
+/** What happened to the changes of a best-of-n or parallel-lanes run. */
+export interface ApproachApplyOutcome {
+  status: 'applied' | 'guarded';
+  /** The guard that blocked auto-apply, when status is `guarded`. */
+  code?: ApproachGuardCode;
+  /** One sentence on what was applied or why it was guarded, for the card and the tool result. */
+  reason?: string;
+  /** The session repo HEAD the run started from. */
+  baseCommit?: string;
+  /** Files changed in the base working tree when applied. */
+  files?: string[];
 }
 
 export type ApproachVerdict = 'APPROVE' | 'APPROVE_WITH_CHANGES' | 'REVISE' | 'UNKNOWN';
@@ -2671,6 +2721,8 @@ export interface ApproachRunResult {
   recommendation?: string;
   findings?: ApproachFinding[];
   reviewers?: Array<{ aspect: string; ok: boolean; count: number }>;
+  /** best-of-n / parallel-lanes: what was applied to the base working tree, or the guard that kept the worktrees. */
+  apply?: ApproachApplyOutcome;
 }
 
 export type TimelineItem =
@@ -2710,8 +2762,10 @@ export type TimelineItem =
       pattern: ApproachPatternId;
       /** The agent's one-line reason for this run, when it gave one. */
       reason?: string;
-      state: 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
+      state: 'running' | 'done' | 'failed' | 'stopped' | 'interrupted' | 'attention';
       participants: ApproachParticipant[];
+      /** best-of-n / parallel-lanes: the session repo HEAD the run started from. */
+      baseCommit?: string;
       startedAt: string;
       endedAt?: string;
       costUsd?: number;

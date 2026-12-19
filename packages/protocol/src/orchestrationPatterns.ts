@@ -3,8 +3,9 @@
  * orchestration-patterns research the feature is based on. This catalog is the one source of truth, read by the
  * built-in `orchestration-patterns` skill (engine) and by the `howl-approach` rich block (desktop), so what an agent
  * is taught and what the card explains to the user can never drift. See `docs/adr/0015-orchestration-patterns.md` and
- * `docs/adr/0016-orchestration-run-cards.md`: agents choose and announce a pattern, three of them have a native
- * `run_approach` executor today, and the rest run with today's tools until later phases add their executors.
+ * `docs/adr/0017-orchestration-run-cards.md` and `docs/adr/0018-worktree-orchestration-executors.md`: agents choose
+ * and announce a pattern, five of them have a native `run_approach` executor today (three single-session patterns and
+ * the two worktree-backed ones), and the rest run with today's tools until later phases add their executors.
  */
 
 export type OrchestrationPatternId =
@@ -16,10 +17,10 @@ export type OrchestrationPatternId =
   | 'verbatim-instructions'
   | 'super-team-loop';
 
-/** The patterns the native `run_approach` executor can run today (phase 2). The rest run with today's tools. */
-export type ApproachPatternId = 'builder-verifier' | 'council-of-models' | 'specialist-reviewers';
+/** The patterns the native `run_approach` executor can run today (phase 2 and the worktree-backed phase 3). */
+export type ApproachPatternId = 'builder-verifier' | 'parallel-lanes' | 'best-of-n' | 'council-of-models' | 'specialist-reviewers';
 
-export const APPROACH_PATTERN_IDS: readonly ApproachPatternId[] = ['builder-verifier', 'council-of-models', 'specialist-reviewers'];
+export const APPROACH_PATTERN_IDS: readonly ApproachPatternId[] = ['builder-verifier', 'parallel-lanes', 'best-of-n', 'council-of-models', 'specialist-reviewers'];
 
 export interface OrchestrationPattern {
   /** Stable kebab-case id used in a `howl-approach` block's `pattern:` key. */
@@ -64,7 +65,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'Split the work into clean, disjoint lanes that independent agents run in parallel, then integrate them.',
     fits: 'Parts that touch different files and do not depend on each other (separate modules or packages, docs beside code, independent tasks), each ownable by one agent.',
     avoid: 'Sequential or overlapping work (one part deciding another\'s design, shared files or one build that must stay green). Merges, duplicated context and the user\'s attention are the cost, and it grows with every lane.',
-    how: 'Brief each lane with its files and "do not touch" boundaries; run `task` sub-agents (or `start_session` in its own worktree when branches must stay apart) in parallel, then integrate and run the checks in this session. A native executor for parallel lanes comes in a later phase.',
+    how: 'Call `run_approach` with `pattern: "parallel-lanes"` and 2-4 `lanes` (each a short `name`, a `task` and optional `area` / `files` hints). Each lane gets a fresh worktree from the session\'s clean base and a developer sub-agent; the lanes run in parallel and must cover disjoint areas. When every lane succeeds and their diffs apply cleanly together, all changes are applied to the base working tree as uncommitted edits and the lane worktrees are removed; a failed lane, conflict, dirty/moved base or anything unsafe applies nothing and keeps the lane worktrees/branches on a Needs attention run card for you to resolve. The base must be a git repository with a clean working tree.',
   },
   {
     id: 'best-of-n',
@@ -72,7 +73,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'Run several independent attempts at the same task and let an automated evaluation pick the winner.',
     fits: 'A cheap automatic way to score attempts (tests, a benchmark, a scripted check or a rubric) and room for several plausible approaches, where one attempt might get stuck.',
     avoid: 'No automated evaluation (picking by taste is not best-of-N), expensive or tool-heavy tasks, or work with one obvious answer. Cost is N attempts plus the evaluation; with more than one or two attempts that is significant spend, so state it in the approach block and ask the user first.',
-    how: 'Give each `task` sub-agent (or `start_session` in a worktree) the same brief with its own isolated copy of the work; score each result with a `bash` eval or test script agreed before starting, keep the best one and discard the rest, and report the scores. A native executor for best-of-N comes in a later phase.',
+    how: 'Call `run_approach` with `pattern: "best-of-n"`, the `task` (what each attempt does), `eval` (a deterministic shell command run in each attempt worktree; exit 0 = pass) and optional `attempts` (2-3, default 2), `model`, `effort` or `eval_timeout`. Each attempt runs in its own fresh worktree from the session\'s clean git base; exactly one passing attempt is applied to the base working tree as uncommitted changes and all attempt worktrees/branches are removed. A tie, no passes, an eval timeout/error, a failed participant, a dirty/moved base or an unsafe apply applies nothing and keeps the worktrees/branches on a Needs attention card with the comparison. The base must be a git repository with a clean working tree, and a real automatic eval is required.',
   },
   {
     id: 'council-of-models',
@@ -104,7 +105,7 @@ export const ORCHESTRATION_PATTERNS: readonly OrchestrationPattern[] = [
     what: 'A full loop for big work: a council decides the design, a builder and verifier implement and check it, specialist reviewers review it, and the team loops until clean.',
     fits: 'Large or high-stakes changes where both the design and the quality bar justify a full team.',
     avoid: 'Small or simple tasks: this composes every other pattern, so it costs the most time, tokens and context, and it is not for sequential fixes one agent can do.',
-    how: 'Partly native today: run `council-of-models`, `builder-verifier` (with a `task`) and `specialist-reviewers` through `run_approach`; build in this session or a `start_session` worktree and repeat until clean. A native super-team loop comes in a later phase. It spawns several agents and worktrees, a significant spend: state the plan and cost in the approach block and ask the user before spawning the team.',
+    how: 'Partly native today: run `council-of-models`, `best-of-n`, `parallel-lanes`, `builder-verifier` (with a `task`) and `specialist-reviewers` through `run_approach`; build in this session or a `start_session` worktree and repeat until clean. A native super-team loop comes in a later phase. It spawns several agents and worktrees, a significant spend: state the plan and cost in the approach block and ask the user before spawning the team.',
   },
 ];
 

@@ -1,6 +1,10 @@
 import {
   APPROACH_PATTERN_IDS,
+  type ApproachApplyOutcome,
+  type ApproachDiffStat,
+  type ApproachEvalResult,
   type ApproachFinding,
+  type ApproachGuardCode,
   type ApproachParticipant,
   type ApproachPatternId,
   type ApproachProposal,
@@ -9,12 +13,27 @@ import {
   type ApproachVote,
   type TimelineItem,
 } from '@howlness/protocol';
+import {
+  applyPatchToBase,
+  captureWorktreeDiff,
+  checkBaseUnchanged,
+  checkWorktreeBase,
+  createRunWorktree,
+  integrateLanePatches,
+  removeRunRoot,
+  removeRunWorktree,
+  runEvalCommand,
+  type CapturedDiff,
+  type RunWorktree,
+} from './approach-worktrees.js';
 
 /**
- * Native orchestration executors (`run_approach`, phase 2): builder-verifier, council-of-models and
- * specialist-reviewers. The flow here is pure orchestration over a host that spawns participant sub-agent sessions,
- * persists the run card and reports live updates — the Calling SessionHost supplies those, so the parsing, model
- * choice, anonymisation, tally and failure handling stay unit-testable without a provider.
+ * Native orchestration executors (`run_approach`): phase 2's single-session patterns (builder-verifier,
+ * council-of-models, specialist-reviewers) and phase 3's worktree-backed patterns (best-of-n, parallel-lanes). The
+ * flow here is pure orchestration over a host that spawns participant sub-agent sessions (with an optional working
+ * folder override), persists the run card and reports live updates — the calling SessionHost supplies those, so
+ * parsing, model choice, anonymisation, tally, worktree guards and failure handling stay unit-testable without a
+ * provider.
  */
 export type ApproachRunTimelineItem = Extract<TimelineItem, { kind: 'approach-run' }>;
 
@@ -24,6 +43,20 @@ export const DEFAULT_ASPECTS = ['security', 'edge cases', 'UX and user-visible b
 export const MAX_COUNCIL_MODELS = 4;
 const MAX_PARALLEL = 3;
 const EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+/** best-of-n runs 2 by default and at most 3 attempts (the existing sub-agent concurrency cap); 1 is not a choice. */
+export const DEFAULT_ATTEMPTS = 2;
+export const MAX_ATTEMPTS = 3;
+/** parallel-lanes takes 2 to 4 disjoint lanes; at most 3 sub-agents run at once (the 4th waits for a slot). */
+export const MAX_LANES = 4;
+export const DEFAULT_EVAL_TIMEOUT_MS = 120_000;
+const MIN_EVAL_TIMEOUT_SECONDS = 0.1;
+const MAX_EVAL_TIMEOUT_SECONDS = 600;
+const WORKTREE_PATTERNS: readonly ApproachPatternId[] = ['best-of-n', 'parallel-lanes'];
+
+/** Whether this pattern cuts isolated worktrees and applies changes back to the base working tree. */
+export function isWorktreePattern(pattern: ApproachPatternId | string): pattern is 'best-of-n' | 'parallel-lanes' {
+  return WORKTREE_PATTERNS.includes(pattern as ApproachPatternId);
+}
 
 export interface ApproachRunParams {
   pattern: ApproachPatternId;
@@ -43,6 +76,12 @@ export interface ApproachRunParams {
   question?: string;
   context?: string;
   models: string[];
+  // best-of-n
+  evalCommand?: string;
+  evalTimeoutMs?: number;
+  attempts?: number;
+  // parallel-lanes
+  lanes: Array<{ name: string; task: string; area?: string; files: string[] }>;
 }
 
 export interface ApproachParticipantRequest {
@@ -55,6 +94,11 @@ export interface ApproachParticipantRequest {
   model?: string;
   effort?: string;
   prompt: string;
+  /** best-of-n / parallel-lanes: the isolated worktree cwd the child session runs in. */
+  cwd?: string;
+  /** best-of-n / parallel-lanes: recorded on the child session and the run row. */
+  worktree?: string;
+  branch?: string;
 }
 
 export interface ApproachParticipantOutcome {
@@ -76,6 +120,10 @@ export interface ApproachRunHost {
   /** Persist and publish the run item after every change. */
   update(item: ApproachRunTimelineItem): void;
   now(): string;
+  /** Worktree-backed patterns: the session base folder and a per-run root for attempt/lane worktrees. */
+  workspace?(): { baseDir: string; worktreesRoot: string } | { error: string };
+  /** Drop a quiet participant child session once its worktree was removed (best effort). */
+  discard?(childId: string): Promise<void> | void;
 }
 
 export interface ApproachRunOutcome {
@@ -91,6 +139,15 @@ const oneLine = (value: string, max = 160): string => {
 };
 const clip = (value: string, max = 6000): string => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function evalSummary(evaluated: ApproachEvalResult | undefined): string {
+  if (!evaluated) return 'No eval';
+  if (evaluated.status === 'passed') return 'Eval passed';
+  if (evaluated.status === 'failed') return `Eval failed (exit ${evaluated.exitCode ?? '?'})`;
+  if (evaluated.status === 'timeout') return 'Eval timed out';
+  if (evaluated.status === 'stopped') return 'Stopped during eval';
+  return 'Eval error';
+}
 
 /** A model's family for council diversity: one per provider/org so different families propose (`openrouter/anthropic/...`). */
 export function modelFamily(reference: string): string {
@@ -139,7 +196,7 @@ export function prepareApproach(raw: unknown, available: string[]): { ok: true; 
   const files = list(input.files);
   const effort = text(input.effort) || undefined;
   if (effort && !EFFORTS.includes(effort)) return { ok: false, error: `effort must be one of: ${EFFORTS.join(', ')}.` };
-  const base = { pattern, reason, files, effort, aspects: [] as string[], models: [] as string[] };
+  const base = { pattern, reason, files, effort, aspects: [] as string[], models: [] as string[], lanes: [] as ApproachRunParams['lanes'] };
 
   if (pattern === 'builder-verifier') {
     const task = text(input.task) || undefined;
@@ -155,6 +212,61 @@ export function prepareApproach(raw: unknown, available: string[]): { ok: true; 
       if (problem) return { ok: false, error: problem };
     }
     return { ok: true, params: { ...base, task, what, diff, model, verifierModel } };
+  }
+
+  if (pattern === 'best-of-n') {
+    const task = text(input.task);
+    if (!task) return { ok: false, error: 'best-of-n needs a `task` (what each attempt should do).' };
+    const evalCommand = text(input.eval);
+    if (!evalCommand) {
+      return { ok: false, error: 'best-of-n needs an `eval` command: a deterministic shell command run in each attempt worktree, where exit 0 passes.' };
+    }
+    let attempts = DEFAULT_ATTEMPTS;
+    if (input.attempts !== undefined && input.attempts !== null && input.attempts !== '') {
+      const count = typeof input.attempts === 'number' ? input.attempts : Number(input.attempts);
+      if (!Number.isInteger(count) || count < 2 || count > MAX_ATTEMPTS) {
+        return { ok: false, error: `attempts must be a whole number from 2 to ${MAX_ATTEMPTS} (got ${JSON.stringify(input.attempts)}).` };
+      }
+      attempts = count;
+    }
+    let evalTimeoutMs = DEFAULT_EVAL_TIMEOUT_MS;
+    if (input.eval_timeout !== undefined && input.eval_timeout !== null && input.eval_timeout !== '') {
+      const seconds = typeof input.eval_timeout === 'number' ? input.eval_timeout : Number(input.eval_timeout);
+      if (!Number.isFinite(seconds) || seconds < MIN_EVAL_TIMEOUT_SECONDS || seconds > MAX_EVAL_TIMEOUT_SECONDS) {
+        return { ok: false, error: `eval_timeout must be a number of seconds from ${MIN_EVAL_TIMEOUT_SECONDS} to ${MAX_EVAL_TIMEOUT_SECONDS}.` };
+      }
+      evalTimeoutMs = Math.round(seconds * 1000);
+    }
+    const model = text(input.model) || undefined;
+    const problem = modelProblem(model ?? '', 'model', available);
+    if (problem) return { ok: false, error: problem };
+    return { ok: true, params: { ...base, task, model, evalCommand, evalTimeoutMs, attempts } };
+  }
+
+  if (pattern === 'parallel-lanes') {
+    if (!Array.isArray(input.lanes) || input.lanes.length < 2 || input.lanes.length > MAX_LANES) {
+      const got = Array.isArray(input.lanes) ? input.lanes.length : 0;
+      return { ok: false, error: `parallel-lanes needs 2 to ${MAX_LANES} \`lanes\` (got ${got}); give each a short \`name\` and a \`task\`.` };
+    }
+    const lanes: ApproachRunParams['lanes'] = [];
+    const seen = new Set<string>();
+    for (let index = 0; index < input.lanes.length; index += 1) {
+      const raw = input.lanes[index];
+      const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+      const name = text(item.name);
+      const task = text(item.task);
+      if (!name) return { ok: false, error: `lane ${index + 1} needs a short \`name\`.` };
+      if (name.length > 40) return { ok: false, error: `lane name "${name}" is too long (max 40 characters).` };
+      if (!task) return { ok: false, error: `lane "${name}" needs a \`task\`.` };
+      const key = name.toLowerCase();
+      if (seen.has(key)) return { ok: false, error: `lane names must be unique; duplicate "${name}".` };
+      seen.add(key);
+      lanes.push({ name, task, ...(text(item.area) ? { area: text(item.area) } : {}), files: list(item.files) });
+    }
+    const model = text(input.model) || undefined;
+    const problem = modelProblem(model ?? '', 'model', available);
+    if (problem) return { ok: false, error: problem };
+    return { ok: true, params: { ...base, model, lanes } };
   }
 
   if (pattern === 'specialist-reviewers') {
@@ -338,6 +450,23 @@ function aspectLabel(aspect: string): string {
   return `${cleaned.charAt(0).toUpperCase()}${cleaned.slice(1)}${/reviewer$/i.test(cleaned) ? '' : ' reviewer'}`;
 }
 
+function attemptPrompt(params: ApproachRunParams, index: number, total: number): string {
+  return `You are attempt ${index} of ${total} in a best-of-N run. Do the task in this worktree: your current folder is an isolated git worktree cut from the base commit. Work only in this folder.
+Task:
+${params.task}
+${params.files.length ? `\nFiles involved:\n${params.files.map((file) => `- ${file}`).join('\n')}\n` : ''}
+Make the change yourself with your tools; do not commit, stage or push (leave your edits in the working tree). An automated eval will run in this worktree after you finish; make the task pass it. Reply with a short summary of what you changed and any checks you ran.`;
+}
+
+function lanePrompt(params: ApproachRunParams, lane: ApproachRunParams['lanes'][number]): string {
+  return `You are working on lane "${lane.name}" in a parallel-lanes run. Your current folder is an isolated git worktree cut from the base commit; work only in this folder and only on this lane's disjoint area — do not touch files or concerns owned by the other lanes.
+Lane: ${lane.name}${lane.area ? `\nArea: ${lane.area}` : ''}${lane.files.length ? `\nFiles / area hints:\n${lane.files.map((file) => `- ${file}`).join('\n')}` : ''}
+Task:
+${lane.task}
+${params.files.length ? `\nShared context files:\n${params.files.map((file) => `- ${file}`).join('\n')}\n` : ''}
+Make the change yourself with your tools; do not commit, stage or push (leave your edits in the working tree). Reply with a short summary of what you changed.`;
+}
+
 /** Run the chosen pattern to completion (or stop), publishing the card as participants come and go. */
 export async function executeApproachRun(initial: ApproachRunTimelineItem, params: ApproachRunParams, host: ApproachRunHost, signal?: AbortSignal): Promise<ApproachRunOutcome> {
   let current: ApproachRunTimelineItem = { ...initial, pattern: params.pattern, ...(params.reason ? { reason: params.reason } : {}), state: 'running', participants: [] };
@@ -425,6 +554,166 @@ export async function executeApproachRun(initial: ApproachRunTimelineItem, param
   let state: ApproachRunTimelineItem['state'] = 'running';
   let error: string | undefined;
 
+  // Worktree-backed patterns: check the clean base, create a per-run root, and keep the base commit for guards.
+  let workspace: { baseDir: string; worktreesRoot: string } | null = null;
+  let baseCommit = '';
+  if (isWorktreePattern(params.pattern)) {
+    const raw = host.workspace?.();
+    if (!raw || 'error' in raw) {
+      const message = raw && 'error' in raw ? raw.error : 'no workspace is available for worktree patterns';
+      result = { pattern: params.pattern, apply: { status: 'guarded', code: 'base-changed', reason: message } };
+      return finish(result, 'failed', message);
+    }
+    workspace = raw;
+    const checked = await checkWorktreeBase(workspace.baseDir);
+    if (!checked.ok) {
+      result = { pattern: params.pattern, apply: { status: 'guarded', code: 'base-changed', reason: checked.error } };
+      return finish(result, 'failed', checked.error);
+    }
+    baseCommit = checked.head;
+    set({ baseCommit });
+  }
+
+  interface WorktreeRun {
+    id: string;
+    ok: boolean;
+    stopped: boolean;
+    text: string;
+    error?: string;
+    childId?: string;
+    worktree?: RunWorktree;
+  }
+
+  let worktreeChain: Promise<unknown> = Promise.resolve();
+  const nextWorktree = (id: string, label: string) => {
+    const run = worktreeChain.then(() => createRunWorktree({
+      baseDir: workspace!.baseDir, worktreesRoot: workspace!.worktreesRoot, runId: initial.runId, id, label, baseCommit,
+    }));
+    worktreeChain = run.then(() => undefined, () => undefined);
+    return run;
+  };
+
+  const runWorktreeAgent = async (request: {
+    id: string;
+    role: 'attempt' | 'lane';
+    label: string;
+    detail?: string;
+    model?: string;
+    effort?: string;
+    prompt: string;
+  }): Promise<WorktreeRun> => {
+    const created = await nextWorktree(request.id, request.label);
+    if (!created.ok) {
+      set({
+        participants: [...current.participants, {
+          id: request.id, role: request.role, label: request.label,
+          ...(request.detail ? { detail: request.detail } : {}),
+          preset: 'developer', model: request.model ?? null, state: 'failed',
+          summary: `Worktree failed: ${oneLine(created.error, 140)}`,
+        }],
+      });
+      return { id: request.id, ok: false, stopped: false, text: '', error: created.error };
+    }
+    const { worktree, branch } = created.worktree;
+    set({
+      participants: [...current.participants, {
+        id: request.id, role: request.role, label: request.label,
+        ...(request.detail ? { detail: request.detail } : {}),
+        preset: 'developer', model: request.model ?? null, state: 'running', worktree, branch,
+      }],
+    });
+    const outcome = await spawnWithRetry({
+      id: request.id, role: request.role, label: request.label,
+      ...(request.detail ? { detail: request.detail } : {}),
+      preset: 'developer', model: request.model, effort: request.effort, prompt: request.prompt,
+      cwd: worktree, worktree, branch,
+    });
+    const stopped = outcome.stopped === true || (!!signal?.aborted && !outcome.ok);
+    const stateOf: ApproachParticipant['state'] = stopped ? 'stopped' : outcome.ok ? 'done' : 'failed';
+    const summary = stateOf === 'done'
+      ? (request.role === 'lane' ? oneLine(outcome.text, 140) || 'Done' : 'Working tree ready')
+      : stateOf === 'stopped' ? 'Stopped' : oneLine(outcome.error ?? outcome.text ?? 'Failed', 140) || 'Failed';
+    patchParticipant(request.id, {
+      ...(outcome.childId ? { childId: outcome.childId } : {}),
+      state: stateOf, summary,
+      ...(outcome.costUsd != null ? { costUsd: outcome.costUsd } : {}),
+      ...(outcome.tokensIn != null ? { tokensIn: outcome.tokensIn } : {}),
+      ...(outcome.tokensOut != null ? { tokensOut: outcome.tokensOut } : {}),
+    });
+    return {
+      id: request.id, ok: outcome.ok && !stopped, stopped, text: outcome.text,
+      ...(outcome.childId ? { childId: outcome.childId } : {}),
+      ...(outcome.error ? { error: outcome.error } : outcome.ok ? {} : { error: outcome.text }),
+      worktree: created.worktree,
+    };
+  };
+
+  const runWorktreeLimited = async (requests: Parameters<typeof runWorktreeAgent>[0][]): Promise<WorktreeRun[]> => {
+    const results = new Array<WorktreeRun>(requests.length);
+    let next = 0;
+    const worker = async () => {
+      for (;;) {
+        const index = next;
+        next += 1;
+        if (index >= requests.length) return;
+        results[index] = await runWorktreeAgent(requests[index]!);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, requests.length) }, () => worker()));
+    return results;
+  };
+
+  const captureRuns = async (runs: WorktreeRun[]): Promise<{ patches: Map<string, CapturedDiff>; failed: boolean }> => {
+    const patches = new Map<string, CapturedDiff>();
+    let failed = false;
+    for (const run of runs) {
+      if (!run.worktree) continue;
+      const captured = await captureWorktreeDiff(run.worktree.worktree, baseCommit);
+      const person = current.participants.find((entry) => entry.id === run.id);
+      if (!captured.ok) {
+        failed = true;
+        if (person && person.state !== 'stopped') patchParticipant(run.id, { state: 'failed', summary: `Diff failed: ${oneLine(captured.error, 120)}` });
+        continue;
+      }
+      patches.set(run.id, captured.diff);
+      patchParticipant(run.id, { diff: captured.diff.stat });
+    }
+    return { patches, failed };
+  };
+
+  const cleanupWorktrees = async (): Promise<void> => {
+    if (!workspace) return;
+    for (const participant of current.participants) {
+      if (!participant.worktree || !participant.branch) continue;
+      try {
+        await removeRunWorktree(workspace.baseDir, { worktree: participant.worktree, branch: participant.branch });
+      } catch {
+        // best effort: the run result already says the changes were applied
+      }
+      if (participant.childId) {
+        try {
+          await host.discard?.(participant.childId);
+        } catch {
+          // best effort
+        }
+      }
+    }
+    removeRunRoot(workspace.worktreesRoot);
+  };
+
+  const guardWorktree = (
+    code: ApproachGuardCode,
+    reason: string,
+    finalResult: ApproachRunResult,
+    finalState: ApproachRunTimelineItem['state'] = 'attention',
+  ): ApproachRunOutcome => {
+    const apply: ApproachApplyOutcome = { status: 'guarded', code, reason, ...(baseCommit ? { baseCommit } : {}) };
+    result = { ...finalResult, apply };
+    state = finalState;
+    error = undefined;
+    return finish(result, state, error);
+  };
+
   if (params.pattern === 'builder-verifier') {
     const task = params.task;
     let builderSummary: string | undefined;
@@ -508,6 +797,109 @@ export async function executeApproachRun(initial: ApproachRunTimelineItem, param
       state = 'failed';
       error = 'Every reviewer failed.';
     } else state = 'done';
+  } else if (params.pattern === 'best-of-n' && workspace) {
+    const total = params.attempts ?? DEFAULT_ATTEMPTS;
+    const requests = Array.from({ length: total }, (_, index) => ({
+      id: `attempt-${index + 1}`, role: 'attempt' as const, label: `Attempt ${index + 1}`,
+      model: params.model, effort: params.effort, prompt: attemptPrompt(params, index + 1, total),
+    }));
+    const ran = await runWorktreeLimited(requests);
+    const captured = await captureRuns(ran);
+    if (signal?.aborted || ran.some((run) => run.stopped) || current.participants.some((person) => person.state === 'stopped')) {
+      return guardWorktree('stopped', 'Stopped before the attempts finished; nothing was applied and the attempt worktrees are kept.', { pattern: 'best-of-n' }, 'stopped');
+    }
+    // Run each attempt's deterministic eval in its own worktree now that its agent finished.
+    const evalTargets = ran.filter((run) => run.ok && run.worktree);
+    await Promise.all(evalTargets.map(async (run) => {
+      if (signal?.aborted) return;
+      const evaluated = await runEvalCommand(params.evalCommand!, run.worktree!.worktree, params.evalTimeoutMs ?? DEFAULT_EVAL_TIMEOUT_MS, signal);
+      if (evaluated.status === 'stopped') patchParticipant(run.id, { eval: evaluated, state: 'stopped', summary: 'Stopped during eval' });
+      else patchParticipant(run.id, { eval: evaluated, summary: evalSummary(evaluated) });
+    }));
+    if (signal?.aborted || current.participants.some((person) => person.state === 'stopped')) {
+      return guardWorktree('stopped', 'Stopped before the eval finished; nothing was applied and the attempt worktrees are kept.', { pattern: 'best-of-n' }, 'stopped');
+    }
+    const failedPeople = current.participants.filter((person) => person.state === 'failed');
+    if (failedPeople.length || captured.failed) {
+      const names = failedPeople.map((person) => person.label).join(', ') || 'an attempt';
+      return guardWorktree('participant-failed', `${names} did not finish cleanly; nothing was applied and all attempt worktrees are kept.`, { pattern: 'best-of-n' });
+    }
+    const unreliable = current.participants.filter((person) => person.eval?.status === 'timeout' || person.eval?.status === 'error');
+    if (unreliable.length) {
+      return guardWorktree('eval-unreliable', `The eval did not finish reliably in ${unreliable.map((person) => person.label).join(', ')}; nothing was applied and all attempt worktrees are kept.`, { pattern: 'best-of-n' });
+    }
+    const passed = current.participants.filter((person) => person.eval?.status === 'passed');
+    if (passed.length === 0) {
+      return guardWorktree('none-passed', 'No attempt passed its eval; nothing was applied and all attempt worktrees are kept.', { pattern: 'best-of-n' });
+    }
+    if (passed.length > 1) {
+      return guardWorktree('tie', `${passed.map((person) => person.label).join(' and ')} all passed their eval (tie); nothing was applied and all attempt worktrees are kept.`, { pattern: 'best-of-n' });
+    }
+    const winner = passed[0]!;
+    const baseCheck = await checkBaseUnchanged(workspace.baseDir, baseCommit);
+    if (!baseCheck.ok) {
+      return guardWorktree('base-changed', `${baseCheck.error}; nothing was applied and all attempt worktrees are kept.`, { pattern: 'best-of-n' });
+    }
+    const winnerPatch = captured.patches.get(winner.id);
+    const appliedResult = await applyPatchToBase(workspace.baseDir, winnerPatch?.patch ?? '');
+    if (!appliedResult.ok) {
+      return guardWorktree('apply-failed', `Applying ${winner.label} to the base failed: ${appliedResult.error}; all attempt worktrees are kept.`, { pattern: 'best-of-n' });
+    }
+    const files = (winnerPatch?.stat.files ?? []).map((file) => file.path);
+    patchParticipant(winner.id, { winner: true, summary: `Winner — ${evalSummary(winner.eval)}` });
+    result = {
+      pattern: 'best-of-n',
+      apply: {
+        status: 'applied', baseCommit, files,
+        reason: `${winner.label} uniquely passed its eval and its changes were applied to the base working tree as uncommitted changes; all attempt worktrees were removed.`,
+      },
+    };
+    state = 'done';
+    await cleanupWorktrees();
+  } else if (params.pattern === 'parallel-lanes' && workspace) {
+    const requests = params.lanes.map((lane, index) => ({
+      id: `lane-${index + 1}`, role: 'lane' as const, label: lane.name,
+      detail: lane.area ?? (lane.files.length ? lane.files.join(', ') : undefined),
+      model: params.model, effort: params.effort, prompt: lanePrompt(params, lane),
+    }));
+    const ran = await runWorktreeLimited(requests);
+    const captured = await captureRuns(ran);
+    if (signal?.aborted || ran.some((run) => run.stopped) || current.participants.some((person) => person.state === 'stopped')) {
+      return guardWorktree('stopped', 'Stopped before the lanes finished; nothing was applied and the lane worktrees are kept.', { pattern: 'parallel-lanes' }, 'stopped');
+    }
+    const failedPeople = current.participants.filter((person) => person.state === 'failed');
+    if (failedPeople.length || captured.failed) {
+      const names = failedPeople.map((person) => person.label).join(', ') || 'a lane';
+      return guardWorktree('participant-failed', `${names} did not finish cleanly; nothing was applied and all lane worktrees are kept.`, { pattern: 'parallel-lanes' });
+    }
+    const baseCheck = await checkBaseUnchanged(workspace.baseDir, baseCommit);
+    if (!baseCheck.ok) {
+      return guardWorktree('base-changed', `${baseCheck.error}; nothing was applied and all lane worktrees are kept.`, { pattern: 'parallel-lanes' });
+    }
+    const lanePatches = requests.map((request) => ({ label: request.label, patch: captured.patches.get(request.id)?.patch ?? '' }));
+    const integrated = await integrateLanePatches({
+      baseDir: workspace.baseDir, worktreesRoot: workspace.worktreesRoot, baseCommit, patches: lanePatches,
+    });
+    if (!integrated.ok) {
+      return guardWorktree('conflict', `${integrated.error}; nothing was applied and all lane worktrees are kept.`, { pattern: 'parallel-lanes' });
+    }
+    const baseAgain = await checkBaseUnchanged(workspace.baseDir, baseCommit);
+    if (!baseAgain.ok) {
+      return guardWorktree('base-changed', `${baseAgain.error}; nothing was applied and all lane worktrees are kept.`, { pattern: 'parallel-lanes' });
+    }
+    const appliedResult = await applyPatchToBase(workspace.baseDir, integrated.patch);
+    if (!appliedResult.ok) {
+      return guardWorktree('apply-failed', `Applying the lanes to the base failed: ${appliedResult.error}; all lane worktrees are kept.`, { pattern: 'parallel-lanes' });
+    }
+    result = {
+      pattern: 'parallel-lanes',
+      apply: {
+        status: 'applied', baseCommit, files: integrated.stat.files.map((file) => file.path),
+        reason: `All ${requests.length} lanes succeeded and their changes were applied together to the base working tree as uncommitted changes; the lane worktrees were removed.`,
+      },
+    };
+    state = 'done';
+    await cleanupWorktrees();
   } else {
     // council-of-models
     const labels = params.models.map((_, index) => String.fromCharCode(65 + index));
@@ -591,12 +983,16 @@ export async function executeApproachRun(initial: ApproachRunTimelineItem, param
 export function approachResultText(item: ApproachRunTimelineItem): string {
   const runId = item.runId;
   const result = item.result;
+  if (item.state === 'attention') {
+    const reason = result?.apply?.reason ?? item.error ?? 'the run needs attention before its changes can be applied';
+    return `Approach run ${runId} (${item.pattern}) NEEDS ATTENTION: nothing was applied to the base working tree. ${reason}\n${describeResult(item, result)}`;
+  }
   if (item.state === 'stopped' || item.state === 'interrupted') {
     const partial = result ? `\n\nPartial results:\n${describeResult(item, result)}` : '';
-    return `Approach run ${runId} (${item.pattern}) was ${item.state === 'stopped' ? 'stopped' : 'interrupted'} before it finished; partial results are kept on the run card.${partial}`;
+    return `Approach run ${runId} (${item.pattern}) was ${item.state === 'stopped' ? 'stopped' : 'interrupted'} before it finished; nothing was applied${isWorktreePattern(item.pattern) ? ' and the attempt/lane worktrees are kept' : ''}; partial results are kept on the run card.${partial}`;
   }
   if (item.state === 'failed') {
-    const partial = result && (result.verifierReport || result.proposals?.length || result.findings?.length) ? `\n${describeResult(item, result)}` : '';
+    const partial = result && (result.verifierReport || result.proposals?.length || result.findings?.length || isWorktreePattern(item.pattern)) ? `\n${describeResult(item, result)}` : '';
     return `Approach run ${runId} (${item.pattern}) failed: ${item.error ?? 'one or more participants failed'}${partial}`;
   }
   return `Approach run ${runId} (${item.pattern}) finished.\n${describeResult(item, result)}`;
@@ -604,6 +1000,36 @@ export function approachResultText(item: ApproachRunTimelineItem): string {
 
 function describeResult(item: ApproachRunTimelineItem, result: ApproachRunResult | undefined): string {
   if (!result) return '(no result)';
+  if (result.pattern === 'best-of-n' || result.pattern === 'parallel-lanes') {
+    const apply = result.apply;
+    const lines: string[] = [];
+    if (apply) {
+      lines.push(`Apply: ${apply.status}${apply.code ? ` (${apply.code})` : ''}${apply.reason ? ` — ${apply.reason}` : ''}`);
+      if (apply.baseCommit) lines.push(`Base commit: ${apply.baseCommit}`);
+      if (apply.files?.length) lines.push(`Files applied: ${apply.files.join(', ')}`);
+    }
+    for (const participant of item.participants) {
+      const bits = [`${participant.label}: ${participant.state}`];
+      if (participant.detail) bits.push(participant.detail);
+      if (participant.model) bits.push(participant.model);
+      if (participant.diff) {
+        const files = participant.diff.files.length ? ` (${participant.diff.files.map((file) => file.path).join(', ')})` : '';
+        bits.push(`diff +${participant.diff.added} -${participant.diff.removed}${files}`);
+      }
+      if (participant.eval) {
+        const exit = participant.eval.exitCode !== undefined ? ` exit ${participant.eval.exitCode}` : '';
+        bits.push(`eval ${participant.eval.status}${exit} [${participant.eval.command}]${participant.eval.output ? `: ${clip(participant.eval.output, 1200)}` : ''}`);
+      }
+      if (participant.winner) bits.push('WINNER');
+      if (participant.worktree && apply?.status === 'guarded') bits.push(`kept worktree ${participant.worktree} (branch ${participant.branch ?? '?'})`);
+      if (participant.summary && !participant.eval) bits.push(participant.summary);
+      lines.push(`- ${bits.join(' · ')}`);
+    }
+    if (apply?.status === 'guarded' && item.participants.some((participant) => participant.worktree)) {
+      lines.push('Nothing was applied to the base working tree; the attempt/lane worktrees and branches are kept for the user/agent to resolve (do not discard them automatically).');
+    }
+    return lines.join('\n');
+  }
   const failed = item.participants.filter((participant) => participant.state === 'failed' || participant.state === 'stopped');
   const failures = failed.length ? `\nParticipants not completing: ${failed.map((participant) => `${participant.label} (${participant.state}${participant.summary ? `: ${participant.summary}` : ''})`).join('; ')}` : '';
   if (result.pattern === 'builder-verifier') {

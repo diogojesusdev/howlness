@@ -309,11 +309,17 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   (`run_approach`) is one compact card in the session history, styled like a sub-agent card: the pattern's title and
   state, its reason, each participant row (role, aspect or model, live state, cost when known), total spend, and the
   result — a verifier verdict with the builder's report and the verifier report, council proposals with their real
-  models plus the anonymous vote tally and recommendation, or specialist findings ordered by severity. Long detail
-  sits in a collapsible section; nothing repeats the approach card above it. While it runs the card carries a Stop
-  button (kit `Button`, its tooltip from the kit, never a native `title`) that stops the run's participant
-  sub-agents and keeps partial results; stopped, interrupted and failed runs say so with what they had. It wraps at
-  narrow widths and never overflows the pane.
+  models plus the anonymous vote tally and recommendation, specialist findings ordered by severity, or for the
+  worktree-backed patterns one row per attempt or lane (name, model, live state, diff stat `+`/`−`, and for
+  best-of-n the eval's pass/fail chip with its command and a short output excerpt). The unique best-of-n winner
+  carries a Winner badge. The result says applied to the base working tree (with the applied files in a collapsible
+  detail) or Not applied with the guard that stopped it — tie, no passing attempt, eval timeout/error, failed
+  participant, base changed, lane conflict or apply failed — in the warn tone, with the kept worktree and branch
+  paths shown on each attempt/lane row; a Needs attention run carries the warning icon and tone and never looks like
+  success. Long detail sits in a collapsible section; nothing repeats the approach card above it. While it runs the
+  card carries a Stop button (kit `Button`, its tooltip from the kit, never a native `title`) that stops the run's
+  participant sub-agents and evals and keeps partial results; stopped, interrupted and failed runs say so with what
+  they had. It wraps at narrow widths and never overflows the pane.
 - **A file reference that does not exist stays plain text.** An inline path or a markdown file link becomes a link only
   when the file is there, by the same resolution its hover card and click use; when it is not, it stays plain code or
   text with no accent underline and no hover card (a file item in `howl-refs` stays a plain label, not a dead button).

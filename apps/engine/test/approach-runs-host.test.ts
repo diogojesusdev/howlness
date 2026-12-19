@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ApproachRunResult, Scope, TimelineItem } from '@howlness/protocol';
 import { BUILTIN_PRESETS } from '../src/config.js';
@@ -6,6 +8,8 @@ import { TimelineStore } from '../src/timeline.js';
 import { createCustomTools, type ToolHost } from '../src/pi/tools.js';
 import { presetToolList } from '../src/sessions.js';
 import { tempDir } from './helpers/tmp.js';
+import { committedRepo } from './helpers/git-repo.js';
+import { exec } from '../src/exec.js';
 
 /**
  * Phase 2 native orchestration runs on a real SessionHost (fake Copilot CLI): participants are quiet child sessions
@@ -42,12 +46,14 @@ async function waitFor(check: () => boolean, ms = 6000): Promise<void> {
 interface RigOptions {
   /** Make the verifier wait until the child is cancelled (for Stop tests). */
   hangVerifier?: boolean;
+  /** A real folder path for the scope (defaults to dataDir); use a temp git repo for worktree patterns. */
+  scopePath?: string;
 }
 
 async function rig(options: RigOptions = {}) {
   const { SessionHost } = await import('../src/sessions.js');
   const { EventHub } = await import('../src/ws.js');
-  const scope: Scope = { id: `scope_approach_${Math.random().toString(36).slice(2, 8)}`, kind: 'folder', label: 'approach', path: dataDir, addedAt: '2026-12-01T00:00:00Z' };
+  const scope: Scope = { id: `scope_approach_${Math.random().toString(36).slice(2, 8)}`, kind: 'folder', label: 'approach', path: options.scopePath ?? dataDir, addedAt: '2026-12-01T00:00:00Z' };
   const prompts: Array<{ session: string; text: string }> = [];
   let sessions = 0;
   const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
@@ -108,7 +114,7 @@ async function rig(options: RigOptions = {}) {
     attachments: { textOf: async () => null } as never,
     secrets: { names: () => [] } as never,
   });
-  const session = await host.create({ scope, title: 'parent', prompt: 'Start.', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+  const session = await host.create({ scope, title: 'parent', prompt: 'Start.', cwd: options.scopePath ?? dataDir, backend: 'copilot', presetId: 'default', wait: true });
   const id = session.record.id;
   await waitFor(() => host.summary(host.records().find((record) => record.id === id)!).state !== 'running');
   const runItems = (): RunItem[] => host.chat(id).items.filter((item): item is RunItem => item.kind === 'approach-run');
@@ -191,6 +197,66 @@ describe('run_approach on a SessionHost', () => {
     expect(r.runItems()).toHaveLength(0);
   }, 30_000);
 
+  it('refuses a worktree pattern early when the session folder is not a git repository, before making a card', async () => {
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'approach-not-git-'));
+    try {
+      const r = await rig({ scopePath: plain });
+      const result = await r.host.runApproach(r.id, { pattern: 'best-of-n', task: 'do it', eval: 'true' });
+      expect(result).toContain('Not started (best-of-n): this pattern needs a git repository');
+      expect(r.runItems()).toHaveLength(0);
+      const lanesResult = await r.host.runApproach(r.id, { pattern: 'parallel-lanes', lanes: [{ name: 'a', task: 'x' }, { name: 'b', task: 'y' }] });
+      expect(lanesResult).toContain('Not started (parallel-lanes): this pattern needs a git repository');
+      expect(r.runItems()).toHaveLength(0);
+    } finally {
+      fs.rmSync(plain, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('runs a best-of-n on a real repo, guards a tie as Needs attention, keeps worktrees and records the card live', async () => {
+    const dir = tempDir('approach-host-repo-');
+    committedRepo(dir, { files: { 'file.txt': 'base\n' } });
+    const head = (await exec('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+    const r = await rig({ scopePath: dir });
+    const result = await r.host.runApproach(r.id, { pattern: 'best-of-n', task: 'try a change', eval: 'git status --short', attempts: 2, reason: 'Compare attempts' });
+    expect(result).toContain('NEEDS ATTENTION');
+    expect(result).toContain('tie');
+    const items = r.runItems();
+    expect(items).toHaveLength(1);
+    const item = items[0]!;
+    expect(item.state).toBe('attention');
+    expect(item.baseCommit).toBe(head);
+    expect(item.participants).toHaveLength(2);
+    for (const person of item.participants) {
+      expect(person.role).toBe('attempt');
+      expect(person.worktree).toBeTruthy();
+      expect(person.branch).toBeTruthy();
+      expect(fs.existsSync(person.worktree!)).toBe(true);
+      expect(person.eval?.status).toBe('passed');
+    }
+    expect(item.result?.apply).toMatchObject({ status: 'guarded', code: 'tie', baseCommit: head });
+    // Quiet child sessions ran in their own worktrees, with no sub-agent cards or events.
+    const children = r.host.records().filter((record) => record.parentId === r.id);
+    expect(children).toHaveLength(2);
+    expect(children.map((record) => record.cwd).sort()).toEqual(item.participants.map((person) => person.worktree!).sort());
+    expect(children.every((record) => !!record.worktree)).toBe(true);
+    expect(r.host.chat(r.id).subagents).toHaveLength(0);
+    expect(r.published.mock.calls.map(([event]) => event).filter((event) => event.type === 'subagent.start' || event.type === 'subagent.end')).toHaveLength(0);
+    const events = r.timelineEvents().filter((event) => event.type === 'timeline.item' && event.item.id === item.id);
+    expect(events.length).toBeGreaterThanOrEqual(3);
+    expect((events.at(-1) as { item: RunItem }).item.state).toBe('attention');
+    // Persisted: reading the session again still shows the guarded card with its kept worktrees.
+    const reread = r.host.chat(r.id).items.find((entry): entry is RunItem => entry.kind === 'approach-run')!;
+    expect(reread.state).toBe('attention');
+    expect(reread.participants.every((person) => !!person.worktree)).toBe(true);
+    // Clean up the kept worktrees/branches and child sessions for the temp repo.
+    for (const person of item.participants) await r.host.remove(person.childId!, { system: true });
+    for (const person of item.participants) {
+      await exec('git', ['worktree', 'remove', '--force', person.worktree!], { cwd: dir });
+      await exec('git', ['branch', '-D', person.branch!], { cwd: dir });
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
+
   it('runs a council on the available mock models and returns proposals with their real names and the anonymous tally', async () => {
     const r = await rig();
     const result = await r.host.runApproach(r.id, { pattern: 'council-of-models', question: 'Which API shape?', models: ['copilot/fake-model', 'copilot/fake-alt'] });
@@ -264,12 +330,15 @@ describe('run_approach tool exposure', () => {
     spawnSubagent: async () => ({ childId: 'child', ok: true, text: 'done' }),
   });
 
-  it('is offered only when the session can run it, and its schema lists the three native patterns', async () => {
+  it('is offered only when the session can run it, and its schema lists the five native patterns', async () => {
     expect(createCustomTools(baseHost()).some((tool) => tool.name === 'run_approach')).toBe(false);
     const calls: unknown[] = [];
     const tools = createCustomTools({ ...baseHost(), runApproach: async (input) => { calls.push(input); return 'Approach run ap_1 finished.'; } });
     const tool = tools.find((entry) => entry.name === 'run_approach')!;
-    expect(tool.parameters.properties.pattern.enum).toEqual(['builder-verifier', 'council-of-models', 'specialist-reviewers']);
+    expect(tool.parameters.properties.pattern.enum).toEqual(['builder-verifier', 'parallel-lanes', 'best-of-n', 'council-of-models', 'specialist-reviewers']);
+    expect(tool.parameters.properties.attempts).toBeTruthy();
+    expect(tool.parameters.properties.eval).toBeTruthy();
+    expect(tool.parameters.properties.lanes).toBeTruthy();
     expect(tool.description).toContain('builder-verifier');
     expect(tool.description).toContain('Stop');
     const result = await tool.execute('c', { pattern: 'builder-verifier', task: 'x' });

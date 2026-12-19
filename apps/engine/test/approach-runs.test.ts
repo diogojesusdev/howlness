@@ -59,8 +59,32 @@ const okBudget = (request: ApproachParticipantRequest, text: string): ApproachPa
 
 describe('prepareApproach', () => {
   it('refuses an unknown pattern and lists the native ones', () => {
-    const refused = prepareApproach({ pattern: 'parallel-lanes' }, AVAILABLE);
-    expect(refused).toEqual({ ok: false, error: expect.stringContaining('builder-verifier, council-of-models, specialist-reviewers') });
+    const refused = prepareApproach({ pattern: 'made-up' }, AVAILABLE);
+    expect(refused).toEqual({ ok: false, error: expect.stringContaining('builder-verifier, parallel-lanes, best-of-n, council-of-models, specialist-reviewers') });
+  });
+
+  it('validates best-of-n and parallel-lanes fields and bounds', () => {
+    expect(prepareApproach({ pattern: 'best-of-n', eval: 'true' }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('needs a `task`') });
+    expect(prepareApproach({ pattern: 'best-of-n', task: 'do it' }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('needs an `eval` command') });
+    expect(prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'true', attempts: 1 }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('attempts must be a whole number from 2 to 3') });
+    expect(prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'true', attempts: 4 }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('attempts must be a whole number from 2 to 3') });
+    expect(prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'true', attempts: 2.5 }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('attempts must be a whole number from 2 to 3') });
+    expect(prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'true', eval_timeout: 0 }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('eval_timeout must be') });
+    expect(prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'true', eval_timeout: 601 }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('eval_timeout must be') });
+    expect(prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'true', model: 'bad/model' }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('bad/model') });
+    const defaults = prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'node check.js' }, AVAILABLE);
+    expect(defaults.ok && defaults.params).toMatchObject({ attempts: 2, evalCommand: 'node check.js', evalTimeoutMs: 120_000 });
+    const explicit = prepareApproach({ pattern: 'best-of-n', task: 'do it', eval: 'true', attempts: 3, eval_timeout: 1.5 }, AVAILABLE);
+    expect(explicit.ok && explicit.params).toMatchObject({ attempts: 3, evalTimeoutMs: 1500 });
+
+    expect(prepareApproach({ pattern: 'parallel-lanes', lanes: [] }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('needs 2 to 4 `lanes`') });
+    expect(prepareApproach({ pattern: 'parallel-lanes', lanes: [{ name: 'one', task: 'x' }] }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('needs 2 to 4 `lanes`') });
+    expect(prepareApproach({ pattern: 'parallel-lanes', lanes: [{ name: 'one', task: 'x' }, { name: 'two', task: 'y' }, { name: 'three', task: 'z' }, { name: 'four', task: 'a' }, { name: 'five', task: 'b' }] }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('needs 2 to 4 `lanes`') });
+    expect(prepareApproach({ pattern: 'parallel-lanes', lanes: [{ name: '', task: 'x' }, { name: 'two', task: 'y' }] }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('lane 1 needs a short `name`') });
+    expect(prepareApproach({ pattern: 'parallel-lanes', lanes: [{ name: 'one', task: '' }, { name: 'two', task: 'y' }] }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('lane "one" needs a `task`') });
+    expect(prepareApproach({ pattern: 'parallel-lanes', lanes: [{ name: 'one', task: 'x' }, { name: 'One', task: 'y' }] }, AVAILABLE)).toEqual({ ok: false, error: expect.stringContaining('lane names must be unique') });
+    const lanes = prepareApproach({ pattern: 'parallel-lanes', lanes: [{ name: 'api', task: 'build api', area: 'server', files: ['a.ts'] }, { name: 'docs', task: 'write docs' }], model: 'mock/mock-coder', effort: 'low' }, AVAILABLE);
+    expect(lanes.ok && lanes.params).toMatchObject({ pattern: 'parallel-lanes', model: 'mock/mock-coder', effort: 'low', lanes: [{ name: 'api', task: 'build api', area: 'server', files: ['a.ts'] }, { name: 'docs', task: 'write docs', files: [] }] });
   });
 
   it('validates each pattern\'s fields and explicit models', () => {

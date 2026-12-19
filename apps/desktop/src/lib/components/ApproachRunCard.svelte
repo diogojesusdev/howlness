@@ -6,7 +6,7 @@
    * other, so reopening the session shows the final state.
    */
   import { fmtDuration, fmtUsdCents } from '../format';
-  import { APPROACH_STATES, approachRunTitle, severityTone, verdictTone, type ApproachRunItem } from '../approachRun';
+  import { APPROACH_STATES, approachRunTitle, evalExcerpt, evalLabel, evalTone, guardLabel, isWorktreePattern, severityTone, verdictTone, type ApproachRunItem } from '../approachRun';
   import type { IconName } from '../icons';
   import { store } from '../store.svelte';
   import Button from '../ui/Button.svelte';
@@ -19,6 +19,9 @@
   const running = $derived(item.state === 'running');
   const title = $derived(approachRunTitle(item.pattern));
   const result = $derived(item.result);
+  const worktreeRun = $derived(isWorktreePattern(item.pattern));
+  const apply = $derived(result?.apply);
+  const keepWorktrees = $derived(item.state !== 'done' && item.state !== 'running' && apply?.status !== 'applied');
   let stopping = $state(false);
   let now = $state(Date.now());
 
@@ -59,7 +62,7 @@
 
 <div class="arc {item.state}" role="group" aria-label={`${title} run, ${APPROACH_STATES[item.state].text}`}>
   <div class="arc-head">
-    {#if running}<Spinner size={12} />{:else}<Icon name="workflow" size={13} />{/if}
+    {#if running}<Spinner size={12} />{:else if item.state === 'attention'}<Icon name="triangle-alert" size={13} />{:else}<Icon name="workflow" size={13} />{/if}
     <span class="arc-title">{title}</span>
     <Chip variant="tag" tone={APPROACH_STATES[item.state].tone}>{APPROACH_STATES[item.state].text}</Chip>
     {#if elapsed > 0}<span class="arc-elapsed" class:live={running} data-tip={running ? 'Working for' : 'Took'}>{fmtDuration(elapsed)}</span>{/if}
@@ -71,6 +74,40 @@
   {#if item.reason}<p class="arc-reason">{item.reason}</p>{/if}
   {#if item.participants.length === 0 && running}
     <p class="arc-note">Starting…</p>
+  {:else if item.participants.length > 0 && worktreeRun}
+    <ul class="arc-people">
+      {#each item.participants as person (person.id)}
+        <li class="arc-person arc-run {person.state} {person.winner ? 'winner' : ''}">
+          <div class="arc-run-head">
+            {#if person.state === 'running'}<Spinner size={10} />{:else}<Icon name={PERSON[person.state].icon} size={11} />{/if}
+            <span class="arc-person-label">{person.label}</span>
+            {#if person.winner}<Chip variant="tag" tone="ok">Winner</Chip>{/if}
+            {#if person.detail}<span class="arc-person-detail">{person.detail}</span>{/if}
+            {#if person.model}<span class="arc-person-model" data-tip={person.model}>{person.model}</span>{/if}
+            <span class="arc-grow"></span>
+            {#if person.diff}<span class="arc-diff" data-tip={`Diff against the base (${person.diff.files.length} file${person.diff.files.length === 1 ? '' : 's'})`}>+{person.diff.added} −{person.diff.removed}</span>{/if}
+            {#if person.eval}<Chip variant="tag" tone={evalTone(person.eval.status)}>{evalLabel(person.eval.status)}</Chip>{/if}
+            {#if person.state === 'running'}<span class="arc-person-state">working…</span>
+            {:else if person.state !== 'done'}<span class="arc-person-state">{PERSON[person.state].label}</span>{/if}
+            {#if person.costUsd != null && person.costUsd > 0}<span class="arc-person-cost">{fmtUsdCents(person.costUsd)}</span>{/if}
+          </div>
+          {#if person.eval}
+            <div class="arc-eval">
+              <span class="arc-k">eval</span>
+              <code class="arc-eval-cmd" data-tip={person.eval.command}>{person.eval.command}</code>
+              {#if person.eval.durationMs > 0}<span class="arc-eval-dur">{fmtDuration(person.eval.durationMs)}</span>{/if}
+              {#if evalExcerpt(person.eval)}<span class="arc-eval-out" data-tip={person.eval.output}>{evalExcerpt(person.eval)}</span>{/if}
+            </div>
+          {/if}
+          {#if person.summary && !person.eval && !person.winner && person.state !== 'running' && person.summary.toLowerCase() !== PERSON[person.state].label.toLowerCase()}
+            <p class="arc-run-summary">{person.summary}</p>
+          {/if}
+          {#if keepWorktrees && person.worktree}
+            <p class="arc-kept" data-tip={person.worktree}><span class="arc-kept-k">worktree</span> {person.worktree}{#if person.branch}{' '}<span class="arc-kept-k">branch</span> {person.branch}{/if}</p>
+          {/if}
+        </li>
+      {/each}
+    </ul>
   {:else if item.participants.length > 0}
     <ul class="arc-people">
       {#each item.participants as person (person.id)}
@@ -87,6 +124,23 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  {#if (result?.pattern === 'best-of-n' || result?.pattern === 'parallel-lanes') && apply}
+    <div class="arc-result">
+      <div class="arc-line">
+        <Chip variant="tag" tone={apply.status === 'applied' ? 'ok' : 'warn'}>{apply.status === 'applied' ? 'Applied to base' : 'Not applied'}</Chip>
+        {#if apply.status === 'guarded' && apply.code}<span class="arc-k">{guardLabel(apply.code)}</span>{/if}
+        {#if apply.baseCommit}<span class="arc-base" data-tip={`Base commit ${apply.baseCommit}`}>base {apply.baseCommit.slice(0, 7)}</span>{/if}
+      </div>
+      {#if apply.reason}<p class="arc-text">{apply.reason}</p>{/if}
+      {#if apply.status === 'applied' && (apply.files?.length ?? 0) > 0}
+        <details class="arc-details">
+          <summary>Applied files ({apply.files?.length ?? 0})</summary>
+          <p class="arc-report">{apply.files?.join('\n')}</p>
+        </details>
+      {/if}
+    </div>
   {/if}
 
   {#if result?.pattern === 'builder-verifier'}
@@ -173,6 +227,8 @@
   .arc.done { border-left-color: var(--ok); }
   .arc.failed { border-left-color: var(--error); }
   .arc.stopped, .arc.interrupted { border-left-color: var(--warn); }
+  .arc.attention { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 5%, transparent); }
+  .arc.attention .arc-head :global(svg) { color: var(--warn); }
   .arc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
   .arc-title { font-weight: 600; color: var(--text); }
   .arc-elapsed { flex: none; color: var(--faint); font-family: var(--mono); font-variant-numeric: tabular-nums; }
@@ -193,6 +249,18 @@
   .arc-person-state { color: var(--muted); }
   .arc-person-summary { min-width: 0; color: var(--muted); }
   .arc-person-cost { color: var(--faint); font-family: var(--mono); }
+  .arc-person.arc-run { display: grid; gap: 2px; align-items: start; }
+  .arc-run-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+  .arc-run.winner .arc-person-label { color: var(--ok); }
+  .arc-diff { flex: none; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .arc-eval { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; padding-left: 16px; min-width: 0; color: var(--muted); font-size: .95em; }
+  .arc-eval-cmd { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: var(--mono); }
+  .arc-eval-dur { flex: none; color: var(--faint); font-family: var(--mono); }
+  .arc-eval-out { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); }
+  .arc-run-summary { margin: 0 0 0 16px; color: var(--muted); font-size: .95em; overflow-wrap: anywhere; }
+  .arc-kept { margin: 0 0 0 16px; color: var(--faint); font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
+  .arc-kept-k { color: var(--muted); }
+  .arc-base { color: var(--faint); font-family: var(--mono); }
   .arc-result { display: grid; gap: 4px; padding-top: 4px; border-top: 1px dashed var(--border); }
   .arc-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   .arc-text { margin: 0; color: var(--text); }

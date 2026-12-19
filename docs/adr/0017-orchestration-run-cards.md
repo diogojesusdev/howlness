@@ -1,4 +1,4 @@
-# ADR-0016: A native `run_approach` executor and live run cards for builder-verifier, council-of-models and specialist-reviewers
+# ADR-0017: A native `run_approach` executor and live run cards for builder-verifier, council-of-models and specialist-reviewers
 
 - **Status:** Accepted
 - **Date:** 2026-12-19 (recorded)
@@ -58,7 +58,9 @@ choices and unknown preferences go to `ask_user`).
   The rule is in `docs/UX.md` §5.
 - **Still later phases** (from ADR 0015, unchanged): the best-of-N executor (eval picks a unique winner, auto-applied,
   losers discarded, guards on tie/fail/error), parallel-lanes with worktrees, the super-team loop composition, and
-  the prompt/tool-description verbatim-instruction work (verbatim stays instruction-based).
+  the prompt/tool-description verbatim-instruction work (verbatim stays instruction-based). (Phase 3 built best-of-n
+  and parallel-lanes: see [`ADR-0018`](0018-worktree-orchestration-executors.md); super-team-loop and verbatim
+  instruction wording remain later work.)
 
 ## Why / alternatives considered
 
