@@ -8,9 +8,10 @@ import Markdown from './Markdown.svelte';
 let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 </script>
 
-<div class="hl-think"><Markdown text={text} {streaming} /></div>
+<div class="hl-think"><Markdown text={text} {streaming} history /></div>
 
 <style>
+  /* Session history only (Thinking renders in the chat thread): the same measure as the replies, centred. */
   .hl-think { max-width: var(--prose-measure); margin: 2px auto; padding: 2px 10px; border-left: 1px solid var(--border); font-size: 11px; line-height: 1.35; color: var(--faint); }
   .hl-think :global(.hl-prose) { font-size: 11px; line-height: 1.35; color: inherit; }
   .hl-think :global(.hl-prose p), .hl-think :global(.hl-prose ul), .hl-think :global(.hl-prose ol) { margin-top: 0; margin-bottom: 4px; }

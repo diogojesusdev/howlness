@@ -16,7 +16,7 @@
 {#each segments as segment, index (index)}
   {@const last = index === segments.length - 1}
   {#if segment.type === 'text'}
-    <Markdown text={segment.text} durationMs={last ? durationMs : null} />
+    <Markdown text={segment.text} durationMs={last ? durationMs : null} history />
   {:else if segment.block.kind === 'code'}
     <RichCode block={segment.block} {sessionId} durationMs={last ? durationMs : null} />
   {:else if segment.block.kind === 'tasks'}

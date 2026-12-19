@@ -13,8 +13,8 @@ import { replyTime } from '../replyTime';
 import { store } from '../store.svelte';
 import DiagramViewer from './DiagramViewer.svelte';
 
-let { text = '', proseClass = '', streaming = false, github = false, durationMs = null }: {
-  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; durationMs?: number | null;
+let { text = '', proseClass = '', streaming = false, github = false, durationMs = null, history = false }: {
+  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; durationMs?: number | null; history?: boolean;
 } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
@@ -32,7 +32,7 @@ const fileContext = $derived<FileRefContext>({ scopeId: store.scopeId, sessionId
 const drawn = $derived.by(() => {
   const seen = new Set<string>();
   const exists = fileExists.lookup(fileContext, seen);
-  const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists });
+  const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists, wrapTables: history });
   return { html, seen };
 });
 let rendered = $derived(drawn.html);
@@ -214,7 +214,7 @@ $effect(() => {
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class={`hl-prose ${proseClass}`} bind:this={host} onclick={onClick} onkeydown={onKeyDown}>{@html rendered}</div>
+<div class={`hl-prose ${history ? 'hl-prose-history ' : ''}${proseClass}`} bind:this={host} onclick={onClick} onkeydown={onKeyDown}>{@html rendered}</div>
 {#if viewer}
   <DiagramViewer svg={viewer.svg} code={viewer.code} onClose={() => (viewer = null)} />
 {/if}
@@ -258,5 +258,7 @@ $effect(() => {
   :global(pre.hl-mermaid) { margin: 0; padding: 8px; border: 1px solid var(--border); background: var(--surface-sunken); overflow-x: auto; white-space: pre-wrap; font: 11.5px/1.5 var(--mono); color: var(--muted); }
   :global(.hl-mermaid-ready) { background: transparent; border-color: transparent; padding: 0; }
   :global(.hl-mermaid svg) { max-width: 100%; height: auto; }
+  /* In the session history a diagram is the prose's content, not a panel: narrower than the pane it centres like the text. */
+  :global(.hl-prose-history .hl-mermaid svg) { display: block; margin-inline: auto; }
   :global(.hl-mermaid-error) { color: var(--error); font: 11px var(--mono); white-space: pre-wrap; }
 </style>

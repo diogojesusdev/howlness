@@ -96,10 +96,14 @@ describe('file destinations in agent replies', () => {
     });
   });
 
-  it('wraps a table in its own horizontal scroller so a wide one cannot widen the message', () => {
-    const html = renderMarkdown('| Name | Value |\n| --- | --- |\n| alpha | 1 |');
-    expect(html).toContain('<div class="md-table-wrap"><table>');
-    expect(html).toContain('</table></div>');
+  it('wraps a table in its own horizontal scroller only when asked (the session history), leaving other surfaces as they were', () => {
+    const table = '| Name | Value |\n| --- | --- |\n| alpha | 1 |';
+    const wrapped = renderMarkdown(table, { wrapTables: true });
+    expect(wrapped).toContain('<div class="md-table-wrap"><table>');
+    expect(wrapped).toContain('</table></div>');
+    const plain = renderMarkdown(table);
+    expect(plain).toContain('<table>');
+    expect(plain).not.toContain('md-table-wrap');
   });
 
   describe('a session reference', () => {

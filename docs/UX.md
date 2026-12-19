@@ -87,11 +87,15 @@ the thing being read get emphasis.
   the prompt settings pickers start on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
   line on the right. No band is left between the toggles and the top border. In a narrow composer the meta moves back
   above the buttons and the editor takes the full width before anything is clipped or wrapped.
-- **Text keeps a readable measure on a wide pane.** Conversation prose (replies, thinking and the user's own prompt
-  bubbles) is capped at about 76 characters (`--prose-measure`) and centred in the pane; tables, code blocks,
-  diagrams, images and the `howl-*` rich blocks still use the full pane width, bleeding out on both sides, so a wide
-  table scrolls inside its own box rather than stretching the text. A reply's hover actions (quote, details) sit at
-  the measure's right edge, not the far right of the pane. In a pane narrower than the measure nothing changes.
+- **The session history keeps a readable measure on a wide pane.** In the chat thread only — replies, thinking and the
+  user's own prompt bubbles — text is capped at about 76 characters (`--prose-measure`) and centred in the pane. Other
+  markdown surfaces (Notes, OpenSpec files, artifacts, hover cards, ask cards, PR comments) stay full-width and
+  left-aligned. Wide elements may use the full pane width, bleeding out on both sides: code blocks and the `howl-*`
+  rich blocks stay full-width panels, while a content-width one (a table, a diagram, an image alone in its paragraph)
+  is centred in the pane like the prose, and one wider than the pane still takes the full width — a wide table scrolls
+  inside its own box from its left edge rather than stretching the text or sitting flush left. A reply's hover actions
+  (quote, details) sit at the measure's right edge, not the far right of the pane. In a pane narrower than the measure
+  nothing changes.
 - **Text gets the room; controls take their size.** A title or name gets the whole row until hover reveals actions.
   Long names are cut with an ellipsis, paths in the middle, never wrapped into a second line of chrome. Show the full
   value in a tooltip or hover card.

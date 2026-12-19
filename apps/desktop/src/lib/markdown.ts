@@ -116,7 +116,7 @@ export function githubHtml(text: string): string {
     .replace(/<a\b(?![^>]*\btarget=)([^>]*)>/gi, '<a$1 target="_blank" rel="noreferrer noopener">');
 }
 
-/** Tables scroll sideways inside their own box, so a wide one never widens its card or the thread. */
+/** Session-history tables scroll sideways inside their own box, so a wide one never widens the thread. */
 function wrapTables(html: string): string {
   return html.replace(/<table(\s[^>]*)?>/g, (open) => `<div class="md-table-wrap">${open}`).replace(/<\/table>/g, '</table></div>');
 }
@@ -151,20 +151,21 @@ const CACHED_HTML_LIMIT = 16_000;
  * for text written on GitHub (comments, descriptions): its raw HTML renders, sanitised, instead of showing as source.
  * `fileNames` is the workspace's file names, so an inline `PromptEditor.svelte` becomes the link to the one file of
  * that name. `fileExists` decides whether a file reference is clickable at all: a path it does not confirm stays plain
- * code or text. The render stays synchronous, and the keys (scope and answers included) make the cache tell two
- * indexes and two answer sets apart.
+ * code or text. `wrapTables` wraps each table in its own scroller, for the session history only (the chat thread styles
+ * it; other surfaces keep the plain table). The render stays synchronous, and the keys (scope, answers and wrap mode
+ * included) make the cache tell two indexes, two answer sets and two table forms apart.
  */
 export function renderMarkdown(
   text: string,
-  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver }; fileExists?: FileExistsLookup } = {},
+  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver }; fileExists?: FileExistsLookup; wrapTables?: boolean } = {},
 ): string {
   if (!text) return '';
   const parser = options.highlight === false ? streamingMarked : options.github ? githubMarked : marked;
   const chips = options.chips ?? NO_CHIPS;
   // The chips decide the HTML (a reference becomes a chip with its own label), so they are part of the key; so are the
   // file names, which decide whether an inline code is a link and where it points, and the existence answers, which
-  // decide whether a file reference is a link at all.
-  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${options.fileExists?.key ?? ''}\u0000${text}`;
+  // decide whether a file reference is a link at all, and the wrap mode, which decides whether a table gets its scroller.
+  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${options.wrapTables ? 'wrap' : ''}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${options.fileExists?.key ?? ''}\u0000${text}`;
   const cached = options.highlight === false ? undefined : renderedCache.get(key);
   if (cached !== undefined) return cached;
   chipContext = chips;
@@ -172,7 +173,8 @@ export function renderMarkdown(
   fileExistsLookup = options.fileExists ?? null;
   let html: string;
   try {
-    html = wrapTables(linkifyText(parser.parse(text) as string, chipContext));
+    html = linkifyText(parser.parse(text) as string, chipContext);
+    if (options.wrapTables) html = wrapTables(html);
   } catch {
     html = `<p>${escapeHtml(text)}</p>`;
   }

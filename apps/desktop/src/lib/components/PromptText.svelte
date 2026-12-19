@@ -12,7 +12,7 @@ import { store } from '../store.svelte';
 import Markdown from './Markdown.svelte';
 import PromptChip from './PromptChip.svelte';
 
-let { text, attachments = [], markdown = false }: { text: string; attachments?: import('@howlness/protocol').AttachmentRef[]; markdown?: boolean } = $props();
+let { text, attachments = [], markdown = false, history = false }: { text: string; attachments?: import('@howlness/protocol').AttachmentRef[]; markdown?: boolean; history?: boolean } = $props();
 
 const segments = $derived(parsePrompt(text));
 const hasRefs = $derived(segments.some((segment) => segment.type === 'ref'));
@@ -88,4 +88,4 @@ $effect(() => {
 });
 </script>
 
-{#if markdown && !hasRefs}<Markdown {text} />{:else if markdown}<div class="hl-prompt-md" use:placeChips={refs}><Markdown text={markdownText} /></div>{:else if !hasRefs}{text}{:else}{#each segments as segment}{#if segment.type === 'text'}{segment.text}{:else}<PromptChip ref={segment.ref} {scope} />{/if}{/each}{/if}
+{#if markdown && !hasRefs}<Markdown {text} {history} />{:else if markdown}<div class="hl-prompt-md" use:placeChips={refs}><Markdown text={markdownText} {history} /></div>{:else if !hasRefs}{text}{:else}{#each segments as segment}{#if segment.type === 'text'}{segment.text}{:else}<PromptChip ref={segment.ref} {scope} />{/if}{/each}{/if}

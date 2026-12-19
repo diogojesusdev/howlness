@@ -1628,7 +1628,7 @@ const kindLabel = $derived(session && !lead && !stage
                       {@const thoughts = turn.work.filter((step) => (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim() && !isQuietReply(step.text))}
                       {@const tools = turn.work.filter((step) => step.kind === 'tool')}
                       <div class="hl-notice" class:hl-notice-more={index > 0}>
-                        <div class="hl-user-text hl-notice-text"><Markdown text={turn.notice.text} /></div>
+                        <div class="hl-user-text hl-notice-text"><Markdown text={turn.notice.text} history /></div>
                         {#if turn.work.length}
                           <details class="hl-notice-work" ontoggle={() => (layoutTick += 1)}>
                             <summary>How the agent handled it{tools.length ? ` · ${tools.length} tool call${tools.length === 1 ? '' : 's'}` : ''}{thoughts.length ? '' : ' · no reasoning recorded'}</summary>
@@ -1639,7 +1639,7 @@ const kindLabel = $derived(session && !lead && !stage
                                 {:else}
                                   <div class="hl-notice-step" class:hl-notice-thought={step.kind === 'thinking'}>
                                     <span class="hl-notice-label">{step.kind === 'thinking' ? 'Reasoning' : 'Note'}</span>
-                                    <Markdown text={step.kind === 'assistant' ? stripLeakedToolCalls(step.text) : step.text} />
+                                    <Markdown text={step.kind === 'assistant' ? stripLeakedToolCalls(step.text) : step.text} history />
                                   </div>
                                 {/if}
                               {:else if step.kind === 'tool'}
@@ -1651,7 +1651,7 @@ const kindLabel = $derived(session && !lead && !stage
                       </div>
                     {/each}
                   {:else if !folded}
-                    <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown text={item.text} attachments={item.attachments ?? []} /></div>
+                    <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown history text={item.text} attachments={item.attachments ?? []} /></div>
                   {/if}
                 {:else if store.rewindEditing === item.id}
                   <div class="hl-rewind-edit">
@@ -1665,7 +1665,7 @@ const kindLabel = $derived(session && !lead && !stage
                     </div>
                   </div>
                 {:else}
-                  <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown text={item.text} attachments={item.attachments ?? []} /></div>
+                  <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown history text={item.text} attachments={item.attachments ?? []} /></div>
                 {/if}
                 {#if item.quotes?.length && !item.from}
                   <div class="hl-chips">
@@ -1761,7 +1761,7 @@ const kindLabel = $derived(session && !lead && !stage
             <div class="ws-msg-user">
               <div class="ws-bubble ws-bubble-cancelled">
                 <span class="ws-msg-label">cancelled</span>
-                <div class="hl-user-text hl-struck"><PromptText markdown text={item.text} attachments={item.attachments ?? []} /></div>
+                <div class="hl-user-text hl-struck"><PromptText markdown history text={item.text} attachments={item.attachments ?? []} /></div>
                 <div class="hl-cancelled-actions">
                   <Button size="sm" onclick={() => editAndResend(item)}><Icon name="pencil" size={12} />Edit and resend</Button>
                   <Button size="sm" onclick={() => store.deleteTimelineItem(item.id)}><Icon name="trash" size={12} />Delete</Button>
@@ -1867,7 +1867,7 @@ const kindLabel = $derived(session && !lead && !stage
       {#if running && !internalTurn && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
             {#if rendered.thinking && density === 'full'}<Thinking text={rendered.thinking} streaming />{/if}
-            {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming />{/if}
+            {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming history />{/if}
           </div>
         {/if}
         {#if resumable && !live}
