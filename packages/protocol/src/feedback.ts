@@ -1,3 +1,5 @@
+import { HOWLNESS_REPO } from './releases.js';
+
 /** The kind of issue the "Provide feedback" dialog opens; each maps to the GitHub label of the same meaning. */
 export type FeedbackType = 'bug' | 'enhancement';
 
@@ -24,7 +26,7 @@ export interface FeedbackCreated {
   repo: string;
 }
 
-export const FEEDBACK_REPO = 'diogojesusdev/howlness';
+export const FEEDBACK_REPO = HOWLNESS_REPO;
 export const FEEDBACK_LABELS: Record<FeedbackType, string> = { bug: 'bug', enhancement: 'enhancement' };
 export const FEEDBACK_TITLE_MAX = 200;
 export const FEEDBACK_BODY_MAX = 20000;

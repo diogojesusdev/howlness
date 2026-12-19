@@ -5,18 +5,28 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const APP_NAME = 'howlness';
+/** The published payload's package names: their version is the release number, not a source placeholder. */
+const PAYLOAD_PACKAGES = new Set(['howlness-app', 'howlness-app-copilot']);
+
+interface OwnVersion {
+  version: string;
+  packaged: boolean;
+}
+
 /**
  * The version this engine ships in: the published payload stamps it into its package.json (the release number), so
  * the nearest howlness package.json above this module wins. A source checkout reads its own and gets 0.1.0.
  */
-function readVersion(): string {
+function readVersion(): OwnVersion {
   try {
     let dir = path.dirname(fileURLToPath(import.meta.url));
     for (let depth = 0; depth < 6; depth += 1) {
       const file = path.join(dir, 'package.json');
       if (fs.existsSync(file)) {
         const pkg = JSON.parse(fs.readFileSync(file, 'utf8')) as { name?: string; version?: string };
-        if (pkg.version && /^(@howlness\/|howlness)/.test(pkg.name ?? '')) return pkg.version;
+        if (pkg.version && /^(@howlness\/|howlness)/.test(pkg.name ?? '')) {
+          return { version: pkg.version, packaged: PAYLOAD_PACKAGES.has(pkg.name ?? '') };
+        }
       }
       const parent = path.dirname(dir);
       if (parent === dir) break;
@@ -25,10 +35,17 @@ function readVersion(): string {
   } catch {
     // fall through to the source default
   }
-  return '0.1.0';
+  return { version: '0.1.0', packaged: false };
 }
 
-export const VERSION = readVersion();
+const own = readVersion();
+
+export const VERSION = own.version;
+/**
+ * True when this engine runs from a source checkout rather than a published payload: its own version is then only the
+ * 0.1.0 placeholder, and the page asks GitHub for the latest published release to show a real version.
+ */
+export const DEV_BUILD = !own.packaged;
 
 /** Root for everything the app writes (sessions, clones, ledger). */
 export function dataDir(): string {

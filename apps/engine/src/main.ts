@@ -6,7 +6,7 @@ import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallR
 import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
-import { BOOT_ID, paths, randomToken, uuid, VERSION } from './paths.js';
+import { BOOT_ID, DEV_BUILD, paths, randomToken, uuid, VERSION } from './paths.js';
 import { ensureDir } from './store.js';
 import { SettingsStore, deepSeekKey, deepSeekKeyHint, deepSeekKeyProblem, openRouterKey, openRouterKeyHint, openRouterKeyProblem, useDeepSeekKey, useOpenRouterKey } from './config.js';
 import { allowedCatalog } from './model-allow.js';
@@ -36,6 +36,7 @@ import { branchChanges, diff as gitDiff, fileDiff } from './git.js';
 import { parseDraftAttachments } from './references.js';
 import { GitHubHosts } from './hosts.js';
 import { feedbackService } from './feedback.js';
+import { releaseService, ReleaseError } from './releases.js';
 import { userName } from './github.js';
 import { deleteAgent, installAgentFromGithub, invalidateAgents, listAgents, migrateLegacyPresets, readAgent, restoreAgent, revertAgent, saveAgent } from './agents.js';
 import { applyScopeCapability, clearScopeCapabilities, scopeCapabilitiesView } from './capabilities.js';
@@ -62,6 +63,11 @@ import { registerHooks } from './features/hooks/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
 import { openTarget } from './open-target.js';
 import { parseViewableKind, viewResource } from './resource-view.js';
+
+function releaseFailure(error: unknown): HttpError {
+  if (error instanceof ReleaseError) return new HttpError(error.status, error.message);
+  return new HttpError(502, error instanceof Error ? error.message : String(error));
+}
 
 async function main(): Promise<void> {
   const t0 = performance.now();
@@ -203,6 +209,7 @@ async function main(): Promise<void> {
   const cliInstaller = new CliInstaller();
   const hosts = new GitHubHosts(settings);
   const feedback = feedbackService();
+  const releases = releaseService();
 
   const token = process.env.HOWLNESS_TOKEN?.trim() || randomToken();
   // A session's shell commands inherit this environment: they must not get the token that opens the API (secret values among it).
@@ -235,6 +242,7 @@ async function main(): Promise<void> {
     const catalog = current.backend === 'copilot' ? copilot.cachedModels() : models.cachedFor(current.backend);
     return {
       version: VERSION,
+      devBuild: DEV_BUILD,
       node: process.version,
       dataDir: paths.root(),
       edition: EDITION,
@@ -558,6 +566,21 @@ async function main(): Promise<void> {
       } catch (error) {
         // The draft checks and gh's own failures are both things the user can act on, so they answer 400 with the line.
         throw new HttpError(400, error instanceof Error ? error.message : String(error));
+      }
+    })
+    // Published GitHub releases: the latest gives a source checkout its shown version; one version's notes fill the dialog.
+    .get('/api/releases/latest', async () => {
+      try {
+        return await releases.latest();
+      } catch (error) {
+        throw releaseFailure(error);
+      }
+    })
+    .get('/api/releases/notes', async ({ url }) => {
+      try {
+        return await releases.notes(url.searchParams.get('version'));
+      } catch (error) {
+        throw releaseFailure(error);
       }
     })
     .get('/api/github/user-name', async ({ url }) => {

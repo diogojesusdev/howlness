@@ -276,6 +276,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   tab's height or pushing its neighbours. The tab's description lists them all and each mark has its own tooltip.
 
 - **Feedback is offered only where it can work.** The TopBar's `Provide feedback` button (megaphone icon, quiet, left of Capabilities) shows only when `gh` is installed (`/api/hosts` `available.gh`). Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
+- **The app version carries its release notes.** A small `Release notes` text sits under the TopBar's version label on every build and opens a modal with the GitHub release notes of the version shown, rendered as Markdown, with a link to the release on GitHub. A source checkout shows the latest published release's version instead of the 0.1.0 package placeholder (falling back to 0.1.0 when GitHub cannot be read); a published payload shows its own version.
 
 ## 5. Big, honest click targets
 

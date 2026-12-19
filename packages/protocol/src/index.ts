@@ -2927,6 +2927,11 @@ export interface RunState {
 
 export interface AppState {
   version: string;
+  /**
+   * True when the engine runs from a source checkout: `version` is then the checkout's placeholder (0.1.0), and the
+   * page shows the latest published release's version instead. Absent on a published payload (= false).
+   */
+  devBuild?: boolean;
   node: string;
   dataDir: string;
   /** `copilot`: the Copilot-only install, which has no OpenRouter (PI) backend at all. Absent on older engines (= `full`). */
@@ -3428,5 +3433,6 @@ export * from './capabilities.js';
 export * from './leaked-tools.js';
 export * from './hooks.js';
 export * from './feedback.js';
+export * from './releases.js';
 export * from './settings-defaults.js';
 export * from './orchestrationPatterns.js';

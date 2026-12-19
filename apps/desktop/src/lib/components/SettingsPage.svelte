@@ -15,6 +15,7 @@ import { githubNames } from '../githubNames.svelte';
 import { checkDeepSeekKey, checkOpenRouterKey } from '../keyShape';
 import { availableBackends } from '../backendChoice';
 import { store } from '../store.svelte';
+import { releases } from '../releases.svelte';
 import { getViewPreference, openInBrowser, setViewPreference, type ViewPreference } from '../shell';
 import Icon from './Icon.svelte';
 import Lazy from './Lazy.svelte';
@@ -376,7 +377,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       {#if saving || keyBusy}
         <span class="hl-saving" role="status"><Spinner size={11} /> saving…</span>
       {/if}
-      <span class="ws-faint small">{store.app?.version} · node {store.app?.node} · {store.app?.dataDir}</span>
+      <span class="ws-faint small">{releases.version || store.app?.version} · node {store.app?.node} · {store.app?.dataDir}</span>
     </span>
   </header>
 
@@ -705,7 +706,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
 
   <Card as="section" aria-label="About" icon="info" title="About">
     <div class="hl-chips">
-      <Chip><Icon name="activity" size={11} />engine {store.app?.version}</Chip>
+      <Chip><Icon name="activity" size={11} />engine {releases.version || store.app?.version}</Chip>
       <Chip><Icon name="cpu" size={11} />node {store.app?.node}</Chip>
       {#if store.copilotOnly}
         <Chip><Icon name="terminal" size={11} />Copilot-only install</Chip>

@@ -58,6 +58,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0012](0012-npm-launcher-and-editions.md) | npm launcher and payload, self-update with rollback, a Copilot-only edition | Accepted | 2026-12-09 (updated 2026-12-12) |
+| [0016](0016-release-notes-and-version-display.md) | Release notes come from GitHub releases; source builds show the latest published version | Accepted | 2026-12-19 |
 
 ### Agentic hooks
 

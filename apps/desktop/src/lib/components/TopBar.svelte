@@ -6,7 +6,9 @@ import Icon from './Icon.svelte';
 import type { BackendId } from '@howlness/protocol';
 import { settingsHealth, settingsHealthTip, worstSeverity } from '../settingsHealth';
 import { feedback } from '../feedback.svelte';
+import { releases } from '../releases.svelte';
 import FeedbackDialog from './FeedbackDialog.svelte';
+import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
 
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
@@ -27,6 +29,10 @@ $effect(() => {
   const refresh = () => void store.loadHosts();
   window.addEventListener('focus', refresh);
   return () => window.removeEventListener('focus', refresh);
+});
+// A source checkout's own version is the 0.1.0 placeholder: show the latest published release instead.
+$effect(() => {
+  if (store.app?.devBuild) void releases.ensureLatest();
 });
 const keyReady = $derived(backend === 'deepseek' ? !!store.app?.deepseek : !!store.app?.openrouter);
 const keyProblem = $derived(backend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
@@ -50,7 +56,12 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
   <div class="hl-brand">
     <span class="hl-logo" aria-hidden="true">◇</span>
     <span>howlness</span>
-    {#if store.app?.version}<span class="hl-version" title="howlness version">v{store.app.version}</span>{/if}
+    {#if store.app}
+      <span class="hl-brand-meta">
+        <span class="hl-version" title="howlness version">{#if releases.version}v{releases.version}{/if}</span>
+        <button type="button" class="hl-release-link" onclick={() => void releases.openNotes()}>Release notes</button>
+      </span>
+    {/if}
   </div>
   <nav class="hl-tabs" aria-label="Sections">
     <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => go('workspace')}>
@@ -111,3 +122,4 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
   </div>
 </header>
 <FeedbackDialog />
+{#if releases.open}<ReleaseNotesDialog />{/if}
