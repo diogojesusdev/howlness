@@ -1460,6 +1460,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             <span class="hz-scope-name">No workspace</span>
             {#if noWorkspace.live.length > 0}<span class="hz-sess-count" title={`${noWorkspace.live.length} session${noWorkspace.live.length === 1 ? '' : 's'}`}>{noWorkspace.live.length}</span>{/if}
           </button>
+          <!-- The section's own +, the same slot and glyph as a workspace row's: a new session with no repo or folder, in
+               the section itself (not only the header button above the list). -->
+          <span class="ws-head-menu hz-scope-menu">
+            <button type="button" class="hz-scope-new" aria-label="New session with no workspace" data-tip-immediate data-tip="New session with no workspace"
+              disabled={newBusy} onclick={(event) => { event.stopPropagation(); stopSelecting(); void newTopLevel(); }}>
+              {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2} />{/if}
+            </button>
+          </span>
         </div>
         {#if noWorkspaceOpen}
           <ul class="hz-sess-list hz-none-list" aria-label="Sessions with no workspace">
