@@ -11,6 +11,8 @@ export const API_URL = 'https://api.deepseek.com/chat/completions';
 export const DEFAULT_MODEL = 'deepseek-flash';
 /** How many commits of a range go to the model; the newest are kept. */
 export const MAX_COMMITS = 150;
+/** Output budget of one call. deepseek-flash reasons before it writes, and on a long range that reasoning takes thousands of tokens: at 1500 the notes came back empty for the oldest and biggest ranges, so the budget leaves room for both. */
+export const MAX_TOKENS = 8000;
 /** Longest notes kept from the model (markdown characters). */
 export const MAX_NOTES = 12000;
 
@@ -95,7 +97,7 @@ export function buildMessages({ tag, previous, commits, dropped = 0, diffStat = 
 
 /** The request body of the DeepSeek chat completions call. */
 export function buildBody({ model, messages }) {
-  return { model, messages, stream: false, temperature: 0.3, max_tokens: 1500 };
+  return { model, messages, stream: false, temperature: 0.3, max_tokens: MAX_TOKENS };
 }
 
 /**

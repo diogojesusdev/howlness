@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   API_URL, backfillTags, buildBody, buildMessages, capCommits, compareVersions, composeNotes, deepSeekContent, deepSeekError,
-  DEFAULT_MODEL, fallbackGroup, fallbackNotes, formatCommit, ghReleaseArgs, parseNotes, previousRelease, releaseTags, releaseTitle,
+  DEFAULT_MODEL, fallbackGroup, fallbackNotes, formatCommit, ghReleaseArgs, MAX_TOKENS, parseNotes, previousRelease, releaseTags, releaseTitle,
   releaseUrl, REPO,
 } from './release-notes.mjs';
 
@@ -71,6 +71,9 @@ describe('the prompt', () => {
     const body = buildBody({ model: DEFAULT_MODEL, messages });
     assert.equal(body.model, 'deepseek-flash');
     assert.equal(body.stream, false);
+    // A reasoning model spends thousands of tokens thinking before the notes; a small budget left them empty.
+    assert.equal(body.max_tokens, 8000);
+    assert.equal(MAX_TOKENS, 8000);
     assert.deepEqual(body.messages, messages);
     assert.equal(API_URL, 'https://api.deepseek.com/chat/completions');
   });
