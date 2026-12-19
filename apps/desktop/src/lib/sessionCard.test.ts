@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { cardAge, sessionCardFacts } from './sessionCard';
+import { cardAge, cardAgeAgo, sessionCardFacts } from './sessionCard';
 
 const session = (extra: Partial<SessionSummary> = {}): SessionSummary => ({
   id: 's1', scopeId: 'howlness', title: 'Composer fit', kind: 'work', state: 'idle',
@@ -56,13 +56,24 @@ describe('sessionCardFacts', () => {
     expect(sessionCardFacts(session(), { now: at }).workspace).toBe('C:/repo');
   });
 
-  it('says how long ago it last changed', () => {
-    expect(cardAge('2026-01-01T12:00:00Z', at)).toBe('just now');
-    expect(cardAge('2026-01-01T11:59:30Z', at)).toBe('just now');
-    expect(cardAge('2026-01-01T11:55:00Z', at)).toBe('5m ago');
-    expect(cardAge('2026-01-01T09:00:00Z', at)).toBe('3h ago');
-    expect(cardAge('2025-12-30T12:00:00Z', at)).toBe('2d ago');
+  it('shows a compact age without the "ago" suffix on the rail cards', () => {
+    expect(cardAge('2026-01-01T12:00:00Z', at)).toBe('now');
+    expect(cardAge('2026-01-01T11:59:30Z', at)).toBe('now');
+    expect(cardAge('2026-01-01T11:55:00Z', at)).toBe('5m');
+    expect(cardAge('2026-01-01T09:00:00Z', at)).toBe('3h');
+    expect(cardAge('2025-12-30T12:00:00Z', at)).toBe('2d');
     expect(cardAge('', at)).toBe('');
-    expect(cardAge('2026-01-01T12:00:05Z', at)).toBe('just now');
+    expect(cardAge('2026-01-01T12:00:05Z', at)).toBe('now');
+  });
+
+  it('keeps the grammatical "ago" form for the hover card sentence', () => {
+    expect(cardAgeAgo('2026-01-01T12:00:00Z', at)).toBe('just now');
+    expect(cardAgeAgo('2026-01-01T11:55:00Z', at)).toBe('5m ago');
+    expect(cardAgeAgo('2026-01-01T09:00:00Z', at)).toBe('3h ago');
+    expect(cardAgeAgo('2025-12-30T12:00:00Z', at)).toBe('2d ago');
+    expect(cardAgeAgo('', at)).toBe('');
+    expect(facts({ updatedAt: '2026-01-01T11:55:00Z' }).changed).toBe('last changed 5m ago');
+    expect(facts({ updatedAt: '2026-01-01T12:00:00Z' }).changed).toBe('last changed just now');
+    expect(facts({ updatedAt: '' }).changed).toBe('');
   });
 });

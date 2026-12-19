@@ -26,7 +26,7 @@ export interface SessionCardFacts {
   cost: string;
   /** `2/5 todos`, only when it has a plan. */
   todos: string;
-  /** `5m ago`: when it last changed. */
+  /** `last changed 5m ago`: when it last changed, as a sentence fragment for the hover card. */
   changed: string;
 }
 
@@ -44,15 +44,22 @@ function stateOf(session: SessionSummary): { state: string; tone: SessionCardFac
   return { state: 'Idle', tone: '' };
 }
 
-/** How long ago the session last changed: `just now`, `5m ago`, `3h ago`, `2d ago`. */
+/** How long ago the session last changed, compact for the rail cards: `now`, `5m`, `3h`, `2d`. */
 export function cardAge(iso: string | null | undefined, now: number = Date.now()): string {
   const at = Date.parse(iso ?? '');
   if (!Number.isFinite(at)) return '';
   const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  if (minutes < 24 * 60) return `${Math.round(minutes / 60)}h ago`;
-  return `${Math.round(minutes / (24 * 60))}d ago`;
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 24 * 60) return `${Math.round(minutes / 60)}h`;
+  return `${Math.round(minutes / (24 * 60))}d`;
+}
+
+/** The same age inside a sentence or fact list: `just now`, `5m ago`, `3h ago`, `2d ago`. */
+export function cardAgeAgo(iso: string | null | undefined, now: number = Date.now()): string {
+  const age = cardAge(iso, now);
+  if (!age) return '';
+  return age === 'now' ? 'just now' : `${age} ago`;
 }
 
 export function sessionCardFacts(
@@ -62,6 +69,7 @@ export function sessionCardFacts(
   const { state, tone } = stateOf(session);
   const model = session.model ? shortModel(session.model) : '';
   const total = session.todosTotal ?? 0;
+  const ago = cardAgeAgo(session.updatedAt, options.now);
   return {
     emoji: session.emoji ?? '',
     title: session.title || 'Untitled session',
@@ -73,6 +81,6 @@ export function sessionCardFacts(
     workspace: options.workspace ?? session.cwd,
     cost: session.costUsd > 0 ? `spent ${fmtUsd(session.costUsd)}` : '',
     todos: total > 0 ? `${session.todosDone ?? 0}/${total} todos` : '',
-    changed: cardAge(session.updatedAt, options.now),
+    changed: ago ? `last changed ${ago}` : '',
   };
 }

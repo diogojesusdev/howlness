@@ -250,8 +250,10 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **Choosing a row is the answer.** In a list of repos or pull requests, clicking a row adds it: no second "Next" or
   "Add" press after the choice. The way out of an inline form is a small ✕, not a word-sized Cancel. List rows are one
   line (name bold, owner and description dim after it), never a two-line card per item.
-- **A stage session has no title.** Its row in the Workspaces rail is the stage tag and when it last did something
-  ("5m ago"); a newer run of the same stage of the same change strikes the older ones through.
+- **A stage session has no title.** Its row in the Workspaces rail is the stage tag and a compact age of when it last did
+  something (`now`, `5m`, `3h`, `2d`: no "ago"); a newer run of the same stage of the same change strikes the older ones
+  through. The launched stage rows under a lead show the same compact age. A hover session card keeps the grammatical
+  sentence ("last changed 5m ago").
 - **Selecting text offers Quote selection wherever text is read.** The chat thread, an artifact reader, a check result
   and My Notes all show the same floating `Quote selection` button over the highlighted text (nothing for a caret or a
   one-letter selection), which puts the passage in the quotes row of the next message and says so in a toast; Esc clears
