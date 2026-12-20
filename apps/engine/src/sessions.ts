@@ -2434,9 +2434,19 @@ export class SessionHost {
     if (existing) return existing;
     const opening = this.#opening.get(record.id);
     if (opening) return opening;
-    const model = record.backend === 'copilot'
-      ? this.#copilotModel(record.model)
-      : this.#models.find(record.model);
+    let model: unknown;
+    if (record.backend === 'copilot') {
+      model = this.#copilotModel(record.model);
+    } else {
+      // A session resumed in the first seconds after boot must wait for the PI runtime like a new one does (#create):
+      // opened before it, the session built its own runtime from the models file on disk (in fake mode the previous
+      // engine's mock provider URL) and its first turn hung on a dead port.
+      if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
+      if (!this.#models.runtime && !COPILOT_ONLY) {
+        throw fail(`The model runtime is not ready. Check the ${BACKEND_NAMES[record.backend ?? 'openrouter']} key in Settings.`, 409);
+      }
+      model = this.#models.find(record.model);
+    }
     const opened = this.#open(record, this.preset(record.presetId, record.cwd, record.scopeId), model).then((live) => {
       this.#live.set(record.id, live);
       return live;
@@ -6037,6 +6047,7 @@ export class SessionHost {
         }
       } else {
         if (patch.contextTier !== undefined) throw fail('PI uses token limits, not context tiers.', 400);
+        if (!this.#models.runtime) await this.#models.whenReady().catch(() => undefined);
         const model = this.#models.find(patch.model ?? record.model);
         let capped: unknown;
         try {

@@ -276,7 +276,9 @@ describe('OpenSpec orchestration (engine)', () => {
     Object.assign(records.find((item) => item.id === stage.id)!, { title: 'Legacy named review', titleEdited: true });
     Object.assign(records.find((item) => item.id === changeMaster.id)!, { title: 'Desk 201 by its booker', titleEdited: true });
     fs.writeFileSync(file, JSON.stringify(records));
-    harness = await startEngine(await freePort(), { workspace, dataDir });
+    // Hold the model runtime back past the message below: a session opened in the first seconds after boot must
+    // wait for it instead of resuming on the previous engine's mock provider URL.
+    harness = await startEngine(await freePort(), { workspace, dataDir, env: { HOWLNESS_MODELS_BOOT_DELAY_MS: '3000' } });
 
     expect((await sessionsOf('harden-auth')).find((item) => item.id === stage.id)?.title).toBe('Code review · harden-auth');
     const migrated = await harness.waitFor(async () => {

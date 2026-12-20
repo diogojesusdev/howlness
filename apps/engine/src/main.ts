@@ -1256,7 +1256,10 @@ async function main(): Promise<void> {
     // Catalog refresh (OpenRouter pricing/models) never blocks startup.
     await models.warmCatalog();
   };
-  setTimeout(() => void bootModels().catch((error) => console.error('[engine] models failed', error)), 1500).unref?.();
+  // Tests widen the window in which an existing session is opened before the runtime is up with this override.
+  const modelsDelay = Number(process.env.HOWLNESS_MODELS_BOOT_DELAY_MS);
+  const bootModelsAfter = Number.isFinite(modelsDelay) && modelsDelay >= 0 ? modelsDelay : 1500;
+  setTimeout(() => void bootModels().catch((error) => console.error('[engine] models failed', error)), bootModelsAfter).unref?.();
 
   // The capability line a session starts with needs to know which GitHub accounts exist, and it is built while a
   // turn starts: detect them once here rather than spawning `gh` per session. Sessions started before this finishes
