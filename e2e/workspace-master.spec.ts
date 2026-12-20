@@ -57,18 +57,18 @@ test('a Workspace Master shows the sessions it launched with their state, and op
   fs.writeFileSync(path.join(root, 'README.md'), '# e2e Workspace Master workspace\n');
   const scopeName = path.basename(root);
   const scope = await api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: root });
-  const { session: Workspace Master } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/workspace-master`, {});
+  const { session: workspaceMaster } = await api<{ session: Summary }>('POST', `/api/scopes/${scope.id}/workspace-master`, {});
   const helper = await api<Summary>('POST', `/api/scopes/${scope.id}/sessions`, {
-    prompt: call('message_session', { session_id: Workspace Master.id, text: 'Ready to help.' }),
+    prompt: call('message_session', { session_id: workspaceMaster.id, text: 'Ready to help.' }),
     title: 'Helper',
   });
   await expect.poll(async () => {
     const list = await sessions();
-    const lead = list.find((item) => item.id === Workspace Master.id);
+    const lead = list.find((item) => item.id === workspaceMaster.id);
     return lead?.messagedBy === helper.id && lead.state === 'idle'
       && list.find((item) => item.id === helper.id)?.state === 'idle';
   }, { timeout: 60_000 }).toBe(true);
-  await api('POST', `/api/sessions/${Workspace Master.id}/message`, {
+  await api('POST', `/api/sessions/${workspaceMaster.id}/message`, {
     text: [
       call('message_session', { session_id: helper.id, text: '[ask] which approach' }),
       call('start_session', { prompt: 'Write the release notes', title: 'Release notes' }),
@@ -77,7 +77,7 @@ test('a Workspace Master shows the sessions it launched with their state, and op
   // The started session finishes; the messaged one waits for the user's answer.
   await expect.poll(async () => {
     const list = await sessions();
-    const notes = list.find((item) => item.launchedBy === Workspace Master.id);
+    const notes = list.find((item) => item.launchedBy === workspaceMaster.id);
     const asking = list.find((item) => item.id === helper.id);
     return !!notes?.lastResult && notes.state === 'idle' && !!asking?.hasQuestions;
   }, { timeout: 90_000 }).toBe(true);
@@ -123,12 +123,12 @@ test('a Workspace Master shows the sessions it launched with their state, and op
   await expect(launched.locator('.hl-launched-row', { hasText: 'Helper' })).toContainText('Waiting for your answer');
   await expect(launched.locator('.hl-launched-row.needs')).toHaveCount(1);
 
-  // A click on the session card opens it; its header offers the way back to the Workspace Master it came from.
+  // A click on the session card opens it with the same lead return as opening it from the rail, never the quiet
+  // "Go back to" breadcrumb.
   await notesRow.click();
   await expect(page.locator('h2.hl-session-title')).toHaveText('Release notes');
-  const back = page.getByRole('button', { name: 'Go back to Workspace Master', exact: true });
-  await expect(back).toHaveCount(1);
-  await expect(back).toBeVisible();
+  const back = await footerBack(page, 'Back to Workspace Master');
+  await expect(page.getByRole('button', { name: /^Go back to / })).toHaveCount(0);
   await back.press('Enter');
   await expect(badge).toContainText('workspace-master');
   await expect(page.getByRole('group', { name: 'Workspace Master', exact: true })).toBeFocused();

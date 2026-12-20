@@ -26,7 +26,7 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
 import { switchTargetOf } from '../handoff';
-import { blockingWaitText, leadForgetNote, leadRole, leadTitle, parentOf, recoveryLabel, workerTitle } from '../orchestration';
+import { blockingWaitText, leadBackOf, leadForgetNote, leadRole, leadTitle, parentOf, recoveryLabel, workerTitle, type LeadRole } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
@@ -1365,10 +1365,24 @@ const titleTooltip = $derived([
 ].filter(Boolean).join(' · '));
 
 const hookReturn = $derived(session && store.app ? hookReturnTarget(session, store.app.sessions) : null);
-const parentLabel = $derived(parent ? `Back to ${parentLead ? leadTitle(parentLead) : parent.session.title}` : '');
 /** The one-step "came from" session, only while the session the card click opened is on screen. */
 const cameFrom = $derived(visibleBack(store.sessionBack, session ? { id: session.id, scopeId: session.scopeId } : null));
 const cameFromSession = $derived(cameFrom ? store.session(cameFrom.id) : null);
+const cameFromLead = $derived(cameFromSession ? leadRole(cameFromSession) : null);
+/**
+ * The Back row above the composer: a card click from a lead keeps that lead's return (the same button opening the
+ * session from the rail shows), even when the session's own parent is another lead or none; otherwise the session's
+ * parent as before, unless another control in the header already goes there. A card click from an ordinary session
+ * keeps its quiet "Go back to" breadcrumb instead.
+ */
+const footerBack = $derived.by((): { session: SessionSummary; role: LeadRole | null; fromCard: boolean } | null => {
+  if (!session || !store.app) return null;
+  const leadBack = leadBackOf(session, store.app.sessions, cameFromSession);
+  if (leadBack?.fromCard) return leadBack;
+  if (!parent || parent.session.id === launcher?.id || parent.session.id === hookReturn?.id || parent.session.id === cameFrom?.id) return null;
+  return { session: parent.session, role: parentLead, fromCard: false };
+});
+const footerBackLabel = $derived(footerBack ? `Back to ${footerBack.role ? leadTitle(footerBack.role) : footerBack.session.title}` : '');
 let sessionHeader: HTMLDivElement | undefined = $state();
 
 async function returnTo(target: SessionSummary, fromHook = false) {
@@ -1384,6 +1398,12 @@ async function returnToCameFrom() {
   await store.openSession(target.scopeId, target.id);
   await tick();
   if (store.sessionId === target.id) sessionHeader?.focus({ preventScroll: true });
+}
+
+function returnFromFooter() {
+  if (!footerBack) return;
+  if (footerBack.fromCard) void returnToCameFrom();
+  else void returnTo(footerBack.session);
 }
 
 const kindLabel = $derived(session && !lead && !stage
@@ -1432,7 +1452,7 @@ const kindLabel = $derived(session && !lead && !stage
       <div class="hz-id" bind:this={sessionHeader} tabindex="-1" role="group"
         aria-label={lead === 'workspace-master' ? 'Workspace Master' : lead === 'change master' ? `Change Master: ${headTitle}` : headTitle}>
         <div class="hl-kind-stack">
-          {#if cameFrom && cameFromSession}
+          {#if cameFrom && cameFromSession && !cameFromLead}
             <Button quiet size="sm" icon="arrow-left" class="hl-return hl-back-to" aria-label={`Go back to ${cameFromSession.title}`}
               title={`Go back to ${cameFromSession.title}, the session you came from`} onclick={() => void returnToCameFrom()}>
               <span class="hl-return-context hl-back-context"><span>Go back to {cameFromSession.title}</span></span>
@@ -2002,12 +2022,12 @@ const kindLabel = $derived(session && !lead && !stage
         <div class="hl-sr" role="status" aria-live="polite">{queueMoved}</div>
       </div>
     {/if}
-    {#if !draft && parent && parent.session.id !== launcher?.id && parent.session.id !== hookReturn?.id && parent.session.id !== cameFrom?.id}
+    {#if !draft && footerBack}
       <div class="hl-return-row">
-        <Button size="sm" icon="arrow-left" class={`hl-return ${parentLead === 'workspace-master' ? 'orch' : parentLead === 'change master' ? 'master' : ''}`}
-          aria-label={parentLabel} title={`Back to ${parent.session.title}`} onclick={() => void returnTo(parent.session)}>
-          {#if parentLead}<Icon name={parentLead === 'change master' ? 'target' : 'workflow'} size={12} />{/if}
-          <span>{parentLabel}</span>
+        <Button size="sm" icon="arrow-left" class={`hl-return ${footerBack.role === 'workspace-master' ? 'orch' : footerBack.role === 'change master' ? 'master' : ''}`}
+          aria-label={footerBackLabel} title={`Back to ${footerBack.session.title}`} onclick={returnFromFooter}>
+          {#if footerBack.role}<Icon name={footerBack.role === 'change master' ? 'target' : 'workflow'} size={12} />{/if}
+          <span>{footerBackLabel}</span>
         </Button>
       </div>
     {/if}

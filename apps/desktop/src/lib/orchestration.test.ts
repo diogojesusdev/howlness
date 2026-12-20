@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
+import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadBackOf, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -194,6 +194,30 @@ describe('parentOf (Back to Workspace Master)', () => {
     expect(parentOf(session('c'), all)).toBeNull();
     expect(parentOf(session('c', { launchedBy: 'gone' }), all)).toBeNull();
     expect(parentOf(session('orch', { launchedBy: 'orch' }), [session('orch', { launchedBy: 'orch' })])).toBeNull();
+  });
+});
+
+describe('leadBackOf (Back to the lead)', () => {
+  const changeMaster = session('cm', { kind: 'workspace-master', openspec: { change: 'c1', stage: null } });
+  const all = [workspaceMaster, changeMaster];
+
+  it('keeps the lead a session-block click came from, even when the session has no parent or another parent', () => {
+    expect(leadBackOf(session('c', { messagedBy: 'orch' }), all, workspaceMaster)).toEqual({ session: workspaceMaster, role: 'workspace-master', fromCard: true });
+    expect(leadBackOf(session('c'), all, workspaceMaster)).toEqual({ session: workspaceMaster, role: 'workspace-master', fromCard: true });
+    expect(leadBackOf(session('c', { launchedBy: 'cm' }), all, workspaceMaster)).toEqual({ session: workspaceMaster, role: 'workspace-master', fromCard: true });
+    expect(leadBackOf(session('c', { launchedBy: 'cm' }), all, changeMaster)).toEqual({ session: changeMaster, role: 'change master', fromCard: true });
+  });
+
+  it('falls back to the session\'s lead parent when the click did not come from a lead session', () => {
+    expect(leadBackOf(session('c', { launchedBy: 'orch' }), all, null)).toEqual({ session: workspaceMaster, role: 'workspace-master', fromCard: false });
+    expect(leadBackOf(session('c', { launchedBy: 'cm' }), all, null)).toEqual({ session: changeMaster, role: 'change master', fromCard: false });
+    expect(leadBackOf(session('c', { messagedBy: 'orch' }), all, session('plain'))).toEqual({ session: workspaceMaster, role: 'workspace-master', fromCard: false });
+  });
+
+  it('is null with no lead parent and no lead click, and ignores a non-lead click when the parent is a lead', () => {
+    expect(leadBackOf(session('c'), all, null)).toBeNull();
+    expect(leadBackOf(session('c', { launchedBy: 'plain' }), [...all, session('plain')], null)).toBeNull();
+    expect(leadBackOf(session('c', { launchedBy: 'orch' }), all, session('plain'))).toMatchObject({ fromCard: false });
   });
 });
 

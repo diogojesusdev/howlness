@@ -276,6 +276,28 @@ export function parentOf(session: SessionSummary, sessions: SessionSummary[]): {
   return null;
 }
 
+/** Where a session's "Back to <lead>" button goes. */
+export interface LeadBack {
+  session: SessionSummary;
+  role: LeadRole;
+  /** The click that opened the session came from this lead's session block, not from the session's own parent. */
+  fromCard: boolean;
+}
+
+/**
+ * The lead return control for the open session: a session-block click from a Workspace Master or Change Master always
+ * keeps that lead's return (even when the session's own parent is another lead or none), so clicking any session block
+ * on a lead's view lands with "Back to <lead>" like opening it from the rail. Otherwise the session's parent when it
+ * is a lead; null when there is no lead to return to.
+ */
+export function leadBackOf(session: SessionSummary, sessions: SessionSummary[], from: SessionSummary | null): LeadBack | null {
+  const fromRole = from ? leadRole(from) : null;
+  if (from && fromRole) return { session: from, role: fromRole, fromCard: true };
+  const parent = parentOf(session, sessions);
+  const role = parent ? leadRole(parent.session) : null;
+  return parent && role ? { session: parent.session, role, fromCard: false } : null;
+}
+
 /**
  * What the pulsing contact mark says, or '' when the session is not in active communication with its lead
  * (the engine's `session.contact`, set while the lead waits on it, a question is open between them, or a

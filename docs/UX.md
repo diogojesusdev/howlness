@@ -54,6 +54,11 @@ the thing being read get emphasis.
   pencil beside the badge, no double-click on it, no Rename… in the header's ⋯ menu, and no "Double-click to rename"
   hint on its rail card. A Change Master is named after the feature it drives by its own agent; an ordinary session
   keeps its pencil and double-click rename.
+- **A lead's session blocks return to that lead.** Opening a session from a session block on a Workspace Master or
+  Change Master view (a related-session row, the launched strip, or a launched row under the lead's rail card) lands in
+  that session with the same `Back to Workspace Master` / `Back to Change Master` button above the composer that opening
+  it from the rail shows. A card click from a lead never replaces that button with the quiet `Go back to …` header
+  breadcrumb (kept for card clicks from ordinary sessions), so the labelled lead return stays visible at every width.
 - **A stage tag names the kind, a short subject names which one.** Where a stage runs more than once per change for
   different things (a Runbook per env and repo), the rail and the chat header show that subject in quiet text after
   the tag; the stages that run once per change keep the tag alone.
