@@ -30,6 +30,7 @@ import { shellBuildOptions } from './lib/electron-build.mjs';
 import { watchEngineBundle } from './lib/engine-bundle.mjs';
 import { ensureDependencies } from './lib/installed-deps.mjs';
 import { keepPageBuilt, pageDirs, pageIsFresh } from './lib/dev-page.mjs';
+import { listenForShow } from './lib/dev-running.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const desktop = path.join(root, 'apps', 'desktop');
@@ -44,6 +45,10 @@ const uiPort = Number(process.env.HOWLNESS_UI_PORT ?? 1420);
 // shortcut (dev-launch.mjs) has already done this, so there it is a few file reads. Before esbuild and Electron are
 // loaded, so the install can replace them.
 ensureDependencies(root);
+// Answer the desktop shortcut's "show the window" request (dev-launch.mjs) without starting another Electron.
+const showListener = listenForShow(root, () => {
+  try { electron?.send?.('howlness:show-window'); } catch { /* the window is restarting; it shows itself */ }
+});
 const { context } = await import('esbuild');
 
 let electronPath;
@@ -190,6 +195,7 @@ function autoRelaunchNow() {
 function shutdown(code = 0) {
   if (stopping) return;
   stopping = true;
+  void showListener.close();
   pageKeeper?.stop();
   killTree(electron);
   killTree(vite);

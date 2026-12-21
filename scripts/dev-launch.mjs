@@ -2,10 +2,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isDevLoopOf } from './lib/dev-running.mjs';
+import { isDevLoopOf, requestShow } from './lib/dev-running.mjs';
 import { ensureDependencies } from './lib/installed-deps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,28 +29,6 @@ function isAlreadyRunning() {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr.trim() || `Process check exited with ${result.status}`);
   return result.stdout.split(/\r?\n/).some((line) => isDevLoopOf(root, line));
-}
-
-// The app keeps running in the tray when its window is closed, so "already running" must still show the window.
-// Electron's single-instance lock does that: a second copy asks the running one to show its window, then quits.
-function showRunningWindow() {
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE; // would start Electron as plain Node and show nothing
-  try {
-    const electronPath = createRequire(import.meta.url)('electron');
-    const child = spawn(electronPath, ['.'], {
-      cwd: path.join(root, 'apps', 'desktop'),
-      env,
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    child.on('error', () => {});
-    child.unref();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function wait(milliseconds) {
@@ -81,7 +58,10 @@ async function showFailure(error) {
 async function main() {
   fs.mkdirSync(logDir, { recursive: true });
   if (isAlreadyRunning()) {
-    console.log(showRunningWindow()
+    // The app keeps running in the tray when its window is closed, so "already running" must still show the window.
+    // Ask the running dev loop to forward the request to its window; never start a second Electron for it.
+    const shown = await requestShow(root);
+    console.log(shown
       ? 'howlness is already running; asking it to show its window.'
       : 'howlness is already running. Use its tray icon to show or restart it.');
     return;

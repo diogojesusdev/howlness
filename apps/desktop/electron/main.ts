@@ -535,9 +535,11 @@ if (checkBootRequested) {
   // The tray keeps the app alive with no window.
   app.on('window-all-closed', () => undefined);
   process.on('exit', () => supervisor?.stop());
-  // scripts/dev-electron.mjs asks for a page reload when the preload bundle was rebuilt.
+  // scripts/dev-electron.mjs asks for a page reload when the preload bundle was rebuilt, and for the window to show
+  // when the desktop shortcut is clicked while the app is already running.
   process.on('message', (message) => {
     if (message === 'howlness:reload-window') mainWindow?.webContents.reloadIgnoringCache();
+    else if (message === 'howlness:show-window' && (mainWindow || splash)) showPreferred();
   });
   void app.whenReady().then(async () => {
     await start();
