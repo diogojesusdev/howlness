@@ -178,6 +178,17 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
   // The page polls the pull request every 15 seconds: it notices the push and marks the draft whose lines the push edited.
   await expect(page.locator('.hl-fresh[data-fresh="moved"]')).toBeVisible({ timeout: 40_000 });
   await expect(page.locator('[data-draft][data-fresh="invalidated"]')).toHaveCount(1);
+  // The warning sits on the AI code review button; the freshness row keeps only the quiet status.
+  const recheck = page.locator('.hl-review-steps').getByRole('button', { name: 'Re-review affected (1)', exact: true });
+  await expect(recheck).toBeVisible();
+  await expect(recheck).toHaveAttribute('data-tone', 'warn');
+  const fresh = page.locator('.hl-fresh');
+  await expect(fresh).not.toContainText('Updated');
+  await expect(fresh).not.toContainText('affected');
+  await recheck.click();
+  const setup = page.getByRole('dialog', { name: 'AI code review' });
+  await expect(setup.getByRole('radio', { name: /Re-review affected \(1\)/ })).toBeChecked();
+  await setup.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: 'Submit review' }).click();
   await page.getByRole('tab', { name: 'History' }).click();
   const posted = section(page, 'Posted comments');

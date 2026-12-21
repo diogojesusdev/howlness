@@ -19,6 +19,7 @@ import { highlightDiff, parsePatch, type DiffRow } from '../fileDiff';
 import { highlightLines } from '../fileSnippet';
 import { findingComment, findingQuote, findingSuggestion, githubBlobUrl, newSideLines, threadQuote } from '../reviewLinks';
 import { reviewJiraLinks } from '../reviewJira';
+import { affectedStrategyDescription, affectedStrategyLabel, effectiveReviewStrategy, initialReviewStrategy, reviewButtonState, reviewSubmitLabel, type ReviewStrategy } from '../reviewSetup';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -275,7 +276,7 @@ let composing = $state(false);
 let summaryCache = new Map<string, string>();
 const pr = $derived(freshness?.pr);
 let setupDialog: HTMLDialogElement;
-let reviewKind = $state<'single' | 'complex'>('single');
+let reviewKind = $state<ReviewStrategy>('single');
 let reviewModel = $state('');
 let reviewAgent = $state('code-reviewer');
 let reviewThinking = $state('high');
@@ -533,6 +534,20 @@ const invalidatedCount = $derived(affected.filter((key) => {
   const finding = findings.find((item) => findingKey(item) === key);
   return !!finding && findingState(finding) === 'invalidated';
 }).length);
+/** The AI code review button carries the warning when the pull request moved on or items are affected. */
+const reviewButton = $derived(reviewButtonState({
+  affected: affected.length,
+  invalidated: invalidatedCount,
+  moved: !!freshness?.moved,
+  reviewedSha: freshness?.reviewedSha ?? lastDone?.headSha ?? null,
+  headSha: freshness?.headSha ?? selected?.headSha ?? null,
+}));
+/** The strategy the review setup dialog would submit. */
+const reviewStrategy = $derived(effectiveReviewStrategy(reviewKind, affected.length));
+// The affected choice disappears when nothing is affected any more: fall back to a full single review.
+$effect(() => {
+  if (reviewKind === 'affected' && affected.length === 0) reviewKind = 'single';
+});
 
 function togglePick(key: string) {
   picked = picked.includes(key) ? picked.filter((item) => item !== key) : [...picked, key];
@@ -617,15 +632,21 @@ async function addReview() {
   }
 }
 
-async function start(kind: 'single' | 'complex', configuration?: ReviewConfiguration) {
+async function start(strategy: ReviewStrategy, configuration?: ReviewConfiguration) {
   if (!selected) return;
+  const kind: 'single' | 'complex' = strategy === 'complex' ? 'complex' : 'single';
+  const focus = strategy === 'affected' && affected.length ? focusOf(affected) : undefined;
+  if (strategy === 'affected' && !focus) return;
   busy = 'start';
   try {
-    await store.startReview(selected.id, kind, undefined, configuration);
+    await store.startReview(selected.id, kind, focus, configuration);
     selectedRunId = null;
+    picked = [];
     showPanel('findings');
     setupDialog?.close();
-    store.toast('info', `${kind === 'complex' ? 'Deep review' : 'Review'} started. Its session is listed under ${selected.repo} in the Workspace tab: open it to follow the reviewer or talk to it.`);
+    store.toast('info', strategy === 'affected'
+      ? `Re-reviewing ${affected.length} item(s) at the current head. Open its session from the AI review step to follow it or talk to it.`
+      : `${kind === 'complex' ? 'Deep review' : 'Review'} started. Its session is listed under ${selected.repo} in the Workspace tab: open it to follow the reviewer or talk to it.`);
   } catch (error) {
     store.toast('error', errorText(error));
   } finally {
@@ -641,6 +662,7 @@ function openReviewSetup() {
     reviewModel = resolveModel({ settings, backend: store.backend, catalog: store.models }) ?? '';
     reviewContext = resolveContext({ settings, backend: store.backend }).contextTier ?? 'default';
   }
+  reviewKind = initialReviewStrategy(affected.length, reviewKind);
   setupDialog.showModal();
 }
 
@@ -649,7 +671,7 @@ function startConfiguredReview() {
   const context: Partial<ReviewConfiguration> = store.backend === 'copilot' && reviewContext
     ? { contextTier: reviewContext }
     : {};
-  void start(reviewKind, {
+  void start(effectiveReviewStrategy(reviewKind, affected.length), {
     backend: store.backend,
     presetId: reviewAgent,
     ...(reviewModel ? { model: reviewModel } : {}),
@@ -977,12 +999,17 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     <header class="hl-row"><h2 id="review-setup-title">AI code review</h2><span class="grow"></span>
       <IconButton icon="x" label="Close review setup" onclick={() => setupDialog.close()} />
     </header>
-    <p class="ws-faint small">Choose the depth. Reviewers can read code but cannot change it or publish comments.</p>
+    <p class="ws-faint small">Choose how to review. Reviewers can read code but cannot change it or publish comments.</p>
     <div class="hl-review-modes">
-      <label class:on={reviewKind === 'single'}><input type="radio" name="review-depth" value="single" bind:group={reviewKind} />
+      {#if reviewButton.showAffectedStrategy}
+        <label class="hl-review-mode-affected" class:on={reviewStrategy === 'affected'}><input type="radio" name="review-depth" value="affected" bind:group={reviewKind} />
+          <strong>{affectedStrategyLabel(affected.length)}</strong><span>{affectedStrategyDescription(affected.length, invalidatedCount)}</span>
+        </label>
+      {/if}
+      <label class:on={reviewStrategy === 'single'}><input type="radio" name="review-depth" value="single" bind:group={reviewKind} />
         <strong>Single review</strong><span>One reviewer reads the PR, its instructions, tests and discussion. Faster and uses fewer credits.</span>
       </label>
-      <label class:on={reviewKind === 'complex'}><input type="radio" name="review-depth" value="complex" bind:group={reviewKind} />
+      <label class:on={reviewStrategy === 'complex'}><input type="radio" name="review-depth" value="complex" bind:group={reviewKind} />
         <strong>Deep review</strong><span>Two independent reviewers, then a judge checks and merges their findings. More thorough, slower and uses more credits.</span>
       </label>
     </div>
@@ -997,7 +1024,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
 <p class="ws-faint small">Using {store.backend === 'copilot' ? 'GitHub Copilot' : store.backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter'}. The selected settings apply to every reviewer and the judge.</p>
     <div class="hl-row" style="justify-content:flex-end">
       <Button onclick={() => setupDialog.close()}>Cancel</Button>
-      <Button variant="send" type="submit" disabled={busy === 'start' || !!activeRun || !reviewAgent}>{#if busy === 'start'}<Spinner size={13} />{/if}{busy === 'start' ? 'Starting…' : 'Start review'}</Button>
+      <Button variant="send" type="submit" disabled={busy === 'start' || !!activeRun || !reviewAgent}>{#if busy === 'start'}<Spinner size={13} />{/if}{busy === 'start' ? 'Starting…' : reviewSubmitLabel(reviewStrategy, affected.length)}</Button>
     </div>
   </form>
 </dialog>
@@ -1167,7 +1194,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
             {#if activeRun}
               <Button size="sm" icon="square" busy={rowBusy === `stop:${activeRun.id}`} disabled={rowBusy === `stop:${activeRun.id}`} title="Stop the running review sessions" onclick={() => act(`stop:${activeRun.id}`, () => store.stopReview(selected!.id, activeRun.id), 'Review stopped')}>Stop</Button>
             {:else}
-              <Button size="sm" icon="scan-search" busy={busy === 'start'} disabled={busy === 'start'} onclick={openReviewSetup} title="Start an AI code review: choose depth, persona, model and effort">AI code review</Button>
+              <Button size="sm" icon={reviewButton.icon} class={reviewButton.tone === 'warn' ? 'hl-review-recheck' : ''} data-tone={reviewButton.tone} busy={busy === 'start'} disabled={busy === 'start'} onclick={openReviewSetup} title={reviewButton.title}>{reviewButton.label}</Button>
             {/if}
             {#if discussSession}
               <IconButton icon="messages" label="Open the AI review session: talk to the reviewer like any other session" onclick={() => openSession(discussSession!)} />
@@ -1185,18 +1212,8 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <div class="hl-row hl-fresh" role="status" aria-live="polite" data-fresh={freshness ? (freshness.moved || affected.length ? 'moved' : 'current') : 'unknown'}>
         {#if !freshness}
           <span class="ws-faint small">{#if pollError}<Icon name="triangle-alert" size={11} /> Could not check the pull request{:else}<Spinner size={10} /> Checking the pull request…{/if}</span>
-        {:else if freshness.moved}
-          <Chip tone="warn" title="The pull request has new commits since its last AI review"><Icon name="git-commit" size={11} />Updated {short(freshness.reviewedSha)} → {short(freshness.headSha)}</Chip>
         {:else}
-          <span class="ws-faint small" title={`Up to date: the diff shows commit ${freshness.headSha}`}><Icon name="git-commit" size={11} /> {short(freshness.headSha)}</span>
-        {/if}
-        {#if affected.length}
-          <Chip tone="warn" title="Findings, drafts and posted comments whose file changed after the commit they were written on">
-            {affected.length} affected{invalidatedCount ? ` · ${invalidatedCount} code changed` : ''}
-          </Chip>
-          <Button size="sm" icon="scan-search" disabled={!!activeRun || busy === 'start'} onclick={() => reReview(affected)} title="One reviewer looks again at only the affected findings and comments, at the current head">
-            Re-review affected ({affected.length})
-          </Button>
+          <span class="ws-faint small" title={freshness.moved ? `The pull request head is commit ${freshness.headSha}; the last AI review was of ${freshness.reviewedSha}` : `Up to date: the diff shows commit ${freshness.headSha}`}><Icon name="git-commit" size={11} /> {short(freshness.headSha)}</span>
         {/if}
         <span class="grow"></span>
         <span class="ws-faint small" title={pollError ?? 'The pull request is checked every 15 seconds while this window is visible.'}>
@@ -1386,7 +1403,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
               <p class="ws-faint small">{activeRun ? 'The review is running. Findings appear here when the reviewer finishes; open its session to follow it or talk to it.' : shownRun?.state === 'done' ? 'This review reported no findings.' : 'Start an AI code review to collect findings. The reviewer is an ordinary session you can open and talk to.'}</p>
               {#if shownRun?.error}<p class="ws-faint small">Review failed: {shownRun.error}</p>{/if}
               <div class="hl-row">
-                {#if !activeRun}<Button size="sm" icon="scan-search" disabled={busy === 'start'} onclick={openReviewSetup}>AI code review</Button>{/if}
+                {#if !activeRun}<Button size="sm" icon={reviewButton.icon} class={reviewButton.tone === 'warn' ? 'hl-review-recheck' : ''} data-tone={reviewButton.tone} busy={busy === 'start'} disabled={busy === 'start'} onclick={openReviewSetup} title={reviewButton.title}>{reviewButton.label}</Button>{/if}
                 {#if discussSession}<Button size="sm" icon="messages" onclick={() => openSession(discussSession!)}>Open the review session</Button>{/if}
               </div>
             {/if}
@@ -1555,6 +1572,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-dialog h2 { font-size: 17px; text-transform: none; }
   .hl-review-modes, .hl-review-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
   .hl-review-modes label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; padding: 12px; border: 1px solid var(--border); cursor: pointer; }
+  .hl-review-modes label.hl-review-mode-affected { grid-column: 1 / -1; }
   .hl-review-modes label.on { border-color: var(--accent); }
   .hl-review-modes span { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 1.5; }
   .hl-review-options > * { min-width: 0; }
@@ -1653,6 +1671,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-sub { font: 11px var(--mono); color: var(--muted); }
   .hl-review-wrap { flex-wrap: wrap; row-gap: 4px; }
   .hl-fresh { flex-wrap: wrap; row-gap: 4px; }
+  :global(button.hl-review-recheck) { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, var(--border-strong)); background: color-mix(in srgb, var(--warn) 8%, var(--surface-panel)); }
+  :global(button.hl-review-recheck:hover:not(:disabled)) { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, var(--surface-panel)); }
+  :global(button.hl-review-recheck .hl-ico) { opacity: 1; }
   .hl-pick-bar { flex-wrap: wrap; row-gap: 4px; }
   .hl-stale { border-left: 2px solid var(--warn); padding-left: 7px; }
   .hl-post:not(:disabled) { color: var(--accent); }
