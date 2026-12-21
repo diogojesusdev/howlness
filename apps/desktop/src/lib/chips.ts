@@ -70,9 +70,10 @@ export function resetLearnedJira(): void {
   learnedVersion += 1;
 }
 
-/** `PROJ-123-add-thing` belongs to Jira issue `PROJ-123`. */
+/** `PROJ-123-add-thing` belongs to Jira issue `PROJ-123`; an archived change's dated folder id (`2026-12-21-…`) reads the same key. */
 export function changeJiraKey(change: string | null | undefined): string | null {
-  return /^([A-Za-z][A-Za-z0-9]+-\d+)(?:-|$)/.exec(change ?? '')?.[1]?.toUpperCase() ?? null;
+  const plain = (change ?? '').replace(/^\d{4}-\d{2}-\d{2}-/, '');
+  return /^([A-Za-z][A-Za-z0-9]+-\d+)(?:-|$)/.exec(plain)?.[1]?.toUpperCase() ?? null;
 }
 
 export function parseJiraUrl(url: string): { base: string; key: string } | null {

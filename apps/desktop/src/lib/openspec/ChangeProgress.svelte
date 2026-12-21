@@ -164,7 +164,7 @@ async function setOverride(on: boolean) {
           {#if step === 'Propose' && onQa && qaCount > 0}
             <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
               aria-label={`Clarify questions and answers (${qaCount})`} title="Show the questions and answers recorded in Clarify"
-              onclick={onQa}><span aria-hidden="true">💬</span> {qaCount}</button>
+              onclick={onQa}><span aria-hidden="true">💬</span> Clarify · {qaCount}</button>
           {/if}
           {#if busy}
             <Button size="sm" class="ws-stage-open os-activity" onclick={() => openSession(busy.sessionId)} title={busy.state === 'needs' ? `${busy.stage ?? 'A session'} asks you something: open the question` : `Open the ${busy.stage ?? 'session'} working on this step`} aria-label={`${step}: ${busy.stage ?? 'session'} ${busy.state === 'needs' ? 'waiting for you' : 'working'}`}>

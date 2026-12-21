@@ -205,7 +205,7 @@ $effect(() => {
 
 const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env, checks, related }) : null);
 /** The header's icon links: the change's Jira issue and the specs repo's pull request, each only when it exists. */
-const headerLinks = $derived(changeLinks({ change: detail?.id ?? change ?? '', jiraBase: store.app?.settings.jiraBaseUrl ?? null, specsPr: repos?.store.pr ?? null }));
+const headerLinks = $derived(changeLinks({ change: detail?.name ?? change ?? '', jiraBase: store.app?.settings.jiraBaseUrl ?? null, specsPr: repos?.store.pr ?? null }));
 const nextChoices = $derived.by(() => {
   if (!detail) return [];
   const choices = graphNextChoices(next, detail);
@@ -655,7 +655,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                  way to them (ScopePage's QuestionLog). The Propose step panel carries the same toggle. -->
             <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa cg-qa-top" aria-pressed={qaOpen}
               aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
-              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> {questions.length}</button>
+              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> Clarify · {questions.length}</button>
           {/if}
         </div>
         {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
@@ -782,7 +782,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           {#if z.id === 'trunk:Propose' && questions.length > 0}
             <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
               aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
-              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> {questions.length}</button>
+              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> Clarify · {questions.length}</button>
           {/if}
           <IconButton immediate quiet icon="x" label="Close the step detail" title="Close this detail (pick the step again to reopen it)" onclick={() => closeDetail(slot)} />
         </li>

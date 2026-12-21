@@ -23,9 +23,15 @@ describe('changeJiraLink', () => {
   it('is null without a Jira site, a key in the change name, or a picked change', () => {
     expect(changeJiraLink('proj-42', null)).toBeNull();
     expect(changeJiraLink('add-dark-mode', 'https://jira.example.com')).toBeNull();
-    expect(changeJiraLink('2026-11-30-proj-42', 'https://jira.example.com')).toBeNull();
+    expect(changeJiraLink('2026-11-30-add-dark-mode', 'https://jira.example.com')).toBeNull();
     expect(changeJiraLink(null, 'https://jira.example.com')).toBeNull();
     expect(changeJiraLink(undefined, 'https://jira.example.com')).toBeNull();
+  });
+
+  it('reads the plain change name and an archived change\'s dated folder id alike', () => {
+    const plain = changeJiraLink('proj-42', 'https://jira.example.com');
+    expect(changeJiraLink('2026-12-21-proj-42', 'https://jira.example.com')).toEqual(plain);
+    expect(changeJiraLink('2026-12-21-PROJ-42-finalise-packages', 'https://jira.example.com')).toEqual(plain);
   });
 
   it('is the same link the OpenSpec Overview header draws for that change', () => {
@@ -39,6 +45,13 @@ describe('changeJiraLink', () => {
     expect(page).toContain('icon={jiraLink.icon} label={jiraLink.label} title={jiraLink.title} onclick={() => openExternal(jiraLink.url)}');
     // The label is the picked change's name (without an archive date), the same change the top bar's picker shows.
     expect(page).toContain(".find((change) => change.id === sourceChange)?.name");
+  });
+
+  it('uses the plain change name in the OpenSpec Overview header, active or archived', () => {
+    const column = readFileSync(new URL('./ChangeGraphColumn.svelte', import.meta.url), 'utf8');
+    // `detail.name` is the plain `proj-42`; `detail.id` of an archived change is its dated folder id.
+    expect(column).toContain("changeLinks({ change: detail?.name ?? change ?? ''");
+    expect(column).toContain('icon={link.icon} label={link.label} title={link.title} onclick={() => void openExternal(link.url)}');
   });
 });
 
