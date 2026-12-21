@@ -6,11 +6,11 @@ const rail = readFileSync(new URL('./components/ScopeRail.svelte', import.meta.u
 
 describe('the Jira button on a rail change group', () => {
   it('uses the shared change Jira link, so only a named key with a Jira site gives one', () => {
-    expect(changeJiraLink('sprint-127965', 'https://jira.example.com')).toMatchObject({
-      icon: 'jira', url: 'https://jira.example.com/browse/SPRINT-127965', label: 'Open Jira issue SPRINT-127965',
+    expect(changeJiraLink('proj-42', 'https://jira.example.com')).toMatchObject({
+      icon: 'jira', url: 'https://jira.example.com/browse/PROJ-42', label: 'Open Jira issue PROJ-42',
     });
     // No Jira site, a plain change name with no key, or nothing at all: no link, so no button.
-    expect(changeJiraLink('sprint-127965', null)).toBeNull();
+    expect(changeJiraLink('proj-42', null)).toBeNull();
     expect(changeJiraLink('add-dark-mode', 'https://jira.example.com')).toBeNull();
   });
 
