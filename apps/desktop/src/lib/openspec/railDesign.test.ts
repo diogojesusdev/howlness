@@ -134,9 +134,17 @@ describe('the Workspaces rail change card (Design C)', () => {
   it('renders the Change Master as the banner and the Workspace Master as the same hero with a aligned launched block', () => {
     expect(lead).toContain('class="ws-card ws-lead os-lead-card"');
     expect(lead).toContain('class="os-lead-avatar" aria-hidden="true">◎</span>');
-    expect(lead).toContain("'empty · press to open the conversation'");
     expect(lead).toContain('{#if !master && block.length > 0}');
     expect(lead).toMatch(/\.ws-launched\.lead-workspace-master \{[\s\S]*?margin: 3px 0 2px 19px; padding: 4px 0 2px 8px;[\s\S]*?border-left: 2px solid color-mix\(in srgb, var\(--lead-workspace-master\) 75%, transparent\);/);
     expect(lead).toMatch(/\.os-lead-card\.ws-lead\.master \{[\s\S]*?border-bottom: 1px solid color-mix\(in srgb, var\(--lead\) 32%, var\(--border\)\);/);
+  });
+
+  it('drops the lead cards subtitle line while keeping its info in the tooltip and accessible name', () => {
+    expect(lead).not.toContain('os-lead-sub');
+    expect(lead).not.toContain('empty · press to open the conversation');
+    expect(lead).not.toContain('const subtitle = $derived');
+    expect(lead).toContain("const stateHint = $derived(empty ? ' (empty)' : line.text ? ` (${line.text})` : '');");
+    expect(lead).toContain('aria-label={`Open the ${label} of ${group?.key ?? scope.label}${stateHint}${unread ? \' (new answer)\' : \'\'}`}');
+    expect(lead).toContain("const cardTitle = $derived([empty ? emptyHint : '', line.text, session ? `Last active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : '', about, master && cost ? `This Change Master spent ${cost}` : ''].filter(Boolean).join('\\n'));");
   });
 });

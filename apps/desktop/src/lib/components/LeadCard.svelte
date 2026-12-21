@@ -84,14 +84,8 @@ const about = $derived(master
 const cost = $derived(session && session.costUsd > 0 ? fmtUsd(session.costUsd) : null);
 /** The Workspace Master shows its own conversation's spend; a Change Master shows the whole change's total spend. */
 const shownCost = $derived(master ? group?.cost ?? null : cost);
-/** The line beside the role: what it does now (or its last reply), or that an empty lead opens with one press. */
-const subtitle = $derived(master
-  ? empty
-    ? 'empty · press to open the conversation'
-    : line.text || 'Idle'
-  : empty
-    ? 'empty'
-    : line.text || 'Idle');
+/** The card has no subtitle line: its state, activity/last reply and empty hint stay in the title and accessible name. */
+const stateHint = $derived(empty ? ' (empty)' : line.text ? ` (${line.text})` : '');
 const cardTitle = $derived([empty ? emptyHint : '', line.text, session ? `Last active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : '', about, master && cost ? `This Change Master spent ${cost}` : ''].filter(Boolean).join('\n'));
 
 async function activateCard() {
@@ -131,7 +125,7 @@ const activate = (item: SessionSummary) => {
   onclick={() => void activateCard()}>
   <div class="os-lead-top">
     <button type="button" class="os-lead-main"
-      aria-label={`Open the ${label} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
+      aria-label={`Open the ${label} of ${group?.key ?? scope.label}${stateHint}${unread ? ' (new answer)' : ''}`}
       title={cardTitle}>
       <span class="os-lead-avatar-wrap">
         <span class="os-lead-avatar" aria-hidden="true">◎</span>
@@ -141,7 +135,6 @@ const activate = (item: SessionSummary) => {
       </span>
       <span class="os-lead-heading">
         <span class="os-lead-name ws-lead-name">{label}</span>
-        <span class="os-lead-sub">{subtitle}</span>
       </span>
     </button>
     <span class="os-lead-side">
@@ -266,16 +259,14 @@ const activate = (item: SessionSummary) => {
     padding: 1px; border-radius: 50%; background: var(--surface);
   }
   /* A lead with no conversation still reads as the band that opens it; the line beside the name says it is empty. */
-  .os-lead-heading { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; }
+  .os-lead-heading { flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden; }
   .os-lead-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86em; font-weight: 700; line-height: 1.25; color: var(--lead-text); }
   .os-lead-card.master .os-lead-name { font-size: .88em; }
-  .os-lead-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .68em; font-weight: 400; line-height: 1.3; }
-  .os-lead-card.master .os-lead-sub { font-size: .66em; }
   .os-lead-side { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
   .os-lead-cost { flex: none; }
   .os-lead-go { flex: none; color: var(--lead-text); font-size: .9em; line-height: 1; }
   .os-lead-meta { min-width: 0; }
-  /* Empty is not a disabled look for a lead: the band opens the (new) conversation, the subtitle says it is empty. */
+  /* Empty is not a disabled look for a lead: the band opens the (new) conversation; its title and accessible name say it is empty. */
   .os-lead-card.empty :global(.ws-lead-name) { opacity: 1; }
   /* Unread: the same loud accent fill, wide bar and bright bold name as an unread session row in the rail. */
   .os-lead-card.ws-lead.unread:not(.selected) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); border-left-color: var(--accent); box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); animation: os-lead-unread-in 1.6s ease-out 1; }
@@ -337,12 +328,11 @@ const activate = (item: SessionSummary) => {
   .ws-launched-age { flex: 0 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .8em; }
   .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }
 
-  /* A narrow rail keeps the role's name, total cost and › affordance whole: the optional subtitle gives way. */
+  /* A narrow rail keeps the role's name, total cost and › affordance whole. */
   @container (max-width: 230px) {
     .os-lead-card.ws-lead { padding: 2px 5px; }
     .os-lead-card.ws-lead .os-lead-top { gap: 2px; }
     .os-lead-card.ws-lead .os-lead-main { gap: 3px; }
-    .os-lead-card.ws-lead .os-lead-sub { display: none; }
     .os-lead-card.ws-lead .os-lead-go { display: none; }
     .os-lead-card.ws-lead .os-lead-name { font-size: .72em; }
     .os-lead-card.ws-lead .os-lead-side { gap: 3px; }
