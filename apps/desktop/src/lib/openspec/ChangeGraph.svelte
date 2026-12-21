@@ -193,7 +193,18 @@ const baseBottom = $derived(graph.lanes.length ? laneBottom(graph.lanes.length -
 const relatedY = (index: number) => baseBottom + 14 + index * RELATED_GAP;
 /** The track row hangs just under the last band (or the last related row), not a lane gap below it. */
 const trackY = $derived(graph.lanes.length || graph.related.length ? baseBottom + 8 + graph.related.length * RELATED_GAP : 0);
-const heightBase = $derived(graph.lanes.length || graph.related.length ? trackY + 18 : TRUNK_Y + 36 + trunkExtra);
+/** The track caption takes the drawing's width and wraps in a narrow one, so the canvas keeps room for every line. */
+let trackHeight = $state(0);
+function measureTrack(node: HTMLElement) {
+  const observer = new ResizeObserver(() => {
+    const next = Math.round(node.getBoundingClientRect().height);
+    if (next !== trackHeight) trackHeight = next;
+  });
+  observer.observe(node);
+  return { destroy() { observer.disconnect(); } };
+}
+const trackRowHeight = $derived(Math.max(18, trackHeight + 1));
+const heightBase = $derived(graph.lanes.length || graph.related.length ? trackY + trackRowHeight : TRUNK_Y + 36 + trunkExtra);
 /** Room under the drawing for the confirm popover while it is open, so the canvas never clips it. */
 const height = $derived(heightBase + (linkConfirm ? 128 : 0));
 const PR = REPO_STEPS.indexOf('PR');
@@ -454,8 +465,8 @@ const tipOf = nodeTip;
       {/if}
     {/each}
     {#if graph.lanes.length}
-      <button type="button" class="cg-track" aria-pressed={selected.has(TRACK_ID)} style:left={`${x.name - 3}px`} style:top={`${trackY}px`}
-        data-tip-immediate data-tip="Track a pull request of another repo that this change waits for" onclick={() => onPick(TRACK_ID)}>+ Related PR</button>
+      <button type="button" class="cg-track" aria-pressed={selected.has(TRACK_ID)} use:measureTrack style:left={`${x.name - 3}px`} style:top={`${trackY}px`} style:width={`${x.total - (x.name - 3) - PAD}px`}
+        data-tip-immediate data-tip="Track a pull request of another repo: one that blocks yours or that impacts your implementation" onclick={() => onPick(TRACK_ID)}>+ Related PR (e.g., PRs that block yours or PRs that impact your implementation)</button>
     {/if}
     {#each placed as item (item.node.id)}
       {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
@@ -586,7 +597,7 @@ const tipOf = nodeTip;
   .cg-lane-head :global(.os-repo-state) { flex: 0 0 auto; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cg-lane-head :global(.os-repo-head) { width: 100%; }
   .cg-related-name { color: var(--muted); font-weight: 400; }
-  .cg-track { position: absolute; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; cursor: pointer; }
+  .cg-track { position: absolute; box-sizing: border-box; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; text-align: left; white-space: normal; cursor: pointer; }
   .cg-track:hover { color: var(--text); }
   /* The line between two linked branches: its vertical gutter segment is the thin target over it. */
   /* 6px wide, 6px apart: two neighbouring lines' targets never cover each other. */
