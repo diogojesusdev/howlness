@@ -164,7 +164,11 @@ interface ChangeEntry {
   archivedOn: string | null;
 }
 
-/** Where a change folder is: an active `changes/<id>` or an archived `changes/archive/<date>-<id>`. */
+/**
+ * Where a change folder is: an active `changes/<id>`, an archived `changes/archive/<date>-<id>`, or an archived change
+ * named without its date (`harden-auth`, the name sessions and routes carry). When a name was archived more than once,
+ * the newest archive folder wins.
+ */
 export function findChange(root: string, id: unknown): ChangeEntry | null {
   const value = String(id ?? '');
   if (!CHANGE_ID.test(value) || value === ARCHIVE) return null;
@@ -175,7 +179,8 @@ export function findChange(root: string, id: unknown): ChangeEntry | null {
     const match = ARCHIVED.exec(value);
     return { id: value, name: match?.[2] ?? value, rel: archived, archived: true, archivedOn: match?.[1] ?? null };
   }
-  return null;
+  const byName = changeEntries(root, true).filter((entry) => entry.name === value).sort((a, b) => b.id.localeCompare(a.id))[0];
+  return byName ?? null;
 }
 
 function isDir(full: string): boolean {

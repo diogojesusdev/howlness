@@ -9,7 +9,7 @@ import type { PrCommentsService } from '../../source-control.js';
 import { OpenSpecCli } from './cli.js';
 import { OpenSpecDetector } from './detect.js';
 import { openspecScopeHooks, warmDetection } from './scopeHooks.js';
-import { changeDetail } from './changes.js';
+import { changeDetail, findChange } from './changes.js';
 import { registerEnvRoutes, type EnvSummaries } from './env-routes.js';
 import { ClusterLinks } from './cluster-links.js';
 import fs from 'node:fs/promises';
@@ -206,7 +206,8 @@ export function registerOpenSpec(
     if (role === 'change master') {
       // Only tell it about Jira when this session asks for the server and the entry is on.
       const jira = (record.mcp ?? []).includes(JIRA_SERVER_NAME) && jiraConfigured();
-      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira });
+      const archived = findChange(info.root, record.openspec!.change)?.archived === true;
+      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira, archived });
     }
     if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp });
     if (!record.openspec) return openspecStoreNote(info);

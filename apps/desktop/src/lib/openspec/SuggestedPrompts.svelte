@@ -9,8 +9,8 @@ import { changeMasterAskList, changeMasterSuggestions, workspaceMasterSuggestion
 /**
  * Deterministic suggested prompts (up to 5) for OpenSpec Change Master and Workspace Master sessions. In the default
  * `row` variant they sit above the composer; `card` stacks them inside a clean Change Master's empty card, under its
- * "Things you can ask it" heading, followed by the role's example asks. Clicking any entry sends its prompt straight
- * into the session.
+ * "Things you can ask it" heading, followed by the role's example asks (never for an archived change: it offers only its
+ * read-only archived suggestions, ADR-0024). Clicking any entry sends its prompt straight into the session.
  */
 let {
   session,
@@ -111,7 +111,14 @@ const items = $derived.by<SuggestedPrompt[]>(() => {
   return [];
 });
 
-const asks = $derived.by<AskItem[]>(() => (variant === 'card' ? changeMasterAskList(items, examples) : items));
+const archived = $derived(role === 'change master' && !!watch.detail?.archived);
+const asks = $derived.by<AskItem[]>(() => {
+  if (variant !== 'card') return items;
+  // An archived change offers only its read-only suggestions, never the stage-oriented example asks; while the detail
+  // is loading, wait so no stage prompt flashes before the archived state is known.
+  if (role === 'change master' && !watch.detail && !watch.error) return [];
+  return changeMasterAskList(items, archived ? [] : examples);
+});
 
 async function pick(item: AskItem) {
   if (sending !== null) return;

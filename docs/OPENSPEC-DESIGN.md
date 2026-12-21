@@ -382,7 +382,9 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   tagged `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`workspaceMasterInstruction` in
   `prompt.ts`) comes through the prompt contributor; the generic `<session_state>` digest of the Harness
   Workspace Master still precedes each of its turns. It is left out of step activity (it thinks about the change; it
-  does not work on a step).
+  does not work on a step). An archived change can have a Change Master too (ADR-0024): reconcile creates an empty one
+  for each archived change that still has sessions in the scope (never for one with no sessions), the rail shows its
+  card, and its stages stay closed and its suggestions and instruction stay read-only.
 - **Child-finished messages (3.5).** howlness had none: the Harness Workspace Master only saw the roster on its next
   turn. The feature now listens to `run.end` and, when the session is tagged and was started by the change's
   Workspace Master (`launchedBy`) or its last turn was asked by a Workspace Master (`from: 'workspace-master'`), sends the
@@ -448,7 +450,8 @@ WS event: `{ type: 'openspec.changed', scopeId, change?: string | null, openspec
 lets the rail badge and tab count update without a state refetch).
 
 *As built (Phase 1):* `ChangeDetail` carries the change's text files (`documents`, each with its etag) so the
-artifact tabs need no extra request; an archived change is addressed by its folder name (`2026-11-30-<id>`).
+artifact tabs need no extra request; an archived change is addressed by its folder name (`2026-11-30-<id>`) or by its
+change name without the date (`<id>`, the name sessions carry, ADR-0024).
 
 *As built (Phase 2):* `POST /changes/:change/stages/:stage/preview` (same body as the start route) returns a
 `StagePreview` (composed prompt, follow-up reason, skill and how it was matched, preset, model, effort, tier, and

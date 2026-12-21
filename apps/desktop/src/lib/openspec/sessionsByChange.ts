@@ -21,6 +21,15 @@ export function spawnerOf(session: SessionSummary, byId: Map<string, SessionSumm
  * lookup by id, each master's launched list and the spawner walk are computed once per list instead of per group.
  */
 /**
+ * Whether a change's rail group carries a lead card: every active change (even before its Change Master is opened), an
+ * archived change (ADR-0024: it can host a Change Master, created when its card is opened), and a change whose folder
+ * is gone while its Change Master remains (ADR-0023). Archived changes with no sessions get no group at all.
+ */
+export function changeShowsLead(input: { active: boolean; archived: boolean; master: boolean }): boolean {
+  return input.active || input.archived || input.master;
+}
+
+/**
  * The changes whose Change Master session exists (never archived or deleted, ADR-0023), whether or not the change is
  * still active: an archived change or one whose folder is gone keeps its group so the Change Master card stays in the rail.
  */

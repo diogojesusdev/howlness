@@ -326,8 +326,15 @@ describe('the Change Master', () => {
     // It thinks about the change; it does not count as work on a step.
     sessions[0]!.state = 'running';
     expect((await runner.detail(scope, root, schema(), 'harden-auth')).activity).toEqual([]);
-    const archived = await runner.changeMaster(scope, root, schema(), '2026-11-30-add-profile-photo').then(() => 200, (error: { status?: number }) => error.status);
-    expect(archived).toBe(409);
+    // An archived change has a Change Master too (ADR-0024), found by its folder id or by its name; its stages stay closed.
+    const archivedOpen = await runner.changeMaster(scope, root, schema(), '2026-11-30-add-profile-photo');
+    expect(archivedOpen.created).toBe(true);
+    expect(archivedOpen.session).toMatchObject({ title: 'Change Master · add-profile-photo', kind: 'workspace-master', presetId: 'workspace-master', openspec: { change: 'add-profile-photo', stage: null } });
+    expect(created[1]).toMatchObject({ title: 'Change Master · add-profile-photo', mcp: ['jira'], openspec: { change: 'add-profile-photo', stage: null } });
+    expect(archivedOpen.session.archivedAt ?? null).toBeNull();
+    expect(await runner.changeMaster(scope, root, schema(), 'add-profile-photo')).toEqual({ session: archivedOpen.session, created: false });
+    expect(await runner.detail(scope, root, schema(), 'add-profile-photo')).toMatchObject({ archived: true, name: 'add-profile-photo' });
+    await expect(runner.start(scope, root, schema(), 'add-profile-photo', 'Propose')).rejects.toMatchObject({ status: 409, message: /archived/ });
   });
 
   it('never makes two when two callers ask at once', async () => {
@@ -361,12 +368,36 @@ describe('the Change Master', () => {
       summary({ id: 'cm4', kind: 'workspace-master', archivedAt: NOW, openspec: { change: 'archived-change', stage: null } }),
       summary({ id: 'work', openspec: { change: 'gone', stage: 'Apply' } }),
     );
-    keeper.reconcileChangeMasters(scope.id, new Set(['harden-auth', 'add-dark-mode']), new Set(['archived-change']));
+    await keeper.reconcileChangeMasters(scope, root, new Set(['harden-auth', 'add-dark-mode']), new Set(['archived-change']));
     expect(sessions.map((session) => [session.id, Boolean(session.archivedAt)])).toEqual([['cm1', false], ['cm2', false], ['cm3', false], ['cm4', false], ['work', false]]);
     expect(calls).toEqual([['cm3', false], ['cm4', false]]);
 
     const reopened = await keeper.changeMaster(scope, root, schema(), 'add-dark-mode');
     expect(reopened).toMatchObject({ created: false, session: { id: 'cm3' } });
+  });
+
+  it('creates an empty Change Master for an archived change that still has sessions, once, and not for other archived changes or scopes', async () => {
+    sessions.push(
+      summary({ id: 'old-apply', openspec: { change: 'add-profile-photo', stage: 'Apply' }, scopeId: scope.id }),
+      summary({ id: 'foreign', scopeId: 'scope_other', openspec: { change: 'quiet-change', stage: 'Apply' } }),
+    );
+    await runner.reconcileChangeMasters(scope, root, new Set(['harden-auth', 'add-dark-mode']), new Set(['add-profile-photo', 'quiet-change']));
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      scope,
+      title: 'Change Master · add-profile-photo',
+      kind: 'workspace-master',
+      presetId: 'workspace-master',
+      openspec: { change: 'add-profile-photo', stage: null },
+      mcp: ['jira'],
+    });
+    expect(created[0]!.prompt).toBeUndefined();
+    expect(sessions.find((session) => session.id === 's1')).toMatchObject({ kind: 'workspace-master', openspec: { change: 'add-profile-photo', stage: null } });
+    // Idempotent; quiet-change has no session in this scope, so it gets no Change Master, and the lead is never archived.
+    await runner.reconcileChangeMasters(scope, root, new Set(['harden-auth', 'add-dark-mode']), new Set(['add-profile-photo', 'quiet-change']));
+    expect(created).toHaveLength(1);
+    expect(sessions.filter((session) => session.id !== 'foreign' && session.openspec?.change === 'quiet-change')).toEqual([]);
+    expect(archived).toEqual([]);
   });
 
   it('gets its own instruction, and the Workspace Master gets the delegation one; a backend without tools gets none', () => {
@@ -403,6 +434,17 @@ describe('the Change Master', () => {
     expect(viaMcp).toContain('MCP server "howlness"');
     expect(text).not.toContain('MCP server "howlness"');
     expect(workspaceMasterInstruction(info, { tools: true, viaMcp: true })).toContain('MCP server "howlness"');
+
+    // An archived change's Change Master is read-only: no stage delegation, no stage to point the user at.
+    const archivedText = changeMasterInstruction(info, 'harden-auth', { tools: true, archived: true });
+    expect(archivedText).toContain('archived OpenSpec change "harden-auth"');
+    expect(archivedText).toContain('This change is archived');
+    expect(archivedText).not.toContain('start the fitting stage with openspec_run_stage');
+    expect(archivedText).not.toContain('point out the "Local env" stage');
+    expect(archivedText).not.toContain('make things happen in them');
+    const archivedCopilot = changeMasterInstruction(info, 'harden-auth', { tools: false, archived: true });
+    expect(archivedCopilot).toContain('archived OpenSpec change "harden-auth"');
+    expect(archivedCopilot).not.toContain('tell the user which stage to start');
   });
 
   it('hears what a child said when it finished, with the change state', () => {

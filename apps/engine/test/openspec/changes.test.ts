@@ -120,9 +120,11 @@ describe('changeDetail', () => {
     expect(detail.deltas).toEqual([{ path: 'openspec/changes/harden-auth/specs/auth/spec.md', capability: 'auth', hasMain: true, counts: { added: 1, modified: 1, removed: 1, renamed: 1 } }]);
   });
 
-  it('opens an archived change and a delta of a new capability', async () => {
+  it('opens an archived change, by its dated folder id or by its name, and a delta of a new capability', async () => {
     const archived = await changeDetail(STORE, readSchema(STORE), '2026-11-30-add-profile-photo');
-    expect(archived).toMatchObject({ archived: true, taskList: { done: 2, total: 2 } });
+    expect(archived).toMatchObject({ id: '2026-11-30-add-profile-photo', name: 'add-profile-photo', archived: true, taskList: { done: 2, total: 2 } });
+    // Sessions and routes carry the change name without its archive date.
+    expect(await changeDetail(STORE, readSchema(STORE), 'add-profile-photo')).toMatchObject({ id: '2026-11-30-add-profile-photo', name: 'add-profile-photo', archived: true, taskList: { done: 2, total: 2 } });
     const dark = await changeDetail(STORE, readSchema(STORE), 'add-dark-mode');
     expect(dark.deltas).toEqual([{ path: 'openspec/changes/add-dark-mode/specs/ui/spec.md', capability: 'ui', hasMain: false, counts: { added: 1, modified: 0, removed: 0, renamed: 0 } }]);
   });

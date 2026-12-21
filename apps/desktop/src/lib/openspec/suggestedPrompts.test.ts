@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeSummary, ChecksReport, SessionSummary, StageAction } from '@howlness/protocol';
 import { changeMasterAskList, changeMasterSuggestions, MAX_SUGGESTIONS, workspaceMasterSuggestions } from './suggestedPrompts';
@@ -305,6 +306,19 @@ describe('changeMasterSuggestions', () => {
     const fallback = changeMasterSuggestions({ detail: null, sessions: [] });
     expect(fallback.length).toBeLessThanOrEqual(MAX_SUGGESTIONS);
     expect(fallback[0]?.label).toBe('Status update');
+  });
+
+  it('offers no stage prompts on an archived change, not even the Change Master\'s stage-oriented examples', () => {
+    const archived = changeMasterSuggestions({
+      detail: makeDetail({ archived: true, step: 'Archive', stepIndex: 2, label: 'Archived' }),
+      sessions: [],
+    });
+    expect(archived.map((item) => item.label)).toEqual(['Summarize this change', 'Check main specs', 'Any follow-up work?']);
+    const card = readFileSync(new URL('./SuggestedPrompts.svelte', import.meta.url), 'utf8');
+    // The card drops the example asks for an archived change, and waits for the detail before showing any.
+    expect(card).toContain('const archived = $derived(role === \'change master\' && !!watch.detail?.archived);');
+    expect(card).toMatch(/if \(role === 'change master' && !watch\.detail && !watch\.error\) return \[\];/);
+    expect(card).toContain('changeMasterAskList(items, archived ? [] : examples)');
   });
 });
 

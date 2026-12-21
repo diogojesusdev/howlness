@@ -38,6 +38,8 @@ export interface RailGroup {
   }>;
   /** Shown even with no sessions (a change that has none yet still offers its lead). */
   keepEmpty?: boolean;
+  /** The change is archived: its Change Master is read-only (no stage can run). */
+  leadReadOnly?: boolean;
   /** How a session of the group is listed: as a card (see RailRowInfo) instead of a plain row. */
   describe?: (session: SessionSummary) => RailRowInfo;
   /**

@@ -135,7 +135,7 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
       const schema = readSchema(root);
       const [lists, specs, cli] = await Promise.all([listChanges(root, schema), listSpecs(root), cliInfo(deps.cli)]);
       const info = deps.detector.info(scope)!;
-      deps.runner.reconcileChangeMasters(scope.id, new Set(lists.changes.map((change) => change.name)), new Set(lists.archived.map((change) => change.name)));
+      await deps.runner.reconcileChangeMasters(scope, root, new Set(lists.changes.map((change) => change.name)), new Set(lists.archived.map((change) => change.name)));
       deps.repos.prune(scope, new Set([...lists.changes.map((change) => change.name), ...lists.archived.map((change) => change.name)]));
       // Each change's spend, for the rail and the header: a change of no spend carries none.
       const withCost = (change: ChangeSummary): ChangeSummary => {

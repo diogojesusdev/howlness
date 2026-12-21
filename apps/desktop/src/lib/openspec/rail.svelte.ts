@@ -10,7 +10,7 @@ import { needsByChange } from './needs';
 import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention } from './sessionList';
-import { changeMasterChanges, sessionsByChange } from './sessionsByChange';
+import { changeMasterChanges, changeShowsLead, sessionsByChange } from './sessionsByChange';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -78,6 +78,7 @@ const groupState = (sessions: SessionSummary[]) => railSummaryState(sessions);
 export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[] | null {
   if (!scope.openspec) return null;
   const changes = railChanges.changes(scope.id) ?? [];
+  const archivedByName = new Map(railChanges.archived(scope.id).map((change) => [change.name, change]));
   const index = store.sessionIndex;
   const everySession = index.rail;
   const ofScope = (index.railByScope.get(scope.id) ?? []).filter((session) => session.kind !== 'review');
@@ -95,6 +96,8 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     const list = byAttention(byChange.get(name) ?? []);
     const archived = archivedByChange.get(name) ?? [];
     const master = index.changeMaster(scope.id, name);
+    const archivedChange = summary ? null : archivedByName.get(name) ?? null;
+    const leadShown = changeShowsLead({ active: !!summary, archived: !!archivedChange, master: !!master });
     const tasks = summary?.tasks ? ` · ${summary.tasks.done}/${summary.tasks.total}` : '';
     const spent = fmtSpent(summary?.spent);
     return {
@@ -105,9 +108,11 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
       title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks${tasks.slice(2)}` : ''}${spent ? `\n${spentTitle(summary.spent)}` : ''}` : `${name} (archived or not on disk)`,
       state: groupState(master ? [...list, master] : list),
       sessions: list,
-      // Every active change has a Change Master, even before it is first used.
-      lead: summary || master ? LeadCard : undefined,
-      keepEmpty: !!summary || !!master,
+      // Every active or archived change has a Change Master card, even before it is first used; a change whose folder
+      // is gone keeps it while its Change Master remains (ADR-0023, ADR-0024).
+      lead: leadShown ? LeadCard : undefined,
+      keepEmpty: leadShown,
+      ...(archivedChange ? { leadReadOnly: true } : {}),
       archived,
     };
   };

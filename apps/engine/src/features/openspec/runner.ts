@@ -489,40 +489,34 @@ export class StageRunner {
   }
 
   /**
-   * Opens the change's Change Master: the existing one (the oldest; an archived one is restored, since a Change Master
-   * is never deleted or archived — ADR-0023), or a new idle session on the `Workspace Master` preset tagged
+   * One change's Change Master: the existing one (the oldest; an archived one is restored, since a Change Master is
+   * never deleted or archived — ADR-0023), or a new idle session on the `Workspace Master` preset tagged
    * `{ change, stage: null }`, or with a prompt to start on. Its instruction comes from the prompt contributor. One per
    * change, so two callers at once get the same session. A new Change Master is pre-selected the workspace's `openspec`
    * skill when the repo offers it; an existing one that has no skills yet gets the same default when it is opened, while
    * one that already carries skills is left alone (a pick or a removal is never overridden).
    */
-  async changeMaster(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
-    // The change may have just been renamed: its sessions move first, so this does not open a second Change Master.
-    const names = changeNames(root);
-    this.reconcileChangeMasters(scope.id, new Set(names.active), new Set(names.archived));
-    const files = await changeDetail(root, schema, id);
-    const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, MAX_NOTES) : undefined;
+  async #ensureChangeMaster(scope: Scope, root: string, name: string, prompt?: string): Promise<{ session: SessionSummary; created: boolean }> {
     const defaults = this.#changeMasterSkills(scope, root);
     const opened = await this.#leads.ensure(
-      `change-master:${scope.id}:${files.name}`,
+      `change-master:${scope.id}:${name}`,
       () => {
-        if (files.archived) throw fail('The change is archived.', 409);
-        const masters = this.#changeMasters(scope.id, files.name);
+        const masters = this.#changeMasters(scope.id, name);
         const found = masters.find((session) => !session.archivedAt) ?? masters[0] ?? null;
         if (found?.archivedAt) {
           this.#deps.archive?.(found.id, false, 'system:reconcile');
-          return this.#changeMasters(scope.id, files.name)[0] ?? found;
+          return this.#changeMasters(scope.id, name)[0] ?? found;
         }
         return found;
       },
       async () => (await this.#deps.sessions.create({
         scope,
-        title: `Change Master · ${files.name}`,
+        title: `Change Master · ${name}`,
         kind: 'workspace-master',
         presetId: WORKSPACE_MASTER_PRESET,
         prompt,
         skills: defaults,
-        openspec: { change: files.name, stage: null },
+        openspec: { change: name, stage: null },
         // The Change Master is the session that turns a Jira key into a change: it reads the
         // issue itself. Other stages ask for the server only when a preset or stage lists it.
         mcp: [JIRA_SERVER_NAME],
@@ -534,17 +528,51 @@ export class StageRunner {
   }
 
   /**
-   * Keeps every Change Master: a Change Master is never deleted or archived (ADR-0023), even when its change is archived or its
-   * folder is gone, and one already archived (from before that rule) is restored when the folder is reconciled. When
+   * Opens the change's Change Master, creating one when the change has none. An archived change has one too (ADR-0024):
+   * it is an ordinary empty Change Master, and the change's stages stay closed to it.
+   */
+  async changeMaster(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
+    // The change may have just been renamed: its sessions move first, so this does not open a second Change Master.
+    const names = changeNames(root);
+    await this.reconcileChangeMasters(scope, root, new Set(names.active), new Set(names.archived));
+    const files = await changeDetail(root, schema, id);
+    const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, MAX_NOTES) : undefined;
+    return this.#ensureChangeMaster(scope, root, files.name, prompt);
+  }
+
+  /**
+   * Keeps every Change Master: a Change Master is never deleted or archived (ADR-0023), even when its change is archived
+   * or its folder is gone, and one already archived (from before that rule) is restored when the folder is reconciled.
+   * An archived change that still has sessions in this scope gets an empty Change Master when it has none yet
+   * (ADR-0024): the change the user worked on keeps its place in the rail, and the reconcile is idempotent. Archived
+   * changes with no sessions get none, so a store's old archive does not fill the rail with empty Change Masters. When
    * several exist for one change, the oldest is the one changeMaster opens, so the history stays with it.
    */
-  reconcileChangeMasters(scopeId: string, active: ReadonlySet<string>, archived: ReadonlySet<string> = new Set()): void {
-    this.#followRenames(scopeId, active, archived);
-    if (!this.#deps.archive) return;
-    const masters = this.#deps.sessions.summaries(scopeId)
-      .filter((session) => leadRole(session) === 'change master');
-    for (const session of masters) {
-      if (session.archivedAt) this.#deps.archive(session.id, false, 'system:reconcile');
+  async reconcileChangeMasters(
+    scope: Scope,
+    root: string,
+    active: ReadonlySet<string>,
+    archived: ReadonlySet<string> = new Set(),
+  ): Promise<void> {
+    this.#followRenames(scope.id, active, archived);
+    const all = this.#deps.sessions.summaries(scope.id);
+    if (this.#deps.archive) {
+      for (const session of all) {
+        if (leadRole(session) === 'change master' && session.archivedAt) this.#deps.archive(session.id, false, 'system:reconcile');
+      }
+    }
+    if (!archived.size) return;
+    const after = this.#deps.archive ? this.#deps.sessions.summaries(scope.id) : all;
+    for (const name of archived) {
+      if (after.some((session) => leadRole(session) === 'change master' && session.openspec?.change === name)) continue;
+      // Only a change someone actually worked on (its sessions are still in this scope) gets a Change Master.
+      if (!after.some((session) => session.scopeId === scope.id && !leadRole(session) && session.openspec?.change === name)) continue;
+      try {
+        await this.#ensureChangeMaster(scope, root, name);
+      } catch (error) {
+        // A backend that cannot start a session yet (no model or key) must not break the overview: the next reconcile retries.
+        console.warn(`[openspec] could not create the Change Master of archived change ${name}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
   }
 

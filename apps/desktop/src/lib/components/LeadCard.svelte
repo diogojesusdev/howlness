@@ -70,7 +70,9 @@ const emptyHint = $derived(!session || !session.requestAt
   ? `Empty: nothing was asked of the ${label} yet`
   : `Empty: the view was cleared (the ${label} still remembers the conversation; "Show them" in the chat brings it back)`);
 const about = $derived(master
-  ? `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the Workspace Master`
+  ? group?.leadReadOnly
+    ? `Answers what ${group.key} delivered and what follow-ups remain; the change is archived, so its stages cannot run`
+    : `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the Workspace Master`
   : `Sees every session${scope.openspec ? ', change' : ''} and repo of ${scope.label}: ask it anything, or have it delegate to ${scope.openspec ? 'the Change Masters and to ' : ''}new sessions`);
 
 async function open() {
