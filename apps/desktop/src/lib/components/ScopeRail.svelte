@@ -498,13 +498,23 @@ function toggleMenu(kind: 'scope' | 'new' | 'session' | 'archived', id: string) 
 }
 
 /**
- * A change group's header: it picks that change for the OpenSpec panel (the panel and the sessions follow it) and folds
- * the group. "Other" is not a change, so it only folds.
+ * A non-change group's plain head (and the fallback for a change with no card): "Other" folds; a change head picks that
+ * change for the OpenSpec panel and folds.
  */
 function pickGroup(scopeId: string, group: RailGroup): void {
   const open = !groupClosed[`${scopeId}\n${group.key}`];
   groupClosed = { ...groupClosed, [`${scopeId}\n${group.key}`]: open };
   if (group.key === OTHER_GROUP) return;
+  progressView.choose(scopeId, group.key);
+}
+
+/**
+ * A change card click: always expand its sessions and pick the change for the OpenSpec panel, then let the Change Master
+ * card open its own session.
+ */
+function openChangeCard(scopeId: string, group: RailGroup): void {
+  const key = `${scopeId}\n${group.key}`;
+  if (groupClosed[key]) groupClosed = { ...groupClosed, [key]: false };
   progressView.choose(scopeId, group.key);
 }
 
@@ -1172,23 +1182,16 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   </li>
 {/snippet}
 
-{#snippet changeGroupMeta(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}
+{#snippet changeGroupMeta(scope: Scope, group: RailGroup, jira: ChangeLink | null)}
   <div class="hz-change-meta">
-    <button type="button" class="hz-group-head" aria-expanded={groupOpen}
-      data-tip={`${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
-      onclick={(event) => { event.stopPropagation(); pickGroup(scope.id, group); }}
-      onkeydown={(event) => event.stopPropagation()}>
-      <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
+    <!-- The card itself is the open target (clicking this line opens the Change Master and expands the change);
+         no chevron and no separate head control here. -->
+    <span class="hz-change-main" data-tip={`${group.title ?? group.label}\nClick to open the Change Master and show this change's sessions`}>
       <span class="hz-group-label">{group.label}</span>
       {#if group.changeArchived}<span class="hz-arch-pill">archived</span>{/if}
       {#if group.hint && !group.changeArchived}<span class="hz-group-hint">{group.hint}</span>{/if}
       {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
-      {#if !groupOpen && group.sessions.length > 0}
-        {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
-        {#if n > 0}<span class="hz-unread-badge" data-tip={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
-        <span class="hz-sess-count">{group.sessions.length}</span>
-      {/if}
-    </button>
+    </span>
     {#if group.key !== OTHER_GROUP}
       {#if jira}
         <button type="button" class="hz-group-jira" aria-label={jira.label} data-tip-immediate data-tip={jira.title}
@@ -1463,11 +1466,12 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               {#each groups as group (group.key)}
                 {#if groupShown(group) || draftHere?.group === group.key}
                   {@const groupKey = `${scope.id}\n${group.key}`}
-                  {@const groupOpen = !groupClosed[groupKey]}
                   {@const Lead = group.lead}
                   {@const describe = selectingFor === scope.id ? undefined : group.describe}
                   {@const groupRows = group.sessions}
                   {@const isChange = group.key !== OTHER_GROUP}
+                  <!-- A change card never folds: its sessions always show; only Other (and a change with no card) folds. -->
+                  {@const groupOpen = isChange && !!Lead ? true : !groupClosed[groupKey]}
                   {@const changeArchived = !!group.changeArchived}
                   <!-- A change named after its Jira issue gets a link to it beside the group's + button (not "Other"). -->
                   {@const jira = group.key !== OTHER_GROUP ? changeJiraLink(group.key, store.app?.settings.jiraBaseUrl ?? null) : null}
@@ -1477,9 +1481,9 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                            meta row (collapse/name/status, Jira, + new session), with no separate head row below it. -->
                       <div class="hz-group-banner">
                         <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
-                          onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected}>
+                          onActivate={() => openChangeCard(scope.id, group)} onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected}>
                           {#snippet changeMeta()}
-                            {@render changeGroupMeta(scope, group, groupOpen, jira)}
+                            {@render changeGroupMeta(scope, group, jira)}
                           {/snippet}
                         </Lead>
                       </div>
@@ -1775,11 +1779,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-group-banner { min-width: 0; }
   /* The change's own controls sit inside the Change Master banner's second line (no separate head row). */
   .hz-change-meta { display: flex; align-items: center; gap: 3px; min-width: 0; }
-  .hz-change-meta .hz-group-head { flex: 1 1 auto; width: auto; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 0 2px 0 0; min-height: 18px; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
-  .hz-change-meta .hz-group-head:hover { color: var(--text); }
-  .hz-change-meta .hz-group-label { flex: 0 1 auto; min-width: 0; }
-  .hz-change-meta .hz-arch-pill { margin-left: 1px; }
-  .hz-change-meta .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
+  .hz-change-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; min-height: 18px; padding: 0 2px 0 0; color: var(--muted); font: 600 10.5px/1.3 var(--mono); }
+  .hz-change-main .hz-group-label { flex: 0 1 auto; min-width: 0; }
+  .hz-change-main .hz-arch-pill { margin-left: 1px; }
+  .hz-change-main .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--mono); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
   /* The change's stage ribbon: four equal tracks, done filled, the current one partly amber, the rest grey. */
   .hz-ribbon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 7px; }

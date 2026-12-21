@@ -33,8 +33,10 @@ export interface RailGroup {
     scope: Scope;
     group: RailGroup;
     rowMenu?: Snippet<[SessionSummary]>;
-    /** The change's own meta row (collapse/name/status, Jira, + new session), drawn inside the lead banner. */
+    /** The change's own meta row (sprint id/status, Jira, + new session), drawn inside the lead banner. */
     changeMeta?: Snippet;
+    /** Runs before the lead opens: a change card expands its sessions and picks its change in the OpenSpec panel. */
+    onActivate?: () => void;
     selecting?: boolean;
     selectedIds?: string[];
     onPick?: (id: string) => void;

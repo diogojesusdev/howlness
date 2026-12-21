@@ -184,14 +184,17 @@ the thing being read get emphasis.
 - **A change's card leads with its Change Master.** In the Workspaces rail an OpenSpec change is one compact card whose
   Change Master banner is the whole change header. Its top line carries the round ◎ avatar, "Change Master", its state
   line (or "empty · press to open the conversation") and the change's total cost with ›; the second line carries the
-  collapse/expand chevron and change name (sprint id), the archived pill, state mark and task progress, with the Jira
-  link and + new session buttons at the right. There is no filled Open button and no separate change head row: clicking
-  the avatar/name band opens the Change Master, the chevron/name toggles and picks the change in the OpenSpec panel, and
-  Jira and + act on their own. Under the banner come the Propose · Apply · Sync · Archive stage ribbon (done filled, the
-  current stage amber, the rest grey) and its sessions as two-column tiles with the tile's accent line; a session with
-  a subject (Local env) spans both columns so the subject reads whole, with its linked service names shortened the way
-  the OpenSpec views name them. The Workspace Master is the same compact hero in purple (avatar, state line, cost + ›),
-  and its launched block's connector line starts directly under its avatar rather than at a deep left indent.
+  change name (sprint id), the archived pill, state mark and task progress, with the Jira link and + new session
+  buttons at the right. There is no chevron, filled Open button or separate change head row: clicking anywhere on the
+  card opens the Change Master session, expands that change's sessions and picks the change in the OpenSpec panel; only
+  the Jira link, the + new session button and the ⋯ menu keep their own click. The card has one keyboard-focusable main
+  control that opens it (Enter/Space), with those three as their own focusable controls. Under the banner come the
+  Propose · Apply · Sync · Archive stage ribbon (done filled, the current stage amber, the rest grey) and its sessions as
+  two-column tiles with the tile's accent line; a session with a subject (Local env) spans both columns so the subject
+  reads whole, with its linked service names shortened the way the OpenSpec views name them. The Workspace Master is
+  the same compact hero in purple (avatar, state line, cost + ›), and its launched block's connector line starts
+  directly under its avatar rather than at a deep left indent. Other (and a workspace without OpenSpec) keeps its plain
+  collapsible row with the chevron.
 - **Each workspace is one block.** On the Workspaces rail a workspace's row, its Workspace Master card and its session
   list (change cards, Other, PR reviews, Archived) sit on one softly tinted background block, separated from the next
   workspace by a small gap rather than a hairline; the active-row highlight, change card surface and stage inks sit

@@ -33,13 +33,15 @@ import StateMark from './StateMark.svelte';
  * bulk bar and its confirmation do the deleting).
  */
 let {
-  scope, group, rowMenu, changeMeta, selecting = false, selectedIds = [], onPick, onToggleSelected,
+  scope, group, rowMenu, changeMeta, onActivate, selecting = false, selectedIds = [], onPick, onToggleSelected,
 }: {
   scope: Scope;
   group?: RailGroup;
   rowMenu?: Snippet<[SessionSummary]>;
-  /** The change's own meta row (collapse/name/status/Jira/+ tools), folded into the Change Master banner. */
+  /** The change's own meta row (sprint id/status/Jira/+ tools), folded into the Change Master banner. */
   changeMeta?: Snippet;
+  /** What the card does before opening the lead itself: a change card expands and picks its change. */
+  onActivate?: () => void;
   selecting?: boolean;
   selectedIds?: string[];
   onPick?: (id: string) => void;
@@ -92,6 +94,12 @@ const subtitle = $derived(master
     : line.text || 'Idle');
 const cardTitle = $derived([empty ? emptyHint : '', line.text, session ? `Last active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : '', about, master && cost ? `This Change Master spent ${cost}` : ''].filter(Boolean).join('\n'));
 
+async function activateCard() {
+  if (busy) return;
+  onActivate?.();
+  await open();
+}
+
 async function open() {
   if (busy) return;
   busy = true;
@@ -116,30 +124,33 @@ const activate = (item: SessionSummary) => {
 };
 </script>
 
-<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty class:unread>
-  <div class="os-lead-top" role="button" tabindex="0"
-    aria-label={`Open the ${label} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
-    title={cardTitle}
-    onclick={() => void open()}
-    onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); void open(); } }}>
-    <span class="os-lead-avatar-wrap">
-      <span class="os-lead-avatar" aria-hidden="true">◎</span>
-      {#if busy || (dot && dot !== 'done') || (dot === 'done' && unread)}
-        <span class="hz-sess-mark os-lead-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && unread} seed={session?.id ?? ''} approval={!!session && awaitsApproval(session)} />{/if}</span>
-      {/if}
-    </span>
-    <span class="os-lead-heading">
-      <span class="os-lead-name ws-lead-name">{label}</span>
-      <span class="os-lead-sub">{subtitle}</span>
-    </span>
+<!-- The whole card opens the lead (a Change Master card also expands and picks its change): one clickable container, one
+     keyboard-focusable main control and the small exception buttons (⋯, Jira, +) that stop propagation. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty class:unread
+  onclick={() => void activateCard()}>
+  <div class="os-lead-top">
+    <button type="button" class="os-lead-main"
+      aria-label={`Open the ${label} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
+      title={cardTitle}>
+      <span class="os-lead-avatar-wrap">
+        <span class="os-lead-avatar" aria-hidden="true">◎</span>
+        {#if busy || (dot && dot !== 'done') || (dot === 'done' && unread)}
+          <span class="hz-sess-mark os-lead-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && unread} seed={session?.id ?? ''} approval={!!session && awaitsApproval(session)} />{/if}</span>
+        {/if}
+      </span>
+      <span class="os-lead-heading">
+        <span class="os-lead-name ws-lead-name">{label}</span>
+        <span class="os-lead-sub">{subtitle}</span>
+      </span>
+    </button>
     <span class="os-lead-side">
       {#if session}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
       {#if session}
-        <!-- The new tag and the ⋯ share one slot, so the card keeps its height. The menu is a control of its own:
-             its clicks and keys must not open the card. Only an existing session has anything to act on. -->
-        <span class="os-lead-right" role="presentation" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+        <!-- The new tag and the ⋯ share one slot, so the card keeps its height. Only the menu stops the card click. -->
+        <span class="os-lead-right" role="presentation">
           {#if unread}<span class="os-lead-new" data-tip="New answer you have not read">new</span>{/if}
-          {#if rowMenu}<span class="os-lead-menu">{@render rowMenu(session)}</span>{/if}
+          {#if rowMenu}<span class="os-lead-menu" role="presentation" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>{@render rowMenu(session)}</span>{/if}
         </span>
       {/if}
       {#if shownCost}<span class="os-lead-cost ws-credits" data-tip={master ? 'Spent by every session of this change, archived and deleted ones included' : 'What this conversation has cost so far'}>{shownCost}</span>{/if}
@@ -235,6 +246,8 @@ const activate = (item: SessionSummary) => {
   .os-lead-card.ws-lead.needs:not(.selected) { border-left-color: var(--warn); }
   .os-lead-card.ws-lead.master.needs:not(.selected) { box-shadow: inset 3px 0 0 var(--warn); }
   .os-lead-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .os-lead-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .os-lead-main:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
   .os-lead-avatar-wrap { position: relative; flex: none; display: inline-flex; width: 18px; height: 18px; }
   .os-lead-avatar {
     width: 100%; height: 100%; border-radius: 50%;
@@ -328,6 +341,7 @@ const activate = (item: SessionSummary) => {
   @container (max-width: 230px) {
     .os-lead-card.ws-lead { padding: 2px 5px; }
     .os-lead-card.ws-lead .os-lead-top { gap: 2px; }
+    .os-lead-card.ws-lead .os-lead-main { gap: 3px; }
     .os-lead-card.ws-lead .os-lead-sub { display: none; }
     .os-lead-card.ws-lead .os-lead-go { display: none; }
     .os-lead-card.ws-lead .os-lead-name { font-size: .72em; }

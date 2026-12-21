@@ -18,9 +18,9 @@ describe('the Workspaces rail change card (Design C)', () => {
   });
 
   it('folds the change meta row into the Change Master banner, before the ribbon and tiles', () => {
-    const snippet = rail.indexOf('{#snippet changeGroupMeta(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}');
+    const snippet = rail.indexOf('{#snippet changeGroupMeta(scope: Scope, group: RailGroup, jira: ChangeLink | null)}');
     const banner = rail.indexOf('<div class="hz-group-banner">');
-    const meta = rail.indexOf('{@render changeGroupMeta(scope, group, groupOpen, jira)}');
+    const meta = rail.indexOf('{@render changeGroupMeta(scope, group, jira)}');
     const ribbon = rail.indexOf('<div class="hz-ribbon" role="img"');
     const list = rail.indexOf('class:hz-tiles={isChange}');
     expect(snippet).toBeGreaterThan(-1);
@@ -38,17 +38,41 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(rail).toContain('{#each group.stages as segment (segment.name)}');
   });
 
-  it('keeps a plain head row for Other, while the change card has no separate head row', () => {
+  it('removes the chevron and keeps a plain folding head only for Other', () => {
+    const metaSnippet = rail.slice(rail.indexOf('{#snippet changeGroupMeta'), rail.indexOf('{#snippet plainGroupHead'));
+    expect(metaSnippet).toContain('<span class="hz-change-main"');
+    expect(metaSnippet).not.toContain('chevron-down');
+    expect(metaSnippet).not.toContain('chevron-right');
+    expect(metaSnippet).not.toContain('hz-group-head');
+    expect(metaSnippet).not.toContain('pickGroup');
+    expect(metaSnippet).not.toContain('hz-unread-badge');
+    expect(metaSnippet).toContain('onclick={(event) => { event.stopPropagation(); void openExternal(jira.url); }}');
+    expect(metaSnippet).toContain('onclick={(event) => { event.stopPropagation(); startInChange(scope.id, group.key); }}');
     expect(rail).toContain('{#snippet plainGroupHead(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}');
+    expect(rail).toMatch(/\{#snippet plainGroupHead[\s\S]*?pickGroup\(scope\.id, group\)[\s\S]*?chevron-down/);
     expect(rail).toContain('{@render plainGroupHead(scope, group, groupOpen, jira)}');
     expect(rail).toContain('<div class="hz-group-head-row">');
     expect(rail).not.toContain('.hz-group.hz-change-card .hz-group-head-row');
   });
 
+  it('makes the whole Change Master card open and expand its change, with only Jira/+/⋯ stopping the click', () => {
+    expect(lead).toContain('onActivate?: () => void;');
+    expect(lead).toContain('async function activateCard()');
+    expect(lead).toContain('onActivate?.();');
+    expect(lead).toContain('onclick={() => void activateCard()}');
+    expect(lead).toContain('<button type="button" class="os-lead-main"');
+    expect(lead).toContain('class="os-lead-menu" role="presentation" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}');
+    expect(lead).not.toMatch(/class="os-lead-right"[^>]*onclick=/);
+    expect(rail).toContain('onActivate={() => openChangeCard(scope.id, group)}');
+    expect(rail).toContain('function openChangeCard(scopeId: string, group: RailGroup): void {\n  const key = `${scopeId}\\n${group.key}`;\n  if (groupClosed[key]) groupClosed = { ...groupClosed, [key]: false };\n  progressView.choose(scopeId, group.key);\n}');
+    expect(rail).toContain('{@const groupOpen = isChange && !!Lead ? true : !groupClosed[groupKey]}');
+  });
+
   it('removes the Change Master Open button and renders both lead cards compactly', () => {
     expect(lead).not.toContain('os-lead-open');
     expect(lead).not.toContain('aria-hidden="true">Open<');
-    expect(lead).toContain('<div class="os-lead-top" role="button" tabindex="0"');
+    expect(lead).toContain('<div class="os-lead-top">');
+    expect(lead).toContain('<button type="button" class="os-lead-main"');
     expect(lead).toContain('<span class="os-lead-heading">');
     expect(lead).toContain('<div class="os-lead-meta">{@render changeMeta()}</div>');
     expect(lead).toMatch(/\.os-lead-card\.ws-lead \{[\s\S]*?padding: 2px 6px;/);

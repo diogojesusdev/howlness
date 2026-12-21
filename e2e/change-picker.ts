@@ -3,10 +3,10 @@ import { expect, type Locator, type Page } from '@playwright/test';
 /**
  * Picking a change in the rail of an OpenSpec workspace.
  *
- * The old "Change <id> ▾" row with its dropdown is gone (c5703232): every open change is its own
- * collapsible group under the workspace, and its header selects that change for the OpenSpec Overview
- * column (and folds the group). An archived change with no live session has no group, and the column
- * falls back to the first open change when the picked one is archived or gone.
+ * Every open change is its own card under the workspace: clicking the Change Master card (its main control) opens the
+ * change master, expands that change's sessions and selects the change for the OpenSpec Overview column. "Other" keeps
+ * its plain foldable head. An archived change with no live session has no card, and the column falls back to the first
+ * open change when the picked one is archived or gone.
  */
 
 /** One locator-safe literal: change names are folder names, but a regex must not read `.` as "any". */
@@ -20,7 +20,7 @@ export const activeScope = (page: Page): Locator =>
 export const openspecPanel = (page: Page): Locator => page.getByRole('tabpanel', { name: 'OpenSpec Overview' });
 
 /** Every change group of the active workspace, in rail order ("Other", the untagged sessions, included). */
-export const changeGroups = (page: Page): Locator => activeScope(page).locator('.hz-group-head');
+export const changeGroups = (page: Page): Locator => activeScope(page).locator('.hz-change-main, .hz-group-head');
 
 /** The group header of one change, matched on its whole label. */
 export const changeGroup = (page: Page, name: string): Locator =>
@@ -43,9 +43,8 @@ export async function showChangeGroups(page: Page): Promise<void> {
 }
 
 /**
- * Picks a change for the OpenSpec Overview column the way a person does: clicking its group's header. That
- * click also folds the group, so the group is left opened again, where the change's sessions and its
- * "Archived · N" row are.
+ * Picks a change for the OpenSpec Overview column the way a person does: clicking its Change Master card. That click
+ * opens the Change Master, expands that change's sessions and picks the change for the panel.
  */
 export async function pickChange(page: Page, name: string): Promise<void> {
   // The column only exists in the Sessions tab, and that is where the pick shows. OpenSpec workspaces open on OpenSpec
@@ -54,9 +53,7 @@ export async function pickChange(page: Page, name: string): Promise<void> {
   await showChangeGroups(page);
   const group = changeGroup(page, name);
   await expect(group, `a group for change ${name}`).toHaveCount(1);
-  const open = (await group.getAttribute('aria-expanded')) === 'true';
   await group.click();
-  if (open) await group.click();
   // The column names the change it shows, by the folder it reads: the pick landed. The Overview titles the change
   // with the app's own tooltip (`data-tip`), its title text otherwise the same as the progress column's.
   await expect(openspecPanel(page).locator('.os-change-title'))
