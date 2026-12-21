@@ -6,9 +6,8 @@ import Button from '../../ui/Button.svelte';
   import { store } from '../../store.svelte';
   import Icon from '../Icon.svelte';
   import type { RichBlock } from '../../rich';
-  import RichTime from './RichTime.svelte';
 
-  let { block, durationMs = null }: { block: RichBlock; durationMs?: number | null } = $props();
+  let { block }: { block: RichBlock } = $props();
   const items = $derived(parseRefs(block.body));
   const fileContext = $derived<FileRefContext>({ scopeId: store.scopeId, sessionId: store.sessionId, change: store.changeOfSession(store.sessionId) });
   // A file item is a button only when the file resolves to one that exists; a missing file stays plain text instead
@@ -36,7 +35,7 @@ import Button from '../../ui/Button.svelte';
 </script>
 
 <div class="rich">
-  <div class="rich-head"><span class="rich-title">{block.meta.title || 'References'}</span><RichTime {durationMs} /></div>
+  <div class="rich-head"><span class="rich-title">{block.meta.title || 'References'}</span></div>
   <div class="rich-refs">
     {#each drawn.rows as row, index (index)}
       {@const item = row.item}

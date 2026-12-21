@@ -34,6 +34,7 @@ import { hookReturnTarget, isHookSession } from '../railSessions';
 import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
+import { buildTurnRefs } from '../turnRefs';
 import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
 import { rootLabel, toolShowsRoot } from '../toolText';
 import ApprovalCard from './ApprovalCard.svelte';
@@ -71,6 +72,7 @@ import Thinking from './Thinking.svelte';
 import LiveStrip from './LiveStrip.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
+import RichRefs from './rich/RichRefs.svelte';
 import { foldCancelled } from '../messageActions';
 import FindBar from './FindBar.svelte';
 import { findMatches, stepIndex } from '../sessionFind';
@@ -266,6 +268,18 @@ const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
 const entries = $derived(groupTimeline(visibleTimeline, visibleTurnRunning, density === 'focus'));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
+const refsAfter = $derived(session ? buildTurnRefs(store.timeline, visibleTurnRunning) : new Map());
+const liveRefs = $derived(refsAfter.get(LIVE_TURN) ?? []);
+/** Where the last turn's hoisted Next steps begin: the live References card stays above them. */
+const trailingNextStart = $derived.by(() => {
+  let start = entries.length;
+  while (start > 0) {
+    const entry = entries[start - 1];
+    if (entry?.kind === 'item' && entry.item.kind === 'next') start -= 1;
+    else break;
+  }
+  return start;
+});
 /** `links` rows the turn's final reply already covers with its own related card. */
 const coveredLinks = $derived(linksUnderReply(store.timeline));
 let foldOverride = $state<FoldOverrides>({});
@@ -1855,6 +1869,7 @@ const kindLabel = $derived(session && !lead && !stage
               </div>
             </div>
             {/if}
+            {#each refsAfter.get(item.id) ?? [] as block, blockIndex (blockIndex)}<RichRefs {block} />{/each}
             {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
             <Thinking text={item.text} />
@@ -1937,7 +1952,10 @@ const kindLabel = $derived(session && !lead && !stage
           </div>
         {/snippet}
 
-        {#each entries as entry (entry.kind === 'item' ? rowKey(entry.item) : `process:${entry.id}`)}
+        {#each entries as entry, index (entry.kind === 'item' ? rowKey(entry.item) : `process:${entry.id}`)}
+          {#if liveRefs.length && index === trailingNextStart}
+            {#each liveRefs as block, blockIndex (blockIndex)}<RichRefs {block} />{/each}
+          {/if}
           {#if entry.kind === 'item' && entry.answer}
             <div class="hl-answer" data-answer>
               {#if entry.answer.label}<div class="hl-answer-label">Answer</div>{/if}
@@ -1978,6 +1996,10 @@ const kindLabel = $derived(session && !lead && !stage
             </div>
           {/if}
         {/each}
+
+        {#if liveRefs.length && trailingNextStart === entries.length}
+          {#each liveRefs as block, blockIndex (blockIndex)}<RichRefs {block} />{/each}
+        {/if}
 
         {#if relatedAfter.get(LIVE_TURN)}
           <RelatedSessions refs={relatedAfter.get(LIVE_TURN)!} note={running ? 'Related sessions · this turn so far' : 'Related sessions'} />

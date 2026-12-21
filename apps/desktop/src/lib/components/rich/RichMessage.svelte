@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { parseRich } from '../../rich';
+  import { inlineSegments } from '../../rich';
   import Markdown from '../Markdown.svelte';
   import RichCode from './RichCode.svelte';
   import RichDetails from './RichDetails.svelte';
   import RichDiff from './RichDiff.svelte';
-  import RichRefs from './RichRefs.svelte';
   import RichStatus from './RichStatus.svelte';
   import RichTabs from './RichTabs.svelte';
   import RichApproach from './RichApproach.svelte';
   import RichTasks from './RichTasks.svelte';
 
   let { text = '', sessionId = null, durationMs = null }: { text?: string; sessionId?: string | null; durationMs?: number | null } = $props();
-  const segments = $derived(parseRich(text));
+  const segments = $derived(inlineSegments(text));
 </script>
 
 {#each segments as segment, index (index)}
@@ -26,8 +25,6 @@
     <RichDetails block={segment.block} durationMs={last ? durationMs : null} />
   {:else if segment.block.kind === 'diff'}
     <RichDiff block={segment.block} durationMs={last ? durationMs : null} />
-  {:else if segment.block.kind === 'refs'}
-    <RichRefs block={segment.block} durationMs={last ? durationMs : null} />
   {:else if segment.block.kind === 'tabs'}
     <RichTabs block={segment.block} durationMs={last ? durationMs : null} />
   {:else if segment.block.kind === 'approach'}

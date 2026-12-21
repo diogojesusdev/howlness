@@ -98,6 +98,14 @@ export function parseRich(input: string): Segment[] {
   return segments;
 }
 
+/**
+ * The segments an assistant message draws itself: a `refs` block is collected for the end of the turn instead (see
+ * `turnRefs.ts`), so it never sits inline in the middle of the reply.
+ */
+export function inlineSegments(input: string): Segment[] {
+  return parseRich(input).filter((segment) => !(segment.type === 'block' && segment.block.kind === 'refs'));
+}
+
 /** The block of a `<howl-kind>` tag opened on `lines[index]`, with the text left after its closing tag; null while unclosed. */
 function readTag(lines: string[], index: number, tag: RegExpExecArray): { block: RichBlock; end: number; after: string } | null {
   const kind = tag[1]!.toLowerCase() as RichKind;
@@ -146,6 +154,32 @@ function toBlock(kind: RichKind, body: string[]): RichBlock {
       const match = /^\s*(pattern|why)\s*:\s*(.+?)\s*$/.exec(body[start] ?? '');
       if (!match) break;
       meta[match[1]!.toLowerCase()] = match[2]!;
+    }
+    return { kind, meta, body: body.slice(start).join('\n').replace(/\s+$/, '') };
+  }
+  // A refs block may have its meta lines (at least `title:`) with or without a `---` separator; reference lines
+  // themselves look like `file: ...`, so an unseparated block stops at the first reference kind.
+  if (kind === 'refs') {
+    const separator = body.findIndex((line) => line.trim() === '---');
+    const meta: Record<string, string> = {};
+    const metaLine = (line: string) => /^\s*([\w-]+)\s*:\s*(.+?)\s*$/.exec(line);
+    if (separator >= 0) {
+      for (const line of body.slice(0, separator)) {
+        const match = metaLine(line);
+        if (match) meta[match[1]!.toLowerCase()] = match[2]!;
+      }
+      return { kind, meta, body: body.slice(separator + 1).join('\n').replace(/\s+$/, '') };
+    }
+    const refKinds = new Set(['file', 'session', 'change', 'artifact', 'pr', 'jira', 'task', 'settings']);
+    let start = 0;
+    for (; start < body.length; start += 1) {
+      const line = body[start] ?? '';
+      if (!line.trim()) continue;
+      const match = metaLine(line);
+      if (!match) break;
+      const key = match[1]!.toLowerCase();
+      if (refKinds.has(key)) break;
+      meta[key] = match[2]!;
     }
     return { kind, meta, body: body.slice(start).join('\n').replace(/\s+$/, '') };
   }

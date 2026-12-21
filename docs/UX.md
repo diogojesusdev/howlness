@@ -243,6 +243,12 @@ the thing being read get emphasis.
   Push, PR, CI, Link and Merge only. A step detail goes straight to its actions and checks: it never restates the
   dot's prose sentence (that stays in its tooltip) or the task bar (that stays at the top of the column), and it grows
   to show all its content instead of scrolling inside itself, with the lanes below moving down by its measured height.
+- **A References card ends the turn's response, never sits inline.** A `howl​-refs` block written inside an agent reply is
+  collected for the whole turn and drawn at the end of the response with the turn's last answer item (beside Related
+  sessions, before any hoisted Next steps), or at the bottom of the thread while the turn has no answer yet or work
+  followed its last answer. Its blocks are shown once each in the order written, even from a folded process step or
+  lifted prose, skipping hidden repeated replies; the reply's own tail carries the generation time, not the
+  References header. A `title:` line is read with or without a `---` separator, defaulting to "References".
 - **Blocks under a reply cost a line, not a panel.** Related sessions are one chip per session on the label's line, and
   next steps one line per step; what a line leaves out (the relation, the full hint) is in its
   tooltip, or opens when the row is picked. Do not repeat in a row what its tag already says (the stage of an OpenSpec

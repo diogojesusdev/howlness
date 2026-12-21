@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseFileRange, parseRich, parseTabs, parseTasks, sliceLines } from './rich';
+import { inlineSegments, parseFileRange, parseRich, parseTabs, parseTasks, sliceLines } from './rich';
 
 describe('parseRich with XML-style tags', () => {
   it('reads a tabs tag with a table body like the fenced form', () => {
@@ -118,6 +118,37 @@ describe('parseRich', () => {
     expect(plain[0]).toMatchObject({ type: 'block', block: { kind: 'refs', meta: {}, body: 'file: src/a.ts:10-20 | Handler' } });
     const titled = parseRich('```howl-refs\ntitle: Files touched\n---\nfile: src/a.ts:10-20 | Handler\n```');
     expect(titled[0]).toMatchObject({ type: 'block', block: { kind: 'refs', meta: { title: 'Files touched' }, body: 'file: src/a.ts:10-20 | Handler' } });
+  });
+
+  it('reads a refs title line without a --- separator and keeps the reference lines in the body', () => {
+    const [segment] = parseRich('```howl-refs\ntitle: Files behind this comparison\nfile: src/a.ts:10-20 | Handler\nfile: src/b.ts | Other\n```');
+    expect(segment).toMatchObject({
+      type: 'block',
+      block: { kind: 'refs', meta: { title: 'Files behind this comparison' }, body: 'file: src/a.ts:10-20 | Handler\nfile: src/b.ts | Other' },
+    });
+    const [bare] = parseRich('```howl-refs\nfile: src/a.ts\ntitle: not a meta line after a reference\n```');
+    expect(bare).toMatchObject({ type: 'block', block: { kind: 'refs', meta: {}, body: 'file: src/a.ts\ntitle: not a meta line after a reference' } });
+  });
+
+  it('drops refs blocks from the segments a message draws inline, keeping its text and other blocks', () => {
+    const text = [
+      'Before the references',
+      '```howl-refs',
+      'title: Files behind this comparison',
+      'file: src/a.ts | Handler',
+      '```',
+      '**After** the references.',
+      '```howl-details',
+      'title: Notes',
+      '---',
+      'kept',
+      '```',
+    ].join('\n');
+    const inline = inlineSegments(text);
+    expect(inline.map((segment) => (segment.type === 'text' ? 'text' : segment.block.kind))).toEqual(['text', 'text', 'details']);
+    expect(inline.some((segment) => segment.type === 'block' && segment.block.kind === 'refs')).toBe(false);
+    expect(inline[0]).toMatchObject({ type: 'text', text: 'Before the references' });
+    expect(inline[1]).toMatchObject({ type: 'text', text: '**After** the references.' });
   });
 });
 
