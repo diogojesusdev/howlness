@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadBackOf, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
+import { awaitsApproval, blockingWaitText, findChangeMaster, findWorkspaceMaster, isWorkspaceMaster, leadBackOf, leadClearNote, leadIsEmpty, launchedLine, launchedSessions, launchedState, leadBlockRows, leadRole, contactTitle, recoveryLabel, nestLaunched, parentOf, stateMark, subagentActivityBySpawner, subagentsOf, waitingFor, waitingText, inStageOrder } from './orchestration';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -356,5 +357,36 @@ describe('a turn held by a wait on another session', () => {
     expect(blockingWaitText(session('orch', { waiting }), false)).toBe('Waiting on Developer');
     expect(blockingWaitText(session('orch', { waiting: { sessionId: 'dev', title: 'Developer', until: 'idle', since: at(1) } }))).toBe('Waiting on Developer');
     expect(blockingWaitText(session('orch'))).toBe('');
+  });
+});
+
+describe('clearing a lead history in place', () => {
+  it('says the lead stays in the sidebar and starts a fresh conversation next', () => {
+    const idle = session('wm', { kind: 'workspace-master' });
+    expect(leadClearNote(idle, 'workspace-master')).toContain('the Workspace Master stays in the sidebar');
+    expect(leadClearNote(idle, 'workspace-master')).toContain('the next message starts a fresh conversation');
+    const running = session('cm', { kind: 'workspace-master', state: 'running', openspec: { change: 'harden-auth', stage: null } });
+    expect(leadClearNote(running, 'change master')).toContain('the running turn is stopped');
+    expect(leadClearNote(running, 'change master')).toContain('the Change Master stays in the sidebar');
+  });
+
+  it('clears in place from both Clear dialogs and the store, never deleting or re-creating the lead', () => {
+    const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
+    const chat = read('./components/ChatView.svelte');
+    const rail = read('./components/ScopeRail.svelte');
+    const dialog = read('./components/ClearSessionDialog.svelte');
+    const store = read('./store.svelte.ts');
+    expect(store).toContain('api.post(`/api/sessions/${id}/clear-history`');
+    expect(store).not.toContain('/forget');
+    // Both the chat menu and the rail lead card clear a lead's history in place, never forgetting or reopening it.
+    expect(chat).toMatch(/if \(role\) \{\s*await store\.clearHistory\(session\.id\);/);
+    expect(chat).not.toContain('forgetSession');
+    expect(chat).not.toContain('openChangeMaster');
+    expect(rail).toMatch(/await store\.clearHistory\(target\.id\)/);
+    expect(rail).not.toContain('forgetSession');
+    expect(rail).not.toContain('openChangeMaster');
+    // The dialog's note is the lead's in-place clear, not the old "fresh lead opens" text.
+    expect(dialog).toContain('{historyNote}');
+    expect(dialog).not.toContain('forgetNote');
   });
 });

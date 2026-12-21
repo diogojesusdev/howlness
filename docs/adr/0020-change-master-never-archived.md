@@ -1,6 +1,6 @@
 # ADR-0020: A Change Master session is never archived
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0023
 - **Date:** 2026-12-21
 - **Sources:** user decision in conversation (2026-12-21): "No, change master sessions should never be archived!"; `apps/engine/src/features/openspec/runner.ts` (`reconcileChangeMasters`, `changeMaster`); `apps/engine/src/sessions.ts` (`archive`); `docs/PLAN.md` §1 L3
 

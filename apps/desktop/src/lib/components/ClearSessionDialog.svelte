@@ -5,16 +5,17 @@ import Icon from './Icon.svelte';
 
 /**
  * The session menu's "Clear…": one dialog that offers both ways of clearing. "Clear view" only hides what the
- * chat shows now; "Delete history" forgets the conversation (the session is removed and a new one takes its
- * place). Choosing an option is the confirmation, so neither asks again. "Delete history" of a session that has sessions
+ * chat shows now; "Delete history" deletes the conversation: a lead (Workspace Master or Change Master) has its
+ * history cleared in place and stays in the rail, while any other session is removed and a new one takes its place.
+ * Choosing an option is the confirmation, so neither asks again. "Delete history" of a session that has sessions
  * of its own below it lists them with a count: the launched sessions are kept unless ticked, the sub-agents always
- * go with their session (they cannot outlive it), so their tick is shown locked.
+ * go with its history (they cannot outlive it), so their tick is shown locked.
  */
-let { open, title, forgetNote, launchedCount = 0, subagentCount = 0, onClearView, onForget, onCancel }: {
+let { open, title, historyNote, launchedCount = 0, subagentCount = 0, onClearView, onForget, onCancel }: {
   open: boolean;
   title: string;
   /** What "Delete history" does to this session, in one sentence. */
-  forgetNote: string;
+  historyNote: string;
   /** The sessions it launched that are still around (not archived). */
   launchedCount?: number;
   /** The sub-agents it spawned that are still around. */
@@ -52,7 +53,7 @@ $effect(() => { if (open) withLaunched = false; });
             <span class="cs-icon"><Icon name="trash" size={16} /></span>
             <span class="cs-text">
               <strong>Delete history</strong>
-              <small>{forgetNote} This cannot be undone.</small>
+              <small>{historyNote} This cannot be undone.</small>
             </span>
           </button>
           {#if launchedCount > 0 || subagentCount > 0}

@@ -5,7 +5,7 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, leadForgetNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
+import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { countSummarySession, emptySummaryCounts, railSummaryState, summaryMark, type SummaryCounts } from '../railSummary';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
@@ -33,7 +33,6 @@ import CopilotAppImport from './CopilotAppImport.svelte';
 import RepoPicker from './RepoPicker.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
 import { setClearedAt } from '../clearedView.svelte';
-import { openChangeMaster } from '../openspec/openspec.svelte';
 import { untrack } from 'svelte';
 import { OTHER_GROUP } from '../openspec/rail.svelte';
 import { progressView } from '../openspec/progress.svelte';
@@ -70,7 +69,7 @@ let clearTarget = $state<SessionSummary | null>(null);
 const clearRole = $derived(clearTarget ? leadRole(clearTarget) : null);
 const clearLaunched = $derived(clearTarget ? store.sessionIndex.launched(clearTarget) : []);
 const clearSubagents = $derived(clearTarget ? store.sessionIndex.children(clearTarget.id) : []);
-const clearNote = $derived(clearTarget && clearRole ? leadForgetNote(clearTarget, clearRole) : '');
+const clearNote = $derived(clearTarget && clearRole ? leadClearNote(clearTarget, clearRole) : '');
 /** The session whose conversation is loading. */
 let openingId = $state<string | null>(null);
 /**
@@ -616,25 +615,19 @@ function clearLeadView() {
   store.markSessionSeen(target);
 }
 
-/** Delete history for a lead: forget it, and reopen a fresh lead only when that lead was the open session. */
+/** Delete history for a lead: clears its conversation in place; the lead stays in the rail, empty. */
 async function forgetLead(options: { launched: boolean }) {
   const target = clearTarget;
   clearTarget = null;
-  const role = target ? leadRole(target) : null;
-  if (!target || !role) return;
-  const change = target.openspec?.change ?? null;
-  const wasOpen = store.sessionId === target.id;
+  if (!target || !leadRole(target)) return;
+  // A lead is never deleted, even if it appeared in the launched list.
   const launchedIds = options.launched
-    ? store.sessionIndex.launched(target).map((item) => item.id)
+    ? store.sessionIndex.launched(target).filter((item) => !leadRole(item)).map((item) => item.id)
     : [];
   busyId = target.id;
   try {
     if (launchedIds.length) await store.deleteSessions(launchedIds);
-    await store.forgetSession(target.id);
-    if (wasOpen) {
-      if (role === 'change master' && change) await openChangeMaster(target.scopeId, change);
-      else await store.openWorkspaceMaster(target.scopeId);
-    }
+    await store.clearHistory(target.id);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
@@ -1601,7 +1594,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 </div>
 
 <ClearSessionDialog open={!!clearTarget} title={clearTarget?.title ?? ''}
-  forgetNote={clearNote} launchedCount={clearLaunched.length} subagentCount={clearSubagents.length}
+  historyNote={clearNote} launchedCount={clearLaunched.length} subagentCount={clearSubagents.length}
   onClearView={clearLeadView} onForget={(options) => void forgetLead(options)} onCancel={() => (clearTarget = null)} />
 
 <style>

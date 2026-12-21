@@ -23,10 +23,10 @@ export function leadRole(session: Pick<SessionSummary, 'kind' | 'openspec'>): Le
 export const leadTitle = (role: LeadRole | null): string => (role === 'change master' ? 'Change Master' : 'Workspace Master');
 
 /** What "Delete history" does to a lead, in one sentence (the Clear dialog's confirmation). */
-export function leadForgetNote(session: Pick<SessionSummary, 'state' | 'openspec'>, role: LeadRole): string {
+export function leadClearNote(session: Pick<SessionSummary, 'state'>, role: LeadRole): string {
   const running = session.state === 'running';
   const name = leadTitle(role);
-  return `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and a fresh ${name} opens from the current state of ${role === 'change master' ? `the change${session.openspec ? ` ${session.openspec.change}` : ''}` : 'the workspace'}. The ${name} stays.`;
+  return `Deletes this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and the ${name} stays in the sidebar, empty, keeping its place and settings; the next message starts a fresh conversation.`;
 }
 
 /** The workspace's Workspace Master among `sessions` (not archived), or null before it was first used. */

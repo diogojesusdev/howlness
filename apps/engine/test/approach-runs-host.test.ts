@@ -249,7 +249,7 @@ describe('run_approach on a SessionHost', () => {
     expect(reread.state).toBe('attention');
     expect(reread.participants.every((person) => !!person.worktree)).toBe(true);
     // Clean up the kept worktrees/branches and child sessions for the temp repo.
-    for (const person of item.participants) await r.host.remove(person.childId!, { system: true });
+    for (const person of item.participants) await r.host.remove(person.childId!);
     for (const person of item.participants) {
       await exec('git', ['worktree', 'remove', '--force', person.worktree!], { cwd: dir });
       await exec('git', ['branch', '-D', person.branch!], { cwd: dir });

@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { sessionsByChange } from './sessionsByChange';
+import { changeMasterChanges, sessionsByChange } from './sessionsByChange';
 
 const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
   id, scopeId: 'scope', title: id, kind: 'work', state: 'idle', createdAt: '2026-12-09T10:00:00.000Z',
@@ -34,5 +35,28 @@ describe('sessionsByChange, hook runs', () => {
 
   it('keeps the hook run of an untagged session in Other', () => {
     expect(split([master, session('plain'), hookRun('run', 'plain')])).toEqual({ byChange: {}, other: ['plain', 'run'] });
+  });
+});
+
+describe('changeMasterChanges (the rail keeps a Change Master card even when the change is archived or gone)', () => {
+  const master = (change: string, over: Partial<SessionSummary> = {}) => session(`cm-${change}`, {
+    kind: 'workspace-master', openspec: { change, stage: null }, ...over,
+  });
+
+  it('names every change with a Change Master, once, leaving out stage runs and archived records', () => {
+    expect(changeMasterChanges([
+      master('harden-auth'),
+      master('gone-change'),
+      session('staged', { kind: 'workspace-master', openspec: { change: 'x', stage: 'Apply' } }),
+      session('plain'),
+      master('harden-auth', { id: 'duplicate' }),
+      master('old', { archivedAt: '2026-12-21T00:00:00.000Z' }),
+    ])).toEqual(['harden-auth', 'gone-change']);
+  });
+
+  it('is what the rail groups from, so an archived change with only its Change Master keeps its group', () => {
+    const rail = readFileSync(new URL('./rail.svelte.ts', import.meta.url), 'utf8');
+    expect(rail).toContain('changeMasterChanges(ofScope)');
+    expect(rail).toMatch(/for \(const name of new Set\(\[\.\.\.byChange\.keys\(\), \.\.\.changeMasterChanges\(ofScope\)\]\)\)/);
   });
 });

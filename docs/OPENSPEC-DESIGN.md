@@ -378,7 +378,7 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   fresh/out-of-date times, open tasks, and the change's sessions (stage, name, state, "this is you", "started by
   you"). Capped at 6.5 kB by listing fewer sessions, as MAI did. MAI's decisions/corrections lines wait for 4.5.
 - **Per-change Workspace Master:** `POST /changes/:change/workspace-master` returns `{ session, created }`, reusing the
-  change's Change Master (it is never archived; ADR-0020), else creating an idle `Workspace Master`-preset session
+  change's Change Master (it is never deleted or archived; ADR-0023), else creating an idle `Workspace Master`-preset session
   tagged `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`workspaceMasterInstruction` in
   `prompt.ts`) comes through the prompt contributor; the generic `<session_state>` digest of the Harness
   Workspace Master still precedes each of its turns. It is left out of step activity (it thinks about the change; it
@@ -1069,8 +1069,8 @@ A browser walk and a feature-by-feature comparison, run before MAI's OpenSpec wo
   hidden for archived changes, like Local env. (3) The OpenSpec tab's toolbar clipped its reload button in the 270 px
   list column: the row wraps. (4) A MAI feature that was missing: **Clear** in the chat menu. *Clear view* hides the
   conversation up to now (kept per session in the browser; a waiting question or approval stays) and *Clear and forget*
-  removes the session and opens a new draft, or, for a change's Workspace Master, a new Workspace Master that starts from the
-  current state of the change; its cost stays in the change.
+  removes an ordinary session and opens a new draft; for the Workspace Master or a Change Master, *Delete history* clears
+  the conversation in place and the lead stays in the sidebar, empty (ADR-0023); its cost stays in the change.
 - **Accepted differences from MAI** (all by design, see §2.2 and PLAN.md §1): Jira auto-propose and the PBI/specs-repo
   set-up (`AutoProposeSettings`, `PbiSetup`, `ProposeSetup`; a change is found on disk, not through a PBI), Figma
   screenshots (`ChipPreview`), showing or hiding a session in the Copilot desktop app, AI credits (USD from the model

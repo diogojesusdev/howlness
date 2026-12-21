@@ -100,7 +100,7 @@ test('a Workspace Master shows the sessions it launched with their state, and op
   await expect(page.getByRole('menuitem', { name: 'Clear…' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Clear…' }).click();
   const clearLead = page.getByRole('dialog', { name: 'Clear this session' });
-  await expect(clearLead).toContainText('a fresh Workspace Master opens');
+  await expect(clearLead).toContainText('the Workspace Master stays in the sidebar');
   await page.keyboard.press('Escape');
   await expect(clearLead).toHaveCount(0);
   const railLaunched = scopeNode.locator('.ws-launched.lead-workspace-master');

@@ -295,7 +295,8 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
 - **A permanent lead is cleared from its rail row too.** The Workspace Master and Change Master cards' ⋯ menu carries
-  Clear… (the same Clear view / Delete history dialog as the chat menu): they cannot be archived or deleted.
+  Clear… (the same Clear view / Delete history dialog as the chat menu): they cannot be archived or deleted, and Delete
+  history clears the conversation in place so the lead stays in the rail, empty, with its place and settings.
 - **Fewer options, not more.** If an option exists only for an edge case ("Apply now", "Dismiss", "Continue on another
   backend"), remove it. A good default beats a toggle; a setting nobody changes is a toggle to remove.
 - **A panel with the room lists its actions; ⋯ is for limited room.** Where a surface has the space (a step's panel

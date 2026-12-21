@@ -490,7 +490,7 @@ export class StageRunner {
 
   /**
    * Opens the change's Change Master: the existing one (the oldest; an archived one is restored, since a Change Master
-   * is never archived — ADR-0020), or a new idle session on the `Workspace Master` preset tagged
+   * is never deleted or archived — ADR-0023), or a new idle session on the `Workspace Master` preset tagged
    * `{ change, stage: null }`, or with a prompt to start on. Its instruction comes from the prompt contributor. One per
    * change, so two callers at once get the same session. A new Change Master is pre-selected the workspace's `openspec`
    * skill when the repo offers it; an existing one that has no skills yet gets the same default when it is opened, while
@@ -534,7 +534,7 @@ export class StageRunner {
   }
 
   /**
-   * Keeps every Change Master: a Change Master is never archived (ADR-0020), even when its change is archived or its
+   * Keeps every Change Master: a Change Master is never deleted or archived (ADR-0023), even when its change is archived or its
    * folder is gone, and one already archived (from before that rule) is restored when the folder is reconciled. When
    * several exist for one change, the oldest is the one changeMaster opens, so the history stays with it.
    */
@@ -551,7 +551,7 @@ export class StageRunner {
   /**
    * Sessions follow a renamed change folder. A change whose folder vanished (it is neither active nor archived) while
    * it had a Change Master, and a change that has no work yet, are the two halves of a rename: the sessions move to the
-   * new name. A Change Master opened meanwhile for the new name is never archived (ADR-0020); the oldest one, with the
+   * new name. A Change Master opened meanwhile for the new name is never deleted or archived (ADR-0023); the oldest one, with the
    * history, is the one the change opens.
    */
   /** The change names each folder had when it was last read, to tell a change that appeared from one that was always there. */

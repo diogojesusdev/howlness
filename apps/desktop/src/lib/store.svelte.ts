@@ -1,3 +1,4 @@
+import { setClearedAt } from './clearedView.svelte';
 import { picksFromSession } from './picks';
 import { withBack, type SessionBack } from './sessionBack';
 import type {
@@ -1286,14 +1287,21 @@ class Store {
   }
 
   /**
-   * Wipes a lead (Workspace Master or Change Master) for good, which `deleteSession` refuses: the Clear dialog's
-   * "forget it" choice. A fresh lead is made the next time its row is opened.
+   * Deletes a session's conversation in place, keeping the session itself: the Clear dialog's "Delete history" on a
+   * lead (Workspace Master or Change Master), which can never be deleted or archived. The row stays where it is and
+   * the next message starts a fresh conversation.
    */
-  async forgetSession(id: string): Promise<void> {
-    await api.post(`/api/sessions/${id}/forget`, {});
-    if (this.sessionId === id) await this.selectSession(null);
+  async clearHistory(id: string): Promise<void> {
+    await api.post(`/api/sessions/${id}/clear-history`, {});
+    // A "Clear view" stamp from before the history was deleted would claim there is a conversation to show again.
+    setClearedAt(id, null);
     this.#chats.delete(id);
+    if (this.#shownChat === id) this.#shownChat = null;
     await this.refreshState();
+    if (this.sessionId === id) {
+      this.streaming = { text: '', thinking: '' };
+      await this.refreshChat();
+    }
   }
 
   get temporarySessions(): SessionSummary[] {

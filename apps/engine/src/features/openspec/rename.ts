@@ -1,7 +1,7 @@
 /**
  * A change is known to howlness by its folder name, and the agent (or the user) can rename the folder: the Jira key
  * is shortened, a typo is fixed. The sessions of the change keep the old name, so they would no longer find it. A
- * Change Master is never archived (ADR-0020), even when its change vanishes. A rename shows as one change that
+ * Change Master is never deleted or archived (ADR-0023), even when its change vanishes. A rename shows as one change that
  * vanished and one that appeared; this pairs them so the sessions can follow.
  */
 

@@ -463,13 +463,13 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   await expect(page.locator('.ws-chat-head.hl-head-lead.master .hl-lead-badge')).toBeVisible();
   await expect(page.locator('.os-chat-line')).toHaveCount(0);
   await expect(group.locator('.ws-card.ws-lead.master.selected')).toHaveText(/Change Master/);
-  // The Change Master's rail ⋯ menu carries Clear… too, with the dialog saying it reopens from the current change.
+  // The Change Master's rail ⋯ menu carries Clear… too, with the dialog saying its history is deleted and it stays.
   await group.locator('.ws-card.ws-lead.master').hover();
   await group.getByRole('button', { name: 'Actions for Change Master · harden-auth', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Clear…' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Clear…' }).click();
   const clearMaster = page.getByRole('dialog', { name: 'Clear this session' });
-  await expect(clearMaster).toContainText('a fresh Change Master opens');
+  await expect(clearMaster).toContainText('the Change Master stays in the sidebar');
   await page.keyboard.press('Escape');
   await expect(clearMaster).toHaveCount(0);
 

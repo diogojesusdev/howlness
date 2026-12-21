@@ -1115,12 +1115,9 @@ async function main(): Promise<void> {
       await sessions.remove(params.id);
       return { ok: true };
     })
-    // "Clear… > Forget": the one way a lead (a Workspace Master or a Change Master) is removed. Its row stays in the rail
-    // and the next message opens a fresh session for it.
-    .post('/api/sessions/:id/forget', async ({ params }) => {
-      await sessions.remove(params.id, { system: true });
-      return { ok: true };
-    })
+    // "Clear… > Delete history": removes an ordinary session. A lead (a Workspace Master or a Change Master) is never
+    // deleted (ADR-0023): its history is cleared in place and the same session stays in the rail.
+    .post('/api/sessions/:id/clear-history', async ({ params }) => ({ session: await sessions.clearHistory(params.id) }))
 
     // attachments
     // `?session=<id>` numbers the upload in that session (#1, #2, …) so the page can put its token in the prompt.

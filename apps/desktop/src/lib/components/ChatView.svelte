@@ -16,7 +16,6 @@ import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { quotaMeter } from '../copilotQuota';
 import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
-import { openChangeMaster } from '../openspec/openspec.svelte';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
 import { focusView, groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
 import { endDistance, followAfterScroll, isHistoryPress, shouldRepin, showJumpToLatest } from '../chatScroll';
@@ -27,7 +26,7 @@ import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
 import { switchTargetOf } from '../handoff';
-import { blockingWaitText, leadBackOf, leadForgetNote, leadRole, leadTitle, parentOf, recoveryLabel, workerTitle, type LeadRole } from '../orchestration';
+import { blockingWaitText, leadBackOf, leadClearNote, leadRole, leadTitle, parentOf, recoveryLabel, workerTitle, type LeadRole } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
@@ -1092,7 +1091,7 @@ function showCleared() {
   setClearedAt(session.id, null);
 }
 
-/** A lead (the Workspace Master, a change's Change Master) cannot be deleted or archived; "forgetting" it starts it over. */
+/** A lead (the Workspace Master, a change's Change Master) can never be deleted or archived; its history is cleared in place. */
 const lead = $derived(session ? leadRole(session) : null);
 /** The OpenSpec change a Change Master owns, for its empty-chat examples. */
 const leadChange = $derived(session?.openspec?.change ?? '');
@@ -1179,31 +1178,29 @@ async function jumpToSubagent(childId: string): Promise<void> {
   if (subagentFlashTimer) clearTimeout(subagentFlashTimer);
   subagentFlashTimer = setTimeout(() => { subagentFlash = null; subagentFlashTimer = null; }, 1800);
 }
-const forgetNote = $derived(lead && session
-  ? leadForgetNote(session, lead)
-  : `Forgets this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
+const historyNote = $derived(lead && session
+  ? leadClearNote(session, lead)
+  : `Deletes this conversation: ${running ? 'the running turn is stopped, ' : ''}the session is removed and a new one opens in its place.`);
 
 /**
- * Forgets the conversation (a running turn is stopped): the session is removed and a fresh one takes its place. A
- * lead is made again from the up-to-date state of its change or workspace; any other session reopens as a new draft
- * in its folder. Its cost stays in its change's total. The "Clear…" dialog is the confirmation.
+ * Deletes the conversation (a running turn is stopped): a lead's history is cleared in place and the same session
+ * stays in the rail, empty; any other session is removed and reopen as a new draft in its folder. Its cost stays in
+ * its change's total. The "Clear…" dialog is the confirmation.
  */
 async function clearAndForget(options: { launched: boolean } = { launched: false }) {
   menu = false;
   clearOpen = false;
   if (!session) return;
   const role = lead;
-  const launchedIds = options.launched ? launchedAlive.map((item) => item.id) : [];
-  const change = session.openspec?.change ?? null;
+  // A lead another session's list might name is never deleted; the engine refuses it too.
+  const launchedIds = options.launched ? launchedAlive.filter((item) => !leadRole(item)).map((item) => item.id) : [];
   actionBusy = 'delete';
   const scopeId = session.scopeId;
   try {
-    // The sessions it launched first: they are deleted on their own (their sub-agents go with each), then the lead.
+    // The sessions it launched first (when ticked): they are deleted on their own (their sub-agents go with each).
     if (launchedIds.length) await store.deleteSessions(launchedIds);
     if (role) {
-      await store.forgetSession(session.id);
-      if (role === 'change master' && change) await openChangeMaster(scopeId, change);
-      else await store.openWorkspaceMaster(scopeId);
+      await store.clearHistory(session.id);
     } else {
       await store.deleteSession(session.id);
       store.newSessionIn(scopeId);
@@ -2040,7 +2037,7 @@ const kindLabel = $derived(session && !lead && !stage
     <ModelSwitchDialog />
     <RewindDialog />
     {#if session}
-      <ClearSessionDialog open={clearOpen} title={session.title} {forgetNote}
+      <ClearSessionDialog open={clearOpen} title={session.title} {historyNote}
         launchedCount={launchedAlive.length} subagentCount={subagentsAlive.length}
         onClearView={clearVisually} onForget={(options) => void clearAndForget(options)} onCancel={() => (clearOpen = false)} />
       <BackendSwitchDialog open={switchOpen} {session} onClose={() => (switchOpen = false)} />

@@ -776,8 +776,6 @@ export class SessionHost {
   #promptContributors: PromptContributor[] = [];
   #toolHostContributors: ToolHostContributor[] = [];
   #removeListeners: RemoveListener[] = [];
-  /** Leads forgotten ("Clear… > Forget") by their slot, until the fresh lead of that slot takes over their links. */
-  #forgottenLeads = new Map<string, string[]>();
   #live = new Map<string, LiveSession>();
   #metas = new Map<string, SessionMeta>();
   #dirty = false;
@@ -1510,7 +1508,7 @@ export class SessionHost {
   /** Deletes hidden hook runs the run log no longer keeps. */
   pruneHookRuns(keep: Set<string>): void {
     for (const record of [...this.#records.values()]) {
-      if (record.hookRun && !keep.has(record.id) && !this.#live.get(record.id)?.running) void this.remove(record.id, { system: true });
+      if (record.hookRun && !keep.has(record.id) && !this.#live.get(record.id)?.running && !leadRole(record)) void this.remove(record.id);
     }
   }
 
@@ -2002,7 +2000,6 @@ export class SessionHost {
       ...(input.hookRun ? { hookRun: input.hookRun } : {}),
     };
     this.#records.set(record.id, record);
-    this.#inheritLinks(record);
     if (!input.parentId) this.#remember(record);
     // A session created with skills (from its preset, or a Workspace Master) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
@@ -6272,14 +6269,13 @@ export class SessionHost {
 
   /**
    * Archives or restores a session. The Workspace Master and the Change Masters are
-   * always kept: a Change Master is never archived, not even by the engine itself
-   * (ADR-0020), and the Workspace Master only by the app's own `system` calls.
+   * always kept: a lead is never archived, not even by the engine itself (ADR-0023).
+   * Restoring a lead archived under the earlier rule stays allowed.
    */
   async archive(sessionId: string, archived: boolean, options: { system?: boolean; why?: string } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
-    const role = leadRole(record);
-    if (archived && (role === 'change master' || (role && !options.system))) throw fail(LEAD_KEPT, 409);
+    if (archived && leadRole(record)) throw fail(LEAD_KEPT, 409);
     if (!archived === !record.archivedAt) return;
     record.archivedAt = archived ? nowIso() : null;
     // Who put it away, kept with the record: an unexplained archive costs a report like this one to find again.
@@ -6324,20 +6320,19 @@ export class SessionHost {
     this.#publishSummary(record);
   }
 
-  async remove(sessionId: string, options: { system?: boolean } = {}): Promise<void> {
+  /** Removes an ordinary session for good. A lead is never deleted (ADR-0023): its history can be cleared instead. */
+  async remove(sessionId: string): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) return;
-    if (!options.system && leadRole(record)) throw fail(LEAD_KEPT, 409);
-    for (const child of this.records().filter((item) => item.parentId === sessionId)) {
-      await this.remove(child.id, { system: true });
+    if (leadRole(record)) throw fail(LEAD_KEPT, 409);
+    // A cascade can never take a lead either: a lead is kept whatever points at it.
+    for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
+      await this.remove(child.id);
     }
     // The hidden runs of its hooks go with it.
-    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId)) {
-      await this.remove(run.id, { system: true });
+    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
+      await this.remove(run.id);
     }
-    // Forgetting a lead leaves every other session as it is: the fresh lead of the same slot takes over its links.
-    const slot = leadSlot(record);
-    if (slot) this.#forgottenLeads.set(slot, [...(this.#forgottenLeads.get(slot) ?? []), record.id]);
     this.#notifyRemoved(record);
     if (!record.archivedAt) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
     this.#hooks?.forget(record.id);
@@ -6361,6 +6356,81 @@ export class SessionHost {
     fs.rmSync(paths.sessionArtifacts(sessionId), { recursive: true, force: true });
     this.#artifacts.announce(record.scopeId);
     this.#timeline.remove(sessionId);
+  }
+
+  /**
+   * Clears a session's conversation in place (ADR-0023): the same record stays — its id, title, scope, OpenSpec change
+   * tag, preset, skills and settings — with an empty thread and no pending cards, queue or goal, and the next message
+   * starts a fresh agent conversation. A running turn is stopped first; the old conversation's sub-agents and hidden
+   * hook runs go with it, while its published artifacts and its cost and token totals stay.
+   */
+  async clearHistory(sessionId: string): Promise<SessionSummary> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (this.#live.get(sessionId)) await this.abort(sessionId);
+    // Sub-agents and hidden hook runs of the old conversation go with it; a lead is never removed.
+    for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
+      await this.remove(child.id);
+    }
+    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
+      await this.remove(run.id);
+    }
+    // Drop the live runtime and its backend conversation, so the next message opens a new one on this same record.
+    const live = this.#live.get(sessionId);
+    const copilotId = live?.copilot?.id ?? record.copilotSessionId ?? null;
+    if (live) {
+      live.unsubscribe();
+      if (live.session) live.session.dispose();
+      this.#live.delete(sessionId);
+    }
+    if (copilotId) await this.#copilot.deleteSession(copilotId).catch(() => undefined);
+    this.#turnStartedAt.delete(sessionId);
+    this.#planWatches.delete(sessionId);
+    this.#recovering.delete(sessionId);
+    this.#failureLead.delete(sessionId);
+    this.#waits.remove(sessionId);
+    this.#waiting.delete(sessionId);
+    this.#hooks?.cancel(sessionId);
+    this.#hooks?.forget(sessionId);
+    void this.#ui?.closeSession(sessionId);
+    // The transcript and the conversation-bound metadata go; published artifacts and attachment numbers stay.
+    this.#timeline.clear(sessionId);
+    const meta = this.#meta(record);
+    meta.questions = [];
+    meta.secrets = [];
+    meta.approvals = [];
+    meta.subagents = [];
+    meta.queue = [];
+    meta.inbox = [];
+    meta.plan = emptyPlan();
+    meta.turns = [];
+    this.#saveMeta(record, meta);
+    // Per-conversation state resets; the record's identity, settings and totals stay.
+    record.state = 'idle';
+    record.stoppedBy = null;
+    record.lastResult = null;
+    record.requestAt = null;
+    record.lastTurnEndedAt = null;
+    record.pendingModel = null;
+    record.pendingConfig = null;
+    record.pendingSince = null;
+    record.taintedBy = undefined;
+    record.recoveries = null;
+    record.modeAnnounced = undefined;
+    record.piFile = null;
+    record.piRecap = undefined;
+    record.copilotSessionId = null;
+    record.copilotGreeted = false;
+    record.copilotRecap = undefined;
+    record.copilotRecapReason = null;
+    record.copilotRewound = false;
+    record.contextTokens = 0;
+    record.compactions = 0;
+    record.updatedAt = nowIso();
+    this.#save();
+    this.#flush();
+    this.#publishSummary(record);
+    return this.summary(record);
   }
 
   // ---------- sub-agents ----------
@@ -6568,7 +6638,7 @@ export class SessionHost {
       discard: async (childId) => {
         if (!childId) return;
         try {
-          await this.remove(childId, { system: true });
+          await this.remove(childId);
         } catch {
           // best effort: the run result already records the outcome
         }
@@ -6968,29 +7038,6 @@ export class SessionHost {
   }
 
   /** The structured sender of a message another session wrote (or an app report is about). */
-  /**
-   * A new lead in the slot of one that was forgotten becomes the launcher, messenger and watcher of what the old one
-   * drove, so those sessions keep their place under it instead of losing their lead.
-   */
-  #inheritLinks(record: SessionRecord): void {
-    const slot = leadSlot(record);
-    const old = slot ? this.#forgottenLeads.get(slot) : undefined;
-    if (!slot || !old?.length) return;
-    this.#forgottenLeads.delete(slot);
-    const gone = new Set(old);
-    for (const other of this.#records.values()) {
-      if (other.id === record.id) continue;
-      let changed = false;
-      if (other.launchedBy && gone.has(other.launchedBy)) { other.launchedBy = record.id; changed = true; }
-      if (other.messagedBy && gone.has(other.messagedBy)) { other.messagedBy = record.id; changed = true; }
-      if (other.watchedBy?.some((id) => gone.has(id))) {
-        other.watchedBy = [...new Set(other.watchedBy.map((id) => (gone.has(id) ? record.id : id)))];
-        changed = true;
-      }
-      if (changed) this.#publishSummary(other);
-    }
-  }
-
   #senderOf(record: SessionRecord): MessageSender {
     return { sessionId: record.id, title: sessionLabel(record), emoji: record.emoji ?? null, kind: record.kind };
   }
@@ -7548,10 +7595,3 @@ function parseBackend(value: string): BackendId | null {
   return null;
 }
 
-/** The place a lead holds: one Workspace Master per workspace, one Change Master per change. */
-function leadSlot(record: SessionRecord): string | null {
-  const role = leadRole(record);
-  if (role === 'workspace-master') return `workspace-master:${record.scopeId}`;
-  if (role === 'change master' && record.openspec) return `change-master:${record.scopeId}:${record.openspec.change}`;
-  return null;
-}

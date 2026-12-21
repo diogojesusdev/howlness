@@ -263,7 +263,7 @@ export function stopRefusal(by: { id: string; scopeId: string }, target: Coordin
 /** The two lead sessions: one Workspace Master per workspace, one Change Master per OpenSpec change. */
 export type LeadRole = 'workspace-master' | 'change master';
 
-export const LEAD_KEPT = 'The Workspace Master and the Change Masters are always kept: they can be cleared, never deleted or archived';
+export const LEAD_KEPT = 'The Workspace Master and the Change Masters are always kept: they can never be deleted or archived, only their history can be cleared';
 
 /** What a session leads, or null for an ordinary session. A Change Master carries the tag of its change and no stage. */
 export function leadRole(session: { kind: SessionKind; openspec?: { change: string; stage: string | null } | null }): LeadRole | null {

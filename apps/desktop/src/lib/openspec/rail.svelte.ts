@@ -10,7 +10,7 @@ import { needsByChange } from './needs';
 import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention } from './sessionList';
-import { sessionsByChange } from './sessionsByChange';
+import { changeMasterChanges, sessionsByChange } from './sessionsByChange';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -113,7 +113,9 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
   };
   for (const summary of changes) groups.push(make(summary.id, summary));
   const known = new Set(changes.map((summary) => summary.id));
-  for (const name of byChange.keys()) if (!known.has(name)) groups.push(make(name, null));
+  // A Change Master is never deleted or archived (ADR-0023), so its change keeps a group even when the change is
+  // archived or its folder is gone.
+  for (const name of new Set([...byChange.keys(), ...changeMasterChanges(ofScope)])) if (!known.has(name)) groups.push(make(name, null));
   // A plain new session lands in "Other": show that group for its draft too, so the draft is already where the row will be.
   const plainDraft = !!store.draft && store.draft.scopeId === scope.id && !store.draftChange
     && !(store.stageDraft && store.stageDraft.scopeId === scope.id);

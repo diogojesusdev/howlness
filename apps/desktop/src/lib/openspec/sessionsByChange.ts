@@ -20,6 +20,18 @@ export function spawnerOf(session: SessionSummary, byId: Map<string, SessionSumm
  * of the app, `ofScope` those of the workspace being drawn. `index` is the app's compiled session index: with it the
  * lookup by id, each master's launched list and the spawner walk are computed once per list instead of per group.
  */
+/**
+ * The changes whose Change Master session exists (never archived or deleted, ADR-0023), whether or not the change is
+ * still active: an archived change or one whose folder is gone keeps its group so the Change Master card stays in the rail.
+ */
+export function changeMasterChanges(ofScope: readonly SessionSummary[]): string[] {
+  const names = new Set<string>();
+  for (const session of ofScope) {
+    if (!session.archivedAt && leadRole(session) === 'change master' && session.openspec?.change) names.add(session.openspec.change);
+  }
+  return [...names];
+}
+
 export function sessionsByChange(
   sessions: SessionSummary[],
   everySession: SessionSummary[],

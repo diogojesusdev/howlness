@@ -1482,9 +1482,9 @@ describe('engine and chat flows (mock provider)', () => {
     expect(tools.every((item) => item.kind === 'tool' && item.ok === false)).toBe(true);
   }, 90_000);
 
-  it('keeps one Workspace Master per workspace that cannot be archived or deleted, only forgotten', async () => {
+  it('keeps one Workspace Master per workspace that can never be archived or deleted, and clears its history in place', async () => {
     const scope = await createScope('workspace-master-kept');
-    const sessionsOf = async () => (await harness.api<{ sessions: Array<{ id: string; scopeId: string; kind: string }> }>('GET', '/api/state')).sessions
+    const sessionsOf = async () => (await harness.api<{ sessions: Array<{ id: string; scopeId: string; kind: string; state: string; requestAt?: string | null }> }>('GET', '/api/state')).sessions
       .filter((item) => item.scopeId === scope && item.kind === 'workspace-master');
     expect(await sessionsOf()).toEqual([]);
 
@@ -1503,11 +1503,17 @@ describe('engine and chat flows (mock provider)', () => {
     expect(await sessionsOf()).toHaveLength(1);
     await expect(harness.api('POST', `/api/sessions/${first.session.id}/rename`, { title: 'Mine' })).rejects.toThrow(/no name/);
 
-    await harness.api('POST', `/api/sessions/${first.session.id}/forget`, {});
-    expect(await sessionsOf()).toEqual([]);
+    // Delete history on a lead clears it in place: the same session stays in the rail, empty.
+    const cleared = await harness.api<{ session: { id: string } }>('POST', `/api/sessions/${first.session.id}/clear-history`, {});
+    expect(cleared.session.id).toBe(first.session.id);
+    const kept = await sessionsOf();
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ id: first.session.id, state: 'idle' });
+    expect(kept[0]!.requestAt ?? null).toBeNull();
+    expect((await harness.api<{ items: unknown[] }>('GET', `/api/sessions/${first.session.id}/chat`)).items).toEqual([]);
     const reopened = await harness.api<{ session: { id: string }; created: boolean }>('POST', `/api/scopes/${scope}/workspace-master`, {});
-    expect(reopened.created).toBe(true);
-    expect(reopened.session.id).not.toBe(first.session.id);
+    expect(reopened.created).toBe(false);
+    expect(reopened.session.id).toBe(first.session.id);
   }, 60_000);
 
   it('lets an ordinary session start a session of its own', async () => {
