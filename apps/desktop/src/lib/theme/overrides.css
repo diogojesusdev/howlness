@@ -426,10 +426,15 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-checklist { border: 0; padding: 2px 0; }
 .ws-checklist.active .ws-checklist-bar span { background: var(--accent); }
 .ws-checklist.clickable:hover .ws-checklist-title, .ws-checklist.clickable:focus-visible .ws-checklist-title { color: var(--accent); }
-.ws-checks-row .ws-run-bubble { border-color: transparent; background: transparent; padding: 2px 8px 2px 4px; }
-.ws-checks-row .ws-run-bubble:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 6%, transparent); border-color: transparent; }
+/* A check chip is the stage's chip: its own fill and border in every run state (the tick, spinner and badge carry the
+   state), a little stronger on hover and the amber wash while ticked. */
+.ws-checks-row .ws-run-bubble,
+.ws-checks-row .ws-run-bubble.run-fresh,
+.ws-checks-row .ws-run-bubble.run-ran,
+.ws-checks-row .ws-run-bubble.run-stale,
+.ws-checks-row .ws-run-bubble.run-never { padding: 2px 8px 2px 4px; color: var(--stage, var(--stage-custom)); background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); border-style: solid; }
+.ws-checks-row .ws-run-bubble:hover:not(:disabled) { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 36%, var(--surface-deep)); border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 80%, transparent); }
 .ws-checks-row .ws-run-bubble[aria-pressed="true"]:not(:disabled) { background: color-mix(in srgb, var(--primary) 20%, transparent); border-color: transparent; box-shadow: inset 2px 0 0 var(--primary); }
-.ws-checks-row .ws-run-bubble.run-stale, .ws-checks-row .ws-run-bubble.run-never, .ws-checks-row .ws-run-bubble.run-fresh { border-color: transparent; }
 .ws-check-item.is-queued .ws-run-bubble { border-style: solid; }
 /* Icon-only scope tabs: no box, an amber underline marks the open one, the name shows on hover and focus. */
 .hz-tabs { overflow: visible; align-items: stretch; }

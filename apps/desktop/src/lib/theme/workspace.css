@@ -233,15 +233,29 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-row-label { flex: none; width: 52px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .ws-row-items { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .ws-open-repo { display: inline-flex; align-items: center; gap: 4px 6px; margin-right: 8px; }
-.ws-run-bubble { padding: 1px 10px; font-weight: 600; background: color-mix(in srgb, var(--primary) 12%, transparent); }
+/* OpenSpec stage chips. A stage class only names its hue (--stage, from the --stage-* tokens in tokens.css); the chip
+   paints its text and icon in that hue, a solid muted fill of it and a border of the same hue, so the same stage reads
+   the same in the rail's tags, the launched rows, the Checks strip and the step menus. A custom or unknown stage has no
+   hue class and takes --stage-custom. */
+.stage-propose { --stage: var(--stage-propose); }
+.stage-review { --stage: var(--stage-review); }
+.stage-open-pr { --stage: var(--stage-pr); }
+.stage-apply { --stage: var(--stage-apply); }
+.stage-update-change { --stage: var(--stage-update-change); }
+.stage-e2e-validation { --stage: var(--stage-e2e-validation); }
+.stage-code-review { --stage: var(--stage-code-review); }
+.stage-code-quality { --stage: var(--stage-code-quality); }
+.stage-code-review-merged { --stage: var(--stage-code-review-merged); }
+.stage-sonarqube { --stage: var(--stage-sonarqube); }
+.stage-local-env { --stage: var(--stage-env); }
+.stage-k8s-env { --stage: var(--stage-k8s-env); }
+.stage-runbook { --stage: var(--stage-runbook); }
+.stage-pr-triage { --stage: var(--stage-pr-triage); }
+.stage-summary { --stage: var(--stage-summary); }
+.stage-sync { --stage: var(--stage-sync); }
+.stage-archive { --stage: var(--stage-archive); }
+.ws-run-bubble { padding: 1px 10px; font-weight: 600; color: var(--stage, var(--stage-custom)); background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); }
 .ws-run-bubble span[aria-hidden] { font-size: 9px; }
-/* Code review and Code quality run on the code, not the change: their own colors and icons tell them apart from Apply */
-.ws-run-bubble.stage-e2e-validation { color: var(--info); background: color-mix(in srgb, var(--info) 12%, transparent); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
-.ws-run-bubble.stage-code-review { color: #eedab9; background: rgba(238, 218, 185, 0.12); border-color: rgba(238, 218, 185, 0.45); }
-.ws-run-bubble.stage-code-quality { color: #7dcbbe; background: rgba(125, 203, 190, 0.12); border-color: rgba(125, 203, 190, 0.45); }
-.ws-run-bubble.stage-sonarqube { color: #f0a58a; background: rgba(240, 165, 138, 0.12); border-color: rgba(240, 165, 138, 0.45); }
-.ws-run-bubble.stage-open-pr { color: var(--stage-pr); background: color-mix(in srgb, var(--stage-pr) 12%, transparent); border-color: color-mix(in srgb, var(--stage-pr) 45%, transparent); }
-.ws-run-bubble.stage-local-env { color: var(--stage-env); background: color-mix(in srgb, var(--stage-env) 12%, transparent); border-color: color-mix(in srgb, var(--stage-env) 45%, transparent); }
 .ws-run-bubble.stage-e2e-validation span[aria-hidden], .ws-run-bubble.stage-code-review span[aria-hidden], .ws-run-bubble.stage-code-quality span[aria-hidden], .ws-run-bubble.stage-sonarqube span[aria-hidden], .ws-run-bubble.stage-open-pr span[aria-hidden], .ws-run-bubble.stage-local-env span[aria-hidden] { font-size: 11px; }
 .ws-tool-bubble { border-radius: 0; }
 /* ACTIONS: one-off jobs around the change. Pill-shaped with a colored base line, so they differ from the square RUN bubbles (filled, ▶) and the dashed SETUP bubbles */
@@ -456,20 +470,9 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-card-title { width: 100%; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .ws-card:hover .ws-card-title { -webkit-line-clamp: unset; line-clamp: unset; display: block; }
 .ws-card-rename { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 13px; font-weight: 600; padding: 2px 6px; color: inherit; background: #0f0d0c; border: 1px solid var(--accent); border-radius: 4px; }
-.ws-stage-tag { flex: none; padding: 0 6px; border-radius: 0; border: 1px solid; font-size: 10px; font-weight: 600; line-height: 16px; text-transform: uppercase; letter-spacing: .03em; }
+.ws-stage-tag { flex: none; padding: 0 6px; border-radius: 0; border: 1px solid color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); color: var(--stage, var(--stage-custom)); background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); font-size: 10px; font-weight: 600; line-height: 16px; text-transform: uppercase; letter-spacing: .03em; }
 /* The stage's glyph sits inside the tag's own line box, so a tag reads the same whether or not it carries an icon. */
 .ws-stage-tag > .hl-ico { vertical-align: -1.5px; margin-right: 3px; }
-.ws-stage-tag.stage-propose { color: #ecd8b5; border-color: rgba(236, 216, 181, 0.6); background: rgba(236, 216, 181, 0.12); }
-.ws-stage-tag.stage-apply { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 60%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); }
-.ws-stage-tag.stage-update-change { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
-.ws-stage-tag.stage-sync { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.ws-stage-tag.stage-archive { color: var(--neutral); border-color: color-mix(in srgb, var(--neutral) 60%, transparent); background: color-mix(in srgb, var(--neutral) 12%, transparent); }
-.ws-stage-tag.stage-e2e-validation { color: var(--info); border-color: color-mix(in srgb, var(--info) 60%, transparent); background: color-mix(in srgb, var(--info) 12%, transparent); }
-.ws-stage-tag.stage-code-review { color: #eedab9; border-color: rgba(238, 218, 185, 0.6); background: rgba(238, 218, 185, 0.12); }
-.ws-stage-tag.stage-code-quality { color: #7dcbbe; border-color: rgba(125, 203, 190, 0.6); background: rgba(125, 203, 190, 0.12); }
-.ws-stage-tag.stage-open-pr { color: var(--stage-pr); border-color: color-mix(in srgb, var(--stage-pr) 60%, transparent); background: color-mix(in srgb, var(--stage-pr) 12%, transparent); }
-.ws-stage-tag.stage-sonarqube { color: #f0a58a; border-color: rgba(240, 165, 138, 0.6); background: rgba(240, 165, 138, 0.12); }
-.ws-stage-tag.stage-local-env { color: var(--stage-env); border-color: color-mix(in srgb, var(--stage-env) 60%, transparent); background: color-mix(in srgb, var(--stage-env) 12%, transparent); }
 .ws-chat-head h3 .ws-stage-tag { vertical-align: middle; }
 .ws-card-sub { font-size: 11px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-card-sub.amber { color: var(--warn); }

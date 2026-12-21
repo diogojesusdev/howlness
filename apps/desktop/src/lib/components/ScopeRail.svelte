@@ -12,7 +12,7 @@ import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection 
 import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession } from '../railSessions';
 import { sessionAge } from '../sessionAge.svelte';
-import { stageIconName } from '../openspec/stageStyle';
+import { stageClass, stageIconName } from '../openspec/stageStyle';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
@@ -831,7 +831,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 {#snippet stageTag(session: SessionSummary)}
-  <span class="hz-sess-stage" class:superseded={superseded.has(session.id)}
+  <span class={`hz-sess-stage ${session.openspec!.stage ? stageClass(session.openspec!.stage) : ''}`} class:superseded={superseded.has(session.id)}
     title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${session.openspec!.subject ? ` (${session.openspec!.subject})` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{#if session.openspec!.stage}{@const icon = stageIconName(session.openspec!.stage)}{#if icon}<Icon name={icon} size={9} stroke={2} />{/if}{/if}{session.openspec!.stage ?? 'change'}</span>
 {/snippet}
 
@@ -1704,7 +1704,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The agent driving the session, one line under its name: quieter than the title */
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
-  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); color: var(--stage, var(--stage-custom)); background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hz-sess-stage > :global(.hl-ico) { vertical-align: -1px; margin-right: 3px; }
   /* Which run of the stage it is, when the tag alone does not say (a Runbook's env and repo): quiet, and the part that
      gives way (the tag and the age stay whole) so the row never wraps. */

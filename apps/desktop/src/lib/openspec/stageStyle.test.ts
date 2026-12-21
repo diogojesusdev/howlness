@@ -34,6 +34,34 @@ describe('stage icons', () => {
   });
 });
 
+describe('stage colours', () => {
+  const css = readFileSync(new URL('../theme/workspace.css', import.meta.url), 'utf8');
+  const tokens = readFileSync(new URL('../theme/tokens.css', import.meta.url), 'utf8');
+  /** The token a stage's class paints it with: `.stage-… { --stage: var(--stage-…); }` in the shared chip rules. */
+  const stageToken = (name: string): string | null => {
+    const rule = css.match(new RegExp(`\\.${stageClass(name)}\\s*\\{([^}]*)\\}`));
+    return rule?.[1]?.match(/--stage:\s*var\((--[a-z0-9-]+)\)/)?.[1] ?? null;
+  };
+
+  it('gives every stage its own colour token, defined in tokens.css', () => {
+    const used = STAGE_NAMES.map((name) => stageToken(name));
+    expect(used.every((token) => token !== null), `missing colour: ${STAGE_NAMES.filter((_, i) => used[i] === null).join(', ')}`).toBe(true);
+    expect(new Set(used).size).toBe(STAGE_NAMES.length);
+    for (const token of used) expect(tokens, token!).toContain(`${token}:`);
+    // A custom or unknown stage takes the neutral stage colour, which no official stage uses.
+    expect(tokens).toContain('--stage-custom:');
+    expect(used).not.toContain('--stage-custom');
+  });
+
+  it('paints the tags and the check chips from the stage hue with a solid fill, not a transparent tint', () => {
+    for (const selector of ['.ws-stage-tag', '.ws-run-bubble']) {
+      const rule = css.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+      expect(rule).toContain('color: var(--stage, var(--stage-custom))');
+      expect(rule).toMatch(/background: color-mix\(in srgb, var\(--stage, var\(--stage-custom\)\) \d+%, var\(--surface-deep\)\)/);
+    }
+  });
+});
+
 describe('the merged Code Review check and the Code review stage', () => {
   it('differ by a capital letter only, so the merged check gets its own class and icon', () => {
     expect(stageClass('Code review')).toBe('stage-code-review');

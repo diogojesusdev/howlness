@@ -56,6 +56,25 @@
   /* Kinds of thing, each with its own hue. */
   --stage-env: #8fb8e8;          /* local environments and their repos */
   --stage-pr: #c7aef0;           /* pull request stages */
+  /* OpenSpec stage chips: one ink per stage, the text and icon colour of its tag; theme/workspace.css mixes that ink
+     into --surface-deep for the solid chip fill and border, so every stage has one hue and reads apart from the rest. A
+     custom or unknown stage takes --stage-custom. */
+  --stage-propose: #aaeee7;
+  --stage-review: #aaadee;
+  --stage-apply: #b4eeaa;
+  --stage-update-change: #eec8aa;
+  --stage-e2e-validation: #cceeaa;
+  --stage-code-review: #eeaabc;
+  --stage-code-quality: #aaeeb8;
+  --stage-code-review-merged: #d8aaee;
+  --stage-sonarqube: #eeb0aa;
+  --stage-k8s-env: #eedfaa;
+  --stage-runbook: #eeaad4;
+  --stage-pr-triage: #eeaaeb;
+  --stage-summary: #e5eeaa;
+  --stage-sync: #aaddee;
+  --stage-archive: #d6c4ac;
+  --stage-custom: #b8bcc8;
   --subagent: #7fb7d9;
   --subagent-text: #a9d3ec;
   --quote-text: #9fbccb;
