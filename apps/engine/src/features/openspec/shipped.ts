@@ -5,7 +5,7 @@ import type { StageDef } from './stages.js';
 
 /**
  * Stages that ship with howlness and run in every OpenSpec workspace unless the user turns them off (Phase 5.4):
- * MAI Workstation's SonarQube check, generalised (custom.ts `EXAMPLE_STAGES`), and Phase 5.2's Local env and K8s env
+ * The legacy tool's SonarQube check, generalised (custom.ts `EXAMPLE_STAGES`), and Phase 5.2's Local env and K8s env
  * sessions. They are on by default and switched app-wide (`OpenSpecSettings.shippedStages`); an explicit `false` for a
  * stage turns it off there. SonarQube needs Docker and a local SonarQube container (`sonarqube-howlness` on
  * 127.0.0.1:9099); it never uses a remote server, never edits a tracked file and never echoes its token. The two env

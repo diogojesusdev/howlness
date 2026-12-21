@@ -14,7 +14,7 @@ import { actionHint, menuActions, STEPS, stepState, stepSub } from './steps';
 import { stageActionLabel, stageIconName } from './stageStyle';
 
 /**
- * Where a change stands and what can run next, after MAI Workstation's step
+ * Where a change stands and what can run next, after the legacy tool's step
  * rail: Propose, Apply and Archive, each with its state, a short line
  * ("96/97 tasks", "ready to archive"), an Open or
  * Answer button while a session works on it, and a ⋯ menu with the other

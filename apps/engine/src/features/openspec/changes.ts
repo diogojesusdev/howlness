@@ -20,7 +20,7 @@ import { parseReview, parseTaskItems, summarize } from './parse.js';
 
 /**
  * The files of an OpenSpec root: changes (active and archived), their
- * artifacts, delta specs and the main specs. Ported from MAI Workstation's
+ * artifacts, delta specs and the main specs. Ported from the legacy tool's
  * `src/artifacts.js`, keyed by the scope folder instead of a PBI worktree.
  * Every path is relative to the root, uses forward slashes and stays under
  * `openspec/`; nothing is read or written through a symlink.

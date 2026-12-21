@@ -20,7 +20,7 @@ export interface BuiltinSkill {
   defaultFor?: 'openspec-store';
 }
 
-/** Adapted from MAI Workstation's pr-review skill; reviewer sessions of the Reviews page use it. */
+/** Adapted from the legacy tool's pr-review skill; reviewer sessions of the Reviews page use it. */
 const PR_REVIEW = `# Review a pull request or local changes
 
 How a howlness reviewer fetches the change, scopes findings, formats the review and delivers it, for an open GitHub pull request (**PR mode**) or for local git changes with no pull request yet (**Local mode**). Domain lenses (security, documentation, a language's conventions) belong to the agent or the user that asked for the review.
@@ -218,7 +218,7 @@ Rules: keep the section order and the finding prefixes \`R1\`, \`B1\`, \`I1\`, \
 VERDICT: {REVISE | APPROVE_WITH_CHANGES | APPROVE}
 \`\`\`\``;
 
-/** Adapted from MAI Workstation's pr-comment-triage skill. */
+/** Adapted from the legacy tool's pr-comment-triage skill. */
 const PR_COMMENT_TRIAGE = `# PR comment triage
 
 You help a developer handle the review comments on their own pull request. You analyse each comment, explain it and recommend what to do; the developer decides. Never treat a reviewer as automatically right, and never treat a reply as proof that a comment was addressed. You never write to GitHub and never change the code: you only read and recommend.
@@ -295,7 +295,7 @@ Show the developer a short table first (number, bucket, complexity, one-line mea
 
 \`n\` numbers the comments in the order you triaged them; \`commentId\` is the GitHub id of the thread's root comment. Use exactly the bucket, agree and complexity values above. Posting the replies and making the changes are the developer's decisions: offer to hand the \`quick\` ones to a developer session, never do it unasked.`;
 
-/** Adapted from MAI Workstation's openspec-human-summary skill (Figma removed); the OpenSpec Summary action (features/openspec) uses it. */
+/** Adapted from the legacy tool's openspec-human-summary skill (Figma removed); the OpenSpec Summary action (features/openspec) uses it. */
 const OPENSPEC_HUMAN_SUMMARY = `# OpenSpec human summary
 
 Create a single concise Markdown document that gives a human the important

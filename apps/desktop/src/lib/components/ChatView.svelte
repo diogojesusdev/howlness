@@ -145,7 +145,7 @@ const recovery = $derived(session ? recoveryLabel(session, store.app?.sessions ?
 const resumable = $derived(showsResume(session, store.timeline.at(-1)));
 const streaming = $derived(store.streaming);
 
-// "Clear visually" (MAI's Clear): the chat hides everything up to the moment of the click and the session's history
+// "Clear visually" (the legacy tool's Clear): the chat hides everything up to the moment of the click and the session's history
 // stays untouched. Kept per session in this browser; a question or approval that still waits is never hidden.
 const clearedAt = $derived(readClearedAt(session?.id));
 /**

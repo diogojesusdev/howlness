@@ -122,7 +122,7 @@ describe('MemoryStore', () => {
     const reread = new MemoryStore(store.file);
     expect(reread.list()).toEqual([saved]);
     const raw = JSON.parse(fs.readFileSync(store.file, 'utf8')) as { memories: unknown[] };
-    raw.memories.push({ id: 'nope', text: 'x', priority: 'high' }, { id: 'M-abcdef', text: 'from MAI', priority: 'low', by: 'copilot' });
+    raw.memories.push({ id: 'nope', text: 'x', priority: 'high' }, { id: 'M-abcdef', text: 'from the legacy tool', priority: 'low', by: 'copilot' });
     fs.writeFileSync(store.file, JSON.stringify(raw));
     expect(reread.list().map((item) => [item.id, item.by])).toEqual([[saved.id, 'agent'], ['M-abcdef', 'agent']]);
     fs.writeFileSync(store.file, 'not json');

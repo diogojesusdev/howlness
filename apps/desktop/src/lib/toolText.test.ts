@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cutPaths, midPath, planToolText, relativeToRoot, rootLabel, shortPath, stripRootCd, todoLines, toolFailure, toolOutcome, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
 
-const ROOT = 'C:/Users/alex/Desktop/Current/PG/_Self/AI Research/howlness';
+const ROOT = 'C:/Users/alex/projects/howlness';
 const WORKTREE = `${ROOT}/.worktrees/tool-rows`;
 
 describe('stripRootCd', () => {
@@ -10,7 +10,7 @@ describe('stripRootCd', () => {
     expect(stripRootCd(`cd '${ROOT}' ; ls`, ROOT)).toBe('ls');
     // Unquoted, a root without a space in it (a shell could not cd into one that has).
     expect(stripRootCd('cd /src/app && npm test', '/src/app')).toBe('npm test');
-    expect(stripRootCd('cd "C:\\Users\\alex\\Desktop\\Current\\PG\\_Self\\AI Research\\howlness" && git status', ROOT)).toBe('git status');
+    expect(stripRootCd('cd "C:\\Users\\alex\\projects\\howlness" && git status', ROOT)).toBe('git status');
   });
 
   it('keeps a cd into any other folder, because the rest of the line means something else there', () => {
@@ -41,7 +41,7 @@ describe('relativeToRoot', () => {
     expect(relativeToRoot(`edit ${ROOT}/apps/desktop/src/a.ts`, ROOT)).toBe('edit apps/desktop/src/a.ts');
     expect(relativeToRoot(`sed -n '186,200p' ${WORKTREE}/apps/desktop/src/a.ts`, ROOT)).toBe(`sed -n '186,200p' .worktrees/tool-rows/apps/desktop/src/a.ts`);
     // A path written with backslashes keeps them; the root is still what disappears.
-    expect(relativeToRoot('C:\\Users\\alex\\Desktop\\Current\\PG\\_Self\\AI Research\\howlness\\apps\\a.ts', ROOT)).toBe('apps\\a.ts');
+    expect(relativeToRoot('C:\\Users\\alex\\projects\\howlness\\apps\\a.ts', ROOT)).toBe('apps\\a.ts');
   });
 
   it('leaves paths outside the root, and folders that only start like it', () => {

@@ -144,7 +144,7 @@
 .os-doctor { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .os-doctor h4 { margin: 0; }
 
-/* stage actions: the step rail (see ChangeProgress; the step itself is MAI's .ws-stage in theme/workspace.css) */
+/* stage actions: the step rail (see ChangeProgress; the step itself is the legacy tool's .ws-stage in theme/workspace.css) */
 .os-activity { margin-left: auto; }
 .os-next-btn { display: inline-flex; align-items: center; gap: 6px; }
 .os-next-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
@@ -268,7 +268,7 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-chat-wait { color: var(--info); }
 .os-chat-sep { color: var(--faint); }
 
-/* ---------- MAI Workstation's OpenSpec progress column (ChangeProgressColumn), on the right of the chat ---------- */
+/* ---------- the legacy tool's OpenSpec progress column (ChangeProgressColumn), on the right of the chat ---------- */
 .os-progress-col { min-width: 0; padding-bottom: 4px; }
 .os-progress-col .ws-top { padding: 2px 8px 0; }
 .os-progress-col .ws-progress { display: block; padding: 0; border: 0; background: transparent; grid-template-columns: minmax(0, 1fr); }

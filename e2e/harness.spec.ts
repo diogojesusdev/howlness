@@ -5,7 +5,7 @@ import { expect, test, type Locator, type Page, type WebSocketRoute } from '@pla
 import { newSessionFromRail } from './rail-new';
 
 /**
- * Harness parity with MAI Workstation (OPENSPEC-PLAN.md 5.7 and 5.8): images
+ * Harness parity with the legacy tool (OPENSPEC-PLAN.md 5.7 and 5.8): images
  * returned by tools, next-step and session-link buttons, the metrics line, and
  * the review comments of a checkout's pull request in Source control. The
  * engine runs the mock model and the fake gh CLI, so nothing reaches GitHub.

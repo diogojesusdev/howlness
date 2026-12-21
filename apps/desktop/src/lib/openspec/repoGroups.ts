@@ -53,7 +53,7 @@ export function sameRepo(declared: string | null | undefined, repo: string | nul
 
 /**
  * The repo a service belongs to: the one its `repo` names, else the one its
- * name starts with (`equipment-aggregator-ft-127965` → `equipment-aggregator`,
+ * name starts with (`widget-aggregator-ft-127965` → `widget-aggregator`,
  * the longest such name wins). Null when none does.
  */
 export function repoOfService(service: Pick<LocalEnvService, 'name' | 'repo'>, targets: TargetRepo[]): TargetRepo | null {

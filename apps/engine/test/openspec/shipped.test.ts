@@ -28,7 +28,7 @@ describe('shipped stages (5.4)', () => {
     expect(task).toContain('never echo it');
     expect(task).toContain('do not edit build files or any other tracked file');
     expect(task).toMatch(/run `git status` in every repo and show it: it must show no change/);
-    expect(task).not.toMatch(/mai-|\{pbi\}/);
+    expect(task).not.toMatch(/\{pbi\}/);
   });
 
   it('runs SonarQube by default as a check of the Checks strip, and an explicit off switches it off for good', () => {

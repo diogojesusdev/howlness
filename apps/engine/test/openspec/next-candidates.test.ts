@@ -132,7 +132,7 @@ describe('next-step rule table', () => {
   });
 
   it('suggests only Archive once Sync has finished, even while specs, verify and deploy are stale', () => {
-    const repo = 'PRICE/equipment-planning-ui';
+    const repo = 'ACME/widget-planning-ui';
     const invalidations = [
       fact('specs', 'stale', { repo, cause: `The code in ${repo} changed after the delta specs and tasks.md were last updated: they may need Update change.` }),
       fact('verify', 'stale', { repo, cause: `The code in ${repo} changed after verify.md was written.` }),

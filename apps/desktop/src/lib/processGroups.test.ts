@@ -99,7 +99,7 @@ describe('splitTurn', () => {
 });
 
 describe('liftedProse', () => {
-  const summary = 'All three PRs are open and look good; the equipment-planning-ui branch has 2 uncommitted files, SonarQube is re-running since code changed at 10:58, with task 10.3 still open and the K8s env not linked yet.';
+  const summary = 'All three PRs are open and look good; the widget-planning-ui branch has 2 uncommitted files, SonarQube is re-running since code changed at 10:58, with task 10.3 still open and the K8s env not linked yet.';
   const list = '- PR 1 is open and approved\n- PR 2 is open, one approval missing\n- PR 3 is open, 2 files uncommitted';
 
   it('keeps a lead-in folded when the final answer stands on its own', () => {

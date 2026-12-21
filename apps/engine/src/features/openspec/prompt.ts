@@ -92,7 +92,7 @@ Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the
 
 /**
  * The instruction of a change's Change Master (a session tagged
- * `{ change, stage: null }`), adapted from MAI Workstation's
+ * `{ change, stage: null }`), adapted from the legacy tool's
  * `workspaceMasterInstruction` to howlness's tool names. `tools` is false on a
  * backend that does not get howlness's custom tools (the Copilot CLI).
  */

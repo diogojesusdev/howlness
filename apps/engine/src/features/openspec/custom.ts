@@ -10,7 +10,7 @@ import { STAGES, STEP_NAMES, type StageDef } from './stages.js';
  * changes). They live in the app-wide settings (`settings.openspec.customStages`)
  * and serve every OpenSpec workspace; built-in names are reserved.
  *
- * MAI Workstation's SonarQube and Local env stages are the sources of the
+ * The legacy tool's SonarQube and Local env stages are the sources of the
  * optional stages (`EXAMPLE_STAGES`); the stages that ship (shipped.ts) are
  * turned on or off in Settings → OpenSpec.
  */
@@ -249,7 +249,7 @@ const LOCAL_ENV_TASK = 'Set up a local environment where I, or another agent, ca
 /** The name of the stage that sets up and links the local environment (ships with howlness, on by default). */
 export const LOCAL_ENV_STAGE = 'Local env';
 
-/** MAI Workstation's SonarQube and Local env stages, generalised: import them from the settings. */
+/** The legacy tool's SonarQube and Local env stages, generalised: import them from the settings. */
 export const EXAMPLE_STAGES: CustomStage[] = [
   {
     name: 'SonarQube',

@@ -1,13 +1,13 @@
 import type { CustomStage } from '@howlness/protocol';
 
 /**
- * The "K8s env" stage (Phase 5.2, from MAI Workstation's `remoteEnv.js`):
+ * The "K8s env" stage (Phase 5.2, from the legacy tool's `remoteEnv.js`):
  * a session that finds the change's feature-branch deployment in a
  * Kubernetes cluster and records it in env.json (`remote: true` services and
  * `type: "configmap"` links). The panel's fixed operation can switch these
  * after operator approval; the discovery session only proposes a target.
  *
- * Generalised from MAI: no PBI number (the deployment is found by the
+ * Generalised from the legacy tool: no PBI number (the deployment is found by the
  * change's branch or id, or the user names it), no team kubeconfig or
  * knowledge skill. The discovery and setup buttons run this stage with one
  * job each (see `remote-env.ts`).

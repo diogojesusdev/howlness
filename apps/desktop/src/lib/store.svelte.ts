@@ -2410,7 +2410,7 @@ class Store {
     // A request to focus something in a session the user put away can never be honoured the way it was asked.
     if (archived) this.dropFocus(id);
     if (archived && this.sessionId === id) await this.#returnAfter([id]);
-    // MAI's rule: archiving a worktree session offers to remove its worktree, with the same safety check.
+    // The legacy tool's rule: archiving a worktree session offers to remove its worktree, with the same safety check.
     if (worktree && window.confirm('Remove its worktree from disk too? Only when nothing is uncommitted and every commit is on the remote; the branch and the chat stay.')) {
       await this.removeWorktree(id);
     }

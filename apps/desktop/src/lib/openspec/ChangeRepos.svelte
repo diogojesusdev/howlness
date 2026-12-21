@@ -374,7 +374,7 @@ function tooltip(target: TargetRepo, branch: string): string {
   return lines.join('\n');
 }
 
-/** MAI's short names: the prefix every repo name shares is dropped (`equipment-planning-ui` → `planning-ui`). */
+/** The legacy tool's short names: the prefix every repo name shares is dropped (`widget-planning-ui` → `planning-ui`). */
 const shortNames = $derived(shortRepoNames(repos?.repos ?? []));
 const nameOf = (target: TargetRepo) => codeRepoName(target, shortNames);
 

@@ -18,7 +18,7 @@ const repoArg = args.includes('--repo') ? args[args.indexOf('--repo') + 1] ?? ''
 const repo = repoArg.split('/').slice(1).join('/');
 const mergeable = repo === 'acme/conflicted' ? 'CONFLICTING' : repo === 'acme/clean' ? 'MERGEABLE' : 'UNKNOWN';
 const pull = {
-  number: 181, title: 'Equipment planning', url: 'https://h.example/acme/conflicted/pull/181', isDraft: false,
+  number: 181, title: 'Widget planning', url: 'https://h.example/acme/conflicted/pull/181', isDraft: false,
   state: 'OPEN', headRefName: 'howl/planning', baseRefName: 'main', headRefOid: 'a'.repeat(40), mergeable,
   author: { login: 'author' }, reviews: [{ author: { login: 'reviewer' }, state: 'APPROVED' }], statusCheckRollup: [],
 };

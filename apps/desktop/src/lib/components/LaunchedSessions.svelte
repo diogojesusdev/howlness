@@ -10,7 +10,7 @@ import StateMark from './StateMark.svelte';
 
 /**
  * Under a Workspace Master's chat header: the compact list of every session it
- * started or messaged (MAI's `LaunchedSessions`): state, name, the last result
+ * started or messaged (the legacy tool's `LaunchedSessions`): state, name, the last result
  * once finished; a click opens one, and its chevron unfolds the session's live
  * todo list. A finished one stays in the list rather than dropping out when its
  * turn ends. It is one of the header's two groups (see `HeaderGroup`); a

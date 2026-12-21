@@ -2,7 +2,7 @@
 
 Companion to [PLAN.md](PLAN.md). Question answered here: **the current Harness tab runs on the GitHub Copilot CLI; what exactly does it rely on, what does PI give us, and what must we build to reach the same level?**
 
-Sources: `mai-workstation` at `dca8149` (Harness tab, `src/copilot/*`, `src/harness*.js`, `public/js/components/HarnessTab.js` + `workspace/*`); PI `main` @ v1.8.0 (`docs/sdk.md`, `providers.md`, `models.md`, `extensions.md`, `rpc.md`, `json.md`, `session-format.md`, package exports); GitHub Copilot CLI docs + ACP reference.
+Sources: `legacy-workstation` at `dca8149` (Harness tab, `src/copilot/*`, `src/harness*.js`, `public/js/components/HarnessTab.js` + `workspace/*`); PI `main` @ v1.8.0 (`docs/sdk.md`, `providers.md`, `models.md`, `extensions.md`, `rpc.md`, `json.md`, `session-format.md`, package exports); GitHub Copilot CLI docs + ACP reference.
 
 ---
 
@@ -190,7 +190,7 @@ credit total per OpenSpec change. Still missing: premium-request counts and Copi
 
 ---
 
-## 6. What ports from mai-workstation vs what is rewritten
+## 6. What ports from legacy-workstation vs what is rewritten
 
 **Ports almost as-is (engine-independent, already proven):**
 - Scope registry + ids (`src/harness.js`), Scratch folder, ordering/search/rename.

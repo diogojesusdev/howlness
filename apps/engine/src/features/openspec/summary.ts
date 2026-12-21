@@ -5,11 +5,11 @@ import type { ChangeFiles, HumanSummaryState } from '@howlness/protocol';
 import type { StageDef } from './stages.js';
 
 /**
- * The human summary of a change (Phase 4.6, from MAI Workstation's
+ * The human summary of a change (Phase 4.6, from the legacy tool's
  * `humanSummary.js` without the Figma part). A "Summary" action starts a
  * tagged session that writes `summary.md` in the change folder with the
  * builtin `openspec-human-summary` skill, so it shows next to the artifacts
- * and travels with the change (MAI kept it in its own state folder; here the
+ * and travels with the change (the legacy tool kept it in its own state folder; here the
  * folder is the store, and a summary a reviewer can open in the PR is the point).
  *
  * The prompt hands the agent a hash of what the summary is written from (the

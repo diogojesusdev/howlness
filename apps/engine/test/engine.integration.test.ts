@@ -1641,7 +1641,7 @@ describe('engine and chat flows (mock provider)', () => {
     expect((await subagentRow(silent.id))?.outcome ?? null).toBeNull();
   }, 240_000);
 
-  it('holds a Workspace Master to MAI\'s limits and tells it when the sessions it started or messaged finish', async () => {
+  it('holds a Workspace Master to the legacy tool\'s limits and tells it when the sessions it started or messaged finish', async () => {
     type Summary = { id: string; title: string; launchedBy?: string | null; messagedBy?: string | null; lastResult?: string | null; hasQuestions?: boolean; requestAt?: string | null };
     const sessions = async () => (await harness.api<{ sessions: Summary[] }>('GET', '/api/state')).sessions;
     const call = (tool: string, args: Record<string, unknown>) => `[call ${tool} ${JSON.stringify(args)}]`;

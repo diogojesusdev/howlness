@@ -18,14 +18,14 @@ export function nonceFor(runId: string): string {
 }
 
 /**
- * Makes text safe to show as howlness content: `howl-*` fences and `<howl-…>` tags (and the old `mai-` prefix),
+ * Makes text safe to show as howlness content: `howl-*` fences and `<howl-…>` tags,
  * `⟦…⟧` reference tokens and `howlness:` links stop matching the parsers (a zero-width space breaks the pattern and
  * leaves the text readable). Applied to everything untrusted, so a page or a file cannot make the app draw a button,
  * chip or action; anything new that starts with `howl-` is covered too.
  */
 export function defangMarkup(text: string): string {
   return String(text ?? '')
-    .replace(/\b(howl|mai)-(?=[a-z])/gi, `$1${ZERO_WIDTH}-`)
+    .replace(/\bhowl-(?=[a-z])/gi, `howl${ZERO_WIDTH}-`)
     .replace(/⟦/g, `⟦${ZERO_WIDTH}`)
     .replace(/⟧/g, `${ZERO_WIDTH}⟧`)
     .replace(/\bhowlness:/gi, (match) => `${match.slice(0, -1)}${ZERO_WIDTH}:`);

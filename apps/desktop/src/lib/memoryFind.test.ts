@@ -13,7 +13,7 @@ describe('the find over a memory list', () => {
 
   it('ignores case and matches a part of a word', () => {
     expect(filterNotes([note('Prefers tabs'), note('Uses spaces')], 'TAB').map((item) => item.id)).toEqual(['Prefers tabs']);
-    expect(filterGlossary([term('PPP', 'Profile and Price Planning')], 'plan').map((item) => item.term)).toEqual(['PPP']);
+    expect(filterGlossary([term('FMP', 'Feature Module Planning')], 'plan').map((item) => item.term)).toEqual(['FMP']);
   });
 
   it('needs every word of the query, in any of the fields', () => {
@@ -23,17 +23,17 @@ describe('the find over a memory list', () => {
   });
 
   it('matches the kind a note is filed under and who wrote it, as the row says it', () => {
-    const notes = [note('Short answers please', 'user', 'style'), note('Works on pricing', 'agent', 'background')];
+    const notes = [note('Short answers please', 'user', 'style'), note('Works on billing', 'agent', 'background')];
     expect(filterNotes(notes, 'style').map((item) => item.text)).toEqual(['Short answers please']);
     expect(filterNotes(notes, 'you').map((item) => item.text)).toEqual(['Short answers please']);
-    expect(filterNotes(notes, 'agent').map((item) => item.text)).toEqual(['Works on pricing']);
+    expect(filterNotes(notes, 'agent').map((item) => item.text)).toEqual(['Works on billing']);
   });
 
   it('matches a glossary term by its name, its meaning or one of its aliases', () => {
-    const entries = [term('RRP', 'Recommended retail price', ['list price']), term('EFP', 'Employee finance price')];
-    expect(filterGlossary(entries, 'rrp').map((item) => item.term)).toEqual(['RRP']);
-    expect(filterGlossary(entries, 'retail').map((item) => item.term)).toEqual(['RRP']);
-    expect(filterGlossary(entries, 'list price').map((item) => item.term)).toEqual(['RRP']);
+    const entries = [term('API', 'Application programming interface', ['programming interface']), term('CLI', 'Command line interface')];
+    expect(filterGlossary(entries, 'api').map((item) => item.term)).toEqual(['API']);
+    expect(filterGlossary(entries, 'application').map((item) => item.term)).toEqual(['API']);
+    expect(filterGlossary(entries, 'programming interface').map((item) => item.term)).toEqual(['API']);
     expect(filterGlossary(entries, 'nothing here')).toEqual([]);
   });
 

@@ -15,11 +15,11 @@ import type {
   StageNext,
   StepActivity,
 } from '@howlness/protocol';
-import { MAI_ARTIFACTS } from './parse.js';
+import { DEFAULT_ARTIFACTS } from './parse.js';
 
 /**
  * The stages of an OpenSpec change: which ones exist, when each can start,
- * which skill runs it and the prompt it starts with. Ported from MAI
+ * which skill runs it and the prompt it starts with. Ported from the legacy tool
  * Workstation's `public/js/openspecStages.js` (PBI, Jira, Figma, Java and
  * SonarQube specifics dropped). Pure: nothing here touches the disk or the
  * sessions; the runner and the routes feed it data.
@@ -197,7 +197,7 @@ export const extraStageMinStep = (stage: StageDef): number =>
   (stage.check ? 3 : stage.step === 'Propose' ? 1 : stage.step === 'Apply' ? 3 : 4);
 
 /**
- * A change as the stage rules see it. `step` follows MAI's fine-grained scale:
+ * A change as the stage rules see it. `step` follows the legacy tool's fine-grained scale:
  * -1 nothing written, 0 clarify, 1 proposal, 2 design (ready for Review),
  * 3 tasks (Apply), 4 tasks all done or verify written, 5 archived.
  */
@@ -210,11 +210,11 @@ export interface StageChange {
   review?: ReviewVerdict | null;
   reviewOverride?: boolean;
   files?: Array<{ id: string; present: boolean }>;
-  /** Artifact ids in schema order; absent = MAI's tdd-workflow order. */
+  /** Artifact ids in schema order; absent = the legacy tool's tdd-workflow order. */
   artifacts?: string[];
 }
 
-const schemaHas = (change: StageChange, id: string) => (change.artifacts ?? MAI_ARTIFACTS).includes(id);
+const schemaHas = (change: StageChange, id: string) => (change.artifacts ?? DEFAULT_ARTIFACTS).includes(id);
 const present = (change: StageChange, id: string) => !!change.files?.some((file) => file.id === id && file.present);
 
 /**
@@ -229,7 +229,7 @@ export function changeStep(input: {
   artifacts?: string[];
 }): number {
   if (input.archived) return 5;
-  const artifacts = input.artifacts ?? MAI_ARTIFACTS;
+  const artifacts = input.artifacts ?? DEFAULT_ARTIFACTS;
   const has = (id: string) => input.present.includes(id);
   const cut = artifacts.findIndex((id) => id === 'review' || id === 'tasks');
   const planning = cut < 0 ? artifacts : artifacts.slice(0, cut);

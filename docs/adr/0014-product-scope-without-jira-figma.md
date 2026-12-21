@@ -6,7 +6,7 @@
 
 ## Context
 
-howlness v1 ported the Workspace-tab capabilities of the earlier MAI harness, feature by feature (`PLAN.md` §11
+howlness v1 ported the Workspace-tab capabilities of the earlier the legacy tool harness, feature by feature (`PLAN.md` §11
 parity checklist, `GAP-ANALYSIS.md`). Scope had to be fixed so milestones could close: which capabilities are in
 1.0, which are permanently out, and which platforms ship first.
 

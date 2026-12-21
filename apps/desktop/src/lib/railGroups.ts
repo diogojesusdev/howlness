@@ -49,7 +49,7 @@ export interface RailGroup {
   archived?: SessionSummary[];
 }
 
-/** What a card in a group shows besides the session's own fields (MAI Workstation's session card). */
+/** What a card in a group shows besides the session's own fields (the legacy tool's session card). */
 export interface RailRowInfo {
   /** The name shown (default: the session's title). */
   title?: string;

@@ -4,13 +4,13 @@ import { stateKind } from './stages.js';
 
 /**
  * The text `openspec_status` returns: where a change stands, for an agent that
- * coordinates it (MAI Workstation's Workspace Master state digest, adapted: the
+ * coordinates it (the legacy tool's Workspace Master state digest, adapted: the
  * engine computes it on each call instead of writing state.md before a turn).
  * Pure: the bridge in tools.ts gathers the facts.
  */
 
 export const DIGEST_MAX = 6500;
-/** How much of the local environment's text the digest carries (MAI's LOCAL_ENV_DIGEST_MAX). */
+/** How much of the local environment's text the digest carries (the legacy tool's LOCAL_ENV_DIGEST_MAX). */
 const ENV_MAX = 1200;
 /** The code repos' status in the digest: PR, CI, comments and local work per repo. */
 const REPORT_MAX = 2200;

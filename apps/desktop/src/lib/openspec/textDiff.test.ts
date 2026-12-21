@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { collapseRows, lineDiff, numberRows, wordDiff } from './textDiff';
 
-// Ported from MAI Workstation test/specDelta.test.js (text diff part).
+// Ported from the legacy tool test/specDelta.test.js (text diff part).
 
 describe('wordDiff', () => {
   it('shows the changed words on both lines', () => {

@@ -340,7 +340,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   });
 
   it('reads the host and repo of a folder checkout from its origin without PRs, so a GHE repo passes the deploy route', async () => {
-    const aggregator = makeRepo(tempDir('ghe-app-'), '2026-01-01T00:00:00Z', 'https://github.atc.bmwgroup.net/org/aggregator.git');
+    const aggregator = makeRepo(tempDir('ghe-app-'), '2026-01-01T00:00:00Z', 'https://github.example.com/org/aggregator.git');
     try {
       git(aggregator, ['checkout', '-b', 'feat/harden-auth']);
       const target: RepoTarget = { kind: 'folder', path: aggregator };
@@ -348,7 +348,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
       pick([target]);
       // With PRs skipped the row still knows the GHE host and repo (it used to stay null, and deploy refused with 409).
       const resolved = await repos.resolve(storeScope, store, await ref(), { prs: false });
-      expect(resolved.repos[0]).toMatchObject({ name: 'aggregator', host: 'github.atc.bmwgroup.net', repo: 'org/aggregator', dir: aggregator, pr: null });
+      expect(resolved.repos[0]).toMatchObject({ name: 'aggregator', host: 'github.example.com', repo: 'org/aggregator', dir: aggregator, pr: null });
       const handlers = new Map<string, (request: { params: Record<string, string>; url: URL }) => Promise<unknown>>();
       const server = new Proxy({}, {
         get: (_target, method: string) => (route: string, handler: never) => {
@@ -371,7 +371,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
       const route = handlers.get('get /api/scopes/:id/openspec/changes/:change/repos/workflows')!;
       const answer = await route({ params: { id: storeScope.id, change: 'harden-auth' }, url: new URL('http://localhost/?name=aggregator') });
       // The workflows are read for the change's branch: the one the dispatch will run on.
-      expect(asked).toBe('github.atc.bmwgroup.net/org/aggregator@feat/harden-auth');
+      expect(asked).toBe('github.example.com/org/aggregator@feat/harden-auth');
       expect(answer).toEqual({ workflows, reason: null });
     } finally {
       fs.rmSync(aggregator, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -381,7 +381,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   it('reads the workflows and their inputs from the change\'s local checkout when there is one, without gh', async () => {
     const local = tempDir('local-workflow-repo-');
     try {
-      makeRepo(local, '2026-01-01T00:00:00Z', 'https://github.atc.bmwgroup.net/org/aggregator.git');
+      makeRepo(local, '2026-01-01T00:00:00Z', 'https://github.example.com/org/aggregator.git');
       fs.mkdirSync(path.join(local, '.github/workflows'), { recursive: true });
       fs.writeFileSync(path.join(local, '.github/workflows/deploy.yml'), [
         'name: Deploy',

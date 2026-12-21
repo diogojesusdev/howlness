@@ -19,9 +19,9 @@ describe('findInCodeRoots', () => {
     const api = path.join(tmp, 'api');
     write(path.join(ui, 'src/app/package-api.service.ts'));
     write(path.join(api, 'src/Main.java'));
-    const roots = [{ name: 'equipment-planning-ui', scopeId: 's1', dir: ui }, { name: 'aggregator', scopeId: 's2', dir: api }];
+    const roots = [{ name: 'widget-planning-ui', scopeId: 's1', dir: ui }, { name: 'aggregator', scopeId: 's2', dir: api }];
 
-    expect(findInCodeRoots(roots, 'equipment-planning-ui/src/app/package-api.service.ts')).toMatchObject({ scopeId: 's1', relative: 'src/app/package-api.service.ts' });
+    expect(findInCodeRoots(roots, 'widget-planning-ui/src/app/package-api.service.ts')).toMatchObject({ scopeId: 's1', relative: 'src/app/package-api.service.ts' });
     expect(findInCodeRoots(roots, 'src/Main.java')).toMatchObject({ scopeId: 's2', relative: 'src/Main.java' });
     expect(findInCodeRoots(roots, path.join(ui, 'src/app/package-api.service.ts'))).toMatchObject({ scopeId: 's1' });
     expect(findInCodeRoots(roots, 'package-api.service.ts')).toMatchObject({ scopeId: 's1', relative: 'src/app/package-api.service.ts' });

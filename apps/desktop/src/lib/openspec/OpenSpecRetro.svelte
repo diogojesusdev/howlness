@@ -5,7 +5,7 @@ import { ChangeWatch } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 
 /**
- * The Retro tab of an OpenSpec folder, MAI Workstation's Retro: the
+ * The Retro tab of an OpenSpec folder, the legacy tool's Retro: the
  * questions, decisions and corrections of the change the OpenSpec Overview
  * column shows, each with Copy as Markdown.
  */

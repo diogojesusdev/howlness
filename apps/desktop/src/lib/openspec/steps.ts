@@ -1,7 +1,7 @@
 import type { ChangeSummary, OpenSpecStep, StageAction } from '@howlness/protocol';
 
 /**
- * The step rail of a change after MAI Workstation's Stepper: Propose, Apply
+ * The step rail of a change after the legacy tool's Stepper: Propose, Apply
  * and Archive, each with its state, a short line (done, 96/97 tasks, ready
  * to archive…) and the other actions of its own step in a menu.
  */
@@ -29,9 +29,9 @@ export function stepSub(change: StepInput, index: number): string {
 }
 
 /**
- * The code checks have their own section (Checks), so the step menus leave them out, as MAI's `stepItems` does.
+ * The code checks have their own section (Checks), so the step menus leave them out, as the legacy tool's `stepItems` does.
  * `checks` adds the check stages the Checks strip lists beyond the built-in ones (custom stages). Local env and Feature
- * env stay in the Apply menu: MAI starts Local env from a button of its Code block, but howlness's Local env section
+ * env stay in the Apply menu: The legacy tool starts Local env from a button of its Code block, but howlness's Local env section
  * only shows once env.json exists, so the menu is the one place that can start them.
  */
 export const OWN_SECTIONS = ['E2E Validation', 'Code review', 'Code quality', 'SonarQube'];

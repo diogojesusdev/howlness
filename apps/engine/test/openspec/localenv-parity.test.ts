@@ -7,7 +7,7 @@ import { envGuidance, openspecGuidance, changeMasterInstruction } from '../../sr
 import { linkServicesStep, refreshClusterStep } from '../../src/features/openspec/remote-env.js';
 import { tempDir } from '../helpers/tmp.js';
 
-/** MAI's links guessed from the code, the legacy cluster-link check scripts and the K8s env session prompts. */
+/** The legacy tool's links guessed from the code, the legacy cluster-link check scripts and the K8s env session prompts. */
 
 let dir = '';
 let repoDir = '';
@@ -42,12 +42,12 @@ describe('scanReferences', () => {
   it('finds the first file that names a target and the first that names its localhost address', async () => {
     fs.mkdirSync(path.join(repoDir, 'src'));
     fs.mkdirSync(path.join(repoDir, 'node_modules'));
-    fs.writeFileSync(path.join(repoDir, 'src', 'api.ts'), "const base = 'http://dev.example/equipment-aggregator';\n");
+    fs.writeFileSync(path.join(repoDir, 'src', 'api.ts'), "const base = 'http://dev.example/widget-aggregator';\n");
     fs.writeFileSync(path.join(repoDir, '.env.local'), 'AGG=http://localhost:8081/api\n');
-    fs.writeFileSync(path.join(repoDir, 'node_modules', 'skip.js'), 'equipment-aggregator localhost:8081');
-    fs.writeFileSync(path.join(repoDir, 'logo.png'), 'equipment-aggregator');
+    fs.writeFileSync(path.join(repoDir, 'node_modules', 'skip.js'), 'widget-aggregator localhost:8081');
+    fs.writeFileSync(path.join(repoDir, 'logo.png'), 'widget-aggregator');
     const found = await scanReferences(repoDir, [
-      { key: 'agg', name: 'equipment aggregator', port: 8081 },
+      { key: 'agg', name: 'widget aggregator', port: 8081 },
       { key: 'other', name: 'billing', port: 9000 },
     ]);
     expect(found.agg!.mention).toMatch(/api\.ts$|\.env\.local$/);
@@ -244,7 +244,7 @@ describe('what agents are told about the environment', () => {
   });
 });
 
-describe('K8s env session prompts (MAI remoteEnv.js)', () => {
+describe('K8s env session prompts (the legacy tool remoteEnv.js)', () => {
   const context = { change: 'add-x', branch: 'feature/add-x', envFolder: '/env/add-x' };
   const link = { from: 'ft-ui', to: 'ft-api', type: 'configmap' as const, namespace: 'ns', configmap: 'ui-config', key: 'API', value: 'https://ft/api', unlinkValue: 'https://dev/api', restart: 'deployment/ft-ui' };
 

@@ -1,4 +1,4 @@
-/* howlness app shell on top of the mai-workstation theme. */
+/* howlness app shell on top of the base theme. */
 
 html, body, #app { height: 100%; }
 body { overflow: hidden; }

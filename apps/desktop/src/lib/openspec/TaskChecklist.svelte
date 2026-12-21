@@ -2,7 +2,7 @@
 import type { TaskList } from '@howlness/protocol';
 
 /**
- * The task progress of the change, MAI Workstation's TaskChecklist: a count
+ * The task progress of the change, the legacy tool's TaskChecklist: a count
  * and a bar, read-only (the agent ticks its own lines in tasks.md). Clicking
  * it opens tasks.md. `active` marks it while a session applies the change. Compact: a count and a thin bar, no outline, no percent.
  */

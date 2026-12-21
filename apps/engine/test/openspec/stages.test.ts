@@ -41,7 +41,7 @@ import {
   type StageChange,
 } from '../../src/features/openspec/stages.js';
 
-// Ported from MAI Workstation test/openspecStages.test.js. Dropped with the
+// Ported from the legacy stage tests. Dropped with the
 // features they tested: SonarQube, Local env, Figma, PBI variables and credits.
 
 const skill = (name: string, origin: SkillLike['origin'] = 'user', extra: Partial<SkillLike> = {}): SkillLike => ({ name, origin, ...extra });
@@ -58,7 +58,6 @@ describe('stage definitions', () => {
     const apply = stageByName('Apply')!;
     expect(apply.preset).toBeUndefined();
     expect(apply.task).toMatch(/`developer` agent with the task tool/);
-    expect(apply.task).not.toMatch(/mai-workstation/);
   });
 
   it('Code review starts on the code-reviewer preset; Code quality on the default one', () => {
@@ -93,7 +92,7 @@ describe('stage definitions', () => {
     expect(stepState({ step: 5, allDone: true }, 2)).toBe('done');
   });
 
-  it('Open PR is offered and runs on the bundled pr-description skill; no MAI-only stage survives', () => {
+  it('Open PR is offered and runs on the bundled pr-description skill; no legacy-only stage survives', () => {
     expect(stageByName('Open PR')?.hidden).toBeUndefined();
     expect(visibleStages().map((s) => s.name)).toContain('Open PR');
     // The folder's own PR skill wins; else the one howlness ships (a builtin is not a stage candidate by name).
@@ -111,7 +110,7 @@ describe('stage definitions', () => {
 });
 
 describe('changeStep (schema-aware)', () => {
-  it('follows MAI\'s scale on the tdd-workflow order', () => {
+  it('follows the default scale on the tdd-workflow order', () => {
     expect(changeStep({ present: [] })).toBe(-1);
     expect(changeStep({ present: ['clarify'] })).toBe(0);
     expect(changeStep({ present: ['clarify', 'proposal'] })).toBe(1);

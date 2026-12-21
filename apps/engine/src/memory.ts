@@ -7,14 +7,14 @@ import { writeFileAtomic } from './store.js';
 import type { MemoryBridge } from './pi/tools.js';
 
 /**
- * The agent memory of a repo or folder (Phase 5.1, port of MAI Workstation's
+ * The agent memory of a repo or folder (Phase 5.1, port of the legacy tool's
  * `src/memory.js`, `memoryNote.js` and the memory tools of `askServer.js`): a
  * small list of compact notes (setup facts, user preferences, conventions)
  * that the sessions of that folder keep with `memory_save`, `memory_update`,
  * `memory_delete` and `memory_list`, that every session of the folder is shown
  * when it opens, and that the user reads and edits in the scope's Memory tab.
  *
- * MAI kept one memory for the whole workspace; howlness keeps one per scope
+ * The legacy tool kept one memory for the whole workspace; howlness keeps one per scope
  * (`<dataDir>/memory/<scopeId>.json`), because two folders are usually two
  * products. Every folder has one, OpenSpec store or not. It works like a cache:
  *   - at most MAX_MEMORIES notes; saving into a full memory removes the oldest
@@ -27,7 +27,7 @@ import type { MemoryBridge } from './pi/tools.js';
 export const MEMORY_PRIORITIES: MemoryPriority[] = ['low', 'normal', 'high'];
 export const MAX_MEMORIES = 40;
 export const MAX_MEMORY_TEXT = 400;
-/** Writes one turn of one session may make (MAI's MAX_TURN_MEMORY_WRITES). */
+/** Writes one turn of one session may make (the legacy tool's MAX_TURN_MEMORY_WRITES). */
 export const MAX_TURN_MEMORY_WRITES = 12;
 export const TOO_MANY_MEMORY_WRITES = `You already changed memory ${MAX_TURN_MEMORY_WRITES} times in this turn. Stop here and continue your task; save the rest in a later turn if it still matters.`;
 

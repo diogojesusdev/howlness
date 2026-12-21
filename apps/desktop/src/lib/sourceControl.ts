@@ -4,7 +4,7 @@ import { pickedChange } from './openspec/changePick';
 import { codeRepoName, repoBaseName, shortRepoNames } from './openspec/repoGroups';
 
 /**
- * The pure rules of the Source control tab, ported from MAI Workstation
+ * The pure rules of the Source control tab, ported from the legacy tool
  * (`public/js/sourceControl.js`, `src/reviewComments.js`): what to do next in a
  * checkout, the rewrite-the-PR-description request, and the prompts that hand
  * review comments to a session. Kept free of Svelte so they are unit-tested.

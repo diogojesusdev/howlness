@@ -18,19 +18,19 @@ describe('source control header names', () => {
   it('shortens the change targets together without replacing their checkout names or keys', () => {
     const checkout = repo({ path: 'C:/wt/feature', repo: null });
     const folders = sourceColumns('store', [repo({ repo: 'owner/spec-store', sessionId: null })], [
-      { name: 'Remote alias', remoteRepo: 'owner/equipment-planning-ui', self: false, scopeId: 'ui', dir: null, note: null, repo: null, pr: pr() },
-      { name: 'C:\\repos\\equipment-planning-api\\', remoteRepo: null, self: false, scopeId: null, dir: checkout.path, note: null, repo: checkout, pr: null },
+      { name: 'Remote alias', remoteRepo: 'owner/widget-planning-ui', self: false, scopeId: 'ui', dir: null, note: null, repo: null, pr: pr() },
+      { name: 'C:\\repos\\widget-planning-api\\', remoteRepo: null, self: false, scopeId: null, dir: checkout.path, note: null, repo: checkout, pr: null },
     ]);
     expect(folders.map(({ displayName }) => displayName)).toEqual(['spec-store · specs', 'ui', 'api']);
-    expect(folders[1]).toMatchObject({ key: 'change:Remote alias', name: 'Remote alias', scopeId: 'ui', remoteRepo: 'owner/equipment-planning-ui', pr: pr() });
+    expect(folders[1]).toMatchObject({ key: 'change:Remote alias', name: 'Remote alias', scopeId: 'ui', remoteRepo: 'owner/widget-planning-ui', pr: pr() });
     expect(folders[2]).toMatchObject({ scopeId: 'store', checkout: 'dir:C:/wt/feature', repo: checkout });
   });
 
   it('keeps branch qualifiers when showing multiple checkouts outside a change', () => {
-    const first = repo({ repo: 'owner/equipment-planning-ui', branch: 'main' });
+    const first = repo({ repo: 'owner/widget-planning-ui', branch: 'main' });
     const second = repo({ repo: null, path: 'C:\\wt\\local-project\\', branch: 'feat/scm' });
     expect(sourceColumns('scope', [first, second], null).map(({ displayName }) => displayName))
-      .toEqual(['equipment-planning-ui · main', 'local-project · feat/scm']);
+      .toEqual(['widget-planning-ui · main', 'local-project · feat/scm']);
   });
 
   it('keeps the archived change\'s repo columns when no change is open', () => {
@@ -45,11 +45,11 @@ describe('source control header names', () => {
     expect(sourceChangeId('shown-change', null, [], archived)).toBe('shown-change');
     expect(sourceChangeId(null, 'earlier', [change('open')], archived)).toBe('open');
     const columns = sourceColumns('store', [repo({ repo: 'owner/spec-store', sessionId: null })], [
-      { name: 'equipment-aggregator', remoteRepo: 'owner/equipment-aggregator', self: false, scopeId: 'agg', dir: null, note: null, repo: null, pr: null },
-      { name: 'equipment-planning-ui', remoteRepo: 'owner/equipment-planning-ui', self: false, scopeId: 'ui', dir: null, note: null, repo: null, pr: null },
+      { name: 'widget-aggregator', remoteRepo: 'owner/widget-aggregator', self: false, scopeId: 'agg', dir: null, note: null, repo: null, pr: null },
+      { name: 'widget-planning-ui', remoteRepo: 'owner/widget-planning-ui', self: false, scopeId: 'ui', dir: null, note: null, repo: null, pr: null },
     ]);
-    expect(columns.map((column) => column.key)).toEqual(['specs', 'change:equipment-aggregator', 'change:equipment-planning-ui']);
-    expect(columns.slice(1).map((column) => column.remoteRepo)).toEqual(['owner/equipment-aggregator', 'owner/equipment-planning-ui']);
+    expect(columns.map((column) => column.key)).toEqual(['specs', 'change:widget-aggregator', 'change:widget-planning-ui']);
+    expect(columns.slice(1).map((column) => column.remoteRepo)).toEqual(['owner/widget-aggregator', 'owner/widget-planning-ui']);
   });
 });
 

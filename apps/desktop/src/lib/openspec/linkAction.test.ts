@@ -11,12 +11,12 @@ const file = (over: Partial<LocalEnvLink> = {}): LocalEnvLink => ({
 
 const cluster = (over: Partial<LocalEnvLink> = {}): LocalEnvLink => ({
   ...file(),
-  type: 'configmap', file: null, namespace: 'equipment-feature-branch', configmap: 'ui-endpoints-ft-42',
+  type: 'configmap', file: null, namespace: 'widget-feature-branch', configmap: 'ui-endpoints-ft-42',
   detail: 'Linked in the cluster',
   cluster: {
     approval: 'rev-1', blocked: null, result: null,
     target: {
-      context: 'feature-price-dev', namespace: 'equipment-feature-branch', configmap: 'ui-endpoints-ft-42',
+      context: 'feature-demo-dev', namespace: 'widget-feature-branch', configmap: 'ui-endpoints-ft-42',
       key: 'API_URL', deployment: 'ui-deployment-ft-42', value: 'https://api-ft-42.test', unlinkValue: 'https://api-dev.test',
     },
   },
@@ -26,7 +26,7 @@ const cluster = (over: Partial<LocalEnvLink> = {}): LocalEnvLink => ({
 describe('what pressing Unlink does', () => {
   it('names the value a cluster link writes back and the restart it causes', () => {
     expect(unlinkSentence(cluster())).toBe(
-      'Sets equipment-feature-branch/ui-endpoints-ft-42 key API_URL back to http://localhost:8080 and restarts deployment ui-deployment-ft-42.',
+      'Sets widget-feature-branch/ui-endpoints-ft-42 key API_URL back to http://localhost:8080 and restarts deployment ui-deployment-ft-42.',
     );
   });
 
@@ -66,7 +66,7 @@ describe('the drafted link prompt', () => {
     expect(prompt).toContain('- Key: API_URL');
     expect(prompt).toContain('- Link value: http://localhost:8081');
     expect(prompt).toContain('- Unlink value: http://localhost:8080');
-    expect(prompt).toContain('- Cluster target: equipment-feature-branch/ui-endpoints-ft-42 key API_URL, deployment ui-deployment-ft-42');
+    expect(prompt).toContain('- Cluster target: widget-feature-branch/ui-endpoints-ft-42 key API_URL, deployment ui-deployment-ft-42');
     expect(prompt).toContain('Do not change anything in the cluster');
     expect(prompt).toContain('Change env.json only');
   });

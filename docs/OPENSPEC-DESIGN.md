@@ -2,8 +2,8 @@
 
 Status: **draft** (2026-12-08) · companion: [OPENSPEC-PLAN.md](OPENSPEC-PLAN.md) (phased implementation plan)
 
-Bring MAI Workstation's OpenSpec workspace into howlness, so that **any repo or folder that is an OpenSpec store
-lights up OpenSpec features automatically**. Removing the workspace from MAI Workstation is future work and is not
+Bring the legacy tool's OpenSpec workspace into howlness, so that **any repo or folder that is an OpenSpec store
+lights up OpenSpec features automatically**. Removing the workspace from the legacy tool is future work and is not
 part of this design; the design only has to make that removal possible.
 
 ---
@@ -23,7 +23,7 @@ Jira and Figma stay non-goals. Everything in this design works without them.
 
 ## 2. What exists today
 
-### 2.1 MAI Workstation (source of the port)
+### 2.1 The legacy tool (source of the port)
 
 The OpenSpec workspace is roughly 5–6k LOC of OpenSpec-specific code, spread over:
 
@@ -64,7 +64,7 @@ Everything the feature needs already has a seam:
 - A project is an OpenSpec root when it has `openspec/` (with `config.yaml`, `changes/`, `specs/`).
 - A **store** — a standalone planning repo — additionally has `.openspec-store/store.yaml` (`version`, `id`).
 - `openspec/config.yaml` names the workflow **schema**; custom schemas live in `openspec/schemas/<name>/schema.yaml`
-  and declare the artifacts (`id`, `generates`, order). MAI's hard-coded artifact list
+  and declare the artifacts (`id`, `generates`, order). The legacy tool's hard-coded artifact list
   (`clarify, proposal, design, test-plan, tasks, review, verify`) is one such schema (`tdd-workflow`).
 - Machine-readable commands: `list --json [--specs|--all]`, `status --all --json`, `show <item> --json`,
   `validate [--all] --json`, `archive <change> --json -y`, `doctor --json`, `context --json`,
@@ -76,13 +76,13 @@ Everything the feature needs already has a seam:
 
 ## 3. The model change: PBI-centric → folder-centric
 
-MAI's workspace is keyed by a **Jira PBI**. A change is found by scanning the PBI's **pull requests** for files
+The legacy tool's workspace is keyed by a **Jira PBI**. A change is found by scanning the PBI's **pull requests** for files
 under `openspec/changes/<pbi>/`. The specs live in a separate `*-specs` repo, and the code lives in per-PBI
 worktrees of the code repos.
 
 howlness is keyed by **scope** (a folder or repo). The new model:
 
-| MAI concept | howlness concept |
+| The legacy tool concept | howlness concept |
 |---|---|
 | PBI (Jira key) | **Change** (`openspec/changes/<id>/`); an issue key is optional metadata read from `clarify.md`/`proposal.md` |
 | Specs repo found by name `*-specs` | **Scope whose folder is an OpenSpec root** (detected, no naming rule) |
@@ -90,7 +90,7 @@ howlness is keyed by **scope** (a folder or repo). The new model:
 | PBI workspace page | **OpenSpec tab** of the scope, with a change detail view |
 | Copilot CLI session tagged with PBI + stage | howlness **session tagged with `{ change, stage }`** |
 | `run_stage` on the ask server | **`openspec_run_stage`** PI custom tool |
-| `mai-workstation:developer` / `code-reviewer` agents | Builtin **`developer`** / **`code-reviewer`** presets (already ported) |
+| `legacy-workstation:developer` / `code-reviewer` agents | Builtin **`developer`** / **`code-reviewer`** presets (already ported) |
 | Copilot model picks (Opus/Sonnet) per stage | **Per-stage preset/model/thinking** defaults in settings |
 | Jira auto-propose | **"New change"** button (and Workspace Master), user-written description |
 
@@ -148,7 +148,7 @@ apps/engine/src/features/openspec/
   runner.ts       start a stage: compose prompt, choose preset/model/skill, create the tagged session
   tools.ts        openspec_status, openspec_run_stage (Phase 3)
   prompt.ts       OPENSPEC_GUIDANCE appended to tagged sessions; Workspace Master instruction
-apps/engine/test/openspec/…   ported MAI tests + fixture store
+apps/engine/test/openspec/…   ported the legacy tool tests + fixture store
 
 apps/desktop/src/lib/openspec/
   openspec.svelte.ts   client state for the active scope (changes, selected change, WS refresh)
@@ -190,7 +190,7 @@ export interface OpenSpecInfo {
 export interface Scope { /* … */ openspec?: OpenSpecInfo | null }
 ```
 
-**Scope of detection in v1:** only the scope root (that is how the CLI and MAI work). A monorepo with
+**Scope of detection in v1:** only the scope root (that is how the CLI and the legacy tool work). A monorepo with
 `openspec/` in a subfolder is out of scope until there is a real case. For repo scopes, detection runs on the app
 clone; worktree sessions see the same files on their branch.
 
@@ -224,14 +224,14 @@ against the `tdd-store` fixture (machine paths replaced by `<ROOT>`/`<INSTALL>`)
 
 ### 4.3 Reading changes: files first, CLI second
 
-The parsers are fast, offline and already tested in MAI, so **the files are the source of truth for the UI**:
+The parsers are fast, offline and already tested in the legacy tool, so **the files are the source of truth for the UI**:
 
 - `changes/` (excluding `archive/`) → active changes; `changes/archive/YYYY-MM-DD-<id>/` → archived.
 - Per change: present artifacts (from the schema's `generates` list), `tasks.md` items, `review.md` verdict,
   delta specs under `specs/**/spec.md` paired with `openspec/specs/<capability>/spec.md`.
 - Title: the first `#` heading of `proposal.md` (fallback: the change id).
 
-**Schema-aware progress.** MAI's `summarize` hard-codes the artifact order. `schema.ts` reads the artifact
+**Schema-aware progress.** The legacy tool's `summarize` hard-codes the artifact order. `schema.ts` reads the artifact
 order from `schema.yaml`. A built-in fallback covers the default OpenSpec schema (`proposal`, `specs`, `design`,
 `tasks`). The **step bar stays Propose → Apply → Archive**: every artifact before `tasks` is Propose; `tasks`,
 `verify` and ticked tasks are Apply; archived is Archive. The review gate (§4.5) only applies when the schema has a
@@ -283,7 +283,7 @@ tagged session starts, stops, asks or is archived (2.9). The rail's session row 
 
 ### 4.5 Stages
 
-Ported from `openspecStages.js`, with the PBI/Jira/MAI-specific parts removed:
+Ported from `openspecStages.js`, with the PBI/Jira/legacy-specific parts removed:
 
 | Step | Run actions | Extras | Port notes |
 |---|---|---|---|
@@ -296,23 +296,23 @@ Kept as pure, unit-tested functions: `reviewGate`, `actionEnabled`, `actionClash
 `composeFollowUpPrompt`, `resolveStageSkill`.
 
 **Stage templates are data.** Each stage is `{ name, step, words, own, preset?, task, context }`. Users can edit
-the prompt template and the skill per stage per scope (MAI's `StagePrompts`), and **add custom stages** in
-settings. MAI's SonarQube and Local env stages become importable custom stages instead of built-ins. They encode
+the prompt template and the skill per stage per scope (the legacy tool's `StagePrompts`), and **add custom stages** in
+settings. The legacy tool's SonarQube and Local env stages become importable custom stages instead of built-ins. They encode
 one team's setup (a local SonarQube container, Java/Angular conventions), which does not belong in a general harness.
 
 **Template variables** (`{change}`, `{change title}`, `{tasks left}`, `{skill}`, `{branch}`, `{target repos}`,
-`{store}`) replace MAI's `{pbi}`, `{pbi title}`, `{pr repos}`, `{code repos}`, `{review folder}`, `{env folder}`.
+`{store}`) replace the legacy tool's `{pbi}`, `{pbi title}`, `{pr repos}`, `{code repos}`, `{review folder}`, `{env folder}`.
 
 **Skill resolution** uses `listSkills(scope.path)`. The order is: the saved choice, a name containing the stage
 word (OpenSpec ones first), then OpenSpec's own name (`openspec-propose`, `openspec-apply-change`, …).
 `source === 'project'` maps to howlness's `origin: 'project'`.
 
-**Model/preset defaults per stage** are settings, not hard-coded model ids. MAI's rule was "strongest model, high
+**Model/preset defaults per stage** are settings, not hard-coded model ids. The legacy tool's rule was "strongest model, high
 effort, long context for Propose, Review and Code review". It becomes `openspec.stageDefaults`:
 `{ strong: { model, thinking }, normal: { model, thinking } }`. The strong tier is used for those three stages.
 
 *As built (Phase 2):*
-- `stages.ts` keeps MAI's fine-grained step for the rules (`changeStep`: -1 nothing, 0 clarify, 1 proposal, 2 design,
+- `stages.ts` keeps the legacy tool's fine-grained step for the rules (`changeStep`: -1 nothing, 0 clarify, 1 proposal, 2 design,
   3 tasks, 4 tasks done or verify, 5 archived), computed from the files and the schema: the "design" point is
   `design` when the schema has one, else the last artifact before the review/tasks. Schema differences: the review
   gate only exists when the schema has `review`; Archive waits for `verify.md` when the schema has `verify`, else for
@@ -325,7 +325,7 @@ effort, long context for Propose, Review and Code review". It becomes `openspec.
   model means "the session default". A tier model the current backend does not know falls back to that backend's
   default (the existing `create()` behaviour), so OpenRouter and Copilot ids can both be set without breaking the other.
 - The skill is forced on the session (`skills: [resolved]`), so the prompt's first line says "Work on change …"
-  rather than naming the skill twice (MAI's `picked`).
+  rather than naming the skill twice (the legacy tool's `picked`).
 - `ChangeDetail` is the file layer (`ChangeFiles`, from `changes.ts`) plus the stage layer added by `runner.ts`
   (`actions`, `next`, `sessions`, `activity`, `reviewGate`, `reviewOverride`). A session with an open question
   counts as `needs` for the activity dots and buttons.
@@ -339,15 +339,15 @@ effort, long context for Propose, Review and Code review". It becomes `openspec.
 
 ### 4.6 Orchestration
 
-howlness already ported MAI's *Harness* Workspace Master (`Workspace Master` preset; `start_session`, `message_session`,
+howlness already ported the legacy tool's *Harness* Workspace Master (`Workspace Master` preset; `start_session`, `message_session`,
 `rename_session`, `archive_sessions`, `list_sessions`, `link_sessions`). The OpenSpec Workspace Master adds:
 
 - **`openspec_status`** (read-only): a digest of one change or all changes. It covers step, label, tasks done/total,
-  review verdict and gate, stage sessions with state, and the next action. It replaces MAI's `state.md`.
+  review verdict and gate, stage sessions with state, and the next action. It replaces the legacy tool's `state.md`.
 - **`openspec_run_stage`** `{ change, stage, notes }`: refuses with `coordinationGate` text, creates the tagged
   session with `launchedBy`, one per turn.
 - **Per-change Workspace Master:** a button in the change detail starts an `Workspace Master` session tagged
-  `{ change, stage: null }`. Its prompt is MAI's `workspaceMasterInstruction`, adapted to the howlness tool names.
+  `{ change, stage: null }`. Its prompt is the legacy tool's `workspaceMasterInstruction`, adapted to the howlness tool names.
 
 The tools are exposed through an optional `ToolHost.openspec` bridge. It is set only when the session's scope is
 an OpenSpec root. Presets can list the tools by name, so the names are
@@ -370,13 +370,13 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   `coordinationGate` (Update change may follow the design, which the button does not allow) plus the same clash rule
   as the buttons; the 409 text comes back as `Not started: …`. One stage per turn is tracked from the hub's
   `run.start`/`run.end` (a `TurnTracker`), claimed before the start is awaited because PI runs the tool calls of
-  one message in parallel (a refused call frees the turn again); MAI's "3 sessions per coordination" limit was not
+  one message in parallel (a refused call frees the turn again); the legacy tool's "3 sessions per coordination" limit was not
   ported: one per turn already makes the Workspace Master report between stages. The session is identified by its
   stage, change and session ID, not an individual title.
 - **Digest** (`digest.ts`): computed on each call (no `state.md`): step and label, tasks, review line and gate,
   "Apply anyway", artifacts present, Next, stages running / startable / waiting with reasons, the code checks with
   fresh/out-of-date times, open tasks, and the change's sessions (stage, name, state, "this is you", "started by
-  you"). Capped at 6.5 kB by listing fewer sessions, as MAI did. MAI's decisions/corrections lines wait for 4.5.
+  you"). Capped at 6.5 kB by listing fewer sessions, as the legacy tool did. The legacy tool's decisions/corrections lines wait for 4.5.
 - **Per-change Workspace Master:** `POST /changes/:change/workspace-master` returns `{ session, created }`, reusing the
   change's Change Master (it is never deleted or archived; ADR-0023), else creating an idle `Workspace Master`-preset session
   tagged `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`workspaceMasterInstruction` in
@@ -468,9 +468,9 @@ default templates, the template variables and the skills that can run a stage. Q
 > validation, settings and memory. `OpenSpecTab`, `ChangeList` and `ChangeDetail` are gone. The rest of this section
 > describes the original two-place design.
 >
-> **Superseded again (10 December 2026, user-directed: 1:1 with MAI Workstation 53c35e9):** the tabbed panel became
-> MAI's **Change progress** column (`ChangeProgressColumn.svelte`), always visible between the session rail and the
-> chat, with no sub-tabs. Later the same day it was renamed **OpenSpec progress** and moved to the right of the chat. Top to bottom, as MAI's: change picker and title with cost, the step rail (each step with
+> **Superseded again (10 December 2026, user-directed: 1:1 with the legacy tool 53c35e9):** the tabbed panel became
+> The legacy tool's **Change progress** column (`ChangeProgressColumn.svelte`), always visible between the session rail and the
+> chat, with no sub-tabs. Later the same day it was renamed **OpenSpec progress** and moved to the right of the chat. Top to bottom, as the legacy tool's: change picker and title with cost, the step rail (each step with
 > a 💬 bubble on Propose only, when the change's Clarify artifact has complete Q&A pairs; it opens `QuestionLog`
 > in place of the chat), Next, the
 > **Code** row (repos with VS Code/folder buttons, Prepare and add/remove of the change's picks, local and feature env, code reviews, PR comments),
@@ -554,7 +554,7 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   groups are the active changes (newest first; up to five without sessions still show, so their Workspace Master card
   can start one), then changes that only have sessions (archived, "not active"), then **Other** for untagged
   sessions. Each header shows the change, its step label and task progress, and a running/needs dot; the
-  Workspace Master card is MAI's (4.16): "Whole change" and what it does ("Orchestrating… Code review"), or "Not started". The change list comes
+  Workspace Master card is the legacy tool's (4.16): "Whole change" and what it does ("Orchestrating… Code review"), or "Not started". The change list comes
   from the overview route, refreshed on `openspec.changed`.
 - **Panel (3.7):** after `ChangeProgress` the panel shows the Checks strip (the Workspace Master button that sat here
   moved to the rail's card, 4.16); the OpenSpec tab's change detail keeps its Workspace Master button and gets the strip too.
@@ -566,7 +566,7 @@ than the plan listed: `ScopePage.svelte` mounts the panel next to the chat when 
   which the check reader shows beside the change (Code review's reader lists the per-repo files and never `e2e.md`). When a folder has both, the strip offers one merged check, **Code Review** (`MERGED_CHECK`),
   that runs Code quality and then the Code review stage as one operation; it was called "Code review & quality" before,
   and `canonicalCheckName` still maps that name (saved check orders, older windows) to the new one. Its name differs
-  from the Code review stage by a capital letter only, so match stage names exactly, never case-insensitively, where the merged check can appear. `actionRunState(name, last, codeChanges)` is MAI's: `never` / `fresh` / `stale`
+  from the Code review stage by a capital letter only, so match stage names exactly, never case-insensitively, where the merged check can appear. `actionRunState(name, last, codeChanges)` is the legacy tool's: `never` / `fresh` / `stale`
   (with `changedAt` and the places that changed) with `CHANGE_SLACK_MS = 5000`. The "last run" is the newest
   *finished* session of the stage (not running, not waiting on the user), archived ones included: archiving a
   finished review does not undo it. It is timed by `SessionSummary.lastTurnEndedAt`, a generic field the core now
@@ -628,10 +628,10 @@ pieces for deeper browsing (a `log` tab, the version tag, the custom-stage edito
   (`target: 'scope' | 'library'`; an export `{ howlness: 'openspec-stages', version: 1, stages }`, a bare list or one
   stage); the settings payload adds `library` and `examples`. Export is client-side (Copy as JSON) because a
   download link is not reliable in WebView2.
-- **Examples:** `EXAMPLE_STAGES` = MAI's SonarQube (check, 📡) and Local env (🧪), generalised: `{code repos}`/
-  `{pr repos}` → `{target repos}`, `{pbi}` dropped, MAI's container/volume/token names → `sonarqube-howlness`,
+- **Examples:** `EXAMPLE_STAGES` = the legacy tool's SonarQube (check, 📡) and Local env (🧪), generalised: `{code repos}`/
+  `{pr repos}` → `{target repos}`, `{pbi}` dropped, the legacy tool's container/volume/token names → `sonarqube-howlness`,
   `howlness-sonarqube-data`, `howlness-{change}-…`, INT/DEV/PROD → "shared test or development resources" /
-  "production", MAI's remote services and ConfigMap links dropped from env.json (Phase 5.2 decides those). They are
+  "production", the legacy tool's remote services and ConfigMap links dropped from env.json (Phase 5.2 decides those). They are
   imported into the folder from Settings ("SonarQube example"), never active by default. **5.4** can ship them (and
   Code quality variants) by adding entries to the library or by passing more `extras` to `mergeStages`.
 
@@ -644,32 +644,32 @@ pieces for deeper browsing (a `log` tab, the version tag, the custom-stage edito
   category?, noticed_by?, files?, change? }` are PI tools on the `OpenSpecBridge` (optional `recordDecision` /
   `recordCorrection`), for every session in an OpenSpec root, `INTERNAL_TOOLS` in `policy.ts` and `CUSTOM_TOOLS` in
   `agents.ts`. They write `<dataDir>/openspec/log/<scopeId>.json` (never the store) and publish `openspec.changed`.
-- **Deviation from MAI:** MAI's `record_decision` required the `Q-…` ref shown in the answer message; howlness's
+- **Deviation from the legacy tool:** The legacy tool's `record_decision` required the `Q-…` ref shown in the answer message; howlness's
   answer text does not carry the ref and changing it would be a core edit. So `question` may be the ref, the
   question's text (exact, then substring), or omitted (the session's newest answered question); with no match the
-  decision stands on its own (listed as its own row). MAI's `noticed_by: copilot` became `agent` (`copilot` is still
-  accepted). MAI's `delegated` ("Copilot decided") has no howlness equivalent and was not ported.
+  decision stands on its own (listed as its own row). The legacy tool's `noticed_by: copilot` became `agent` (`copilot` is still
+  accepted). The legacy tool's `delegated` ("Copilot decided") has no howlness equivalent and was not ported.
 - Grouping: by the step of the session's stage (custom stages included); a session of no stage (the Workspace Master)
   counts for the change's current step. `GET /changes/:change/log` → `ChangeLog` with per-step `markdown`
   (`questionsMarkdown`) and `correctionsMarkdown` (`CORRECTION_CATEGORY_LABELS`). The `openspec_status` digest and
   the Workspace Master's child reports now carry "Questions and decisions" and "Corrections" lines (deferred in Phase 3).
 
 **4.6 Human summary.** A `Summary` stage (`summary.ts`, step Propose, extra, 📝, needs the proposal) runs the new
-builtin skill `openspec-human-summary` (MAI's, Figma removed; text in `builtin.ts`, since core cannot import the
+builtin skill `openspec-human-summary` (the legacy tool's, Figma removed; text in `builtin.ts`, since core cannot import the
 feature). The action reads **Generate Human Summary** (`stageActionLabel` in the desktop's `stageStyle.ts`) and is
 drawn with the app's `sparkles` icon instead of the emoji, while the stored stage name stays `Summary` for the tags,
 saved skill/template choices and settings; opening it puts its prompt in the draft composer with the skill its preview
 resolved pre-selected (the picker then shows what the session runs with, not `auto`, and the send passes it on).
-**Deviation:** MAI wrote it with a one-shot model call into its own state folder; howlness starts a normal tagged
+**Deviation:** The legacy tool wrote it with a one-shot model call into its own state folder; howlness starts a normal tagged
 session (so it is visible, steerable and costed) that writes `openspec/changes/<id>/summary.md`, next to the
-artifacts and in git (reviewers see it in the PR). Staleness is MAI's source hash: the prompt carries
+artifacts and in git (reviewers see it in the PR). Staleness is the legacy tool's source hash: the prompt carries
 `{summary sources}` (sha1 of the change's .md/.yaml files except the summary, plus the main specs its deltas change,
 line endings ignored) and asks the agent to end the file with `<!-- sources: <hash> -->`; `ChangeDetail.humanSummary`
 says `exists`/`stale` (a missing marker counts as stale). The panel shows a `summary` chip (amber "out of date").
 
 **4.7 Cost per step.** `creditsByStep` on `costUsd` (`cost.ts`); a session counts for its stage's step, the
 Workspace Master for `other`, and **subagents count for their tagged ancestor** (Apply's `developer` subagents are most of
-the spend; MAI's credits were per Copilot session). Archived sessions count. `ChangeDetail.cost`; the step bar shows
+the spend; the legacy tool's credits were per Copilot session). Archived sessions count. `ChangeDetail.cost`; the step bar shows
 each step's cost and the panel title the total.
 
 **4.8 Store/CLI versions** (`versions.ts`, port of `openspecCli.js`). `GET /versions` is local only: the CLI probe and
@@ -705,7 +705,7 @@ templates; the custom-stage editor's "Open file" in WebView2.
 
 ### 4.11 Target repos, Open PR and staleness per repo (as built, Phase 4.1-4.3)
 
-**Which repos — per change (redone 14 December 2026, user-directed; the workspace-wide list went the same day).** The MAI
+**Which repos — per change (redone 14 December 2026, user-directed; the workspace-wide list went the same day).** The legacy tool
 port guessed the repos from the planning files (`proposal.md`'s "Affected repos" section, `ROUTING.md`, `REPOS.md`), and
 the same store could give a different answer on a different day. That is gone: a change's repos are stored and read
 back. There is no workspace-level list and no **Code repos** tab; a change starts with none.
@@ -754,13 +754,13 @@ back. There is no workspace-level list and no **Code repos** tab; a change start
   marks the same PRs and lists them first.
 
 **Which branch:** `clarify.md`'s `Branch:` line (also `**Branch:**`, or a `## Branch` heading), validated
-(MAI's `validBranchName`), else `feat/<change>`.
+(the legacy tool's `validBranchName`), else `feat/<change>`.
 
 **Worktrees:** `<dataDir>/worktrees/<scopeId>/openspec-<change>` (the core's `ScopeStore.worktreePath`), on the
 change's branch: the local branch, else a tracking branch of `origin/<branch>`, else a new branch from the default
 branch (`origin/<default>` when it exists). A checkout of the repo that already has the branch (the user's own
 folder, or another worktree) is used instead of adding one. Never switches the branch of an existing checkout;
-serialized per repo; idempotent. Repo scopes are cloned through `ScopeStore.ensureCwd`. MAI's "branch must contain
+serialized per repo; idempotent. Repo scopes are cloned through `ScopeStore.ensureCwd`. The legacy tool's "branch must contain
 the PBI key" rule was dropped (there is no PBI). Worktrees are not removed by howlness yet (Archive leaves them; a
 later cleanup can use `removeWorktree`).
 
@@ -825,34 +825,34 @@ New code is in new files (engine: `memory.ts`, `shipped.ts`, `parityRoutes.ts`, 
 `MemorySection`, `ShippedStages`, `needs.ts`, `parity.ts`, `parity.css`, `lib/notifyText.ts`); everything shows in the
 **Sessions-tab panel** first (user-directed), Settings in the OpenSpec tab gets the shipped-stage toggles too.
 
-**5.1 Memory** (port of MAI's `src/memory.js`, `memoryNote.js` and the memory tools of `askServer.js`).
+**5.1 Memory** (port of the legacy tool's `src/memory.js`, `memoryNote.js` and the memory tools of `askServer.js`).
 - **Scope:** one memory per folder or repo, `<dataDir>/memory/<scopeId>.json`, removed with the scope.
-  MAI had one memory for its whole workspace; two howlness folders are usually two products. It began as one memory
+  The legacy tool had one memory for its whole workspace; two howlness folders are usually two products. It began as one memory
   per OpenSpec folder (`<dataDir>/openspec/memory/`) and was later generalized — see §4.17.
 - **Who sees it:** every session of the scope gets `<agent_memory>` (the rules and the notes, highest priority first)
   through `addPromptContributor` when it opens, and the four tools through `addToolHostContributor`. This is universal:
   a plain folder, an OpenSpec folder, a tagged session and an untagged one all get it — a session with no repo or folder
-  included, because it runs in the app's own private folder, which is a scope like any other. MAI re-sent the list before
+  included, because it runs in the app's own private folder, which is a scope like any other. The legacy tool re-sent the list before
   every message; here it is the list when the session opened, and the text says
   `memory_list` shows it now. Copilot CLI sessions (no howlness tools yet, §4.6) get the list read-only with a pointer
   to the tab.
-- **Semantics kept from MAI:** `MEMORY_PRIORITIES` low/normal/high, `MAX_MEMORIES` 40, `MAX_MEMORY_TEXT` 400, same
+- **Semantics kept from the legacy tool:** `MEMORY_PRIORITIES` low/normal/high, `MAX_MEMORIES` 40, `MAX_MEMORY_TEXT` 400, same
   text refreshes instead of duplicating, a full memory evicts the oldest lowest-priority note and never a higher one
   (409 otherwise), an agent cannot delete a note while a lower one exists (the user can), secrets are refused, at most
   12 writes per turn (the turn comes from `run.start`, `TurnTracker.current`). Tool results are text, refusals
-  included ("Not saved: …"). MAI's `memory_update` is kept as well. `by: 'copilot'` became `agent` (old files read back).
+  included ("Not saved: …"). The legacy tool's `memory_update` is kept as well. `by: 'copilot'` became `agent` (old files read back).
 - **Tools:** `memory_save`, `memory_update`, `memory_delete`, `memory_list` are generic: `MemoryBridge` on
   `ToolHostExtensions.memory` in `pi/tools.ts`, so a feature contributes its own memory the same way.
 - **Routes:** `GET/POST /api/scopes/:id/memory`, `PUT/DELETE /api/scopes/:id/memory/:memoryId`
   (`AgentMemoryState`); writes by the tools or the routes publish `memory.changed`, which refreshes the UI. The old
   `/openspec/memory*` paths still work as aliases over the same store.
 - **UI:** the scope's own **Memory** tab, next to Sessions, Source control, Artifacts and My Notes, full page:
-  priority select per row, click-to-edit text, who wrote it, delete, sort (MAI's four), add. The OpenSpec panel keeps a
+  priority select per row, click-to-edit text, who wrote it, delete, sort (the legacy tool's four), add. The OpenSpec panel keeps a
   collapsible **Memory** section at the bottom of its Store tab, on the same data.
 
 **5.4 SonarQube, Code quality, java-conventions.**
 - Code quality already was a built-in check stage (Phase 2), so only SonarQube is "shipped": `SHIPPED_STAGES`
-  (`shipped.ts`) reuses the generalised MAI template of `EXAMPLE_STAGES` (local `sonarqube-howlness` container on
+  (`shipped.ts`) reuses the generalised the legacy tool template of `EXAMPLE_STAGES` (local `sonarqube-howlness` container on
   127.0.0.1:9099, never a remote server, no tracked file changed, token never echoed, `git status` unchanged at the end).
   It is **on by default** and switched app-wide (it needs Docker, so a user who does not use it turns it off):
   `OpenSpecSettings.shippedStages` (optional, only written once the user chooses; an explicit `false` turns a shipped stage off, and a key saved under a stage's old name still counts for the renamed stage), `GET/PUT /shipped-stages`.
@@ -860,7 +860,7 @@ New code is in new files (engine: `memory.ts`, `shipped.ts`, `parityRoutes.ts`, 
   in the Checks strip, an editable template and skill like any stage. A custom stage of the same name (for example the
   imported example, edited) runs instead and the toggle says so. The UI toggle sits under the Checks strip in the panel
   and in the OpenSpec tab's Settings.
-- `java-conventions` is a builtin skill (`src/builtinJava.ts`, registered in `builtin.ts`), ported from MAI's
+- `java-conventions` is a builtin skill (`src/builtinJava.ts`, registered in `builtin.ts`), ported from the legacy tool's
   `new-java-conventions` without its team-specific parts: platform names, the logging library (now "the repo's logging
   library"), the claim that the build enforces every rule (now "blocking when the repo's build or architecture tests
   enforce them"), the Java version, and the BCE structure rules now apply only when the repo uses that layout; the
@@ -892,9 +892,9 @@ New code is in new files (engine: `features/openspec/localenv.ts`, `feature-env.
 Everything shows in the **Sessions-tab OpenSpec panel** right after the Checks strip (and in the OpenSpec tab's change
 detail): Code reviews, PR comments, then Local env.
 
-**5.2 Local env / K8s env** (port of MAI's `src/localEnv.js`, `LocalEnvSection.js`, `public/js/remoteEnv.js`).
-- **Stages:** Local env (MAI's template, generalised in 4.4; env.json now also asks for file `links`, and each `cwd` must
-  be a repo folder of the change or `{env folder}`) and a new **K8s env** stage (`feature-env.ts`, MAI's
+**5.2 Local env / K8s env** (port of the legacy tool's `src/localEnv.js`, `LocalEnvSection.js`, `public/js/remoteEnv.js`).
+- **Stages:** Local env (the legacy tool's template, generalised in 4.4; env.json now also asks for file `links`, and each `cwd` must
+  be a repo folder of the change or `{env folder}`) and a new **K8s env** stage (`feature-env.ts`, the legacy tool's
   `featureEnvStep` prompts) are **shipped stages** (5.4's `SHIPPED_STAGES`), Apply-step extras, **on by default** in
   every OpenSpec workspace (they start processes or reach a cluster, so the app-wide toggle switches them off); the
   same toggle as SonarQube. The stage is named **K8s env** (renamed from Feature env; saved settings and sessions under
@@ -902,13 +902,13 @@ detail): Code reviews, PR comments, then Local env.
   K8s env. K8s env
   finds the change's deployment by the change id or the last part of its branch (no PBI number in howlness), asks when
   nothing matches, only reads the cluster unless the user's notes ask for one change, and records `remote: true`
-  services and `type: "configmap"` links (`state`, `current`, `checkedAt`, `check`) in env.json. MAI's per-link Link/
+  services and `type: "configmap"` links (`state`, `current`, `checkedAt`, `check`) in env.json. The legacy tool's per-link Link/
   Unlink/Refresh/Link-services cluster prompts are back as one-click K8s env sessions (4.14).
-- **Engine** (`localenv.ts`, `LocalEnvs`): `cleanManifest`/`readManifest` (MAI's schema: `start`, `services[{name, repo,
+- **Engine** (`localenv.ts`, `LocalEnvs`): `cleanManifest`/`readManifest` (the legacy tool's schema: `start`, `services[{name, repo,
   port, url, health, start{command,cwd}, stop{command}, remote, namespace, deployment, feature}]`, `links[{from, to,
   setting, file, key, value, unlinkValue, type?}]`; health and URLs of local services must be on localhost),
   `status` (port probe on 127.0.0.1/::1, health URL < 500, "starting" for 120 s after a Start, remote services probed by
-  URL only, file links read with MAI's `readSetting`, cluster links as recorded) and `act`. **Safety:** commands only
+  URL only, file links read with the legacy tool's `readSetting`, cluster links as recorded) and `act`. **Safety:** commands only
   from env.json in the env folder; `cwd` and link files must resolve inside the env folder or a target-repo checkout
   of the change on its branch (`ChangeRepos` `ready` dirs, the store itself when it is the target); a Start runs with a
   shell in the background, output appended to `<env folder>/<service>.log`; Stop runs the declared stop command, else
@@ -938,7 +938,7 @@ detail): Code reviews, PR comments, then Local env.
   to each setting. Once env.json exists, `localEnvText` tells every session of the workspace where the runbooks are
   and which of them exist.
 
-**5.3 Kubernetes MCP, opt-in** (port of MAI's `src/copilot/kubernetesMcp.js`).
+**5.3 Kubernetes MCP, opt-in** (port of the legacy tool's `src/copilot/kubernetesMcp.js`).
 - **Generic per-session MCP allowlist (core hook):** an MCP server entry may say `onRequest: true`; it is then attached
   only to sessions that ask for it by name. A session asks through `SessionHost.create({ mcp })`, else its preset's
   `mcp` (`.agent.md` frontmatter `mcp:` list, kept on save), stored as `SessionRecord.mcp` and shown as
@@ -946,12 +946,12 @@ detail): Code reviews, PR comments, then Local env.
   Copilot CLI. `POST /api/scopes/:id/sessions` accepts `mcp` too. Every other server behaves as before.
 - **Tool restrictions:** `McpServerConfig.disabledTools` become `toolExposure: hidden` for PI (not registered) and are
   refused in both permission paths (`disabledMcpToolDenial`, matching `mcp__s__t`, `s-t`, `s(t)`, `s/t` and a generic
-  Copilot tool whose title names the tool) — MAI's `--deny-tool` flags.
+  Copilot tool whose title names the tool) — the legacy tool's `--deny-tool` flags.
 - **Preset** (`mcp-kubernetes.ts`): `GET /api/mcp-presets`, `POST /api/mcp-presets/kubernetes/install` writes the
-  user-level `kubernetes` entry: `npx -y kubernetes-mcp-server@0.2.0`, `onRequest: true`, MAI's six destructive tools
+  user-level `kubernetes` entry: `npx -y kubernetes-mcp-server@0.2.0`, `onRequest: true`, the legacy tool's six destructive tools
   disabled (`pods_delete`, `pods_exec`, `pods_run`, `resources_create_or_update`, `resources_delete`,
   `resources_scale`), and `KUBECONFIG` = `HOWLNESS_KUBECONFIG`, else the first `KUBECONFIG` path, else `~/.kube/config`
-  when present (MAI's team kubeconfig name dropped). **Nothing ships with the app:** `npx` fetches the npm package (a
+  when present (the legacy tool's team kubeconfig name dropped). **Nothing ships with the app:** `npx` fetches the npm package (a
   small Node wrapper) and this platform's ~88 MB build on the first start, so installing the preset only saves the entry
   (no download, no network) and the first Kubernetes session downloads it (tools may connect after the turn begins; a
   download that outlives the connect wait works on retry). The preset reports `installed` when `npx` is on PATH
@@ -966,7 +966,7 @@ detail): Code reviews, PR comments, then Local env.
   Install again overwrites a hand-edited `kubernetes` entry; the exact MCP tool names the Copilot CLI reports are
   inferred, not observed.
 
-**5.5 Code-review documents and PR-comment triage** (port of MAI's `src/codeReviews.js`, `CodeReviewDoc.js`,
+**5.5 Code-review documents and PR-comment triage** (port of the legacy tool's `src/codeReviews.js`, `CodeReviewDoc.js`,
 `ReviewComments.js`).
 - **`{review folder}`** = `<dataDir>/openspec/reviews/<scopeId>/<change>` (a template variable, `StageRunner.reviewFolder`).
   Code review's template now writes one Markdown file per repo there, named after the repo's short name
@@ -1001,21 +1001,21 @@ allowlist and disabled tools, generic), new `mcp-kubernetes.ts` and its routes i
 Kubernetes server and a real cluster (runners are injected); a real model following the Local env, K8s env or new
 Code review templates; Linux/macOS process handling (`lsof`, detached shells).
 
-### 4.14 MAI catch-up (as built, MAI `a5c73e1`–`53ca32d`)
+### 4.14 The legacy tool catch-up (as built, the legacy tool `a5c73e1`–`53ca32d`)
 
-The OpenSpec port was read from a MAI checkout that predated its last commits. MAI's `localEnv.js`, `remoteEnv.js`
+The OpenSpec port was read from a the legacy tool checkout that predated its last commits. The legacy tool's `localEnv.js`, `remoteEnv.js`
 and `LocalEnvSection.js` did not change after `dca8149` apart from line endings, so what those commits changed was two
 behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out are covered at the end of this section):
 
-- **A deleted session keeps its cost in its change's total** (MAI kept the credits on the removed session's note).
+- **A deleted session keeps its cost in its change's total** (the legacy tool kept the credits on the removed session's note).
   The core gets one generic hook, `SessionHost.addRemoveListener(listener)`, called with the session and the scope's
   sessions just before it is deleted (sub-agents first, while their parent is still there). OpenSpec's `RemovedCosts`
   (`cost.ts`, `<dataDir>/openspec/removed-cost/<scopeId>.json`) adds the session's `costUsd` per change and stage,
   resolving the tag through the parent chain like `changeCostSessions`; `StageRunner.detail` adds those items to the
   per-step `cost`, and the change refreshes through `openspec.changed`. Removing a folder forgets its file. The delete
   confirmations of the rail say so in an OpenSpec folder.
-- **Earlier sessions are archived by the panel** (MAI replaced its Earlier view with auto-archive plus an Archived
-  view). `earlierSessions` (`lib/openspec/earlier.ts`, MAI's `splitSessions`) picks the finished sessions of a change
+- **Earlier sessions are archived by the panel** (the legacy tool replaced its Earlier view with auto-archive plus an Archived
+  view). `earlierSessions` (`lib/openspec/earlier.ts`, the legacy tool's `splitSessions`) picks the finished sessions of a change
   that no longer belong to the conversation: with the change's Workspace Master, everything it did not start or message
   since the user's last request; without one, sessions older than a day or superseded by a newer session of the same
   stage. Never picked: sessions that work, wait for the user, failed or were interrupted, the open one, ones that never
@@ -1023,9 +1023,9 @@ behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out a
   `ScopePage` (every tab of an OpenSpec folder, since 4.15; the panel ran it before), asks once per session and
   never removes a worktree. They are listed under their change's own Archived fold in the rail (4.15); **Restore also
   opens the session** (it is opened first, then unarchived), otherwise the next pass would put it straight back.
-- **Not ported:** MAI's menu sizing and "span the list bar" CSS fixes (the rail has its own menus).
+- **Not ported:** The legacy tool's menu sizing and "span the list bar" CSS fixes (the rail has its own menus).
 
-**Local env / K8s env, the rest of MAI's feature set** (the 4.13 "not ported" items, done on request):
+**Local env / K8s env, the rest of the legacy tool's feature set** (the 4.13 "not ported" items, done on request):
 - **Links guessed from the code** (`scanReferences`, `LocalEnvs.#detectedLinks`): service A calls B when A's checkout
   mentions B by name (name, kebab, snake, camel forms); the call is local when a file of A's checkout, or a script
   of the env folder (never env.json, secrets, logs), names `localhost:<B's port>`. Bounded (4000 files, 200 kB each, build
@@ -1051,14 +1051,14 @@ behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out a
   fresh one in the digest (probe given up after 4 s, 1200 characters). Nothing is told until an env.json exists.
 - **Next steps:** tagged sessions and the Workspace Master are told to offer "Local env" once runnable code exists and before
   any commit, push or pull request.
-- **UI:** the section has MAI's two tabs, **Local** and **K8s env** (a dot per tab, a spinner while a K8s env
+- **UI:** the section has the legacy tool's two tabs, **Local** and **K8s env** (a dot per tab, a spinner while a K8s env
   session works), the Find deployment / Read cluster / Link services buttons, target review and one-click Link/Unlink, and
   stays visible when only the K8s env stage is on. Not ported: grouping services by repo, copy buttons and VS Code
   / folder shortcuts (howlness has its own Source control and Artifacts surfaces).
 
-### 4.15 Final check against MAI (as built)
+### 4.15 Final check against the legacy tool (as built)
 
-A browser walk and a feature-by-feature comparison, run before MAI's OpenSpec workspace is retired.
+A browser walk and a feature-by-feature comparison, run before the legacy tool's OpenSpec workspace is retired.
 
 - **Screens:** `e2e/screens.spec.ts` opens every top-bar section, every scope view of a plain folder and of an OpenSpec
   store, every change (active and archived), artifact tab, spec and the OpenSpec settings, then the Sessions panel, at
@@ -1070,22 +1070,22 @@ A browser walk and a feature-by-feature comparison, run before MAI's OpenSpec wo
   of narrow windows, and the stacked page squeezed the tab row to 1 px (`ScopePage.svelte`). (2) An archived change asked
   for its code reviews and PR comments, which only exist for active changes (404 twice per visit): the section is now
   hidden for archived changes, like Local env. (3) The OpenSpec tab's toolbar clipped its reload button in the 270 px
-  list column: the row wraps. (4) A MAI feature that was missing: **Clear** in the chat menu. *Clear view* hides the
+  list column: the row wraps. (4) A the legacy tool feature that was missing: **Clear** in the chat menu. *Clear view* hides the
   conversation up to now (kept per session in the browser; a waiting question or approval stays) and *Clear and forget*
   removes an ordinary session and opens a new draft; for the Workspace Master or a Change Master, *Delete history* clears
   the conversation in place and the lead stays in the sidebar, empty (ADR-0023); its cost stays in the change.
-- **Accepted differences from MAI** (all by design, see §2.2 and PLAN.md §1): Jira auto-propose and the PBI/specs-repo
+- **Accepted differences from the legacy tool** (all by design, see §2.2 and PLAN.md §1): Jira auto-propose and the PBI/specs-repo
   set-up (`AutoProposeSettings`, `PbiSetup`, `ProposeSetup`; a change is found on disk, not through a PBI), Figma
   screenshots (`ChipPreview`), showing or hiding a session in the Copilot desktop app, AI credits (USD from the model
-  catalog instead), and MAI's popover-style "Prepare repos" panel (a row with buttons).
+  catalog instead), and the legacy tool's popover-style "Prepare repos" panel (a row with buttons).
 
 ### 4.16 Sessions tab parity pass (as built)
 
-A second comparison, side by side with a running MAI workspace (`#/openspec/<PBI>`) and the Howlness Sessions tab of the same
-kind of store, after the first one missed that the Sessions tab *looked* and *behaved* unlike MAI's. MAI's workspace has
+A second comparison, side by side with a running the legacy tool workspace (`#/openspec/<PBI>`) and the Howlness Sessions tab of the same
+kind of store, after the first one missed that the Sessions tab *looked* and *behaved* unlike the legacy tool's. The legacy tool's workspace has
 three parts: the step rail, the chat and the "Copilot sessions" list; Howlness keeps its own layout (the folder's rail
-holds the sessions of every change, the panel on the right holds the step rail), but each part now follows MAI's rules
-and visuals. MAI's `ws-*` styles were already in `theme/workspace.css`, so the Svelte parts reuse those classes.
+holds the sessions of every change, the panel on the right holds the step rail), but each part now follows the legacy tool's rules
+and visuals. The legacy tool's `ws-*` styles were already in `theme/workspace.css`, so the Svelte parts reuse those classes.
 
 | Gap found | Before | Now |
 |---|---|---|
@@ -1093,11 +1093,11 @@ and visuals. MAI's `ws-*` styles were already in `theme/workspace.css`, so the S
 | Identity | Every Apply session had a stored title | Stage sessions keep their ID and structured stage/change, with no stored or editable title. The rail and chat show the stage tag; search, links and notifications use a derived `Stage · change` label. Separate runs keep their own history, status and timestamps. |
 | Order | Newest first | Needs you, running, failed, idle; newest first inside each (`byAttention`) |
 | Job stages | A full row | One line for Open PR, E2E Validation, Code review, Code quality, SonarQube and Local env; the line under the name only while one needs you or failed |
-| Workspace Master | A small dashed button ("Start Workspace Master") per change, and a second one in the panel | MAI's **Workspace Master** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the Workspace Master** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |
+| Workspace Master | A small dashed button ("Start Workspace Master") per change, and a second one in the panel | the legacy tool's **Workspace Master** card: tag, cost, "Whole change", what it does ("Orchestrating… Code review"), age; not started, it is one dashed line. **Launched by the Workspace Master** hangs under it (`ws-launched`). The duplicate in the panel is gone (the OpenSpec tab keeps its button) |
 | Earlier sessions | Archived only while the panel was mounted, and listed together in one Archived fold of the folder | `archiveEarlier` runs from `ScopePage` (every tab of the folder); each change has **its own Archived · N** fold (Restore, Delete all…) and the empty list says "Nothing pending. N sessions are archived." A session that never ended a turn is also put away after a day |
 | Restore | Unarchived, then opened: the folder put it straight back as an earlier session | Opened first, then unarchived |
-| Step rail | A three-segment bar plus every stage button of every step in one grid (Code review and Code quality twice, again in Checks) | MAI's step rail: ✓ / number / spinner / "?" marker, name and a line (done, `96/97 tasks`, ready to archive), the step's cost, **Open / Answer** while a session works on it, and a **⋯ menu with the other actions of that step** (hint: again, working, why it waits); **one Next: … button** under it; the review gate is one "🔒 Apply is locked" row. Checks keep their own section and are left out of the menus (Local env and K8s env stay in the Apply menu: the section for them only shows once env.json exists); Quick archive moved into the Archive menu (`StepMenu`, `steps.ts`) |
-| Checks | ▲ ▼ on every check | Only in "in order" mode, as MAI |
+| Step rail | A three-segment bar plus every stage button of every step in one grid (Code review and Code quality twice, again in Checks) | the legacy tool's step rail: ✓ / number / spinner / "?" marker, name and a line (done, `96/97 tasks`, ready to archive), the step's cost, **Open / Answer** while a session works on it, and a **⋯ menu with the other actions of that step** (hint: again, working, why it waits); **one Next: … button** under it; the review gate is one "🔒 Apply is locked" row. Checks keep their own section and are left out of the menus (Local env and K8s env stay in the Apply menu: the section for them only shows once env.json exists); Quick archive moved into the Archive menu (`StepMenu`, `steps.ts`) |
+| Checks | ▲ ▼ on every check | Only in "in order" mode, as the legacy tool |
 | Change list | "Applying· Harden…" (missing space) | Fixed |
 
 The rail gets this through the generic hook, not by importing the feature: `RailGroup` has `describe(session)` (a
@@ -1106,7 +1106,7 @@ fills them from `lib/openspec/sessionList.ts` (pure, unit-tested) and the groups
 sessions, the folder's Archived fold gets the rest. Select mode ("Select sessions…") still shows the plain rows with
 their checkboxes. Not ported: the repo chips (a folder is one repo), "touched repos" tags and the result links of job rows
 (**review →**, **PR #n ↗**), which need data the engine does not record per session, the Q&A bubble of a step, and
-MAI's header row for the change (the panel's change picker and title line play that part).
+The legacy tool's header row for the change (the panel's change picker and title line play that part).
 
 ---
 
@@ -1141,17 +1141,17 @@ and the feature now only contributes it.
 
 ---
 
-## 5. Parity map (MAI feature → howlness phase)
+## 5. Parity map (legacy feature → howlness phase)
 
-| MAI capability | Phase | Notes |
+| The legacy tool capability | Phase | Notes |
 |---|---|---|
 | Detect OpenSpec change | 1 | On disk instead of via PRs |
 | Change list + progress | 1 | |
 | Artifact browse/edit | 1 | etag-guarded writes |
 | Task checklist | 1 | Read in 1, tick in 2 |
 | Delta spec diff | 1 | |
-| Spec browser | 1 | New (MAI had none) |
-| Validate (CLI) | 1 | New (MAI had none) |
+| Spec browser | 1 | New (the legacy tool had none) |
+| Validate (CLI) | 1 | New (the legacy tool had none) |
 | Stage actions, gates, next action | 2 | |
 | Stage prompts/skills settings | 2 | |
 | Sessions per change/stage | 2 | |
@@ -1185,13 +1185,13 @@ and the feature now only contributes it.
 | Prompts tuned for Copilot CLI + Claude | Re-tune on OpenRouter models during Phase 2; keep the templates editable |
 | Feature creep into core | Lint by convention: core never imports `features/openspec`; review on landing |
 | A parallel `copilot-backend` branch changes session/preset code | Keep the hooks small (§4.1); rebase early |
-| MAI removal later loses Jira auto-propose | Documented in §5; MAI keeps it until a replacement exists |
+| The legacy tool removal later loses Jira auto-propose | Documented in §5; the legacy tool keeps it until a replacement exists |
 
 ---
 
 ## 7. Out of scope
 
-- Removing the workspace from MAI Workstation (future work; needs this feature at parity plus a Jira answer).
+- Removing the workspace from the legacy tool (future work; needs this feature at parity plus a Jira answer).
 - Multi-root/monorepo detection (`openspec/` below the scope root).
 - `openspec store` registration management UI and `workset`.
 - Editing `schema.yaml` from the UI.

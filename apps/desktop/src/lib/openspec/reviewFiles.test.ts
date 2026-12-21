@@ -17,8 +17,8 @@ const local = (month: number, day: number, hour: number, minute: number, year = 
 
 describe('parseReviewName', () => {
   it('reads the repo, the local time stamp and the kind', () => {
-    const parsed = parseReviewName('equipment-planning-ui-20261204-1053-code-review.md')!;
-    expect(parsed.repo).toBe('equipment-planning-ui');
+    const parsed = parseReviewName('widget-planning-ui-20261204-1053-code-review.md')!;
+    expect(parsed.repo).toBe('widget-planning-ui');
     expect(parsed.kind).toBe('code-review');
     expect(parsed.stamp.getTime()).toBe(local(12, 4, 10, 53).getTime());
   });
@@ -43,8 +43,8 @@ describe('describeReview', () => {
   it('names a delta review and a repo review, never by the raw file name', () => {
     const delta = describeReview(doc('delta-20261207-1730-code-review.md', local(12, 7, 17, 27)), NOW);
     expect(delta).toMatchObject({ kind: 'delta', title: 'Delta review', subtitle: 'All repos', when: 'Today 17:27' });
-    const full = describeReview(doc('equipment_aggregator-20261207-1430-code-review.md', local(12, 7, 14, 31)), NOW);
-    expect(full).toMatchObject({ kind: 'full', title: 'equipment_aggregator', subtitle: 'Full review', when: 'Today 14:31' });
+    const full = describeReview(doc('widget_aggregator-20261207-1430-code-review.md', local(12, 7, 14, 31)), NOW);
+    expect(full).toMatchObject({ kind: 'full', title: 'widget_aggregator', subtitle: 'Full review', when: 'Today 14:31' });
   });
 
   it('falls back to the file name when it does not follow the pattern', () => {

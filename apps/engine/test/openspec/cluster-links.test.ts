@@ -10,8 +10,8 @@ import { tempDir } from '../helpers/tmp.js';
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true }); });
 
-const context = 'feature-price-dev';
-const namespace = 'equipment-feature-branch';
+const context = 'feature-demo-dev';
+const namespace = 'widget-feature-branch';
 const map = 'ui-endpoints-ft-42';
 const workload = 'ui-deployment-ft-42';
 const key = 'API_URL';

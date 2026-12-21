@@ -818,7 +818,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-skill-group.repo { margin: 2px 0 6px; padding: 2px 4px 4px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 0; background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .ws-skill-group.repo .ws-group-label { color: var(--accent); }
 .ws-badge.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
-/* Agents and skills built into MAI Workstation (copilot-plugin/) */
+/* Built-in agents and skills */
 .ws-badge.app { font-size: 10px; line-height: 15px; min-width: 0; padding: 0 6px; color: #f0dfc2; border-color: rgba(240, 223, 194, 0.7); background: rgba(240, 223, 194, 0.1); }
 .ws-skill-group.app { margin: 2px 0 6px; padding: 2px 4px 4px; border: 1px solid rgba(240, 223, 194, 0.45); border-radius: 0; background: rgba(240, 223, 194, 0.06); }
 .ws-skill-group.app .ws-group-label { color: #f0dfc2; }

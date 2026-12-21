@@ -66,11 +66,11 @@ const b64 = (text) => Buffer.from(text, 'utf8').toString('base64');
 const entry = (name) => ({ name, path: '.github/workflows/' + name, type: 'file' });
 const notFound = () => { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); };
 const DISPATCH_INPUTS = 'on:\\n  workflow_dispatch:\\n    inputs:\\n      env:\\n        type: choice\\n        options: [staging, prod]\\n        required: true\\n';
-if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org/aggregator/actions/workflows') {
+if (process.env.GH_HOST === 'github.example.com' && endpoint === 'repos/org/aggregator/actions/workflows') {
   out({ workflows: [{ id: 21, name: 'Deploy', path: '.github/workflows/deploy.yml', state: 'active' }] });
-} else if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint === 'repos/org/aggregator/contents/.github/workflows') {
+} else if (process.env.GH_HOST === 'github.example.com' && endpoint === 'repos/org/aggregator/contents/.github/workflows') {
   out([entry('deploy.yml')]);
-} else if (process.env.GH_HOST === 'github.atc.bmwgroup.net' && endpoint.startsWith('repos/org/aggregator/contents/')) {
+} else if (process.env.GH_HOST === 'github.example.com' && endpoint.startsWith('repos/org/aggregator/contents/')) {
   out({ content: b64('on: workflow_dispatch\\n') });
 } else if (endpoint === 'repos/acme/app/actions/workflows') {
   out({ workflows: [
@@ -205,10 +205,10 @@ describe('GitHub manual-deploy workflows', () => {
   });
 
   it('asks a GitHub Enterprise host through GH_HOST, not only github.com', async () => {
-    expect(await dispatchableWorkflows({ host: 'github.atc.bmwgroup.net', repo: 'org/aggregator' })).toEqual([
+    expect(await dispatchableWorkflows({ host: 'github.example.com', repo: 'org/aggregator' })).toEqual([
       { id: 21, name: 'Deploy', path: '.github/workflows/deploy.yml', inputs: [] },
     ]);
-    expect(fs.readFileSync(log, 'utf8')).toContain('github.atc.bmwgroup.net|api repos/org/aggregator/actions/workflows');
+    expect(fs.readFileSync(log, 'utf8')).toContain('github.example.com|api repos/org/aggregator/actions/workflows');
   });
 
   it('dispatches with the ref and the inputs as strings, and returns the run it started', async () => {

@@ -85,20 +85,20 @@ describe('an archived change\'s Related PRs and detail panel', () => {
 
 describe('the pick list of a repo', () => {
   const open = (number: number): PullRequest => ({ number, title: `PR ${number}`, url: '', draft: false, state: 'OPEN' });
-  const tracked = [{ host: 'GHE.example', repo: 'PRICE/Api', number: 2 }];
+  const tracked = [{ host: 'GHE.example', repo: 'ACME/Api', number: 2 }];
 
   it('puts the PRs that look related first, best reason first, and leaves out the tracked ones', () => {
     const rows = openPrRows([open(1), open(2), open(3), open(4), open(5)], {
       3: [{ kind: 'mention', label: 'mentioned in proposal' }],
       4: [{ kind: 'branch', label: 'same branch' }, { kind: 'key', label: 'K-1 in branch' }],
       2: [{ kind: 'branch', label: 'same branch' }],
-    }, 'ghe.example', 'price/api', tracked);
+    }, 'ghe.example', 'acme/api', tracked);
     expect(rows.map((row) => row.pr.number)).toEqual([4, 3, 1, 5]);
     expect(rows[0]!.reasons).toHaveLength(2);
   });
 
   it('drops tracked suggestions whatever the case of host and repo', () => {
-    const candidates = [{ host: 'ghe.example', repo: 'price/api', number: 2 }, { host: 'ghe.example', repo: 'price/api', number: 3 }];
+    const candidates = [{ host: 'ghe.example', repo: 'acme/api', number: 2 }, { host: 'ghe.example', repo: 'acme/api', number: 3 }];
     expect(untracked(candidates, tracked).map((item) => item.number)).toEqual([3]);
   });
 

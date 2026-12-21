@@ -135,7 +135,7 @@ export interface SessionBridge {
   renameSession(input: { sessionId?: string; title: string }): Promise<void> | void;
   /** Archives what it may; the rest comes back with the reason. */
   archiveSessions(input: { sessionIds: string[] }): Promise<ArchiveOutcome> | ArchiveOutcome | void;
-  /** MAI's limits: claims room for an action, or returns the refusal text (coordination.ts). */
+  /** The legacy tool's limits: claims room for an action, or returns the refusal text (coordination.ts). */
   claim?(action: CoordinationAction, count?: number): string | null;
   /** The claimed action did not happen: give its room back. */
   release?(action: CoordinationAction, count?: number): void;
@@ -1005,7 +1005,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           notes: { type: 'string', description: 'Extra instructions for that session, such as what the previous stage found.' },
         }, ['stage']),
         async execute(_callId: string, params: any) {
-          // MAI's per-request cap covers stages too; the bridge already allows one stage per turn.
+          // The legacy tool's per-request cap covers stages too; the bridge already allows one stage per turn.
           const refused = host.sessions?.claim?.('stage') ?? null;
           if (refused) return text(`Not started: ${refused}`);
           const result = await openspec.runStage({

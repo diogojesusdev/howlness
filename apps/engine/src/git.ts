@@ -201,7 +201,7 @@ export async function unpushedCount(dir: string): Promise<number | null> {
 }
 
 /**
- * Why a worktree cannot be removed without losing work (MAI's rule): uncommitted
+ * Why a worktree cannot be removed without losing work (the legacy tool's rule): uncommitted
  * files, or commits that are on no remote branch. Null when removing it is safe.
  * An unpublished branch with no commits of its own is safe: everything is on the remote.
  */

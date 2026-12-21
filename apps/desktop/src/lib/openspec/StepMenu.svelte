@@ -22,7 +22,7 @@ import type { IconName } from '../icons';
 import { floating } from '../ui/floating';
 
 /**
- * A "⋯" button with a small menu under it, as MAI Workstation's step menus:
+ * A "⋯" button with a small menu under it, as the legacy tool's step menus:
  * the other actions of a step, each with a hint on its right ("again",
  * "working", why it cannot start). Closes on a click elsewhere or Escape.
  * The menu is lifted to the body by `floating`: the progress column scrolls, and

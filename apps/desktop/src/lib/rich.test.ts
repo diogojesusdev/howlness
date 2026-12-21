@@ -90,9 +90,10 @@ describe('parseRich', () => {
     expect(segments[segments.length - 1]!.type).toBe('text');
   });
 
-  it('still draws the old mai- prefix from sessions saved before the rename', () => {
-    const [segment] = parseRich('```mai-details\ntitle: T\n---\nbody\n```');
-    expect(segment!.type).toBe('block');
+  it('leaves another fence prefix as text', () => {
+    const segments = parseRich('```other​-details\ntitle: T\n---\nbody\n```');
+    expect(segments).toHaveLength(1);
+    expect(segments[0]!.type).toBe('text');
   });
 
   it('leaves an unclosed fence as text (streaming)', () => {

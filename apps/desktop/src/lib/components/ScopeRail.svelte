@@ -1049,7 +1049,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   {/each}
 {/snippet}
 
-<!-- A session of a feature's group as MAI Workstation's session card: status dot, stage tag, cost, name, what it does now, age. -->
+<!-- A session of a feature's group as the legacy tool's session card: status dot, stage tag, cost, name, what it does now, age. -->
 {#snippet sessionCard(scopeId: string, session: SessionSummary, info: RailRowInfo, archived = false, landing = false)}
   {@const active = landing || (!archived && store.scopeId === scopeId && store.sessionId === session.id)}
   {@const shown = info.title ?? (session.title || 'Untitled session')}
@@ -1691,7 +1691,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-lead { margin: 1px 0 2px 2px; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
   .hz-lead:has(:global(.ws-menu)), .hz-group-lead:has(:global(.ws-menu)) { position: relative; z-index: 25; }
-  /* Sessions of an OpenSpec change as MAI Workstation's cards (theme/workspace.css has the card itself) */
+  /* Sessions of an OpenSpec change as the legacy tool's cards (theme/workspace.css has the card itself) */
   .hz-group-list.hz-cards { gap: 4px; padding: 2px 0 4px; }
   .hz-card-item { position: relative; list-style: none; min-width: 0; }
   /* A menu is absolutely positioned inside its row's card, so a later card would paint over it. */

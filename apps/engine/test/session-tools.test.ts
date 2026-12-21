@@ -486,7 +486,7 @@ describe('session tools', () => {
     expect(output).toContain('ui-check');
   });
 
-  describe('limits and refusals (MAI)', () => {
+  describe('limits and refusals (the legacy tool)', () => {
     function limited(overrides: Partial<SessionBridge> = {}, coordinator = true) {
       const limits = new CoordinationLimits();
       limits.begin('me', true);

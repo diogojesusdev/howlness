@@ -6,7 +6,7 @@ import { readJson, writeJson } from '../../store.js';
 import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
 
 /**
- * What a change cost, per step of the bar (Phase 4.7). MAI Workstation's
+ * What a change cost, per step of the bar (Phase 4.7). The legacy tool's
  * `creditsByStep` added up Copilot credits; howlness adds up each session's
  * `costUsd` and, for Copilot sessions, the AI credits the CLI reported. A
  * session counts for the step of its stage; one of no stage (the change's
@@ -114,7 +114,7 @@ type RemovedCostFile = Record<string, Record<string, [number, number]>>;
 
 /**
  * The cost of the sessions the user deleted, kept per change and stage so a
- * change's total does not drop when its sessions are cleaned up (MAI kept the
+ * change's total does not drop when its sessions are cleaned up (the legacy tool kept the
  * credits of removed sessions on the same note). Stored apart from the
  * sessions, in `<dataDir>/openspec/removed-cost/<scopeId>.json`.
  */

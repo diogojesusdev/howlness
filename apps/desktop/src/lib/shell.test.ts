@@ -49,7 +49,7 @@ describe('repoSearchOf', () => {
 
   it('searches every host when the text names none', () => {
     expect(repoSearchOf('', hosts)).toEqual({ host: '', query: '' });
-    expect(repoSearchOf('  price-com ', hosts)).toEqual({ host: '', query: 'price-com' });
+    expect(repoSearchOf('  widget-com ', hosts)).toEqual({ host: '', query: 'widget-com' });
     expect(repoSearchOf('ACME/acm', hosts)).toEqual({ host: '', query: 'ACME/acm' });
   });
 });

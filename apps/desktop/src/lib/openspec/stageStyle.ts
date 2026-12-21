@@ -2,7 +2,7 @@ import type { IconName } from '../icons';
 
 /**
  * How a stage looks wherever a session of it is listed: the coloured tag
- * (`.ws-stage-tag.stage-…` in theme/workspace.css, the same colours as MAI
+ * (`.ws-stage-tag.stage-…` in theme/workspace.css, the same colours as the legacy tool
  * Workstation's) and its icon.
  */
 

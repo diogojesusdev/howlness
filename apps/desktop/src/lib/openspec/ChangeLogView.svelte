@@ -11,7 +11,7 @@ import './extras.css';
  * The questions the change's sessions asked and what was answered or later
  * decided (`record_decision`), by step, and the corrections made after the
  * first implementation (`record_correction`), each with Copy as Markdown to
- * paste in a PR, an issue or a retro. Ported from MAI Workstation's
+ * paste in a PR, an issue or a retro. Ported from the legacy tool's
  * QuestionLog and RetroLog.
  */
 /** `empty` is shown once the log is read and holds nothing; without it the view renders nothing then. */

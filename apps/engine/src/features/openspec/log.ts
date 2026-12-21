@@ -7,7 +7,7 @@ import { STEP_NAMES, stepOfAction, type StageDef } from './stages.js';
 
 /**
  * The questions and decisions log of a change, and its corrections (retro)
- * (Phase 4.5). Ported from MAI Workstation's `questionsByStep`,
+ * (Phase 4.5). Ported from the legacy tool's `questionsByStep`,
  * `questionsMarkdown`, `correctionsMarkdown` and the `record_decision` /
  * `record_correction` tools of its ask server.
  *
@@ -78,7 +78,7 @@ export function correctionOf(args: Record<string, unknown> | null | undefined): 
   if (!summary || !fix) return null;
   const category = args?.category === undefined || args?.category === null || args?.category === '' ? 'other' : String(args.category);
   const rawBy = args?.noticed_by ?? args?.noticedBy;
-  // MAI's tool said "copilot" for the agent.
+  // The legacy tool said "copilot" for the agent.
   const noticedBy = rawBy === undefined || rawBy === null || rawBy === '' ? 'user' : String(rawBy) === 'copilot' ? 'agent' : String(rawBy);
   if (!CORRECTION_CATEGORIES.includes(category as CorrectionCategory) || !(CORRECTION_NOTICED_BY as readonly string[]).includes(noticedBy)) return null;
   const files = [...new Set((Array.isArray(args?.files) ? args.files : []).map((file) => flatText(file, CORRECTION_LIMITS.file)).filter(Boolean))].slice(0, CORRECTION_LIMITS.files);

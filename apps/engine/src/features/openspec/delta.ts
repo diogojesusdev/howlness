@@ -3,7 +3,7 @@ import type { DeltaChange, DeltaKind } from '@howlness/protocol';
 /**
  * Reads an OpenSpec delta spec (the file of a change that says how a
  * capability's main spec changes) against the main spec it changes. Pure text
- * work, no files. Ported verbatim from MAI Workstation's `src/specDelta.js`.
+ * work, no files. Ported verbatim from the legacy tool's `src/specDelta.js`.
  */
 
 export interface Requirement {

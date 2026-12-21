@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { deltaChanges, parseRequirements } from '../../src/features/openspec/delta.js';
 import { FIXTURES } from './fixtures.js';
 
-// Ported from MAI Workstation test/specDelta.test.js (the file-listing and
+// Ported from the legacy tool test/specDelta.test.js (the file-listing and
 // text-diff parts moved to changes.test.ts and the UI's textDiff.test.ts).
 
 const MAIN = `# Pricing

@@ -1,7 +1,7 @@
 import type { BuiltinSkill } from './builtin.js';
 
 /**
- * Adapted from MAI Workstation's `new-java-conventions` skill, with the team-
+ * Adapted from the legacy tool's `new-java-conventions` skill, with the team-
  * specific parts removed (its platform names, its logging library, its claim
  * that the build enforces every rule, its Java version). The OpenSpec Apply,
  * Code review and Code quality stages point at it for .java files only.

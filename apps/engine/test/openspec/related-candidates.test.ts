@@ -9,14 +9,14 @@ import {
  * files, or the branch an own repo is on. Never read from GitHub here: the open PRs are a stub.
  */
 const pr = (number: number, headRef: string, patch: Partial<PullRequest> = {}): PullRequest => ({
-  number, title: `PR ${number}`, url: `https://ghe.example/PRICE/api/pull/${number}`, draft: false, state: 'OPEN', headRef, ...patch,
+  number, title: `PR ${number}`, url: `https://ghe.example/ACME/api/pull/${number}`, draft: false, state: 'OPEN', headRef, ...patch,
 });
 
 const context = (patch: Partial<CandidateContext> = {}): CandidateContext => ({
   branch: 'feat/proj-129304-pricing',
   keys: ['PROJ-129304'],
-  own: [{ host: 'ghe.example', repo: 'PRICE/app', current: 'feat/proj-129304-pricing' }],
-  ownPrs: new Set(['ghe.example/price/app#1']),
+  own: [{ host: 'ghe.example', repo: 'ACME/app', current: 'feat/proj-129304-pricing' }],
+  ownPrs: new Set(['ghe.example/acme/app#1']),
   mentions: [],
   ...patch,
 });
@@ -35,9 +35,9 @@ describe('change keys', () => {
 
 describe('PR mentions', () => {
   it('finds URLs with their host and short owner/repo#N references once each', () => {
-    const text = 'Needs https://ghe.example/PRICE/equipment-aggregator/pull/12 and acme/lib#9, again acme/lib#9. Not src/a#3x.';
+    const text = 'Needs https://ghe.example/ACME/widget-aggregator/pull/12 and acme/lib#9, again acme/lib#9. Not src/a#3x.';
     expect(mentionsIn(text, 'proposal')).toEqual([
-      { host: 'ghe.example', repo: 'PRICE/equipment-aggregator', number: 12, file: 'proposal' },
+      { host: 'ghe.example', repo: 'ACME/widget-aggregator', number: 12, file: 'proposal' },
       { host: null, repo: 'acme/lib', number: 9, file: 'proposal' },
     ]);
   });
@@ -45,17 +45,17 @@ describe('PR mentions', () => {
 
 describe('reasons for a pull request', () => {
   it('ranks the same branch over a key, a mention and an own repo branch', () => {
-    const both = context({ mentions: [{ host: null, repo: 'PRICE/api', number: 5, file: 'design' }] });
-    expect(reasonsFor({ number: 5, headRef: 'feat/proj-129304-pricing' }, 'ghe.example', 'PRICE/api', both).map((reason) => reason.kind)).toEqual(['branch', 'key', 'mention']);
-    expect(reasonsFor({ number: 6, headRef: 'bugfix/PROJ-129304' }, 'ghe.example', 'PRICE/api', both)).toEqual([{ kind: 'key', label: 'PROJ-129304 in branch' }]);
-    expect(reasonsFor({ number: 5, headRef: 'x' }, 'ghe.example', 'PRICE/api', both)).toEqual([{ kind: 'mention', label: 'mentioned in design' }]);
-    expect(reasonsFor({ number: 8, headRef: 'wip/other' }, 'ghe.example', 'PRICE/app', context({ own: [{ host: 'ghe.example', repo: 'PRICE/app', current: 'wip/other' }] })))
+    const both = context({ mentions: [{ host: null, repo: 'ACME/api', number: 5, file: 'design' }] });
+    expect(reasonsFor({ number: 5, headRef: 'feat/proj-129304-pricing' }, 'ghe.example', 'ACME/api', both).map((reason) => reason.kind)).toEqual(['branch', 'key', 'mention']);
+    expect(reasonsFor({ number: 6, headRef: 'bugfix/PROJ-129304' }, 'ghe.example', 'ACME/api', both)).toEqual([{ kind: 'key', label: 'PROJ-129304 in branch' }]);
+    expect(reasonsFor({ number: 5, headRef: 'x' }, 'ghe.example', 'ACME/api', both)).toEqual([{ kind: 'mention', label: 'mentioned in design' }]);
+    expect(reasonsFor({ number: 8, headRef: 'wip/other' }, 'ghe.example', 'ACME/app', context({ own: [{ host: 'ghe.example', repo: 'ACME/app', current: 'wip/other' }] })))
       .toEqual([{ kind: 'own', label: 'branch of an own repo' }]);
   });
 
   it('does not take a longer key for the change key, and never suggests the change\'s own PR', () => {
-    expect(reasonsFor({ number: 7, headRef: 'feat/PROJ-1293045' }, 'ghe.example', 'PRICE/api', context())).toEqual([]);
-    expect(reasonsFor({ number: 1, headRef: 'feat/proj-129304-pricing' }, 'ghe.example', 'PRICE/app', context())).toEqual([]);
+    expect(reasonsFor({ number: 7, headRef: 'feat/PROJ-1293045' }, 'ghe.example', 'ACME/api', context())).toEqual([]);
+    expect(reasonsFor({ number: 1, headRef: 'feat/proj-129304-pricing' }, 'ghe.example', 'ACME/app', context())).toEqual([]);
   });
 
   it('keeps a mention to the host it names', () => {
@@ -68,23 +68,23 @@ describe('reasons for a pull request', () => {
 describe('finding candidates', () => {
   it('lists the repos of the change, of its mentions and of tracked PRs; a short mention uses the own repo\'s host', () => {
     const repos = candidateRepos(context({
-      mentions: [{ host: null, repo: 'PRICE/api', number: 5, file: 'proposal' }, { host: 'github.com', repo: 'acme/lib', number: 1, file: 'design' }],
-    }), [{ host: 'ghe.example', repo: 'PRICE/other', number: 3 }]);
+      mentions: [{ host: null, repo: 'ACME/api', number: 5, file: 'proposal' }, { host: 'github.com', repo: 'acme/lib', number: 1, file: 'design' }],
+    }), [{ host: 'ghe.example', repo: 'ACME/other', number: 3 }]);
     expect(repos).toEqual([
-      { host: 'ghe.example', repo: 'PRICE/app' }, { host: 'ghe.example', repo: 'PRICE/other' },
-      { host: 'ghe.example', repo: 'PRICE/api' }, { host: 'github.com', repo: 'acme/lib' },
+      { host: 'ghe.example', repo: 'ACME/app' }, { host: 'ghe.example', repo: 'ACME/other' },
+      { host: 'ghe.example', repo: 'ACME/api' }, { host: 'github.com', repo: 'acme/lib' },
     ]);
   });
 
   it('returns related open PRs best first, leaves out tracked ones, and notes a repo it could not read', async () => {
     const asked: string[] = [];
     const lists: Record<string, PullRequest[]> = {
-      'ghe.example/PRICE/app': [pr(1, 'feat/proj-129304-pricing'), pr(2, 'chore/unrelated')],
-      'ghe.example/PRICE/api': [pr(4, 'feat/proj-129304-pricing'), pr(5, 'fix/PROJ-129304-x'), pr(6, 'x'), pr(7, 'y', { state: 'MERGED' }), pr(9, 'feat/proj-129304-pricing')],
+      'ghe.example/ACME/app': [pr(1, 'feat/proj-129304-pricing'), pr(2, 'chore/unrelated')],
+      'ghe.example/ACME/api': [pr(4, 'feat/proj-129304-pricing'), pr(5, 'fix/PROJ-129304-x'), pr(6, 'x'), pr(7, 'y', { state: 'MERGED' }), pr(9, 'feat/proj-129304-pricing')],
     };
     const found = await findCandidates('proj-129304-pricing', context({
-      mentions: [{ host: 'ghe.example', repo: 'PRICE/api', number: 6, file: 'proposal' }, { host: 'ghe.example', repo: 'PRICE/gone', number: 1, file: 'proposal' }, { host: 'ghe.example', repo: 'PRICE/api', number: 7, file: 'proposal' }],
-    }), [{ host: 'ghe.example', repo: 'PRICE/api', number: 9 }], {
+      mentions: [{ host: 'ghe.example', repo: 'ACME/api', number: 6, file: 'proposal' }, { host: 'ghe.example', repo: 'ACME/gone', number: 1, file: 'proposal' }, { host: 'ghe.example', repo: 'ACME/api', number: 7, file: 'proposal' }],
+    }), [{ host: 'ghe.example', repo: 'ACME/api', number: 9 }], {
       openPrs: async (host, repo) => {
         asked.push(`${host}/${repo}`);
         const list = lists[`${host}/${repo}`];
@@ -93,8 +93,8 @@ describe('finding candidates', () => {
       },
     });
     expect(found.candidates.map((item) => [item.number, item.reasons[0]!.kind])).toEqual([[4, 'branch'], [5, 'key'], [6, 'mention']]);
-    expect(found.candidates[0]).toMatchObject({ host: 'ghe.example', repo: 'PRICE/api', title: 'PR 4', headRef: 'feat/proj-129304-pricing', draft: false });
-    expect(found.note).toBe('Could not read PRICE/gone.');
-    expect(asked).toContain('ghe.example/PRICE/app');
+    expect(found.candidates[0]).toMatchObject({ host: 'ghe.example', repo: 'ACME/api', title: 'PR 4', headRef: 'feat/proj-129304-pricing', draft: false });
+    expect(found.note).toBe('Could not read ACME/gone.');
+    expect(asked).toContain('ghe.example/ACME/app');
   });
 });

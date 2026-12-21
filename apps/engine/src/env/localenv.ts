@@ -14,7 +14,7 @@ import { RUNBOOK_ENVS, runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { exec } from '../exec.js';
 
 /**
- * The local environment of a change (Phase 5.2, port of MAI Workstation's
+ * The local environment of a change (Phase 5.2, port of the legacy tool's
  * `localEnv.js`): the services of its target repos that run on this machine,
  * and the links between them. The "Local env" stage session describes them in
  * `env.json` in `{env folder}`, next to its RUNBOOK.md. The app never guesses:

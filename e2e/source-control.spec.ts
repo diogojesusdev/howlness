@@ -228,8 +228,8 @@ test('change source control uses the Code repo names and keeps checkout and PR d
   const fixture = fileURLToPath(new URL('../apps/engine/test/fixtures/openspec/tdd-store', import.meta.url));
   fs.cpSync(fixture, root, { recursive: true });
   const ui = path.join(root, 'Planning frontend checkout');
-  const aggregator = path.join(root, 'equipment-planning-aggregator');
-  const remote = 'example-company/equipment-planning-ui';
+  const aggregator = path.join(root, 'widget-planning-aggregator');
+  const remote = 'example-company/widget-planning-ui';
   for (const dir of [ui, aggregator]) {
     fs.mkdirSync(dir);
     const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { stdio: 'pipe' });
@@ -244,7 +244,7 @@ test('change source control uses the Code repo names and keeps checkout and PR d
   const { id } = await response.json() as { id: string };
   const targets: ChangeReposPayload = { repos: [
     { kind: 'folder', path: ui }, { kind: 'folder', path: aggregator },
-    { kind: 'repo', host: 'github.com', repo: 'example-company/equipment-planning-pricing-service' },
+    { kind: 'repo', host: 'github.com', repo: 'example-company/widget-planning-pricing-service' },
   ] };
   const picked = await fetch(`${engine}/api/scopes/${id}/openspec/changes/harden-auth/repos`, {
     method: 'PUT', headers, body: JSON.stringify(targets),
@@ -276,7 +276,7 @@ test('change source control uses the Code repo names and keeps checkout and PR d
   const uiColumn = page.locator('.scm-col').filter({ has: page.getByRole('heading', { name: 'ui', exact: true }) });
   // The column's name carries the folder, its remote and its path: the heading's tooltip, not the header's.
   await expect(uiColumn.getByRole('heading', { level: 2 })).toHaveAttribute('title', `Planning frontend checkout\n${remote}\n${ui}`);
-  await expect(headings.last()).toHaveAttribute('title', /example-company\/equipment-planning-pricing-service/);
+  await expect(headings.last()).toHaveAttribute('title', /example-company\/widget-planning-pricing-service/);
   const first = uiColumn;
   const openFolder = first.getByRole('button', { name: `Open ${ui} in the file explorer`, exact: true });
   const openRequest = page.waitForRequest((request) => new URL(request.url()).pathname === `/api/scopes/${uiScope}/open`);

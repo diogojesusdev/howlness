@@ -12,7 +12,7 @@ import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 /**
  * The review comments of a checkout's pull request, in the Source control tab
- * (MAI's PR comments card): open ones first, each with reply, resolve and a
+ * (the legacy tool's PR comments card): open ones first, each with reply, resolve and a
  * GitHub link; pick some (or none = every open one) to triage them in a
  * read-only session, hand them to the session that owns the checkout, or put a
  * prompt in a composer to edit or discuss first. Nothing here posts to GitHub

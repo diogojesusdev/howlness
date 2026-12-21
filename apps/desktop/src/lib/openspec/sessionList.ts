@@ -5,7 +5,7 @@ import type { RailRowInfo } from '../railGroups';
 import { isJobStage, stageChipClass, stageIconName } from './stageStyle';
 
 /**
- * How the sessions of an OpenSpec change are listed, after MAI Workstation's
+ * How the sessions of an OpenSpec change are listed, after the legacy tool's
  * Sessions tab (`SessionsTab.js`, `pbiBoard.js`): needs-you first, then
  * running, failed and idle, newest first inside each. A stage tag identifies
  * the stage session; the status line says what the session does now.
@@ -20,7 +20,7 @@ export function byAttention(sessions: SessionSummary[]): SessionSummary[] {
   return [...sessions].sort((a, b) => RANK[launchedState(a)] - RANK[launchedState(b)] || time(b) - time(a));
 }
 
-/** The line under a card's name: what the session does now, or how it ended (MAI's `subtitleOf`). */
+/** The line under a card's name: what the session does now, or how it ended (the legacy tool's `subtitleOf`). */
 export function cardLine(session: SessionSummary, all: SessionSummary[]): NonNullable<RailRowInfo['line']> {
   const state = launchedState(session);
   // A turn held by a wait on another session says what it waits for: "Working…" / "Orchestrating…" would hide that it

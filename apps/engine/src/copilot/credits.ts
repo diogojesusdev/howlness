@@ -3,7 +3,7 @@ import path from 'node:path';
 import { copilotHome } from './resources.js';
 
 /**
- * AI credits of a Copilot CLI session, read from its own `events.jsonl`. Ported from MAI Workstation
+ * AI credits of a Copilot CLI session, read from its own `events.jsonl`. Ported from the legacy tool
  * (`pr-notifier/src/copilot/sessionMetrics.js` + `sessionCredits.js`) so both apps report the same number.
  *
  * 1 AI credit = 1e9 nano AIU. The CLI reports it three ways:
@@ -58,7 +58,7 @@ export function creditsOfLines(lines: Iterable<string>): number | null {
         const event = JSON.parse(line) as { data?: { accountingSnapshot?: Record<string, unknown>; totalPremiumRequests?: unknown } };
         const snap = event.data?.accountingSnapshot ?? (event.data as Record<string, unknown> | undefined) ?? {};
         const nano = finiteNano(snap.totalNanoAiu);
-        // The last one wins, like MAI: its total covers the session so far, resumes included
+        // The last one wins, like the legacy tool: its total covers the session so far, resumes included
         if (nano !== null) shutdown = nano / NANO;
         else premiumFallback = finiteNano(snap.totalPremiumRequestCost ?? event.data?.totalPremiumRequests) ?? premiumFallback;
       } catch {

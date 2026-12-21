@@ -178,7 +178,7 @@ export function registerRepoRoutes(server: ApiServer, deps: {
       deps.notify(scope.id, files.name);
       return result;
     })
-    // MAI's VS Code and folder buttons of a code repo: open the folder the change works in. Only a `dir` the resolver
+    // The legacy tool's VS Code and folder buttons of a code repo: open the folder the change works in. Only a `dir` the resolver
     // returned for this change can be opened, never a path from the request.
     .post(`${BASE}/changes/:change/repos/open`, async ({ params, body }) => {
       const { scope, root } = rootOf(params.id!);

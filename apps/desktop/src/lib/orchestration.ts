@@ -2,7 +2,7 @@ import type { SessionSummary } from '@howlness/protocol';
 
 /**
  * What a Workspace Master drives: the sessions it started (`launchedBy`) or
- * messaged (`messagedBy`), as MAI Workstation shows them under its
+ * messaged (`messagedBy`), as the legacy tool shows them under its
  * Workspace Master card (`orchestratedSessions` in pbiBoard.js).
  */
 
@@ -146,7 +146,7 @@ export function blockingWaitText(session: Pick<SessionSummary, 'waiting'>, withR
   return withReason && wait.reason ? `${line} — ${wait.reason}` : line;
 }
 
-/** The line under a launched session's name (MAI's `subtitleOf`). */
+/** The line under a launched session's name (the legacy tool's `subtitleOf`). */
 export function launchedLine(session: SessionSummary): { text: string; tone: '' | 'amber' | 'green' | 'red' } {
   switch (launchedState(session)) {
     case 'needs': return { text: waitingText(session), tone: 'amber' };

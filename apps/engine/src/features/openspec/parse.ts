@@ -1,15 +1,15 @@
 import type { ArtifactInfo, OpenSpecStep, ReviewVerdict, TaskItem } from '@howlness/protocol';
 
 /**
- * Pure readers of a change's artifacts, ported from MAI Workstation's
+ * Pure readers of a change's artifacts, ported from the legacy tool's
  * `src/openspec.js` (PR discovery dropped: changes are found on disk). The
  * stage model is schema-aware: the artifact order comes from schema.ts.
  */
 
 export const STEPS: OpenSpecStep[] = ['Propose', 'Apply', 'Archive'];
 
-/** The artifact order MAI hard-coded (the `tdd-workflow` schema), used when no order is given. */
-export const MAI_ARTIFACTS = ['clarify', 'proposal', 'specs', 'design', 'review', 'test-plan', 'tasks', 'verify'];
+/** The artifact order the legacy tool hard-coded (the `tdd-workflow` schema), used when no order is given. */
+export const DEFAULT_ARTIFACTS = ['clarify', 'proposal', 'specs', 'design', 'review', 'test-plan', 'tasks', 'verify'];
 
 export function parseTasks(markdown: string | null | undefined): { done: number; total: number } {
   let done = 0;
@@ -96,7 +96,7 @@ export interface SummarizeInput {
   tasks?: { done: number; total: number } | null;
   /** parseReview of review.md (only set when the file exists). */
   review?: ReviewVerdict | null;
-  /** Artifact ids in schema order (default: MAI's tdd-workflow order). */
+  /** Artifact ids in schema order (default: The legacy tool's tdd-workflow order). */
   artifacts?: string[];
 }
 
@@ -115,7 +115,7 @@ export interface ChangeStage {
  * before `tasks` is Propose; tasks, verify and ticked tasks are Apply; an
  * archived change is Archive. The label names the furthest artifact written.
  */
-export function summarize({ archived = false, present = [], tasks = null, review = null, artifacts = MAI_ARTIFACTS }: SummarizeInput): ChangeStage {
+export function summarize({ archived = false, present = [], tasks = null, review = null, artifacts = DEFAULT_ARTIFACTS }: SummarizeInput): ChangeStage {
   if (archived) return { step: 'Archive', stepIndex: 2, label: 'Archived', allDone: true, tasks: null, files: [], review: null };
   const has = (id: string) => present.includes(id);
   const taskCount = tasks?.total ? tasks : null;

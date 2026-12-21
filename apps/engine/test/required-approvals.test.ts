@@ -25,7 +25,7 @@ if (endpoint.startsWith('repos/open/')) {
   else if (endpoint.endsWith('/protection/required_pull_request_reviews')) { process.stderr.write('gh: Forbidden (HTTP 403)\\n'); process.exit(1); }
   else out([]);
 } else if (endpoint.startsWith('repos/aggregator/')) {
-  // Like equipment-aggregator: the review requirement lives in a ruleset, the classic endpoint is 404.
+  // Like widget-aggregator: the review requirement lives in a ruleset, the classic endpoint is 404.
   if (endpoint.endsWith('/protection/required_pull_request_reviews')) { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); }
   else out([{ type: 'pull_request', parameters: { required_approving_review_count: 2 } }]);
 } else { process.stderr.write('gh: connection reset\\n'); process.exit(1); }

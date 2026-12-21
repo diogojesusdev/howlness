@@ -11,8 +11,8 @@ green and the feature usable. Estimates are rough single-developer days, agent-a
 | 1 | Detect stores; read-only OpenSpec tab (changes, artifacts, tasks, deltas, specs, validate) | 8–10 d |
 | 2 | Stage actions start tagged sessions; gates, prompts, skills, editing tasks | 8–10 d |
 | 3 | Workspace Master tools; Sessions tab in OpenSpec mode (change groups, Workspace Master card, change progress panel, stale checks) | 6–9 d |
-| 4 | MAI extras: Open PR, target repos, code-check staleness, summaries, logs, CLI/skill updates, custom stages | 10–15 d |
-| 5 | MAI retirement parity: OpenSpec, Harness and PR Reviews gaps that gate removing them from MAI | 10–20 d |
+| 4 | the legacy tool extras: Open PR, target repos, code-check staleness, summaries, logs, CLI/skill updates, custom stages | 10–15 d |
+| 5 | the legacy tool retirement parity: OpenSpec, Harness and PR Reviews gaps that gate removing them from the legacy tool | 10–20 d |
 
 Use `--install` for worktrees of every phase: each touches `packages/protocol`.
 
@@ -56,7 +56,7 @@ Use `--install` for worktrees of every phase: each touches `packages/protocol`.
 | 1.4 | `schema.ts`: parse `config.yaml` + `schema.yaml` → ordered `{ id, generates }[]`; fallback default schema. Use the YAML parser already in the dependency tree, or add `yaml` | `features/openspec/schema.ts` |
 | 1.5 | `parse.ts`: port `parseTasks`, `parseTaskItems`, `parseReview`; make `summarize` schema-aware (artifact order from 1.4; step bar Propose/Apply/Archive) | `features/openspec/parse.ts` |
 | 1.6 | `delta.ts`: port `specDelta.js` verbatim, typed | `features/openspec/delta.ts` |
-| 1.7 | `changes.ts`: list active/archived changes, title from `proposal.md`, detail (artifacts, tasks, review, delta files paired with main specs), list specs + requirements; path cleaning as in MAI `cleanArtifactPath` (no `..`, stays under `openspec/`) | `features/openspec/changes.ts` |
+| 1.7 | `changes.ts`: list active/archived changes, title from `proposal.md`, detail (artifacts, tasks, review, delta files paired with main specs), list specs + requirements; path cleaning as in the legacy tool `cleanArtifactPath` (no `..`, stays under `openspec/`) | `features/openspec/changes.ts` |
 | 1.8 | Artifact write with etag (sha1), 409 on mismatch | `features/openspec/changes.ts` |
 | 1.9 | `cli.ts`: locate the binary (setting → `where`), Windows `.cmd` handling, `version`, `validate --json`, `doctor --json`; timeouts; defensive JSON parsing | `features/openspec/cli.ts` |
 | 1.10 | Watcher: recursive `fs.watch` per root, debounce, `openspec.changed` publish, polling fallback, dispose on scope removal/shutdown | `features/openspec/detect.ts` |
@@ -147,7 +147,7 @@ Sessions tab's OpenSpec panel, with sessions tagged and gates enforced in the en
 | 3.1 | `ToolHost.openspec?: OpenSpecBridge` (`status(change?)`, `runStage(input)`), set in `#toolHost` only when the scope is an OpenSpec root, via a contributor hook like 2.6 | `pi/tools.ts` (interface), `sessions.ts` (hook), `features/openspec/tools.ts` |
 | 3.2 | Tools `openspec_status` (read-only digest: step, label, tasks, verdict/gate, sessions by stage with state, next action) and `openspec_run_stage` (`coordinationGate`, one per turn, `launchedBy`, tag, short name required) | `features/openspec/tools.ts` |
 | 3.3 | Add both names to `CUSTOM_TOOLS` in `agents.ts` so user presets with a tool allowlist can name them (the builtin `Workspace Master` preset has no allowlist, so it gets them automatically) | `agents.ts` |
-| 3.4 | Per-change Workspace Master: button in `ChangeDetail` → Workspace Master session tagged `{ change, stage: null }`; system prompt adds the adapted MAI `workspaceMasterInstruction` (delegate, never edit; use `openspec` router skill read-only) | `features/openspec/prompt.ts`, `ChangeDetail.svelte` |
+| 3.4 | Per-change Workspace Master: button in `ChangeDetail` → Workspace Master session tagged `{ change, stage: null }`; system prompt adds the adapted the legacy tool `workspaceMasterInstruction` (delegate, never edit; use `openspec` router skill read-only) | `features/openspec/prompt.ts`, `ChangeDetail.svelte` |
 | 3.5 | Confirm that child-finished messages reach the Workspace Master as they do for the Harness Workspace Master; add the change digest to that message when the child is tagged | `sessions.ts` (if needed), `features/openspec/` |
 
 **Sessions tab in OpenSpec mode (user-directed, 2026-12-08).** The Sessions tab is the primary OpenSpec surface:
@@ -179,16 +179,16 @@ key in the build environment), and the Tauri window was not checked (another how
 
 ---
 
-## Phase 4 — MAI extras (pick in order of value)
+## Phase 4 — legacy extras (pick in order of value)
 
 Each item is its own small branch (`openspec-<item>`), so the user can stop at any point.
 
 | # | Item | Depends on | Notes |
 |---|---|---|---|
 | 4.1 | **Target repos** for Apply/Code review: the store's workspace list (explicit setup, with a `REPOS.md` prefill button) and per-change picks, added as scopes; per-change worktrees on the recorded branch | 2 | Done: `repos.ts`, Code row with Prepare/Add/remove, `openspec_repos` tool, code stages gated (design §4.11) |
-| 4.2 | **Open PR** stage + builtin `pr-description` skill (from MAI's bundled `pr-description-title-writer`); PR chip on the change via `hosts.prFor` | 2 | Done: gated on a GitHub remote; PR chips in the Repos row and the change list |
+| 4.2 | **Open PR** stage + builtin `pr-description` skill (from the legacy tool's bundled `pr-description-title-writer`); PR chip on the change via `hosts.prFor` | 2 | Done: gated on a GitHub remote; PR chips in the Repos row and the change list |
 | 4.3 | **Code-check staleness for target repos** (the scope-repo version moved to 3.8) | 4.1 | Done: one `CodeChange` per checked-out target repo; the strip names the repo that changed |
-| 4.4 | **Custom stages** in settings + import of MAI's SonarQube and Local env as examples | 2 | Templates are data already |
+| 4.4 | **Custom stages** in settings + import of the legacy tool's SonarQube and Local env as examples | 2 | Templates are data already |
 | 4.5 | **Questions and decisions log** per step and **corrections/retro** (`questionsMarkdown`, `correctionsMarkdown`) | 2 | Needs `ask_user` history per tagged session; a `record_decision` tool |
 | 4.6 | **Human summary** document (port `humanSummary.js` minus Figma) | 2 | |
 | 4.7 | **Cost per step** (`creditsByStep` on `costUsd`) | 2 | Small |
@@ -213,10 +213,10 @@ archive are built; deviations in the design §4.10. Not checked in the Tauri win
 - **Rebase often:** the `copilot-backend` worktree is touching sessions/presets in parallel.
 - **Say what was not verified** in each landing commit body (for example "Windows network-drive watch not tested").
 
-## Phase 5 — MAI retirement parity
+## Phase 5 — legacy retirement parity
 
-MAI Workstation will drop **all** interactive Copilot features: the OpenSpec workspace, the Harness tab and the PR
-Reviews tab. Only its Automations stay, tracked in MAI Workstation's own issue tracker.
+The legacy tool will drop **all** interactive Copilot features: the OpenSpec workspace, the Harness tab and the PR
+Reviews tab. Only its Automations stay, tracked in the legacy tool's own issue tracker.
 Each item below is a gate on that removal: it must be done here, or explicitly accepted as dropped.
 
 **OpenSpec workspace — not yet in Phases 1–4**
@@ -236,8 +236,8 @@ Each item below is a gate on that removal: it must be done here, or explicitly a
 | # | Item | Status |
 |---|---|---|
 | 5.7 | Chat: tool images, attachment/document extraction, next-step buttons, session links, metrics/context line | Done: tool images from PI, MCP and Copilot results with full-screen view; extraction, next steps and links already shipped; metrics line gained context used/window and skills ([PLAN.md](PLAN.md) §13 H1–H2) |
-| 5.8 | Source control: PR-comment triage, commit/push handoff, safe worktree removal at parity | Done: review comments of a checkout's PR with reply/resolve, read-only triage session (`pr-comment-triage`), hand-off/edit/discuss; MAI's commit-and-push request and next action; removal refuses unpushed work ([PLAN.md](PLAN.md) §13 H3–H7) |
-| 5.9 | Workspace Master: launched-session UI and limits | Done: MAI's per-turn and per-request limits with refusals (never a session that works or waits for the user), child-finished `howlness:` reports for every Workspace Master (OpenSpec adds its digest through a hook), launched list and "Orchestrating… waiting for" under the Workspace Master's header, nested rows and a badge in the rail ([PLAN.md](PLAN.md) §13 C1–C6) |
+| 5.8 | Source control: PR-comment triage, commit/push handoff, safe worktree removal at parity | Done: review comments of a checkout's PR with reply/resolve, read-only triage session (`pr-comment-triage`), hand-off/edit/discuss; the legacy tool's commit-and-push request and next action; removal refuses unpushed work ([PLAN.md](PLAN.md) §13 H3–H7) |
+| 5.9 | Workspace Master: launched-session UI and limits | Done: The legacy tool's per-turn and per-request limits with refusals (never a session that works or waits for the user), child-finished `howlness:` reports for every Workspace Master (OpenSpec adds its digest through a hook), launched list and "Orchestrating… waiting for" under the Workspace Master's header, nested rows and a badge in the rail ([PLAN.md](PLAN.md) §13 C1–C6) |
 | — | Accepted as dropped: importing Copilot desktop app projects, show/hide in the Copilot app |
 
 **PR Reviews — beyond the shipped first cut ([PLAN.md](PLAN.md) §11.10)**
@@ -251,10 +251,10 @@ Each item below is a gate on that removal: it must be done here, or explicitly a
 | 5.14 | Ship `pr-review` and `pr-comment-triage` as builtin skills | Done; reviewer sessions use `pr-review` |
 
 **Done when:** every row is checked or marked dropped, and the user has run one week of daily work in howlness
-without opening MAI's Harness, PR Reviews or OpenSpec tabs.
+without opening the legacy tool's Harness, PR Reviews or OpenSpec tabs.
 
 ## Future work (not planned here)
 
-The removal itself happens in MAI Workstation and is tracked in
-MAI Workstation's own issue tracker. Its preconditions are
+The removal itself happens in the legacy tool and is tracked in
+The legacy tool's own issue tracker. Its preconditions are
 Phase 5 above.

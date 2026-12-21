@@ -1,6 +1,6 @@
 /**
  * Text diffs for the delta spec view: line by line, with the words that
- * changed marked inside paired lines. No DOM. Ported from MAI Workstation's
+ * changed marked inside paired lines. No DOM. Ported from the legacy tool's
  * `public/js/textDiff.js`.
  */
 

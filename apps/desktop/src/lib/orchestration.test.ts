@@ -11,7 +11,7 @@ const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary
 
 const workspaceMaster = session('orch', { kind: 'workspace-master', requestAt: at(30) });
 
-describe('launched sessions (MAI orchestratedSessions)', () => {
+describe('launched sessions (the legacy tool orchestratedSessions)', () => {
   const list = [
     workspaceMaster,
     session('old', { launchedBy: 'orch', createdAt: at(10), lastResult: 'Old work done.' }),

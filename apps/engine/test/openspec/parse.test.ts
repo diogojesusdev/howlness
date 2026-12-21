@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findTask, parseReview, parseTaskItems, parseTasks, summarize } from '../../src/features/openspec/parse.js';
 
-// Ported from MAI Workstation test/openspec.test.js (PR discovery dropped); the
+// Ported from the legacy tool test/openspec.test.js (PR discovery dropped); the
 // stage model is now Propose → Apply → Archive with schema-ordered artifacts.
 
 const TDD = ['clarify', 'proposal', 'specs', 'design', 'review', 'test-plan', 'tasks', 'verify'];
@@ -97,7 +97,7 @@ describe('summarize', () => {
     expect([archived.step, archived.stepIndex, archived.label, archived.allDone]).toEqual(['Archive', 2, 'Archived', true]);
   });
 
-  it('defaults to MAI\'s artifact order', () => {
+  it('defaults to the legacy tool\'s artifact order', () => {
     expect(summarize({ present: ['clarify', 'proposal', 'design'] }).label).toBe('Design');
   });
 });

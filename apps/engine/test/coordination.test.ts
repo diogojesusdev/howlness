@@ -51,7 +51,7 @@ const target = (over: Partial<CoordinatedSession> = {}): CoordinatedSession => (
   id: 't1', scopeId: 'scope', kind: 'work', archivedAt: null, running: false, waitingOn: null, ...over,
 });
 
-describe('coordination limits (MAI askServer.js)', () => {
+describe('coordination limits (the legacy tool askServer.js)', () => {
   it('starts one session per turn for a coordinator, and any number below the request cap for others', () => {
     const limits = new CoordinationLimits();
     limits.begin('o', true);

@@ -177,7 +177,7 @@ describe('the example stages', () => {
       for (const text of [example.task, example.context ?? '']) {
         expect(text, example.name).toContain('{target repos}');
         expect(text, example.name).toContain('{env folder}');
-        for (const banned of ['{pbi', '{code repos}', '{pr repos}', 'MAI', 'mai-', 'Figma']) expect(text, `${example.name}: ${banned}`).not.toContain(banned);
+        for (const banned of ['{pbi', '{code repos}', '{pr repos}', 'Figma']) expect(text, `${example.name}: ${banned}`).not.toContain(banned);
       }
     }
   });

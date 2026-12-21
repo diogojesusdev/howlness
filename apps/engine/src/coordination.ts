@@ -2,7 +2,7 @@ import { isQuietReply, QUIET_REPLY, type EngineEvent, type SessionKind, type Ses
 
 /**
  * How sessions coordinate other sessions (the Workspace Master tools in
- * pi/tools.ts): MAI Workstation's limits (`askServer.js`, `workspaceMasterHub.js`)
+ * pi/tools.ts): The legacy tool's limits (`askServer.js`, `workspaceMasterHub.js`)
  * and the report a coordinator gets when a session it started or messaged ends
  * a turn. Core code: features add to the report through `addContributor`
  * (OpenSpec names the stage and adds the change's digest).
@@ -73,7 +73,7 @@ interface Counters {
   archives: number;
   configures: number;
   waits: number;
-  /** Started or messaged since the user's last message (MAI's "coordination"). */
+  /** Started or messaged since the user's last message (the legacy tool's "coordination"). */
   coordinated: number;
 }
 
@@ -144,7 +144,7 @@ export class CoordinationLimits {
   /**
    * Claims room for an action, or returns the refusal text. Claimed before the
    * work is awaited: PI runs a message's tool calls in parallel, so two calls
-   * must not both see room. `oneStartPerTurn` is MAI's rule for coordinators,
+   * must not both see room. `oneStartPerTurn` is the legacy tool's rule for coordinators,
    * whose started session reports back as their next message.
    */
   claim(sessionId: string, action: CoordinationAction, options: { count?: number; oneStartPerTurn?: boolean } = {}): string | null {
@@ -295,7 +295,7 @@ export class LeadLocks {
   }
 }
 
-/** Why `by` may not archive `target` (MAI: never one that is running or waits for the user). */
+/** Why `by` may not archive `target` (the legacy tool: never one that is running or waits for the user). */
 export function archiveRefusal(by: { id: string; scopeId: string }, target: CoordinatedSession | null): string | null {
   if (!target || target.scopeId !== by.scopeId) return 'no session with this id belongs to this repo or folder';
   if (target.id === by.id) return 'that is this session';

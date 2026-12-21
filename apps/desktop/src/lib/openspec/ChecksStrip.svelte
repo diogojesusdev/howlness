@@ -11,7 +11,7 @@ import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveC
 import { lastSeen, remember } from './lastSeen';
 
 /**
- * The Checks row of a change, MAI Workstation's Stepper checks: a chip per
+ * The Checks row of a change, the legacy tool's Stepper checks: a chip per
  * code check (Code review, Code quality, SonarQube and custom check stages)
  * with ○ never run, ✓ up to date, ↻ out of date because the code changed
  * after the last run. A chip only ticks it (☐/☑); what
@@ -73,7 +73,7 @@ $effect(() => {
 
 const due = (check: CheckState) => check.enabled && !check.running && (check.run.kind === 'never' || check.run.kind === 'stale');
 
-/** Ticks are the user's: a change starts with none, as in MAI. */
+/** Ticks are the user's: a change starts with none, as in the legacy tool. */
 $effect(() => {
   void changeId;
   ticked = {};

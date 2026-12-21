@@ -783,7 +783,7 @@ export class SessionHost {
   /** Summaries waiting for the end of the coalescing window (see `#publishSummary`). */
   #summaryPending = new Map<string, SessionRecord>();
   #summaryTimer: ReturnType<typeof setTimeout> | null = null;
-  /** MAI's Workspace Master limits, per turn and per user message (coordination.ts). */
+  /** The legacy tool's Workspace Master limits, per turn and per user message (coordination.ts). */
   #limits = new CoordinationLimits();
   /** Tells Workspace Masters when a session they started or messaged ends a turn. */
   #reports: CoordinatorReports;

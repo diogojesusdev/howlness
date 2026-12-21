@@ -11,7 +11,7 @@ describe('step rail', () => {
     expect(STEPS.map((_, index) => stepState(change({ stepIndex: 2, archived: true }), index))).toEqual(['done', 'done', 'done']);
   });
 
-  it('says where each step stands, as MAI does', () => {
+  it('says where each step stands, as the legacy tool does', () => {
     const verifying = change({ label: 'Verifying', artifacts: [{ id: 'verify', present: true }] });
     expect([0, 1, 2].map((index) => stepSub(verifying, index))).toEqual(['done', '96/97 tasks', 'ready to archive']);
     expect([0, 1, 2].map((index) => stepSub(change({ stepIndex: 0, label: 'Design', tasks: null }), index))).toEqual(['design', 'after Propose', 'after Apply']);

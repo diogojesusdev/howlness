@@ -9,7 +9,7 @@ export { canonicalCheckName, MERGED_CHECK };
  * The code checks of a change (the stages flagged `check`: E2E Validation, Code review and
  * Code quality today, custom check stages later) and whether each is still
  * true: `never` run, `fresh`, or `stale` when the code changed after the check
- * last finished. Ported from MAI Workstation's `actionRunState`, `checkStates`,
+ * last finished. Ported from the legacy tool's `actionRunState`, `checkStates`,
  * `orderChecks`, `moveCheck` and `checksToRun`.
  *
  * "The code" is a folder outside its `openspec/`: the newest of the last

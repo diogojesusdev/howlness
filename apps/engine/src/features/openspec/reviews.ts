@@ -6,7 +6,7 @@ import { CHANGE_SLACK_MS } from './checks.js';
 import { sameRepo } from '../../env/localenv.js';
 
 /**
- * The check documents of a change (Phase 5.5, port of MAI Workstation's
+ * The check documents of a change (Phase 5.5, port of the legacy tool's
  * `codeReviews.js`): the Code review stage writes one Markdown file per target
  * repo into `{review folder}` = `<dataDir>/openspec/reviews/<scope>/<change>`,
  * and the E2E Validation stage writes its single `e2e.md` there.

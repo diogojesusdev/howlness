@@ -6,7 +6,7 @@ import { reviewedFiles, reviewTitle } from './reviewed.svelte';
 import { stageActionLabel } from './stageStyle';
 
 /**
- * The files of the change as one folded row, MAI Workstation's FilesRow:
+ * The files of the change as one folded row, the legacy tool's FilesRow:
  * "▸ 📄 Files N" opens a row of chips, one per written artifact (the delta
  * specs as one "specs N" chip), then the human summary and any other
  * document of the change. A chip opens the file over the page; its tick is

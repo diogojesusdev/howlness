@@ -27,10 +27,9 @@ export interface TabPane {
   body: string;
 }
 
-/** `mai-` is the old prefix: sessions saved before the rename still draw. */
-const OPEN = /^\s*(`{3,}|~{3,})\s*(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status|approach)\s*$/;
+const OPEN = /^\s*(`{3,}|~{3,})\s*howl-(code|tasks|details|diff|tabs|refs|status|approach)\s*$/;
 /** Models sometimes write `<howl-tabs title="x">…</howl-tabs>` instead of a fence: accepted as the same block. */
-const TAG_OPEN = /<(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status|approach)((?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))*)\s*>/i;
+const TAG_OPEN = /<howl-(code|tasks|details|diff|tabs|refs|status|approach)((?:\s+[\w-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))*)\s*>/i;
 const TAG_ATTR = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g;
 const CLOSE = (char: string, length: number) => new RegExp(`^\\s*${char}{${length},}\\s*$`);
 
@@ -102,7 +101,7 @@ export function parseRich(input: string): Segment[] {
 /** The block of a `<howl-kind>` tag opened on `lines[index]`, with the text left after its closing tag; null while unclosed. */
 function readTag(lines: string[], index: number, tag: RegExpExecArray): { block: RichBlock; end: number; after: string } | null {
   const kind = tag[1]!.toLowerCase() as RichKind;
-  const close = new RegExp(`</(?:howl|mai)-${kind}\\s*>`, 'i');
+  const close = new RegExp(`</howl-${kind}\\s*>`, 'i');
   const first = (lines[index] ?? '').slice(tag.index + tag[0].length);
   const body: string[] = [];
   let piece = first;

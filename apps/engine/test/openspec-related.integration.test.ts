@@ -25,8 +25,8 @@ else if (args[0] === 'pr' && args[1] === 'list') {
   const repo = args[args.indexOf('--repo') + 1];
   const head = args.includes('--head') ? args[args.indexOf('--head') + 1] : null;
   if (host !== 'ghe.example') { process.stderr.write('gh: HTTP 404: Not Found'); process.exit(1); }
-  if (repo === 'ghe.example/PRICE/equipment-aggregator') out(head ? [] : [item(12, 'feat/other'), item(13, 'feat/harden-auth'), item(14, 'misc')]);
-  else if (repo === 'ghe.example/PRICE/specs') out(head ? [item(20, head)] : [item(20, 'feat/harden-auth'), item(21, 'fix/PROJ-42-typo')]);
+  if (repo === 'ghe.example/ACME/widget-aggregator') out(head ? [] : [item(12, 'feat/other'), item(13, 'feat/harden-auth'), item(14, 'misc')]);
+  else if (repo === 'ghe.example/ACME/specs') out(head ? [item(20, head)] : [item(20, 'feat/harden-auth'), item(21, 'fix/PROJ-42-typo')]);
   else { process.stderr.write('gh: HTTP 404: Not Found'); process.exit(1); }
 } else { process.stderr.write('fake gh: unsupported ' + args.join(' ')); process.exit(1); }
 `;
@@ -67,12 +67,12 @@ describe('related PRs on a GitHub Enterprise host (engine)', () => {
     harness = await startEngine(await freePort());
     store = copyFixture('tdd-store');
     const proposal = path.join(store, 'openspec', 'changes', 'harden-auth', 'proposal.md');
-    fs.appendFileSync(proposal, '\nDepends on https://ghe.example/PRICE/equipment-aggregator/pull/12 and acme/missing#3.\n');
+    fs.appendFileSync(proposal, '\nDepends on https://ghe.example/ACME/widget-aggregator/pull/12 and acme/missing#3.\n');
     fs.writeFileSync(path.join(store, 'a.txt'), 'a\n');
     git(store, ['init', '-q', '-b', 'main']);
     git(store, ['add', '-A']);
     git(store, ['commit', '-q', '-m', 'start']);
-    git(store, ['remote', 'add', 'origin', 'https://ghe.example/PRICE/specs.git']);
+    git(store, ['remote', 'add', 'origin', 'https://ghe.example/ACME/specs.git']);
     scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
   }, 90_000);
 
@@ -85,7 +85,7 @@ describe('related PRs on a GitHub Enterprise host (engine)', () => {
   });
 
   it('lists the open PRs of a repo on the host the picker returned, and says why some look related to the change', async () => {
-    const query = new URLSearchParams({ host: 'ghe.example', repo: 'PRICE/equipment-aggregator', change: 'harden-auth' });
+    const query = new URLSearchParams({ host: 'ghe.example', repo: 'ACME/widget-aggregator', change: 'harden-auth' });
     const listed = await harness.api<{ prs: PullRequest[]; hints: Record<number, RelatedPrReason[]> }>('GET', `${base()}/related-prs/open?${query}`);
     expect(listed.prs.map((item) => item.number)).toEqual([12, 13, 14]);
     // Who opened each: the profile name when the account has one, the login when it does not.
@@ -95,19 +95,19 @@ describe('related PRs on a GitHub Enterprise host (engine)', () => {
     expect(listed.hints[13]).toEqual([{ kind: 'branch', label: 'same branch' }]);
     expect(listed.hints[12]).toEqual([{ kind: 'mention', label: 'mentioned in proposal' }]);
     expect(listed.hints[14]).toBeUndefined();
-    expect(calls()).toContain('ghe.example pr list --repo ghe.example/PRICE/equipment-aggregator --state open');
+    expect(calls()).toContain('ghe.example pr list --repo ghe.example/ACME/widget-aggregator --state open');
   });
 
   it('answers the plain listing without a change, and a repo it cannot read with a status the picker can show', async () => {
-    const query = new URLSearchParams({ host: 'ghe.example', repo: 'PRICE/equipment-aggregator' });
+    const query = new URLSearchParams({ host: 'ghe.example', repo: 'ACME/widget-aggregator' });
     expect((await harness.api<{ prs: PullRequest[] }>('GET', `${base()}/related-prs/open?${query}`)).prs).toHaveLength(3);
-    await expect(harness.api('GET', `${base()}/related-prs/open?host=ghe.example&repo=PRICE/nowhere`)).rejects.toThrow(/404|Not Found/i);
+    await expect(harness.api('GET', `${base()}/related-prs/open?host=ghe.example&repo=ACME/nowhere`)).rejects.toThrow(/404|Not Found/i);
   });
 
   it('suggests the PRs of the change\'s repos and mentions, best first, without the change\'s own PR or unreadable repos', async () => {
     const found = await harness.api<RelatedPrCandidates>('GET', `${base()}/changes/harden-auth/related-prs/candidates`);
     expect(found.candidates.map((item) => `${item.repo}#${item.number}:${item.reasons[0]!.kind}`)).toEqual([
-      'PRICE/equipment-aggregator#13:branch', 'PRICE/specs#21:key', 'PRICE/equipment-aggregator#12:mention',
+      'ACME/widget-aggregator#13:branch', 'ACME/specs#21:key', 'ACME/widget-aggregator#12:mention',
     ]);
     expect(found.candidates[1]!.reasons[0]!.label).toBe('PROJ-42 in branch');
     expect(found.note).toMatch(/acme\/missing/);

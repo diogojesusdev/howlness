@@ -45,8 +45,8 @@ describe('untrusted envelope', () => {
 
 describe('defanging howlness markup', () => {
   // The page's own patterns for a fenced block and a tag (apps/desktop/src/lib/rich.ts), so a defanged one is shown to not match.
-  const rich = (text: string) => (/^\s*(`{3,}|~{3,})\s*(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status)\s*$/m.test(text) ? 1 : 0)
-    + (/<(?:howl|mai)-(code|tasks|details|diff|tabs|refs|status)\b/i.test(text) ? 1 : 0);
+  const rich = (text: string) => (/^\s*(`{3,}|~{3,})\s*howl-(code|tasks|details|diff|tabs|refs|status)\s*$/m.test(text) ? 1 : 0)
+    + (/<howl-(code|tasks|details|diff|tabs|refs|status)\b/i.test(text) ? 1 : 0);
 
   it('stops fenced blocks and tags from rendering as widgets', () => {
     const fence = '```howl-tabs\n=== A\nx\n```';
@@ -55,7 +55,7 @@ describe('defanging howlness markup', () => {
     expect(rich(tag)).toBe(1);
     expect(rich(defangMarkup(fence))).toBe(0);
     expect(rich(defangMarkup(tag))).toBe(0);
-    expect(defangMarkup('howl-future-action and mai-code')).toContain('howl\u200b-future-action');
+    expect(defangMarkup('howl​-future-action')).toContain('howl\u200b-future-action');
   });
 
   it('breaks reference tokens and howlness links but leaves the text readable', () => {

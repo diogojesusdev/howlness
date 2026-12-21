@@ -31,7 +31,7 @@ describe('remote URLs', () => {
 });
 
 /**
- * Removing a worktree is allowed only when nothing would be lost (MAI's rule):
+ * Removing a worktree is allowed only when nothing would be lost (the legacy tool's rule):
  * no uncommitted file and every commit on a remote branch. Real repositories:
  * a bare "origin", a clone of it and a worktree cut from the clone.
  */

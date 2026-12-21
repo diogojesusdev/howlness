@@ -6,7 +6,7 @@ import { CLUSTER_LINK, featureRules, manifestRules } from './feature-env.js';
  * The session discovers settings and writes env.json. Approved cluster
  * mutations are performed by the panel's separate fixed operation.
  *
- * MAI knew the PBI's `ft-<id>`; here the deployment is found by the change's
+ * The legacy tool knew the PBI's `ft-<id>`; here the deployment is found by the change's
  * id or the last part of its branch.
  */
 

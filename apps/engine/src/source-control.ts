@@ -151,7 +151,7 @@ const messageOf = (comment: GqlComment): PrCommentMessage => ({
   url: comment.url ?? null,
 });
 
-/** Handled on GitHub (MAI's rules): a resolved thread, or the pull request's author wrote the latest message. */
+/** Handled on GitHub (the legacy tool's rules): a resolved thread, or the pull request's author wrote the latest message. */
 function handledBy(resolved: boolean, messages: PrCommentMessage[], prAuthor: string | null): PrCommentItem['handledBy'] {
   if (resolved) return 'resolved';
   const last = messages[messages.length - 1];

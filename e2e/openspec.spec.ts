@@ -59,12 +59,12 @@ test('Code suggests the repos REPOS.md names and adds only the confirmed picks',
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   const root = path.join(path.dirname(workspace), `repo-candidates-store-${testInfo.retry}`);
-  const folder = path.join(root, 'equipment-planning-ui');
+  const folder = path.join(root, 'widget-planning-ui');
   fs.cpSync(fixture, root, { recursive: true });
   fs.rmSync(path.join(root, 'REPOS.md'), { force: true });
   fs.rmSync(path.join(root, 'REPOS.local.md'), { force: true });
   fs.mkdirSync(folder);
-  fs.mkdirSync(path.join(root, 'equipment-aggregator-client'));
+  fs.mkdirSync(path.join(root, 'widget-aggregator-client'));
   const scopeId = await addScope(root);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await openScope(page, path.basename(root));
@@ -77,14 +77,14 @@ test('Code suggests the repos REPOS.md names and adds only the confirmed picks',
 
   fs.writeFileSync(path.join(root, 'REPOS.md'), [
     '| Repo | Local path |', '|---|---|',
-    '| equipment-planning-ui | ./equipment-planning-ui |',
-    '| equipment-aggregator-client-with-a-long-name | ./equipment-aggregator-client |',
+    '| widget-planning-ui | ./widget-planning-ui |',
+    '| widget-aggregator-client-with-a-long-name | ./widget-aggregator-client |',
     '| unavailable | ./missing |',
   ].join('\n'));
   // The row re-reads the suggestions when REPOS.md lands on disk, without a reload.
   await expect(form).toBeVisible({ timeout: 30_000 });
-  const item = form.getByRole('checkbox', { name: /^equipment-planning-ui/ });
-  const longNamed = form.getByRole('checkbox', { name: /^equipment-aggregator-client-with-a-long-name/ });
+  const item = form.getByRole('checkbox', { name: /^widget-planning-ui/ });
+  const longNamed = form.getByRole('checkbox', { name: /^widget-aggregator-client-with-a-long-name/ });
   const submit = form.getByRole('button', { name: 'Add selected repos' });
   // Every suggestion starts ticked, and a folder that is not there is named instead of offered.
   await expect(item).toBeChecked();
