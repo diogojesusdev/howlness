@@ -1,13 +1,19 @@
 import type { ChangeSummary } from '@howlness/protocol';
 
 /**
- * The change a folder shows in the OpenSpec panel: the picked one while it still
- * exists (open or archived), else the newest open change. The rail's change groups
- * pick it (a header click), and so does opening a session of another change.
+ * The change a folder shows in the OpenSpec panel and the Source control tab: the picked one while it still exists
+ * (open or archived), else the newest open change, else the newest archived change when no open change is left. The
+ * rail's change groups pick it (a header click), and so does opening a session of another change. A pick made before
+ * its change was archived names the un-dated change (`name`); with no open change left it follows the archived folder
+ * it became, so archiving the last change keeps the overview and its Source control repo columns on screen.
  */
 export function pickedChange(pick: string | null, active: ChangeSummary[], archived: ChangeSummary[]): string | null {
   if (pick && (active.some((change) => change.id === pick) || archived.some((change) => change.id === pick))) return pick;
-  return active[0]?.id ?? null;
+  if (pick && active.length === 0) {
+    const followed = archived.find((change) => change.name === pick);
+    if (followed) return followed.id;
+  }
+  return active[0]?.id ?? archived[0]?.id ?? null;
 }
 
 /** The text "+ New change…" puts in the Workspace Master's composer. */

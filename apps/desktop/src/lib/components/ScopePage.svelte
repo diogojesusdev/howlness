@@ -15,7 +15,6 @@ import IconButton from '../ui/IconButton.svelte';
 import QuestionLog from '../openspec/QuestionLog.svelte';
 import StoreVersion from '../openspec/StoreVersion.svelte';
 import { fetchOverview, fetchVersions, onOpenSpecChanged } from '../openspec/openspec.svelte';
-import { pickedChange } from '../openspec/changePick';
 import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
@@ -31,7 +30,7 @@ import BranchPicker from './BranchPicker.svelte';
 import { newChange } from '../openspec/newChange.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
-import { sourceColumns, sourceWarnings } from '../sourceControl';
+import { sourceChangeId, sourceColumns, sourceWarnings } from '../sourceControl';
 import { terminals } from '../terminals.svelte';
 import { overflowView, readTabsExpanded, writeTabsExpanded, type OverflowTab } from '../tabOverflow';
 import type { IconName } from '../icons';
@@ -268,11 +267,14 @@ $effect(() => {
   const stop = onOpenSpecChanged(id, load, 250);
   return () => { live = false; stop(); };
 });
-const sourceChange = $derived(openSpecScope ? (
-  current?.id ?? (sourceOverview
-    ? pickedChange(progressView.pick(openSpecScope), sourceOverview.changes, sourceOverview.archived)
-    : progressView.pick(openSpecScope))
-) : null);
+const sourceChange = $derived(openSpecScope
+  ? sourceChangeId(current?.id ?? null, progressView.pick(openSpecScope), sourceOverview?.changes ?? null, sourceOverview?.archived ?? [])
+  : null);
+const sourceChangeLabel = $derived(sourceChange
+  ? sourceOverview?.changes.find((change) => change.id === sourceChange)?.name
+    ?? sourceOverview?.archived.find((change) => change.id === sourceChange)?.name
+    ?? sourceChange
+  : null);
 const columns = $derived(sourceColumns(scopeKey ?? '', git, sourceChange ? changeGit : null));
 const warnings = $derived(sourceWarnings(columns));
 const sourceLoading = $derived(sourceChange && !changeGitError ? changeGit === null : git === null);
@@ -520,7 +522,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       {/if}
       </div>
     {:else if tab === 'source'}
-      <Lazy load={screens.source} props={{ columns, change: changeGit?.length ? sourceChange : null, loading: sourceLoading, error: changeGitError ?? sourceOverviewError, onRefresh: refreshSource, onOpenSession: openSession }} />
+      <Lazy load={screens.source} props={{ columns, change: changeGit?.length ? sourceChangeLabel : null, loading: sourceLoading, error: changeGitError ?? sourceOverviewError, onRefresh: refreshSource, onOpenSession: openSession }} />
     {:else if tab === 'retro' && scope?.openspec}
       <Lazy load={screens.retro} props={{ scopeId: scope.id }} />
     {:else if tab === 'validate' && scope?.openspec}

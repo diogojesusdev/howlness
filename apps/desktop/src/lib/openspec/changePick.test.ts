@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChangeSummary } from '@howlness/protocol';
 import { jiraKeyFromInput, NEW_CHANGE_PROMPT, newChangePrompt, pickedChange } from './changePick';
@@ -19,6 +20,28 @@ describe('pickedChange', () => {
   it('falls back to the first open change when the pick is gone or missing', () => {
     expect(pickedChange('gone', active, archived)).toBe('a');
     expect(pickedChange(null, active, archived)).toBe('a');
+  });
+
+  it('keeps the newest archived change when no open change is left', () => {
+    const archivedNow = [
+      change('2026-02-02-new', { archived: true, name: 'new', archivedOn: '2026-02-02' }),
+      change('2026-01-01-old', { archived: true, name: 'old', archivedOn: '2026-01-01' }),
+    ];
+    expect(pickedChange(null, [], archivedNow)).toBe('2026-02-02-new');
+    expect(pickedChange('gone', [], archivedNow)).toBe('2026-02-02-new');
+  });
+
+  it('follows a change archived after it was picked by name, while an open change still wins', () => {
+    const moved = [change('2026-02-02-old', { archived: true, name: 'old', archivedOn: '2026-02-02' })];
+    expect(pickedChange('old', [], moved)).toBe('2026-02-02-old');
+    expect(pickedChange('old', active, moved)).toBe('a');
+  });
+
+  it('is the one fallback the overview columns, source control and rail read', () => {
+    for (const file of ['ChangeGraphColumn.svelte', 'ChangeProgressColumn.svelte', 'rail.svelte.ts']) {
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).toContain('pickedChange(');
+    }
+    expect(readFileSync(new URL('../components/ScopePage.svelte', import.meta.url), 'utf8')).toContain('sourceChangeId(');
   });
 
   it('is null when there is no change', () => {

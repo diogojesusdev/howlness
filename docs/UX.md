@@ -130,6 +130,10 @@ the thing being read get emphasis.
 - **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's Workspace Master, else the most recently updated session the user can call their own, and only when nothing else is left a session a Workspace Master launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
 - **OpenSpec workspaces open on OpenSpec Overview.** The side panel's first tab is OpenSpec Overview (the change
   graph), left of OpenSpec progress; a tab the user explicitly picked stays selected for that workspace.
+- **Archiving keeps the change in view.** When the last open change of a workspace is archived, OpenSpec Overview and
+  the Source control tab keep showing that archived change (read-only, with the "This change is archived" note and
+  its code repo columns still listed) instead of falling back to "No change yet" and the specs repo alone. An open
+  change always outranks archived ones, and a workspace with no changes at all still shows the empty state.
 - **A drawn progress shows every step, done or not.** In a graph or timeline (OpenSpec Overview), each step is a dot
   with its label beside it, on its own line: a step that has not happened yet is a hollow dot, never left out, and
   parallel lines (one per code repo) have the same steps in the same columns so they can be compared at a glance.

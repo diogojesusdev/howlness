@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeRepos, OpenSpecPrs, PrepareReposResult, RepoCandidates, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeGitColumn, ChangeRepos, OpenSpecOverview, OpenSpecPrs, PrepareReposResult, RepoCandidates, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { removeTempDir, repoRoot, tempDir } from './helpers/tmp.js';
 import { copyFixture } from './openspec/fixtures.js';
@@ -184,5 +184,34 @@ describe('OpenSpec target repos (engine)', () => {
     expect(message.text).toContain('The change\'s branch is feat/harden-auth; this folder is on main.');
     const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
     expect(detail.actions.find((action) => action.name === 'Open PR')).toMatchObject({ enabled: true, kind: 'extra' });
+  });
+
+  it('keeps a change\'s repos and Source control columns readable after it is archived', async () => {
+    const source = path.join(store, 'openspec', 'changes', 'harden-auth');
+    const archived = path.join(store, 'openspec', 'changes', 'archive', '2026-12-21-harden-auth');
+    fs.mkdirSync(path.dirname(archived), { recursive: true });
+    fs.renameSync(source, archived);
+    try {
+      const overview = await harness.api<OpenSpecOverview>('GET', base());
+      expect(overview.changes.map((change) => change.id)).not.toContain('harden-auth');
+      expect(overview.archived.map((change) => change.id)).toContain('2026-12-21-harden-auth');
+
+      // The archived id (with its date) resolves to the archived folder, while the stored repo picks stay under the
+      // change's own name: both the repos route and the Source control git route answer with the change's code repo.
+      const archivedId = '2026-12-21-harden-auth';
+      const repos = await harness.api<ChangeRepos>('GET', `${base()}/changes/${archivedId}/repos`);
+      expect(repos.change).toBe('harden-auth');
+      expect(repos.repos).toEqual([expect.objectContaining({ name: path.basename(app), state: 'ready' })]);
+      const git = await harness.api<{ change: string; columns: ChangeGitColumn[] }>('GET', `${base()}/changes/${archivedId}/git`);
+      expect(git.change).toBe('harden-auth');
+      expect(git.columns).toEqual([expect.objectContaining({
+        name: path.basename(app),
+        dir: expect.any(String),
+        note: null,
+        repo: expect.objectContaining({ branch: 'feat/harden-auth' }),
+      })]);
+    } finally {
+      fs.renameSync(archived, source);
+    }
   });
 });

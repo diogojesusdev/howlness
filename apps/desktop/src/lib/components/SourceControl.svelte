@@ -6,9 +6,10 @@ import ScmColumn from './ScmColumn.svelte';
 import Spinner from './Spinner.svelte';
 
 /**
- * The Source control tab: one column per repo of the active OpenSpec change
- * (side by side, each scrolling on its own); with no active change, the
- * workspace's own repo as a single column.
+ * The Source control tab: one column per repo of the OpenSpec change it shows (an
+ * open change, or the newest archived one when none is open; side by side, each
+ * scrolling on its own); with no change at all, the workspace's own repo as a
+ * single column.
  */
 let {
   columns,

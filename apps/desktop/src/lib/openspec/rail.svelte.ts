@@ -34,7 +34,7 @@ class RailChanges {
     return this.archivedByScope[scopeId] ?? [];
   }
 
-  /** The change the folder shows: the pick if it exists, else the newest open change. */
+  /** The change the folder shows: the pick if it exists, else the newest open change, else the newest archived one. */
   selected(scopeId: string): string | null {
     const active = this.changes(scopeId);
     if (!active) return null;
