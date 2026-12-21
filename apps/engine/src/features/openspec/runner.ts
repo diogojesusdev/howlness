@@ -16,6 +16,7 @@ import { scopeStageSettingsFor, stageDefaultsFor, stageSettingsFor } from '@howl
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SettingsStore } from '../../config.js';
+import { getAgent } from '../../agents.js';
 import { LeadLocks, leadRole } from '../../coordination.js';
 import { JIRA_SERVER_NAME } from '../../mcp-jira.js';
 import { paths } from '../../paths.js';
@@ -80,7 +81,11 @@ export interface RunnerDeps {
   state: OpenSpecState;
   settings: Pick<SettingsStore, 'get'>;
   /** Skills visible in a folder (default: the engine's `listSkills`). */
-  skills?: (cwd: string) => SkillLike[];
+  skills?: (cwd: string, scopeId?: string | null) => SkillLike[];
+  /** The skills the Change Master's preset itself picks (default: the resolved agent's `skills`). */
+  presetSkills?: (presetId: string, cwd: string, scopeId: string) => string[];
+  /** Sets an existing session's picked skills when it has none yet (default: none). */
+  configure?: (sessionId: string, patch: { skills: string[] }) => Promise<SessionSummary | void> | SessionSummary | void;
   /** The branch a folder is on (default: git). */
   branch?: (cwd: string) => Promise<string | null>;
   /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
@@ -129,6 +134,8 @@ const fail = (message: string, status = 400) => Object.assign(new Error(message)
 const MAX_NOTES = 20_000;
 const MAX_DESCRIPTION = 8_000;
 export const WORKSPACE_MASTER_PRESET = 'workspace-master';
+/** The project skill a Change Master session defaults to when its repo offers one. */
+const CHANGE_MASTER_SKILL = 'openspec';
 
 /** The change as the stage rules see it, from what its files say. */
 export function toStageChange(files: ChangeFiles, schema: OpenSpecSchemaInfo, reviewOverride = false): StageChange {
@@ -174,8 +181,8 @@ export class StageRunner {
     return this.#deps.sessions.summaries(scopeId).filter((session) => session.openspec?.change === change).sort(byNewest);
   }
 
-  #skills(cwd: string): SkillLike[] {
-    return (this.#deps.skills ?? listSkills)(cwd);
+  #skills(cwd: string, scopeId?: string | null): SkillLike[] {
+    return (this.#deps.skills ?? listSkills)(cwd, scopeId);
   }
 
   async #branch(cwd: string): Promise<string | null> {
@@ -297,7 +304,7 @@ export class StageRunner {
 
   async #compose(scope: Scope, stage: StageDef, change: StageChange, sessions: SessionSummary[], input: StageStartInput, files: ChangeFiles, repos: ChangeRepos | null = null, root = scope.path, readings: CodeReading[] | null = null): Promise<StagePreview> {
     const saved = this.#deps.state.get(scope.id);
-    const skills = this.#skills(scope.path);
+    const skills = this.#skills(scope.path, scope.id);
     const choice = typeof input.skill === 'string' ? input.skill : this.#deps.state.skills()[stage.name];
     const resolved = resolveStageSkill(stage, skills, choice);
     const folderBranch = stage.branch ? (repos ? repos.store.current : await this.#branch(scope.path)) : null;
@@ -468,11 +475,26 @@ export class StageRunner {
     return this.#changeMasters(scopeId, change).find((session) => !session.archivedAt) ?? null;
   }
 
+  /** The first enabled `openspec` skill the workspace offers, or null when it has none (or the workspace turned it off). */
+  #changeMasterSkill(scope: Scope, root: string): string | null {
+    const found = this.#skills(root, scope.id).find((skill) => skill.name.toLowerCase() === CHANGE_MASTER_SKILL);
+    return found && !found.disabled ? found.name : null;
+  }
+
+  /** The skills a new Change Master starts with: the preset's own, plus the repo's `openspec` skill when it exists. */
+  #changeMasterSkills(scope: Scope, root: string): string[] {
+    const preset = this.#deps.presetSkills?.(WORKSPACE_MASTER_PRESET, root, scope.id) ?? getAgent(WORKSPACE_MASTER_PRESET, root, scope.id).skills ?? [];
+    const skill = this.#changeMasterSkill(scope, root);
+    return [...new Set([...preset, ...(skill ? [skill] : [])])];
+  }
+
   /**
-   * Opens the change's Change Master: the existing one (brought back when it was archived with
-   * the change and the change is active again), or a new idle session on the `Workspace Master`
-   * preset tagged `{ change, stage: null }`, or with a prompt to start on. Its instruction comes
-   * from the prompt contributor. One per change, so two callers at once get the same session.
+   * Opens the change's Change Master: the existing one (the oldest; an archived one is restored, since a Change Master
+   * is never archived — ADR-0020), or a new idle session on the `Workspace Master` preset tagged
+   * `{ change, stage: null }`, or with a prompt to start on. Its instruction comes from the prompt contributor. One per
+   * change, so two callers at once get the same session. A new Change Master is pre-selected the workspace's `openspec`
+   * skill when the repo offers it; an existing one that has no skills yet gets the same default when it is opened, while
+   * one that already carries skills is left alone (a pick or a removal is never overridden).
    */
   async changeMaster(scope: Scope, root: string, schema: OpenSpecSchemaInfo, id: unknown, input: { prompt?: unknown } = {}): Promise<{ session: SessionSummary; created: boolean }> {
     // The change may have just been renamed: its sessions move first, so this does not open a second Change Master.
@@ -480,7 +502,8 @@ export class StageRunner {
     this.reconcileChangeMasters(scope.id, new Set(names.active), new Set(names.archived));
     const files = await changeDetail(root, schema, id);
     const prompt = typeof input.prompt === 'string' && input.prompt.trim() ? input.prompt.trim().slice(0, MAX_NOTES) : undefined;
-    return this.#leads.ensure(
+    const defaults = this.#changeMasterSkills(scope, root);
+    const opened = await this.#leads.ensure(
       `change-master:${scope.id}:${files.name}`,
       () => {
         if (files.archived) throw fail('The change is archived.', 409);
@@ -498,41 +521,38 @@ export class StageRunner {
         kind: 'workspace-master',
         presetId: WORKSPACE_MASTER_PRESET,
         prompt,
+        skills: defaults,
         openspec: { change: files.name, stage: null },
         // The Change Master is the session that turns a Jira key into a change: it reads the
         // issue itself. Other stages ask for the server only when a preset or stage lists it.
         mcp: [JIRA_SERVER_NAME],
       })).summary,
     );
+    if (opened.created || (opened.session.skills ?? []).length > 0 || defaults.length === 0 || !this.#deps.configure) return opened;
+    const updated = await this.#deps.configure(opened.session.id, { skills: defaults });
+    return { session: updated ?? { ...opened.session, skills: defaults }, created: false };
   }
 
   /**
-   * Keeps every Change Master with its change: one whose change is gone or archived is
-   * archived with it (its history stays), and one whose change is active is brought back.
+   * Keeps every Change Master: a Change Master is never archived (ADR-0020), even when its change is archived or its
+   * folder is gone, and one already archived (from before that rule) is restored when the folder is reconciled. When
+   * several exist for one change, the oldest is the one changeMaster opens, so the history stays with it.
    */
   reconcileChangeMasters(scopeId: string, active: ReadonlySet<string>, archived: ReadonlySet<string> = new Set()): void {
-    if (!this.#deps.archive) return;
     this.#followRenames(scopeId, active, archived);
+    if (!this.#deps.archive) return;
     const masters = this.#deps.sessions.summaries(scopeId)
-      .filter((session) => leadRole(session) === 'change master')
-      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-    // One Change Master per change stays: the one the change opens (the oldest that is not archived, else the oldest).
-    const keep = new Set<string>();
+      .filter((session) => leadRole(session) === 'change master');
     for (const session of masters) {
-      const same = masters.filter((item) => item.openspec!.change === session.openspec!.change);
-      if (active.has(session.openspec!.change)) keep.add((same.find((item) => !item.archivedAt) ?? same[0]!).id);
-    }
-    for (const session of masters) {
-      const wanted = !keep.has(session.id);
-      if (wanted !== Boolean(session.archivedAt)) this.#deps.archive(session.id, wanted);
+      if (session.archivedAt) this.#deps.archive(session.id, false, 'system:reconcile');
     }
   }
 
   /**
    * Sessions follow a renamed change folder. A change whose folder vanished (it is neither active nor archived) while
    * it had a Change Master, and a change that has no work yet, are the two halves of a rename: the sessions move to the
-   * new name, and a Change Master opened meanwhile for the new name with nothing in it is archived, so the one with the
-   * history is the one the change uses.
+   * new name. A Change Master opened meanwhile for the new name is never archived (ADR-0020); the oldest one, with the
+   * history, is the one the change opens.
    */
   /** The change names each folder had when it was last read, to tell a change that appeared from one that was always there. */
   readonly #knownChanges = new Map<string, Set<string>>();
@@ -550,10 +570,7 @@ export class StageRunner {
     const fresh = [...active].filter((name) => all.filter((session) => session.openspec!.change === name).every(empty));
     // Only changes the folder did not have the last time it was read count as new; before that is known, a name has to extend the other.
     const appeared = before ? fresh.filter((name) => !before.has(name)) : fresh;
-    for (const { from, to } of pairRenames(gone, appeared, !!before)) {
-      for (const session of all.filter((item) => item.openspec!.change === to)) this.#deps.archive?.(session.id, true, 'system:reconcile');
-      this.#deps.rebind(scopeId, from, to);
-    }
+    for (const { from, to } of pairRenames(gone, appeared, !!before)) this.#deps.rebind(scopeId, from, to);
   }
 
   // ---------- code checks ----------

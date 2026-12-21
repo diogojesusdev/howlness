@@ -378,8 +378,8 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   fresh/out-of-date times, open tasks, and the change's sessions (stage, name, state, "this is you", "started by
   you"). Capped at 6.5 kB by listing fewer sessions, as MAI did. MAI's decisions/corrections lines wait for 4.5.
 - **Per-change Workspace Master:** `POST /changes/:change/workspace-master` returns `{ session, created }`, reusing the
-  change's Workspace Master that is not archived, else creating an idle `Workspace Master`-preset session tagged
-  `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`workspaceMasterInstruction` in
+  change's Change Master (it is never archived; ADR-0020), else creating an idle `Workspace Master`-preset session
+  tagged `{ change, stage: null }` (an optional `prompt` starts it). Its instruction (`workspaceMasterInstruction` in
   `prompt.ts`) comes through the prompt contributor; the generic `<session_state>` digest of the Harness
   Workspace Master still precedes each of its turns. It is left out of step activity (it thinks about the change; it
   does not work on a step).

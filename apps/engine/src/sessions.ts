@@ -6272,13 +6272,14 @@ export class SessionHost {
 
   /**
    * Archives or restores a session. The Workspace Master and the Change Masters are
-   * always kept: only the app itself (`system`: a Change Master follows its
-   * change) may archive one.
+   * always kept: a Change Master is never archived, not even by the engine itself
+   * (ADR-0020), and the Workspace Master only by the app's own `system` calls.
    */
   async archive(sessionId: string, archived: boolean, options: { system?: boolean; why?: string } = {}): Promise<void> {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('session not found', 404);
-    if (archived && !options.system && leadRole(record)) throw fail(LEAD_KEPT, 409);
+    const role = leadRole(record);
+    if (archived && (role === 'change master' || (role && !options.system))) throw fail(LEAD_KEPT, 409);
     if (!archived === !record.archivedAt) return;
     record.archivedAt = archived ? nowIso() : null;
     // Who put it away, kept with the record: an unexplained archive costs a report like this one to find again.

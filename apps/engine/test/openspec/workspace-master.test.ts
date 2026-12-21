@@ -6,6 +6,7 @@ import { createCustomTools, type OpenSpecBridge, type ToolHost } from '../../src
 import { changeDigest, storeDigest } from '../../src/features/openspec/digest.js';
 import { APP_MESSAGE_PREFIX, changeMasterInstruction, workspaceMasterInstruction } from '../../src/features/openspec/prompt.js';
 import { StageRunner, type CodeReading, type RunnerDeps } from '../../src/features/openspec/runner.js';
+import type { SkillLike } from '../../src/features/openspec/stages.js';
 import { readSchema } from '../../src/features/openspec/schema.js';
 import { OpenSpecState } from '../../src/features/openspec/state.js';
 import { openspecBridge, reportContribution, SECOND_STAGE, TurnTracker } from '../../src/features/openspec/tools.js';
@@ -24,6 +25,8 @@ let created: CreateInput[];
 let state: OpenSpecState;
 let runner: StageRunner;
 let code: CodeReading[];
+let skills: SkillLike[];
+let presetSkills: string[];
 /** What the runner asked the archive to do, as `[sessionId, archived]`. */
 let archived: [string, boolean][];
 
@@ -44,6 +47,8 @@ beforeEach(() => {
   sessions = [];
   created = [];
   code = [];
+  skills = [];
+  presetSkills = [];
   state = new OpenSpecState({ dir: () => stateDir });
   const fake = {
     summaries: (scopeId?: string) => sessions.filter((session) => !scopeId || session.scopeId === scopeId),
@@ -51,7 +56,7 @@ beforeEach(() => {
       created.push(input);
       const made = summary({
         id: `s${created.length}`, title: input.title, kind: input.kind ?? 'work', state: input.prompt ? 'running' : 'idle',
-        presetId: input.presetId ?? null, launchedBy: input.launchedBy ?? null,
+        presetId: input.presetId ?? null, launchedBy: input.launchedBy ?? null, skills: input.skills,
         openspec: input.openspec ? { change: input.openspec.change, stage: input.openspec.stage ?? null } : null,
       });
       sessions.push(made);
@@ -69,7 +74,13 @@ beforeEach(() => {
       archived.push([id, archived_]);
     },
     settings: { get: () => ({ defaultPresetId: null }) } as unknown as RunnerDeps['settings'],
-    skills: () => [],
+    skills: () => skills,
+    presetSkills: () => presetSkills,
+    configure: async (id, patch) => {
+      const target = sessions.find((session) => session.id === id);
+      if (target && patch.skills) target.skills = patch.skills;
+      return target;
+    },
     branch: async () => 'main',
     codeChanges: async () => code,
     envFolder: (scopeId, change) => path.join(stateDir, 'env', scopeId, change),
@@ -272,6 +283,38 @@ describe('openspec_run_stage', () => {
 });
 
 describe('the Change Master', () => {
+  it('pre-selects the repo\'s openspec skill when it exists, keeps preset skills, and ignores a disabled one', async () => {
+    skills = [{ name: 'openspec', origin: 'project' }, { name: 'openspec-apply-change', origin: 'project' }];
+    presetSkills = ['ui-check'];
+    await runner.changeMaster(scope, root, schema(), 'harden-auth');
+    expect(created[0]).toMatchObject({ kind: 'workspace-master', presetId: 'workspace-master', skills: ['ui-check', 'openspec'] });
+
+    skills = [{ name: 'openspec-apply-change', origin: 'project' }];
+    presetSkills = [];
+    await runner.changeMaster(scope, root, schema(), 'add-dark-mode');
+    expect(created[1]!.skills).toEqual([]);
+
+    skills = [{ name: 'openspec', origin: 'project', disabled: true }];
+    sessions.length = 0;
+    created.length = 0;
+    await runner.changeMaster(scope, root, schema(), 'harden-auth');
+    expect(created[0]!.skills).toEqual([]);
+  });
+
+  it('gives the default openspec skill to an existing Change Master without skills, but never overrides a chosen set', async () => {
+    await runner.changeMaster(scope, root, schema(), 'harden-auth');
+    expect(created[0]!.skills).toEqual([]);
+    skills = [{ name: 'openspec', origin: 'project' }];
+    const opened = await runner.changeMaster(scope, root, schema(), 'harden-auth');
+    expect(created).toHaveLength(1);
+    expect(opened).toMatchObject({ created: false, session: { id: 's1', skills: ['openspec'] } });
+    expect(sessions.find((session) => session.id === 's1')!.skills).toEqual(['openspec']);
+    // A skill the user picked (or unticked) stays: a non-empty set is left alone.
+    sessions.find((session) => session.id === 's1')!.skills = ['ui-check'];
+    await runner.changeMaster(scope, root, schema(), 'harden-auth');
+    expect(sessions.find((session) => session.id === 's1')!.skills).toEqual(['ui-check']);
+  });
+
   it('starts one Change Master per change, tagged without a stage, and reopens it afterwards', async () => {
     const first = await runner.changeMaster(scope, root, schema(), 'harden-auth');
     expect(first.created).toBe(true);
@@ -297,9 +340,11 @@ describe('the Change Master', () => {
     expect([a.created, b.created].sort()).toEqual([false, true]);
   });
 
-  it('is archived with its change and restored when the change is active again', async () => {
+  it('never archives a Change Master with its change, and brings back one already archived', async () => {
+    const calls: [string, boolean][] = [];
     const archive = (id: string, archived: boolean): void => {
       const target = sessions.find((session) => session.id === id)!;
+      calls.push([id, archived]);
       target.archivedAt = archived ? NOW : undefined;
     };
     const fake = {
@@ -313,10 +358,12 @@ describe('the Change Master', () => {
       summary({ id: 'cm1', kind: 'workspace-master', openspec: { change: 'harden-auth', stage: null } }),
       summary({ id: 'cm2', kind: 'workspace-master', openspec: { change: 'gone', stage: null } }),
       summary({ id: 'cm3', kind: 'workspace-master', archivedAt: NOW, openspec: { change: 'add-dark-mode', stage: null } }),
+      summary({ id: 'cm4', kind: 'workspace-master', archivedAt: NOW, openspec: { change: 'archived-change', stage: null } }),
       summary({ id: 'work', openspec: { change: 'gone', stage: 'Apply' } }),
     );
-    keeper.reconcileChangeMasters(scope.id, new Set(['harden-auth', 'add-dark-mode']));
-    expect(sessions.map((session) => [session.id, Boolean(session.archivedAt)])).toEqual([['cm1', false], ['cm2', true], ['cm3', false], ['work', false]]);
+    keeper.reconcileChangeMasters(scope.id, new Set(['harden-auth', 'add-dark-mode']), new Set(['archived-change']));
+    expect(sessions.map((session) => [session.id, Boolean(session.archivedAt)])).toEqual([['cm1', false], ['cm2', false], ['cm3', false], ['cm4', false], ['work', false]]);
+    expect(calls).toEqual([['cm3', false], ['cm4', false]]);
 
     const reopened = await keeper.changeMaster(scope, root, schema(), 'add-dark-mode');
     expect(reopened).toMatchObject({ created: false, session: { id: 'cm3' } });

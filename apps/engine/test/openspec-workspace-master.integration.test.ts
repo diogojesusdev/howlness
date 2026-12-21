@@ -253,8 +253,8 @@ describe('OpenSpec orchestration (engine)', () => {
     removeTempDir(path.join(changes, 'bb-two'));
     fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, 'cc-three'), { recursive: true });
     await harness.api('GET', base());
-    // Nothing relates them, so both masters are archived with their change instead of one following a guess.
-    for (const name of ['aa-one', 'bb-two']) expect((await sessionsOf(name)).every((item) => item.archivedAt)).toBe(true);
+    // Nothing relates them, so neither master follows a guess; both stay (a Change Master is never archived).
+    for (const name of ['aa-one', 'bb-two']) expect((await sessionsOf(name)).every((item) => !item.archivedAt)).toBe(true);
     expect(await sessionsOf('cc-three')).toEqual([]);
   }, 90_000);
 

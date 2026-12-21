@@ -393,6 +393,7 @@ function applyNode(detail: ChangeDetail, report: ChecksReport | null | undefined
   if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage)], { ...extra, running });
   return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}${roundNote}`, stageAction(stage, 'Start Apply', true), { ...extra, running });
 }
+
 /** A Sync session has finished: the change is past Update Specs (the same rule as the engine's `hasSynced`). */
 const syncFinished = (detail: ChangeDetail): boolean => detail.sessions.some((session) =>
   session.openspec?.stage === 'Sync' && session.state !== 'running' && session.state !== 'needs' && session.state !== 'error' && session.state !== 'interrupted');
