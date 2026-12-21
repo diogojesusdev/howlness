@@ -489,6 +489,9 @@ const zoom = $derived.by(() => {
   const slot = pickedIds.other ?? null;
   return slot ? zoomOf(slot) : null;
 });
+/** Whether a picked item's detail already carries the Checks strip (the Apply panel): an archived change then hides its
+ * standing strip below the drawing so the checks are never listed twice. */
+const checksInDetail = $derived(Object.values(pickedIds).some((id) => zoomOf(id)?.body === 'apply'));
 
 function pick(id: string): void {
   if (!change) return;
@@ -744,11 +747,16 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         {/key}
       {:else}
         <div class="cg-graph">
-          <ChangeGraph {graph} selected={selectedIds} active={activeId} openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor />
+          <ChangeGraph {graph} selected={selectedIds} active={activeId} openDetails={openDetails} laneDetail={laneStepDetail}
+            openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor />
           {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
         </div>
-        <!-- An archived change has no repo rows to carry the Checks strip; it still shows what the last checks found. -->
-        <div class="cg-archived-checks"><ChecksStrip {scopeId} {detail} /></div>
+        <!-- The picked item's panel hangs under an archived change's drawing too (a lane's detail inside its band, the
+             trunk's and the Related PRs panel below the graph), so the same picks open it as on an active change. -->
+        {#if zoom && detail}{@render stepDetail(zoom, zoom.lane !== null ? zoom.lane : zoom.id === TRACK_ID || zoom.body === 'related' ? 'other' : 'trunk', detail)}{/if}
+        <!-- An archived change has no repo rows to carry the Checks strip; it still shows what the last checks found,
+             unless the open detail is an Apply panel, which already carries it. -->
+        {#if !checksInDetail}<div class="cg-archived-checks"><ChecksStrip {scopeId} {detail} /></div>{/if}
       {/if}
     </div>
   {/if}
@@ -837,7 +845,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             </ul>
           {/if}
         {:else if z.body === 'related'}
-          {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} />{/key}
+          {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} archived={detail.archived} />{/key}
         {:else if z.body !== 'none'}
           {@const focus = passive.length ? { ...z.body.code, passiveLinks: passive } : z.body.code}
           {#key `${scopeId}\n${detail.name}\n${z.id}`}

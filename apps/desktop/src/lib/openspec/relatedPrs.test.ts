@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { PullRequest, RelatedPrState } from '@howlness/protocol';
-import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, untracked } from './relatedPrs';
+import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, relatedPrsActions, untracked } from './relatedPrs';
 
 const pr = (patch: Partial<RelatedPrState> = {}): RelatedPrState => ({
   host: 'github.com', repo: 'acme/lib', number: 7, title: 'Add the pricing client', url: 'https://github.com/acme/lib/pull/7',
@@ -56,6 +57,29 @@ describe('parsePrNumber', () => {
     expect(parsePrNumber('')).toBeNull();
     expect(parsePrNumber('0')).toBeNull();
     expect(parsePrNumber('twelve')).toBeNull();
+  });
+});
+
+describe('an archived change\'s Related PRs and detail panel', () => {
+  const column = readFileSync(new URL('./ChangeGraphColumn.svelte', import.meta.url), 'utf8');
+  const related = readFileSync(new URL('./RelatedPrs.svelte', import.meta.url), 'utf8');
+
+  it('leaves adding and removing out for an archived change and keeps reading its list', () => {
+    expect(relatedPrsActions(false)).toEqual({ add: true, remove: true, refresh: true });
+    expect(relatedPrsActions(true)).toEqual({ add: false, remove: false, refresh: true });
+    expect(related).toContain('const actions = $derived(relatedPrsActions(archived));');
+    expect(related).toContain('{#if actions.add}');
+    expect(related).toContain('{#if actions.remove}');
+    expect(related).toContain('This change is archived: its related pull requests are read-only.');
+  });
+
+  it('opens the same detail panels on an archived change as on an active one', () => {
+    // Both branches of the merged column hand the graph its lane/step details and render the trunk/other panel.
+    expect(column.match(/openDetails=\{openDetails\} laneDetail=\{laneStepDetail\}/g)?.length).toBe(2);
+    expect(column.match(/\{#if zoom && detail\}\{@render stepDetail\(zoom, zoom\.lane !== null \? zoom\.lane : zoom\.id === TRACK_ID \|\| zoom\.body === 'related' \? 'other' : 'trunk', detail\)\}\{\/if\}/g)?.length).toBe(2);
+    expect(column).toContain('<RelatedPrs {scopeId} change={detail.name} archived={detail.archived} />');
+    // An archived change's standing Checks strip steps aside while an Apply panel (which carries it) is open.
+    expect(column).toMatch(/\{#if !checksInDetail\}<div class="cg-archived-checks">/);
   });
 });
 

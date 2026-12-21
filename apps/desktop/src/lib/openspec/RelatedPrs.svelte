@@ -11,7 +11,7 @@ import Input from '../ui/Input.svelte';
 import { openExternal } from '../shell';
 import { addRelatedPr, fetchOpenPrs, fetchRelatedCandidates, fetchRelatedPrs, onOpenSpecChanged, removeRelatedPr } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
-import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, relatedKey, untracked } from './relatedPrs';
+import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, reasonTone, relatedChips, relatedKey, relatedPrsActions, untracked } from './relatedPrs';
 
 /**
  * The Related PRs section of the OpenSpec columns (Overview and progress), under Code: the other pull requests this change depends on
@@ -23,7 +23,9 @@ import { authorLabel, mergeRelatedPrs, openListHint, openPrRows, parsePrNumber, 
  * Read on mount and by the refresh button, drawn from the last copy while it loads, and a failed read keeps what was
  * known (`mergeRelatedPrs`) with a small hint instead of emptying the rows.
  */
-let { scopeId, change }: { scopeId: string; change: string } = $props();
+let { scopeId, change, archived = false }: { scopeId: string; change: string; /** An archived change keeps its related PRs read-only: no add or remove controls. */ archived?: boolean } = $props();
+/** The controls this change allows: adding and removing are refused on an archived change, reading it is not. */
+const actions = $derived(relatedPrsActions(archived));
 
 const cacheKey = (id: string, name: string) => `related-prs\n${id}\n${name}`;
 // svelte-ignore state_referenced_locally
@@ -105,6 +107,7 @@ let openSeq = 0;
 const openRows = $derived(picked && openPrs ? openPrRows(openPrs, hints, picked.host, picked.repo, prs) : []);
 
 function openPanel(): void {
+  if (!actions.add) return;
   step = 'repo';
   candidates = lastSeen<RelatedPrCandidates>(candidatesKey(scopeId, change));
   candidatesError = null;
@@ -143,7 +146,7 @@ async function pickRepo(target: { kind: string; host?: string; repo?: string }):
 
 /** Tracks one PR and keeps the panel open, so several can be tracked in a row; the engine reads it first, so a number that is not a PR of that repo says so here. */
 async function track(ref: RelatedPr | null): Promise<boolean> {
-  if (busy) return false;
+  if (busy || !actions.add) return false;
   if (!ref) {
     formError = 'Type a pull request number, or pick one from the list.';
     return false;
@@ -169,7 +172,7 @@ async function trackTyped(): Promise<void> {
 }
 
 async function remove(pr: RelatedPr): Promise<void> {
-  if (busy) return;
+  if (busy || !actions.remove) return;
   busy = `remove:${relatedKey(pr)}`;
   try {
     const next = await removeRelatedPr(scopeId, change, pr);
@@ -185,6 +188,11 @@ async function refresh(): Promise<void> {
   await load(change, true);
 }
 
+// A change archived while its add form is open closes the form: there is nothing left it could add.
+$effect(() => {
+  if (!actions.add && step !== 'closed') close();
+});
+
 const shortRef = (pr: RelatedPr) => `${pr.repo.split('/').pop() ?? pr.repo}#${pr.number}`;
 const iconOf = (pr: RelatedPrState) => (pr.state === 'MERGED' ? 'git-merge' : pr.state === 'CLOSED' ? 'circle-x' : 'git-pull-request');
 const toneOf = (pr: RelatedPrState) => (pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.state === 'OPEN' ? 'open' : 'unknown');
@@ -195,12 +203,17 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   <div class="os-code-head">
     <span class="ws-row-label os-code-label">Related PRs{#if loading && !prs.length} <Spinner size={9} />{/if}</span>
     <span class="grow"></span>
-    {#if prs.length}
+    {#if prs.length && actions.refresh}
       <IconButton quiet icon="rotate-cw" size="sm" label="Read these pull requests again" busy={loading} onclick={() => void refresh()} />
     {/if}
-    <IconButton quiet icon="plus" size="sm" label="Track a pull request this change depends on" expanded={step !== 'closed'} disabled={!!busy}
-      onclick={() => (step === 'closed' ? openPanel() : close())} />
+    {#if actions.add}
+      <IconButton quiet icon="plus" size="sm" label="Track a pull request this change depends on" expanded={step !== 'closed'} disabled={!!busy}
+        onclick={() => (step === 'closed' ? openPanel() : close())} />
+    {/if}
   </div>
+  {#if !actions.add}
+    <p class="ws-faint small os-rpr-hint">This change is archived: its related pull requests are read-only.</p>
+  {/if}
 
   {#if step !== 'closed' && (suggested.length || candidatesLoading || candidatesError)}
     <div class="os-rpr-suggest" role="group" aria-label="Suggested pull requests">
@@ -286,7 +299,9 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
               <span class="os-rpr-ref">{shortRef(pr)}</span>{#if pr.title}<span class="os-rpr-title">{pr.title}</span>{/if}
             </a>
             {#if pr.agent}<span class="os-rpr-agent" title="Added by an agent: it keeps this list in step with what the change needs">auto</span>{/if}
-            <IconButton quiet size="sm" class="os-rpr-remove" icon="trash" label={`Stop tracking ${shortRef(pr)}`} busy={busy === `remove:${relatedKey(pr)}`} disabled={!!busy} onclick={() => void remove(pr)} />
+            {#if actions.remove}
+              <IconButton quiet size="sm" class="os-rpr-remove" icon="trash" label={`Stop tracking ${shortRef(pr)}`} busy={busy === `remove:${relatedKey(pr)}`} disabled={!!busy} onclick={() => void remove(pr)} />
+            {/if}
           </div>
           {#if chips.length || pr.error}
             <div class="os-rpr-chips">

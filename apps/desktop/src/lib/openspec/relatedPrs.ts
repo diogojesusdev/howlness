@@ -5,6 +5,15 @@ import type { PullRequest, RelatedPr, RelatedPrReason, RelatedPrState, ReportTon
 export const relatedKey = (pr: Pick<RelatedPr, 'host' | 'repo' | 'number'>): string => `${pr.host.toLowerCase()}/${pr.repo.toLowerCase()}#${pr.number}`;
 
 /**
+ * What the Related PRs section can do for a change: an archived change still reads its tracked pull requests (and their
+ * standing, and can be read again), but the engine refuses adding or removing them on an archived change, so its panel
+ * leaves those controls out.
+ */
+export function relatedPrsActions(archived: boolean): { add: boolean; remove: boolean; refresh: boolean } {
+  return { add: !archived, remove: !archived, refresh: true };
+}
+
+/**
  * The next read laid over the last one: a row whose read failed keeps what was last known about it and carries the new
  * error, so a flaky network never turns a row into an empty shell. A first read that failed stays as it is.
  */
