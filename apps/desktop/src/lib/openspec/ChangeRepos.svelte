@@ -44,7 +44,7 @@ import DeployPopover from './DeployPopover.svelte';
  * folder or a repo), or an agent keeps them up to date with the `openspec_repos`
  * tool (those rows say so). Auto-detection only suggests repos for the user to pick.
  * Once the proposal exists a change with no repos says so,
- * because its code stages cannot start. Prepare creates the missing worktrees
+ * because its code stages cannot start. Create worktree makes the missing worktree
  * and "Add" puts back a howlness repo or folder that was removed. One repo of
  * its own (a plain OpenSpec root): this folder. The env-wide buttons and the
  * services of no repo (`EnvBar`) sit above the repos, in their own Env section,
@@ -56,7 +56,7 @@ let { scopeId, change, featureEnv = null, top, focus = null, hues = null, embedd
   /** Per repo name, the colour of its branch in the Change graph: its row carries the same spine there. */
   hues?: ReadonlyMap<string, string> | null;
   /**
-   * The Change graph's Code section: its own header and Other services stay above the drawing, its add-repo and prepare
+   * The Change graph's Code section: its own header and Other services stay above the drawing, its add-repo and create-worktree
    * controls move below it, and no environment switch or Start all sits in its header (each repo's lane box carries
    * both environments and their start and stop controls). `children` is the drawing and its picked-item panel.
    */
@@ -246,10 +246,10 @@ async function prepare(target: TargetRepo) {
   }
 }
 
-/** The hover text of a repo's Prepare button: what Prepare will do for that repo, one action per line. */
+/** The hover text of a repo's Create worktree button: what creating its worktree will do, one action per line. */
 function prepareTip(target: TargetRepo, branch: string): string {
   const steps = target.prepareSteps ?? [];
-  return steps.length ? steps.join('\n') : `Prepare ${nameOf(target)} on ${branch}: create its worktree and check out the branch`;
+  return steps.length ? steps.join('\n') : `Create the worktree of ${nameOf(target)} on ${branch} and check out the branch`;
 }
 
 async function add(target: TargetRepo) {
@@ -373,7 +373,7 @@ function status(target: TargetRepo, branch: string): { text: string; cls: string
 function tooltip(target: TargetRepo, branch: string): string {
   const lines = [target.self ? `This folder is the code repo (${target.dir})` : `${target.repo ?? target.name}${target.scopeLabel ? ` · howlness: ${target.scopeLabel}` : ''}`];
   if (target.dir && !target.self) lines.push(`Checkout for this change: ${target.dir}`);
-  else if (target.worktree && target.state === 'missing') lines.push(`Prepare creates ${target.worktree} on ${branch}`);
+  else if (target.worktree && target.state === 'missing') lines.push(`Create worktree: ${target.worktree} on ${branch}`);
   if (target.note) lines.push(target.note);
   lines.push(target.self ? 'This folder is its own code repo: no pick needed' : target.agent ? 'Added by an agent (the openspec_repos tool); an agent may take it off again' : 'Picked by you for this change: only you remove it');
   return lines.join('\n');
@@ -544,8 +544,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           {/if}
           <span class="ws-env-repo-actions">
             {#if target.state === 'missing'}
-              <Button immediate size="sm" class="os-repo-prepare" icon="folder-plus" busy={busy === `prepare:${target.name}`} disabled={!!busy}
-                title={prepareTip(target, repos!.branch)} onclick={() => void prepare(target)}>Prepare</Button>
+              <Button immediate size="sm" quiet class="os-repo-prepare" busy={busy === `prepare:${target.name}`} disabled={!!busy}
+                aria-label={`Create worktree for ${nameOf(target)}`} title={prepareTip(target, repos!.branch)} onclick={() => void prepare(target)}>
+                <span class="os-repo-prepare-label"><span>Create</span><span>worktree</span></span>
+              </Button>
             {/if}
             <IconButton immediate quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
             <IconButton immediate quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
@@ -792,12 +794,13 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
      as the same repo; the progress column, which has no graph, keeps the neutral spine. */
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid var(--repo-hue, color-mix(in srgb, var(--stage-env) 35%, transparent)); }
   /* The repo's own line: its name never truncates — it wraps on its own line when the head is narrow, and the state,
-     Prepare and actions wrap beside or under it instead of squeezing it out. The head is a query container so a narrow
+     Create worktree and the actions wrap beside or under it instead of squeezing it out. The head is a query container so a narrow
      row drops the Mark deployed button's words for its check icon. */
   .os-repo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; font-size: 11px; container-type: inline-size; container-name: repo-head; }
   .os-repo-head .ws-env-repo-name { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
   .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
   .os-repo-head :global(.os-repo-prepare) { flex: none; }
+  .os-repo-prepare-label { display: inline-flex; flex-direction: column; align-items: center; line-height: 0.9; white-space: nowrap; }
   .os-repo-head :global(.os-mark-narrow) { display: none; }
   @container repo-head (max-width: 430px) {
     .os-repo-head :global(.os-mark-wide) { display: none; }

@@ -2,7 +2,7 @@ import type { LocalEnvLink } from '@howlness/protocol';
 
 /**
  * What part of the Code section (`ChangeRepos`) to draw on its own, for the Change graph: the section's header (the
- * environment tabs, adding repos, Prepare, the suggestions, the services of no repo), or one repo, whole or in part.
+ * environment tabs, adding repos, creating the missing worktrees, the suggestions, the services of no repo), or one repo, whole or in part.
  * Without a focus the section draws everything, as OpenSpec progress shows it.
  */
 export type CodeFocus =
