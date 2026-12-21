@@ -832,6 +832,29 @@ describe('review helpers', () => {
     expect(addressedPrompt(review, SHA, [{ id: 'c1', path: 'src/a.ts', line: 2, body: 'hm', sha: SHA }], '/out/c')).toMatch(/addressed\.json/);
   });
 
+  it('asks a single reviewer and the judge to print the full review, while deep reviewers and re-reviews print less', () => {
+    const review = { id: 'r', number: 5, host: 'h.example', repo: 'acme/widgets', title: 'T', url: '', createdAt: '', runs: [] };
+    const single = reviewerPrompt(review, { headSha: SHA }, '/out', 'review');
+    expect(single).toMatch(/COMPLETE text of review\.md/);
+    expect(single).toMatch(/not a summary/);
+    expect(single).not.toMatch(/short summary/);
+    for (const slot of ['a', 'b'] as const) {
+      const deep = reviewerPrompt(review, { headSha: SHA }, `/out/${slot}`, slot);
+      expect(deep).toMatch(/Reply with a short summary/);
+      expect(deep).not.toMatch(/COMPLETE text of review\.md/);
+    }
+    const judge = judgePrompt(review, { headSha: SHA }, [
+      { label: 'Reviewer A', dir: '/out/a', failed: false },
+      { label: 'Reviewer B', dir: '/out/b', failed: false },
+    ], '/out/j');
+    expect(judge).toMatch(/COMPLETE text of review\.md/);
+    expect(judge).toMatch(/not a summary/);
+    const focus = reviewerPrompt(review, { headSha: SHA }, '/out', 'review', [{ kind: 'finding', id: 'B1', path: 'src/a.ts', line: 2, sha: SHA, text: 'still wrong' }]);
+    expect(focus).toMatch(/reply with the updated findings and the resolved list in full/);
+    expect(focus).toMatch(/exactly as you wrote them to findings\.json/);
+    expect(focus).not.toMatch(/COMPLETE text of review\.md/);
+  });
+
   it('a thread without a posted comment takes its stored status', () => {
     const threads = buildThreads([{ id: 1, path: 'a', line: 3, body: 'x', user: { login: 'me' } }], { posted: [], threadStatus: { 1: { status: 'unclear', evidence: '', at: '' } } }, 'me');
     expect(threads[0]).toMatchObject({ mine: true, addressed: { status: 'unclear' } });

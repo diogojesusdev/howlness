@@ -1411,10 +1411,20 @@ const FINDINGS_SHAPE = '{ "version": 1, "headSha": "<the head commit you reviewe
   + '"startLine" is only for a suggestion that replaces several lines; leave it out for one line. A "suggestion" only makes sense on a line inside the diff. '
   + '"related" holds the other code a reader needs to judge the finding (the caller, the helper that does or does not validate, the test that covers it), copied exactly, a few lines each, at most three';
 
+/** The delivery rule shared by the single reviewer and the judge: the user reads the chat reply as the review. */
+const PRINT_FULL_REVIEW = 'reply with the COMPLETE text of review.md exactly as you wrote it — the whole Markdown review '
+  + '(the verdict, every finding with its location, evidence, impact and fix, and the resolved or not-verified notes), '
+  + 'not a summary: the user reads your reply in the chat.';
+
 export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[]): string {
   const second = slot === 'a' || slot === 'b'
     ? 'You are one of two reviewers who review this pull request independently and in parallel: do your own complete review and do not look for the other reviewer\'s files.\n\n'
     : '';
+  const delivery = second
+    ? 'Reply with a short summary when you are done: the verdict, the blocking findings and where your files are.'
+    : focus?.length
+      ? 'When you are done, write findings.json, then reply with the updated findings and the resolved list in full, exactly as you wrote them to findings.json.'
+      : `When you are done, write review.md and findings.json, then ${PRINT_FULL_REVIEW}`;
   return `Review pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + 'Follow the pr-review skill (PR mode). '
@@ -1424,7 +1434,7 @@ export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, 
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
     + 'A finding that points at code uses a line of the new version of the file, inside the diff when possible (only those lines can get an inline comment).\n'
     + `${MARKDOWN_RULES}\n`
-    + 'Only report findings you are confident about; a wrong finding is worse than a missing one. Reply with a short summary when you are done.';
+    + `Only report findings you are confident about; a wrong finding is worse than a missing one. ${delivery}`;
 }
 
 /** What a targeted re-review is asked to do instead of reviewing the whole pull request. */
@@ -1453,7 +1463,8 @@ export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inp
     + `${MARKDOWN_RULES} Rewrite a reviewer's "problem" or "fix" that is not formatted that way.\n\n`
     + `Write the merged result only in ${outDir}: review.md (the pr-review template, saying it is a merged review of two reviewers `
     + `verified by a judge, ending with \`VERDICT: <verdict>\`) and findings.json in this shape: ${FINDINGS_SHAPE}, where each finding `
-    + 'also has "reviewers": ["A"] | ["B"] | ["A","B"], plus a top-level "dropped": [ { "id", "reason" } ] for what you rejected.';
+    + 'also has "reviewers": ["A"] | ["B"] | ["A","B"], plus a top-level "dropped": [ { "id", "reason" } ] for what you rejected. '
+    + `When you are done, write review.md and findings.json, then ${PRINT_FULL_REVIEW}`;
 }
 
 export function addressedPrompt(review: Review, headSha: string | null, items: AddressedItem[], outDir: string): string {

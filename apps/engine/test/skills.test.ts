@@ -55,6 +55,11 @@ describe('skill library', () => {
     }
     // Reviewer sessions get the skill forced into their first prompt.
     expect(forceSkillPrompt(cwd, ['pr-review'])).toContain('## Review template');
+    const prReview = fs.readFileSync(listSkills(cwd).find((entry) => entry.name === 'pr-review')!.path, 'utf8');
+    // The chat reply prints the full review unless the caller explicitly asks for a short summary.
+    expect(prReview).toMatch(/print the full review in your chat reply as well/);
+    expect(prReview).toMatch(/unless the caller explicitly asks for a short summary/);
+    expect(prReview).not.toMatch(/Do not paste the whole review into the chat/);
   });
 
   it('ships the PR writer with its template and Mermaid guide, without company-specific settings', () => {

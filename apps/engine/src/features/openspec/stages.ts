@@ -120,7 +120,8 @@ export const STAGES: StageDef[] = [
       + 'Cover the states the change could break as well as the happy path: empty, error, a narrow width, a long value, the keyboard path and a returning user. '
       + 'Assert what the user should see, and read the console and network log (`ui_logs`) for errors before calling a screen verified; take a screenshot where the result is visual.\n'
       + 'Write what you found to {review folder}/e2e.md, replacing an older file of the same name. That folder is the only place you write: do not change a tracked file, do not commit. '
-      + 'Report findings blocking first, each with what you exercised, at which sizes, what was not reached and the selector or screenshot that shows it, and end the file with `E2E: PASS` or `E2E: FAIL`.',
+      + 'Report findings blocking first, each with what you exercised, at which sizes, what was not reached and the selector or screenshot that shows it, and end the file with `E2E: PASS` or `E2E: FAIL`. '
+      + 'When you are done, reply with the complete text of {review folder}/e2e.md exactly as you wrote it — the whole report, not a summary: the user reads the chat.',
     context: 'The code is in {target repos}. Write the report of this run to {review folder}/e2e.md again, replacing the older file.',
   },
   {
@@ -128,7 +129,8 @@ export const STAGES: StageDef[] = [
     task: 'Review the code written for {change} in {target repos}: its branch against the default branch, committed and uncommitted, and against the proposal, design, delta specs and tasks.\n'
       + 'Write each repo\'s review to its own Markdown file in {review folder}, named after the repo\'s short name (`widgets.md` for `acme/widgets`; the folder\'s own name when the code is in this folder), '
       + 'replacing an older file of the same name. That folder is the only place you write. Do not change any code. '
-      + 'Report findings blocking first, each with its file and line, and say what you could not verify.\n'
+      + 'Report findings blocking first, each with its file and line, and say what you could not verify. '
+      + 'When you are done, reply with the complete text of every report file you wrote ({review folder}/<repo short name>.md, one per repo) exactly as written — the whole review of each repo, not a summary: the user reads the chat.\n'
       + `For Java code (.java files) only, also check it against the ${JAVA_SKILL} skill and report violations by rule ID; not for other languages.`,
     context: 'The code is in {target repos}. Write the review of each repo to {review folder}/<repo short name>.md again, replacing the older file.',
   },

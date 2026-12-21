@@ -417,7 +417,11 @@ describe('prompts', () => {
 
   it('Propose asks first with ask_user, and Code review only reports', () => {
     expect(composeStagePrompt(stageByName('Propose')!, { skill: null, vars })).toMatch(/ask_user[\s\S]*Affected repos/);
-    expect(composeStagePrompt(stageByName('Code review')!, { skill: null, vars })).toMatch(/Do not change any code/);
+    const review = composeStagePrompt(stageByName('Code review')!, { skill: null, vars });
+    expect(review).toMatch(/Do not change any code/);
+    // Code review prints every repo's report in its chat reply, not only a summary.
+    expect(review).toMatch(/complete text of every report file you wrote/);
+    expect(review).toMatch(/not a summary/);
   });
 
   it('E2E Validation drives the product in a browser with the ui_* tools and reports into the review folder', () => {
@@ -427,6 +431,9 @@ describe('prompts', () => {
     expect(e2e).toMatch(/do not change a tracked file, do not commit/);
     expect(e2e).toMatch(/narrow width[\s\S]*keyboard path[\s\S]*returning user/);
     expect(e2e).toMatch(/E2E: PASS/);
+    // The chat reply carries the whole report, not only a summary.
+    expect(e2e).toMatch(/complete text of \/data\/reviews\/s\/c\/e2e\.md/);
+    expect(e2e).toMatch(/not a summary/);
     // It obeys the repo's own rules and never touches the app the user is working in.
     expect(e2e).toMatch(/README or AGENTS\.md/);
     expect(e2e).toMatch(/Never attach to, restart or write into the app or the data folder the user is working in/);

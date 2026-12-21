@@ -123,7 +123,7 @@ A reader decides on a finding by looking at code, so give them code:
 
 ## Step 10 — Deliver
 
-Write the review where the caller asked (a howlness PR review gives you an output folder and a \`findings.json\` shape). Then reply with a short summary: the verdict, the blocking findings and where the file is. Do not paste the whole review into the chat as well.
+Write the review where the caller asked (a howlness PR review gives you an output folder and a \`findings.json\` shape). Then print the full review in your chat reply as well — the same Markdown review you wrote, not a summary — unless the caller explicitly asks for a short summary (the deep review's two parallel reviewers do: the caller's prompt says so). The chat reply is what the user reads first.
 
 ## Never
 
