@@ -221,13 +221,14 @@ the thing being read get emphasis.
   Overview the Link column shows one segmented pill per lane with Local on the left and K8s on the right, the label
   inside each half: linked fills green (`--ok` with dark text), not linked the muted fill, and unknown/unreadable amber
   (`--warn`); a lane with no link of that environment still shows its half in the not-linked fill. Each half carries its
-  own state word (linked / not linked / unknown), tooltip and drawn line to the matching half of the linked lane (solid
-  green linked, dashed muted not linked, amber unknown); a lane's link line runs from the centre of its half to the
-  centre of the target's half around the lane heads in a gutter beside them, never behind a head, and its half and
-  detail cover the links that start from it and the incoming ones that point at it (an incoming row names its caller,
-  e.g. planning-ui → aggregator). Picking a half shows only that environment's link rows, naming each thing once and
-  keeping its actions, live and cluster result; an environment with no link says so in one sentence instead of
-  repeating what a row already says.
+  own state word (linked / not linked / unknown), tooltip and one direct line to the matching half of the linked lane
+  (solid green linked, dashed muted not linked, amber unknown); a lane's link line runs straight from the centre of its
+  half to the centre of the target's half, crossing lane boxes, heads, labels and other lines as needed, drawn above the
+  lane boxes and under the pills and buttons. The line is picked along its own straight segment (a transparent strip over
+  it, keyboard-focusable), and a half and its detail cover the links that start from it and the incoming ones that point
+  at it (an incoming row names its caller, e.g. planning-ui → aggregator). Picking a half shows only that environment's
+  link rows, naming each thing once and keeping its actions, live and cluster result; an environment with no link says
+  so in one sentence instead of repeating what a row already says.
 - **Change-wide steps live on the trunk; a lane keeps only its repo's own steps.** In OpenSpec Overview, Apply and
   Update Specs act on every repo, so they are slightly larger trunk dots between Review and Sync; lanes carry Commit,
   Push, PR, CI, Link and Merge only. A step detail goes straight to its actions and checks: it never restates the

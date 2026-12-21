@@ -1,9 +1,9 @@
 import type { LinkEnv } from './changeGraph';
 
 /**
- * Pure geometry of the change graph's drawing: the columns, the lane heads' boxes and the route a link line takes from
- * one lane's Link half to another's. The component supplies the lane heights (they depend on open details) and draws
- * what these helpers return; tests check that a link line's corridor never crosses a lane head at any panel width.
+ * Pure geometry of the change graph's drawing: the columns and the direct line a link takes from one lane's Link half
+ * to another's. The component supplies the lane heights (they depend on open details) and draws what these helpers
+ * return; tests check that the columns fit at any panel width and that a link runs straight from half to half.
  */
 
 /** A selected dot's halo is 10.5px around the dot plus its 1.25px stroke: the drawing keeps this much clear of both edges. */
@@ -56,23 +56,13 @@ export const BIG_SPAN = 92;
 export const BUS = 4;
 export const BUS_MAX = 3;
 
-/** Every lane head ends this far above its branch line: below it the link route may leave the Link halves. */
-export const HEAD_BELOW = 22;
-/** Link lines run in a gutter this far right of the lane head, so no head's background can cover them. */
-export const LINK_GUTTER_GAP = 6;
-/** The vertical lines of neighbouring links sit 6px apart (also the width of their hit target). */
-export const LINK_SPACING = 6;
 /** Room kept between the pill's right half and the Merge column's label and dot halo (half a 29px label + 2px). */
 export const MERGE_CLEAR = 17;
-/** The horizontal shelf of a lane's links sits this far below its branch line, clear of the step labels. */
-export const SHELF_TOP = 28;
-/** Distance between a lane's stacked shelves: the picked link's outline stays clear of its neighbour's line. */
-export const SHELF_STEP = 8;
 /** How far the picked link's outline sits outside its line. */
 export const LINK_OUTLINE = 4;
-/** The radius of the route's rounded elbows. */
-export const ROUTE_RADIUS = 4;
-/** A lane detail without links sits this far below the branch line (it starts under the step labels). */
+/** How thick the invisible hit strip along a link line is. */
+export const LINK_HIT = 12;
+/** A lane's open detail sits this far below its branch line (it starts under the step labels). */
 export const DETAIL_TOP = 26;
 
 export interface Point { x: number; y: number }
@@ -86,8 +76,6 @@ export interface GraphColumns {
   headWidth: number;
   /** The right edge of the head as drawn: stretched to its minimum where the panel is narrow. */
   headRight: number;
-  /** The gutter's first column, right of the head's full band width. */
-  gutterStart: number;
 }
 
 export interface ColumnsInput {
@@ -95,13 +83,12 @@ export interface ColumnsInput {
   laneCount: number;
   laneHead: boolean;
   envRows: boolean;
-  linkCount: number;
 }
 
 const leaveAt = (review: number, index: number): number => review + BUS * Math.min(index, BUS_MAX - 1);
 
-/** The drawing's columns, band, head and link gutter for one panel width and lane count. */
-export function graphColumns({ width, laneCount, laneHead, envRows, linkCount }: ColumnsInput): GraphColumns {
+/** The drawing's columns, band and head for one panel width and lane count. */
+export function graphColumns({ width, laneCount, laneHead, envRows }: ColumnsInput): GraphColumns {
   const bus = BUS * Math.min(Math.max(laneCount - 1, 0), BUS_MAX - 1);
   const toSync = 16 + bus;
   const fixed = 2 * PAD + START_MIN + END_MIN + bus + ELBOW + toSync + LINK_W;
@@ -130,8 +117,7 @@ export function graphColumns({ width, laneCount, laneHead, envRows, linkCount }:
         : dots[STEPS - 1]! - name + 40
       : 0;
     const headRight = headLeft + headWidth;
-    const gutterStart = headBandRight + LINK_GUTTER_GAP;
-    const total = Math.max(archive + PAD, linkCount ? gutterStart + (linkCount - 1) * LINK_SPACING + LINK_OUTLINE : 0);
+    const total = archive + PAD;
     return {
       gap,
       x: { propose, review, name, first, dots, apply, specs, sync, archive, total },
@@ -140,7 +126,6 @@ export function graphColumns({ width, laneCount, laneHead, envRows, linkCount }:
       headLeft,
       headWidth,
       headRight,
-      gutterStart,
     };
   };
   let gap = Math.max(MIN_GAP, Math.min(MAX_GAP, Math.floor((width - fixed) / (STEPS - 1))));
@@ -152,17 +137,8 @@ export function graphColumns({ width, laneCount, laneHead, envRows, linkCount }:
   return cols;
 }
 
-/** A lane head's box at its branch line's y, or null when the lane has no head. */
-export function laneHeadBox(cols: GraphColumns, laneY: number, laneHead: boolean, envRows: boolean): { left: number; right: number; top: number; bottom: number } | null {
-  if (!laneHead) return null;
-  const above = HEAD_ABOVE + (envRows ? ENV_ROWS : 0);
-  return { left: cols.headLeft, right: cols.headRight, top: laneY - above, bottom: laneY - HEAD_BELOW };
-}
-
 /** Where a lane's link line meets its pill: the centre of that environment's half, both at the lane's height. */
 export const linkEndX = (cols: GraphColumns, env: LinkEnv): number => cols.x.dots[REPO_LINK]! + LINK_HALF[env];
-/** The vertical line of a link in the gutter beside the lane heads. */
-export const linkGutterX = (cols: GraphColumns, index: number): number => cols.gutterStart + index * LINK_SPACING;
 
 /** One drawn link between two lanes (its env and endpoints), without coordinates. */
 export interface LinkSpan {
@@ -170,56 +146,38 @@ export interface LinkSpan {
   toLane: number;
 }
 
-/** Per lane, the shelf level (0 = topmost) each incident link takes, ordered so their stubs and shelves never cross. */
-export function linkShelfLevels(spans: readonly LinkSpan[]): Array<Map<number, number>> {
-  const levels: Array<Map<number, number>> = [];
-  const maxLane = spans.reduce((top, span) => Math.max(top, span.fromLane, span.toLane), -1);
-  for (let lane = 0; lane <= maxLane; lane += 1) {
-    // Links are indexed in their column order (index * LINK_SPACING); a lane's farther-right stub takes the higher shelf.
-    const incident = spans.map((span, index) => ({ span, index })).filter(({ span }) => span.fromLane === lane || span.toLane === lane).map(({ index }) => index);
-    levels.push(new Map(incident.map((index, rank) => [index, incident.length - 1 - rank])));
-  }
-  return levels;
-}
-
-/** How far below the branch line a shelf level sits. */
-export const shelfOffset = (level: number): number => SHELF_TOP + level * SHELF_STEP;
-/** How far below the branch line a lane's shelves (and the picked outline around them) reach; 0 with no links. */
-export const shelfClear = (count: number): number => (count > 0 ? SHELF_TOP + (count - 1) * SHELF_STEP + LINK_OUTLINE + 2 : 0);
-/** Where an open lane detail starts below the branch line: under the lane's link shelves when it has any. */
-export const detailTop = (count: number): number => (count > 0 ? shelfClear(count) : DETAIL_TOP);
-/** What the lane's band must hold below the branch line, shelves included. */
-export const belowBase = (count: number): number => Math.max(BAND_BELOW, shelfClear(count));
-
 export interface LinkRoute {
   /** The centre x of the environment's pill half, where the line leaves and meets each lane. */
   endX: number;
-  gutterX: number;
-  fromY: number;
-  toY: number;
-  fromShelf: number;
-  toShelf: number;
+  from: Point;
+  to: Point;
+  /** The two endpoints, in the shape outlinePath takes. */
   points: Point[];
 }
 
-/** The route of one link: from the centre of its environment's pill half down to its shelf, right to the gutter,
- * up/down the gutter, back to the target's shelf and up to its half. Every corner is a rounded elbow. */
-export function linkRoute(cols: GraphColumns, index: number, span: LinkSpan, offsetX: number, lanesY: readonly number[], levels: ReadonlyArray<ReadonlyMap<number, number>>): LinkRoute {
-  const endX = cols.x.dots[REPO_LINK]! + offsetX;
-  const gutterX = linkGutterX(cols, index);
-  const fromY = lanesY[span.fromLane]!;
-  const toY = lanesY[span.toLane]!;
-  const fromShelf = lanesY[span.fromLane]! + shelfOffset(levels[span.fromLane]?.get(index) ?? 0);
-  const toShelf = lanesY[span.toLane]! + shelfOffset(levels[span.toLane]?.get(index) ?? 0);
-  const points: Point[] = [
-    { x: endX, y: fromY },
-    { x: endX, y: fromShelf },
-    { x: gutterX, y: fromShelf },
-    { x: gutterX, y: toShelf },
-    { x: endX, y: toShelf },
-    { x: endX, y: toY },
-  ];
-  return { endX, gutterX, fromY, toY, fromShelf, toShelf, points };
+/** One link's direct line: from the centre of its environment's half on one lane to the centre of the same half on the
+ * other lane. No shelves and no gutter: the line is straight and may cross lanes, heads and labels. */
+export function linkRoute(cols: GraphColumns, span: LinkSpan, env: LinkEnv, lanesY: readonly number[]): LinkRoute {
+  const endX = linkEndX(cols, env);
+  const from = { x: endX, y: lanesY[span.fromLane]! };
+  const to = { x: endX, y: lanesY[span.toLane]! };
+  return { endX, from, to, points: [from, to] };
+}
+
+export interface LinkHit { left: number; top: number; width: number; height: number; angle: number }
+
+/** The invisible hit strip along a link line: a rectangle as long as the line and `thickness` thick, rotated around
+ * its start point by `angle` degrees, so the whole straight segment can be clicked or focused. */
+export function linkHitBox(route: LinkRoute, thickness: number = LINK_HIT): LinkHit {
+  const dx = route.to.x - route.from.x;
+  const dy = route.to.y - route.from.y;
+  return {
+    left: route.from.x,
+    top: route.from.y - thickness / 2,
+    width: Math.hypot(dx, dy),
+    height: thickness,
+    angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+  };
 }
 
 const fmt = (value: number): string => `${Math.round(value * 100) / 100}`;
@@ -231,25 +189,6 @@ const unit = (a: Point, b: Point): Point => {
   return { x: dx / length, y: dy / length };
 };
 const shift = (point: Point, dir: Point, distance: number): Point => ({ x: point.x + dir.x * distance, y: point.y + dir.y * distance });
-
-/** An open SVG path through the points with rounded elbows of at most `radius` at every corner. */
-export function roundedPath(points: readonly Point[], radius: number): string {
-  if (points.length < 2) return '';
-  let out = `M${fmtPoint(points[0]!)}`;
-  for (let index = 1; index < points.length - 1; index += 1) {
-    const prev = points[index - 1]!;
-    const corner = points[index]!;
-    const next = points[index + 1]!;
-    const inDir = unit(prev, corner);
-    const outDir = unit(corner, next);
-    const cut = Math.min(radius, Math.hypot(corner.x - prev.x, corner.y - prev.y) / 2, Math.hypot(next.x - corner.x, next.y - corner.y) / 2);
-    const before = shift(corner, inDir, -cut);
-    const after = shift(corner, outDir, cut);
-    out += `L${fmtPoint(before)}Q${fmtPoint(corner)} ${fmtPoint(after)}`;
-  }
-  out += `L${fmtPoint(points[points.length - 1]!)}`;
-  return out;
-}
 
 interface StrokeCmd { from: Point; to: Point; control?: Point }
 
@@ -312,6 +251,3 @@ export function outlinePath(points: readonly Point[], distance: number): string 
   return out;
 }
 
-/** Whether a point lies strictly inside a lane head's box. */
-export const insideBox = (box: { left: number; right: number; top: number; bottom: number }, point: Point): boolean =>
-  point.x > box.left && point.x < box.right && point.y > box.top && point.y < box.bottom;

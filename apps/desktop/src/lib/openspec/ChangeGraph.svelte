@@ -3,7 +3,7 @@ import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkHalfTone, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, stateWord, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
 import { linkDotId, linkDotOf, linkDragHint, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
-import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_HALF, LINK_OUTLINE, LINK_PILL_H, LINK_PILL_W, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, ROUTE_RADIUS, START_MIN, STEPS, TRUNK_Y, belowBase, detailTop, graphColumns, linkRoute, linkShelfLevels, outlinePath, roundedPath } from './graphGeometry';
+import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, DETAIL_TOP, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_HALF, LINK_OUTLINE, LINK_PILL_H, LINK_PILL_W, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, START_MIN, STEPS, TRUNK_Y, graphColumns, linkHitBox, linkRoute, outlinePath } from './graphGeometry';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -83,9 +83,8 @@ let hovered = $state<string | null>(null);
 
 const envRows = $derived(!!laneHead && lanesWithEnv);
 /**
- * The links drawn between branches, one per lane pair and environment, in the order their columns are laid out. A link
- * is drawn from its source Link half down to a shelf under the lane's labels, along a gutter beside the lane heads and
- * back to its target dot: the heads' opaque backgrounds would otherwise hide every line that passed behind them.
+ * The links drawn between branches, one per lane pair and environment. Each is one straight line from the centre of its
+ * environment's half on one lane to the centre of the same half on the other; it may cross lanes, heads and labels.
  */
 const linkSpans = $derived.by(() => {
   const out: Array<{ id: string; tip: string; state: GraphNode['state']; fromLane: number; toLane: number; env: 'local' | 'k8s' }> = [];
@@ -102,19 +101,13 @@ const linkSpans = $derived.by(() => {
   });
   return out;
 });
-const geo = $derived(graphColumns({ width, laneCount: graph.lanes.length, laneHead: !!laneHead, envRows, linkCount: linkSpans.length }));
+const geo = $derived(graphColumns({ width, laneCount: graph.lanes.length, laneHead: !!laneHead, envRows }));
 const gap = $derived(geo.gap);
 const x = $derived(geo.x);
 /** Where branch `index` leaves the trunk; a related pull request rises back into Sync the same way. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
 const bandAbove = $derived(laneHead ? BAND_ABOVE + (envRows ? ENV_ROWS : 0) : PLAIN_BAND_ABOVE);
-/** Per lane, the shelf level of each incident link (0 = topmost), ordered so their stubs and shelves never cross. */
-const shelfLevels = $derived(linkShelfLevels(linkSpans));
-const shelfCount = (index: number): number => shelfLevels[index]?.size ?? 0;
-/** What a lane's band must hold below its branch line: its link shelves and, when open, its detail. */
-const belowOf = (index: number): number => belowBase(shelfCount(index));
-const detailTopOf = (index: number): number => detailTop(shelfCount(index));
 /**
  * The detail element of each lane with one open, and the height each reported: the lane grows by the detail's real
  * height (capped by its own max-height, which scrolls past it), so a one-line detail takes one line of room. The
@@ -152,17 +145,17 @@ const firstLane = $derived((laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0
 const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
 /** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
 const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
-/** How much taller than its steps a lane with an open detail is: the detail sits under the lane's link shelves and 8px above the band's bottom. */
+/** How much taller than its steps a lane with an open detail is: the detail sits under the lane's labels and 8px above the band's bottom. */
 const extraOf = (index: number): number => {
   const lane = graph.lanes[index];
   if (!lane || !openDetails[lane.name]) return 0;
   const height = detailHeights[lane.name] ?? 52;
-  return Math.max(0, detailTopOf(index) + height + 8 - belowOf(index));
+  return Math.max(0, DETAIL_TOP + height + 8 - BAND_BELOW);
 };
-/** A lane sits one lane gap below the one before it, plus the room that one's link shelves and open detail take. */
+/** A lane sits one lane gap below the one before it, plus the room that one's open detail takes. */
 const laneY = (index: number): number => {
   let y = firstLane;
-  for (let step = 0; step < index; step += 1) y += laneGap + (belowOf(step) - BAND_BELOW) + extraOf(step);
+  for (let step = 0; step < index; step += 1) y += laneGap + extraOf(step);
   return y;
 };
 /** A band runs from just left of the fork to just past the last step's label, enclosing the repo's whole cluster. */
@@ -172,8 +165,8 @@ const bandWidth = $derived(geo.bandWidth);
  * With env rows the head fills the band's width, starting clear of the rightmost branch drop leg (so no leg cuts through
  * the repo name or its env rows) and ending inside the band, but never past what the panel can show unscrolled: in a
  * narrow panel its controls stay reachable without scrolling the drawing sideways (the steps still scroll, as they always
- * did). Its background matches the band, hiding the bus and branch lines behind it; the link lines run in the gutter
- * beside it, never across its rows.
+ * did). Its background matches the band, hiding the bus and branch lines behind it; link lines are drawn above it, so a
+ * direct line may cross its rows.
  */
 const headLeft = $derived(geo.headLeft);
 const headWidth = $derived(geo.headWidth);
@@ -184,8 +177,8 @@ const selectedLane = $derived.by(() => {
     || lane.nodes.some((item) => selected.has(item.id))
     || lane.links.some((link) => selected.has(link.id)));
 });
-/** The bottom of a lane's band: its steps, the link shelves under them, and the detail it has open. */
-const laneBottom = (index: number): number => laneY(index) + belowOf(index) + extraOf(index);
+/** The bottom of a lane's band: its steps and the detail it has open. */
+const laneBottom = (index: number): number => laneY(index) + BAND_BELOW + extraOf(index);
 /** Related pull requests: a thin lane each under the branches, then a quiet way to track one more. */
 const RELATED_GAP = 40;
 /** What the related rows and the track row hang under: the last lane's band, or the trunk when there are no lanes. */
@@ -224,15 +217,16 @@ const reached = (nodes: GraphNode[]) => nodes.reduce((last, item) => (item.state
 /** The first leg of the trunk is solid only when both Propose and Review are done; Update Specs sits on the second. */
 const trunkDone = $derived(graph.start.filter((item) => item.id === 'trunk:Propose' || item.id === 'trunk:Review').every((item) => item.state === 'done'));
 
-/** The links between branches, routed around the lane heads: from each dot down to its lane's shelf, through the right
- * gutter beside the heads, and up to the other dot. */
+/** The links between branches: one straight line per lane pair and environment, from half centre to half centre. */
 const links = $derived.by(() => {
   const lanesY = graph.lanes.map((_, index) => laneY(index));
-  return linkSpans.map((span, index) => {
-    const route = linkRoute(geo, index, span, LINK_HALF[span.env], lanesY, shelfLevels);
+  return linkSpans.map((span) => {
+    const route = linkRoute(geo, span, span.env, lanesY);
     return {
       id: span.id, tip: span.tip, state: span.state, env: span.env, ...route,
-      path: roundedPath(route.points, ROUTE_RADIUS), outline: outlinePath(route.points, LINK_OUTLINE),
+      path: `M${route.from.x} ${route.from.y}L${route.to.x} ${route.to.y}`,
+      outline: outlinePath(route.points, LINK_OUTLINE),
+      hit: linkHitBox(route),
     };
   });
 });
@@ -387,7 +381,7 @@ const tipOf = nodeTip;
     {#each graph.lanes as lane, index (lane.name)}
       <div class="cg-lane-band" class:on={selectedLane === index} aria-hidden="true"
         style:left={`${bandLeft}px`} style:top={`${laneY(index) - bandAbove}px`} style:width={`${bandWidth}px`}
-        style:height={`${bandAbove + belowOf(index) + extraOf(index)}px`} style:--lane-hue={hue(index)}></div>
+        style:height={`${bandAbove + BAND_BELOW + extraOf(index)}px`} style:--lane-hue={hue(index)}></div>
     {/each}
     <svg width={x.total} height={height} aria-hidden="true">
       <!-- The trunk: done up to Review, then the long dashed way to Sync and Archive above the branches. -->
@@ -416,10 +410,6 @@ const tipOf = nodeTip;
         {#if on}<circle class="cg-halo" cx={x.dots[PR]} cy={y} r="10.5" />{/if}
         <circle class={`cg-dot ${pr.state}`} class:selected={on} cx={x.dots[PR]} cy={y} r={on ? 6.5 : pr.state === 'current' ? 5 : 4.5} />
       {/each}
-      {#each links as link (link.id)}
-        <path class={`cg-link ${link.state}`} d={link.path} />
-        {#if selected.has(link.id)}<path class="cg-sel" d={link.outline} />{/if}
-      {/each}
       <!-- The link being made: the dashed preview follows the target or the pointer, in the working look while it starts. -->
       {#if preview}
         <line class="cg-link cg-link-preview" class:cg-link-running={linkRunning} x1={preview.from.x} y1={preview.from.y} x2={preview.to.x} y2={preview.to.y} />
@@ -436,6 +426,12 @@ const tipOf = nodeTip;
         {/if}
       {/each}
     </svg>
+    {#each links as link (link.id)}
+      <button type="button" class="cg-link-hit" aria-pressed={selected.has(link.id)} aria-label={link.tip}
+        data-tip-immediate data-tip={`${link.tip}. Pick it to link or unlink.`}
+        style:left={`${link.hit.left}px`} style:top={`${link.hit.top}px`} style:width={`${link.hit.width}px`} style:height={`${link.hit.height}px`}
+        style:transform={`rotate(${link.hit.angle}deg)`} onclick={() => onPick(link.id)}></button>
+    {/each}
     {#each graph.lanes as lane, index (lane.name)}
       {#if laneHead}
         <!-- With its env rows the head fills the band's width (both rows' controls need the room); the plain repo line hugs
@@ -450,6 +446,14 @@ const tipOf = nodeTip;
           onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
       {/if}
     {/each}
+    <!-- Link lines are a layer of their own above the lane boxes and heads, so a direct line stays visible across them;
+         they take no pointer events and stay under the pills and buttons, which keep their clicks. -->
+    <svg class="cg-link-layer" width={x.total} height={height} aria-hidden="true">
+      {#each links as link (link.id)}
+        <path class={`cg-link ${link.state}`} d={link.path} />
+        {#if selected.has(link.id)}<path class="cg-sel" d={link.outline} />{/if}
+      {/each}
+    </svg>
     {#each graph.lanes as lane, index (lane.name)}
       {@const linkX = x.dots[REPO_LINK]!}
       <!-- The Link column's pill: Local | K8s side by side, each half filled by its own state. Clicking a half selects
@@ -477,10 +481,6 @@ const tipOf = nodeTip;
           {/if}
         {/each}
       </div>
-    {/each}
-    {#each links as link (link.id)}
-      <button type="button" class="cg-link-hit" aria-pressed={selected.has(link.id)} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to link or unlink.`}
-        style:left={`${link.gutterX - 3}px`} style:top={`${Math.min(link.fromShelf, link.toShelf) + 6}px`} style:height={`${Math.abs(link.toShelf - link.fromShelf) - 12}px`} onclick={() => onPick(link.id)}></button>
     {/each}
     {#each graph.related as pr, index (pr.id)}
       {@const y = relatedY(index)}
@@ -529,7 +529,7 @@ const tipOf = nodeTip;
     {#if laneDetail}
       {#each graph.lanes as lane, index (lane.name)}
         {#if openDetails[lane.name]}
-          <div class="cg-lane-detail" use:trackDetail={lane.name} style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + detailTopOf(index)}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
+          <div class="cg-lane-detail" use:trackDetail={lane.name} style:left={`${bandLeft + 12}px`} style:top={`${laneY(index) + DETAIL_TOP}px`} style:width={`${bandWidth - 24}px`} style:--lane-hue={hue(index)}>
             {@render laneDetail({ lane, index, id: openDetails[lane.name]! })}
           </div>
         {/if}
@@ -557,7 +557,8 @@ const tipOf = nodeTip;
   /* A picked lane's band is the container of that lane's step detail: the same surface as the trunk's detail (one background), with the single left border in the lane's hue and no other edge. */
   .cg-lane-band.on { border: 0; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 72%, var(--border)); background: var(--bg); }
   /* A drawn link carries its own state: solid green linked, dashed muted not linked, dashed amber state unknown. */
-  .cg-link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 3; }
+  .cg-link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 3; pointer-events: none; }
+  .cg-link-layer { pointer-events: none; }
   /* The link being made (preview, or starting now): the same dashed line as a drawn link, primary while it starts. */
   .cg-link-preview.cg-link-running { stroke: var(--primary); }
   .cg-link.done { stroke: var(--ok); stroke-dasharray: none; }
@@ -602,9 +603,9 @@ const tipOf = nodeTip;
   .cg-related-name { color: var(--muted); font-weight: 400; }
   .cg-track { position: absolute; box-sizing: border-box; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: 0.625rem; line-height: 13px; text-align: left; white-space: normal; cursor: pointer; }
   .cg-track:hover { color: var(--text); }
-  /* The line between two linked branches: its vertical gutter segment is the thin target over it. */
-  /* 6px wide, 6px apart: two neighbouring lines' targets never cover each other. */
-  .cg-link-hit { position: absolute; width: 6px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  /* The line between two linked branches is picked along its own straight segment: a transparent strip as long as the
+     line, rotated with it; the lane heads, pills and step buttons sit above it, so their clicks always win. */
+  .cg-link-hit { position: absolute; transform-origin: 0 50%; padding: 0; border: 0; background: transparent; cursor: pointer; }
   .cg-lane:focus-visible, .cg-track:focus-visible, .cg-link-hit:focus-visible { outline: 1px solid var(--primary); }
   /* A step is its dot, badge and label: one button. A lane's label stays under its dot and the trunk's over it; the badge
      sits above both, inside the hit area. The padding keeps the label at the same height while the box reaches over it. */
