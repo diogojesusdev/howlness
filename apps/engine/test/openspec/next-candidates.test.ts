@@ -131,6 +131,30 @@ describe('next-step rule table', () => {
     expect(before.map((item) => item.label)).toEqual(['Run SonarQube', 'Run E2E Validation']);
   });
 
+  it('suggests only Archive once Sync has finished, even while specs, verify and deploy are stale', () => {
+    const repo = 'PRICE/equipment-planning-ui';
+    const invalidations = [
+      fact('specs', 'stale', { repo, cause: `The code in ${repo} changed after the delta specs and tasks.md were last updated: they may need Update change.` }),
+      fact('verify', 'stale', { repo, cause: `The code in ${repo} changed after verify.md was written.` }),
+      fact('deploy', 'stale', { repo, cause: `${repo} deploys on push and the work pushed there is newer than the K8s env links were last set.` }),
+    ];
+    const synced = nextStepCandidates(input({
+      synced: true,
+      detail: { next: { name: 'Archive', text: 'Archive the change', enabled: true, waitText: null } } as CandidateInput['detail'],
+      invalidations,
+      checks: [check('Code Review', 'stale')],
+    }));
+    expect(synced.map((item) => item.label)).toEqual(['Archive change']);
+    expect(kinds(synced)).toEqual(['openspec_next_stage']);
+    const blocked = nextStepCandidates(input({
+      synced: true,
+      detail: { next: { name: 'Archive', text: 'Archive the change', enabled: false, waitText: 'Archive is already running' } } as CandidateInput['detail'],
+      invalidations,
+      checks: [check('Code Review', 'stale')],
+    }));
+    expect(blocked).toEqual([]);
+  });
+
   it('moves on to the pull request, then Sync and Archive, once nothing is due', () => {
     const ready = nextStepCandidates(input({ checks: [check('Code Review', 'fresh')], invalidations: [fact('specs', 'fresh')] }));
     expect(ready.map((item) => item.label)).toEqual(['Open PR']);

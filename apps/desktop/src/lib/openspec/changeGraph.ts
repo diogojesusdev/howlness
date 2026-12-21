@@ -393,15 +393,22 @@ function applyNode(detail: ChangeDetail, report: ChecksReport | null | undefined
   if (tasks && tasks.done > 0) return node(id, 'Apply', 'current', `${count}${waits(stage, '')}${checked}${roundNote}`, [...stageAction(stage, 'Continue Apply', true), ...sessionAction(stage)], { ...extra, running });
   return node(id, 'Apply', 'todo', `${count}${waits(stage, '')}${checked}${roundNote}`, stageAction(stage, 'Start Apply', true), { ...extra, running });
 }
+/** A Sync session has finished: the change is past Update Specs (the same rule as the engine's `hasSynced`). */
+const syncFinished = (detail: ChangeDetail): boolean => detail.sessions.some((session) =>
+  session.openspec?.stage === 'Sync' && session.state !== 'running' && session.state !== 'needs' && session.state !== 'error' && session.state !== 'interrupted');
+
 /**
  * Update Specs, on the trunk: the engine reads one specs fact per code repo, and this aggregates them into the one
  * change-wide dot — stale if any repo's code moved on, not done while any repo could not be compared, done only when
- * every repo is fresh.
+ * every repo is fresh. Once Sync has finished the change is past Update Specs: Sync merged the delta specs into
+ * openspec/specs/, so a later code change no longer asks the user to run Update change (the Next suggestions rank
+ * Archive alone; see the engine's next-candidates.ts).
  */
 function specsNode(detail: ChangeDetail, facts: Invalidation[]): GraphNode {
   const stage = actionOf(detail, 'Update change');
   const live = liveState(stage);
   if (live) return node(SPECS_NODE_ID, SPECS_NODE_LABEL, live.state, 'Update change is bringing the specs in line with the code.', stageAction(stage, 'Update change', true), { running: live.running });
+  if (syncFinished(detail)) return node(SPECS_NODE_ID, SPECS_NODE_LABEL, 'done', 'The change is synced: its delta specs were merged into openspec/specs/.', sessionAction(stage));
   const list = facts.filter((item) => item.artifact === 'specs');
   if (!list.length) return node(SPECS_NODE_ID, SPECS_NODE_LABEL, 'todo', 'Compared with the code once every task is done.', stageAction(stage, 'Update change'));
   const stale = list.filter((item) => item.state === 'stale');

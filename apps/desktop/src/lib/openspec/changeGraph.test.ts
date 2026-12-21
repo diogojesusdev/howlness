@@ -115,6 +115,23 @@ describe('changeGraph', () => {
     expect(fresh.detail).toBe('Nothing in desk-api, desk-web changed after the delta specs and tasks.md were last updated.');
   });
 
+  it('keeps Update Specs done once Sync has finished, even when the specs fact is stale', () => {
+    const staleSpecs = { artifact: 'specs' as const, state: 'stale' as const, cause: 'The code in desk-api changed after the delta specs: they may need Update change.', since: null, repo: 'desk-api' };
+    const next: ChangeNextSteps = { change: 'desk-412', readAt: '', stage: null, reposRead: true, candidates: [], invalidations: [staleSpecs] };
+    const session = (state: 'idle' | 'running') => ({ openspec: { change: 'desk-412', stage: 'Sync' }, state } as unknown as ChangeDetail['sessions'][number]);
+    const synced = detail({
+      actions: detail().actions.map((item) => (item.name === 'Sync' ? { ...item, lastRun: { sessionId: 'sy1', at: '2026-12-21T00:00:00Z' }, enabled: true } : item)),
+      sessions: [session('idle')],
+    });
+    const node = specsOf(changeGraph({ detail: synced, repos: repos(target('desk-api')), next }));
+    expect(node.state).toBe('done');
+    expect(node.detail).not.toMatch(/Update change|changed after/i);
+    expect(node.actions.map((item) => item.label)).not.toContain('Update change');
+    // A Sync still running leaves the stale dot alone.
+    const running = detail({ sessions: [session('running')] });
+    expect(specsOf(changeGraph({ detail: running, repos: repos(target('desk-api')), next })).state).toBe('stale');
+  });
+
   it('leaves Update change to the Update Specs dot, never on Apply', () => {
     const done = applyOf(changeGraph({ detail: detail(), repos: repos(target('a')) }));
     expect(done.actions.map((item) => item.label)).toEqual(['Open the last Apply session', 'Run Apply again']);

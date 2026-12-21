@@ -25,7 +25,7 @@ export interface CandidateInput {
     & Partial<Pick<ChangeDetail, 'next'>>;
   checks: CheckState[];
   invalidations: Invalidation[];
-  /** A Sync session has finished: the code checks and a re-run Review are behind the change. */
+  /** A Sync session has finished: every step before Sync is behind the change, so Archive is the only step left. */
   synced?: boolean;
   lastEvent?: NextStepEvent | null;
 }
@@ -99,6 +99,18 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     return rank(out);
   }
 
+  // Once Sync has finished, every step before it (Update change, Verify, the code checks, Review, the deploy re-link,
+  // commit and push, Open PR) is behind the change: its delta specs are already merged into openspec/specs/. Archive
+  // is the only thing left; when Archive cannot start, nothing is suggested. Failing CI and unpushed commits live in
+  // the repo lanes (CI, Push) and do not hold Archive back, the same rule as the Next button (stages.ts nextAction).
+  if (synced) {
+    const next = detail.next;
+    if (next?.enabled && next.name === 'Archive' && !own('Archive')) {
+      add({ kind: 'openspec_next_stage' }, 'Archive change', `${next.text}: it is the change's next step.`, S.next + (event?.kind === 'pr_changed' ? S.boost : 0));
+    }
+    return rank(out);
+  }
+
   // 1. The code moved on from the plan: the specs may need to follow.
   const specs = stale('specs');
   if (specs.length && can('Update change') && !own('Update change')) {
@@ -135,10 +147,10 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     }
   }
 
-  // 3. Code checks that are out of date, or never ran. Once Sync has finished they are behind the change: the Checks
-  // strip still shows their state, but Archive is what is left to do.
+  // 3. Code checks that are out of date, or never ran. Once Sync has finished they are behind the change (returned
+  // above): the Checks strip still shows their state, but Archive is what is left to do.
   const checkBoost = event?.kind === 'code_edited' || finished === 'Apply' || finished === 'Update change' ? S.boost : 0;
-  for (const check of synced ? [] : checks) {
+  for (const check of checks) {
     if (!check.enabled || check.running || own(check.name) || (check.stages ?? []).some(own)) continue;
     if (check.run.kind === 'stale') add(checkAction(check.name), `Run ${check.name}`, `The code changed after ${check.name} last ran.`, S.staleCheck + checkBoost);
     else if (check.run.kind === 'never') add(checkAction(check.name), `Run ${check.name}`, `${check.name} has not run on this change yet.`, (allDone ? S.neverCheckDone : S.neverCheckOpen) + checkBoost);
@@ -156,9 +168,9 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
     }
   }
 
-  // 5. The review no longer covers the specs (after Update change, say); moot once the change is synced.
+  // 5. The review no longer covers the specs (after Update change, say); moot once the change is synced (returned above).
   const review = stale('review')[0];
-  if (!synced && review && can('Review') && !own('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.reviewInApply + (finished === 'Update change' ? S.boost : 0));
+  if (review && can('Review') && !own('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.reviewInApply + (finished === 'Update change' ? S.boost : 0));
 
   // 6. Work that is not on the remote: only a session that writes the code commits it.
   const push = stale('push');
