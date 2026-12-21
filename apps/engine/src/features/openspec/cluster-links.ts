@@ -62,7 +62,8 @@ function candidate(change: string, branch: string | null, link: ManifestLink | n
   if (!link || link.type !== 'configmap') throw new KubeDrift('The link changed. Reload the environment.');
   const { namespace, configmap, key, value, unlinkValue, context } = link;
   const deployment = /^(?:deploy|deployment|deployments)\/(.+)$/.exec(link.restart)?.[1] ?? '';
-  const feature = /^sprint-(\d+)$/i.exec(change);
+  // A change named after its Jira key (`KEY-123`) matches a feature deployment named `...-ft-123`.
+  const feature = /^[a-z][a-z0-9]*-(\d+)$/i.exec(change);
   const markers = [change, branch?.split('/').at(-1), feature && `ft-${feature[1]}`]
     .filter((name): name is string => !!name).map((name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
   const featureNamed = (name: string) => markers.some((part) => part.length > 2 && `-${name.replaceAll('.', '-')}-`.includes(`-${part}-`));

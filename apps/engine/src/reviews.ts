@@ -231,7 +231,7 @@ export class ReviewStore {
    */
   async addByJira(input: string): Promise<ReviewJiraImport> {
     const key = jiraKeyFromInput(input);
-    if (!key) throw fail('Give a Jira issue link like https://jira.example.com/browse/SPRINT-12 or its key like SPRINT-12');
+    if (!key) throw fail('Give a Jira issue link like https://jira.example.com/browse/PROJ-12 or its key like PROJ-12');
     if (!this.#searchJira) throw fail('Jira search is not available.', 503);
     const found = await this.#searchJira(key);
     const added: Review[] = [];

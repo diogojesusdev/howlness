@@ -35,12 +35,12 @@ describe('source control header names', () => {
 
   it('keeps the archived change\'s repo columns when no change is open', () => {
     const archived = [
-      change('2026-12-21-sprint-127965', { name: 'sprint-127965', archived: true, archivedOn: '2026-12-21' }),
+      change('2026-12-21-proj-127965', { name: 'proj-127965', archived: true, archivedOn: '2026-12-21' }),
       change('2026-12-01-earlier', { name: 'earlier', archived: true, archivedOn: '2026-12-01' }),
     ];
     // The window without an active change stays on the change the tab was on (or the newest archived one).
-    expect(sourceChangeId(null, null, [], archived)).toBe('2026-12-21-sprint-127965');
-    expect(sourceChangeId(null, 'sprint-127965', [], archived)).toBe('2026-12-21-sprint-127965');
+    expect(sourceChangeId(null, null, [], archived)).toBe('2026-12-21-proj-127965');
+    expect(sourceChangeId(null, 'proj-127965', [], archived)).toBe('2026-12-21-proj-127965');
     // The change on screen still wins, and an open change outranks an archived pick.
     expect(sourceChangeId('shown-change', null, [], archived)).toBe('shown-change');
     expect(sourceChangeId(null, 'earlier', [change('open')], archived)).toBe('open');

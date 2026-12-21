@@ -22,8 +22,8 @@ else if (args[0] === 'auth') {
 else if (host === 'broken.example') { process.stderr.write('gh: HTTP 401\\n'); process.exit(1); }
 else if (args[0] === 'api' && args.includes('search/issues')) {
   if (q.includes('in:title,body')) out({ items: [item('ACME/widgets', 5), item('ACME/draft', 6, { draft: true }), item('ACME/widgets', 7, { state: 'closed' }), item('ACME/widgets', 8, { pull_request: { merged_at: '2026-01-01T00:00:00Z' } })] });
-  else if (q.includes('head:feature/SPRINT-42')) out({ items: [item('ACME/api', 9)] });
-  else if (q.includes('head:SPRINT-42')) out({ items: [item('ACME/widgets', 5)] });
+  else if (q.includes('head:feature/PROJ-42')) out({ items: [item('ACME/api', 9)] });
+  else if (q.includes('head:PROJ-42')) out({ items: [item('ACME/widgets', 5)] });
   else out({ items: [] });
 }
 else { process.stderr.write('fake gh: unsupported ' + args.join(' ')); process.exit(1); }
@@ -67,18 +67,18 @@ describe('GitHub search by Jira key', () => {
   });
 
   it('searches title/body and head branches per host, open and draft only, and drops duplicates across the queries', async () => {
-    const hits = await searchPullRequestsByKey({ host: 'ghe.example', key: 'SPRINT-42' });
+    const hits = await searchPullRequestsByKey({ host: 'ghe.example', key: 'PROJ-42' });
     expect(hits.map((hit) => `${hit.host}/${hit.repo}#${hit.number}`)).toEqual([
       'ghe.example/ACME/api#9',
       'ghe.example/ACME/draft#6',
       'ghe.example/ACME/widgets#5',
     ]);
     expect(hits.find((hit) => hit.number === 6)?.draft).toBe(true);
-    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=SPRINT-42 type:pr is:open in:title,body -f per_page=100 --hostname ghe.example');
-    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:SPRINT-42 -f per_page=100 --hostname ghe.example');
-    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:feature/SPRINT-42 -f per_page=100 --hostname ghe.example');
-    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:bugfix/SPRINT-42 -f per_page=100 --hostname ghe.example');
-    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:fix/SPRINT-42 -f per_page=100 --hostname ghe.example');
+    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=PROJ-42 type:pr is:open in:title,body -f per_page=100 --hostname ghe.example');
+    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:PROJ-42 -f per_page=100 --hostname ghe.example');
+    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:feature/PROJ-42 -f per_page=100 --hostname ghe.example');
+    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:bugfix/PROJ-42 -f per_page=100 --hostname ghe.example');
+    expect(calls()).toContain('ghe.example api -X GET search/issues -f q=type:pr is:open head:fix/PROJ-42 -f per_page=100 --hostname ghe.example');
   });
 
   it('refuses a string that is not a Jira key without calling gh', async () => {
@@ -89,7 +89,7 @@ describe('GitHub search by Jira key', () => {
 
   it('asks every configured host and leaves a note for a host that fails', async () => {
     const hosts = new GitHubHosts({ get: () => ({ hosts: ['ghe.example', 'broken.example'] }), save: () => ({}) } as never);
-    const result = await hosts.searchJira('SPRINT-42');
+    const result = await hosts.searchJira('PROJ-42');
     expect(result.prs.map((pr) => `${pr.host}/${pr.repo}#${pr.number}`)).toEqual([
       'ghe.example/ACME/api#9',
       'ghe.example/ACME/draft#6',
@@ -104,7 +104,7 @@ describe('GitHub search by Jira key', () => {
       const hosts = new GitHubHosts({ get: () => ({ hosts: [] }), save: () => ({}) } as never);
       for (let i = 0; i < 100 && !hosts.available().gh; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
       expect(hosts.available()).toEqual({ gh: true, hosts: [] });
-      expect(await hosts.searchJira('SPRINT-42')).toEqual({ prs: [], notes: ['gh is not signed in to any host.'] });
+      expect(await hosts.searchJira('PROJ-42')).toEqual({ prs: [], notes: ['gh is not signed in to any host.'] });
     } finally {
       delete process.env.FAKE_GH_NO_HOSTS;
     }

@@ -2,14 +2,14 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-21
-- **Sources:** user decisions in conversation (2026-12-21): "Please recover so that sprint-127965 has its change master session again"; "even archived openspec changes should have a change master session"; "it should never even archive/delete the change master session"; `apps/engine/src/features/openspec/runner.ts` (`changeMaster`, `reconcileChangeMasters`), `apps/engine/src/features/openspec/changes.ts` (`findChange`), `apps/engine/src/features/openspec/routes.ts`, `apps/desktop/src/lib/openspec/rail.svelte.ts`, `SuggestedPrompts.svelte`; follows ADR-0023
+- **Sources:** user decisions in conversation (2026-12-21): "Please recover so that example-change has its change master session again"; "even archived openspec changes should have a change master session"; "it should never even archive/delete the change master session"; `apps/engine/src/features/openspec/runner.ts` (`changeMaster`, `reconcileChangeMasters`), `apps/engine/src/features/openspec/changes.ts` (`findChange`), `apps/engine/src/features/openspec/routes.ts`, `apps/desktop/src/lib/openspec/rail.svelte.ts`, `SuggestedPrompts.svelte`; follows ADR-0023
 
 ## Context
 
 ADR-0023 made a Change Master permanent (never deleted or archived), but creating or opening one for an archived change
 still refused with 409 ("The change is archived."). A Change Master deleted before that rule could therefore not be
 recovered: the rail showed the archived change's sessions under its `not active` group with no Change Master card, and
-opening the group did not bring one back. The user asked for the deleted Change Master of `sprint-127965` to be
+opening the group did not bring one back. The user asked for the deleted Change Master of `example-change` to be
 recovered, decided that archived changes should have a Change Master session too, and that a Change Master must never
 be archived or deleted with its change.
 
@@ -37,7 +37,7 @@ be archived or deleted with its change.
 
 ## Why / alternatives considered
 
-The user wanted `sprint-127965`'s Change Master back and decided that archived changes generally should have one while
+The user wanted `example-change`'s Change Master back and decided that archived changes generally should have one while
 never losing it again. Recovering only that one change by hand was rejected: the rule should hold for every archived
 change with work in it, and the user's installed app must pick it up from the normal reconcile without touching their
 data folder. Creating a Change Master for every archived change was rejected because a store with many old archived
@@ -48,7 +48,7 @@ if they were open would only fail.
 ## Consequences
 
 - An archived change with sessions gets a fresh, empty Change Master on the next reconcile after the engine runs this
-  code (the old deleted conversation cannot be recovered). In the user's app, `sprint-127965` gets its Change Master
+  code (the old deleted conversation cannot be recovered). In the user's app, `example-change` gets its Change Master
   back this way.
 - The archived change's rail group shows a Change Master card, even before one exists, and the card opens it.
 - Archived changes with no sessions are unchanged: no Change Master, no group.

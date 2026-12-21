@@ -56,7 +56,7 @@ export function parseSettingsRef(value: string): Extract<InternalTarget, { kind:
 
 /**
  * `howlness:file/src/a.ts#L10-20`, `howlness:session/<id>`, `howlness:change/<id>`, `howlness:artifact/<id>`,
- * `howlness:pr/[host/]owner/repo/21`, `howlness:jira/SPRINT-123`, `howlness:task/[change/]10.3`,
+ * `howlness:pr/[host/]owner/repo/21`, `howlness:jira/PROJ-123`, `howlness:task/[change/]10.3`,
  * `howlness:settings/<app|workspace>/<skills|agents|mcp|cli>[/<name>]`.
  */
 export function parseInternalHref(href: string): InternalTarget | null {
@@ -185,7 +185,7 @@ export function uniqueBarePath(index: Map<string, string[]>, name: string): stri
   return paths && paths.length === 1 ? paths[0]! : null;
 }
 
-/** Branch names that carry a second segment (`feature/SPRINT-1-x`), so the path of a blob URL starts after both. */
+/** Branch names that carry a second segment (`feature/PROJ-1-x`), so the path of a blob URL starts after both. */
 const BRANCH_PREFIX = /^(feature|features|bugfix|hotfix|fix|chore|release|releases|howl|copilot|dependabot|renovate)$/i;
 
 /**
@@ -222,7 +222,7 @@ export function fileCodeHref(text: string, resolve?: BareFileResolver): string |
 
 /**
  * One line of a `howl-refs` block: `file: src/a.ts:10-20 | label`, `session: <id> | label`, `change: <id> | label`,
- * `artifact: <id> | label`, `pr: owner/repo#21 | label`, `jira: SPRINT-123 | label`, `task: 10.3 | label`,
+ * `artifact: <id> | label`, `pr: owner/repo#21 | label`, `jira: PROJ-123 | label`, `task: 10.3 | label`,
  * `settings: workspace/mcp/kubernetes | label`.
  */
 export function parseRefLine(line: string): RefItem | null {

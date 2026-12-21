@@ -70,7 +70,7 @@ export function resetLearnedJira(): void {
   learnedVersion += 1;
 }
 
-/** `SPRINT-123-add-thing` belongs to Jira issue `SPRINT-123`. */
+/** `PROJ-123-add-thing` belongs to Jira issue `PROJ-123`. */
 export function changeJiraKey(change: string | null | undefined): string | null {
   return /^([A-Za-z][A-Za-z0-9]+-\d+)(?:-|$)/.exec(change ?? '')?.[1]?.toUpperCase() ?? null;
 }

@@ -68,6 +68,6 @@ describe('scope helpers', () => {
 
   it('builds branch names', () => {
     expect(slugify('Fix the login button!')).toBe('fix-the-login-button');
-    expect(branchNameFor('Fix the login button', 'sprint-42')).toBe('howl/SPRINT-42-fix-the-login-button');
+    expect(branchNameFor('Fix the login button', 'proj-42')).toBe('howl/PROJ-42-fix-the-login-button');
   });
 });

@@ -55,16 +55,16 @@ describe('the prompt + New change… writes', () => {
   });
 
   it('puts the Jira URL in the prompt when the change starts from a PBI', () => {
-    expect(newChangePrompt('https://jira.example.com/browse/SPRINT-7')).toBe(
-      'Create a new OpenSpec change from this Jira PBI: https://jira.example.com/browse/SPRINT-7',
+    expect(newChangePrompt('https://jira.example.com/browse/PROJ-7')).toBe(
+      'Create a new OpenSpec change from this Jira PBI: https://jira.example.com/browse/PROJ-7',
     );
     expect(newChangePrompt(null)).toBe(NEW_CHANGE_PROMPT);
   });
 
   it('reads a Jira ID or link, including a board link', () => {
-    expect(jiraKeyFromInput('sprint-7')).toBe('SPRINT-7');
-    expect(jiraKeyFromInput(' https://jira.example.com/browse/SPRINT-7 ')).toBe('SPRINT-7');
-    expect(jiraKeyFromInput('https://jira.example.com/jira/software/projects/SPR/boards/1?selectedIssue=SPRINT-7')).toBe('SPRINT-7');
+    expect(jiraKeyFromInput('proj-7')).toBe('PROJ-7');
+    expect(jiraKeyFromInput(' https://jira.example.com/browse/PROJ-7 ')).toBe('PROJ-7');
+    expect(jiraKeyFromInput('https://jira.example.com/jira/software/projects/PROJ/boards/1?selectedIssue=PROJ-7')).toBe('PROJ-7');
     expect(jiraKeyFromInput('not a key')).toBeNull();
     expect(jiraKeyFromInput('https://example.com/page')).toBeNull();
   });

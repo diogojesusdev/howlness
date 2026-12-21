@@ -782,7 +782,7 @@ export interface RelatedPrs {
 /** Why an open pull request looks related to a change: its branch, a Jira key, a mention in the change's files, or an own repo's branch. */
 export interface RelatedPrReason {
   kind: 'branch' | 'key' | 'mention' | 'own';
-  /** The chip text, e.g. "same branch", "SPRINT-129304 in branch", "mentioned in proposal". */
+  /** The chip text, e.g. "same branch", "PROJ-129304 in branch", "mentioned in proposal". */
   label: string;
 }
 

@@ -304,9 +304,9 @@ test('with a Jira site set, "New change…" reads the PBI first and puts its URL
   expect(saved.ok).toBe(true);
   try {
     await addScope(dir);
-    const link = 'https://jira.example.com/browse/SPRINT-7';
+    const link = 'https://jira.example.com/browse/PROJ-7';
     await page.route((url) => url.pathname === '/api/refs/jira', (route) => route.fulfill({ json: {
-      key: 'SPRINT-7', title: 'Show desk holders in the UI', status: 'In Progress',
+      key: 'PROJ-7', title: 'Show desk holders in the UI', status: 'In Progress',
       acceptanceCriteria: 'The desk card lists its holders.\n- The list stays in sync.', url: link,
     } }));
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });

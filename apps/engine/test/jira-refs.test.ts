@@ -17,23 +17,23 @@ function make(response: { ok: boolean; status: number; body?: unknown }, over: {
 describe('JiraRefs', () => {
   it('fetches the title and status, then serves it from the cache', async () => {
     const t = make({ ok: true, status: 200, body: { fields: { summary: 'Fix it', status: { name: 'In Progress' }, description: null } } });
-    const first = await t.refs.get('SPRINT-1');
-    expect(first).toMatchObject({ key: 'SPRINT-1', title: 'Fix it', status: 'In Progress', acceptanceCriteria: null });
+    const first = await t.refs.get('PROJ-1');
+    expect(first).toMatchObject({ key: 'PROJ-1', title: 'Fix it', status: 'In Progress', acceptanceCriteria: null });
     expect(t.urls()[0]).toContain('expand=names');
-    await t.refs.get('SPRINT-1');
+    await t.refs.get('PROJ-1');
     expect(t.calls()).toBe(1);
     t.advance(31 * 60 * 1000);
-    await t.refs.get('SPRINT-1');
+    await t.refs.get('PROJ-1');
     expect(t.calls()).toBe(2);
   });
 
   it('caches a failure briefly', async () => {
     const t = make({ ok: false, status: 404 });
-    await expect(t.refs.get('SPRINT-2')).rejects.toThrow();
-    await expect(t.refs.get('SPRINT-2')).rejects.toThrow();
+    await expect(t.refs.get('PROJ-2')).rejects.toThrow();
+    await expect(t.refs.get('PROJ-2')).rejects.toThrow();
     expect(t.calls()).toBe(1);
     t.advance(61 * 1000);
-    await expect(t.refs.get('SPRINT-2')).rejects.toThrow();
+    await expect(t.refs.get('PROJ-2')).rejects.toThrow();
     expect(t.calls()).toBe(2);
   });
 
@@ -41,9 +41,9 @@ describe('JiraRefs', () => {
     const bad = make({ ok: true, status: 200, body: {} });
     await expect(bad.refs.get('not a key')).rejects.toThrow();
     const noToken = make({ ok: true, status: 200, body: {} }, { token: undefined });
-    await expect(noToken.refs.get('SPRINT-3')).rejects.toThrow();
+    await expect(noToken.refs.get('PROJ-3')).rejects.toThrow();
     const noBase = make({ ok: true, status: 200, body: {} }, { base: null });
-    await expect(noBase.refs.get('SPRINT-3')).rejects.toThrow();
+    await expect(noBase.refs.get('PROJ-3')).rejects.toThrow();
     expect(bad.calls() + noToken.calls() + noBase.calls()).toBe(0);
   });
 
@@ -58,7 +58,7 @@ describe('JiraRefs', () => {
         ] },
       ] } },
     } });
-    const info = await t.refs.get('SPRINT-4');
+    const info = await t.refs.get('PROJ-4');
     expect(info.acceptanceCriteria).toBe('The booking shows the price.\n- Taxes are included.\n- A discount is applied.');
   });
 
@@ -67,11 +67,11 @@ describe('JiraRefs', () => {
       names: { customfield_10002: 'AC' },
       fields: { summary: 'Fix it', customfield_10002: '<p>One</p><ul><li>Two</li><li>Three</li></ul>' },
     } });
-    expect((await html.refs.get('SPRINT-5')).acceptanceCriteria).toBe('One\n- Two\n- Three');
+    expect((await html.refs.get('PROJ-5')).acceptanceCriteria).toBe('One\n- Two\n- Three');
 
     const description = make({ ok: true, status: 200, body: {
       fields: { summary: 'Fix it', description: 'Context for the change.\n\nAcceptance Criteria:\n- It works\n- It stays fast\n\nNotes: keep it small' },
     } });
-    expect((await description.refs.get('SPRINT-6')).acceptanceCriteria).toBe('- It works\n- It stays fast');
+    expect((await description.refs.get('PROJ-6')).acceptanceCriteria).toBe('- It works\n- It stays fast');
   });
 });

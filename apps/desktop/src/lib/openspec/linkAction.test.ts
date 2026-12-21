@@ -61,7 +61,7 @@ describe('the facts a link row shows', () => {
 
 describe('the drafted link prompt', () => {
   it('asks an agent to record the pair and its setting, and forbids writing the cluster', () => {
-    const prompt = regenerateLinkPrompt({ change: 'sprint-42', link: cluster(), envDir: 'C:/data/env/s1', services: ['ft-ui', 'ft-api'] });
+    const prompt = regenerateLinkPrompt({ change: 'proj-42', link: cluster(), envDir: 'C:/data/env/s1', services: ['ft-ui', 'ft-api'] });
     expect(prompt).toContain('Record how ft-ui reaches ft-api in C:/data/env/s1/env.json');
     expect(prompt).toContain('- Key: API_URL');
     expect(prompt).toContain('- Link value: http://localhost:8081');
@@ -72,7 +72,7 @@ describe('the drafted link prompt', () => {
   });
 
   it('says for a file link that no service is restarted by the agent', () => {
-    const prompt = regenerateLinkPrompt({ change: 'sprint-42', link: file(), envDir: 'C:/data/env/s1', services: [] });
+    const prompt = regenerateLinkPrompt({ change: 'proj-42', link: file(), envDir: 'C:/data/env/s1', services: [] });
     expect(prompt).toContain('- Write it to: C:/data/env/s1/env.json');
     expect(prompt).toContain('Do not start, stop or restart any service');
     expect(prompt).not.toContain('Cluster target');

@@ -33,7 +33,7 @@ function fixture(options: { declaredContext?: string; value?: string } = {}) {
     }],
   }).links[0]!;
   let entry: ManifestLink | null = fixtureLink;
-  const source: ClusterLinkSource = { scopeId: 'test', change: 'sprint-42', branch: 'feature/SPRINT-42-routing', read: async () => entry };
+  const source: ClusterLinkSource = { scopeId: 'test', change: 'proj-42', branch: 'feature/PROJ-42-routing', read: async () => entry };
   let now = 1_000_000;
   let mode: CliToolMode = 'read-write';
   let allowed = [context, 'prod'];
@@ -127,7 +127,7 @@ function fixture(options: { declaredContext?: string; value?: string } = {}) {
   const manager = create();
   const approval = (owner = manager) => {
     const row = { id: 0, type: 'configmap', from: 'ft-ui', to: 'ft-api' } as LocalEnvLink;
-    owner.attach('test', 'sprint-42', source.branch, [row], entry ? [entry] : [], false);
+    owner.attach('test', 'proj-42', source.branch, [row], entry ? [entry] : [], false);
     return row.cluster?.approval ?? null;
   };
   const approve = async () => {
@@ -178,16 +178,16 @@ describe('operator-approved K8s env links', () => {
 
   it('remembers when a cluster link was last set, for the deploy rule', async () => {
     const f = fixture({ declaredContext: context });
-    expect(f.manager.lastLinkedAt('test', 'sprint-42')).toBeNull();
+    expect(f.manager.lastLinkedAt('test', 'proj-42')).toBeNull();
     const approval = await f.approve();
     // Approving reads the target but links nothing yet.
-    expect(f.manager.lastLinkedAt('test', 'sprint-42')).toBeNull();
+    expect(f.manager.lastLinkedAt('test', 'proj-42')).toBeNull();
     expect(await f.manager.act(f.source, approval, 'link')).toMatchObject({ config: 'linked' });
-    const linkedAt = f.manager.lastLinkedAt('test', 'sprint-42');
+    const linkedAt = f.manager.lastLinkedAt('test', 'proj-42');
     expect(linkedAt).toBe(1_000_000);
     // Unlinking does not move the time the links were last set; the deploy rule sees the old link time.
     expect(await f.manager.act(f.source, f.approval()!, 'unlink')).toMatchObject({ config: 'unlinked' });
-    expect(f.manager.lastLinkedAt('test', 'sprint-42')).toBe(linkedAt);
+    expect(f.manager.lastLinkedAt('test', 'proj-42')).toBe(linkedAt);
   });
 
   it.each([
@@ -224,7 +224,7 @@ describe('operator-approved K8s env links', () => {
     expect(read.message).toContain('The ConfigMap value is unchanged.');
     // And the row keeps saying it, from the saved approval rather than only from that one read.
     const row = { id: 0, type: 'configmap', from: 'ft-ui', to: 'ft-api' } as LocalEnvLink;
-    f.manager.attach('test', 'sprint-42', f.source.branch, [row], [f.manifest()!], false);
+    f.manager.attach('test', 'proj-42', f.source.branch, [row], [f.manifest()!], false);
     expect(row.cluster?.result?.stale).toBe(true);
     expect(row.cluster?.target?.deployment).toBe(workload);
   }, 20_000);

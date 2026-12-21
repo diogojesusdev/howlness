@@ -222,7 +222,7 @@ export function openspecBridge(deps: {
       if (!description) return 'Not created: say what the change is about with `description`.';
       if (description.length > NOTES_MAX) return 'Not created: the description is too long.';
       const key = typeof input.jiraKey === 'string' ? input.jiraKey.trim() : '';
-      if (key && !JIRA_KEY.test(key)) return `Not created: "${key}" is not a Jira key (like SPRINT-123456). Leave \`jiraKey\` out to name the change from the description.`;
+      if (key && !JIRA_KEY.test(key)) return `Not created: "${key}" is not a Jira key (like PROJ-123456). Leave \`jiraKey\` out to name the change from the description.`;
       try {
         const { scope, root, schema } = where();
         const change = await deps.runner.createChange(scope, root, { description, id: input.id, prefix: key ? key.toLowerCase() : undefined });

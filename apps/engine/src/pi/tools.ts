@@ -1108,7 +1108,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         description:
           'Create a new OpenSpec change in this folder: its folder under openspec/changes/ and its own Change Master session, '
           + 'which the user then finds in the Change picker of the workspace. It does not start any stage. '
-          + 'If the user gave a Jira key (like SPRINT-123456) and a Jira tool is available, look the issue up first and pass '
+          + 'If the user gave a Jira key (like PROJ-123456) and a Jira tool is available, look the issue up first and pass '
           + 'the key as `jiraKey` and a short title as `description`. Without a key, or when the lookup fails, just use the '
           + "user's words as `description`; never block on Jira. The id is `<jiraKey>-<slug of description>` unless you pass `id`.",
         promptSnippet: 'openspec_new_change: create a new OpenSpec change (folder and Change Master), without starting a stage.',
@@ -1117,7 +1117,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         ],
         parameters: schema({
           description: { type: 'string', description: 'What the change is about, in one or two sentences (the Jira title when there is a key).' },
-          jiraKey: { type: 'string', description: 'The Jira key, such as SPRINT-123456, when the user gave one.' },
+          jiraKey: { type: 'string', description: 'The Jira key, such as PROJ-123456, when the user gave one.' },
           id: { type: 'string', description: 'An exact change id, only when the user asked for that name.' },
         }, ['description']),
         async execute(_callId: string, params: any) {

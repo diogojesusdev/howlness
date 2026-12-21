@@ -72,9 +72,9 @@ const RICH_REPLY = [
 const CHIPS_REPLY = [
   'Reference chips:\n\n',
   '- PR: [#21](https://github.com/acme/app/pull/21 "Fix the handler")\n',
-  '- Jira: [SPRINT-123](howlness:jira/SPRINT-123 "Add the thing")\n',
+  '- Jira: [PROJ-123](howlness:jira/PROJ-123 "Add the thing")\n',
   '- Task: [10.3](howlness:task/10.3)\n',
-  '- Bare: acme/app#22, task 10.3 and SPRINT-123 inside prose.\n',
+  '- Bare: acme/app#22, task 10.3 and PROJ-123 inside prose.\n',
 ].join('');
 
 const STATUS_REPLY = [

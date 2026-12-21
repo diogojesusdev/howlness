@@ -25,7 +25,7 @@ export function changeJiraLink(change: string | null | undefined, jiraBase: stri
 
 /**
  * The header's two icon links, each present only when its target exists: the Jira issue of a change named after its
- * issue key (`SPRINT-123-…` → `SPRINT-123`), with a Jira site set in Settings; and the pull request of the change's
+ * issue key (`PROJ-123-…` → `PROJ-123`), with a Jira site set in Settings; and the pull request of the change's
  * branch in the specs (store) repo, when there is one.
  */
 export function changeLinks(input: { change: string; jiraBase: string | null; specsPr: PullRequest | null }): ChangeLink[] {

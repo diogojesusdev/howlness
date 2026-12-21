@@ -9,8 +9,8 @@
 A Change Master is the one session that coordinates an OpenSpec change (`kind: 'workspace-master'`, tagged
 `{ change, stage: null }`). Until now it followed its change: when the change was archived, `reconcileChangeMasters`
 archived its Change Master too, and when the change was active again the Change Master was brought back (PLAN §1 L3).
-Archiving the change `sprint-127965` therefore archived its Change Master
-(`Change Master · sprint-127965`), which the user did not expect.
+Archiving the change `example-change` therefore archived its Change Master
+(`Change Master · example-change`), which the user did not expect.
 
 ## Decision
 

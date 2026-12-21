@@ -1,8 +1,8 @@
 const JIRA_KEY = /^[A-Za-z][A-Za-z0-9]+-\d+$/;
 
 /**
- * The Jira issue key from what the user pasted: a bare key (`SPRINT-12`), a Jira issue link (`/browse/SPRINT-12`)
- * or a board link that selects the issue (`?selectedIssue=SPRINT-12` or `?issueKey=SPRINT-12`), upper-cased.
+ * The Jira issue key from what the user pasted: a bare key (`PROJ-12`), a Jira issue link (`/browse/PROJ-12`)
+ * or a board link that selects the issue (`?selectedIssue=PROJ-12` or `?issueKey=PROJ-12`), upper-cased.
  */
 export function jiraKeyFromInput(input: string): string | null {
   const raw = String(input ?? '').trim();

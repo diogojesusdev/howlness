@@ -72,9 +72,11 @@ describe('skill library', () => {
     for (const reference of references) {
       const content = fs.readFileSync(path.join(path.dirname(found!.path), reference), 'utf8');
       expect(content.length).toBeGreaterThan(0);
-      expect(content).not.toMatch(/MAI Workstation|SPRINT|atc\./i);
+      expect(content).not.toMatch(/MAI Workstation|atc\./i);
+      for (const key of content.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? []) expect(key.startsWith('PROJ-')).toBe(true);
     }
-    expect(body).not.toMatch(/MAI Workstation|SPRINT|Jira|atc\./i);
+    expect(body).not.toMatch(/MAI Workstation|Jira|atc\./i);
+    for (const key of body.match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? []) expect(key.startsWith('PROJ-')).toBe(true);
   });
 
   it('enables UI/UX craft by default and refreshes all its supporting files', () => {

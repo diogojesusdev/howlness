@@ -110,14 +110,14 @@ async function submit(): Promise<void> {
     </header>
     <form class="hl-modal-body ncd-body" onsubmit={(event: SubmitEvent) => { event.preventDefault(); void submit(); }}>
       <p class="ncd-intro">Start an OpenSpec change from a Jira PBI. Enter its Jira ID or paste its link to read the PBI first.</p>
-      <Field label="Jira ID or link" hint={`For example SPRINT-7 or ${baseUrl.replace(/\/+$/, '')}/browse/SPRINT-7`}>
-        <Input bind:value={input} bind:el={inputEl} placeholder="SPRINT-7 or https://…/browse/SPRINT-7" disabled={confirming} autocomplete="off" spellcheck={false}
+      <Field label="Jira ID or link" hint={`For example PROJ-7 or ${baseUrl.replace(/\/+$/, '')}/browse/PROJ-7`}>
+        <Input bind:value={input} bind:el={inputEl} placeholder="PROJ-7 or https://…/browse/PROJ-7" disabled={confirming} autocomplete="off" spellcheck={false}
           oninput={() => (attempted = false)} />
       </Field>
 
       <div class="ncd-result" aria-live="polite">
         {#if attempted && !key}
-          <p class="ncd-error" role="alert">Enter a Jira ID such as SPRINT-7, or paste the link to the issue.</p>
+          <p class="ncd-error" role="alert">Enter a Jira ID such as PROJ-7, or paste the link to the issue.</p>
         {:else if lookup.status === 'loading'}
           <p class="ncd-loading" role="status"><Spinner size={11} /> Reading {lookup.key} from Jira…</p>
         {:else if lookup.status === 'error' && lookup.key === key}

@@ -53,9 +53,9 @@ describe('reference chips', () => {
   it('reads pr, jira and task links', () => {
     expect(parseInternalHref('howlness:pr/acme/api/21')).toEqual({ kind: 'pr', host: null, repo: 'acme/api', number: 21 });
     expect(parseInternalHref('howlness:pr/ghe.corp.com/acme/api/21')).toEqual({ kind: 'pr', host: 'ghe.corp.com', repo: 'acme/api', number: 21 });
-    expect(parseInternalHref('howlness:jira/sprint-123')).toEqual({ kind: 'jira', key: 'SPRINT-123' });
+    expect(parseInternalHref('howlness:jira/proj-123')).toEqual({ kind: 'jira', key: 'PROJ-123' });
     expect(parseInternalHref('howlness:task/10.3')).toEqual({ kind: 'task', change: null, id: '10.3' });
-    expect(parseInternalHref('howlness:task/SPRINT-1-add-thing/10.3')).toEqual({ kind: 'task', change: 'SPRINT-1-add-thing', id: '10.3' });
+    expect(parseInternalHref('howlness:task/PROJ-1-add-thing/10.3')).toEqual({ kind: 'task', change: 'PROJ-1-add-thing', id: '10.3' });
     expect(parseInternalHref('howlness:jira/not-a-key')).toBeNull();
     expect(parseInternalHref('howlness:pr/acme/api/x')).toBeNull();
   });
@@ -63,7 +63,7 @@ describe('reference chips', () => {
   it('parses pr, jira and task lines of a refs block', () => {
     expect(parseRefLine('pr: acme/api#21 | The fix')).toEqual({ target: { kind: 'pr', host: null, repo: 'acme/api', number: 21 }, label: 'The fix' });
     expect(parseRefLine('pr: https://ghe.corp.com/acme/api/pull/9')?.target).toEqual({ kind: 'pr', host: 'ghe.corp.com', repo: 'acme/api', number: 9 });
-    expect(parseRefLine('jira: SPRINT-5')).toEqual({ target: { kind: 'jira', key: 'SPRINT-5' }, label: 'SPRINT-5' });
+    expect(parseRefLine('jira: PROJ-5')).toEqual({ target: { kind: 'jira', key: 'PROJ-5' }, label: 'PROJ-5' });
     expect(parseRefLine('task: 4.2 | Wire it')?.target).toEqual({ kind: 'task', change: null, id: '4.2' });
     expect(parseRefLine('jira: nope')).toBeNull();
   });
@@ -167,7 +167,7 @@ describe('files written as inline code', () => {
 
 describe('GitHub blob links', () => {
   it('become file targets without the branch', () => {
-    expect(fileOfBlobUrl('https://ghe.example.com/o/r/blob/feature/SPRINT-1-x/openspec/changes/c/proposal.md#L9-L13')).toEqual({ kind: 'file', path: 'openspec/changes/c/proposal.md', from: 9, to: 13 });
+    expect(fileOfBlobUrl('https://ghe.example.com/o/r/blob/feature/PROJ-1-x/openspec/changes/c/proposal.md#L9-L13')).toEqual({ kind: 'file', path: 'openspec/changes/c/proposal.md', from: 9, to: 13 });
     expect(fileOfBlobUrl('https://github.com/o/r/blob/main/src/a.ts#L7')).toEqual({ kind: 'file', path: 'src/a.ts', from: 7, to: null });
     expect(fileOfBlobUrl('https://github.com/o/r/blob/main/README.md')).toEqual({ kind: 'file', path: 'README.md', from: null, to: null });
     expect(fileOfBlobUrl('https://github.com/o/r/pull/3')).toBeNull();

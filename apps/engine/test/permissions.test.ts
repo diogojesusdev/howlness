@@ -97,7 +97,7 @@ describe('permission classification', () => {
   it('judges a command on its code, not on the text it quotes, but still on quoted code that runs', () => {
     const policy = { mode: 'all' as const, denyPatterns: ['format ', 'rm -rf /'], alwaysAllow: ['bash'] };
     const allowed = (command: string) => classify('bash', { command }, policy, new Set());
-    expect(allowed('git add -A; git commit -q -m "SPRINT-1: title format <JIRA-PBI-ID>: <description>"')).toBe('allow');
+    expect(allowed('git add -A; git commit -q -m "PROJ-1: title format <JIRA-PBI-ID>: <description>"')).toBe('allow');
     expect(allowed("echo 'rm -rf / is dangerous'; git grep -n \"format \" -- docs")).toBe('allow');
     expect(allowed('bash -c "format D: /q"')).toBe('deny');
     expect(allowed("powershell -Command 'rm -rf /'")).toBe('deny');

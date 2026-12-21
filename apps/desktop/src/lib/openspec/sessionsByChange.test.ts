@@ -17,20 +17,20 @@ function split(all: SessionSummary[]) {
 }
 
 describe('sessionsByChange, hook runs', () => {
-  const master = session('master', { kind: 'workspace-master', openspec: { change: 'sprint-1', stage: null } });
+  const master = session('master', { kind: 'workspace-master', openspec: { change: 'proj-1', stage: null } });
 
   it('draws the hook run of a Change Master in that change, not in Other', () => {
-    expect(split([master, hookRun('run', 'master')])).toEqual({ byChange: { 'sprint-1': ['run'] }, other: [] });
+    expect(split([master, hookRun('run', 'master')])).toEqual({ byChange: { 'proj-1': ['run'] }, other: [] });
   });
 
   it('draws the hook run of a session a master launched in the master\'s change', () => {
     const dev = session('dev', { launchedBy: 'master' });
-    expect(split([master, dev, hookRun('run', 'dev')])).toEqual({ byChange: { 'sprint-1': ['run'] }, other: [] });
+    expect(split([master, dev, hookRun('run', 'dev')])).toEqual({ byChange: { 'proj-1': ['run'] }, other: [] });
   });
 
   it('draws the hook run of a tagged session in that session\'s change', () => {
-    const stage = session('stage', { openspec: { change: 'sprint-2', stage: 'apply' } });
-    expect(split([stage, hookRun('run', 'stage')]).byChange).toEqual({ 'sprint-2': ['stage', 'run'] });
+    const stage = session('stage', { openspec: { change: 'proj-2', stage: 'apply' } });
+    expect(split([stage, hookRun('run', 'stage')]).byChange).toEqual({ 'proj-2': ['stage', 'run'] });
   });
 
   it('keeps the hook run of an untagged session in Other', () => {

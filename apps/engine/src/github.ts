@@ -755,7 +755,7 @@ export function toJiraPrHits(host: string, payload: { items?: GhSearchIssue[] })
  * Throws the gh error when a search fails.
  */
 export async function searchPullRequestsByKey({ host, key }: { host: string; key: string }): Promise<JiraPrHit[]> {
-  if (!/^[A-Z][A-Z0-9]+-\d+$/i.test(key)) throw new Error('Give a Jira issue key like SPRINT-12.');
+  if (!/^[A-Z][A-Z0-9]+-\d+$/i.test(key)) throw new Error('Give a Jira issue key like PROJ-12.');
   const queries = [
     `${key} type:pr is:open in:title,body`,
     ...JIRA_BRANCH_PREFIXES.map((prefix) => `type:pr is:open head:${prefix}${key}`),

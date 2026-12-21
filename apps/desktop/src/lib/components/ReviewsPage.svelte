@@ -1116,7 +1116,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           </Field>
         {:else if addMode === 'jira'}
           <Field label="Jira link or key">
-            <Input bind:value={jiraInput} placeholder="SPRINT-12 or https://jira.example.com/browse/SPRINT-12" spellcheck="false" oninput={() => (jiraResult = null)} />
+            <Input bind:value={jiraInput} placeholder="PROJ-12 or https://jira.example.com/browse/PROJ-12" spellcheck="false" oninput={() => (jiraResult = null)} />
           </Field>
           {#if jiraResult}
             <p class="ws-faint small" role="status">{jiraResult.text}</p>

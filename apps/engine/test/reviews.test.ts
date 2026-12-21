@@ -108,7 +108,7 @@ function setup(options: { folderFor?: { scope: Scope; host: string; repo: string
   const jiraSearches: string[] = [];
   const fakeGithub: ReviewGithub = {
     listPullRequests: async () => [],
-    prView: async ({ number }) => ({ number, title: 'Widgets', url: `https://h.example/acme/widgets/pull/${number}`, isDraft: false, state: 'OPEN', headRefName: 'feature/SPRINT-128282-widgets', headRefOid: head }),
+    prView: async ({ number }) => ({ number, title: 'Widgets', url: `https://h.example/acme/widgets/pull/${number}`, isDraft: false, state: 'OPEN', headRefName: 'feature/PROJ-128282-widgets', headRefOid: head }),
     prDiff: async () => [{ path: 'src/a.ts', added: 3, removed: 2, patch: PATCH }],
     prReviewComments: async () => comments,
     reviewInlineComments: async () => [{ id: 901, path: 'src/a.ts', line: 2, body: 'inline one', html_url: 'https://h.example/acme/widgets/pull/5#discussion_r901' }],
@@ -372,7 +372,7 @@ describe('review workspaces', () => {
     const t = setup({ folderFor: { scope: folder, host: 'H.EXAMPLE', repo: 'Acme/Widgets' } });
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     expect(review.scopeId).toBe('f-widgets');
-    expect(review.headRef).toBe('feature/SPRINT-128282-widgets');
+    expect(review.headRef).toBe('feature/PROJ-128282-widgets');
     expect(t.added).toEqual([]);
     const run = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);
@@ -409,11 +409,11 @@ describe('review workspaces', () => {
 describe('Jira key search', () => {
   it('parses a pasted Jira link or key and searches for the upper-cased key', async () => {
     const t = setup();
-    const byLink = await t.store.addByJira(' https://jira.example.com/browse/sprint-128282 ');
-    expect(byLink).toEqual({ key: 'SPRINT-128282', added: [], alreadyPresent: [], notes: [] });
-    const byKey = await t.store.addByJira('sprint-7');
-    expect(byKey.key).toBe('SPRINT-7');
-    expect(t.jiraSearches).toEqual(['SPRINT-128282', 'SPRINT-7']);
+    const byLink = await t.store.addByJira(' https://jira.example.com/browse/proj-128282 ');
+    expect(byLink).toEqual({ key: 'PROJ-128282', added: [], alreadyPresent: [], notes: [] });
+    const byKey = await t.store.addByJira('proj-7');
+    expect(byKey.key).toBe('PROJ-7');
+    expect(t.jiraSearches).toEqual(['PROJ-128282', 'PROJ-7']);
     await expect(t.store.addByJira('not a jira key')).rejects.toThrow(/Jira issue link/);
     expect(t.jiraSearches).toHaveLength(2);
   });
@@ -428,8 +428,8 @@ describe('Jira key search', () => {
       ],
       notes: ['broken.example: gh: HTTP 401'],
     });
-    const result = await t.store.addByJira('https://jira.example.com/browse/SPRINT-128282');
-    expect(result.key).toBe('SPRINT-128282');
+    const result = await t.store.addByJira('https://jira.example.com/browse/PROJ-128282');
+    expect(result.key).toBe('PROJ-128282');
     expect(result.notes).toEqual(['broken.example: gh: HTTP 401']);
     expect(result.added.map((review) => `${review.host}/${review.repo}#${review.number}`)).toEqual([
       'h.example/acme/widgets#5',
@@ -437,13 +437,13 @@ describe('Jira key search', () => {
     ]);
     expect(result.alreadyPresent).toEqual([]);
     for (const review of result.added) {
-      expect(review.jiraKeys).toEqual(['SPRINT-128282']);
+      expect(review.jiraKeys).toEqual(['PROJ-128282']);
       expect(review.title).toBe('Widgets');
-      expect(review.headRef).toBe('feature/SPRINT-128282-widgets');
+      expect(review.headRef).toBe('feature/PROJ-128282-widgets');
     }
     expect(t.store.list()).toHaveLength(2);
     // Searching the same key again finds both already listed, with the key recorded once.
-    const again = await t.store.addByJira('SPRINT-128282');
+    const again = await t.store.addByJira('PROJ-128282');
     expect(again.added).toEqual([]);
     expect(again.alreadyPresent.map((review) => review.id).sort()).toEqual(result.added.map((review) => review.id).sort());
     expect(again.alreadyPresent.every((review) => review.jiraKeys?.length === 1)).toBe(true);
@@ -454,10 +454,10 @@ describe('Jira key search', () => {
     const linked = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     expect(linked.jiraKeys).toBeUndefined();
     t.setJiraSearch({ prs: [{ host: 'h.example', repo: 'acme/widgets', number: 5 }], notes: [] });
-    const result = await t.store.addByJira('SPRINT-128282');
+    const result = await t.store.addByJira('PROJ-128282');
     expect(result.added).toEqual([]);
     expect(result.alreadyPresent.map((review) => review.id)).toEqual([linked.id]);
-    expect(result.alreadyPresent[0]!.jiraKeys).toEqual(['SPRINT-128282']);
+    expect(result.alreadyPresent[0]!.jiraKeys).toEqual(['PROJ-128282']);
     expect(t.store.list()).toHaveLength(1);
   });
 
@@ -469,7 +469,7 @@ describe('Jira key search', () => {
       return original(input);
     };
     t.setJiraSearch({ prs: [{ host: 'h.example', repo: 'acme/widgets', number: 9 }, { host: 'h.example', repo: 'acme/widgets', number: 5 }], notes: [] });
-    const result = await t.store.addByJira('SPRINT-1');
+    const result = await t.store.addByJira('PROJ-1');
     expect(result.added.map((review) => review.number)).toEqual([5]);
     expect(result.notes).toEqual(['h.example/acme/widgets#9: gh failed']);
   });
@@ -479,8 +479,8 @@ describe('Jira key search', () => {
     const original = t.fakeGithub.prView;
     t.fakeGithub.prView = async (input) => ({ ...(await original(input)), state: 'MERGED' });
     t.setJiraSearch({ prs: [{ host: 'h.example', repo: 'acme/widgets', number: 5 }], notes: [] });
-    const result = await t.store.addByJira('SPRINT-1');
-    expect(result).toEqual({ key: 'SPRINT-1', added: [], alreadyPresent: [], notes: [] });
+    const result = await t.store.addByJira('PROJ-1');
+    expect(result).toEqual({ key: 'PROJ-1', added: [], alreadyPresent: [], notes: [] });
     expect(t.store.list()).toHaveLength(0);
   });
 });
