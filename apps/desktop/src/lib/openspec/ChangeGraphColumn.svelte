@@ -11,6 +11,7 @@ import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeGraph from './ChangeGraph.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
 import ChecksStrip from './ChecksStrip.svelte';
+import K8sRunbookGate from './K8sRunbookGate.svelte';
 import FilesRow from './FilesRow.svelte';
 import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
@@ -25,7 +26,8 @@ import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
 import { fetchEnv, envSession } from './envApi';
-import { linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkStageOff, type LinkDot, type LinkDotRef } from './linkFlow';
+import { KUBERNETES_MCP, draftRepoRunbook, type RunbookGate } from './codeState.svelte';
+import { linkDotId, linkDotOf, linkMissingAction, linkMissingOf, linkMissingText, linkPairInput, linkPairLabel, linkStageOff, type LinkDot, type LinkDotRef } from './linkFlow';
 import { lastSeen, remember } from './lastSeen';
 import { needsByChange } from './needs';
 import {
@@ -231,11 +233,15 @@ function repoLabel(name: string): string {
 const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, laneHue(index)])));
 
 // ---- Linking two services from the graph: drag a Link half onto another lane's half, then confirm in the popover at the half. ----
-/** The pair whose confirm popover is open. */
-let linkConfirm = $state<{ from: LinkDot; to: LinkDot } | null>(null);
+/** The pair whose confirm (or draft-runbook) popover is open. */
+let linkConfirm = $state<{ from: LinkDotRef; to: LinkDotRef } | null>(null);
 /** The pair being started (or just started): its preview line shows it is working until the link lands or its session ends. */
 let linkRunning = $state<{ from: LinkDot; to: LinkDot; sessionId: string } | null>(null);
 let pairing = $state(false);
+/** The K8s draft asked from the link popover stopped at its setup gate (stage off or Kubernetes MCP not ready). */
+let runbookGate = $state<RunbookGate | null>(null);
+/** The missing-service Link half whose runbook draft is being prepared (its popover button shows the spinner). */
+let draftingMissing = $state<string | null>(null);
 
 /** Each lane's Link half of an environment that has a service to link, with the short name the confirm popover shows. */
 const linkDots = $derived.by((): LinkDot[] => {
@@ -260,6 +266,8 @@ $effect(() => {
   void detailId;
   linkConfirm = null;
   linkRunning = null;
+  runbookGate = null;
+  draftingMissing = null;
 });
 // Once the link it started lands (the real line of the graph), or the pair session it opened is no longer running, the
 // working preview has done its job.
@@ -274,12 +282,10 @@ $effect(() => {
   if (session && session.state !== 'running' && session.state !== 'needs') linkRunning = null;
 });
 
-/** Opens the confirm popover for the pair a drag was dropped on. */
+/** Opens the popover for the pair a drag was dropped on: Start when both halves have a service, else the runbook draft. */
 function confirmLink(from: LinkDotRef, to: LinkDotRef): void {
-  const source = dotOf(from);
-  const target = dotOf(to);
-  if (!source || !target) return;
-  linkConfirm = { from: source, to: target };
+  if (from.env !== to.env || from.lane === to.lane) return;
+  linkConfirm = { from, to };
 }
 function cancelLink(): void {
   linkConfirm = null;
@@ -303,19 +309,43 @@ function windowPointerDown(event: PointerEvent): void {
 async function startLink(): Promise<void> {
   const pair = linkConfirm;
   if (!pair || pairing || !detail) return;
+  const from = dotOf(pair.from);
+  const to = dotOf(pair.to);
+  if (!from || !to) return;
   // The stage the pair runs as must be on: the popover says so before Start is pressed, and Enter in the form obeys it too.
-  if (linkStageOff(pair.from, pair.to, detail.actions.map((action) => action.name))) return;
+  if (linkStageOff(from, to, detail.actions.map((action) => action.name))) return;
   pairing = true;
   try {
     const since = store.navEpoch;
-    const started = await envSession(scopeId, detail.name, linkPairInput(pair.from, pair.to));
-    linkRunning = { from: pair.from, to: pair.to, sessionId: started.id };
+    const started = await envSession(scopeId, detail.name, linkPairInput(from, to));
+    linkRunning = { from, to, sessionId: started.id };
     cancelLink();
     await store.openSession(scopeId, started.id, 'expand', since);
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
   } finally {
     pairing = false;
+  }
+}
+/**
+ * The missing-service popover's primary action: the same draft as the lane's runbook sparkle (shared `draftRepoRunbook`),
+ * for the lane dropped on. A K8s draft that cannot start yet opens K8sRunbookGate instead.
+ */
+async function draftMissingRunbook(ref: LinkDotRef): Promise<void> {
+  if (!env || draftingMissing || !detail) return;
+  const target = repos?.repos.find((item) => item.name === ref.lane) ?? null;
+  const repo = target ? target.repo ?? target.name : ref.lane;
+  const worktree = target ? target.dir ?? target.worktree ?? null : null;
+  const key = linkDotId(ref);
+  draftingMissing = key;
+  try {
+    const blocked = await draftRepoRunbook({ scopeId, change: detail.name, status: env, stageOn: !!featureEnv, repo, worktree, env: ref.env });
+    cancelLink();
+    if (blocked) runbookGate = blocked;
+  } catch (failure) {
+    store.toast('error', failure instanceof Error ? failure.message : String(failure));
+  } finally {
+    draftingMissing = null;
   }
 }
 /**
@@ -619,16 +649,31 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 {#snippet linkPopover({ from, to }: { from: LinkDotRef; to: LinkDotRef })}
   {@const fromDot = dotOf(from)}
   {@const toDot = dotOf(to)}
-  {@const blocked = fromDot && toDot ? linkStageOff(fromDot, toDot, stageNames) : null}
-  <form class="cg-link-form" tabindex="-1" use:focusPop aria-label="Link two services"
-    onsubmit={(event) => { event.preventDefault(); void startLink(); }}>
-    <p class="cg-link-pair">{fromDot && toDot ? linkPairLabel(fromDot, toDot) : `${from.lane} → ${to.lane}`}</p>
-    {#if blocked}<p class="cg-link-off" role="status">{blocked}</p>{/if}
-    <div class="cg-link-pop-actions">
-      <Button size="sm" variant="primary" type="submit" busy={pairing} disabled={pairing || !!blocked}>Start</Button>
-      <Button size="sm" quiet type="button" onclick={cancelLink}>Cancel</Button>
-    </div>
-  </form>
+  {@const missing = linkMissingOf(from, to, linkDots)}
+  {@const need = missing[0] ?? null}
+  {#if need}
+    {@const needKey = linkDotId(need)}
+    <form class="cg-link-form" tabindex="-1" use:focusPop aria-label={`Draft the ${LINK_ENV_LABEL[need.env]} runbook to link`}
+      onsubmit={(event) => { event.preventDefault(); void draftMissingRunbook(need); }}>
+      <p class="cg-link-pair">{repoLabel(from.lane)} → {repoLabel(to.lane)}</p>
+      <p class="cg-link-missing" role="status">{linkMissingText(need.env, repoLabel(need.lane), missing[1] ? repoLabel(missing[1].lane) : undefined)}</p>
+      <div class="cg-link-pop-actions">
+        <Button size="sm" variant="primary" type="submit" busy={draftingMissing === needKey} disabled={!!draftingMissing || !env}>{linkMissingAction(need.env)}</Button>
+        <Button size="sm" quiet type="button" onclick={cancelLink}>Cancel</Button>
+      </div>
+    </form>
+  {:else}
+    {@const blocked = fromDot && toDot ? linkStageOff(fromDot, toDot, stageNames) : null}
+    <form class="cg-link-form" tabindex="-1" use:focusPop aria-label="Link two services"
+      onsubmit={(event) => { event.preventDefault(); void startLink(); }}>
+      <p class="cg-link-pair">{fromDot && toDot ? linkPairLabel(fromDot, toDot) : `${from.lane} → ${to.lane}`}</p>
+      {#if blocked}<p class="cg-link-off" role="status">{blocked}</p>{/if}
+      <div class="cg-link-pop-actions">
+        <Button size="sm" variant="primary" type="submit" busy={pairing} disabled={pairing || !!blocked}>Start</Button>
+        <Button size="sm" quiet type="button" onclick={cancelLink}>Cancel</Button>
+      </div>
+    </form>
+  {/if}
 {/snippet}
 
 <div class="os-progress-col cg-col">
@@ -863,6 +908,13 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   <ArtifactOverlay {scopeId} {detail} {artifact} onClose={() => (artifact = null)} onReload={() => watch.load()} />
 {/if}
 
+{#if runbookGate}
+  <K8sRunbookGate repo={runbookGate.repo} stageOn={runbookGate.stageOn} mcpReady={runbookGate.mcpReady}
+    onStages={() => { runbookGate = null; store.openSettingsTab('openspec'); }}
+    onApp={() => { runbookGate = null; store.openSettings('app', 'mcp', KUBERNETES_MCP); }}
+    onClose={() => (runbookGate = null)} />
+{/if}
+
 <style>
   .cg-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 2px; font-size: 0.75rem; }
   .cg-pad { padding: 0 10px; }
@@ -940,8 +992,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   /* The confirm popover (drawn by ChangeGraph at the source dot): the pair's names, Start/Cancel. */
   .cg-link-form { display: grid; gap: 6px; outline: 0; }
   .cg-link-pair { margin: 0; font-size: 0.75rem; font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
-  /* Why the pair cannot start: the stage it needs is off (the app-wide Optional stages list turns it on). */
-  .cg-link-off { margin: 0; font-size: 0.75rem; line-height: 1.35; color: var(--warn); overflow-wrap: anywhere; }
+  /* Why the pair cannot start: the stage it needs is off, or a lane has no service in env.json yet (its runbook adds it). */
+  .cg-link-off, .cg-link-missing { margin: 0; font-size: 0.75rem; line-height: 1.35; color: var(--warn); overflow-wrap: anywhere; }
   .cg-link-pop-actions { display: flex; align-items: center; gap: 6px; }
   /* One control height and one type size for Start and Cancel: the primary and the quiet button line up. */
   .cg-link-pop-actions :global(button) { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; align-items: center; justify-content: center; }

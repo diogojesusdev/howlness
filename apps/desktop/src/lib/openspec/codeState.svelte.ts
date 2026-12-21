@@ -2,7 +2,7 @@ import type { ChangePrComments, ChangePrCommentsEntry, FeatureLinkResult, LocalE
 import { runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { clusterLink, envAction, envSession, fetchEnv, fetchManifest, fetchPrCode, fetchPrComments, fetchRepoRunbook, fetchRunbook, fetchServiceLog, saveManifest, saveRepoRunbook, saveRunbook, triagePrComments } from './envApi';
-import { ENV_LABEL, linkSubject, regenerateRunbookPrompt, runbookSubject } from './repoRunbook';
+import { ENV_LABEL, linkSubject, regenerateRunbookPrompt, runbookGateNeeded, runbookSubject } from './repoRunbook';
 import { regenerateLinkPrompt } from './linkAction';
 
 /** The on-request MCP server the K8s env sessions need. */
@@ -32,6 +32,84 @@ export const ENV_POLL_MS = 20_000;
 
 /** env.json beside a runbook, as the overlay's env.json view edits it: its text, the version it started from, and its load state. */
 export type EnvManifestDoc = { text: string; etag: string; loading: boolean; error: string | null };
+
+/** What stops a K8s runbook draft from starting: shown by K8sRunbookGate instead of opening the draft. */
+export interface RunbookGate {
+  repo: string;
+  stageOn: boolean;
+  mcpReady: boolean;
+}
+
+/** One repo's runbook draft of one environment. */
+export interface RunbookDraftInput {
+  scopeId: string;
+  change: string | null;
+  status: LocalEnvStatus;
+  repo: string;
+  worktree: string | null;
+  env: RunbookEnv;
+  current?: string;
+}
+
+/**
+ * The runbook generator setting picks the model, effort and context size of a drafting session (runbook or link). A
+ * field it leaves unset starts on the Defaults for new sessions value the Settings picker shows for it.
+ */
+function applyGeneratorPicks(): void {
+  const settings = store.app?.settings;
+  const generator = backendRunbookGenerator(settings, store.backend);
+  const defaults = backendDefaults(settings, store.backend);
+  const copilot = store.backend === 'copilot';
+  const model = generator.model || store.picks.model;
+  const window = store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow;
+  const context = contextFitting(contextSelectFields(contextSelectValue(generator.context ?? {}, copilot), copilot), window);
+  store.picks = {
+    ...store.picks,
+    ...(generator.model ? { model: generator.model } : {}),
+    thinking: generator.thinking || defaults.thinking || 'medium',
+    ...context,
+  };
+}
+
+/**
+ * "Generate with AI": a new session's composer gets a prompt to write this repo's runbook of one environment, for
+ * the user to edit and send (nothing starts by itself). The K8s one asks for the Kubernetes MCP, which only a
+ * session that asks for it gets.
+ */
+export function draftRunbookSession(input: RunbookDraftInput): void {
+  const { scopeId, change, status, repo, worktree, env, current = '' } = input;
+  const prompt = regenerateRunbookPrompt({
+    env,
+    repo,
+    worktree,
+    envDir: status.dir,
+    services: status.services.filter((service) => service.repo === repo && !!service.remote === (env === 'k8s')).map((service) => service.name),
+    current,
+  });
+  store.newSessionIn(scopeId, change ? { change, stage: 'Runbook', subject: runbookSubject(env, repo) } : null, env === 'k8s' ? [KUBERNETES_MCP] : null);
+  applyGeneratorPicks();
+  store.prefillComposer(null, prompt);
+}
+
+/**
+ * "Generate with AI" for a repo's runbook: Local drafts at once; a K8s draft needs the K8s env stage on and the
+ * Kubernetes MCP preset installed and configured, else returns the gate state for K8sRunbookGate. Null means the
+ * drafting session opened.
+ */
+export async function draftRepoRunbook(input: RunbookDraftInput & { stageOn: boolean }): Promise<RunbookGate | null> {
+  if (input.env === 'local') {
+    draftRunbookSession(input);
+    return null;
+  }
+  await store.loadMcpPresets();
+  const preset = store.mcpPresets.find((item) => item.id === KUBERNETES_MCP);
+  const mcpReady = !!preset?.installed && !!preset.configured;
+  if (!runbookGateNeeded(input.env, input.stageOn, preset)) {
+    draftRunbookSession(input);
+    return null;
+  }
+  return { repo: input.repo, stageOn: input.stageOn, mcpReady };
+}
 
 export type EnvDoc = {
   title: string; subtitle: string | null; text: string; markdown: boolean; loading: boolean; error: string | null; etag?: string; runbook?: boolean;
@@ -302,17 +380,7 @@ export class ChangeEnv {
   draftRunbook(repo: string, worktree: string | null, env: RunbookEnv, current = ''): void {
     const status = this.env;
     if (!status) return;
-    const prompt = regenerateRunbookPrompt({
-      env,
-      repo,
-      worktree,
-      envDir: status.dir,
-      services: status.services.filter((service) => service.repo === repo && !!service.remote === (env === 'k8s')).map((service) => service.name),
-      current,
-    });
-    store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: 'Runbook', subject: runbookSubject(env, repo) } : null, env === 'k8s' ? [KUBERNETES_MCP] : null);
-    this.#generatorPicks();
-    store.prefillComposer(null, prompt);
+    draftRunbookSession({ scopeId: this.#scopeId, change: this.#change, status, repo, worktree, env, current });
   }
 
   /**
@@ -331,28 +399,8 @@ export class ChangeEnv {
       services: status.services.map((service) => service.name),
     });
     store.newSessionIn(this.#scopeId, this.#change ? { change: this.#change, stage: cluster ? 'K8s env' : 'Local env', subject: linkSubject(link.from, link.to) } : null, cluster ? [KUBERNETES_MCP] : null);
-    this.#generatorPicks();
+    applyGeneratorPicks();
     store.prefillComposer(null, prompt);
-  }
-
-  /**
-   * The runbook generator setting picks the model, effort and context size of a drafting session (runbook or link). A
-   * field it leaves unset starts on the Defaults for new sessions value the Settings picker shows for it.
-   */
-  #generatorPicks(): void {
-    const settings = store.app?.settings;
-    const generator = backendRunbookGenerator(settings, store.backend);
-    const defaults = backendDefaults(settings, store.backend);
-    const copilot = store.backend === 'copilot';
-    const model = generator.model || store.picks.model;
-    const window = store.models.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow;
-    const context = contextFitting(contextSelectFields(contextSelectValue(generator.context ?? {}, copilot), copilot), window);
-    store.picks = {
-      ...store.picks,
-      ...(generator.model ? { model: generator.model } : {}),
-      thinking: generator.thinking || defaults.thinking || 'medium',
-      ...context,
-    };
   }
 
   openLog(service: LocalEnvService): void {

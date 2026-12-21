@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { envRunControls, linkSubject, MAX_RUNBOOK_IN_PROMPT, regenerateRunbookPrompt, repoRunbookPath, runbookGenerating, runbookSubject } from './repoRunbook';
+import { envRunControls, linkSubject, MAX_RUNBOOK_IN_PROMPT, regenerateRunbookPrompt, repoRunbookPath, runbookGateNeeded, runbookGenerating, runbookSubject } from './repoRunbook';
 
 describe('repoRunbookPath', () => {
   it('is runbooks/<sanitized repo>.<env>.md', () => {
@@ -47,6 +47,23 @@ describe('regenerateRunbookPrompt', () => {
     expect(prompt).toContain('x'.repeat(MAX_RUNBOOK_IN_PROMPT));
     expect(prompt).not.toContain('x'.repeat(MAX_RUNBOOK_IN_PROMPT + 1));
     expect(prompt).toContain('(cut');
+  });
+});
+
+describe('when a runbook draft needs the setup gate', () => {
+  const ready = { installed: true, configured: true };
+
+  it('never stops a Local draft, whatever its stage or MCP setup says', () => {
+    expect(runbookGateNeeded('local', false, null)).toBe(false);
+    expect(runbookGateNeeded('local', true, { installed: false, configured: false })).toBe(false);
+  });
+
+  it('stops a K8s draft when the K8s env stage is off or the Kubernetes MCP is not installed and configured', () => {
+    expect(runbookGateNeeded('k8s', true, ready)).toBe(false);
+    expect(runbookGateNeeded('k8s', false, ready)).toBe(true);
+    expect(runbookGateNeeded('k8s', true, { installed: true, configured: false })).toBe(true);
+    expect(runbookGateNeeded('k8s', true, { installed: false, configured: true })).toBe(true);
+    expect(runbookGateNeeded('k8s', true, null)).toBe(true);
   });
 });
 

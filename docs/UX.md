@@ -51,6 +51,15 @@ the thing being read get emphasis.
 - **A link the graph cannot start says why before Start.** In OpenSpec Overview's Link confirm popover, a pair whose
   stage is off (K8s env for a cluster service, Local env for two local ones) shows the sentence naming the stage and
   `Settings → OpenSpec → Optional stages` and its Start stays disabled; it never starts and fails in a toast.
+- **A link half whose env.json service is missing offers its runbook.** In OpenSpec Overview a Link half whose lane has
+  no service of that environment in env.json says so in its hover hint ("No K8s service in env.json yet…"), still
+  rings as a drop target on another lane of the same environment, and dropping between the two opens the link popover
+  in place of Start with one sentence naming the lane dropped on (and the other lane when both are missing) and a
+  primary `Draft K8s runbook` or `Draft Local runbook` button beside Cancel. The draft is the same session as the
+  lane's runbook sparkle (or the existing K8s setup gate when the K8s env stage is off or the Kubernetes MCP is not
+  installed and configured), never a dead drop or a new link form; when both lanes are missing it drafts the lane
+  dropped on first. Enter drafts, Esc and a click away close the popover, and dropping anywhere else still cancels
+  silently.
 - **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
   header or badge does not repeat it. Drop the chip rather than add a second one.
 - **A lead is named by its badge.** The Workspace Master's badge is its role alone; a Change Master's badge carries the
@@ -204,14 +213,15 @@ the thing being read get emphasis.
   block, and it survives collapsing, searching and the narrow rail.
 - **A service link is made by dragging from one Link half to another lane's half of the same environment.** In OpenSpec
   Overview, hovering a pill half shows the hint "Drag onto another lane's Local to link" (or its K8s twin) and lights up
-  the same-environment halves it can link to with the primary ring while the other halves dim; the rings clear when the
+  the other lanes' same-environment halves with the primary ring while the other halves dim; the rings clear when the
   pointer leaves. Dragging from the source half past a few pixels draws the dashed preview line from that half following
-  the pointer, and releasing on a valid target half opens one small popover at the source half:
-  `shortName(from) → shortName(to)`, Start / Cancel. Releasing anywhere else cancels with no popover. Enter starts, Esc
-  and a click away close the popover. A press that does not move is just a click: it selects the half like any other
-  step. While the link session runs, the preview line and the source half keep the working look until the real link line
-  appears. Linking is drag-and-drop only: there are no "Link to…" chips in the half's detail, no click-a-target path, and
-  deliberately no keyboard path. There is no link form anywhere else.
+  the pointer, and releasing on another lane's same-environment half opens one small popover at the source half:
+  `shortName(from) → shortName(to)`, Start / Cancel when both lanes have a service, else the draft-runbook popover
+  above. Releasing anywhere else cancels with no popover. Enter starts (or drafts), Esc and a click away close the
+  popover. A press that does not move is just a click: it selects the half like any other step. While the link session
+  runs, the preview line and the source half keep the working look until the real link line appears. Linking is
+  drag-and-drop only: there are no "Link to…" chips in the half's detail, no click-a-target path, and deliberately no
+  keyboard path. There is no link form anywhere else.
 - **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked
   Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
   floating panel over the graph.

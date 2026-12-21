@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkDotId, linkDotOf, linkDragHint, linkPairInput, linkPairLabel, linkStageOf, linkStageOff, linkTargetsOf, type LinkDot } from './linkFlow';
+import { linkAimsOf, linkDotId, linkDotOf, linkDragHint, linkMissingAction, linkMissingOf, linkMissingText, linkPairInput, linkPairLabel, linkStageOf, linkStageOff, linkTargetsOf, type LinkDot } from './linkFlow';
 
 const dots: LinkDot[] = [
   { lane: 'widget-planning-ui', env: 'local', service: 'widget-planning-ui', label: 'planning-ui' },
@@ -31,6 +31,9 @@ describe('link dots', () => {
   it('hints that a link is made by dragging from one dot to another', () => {
     expect(linkDragHint('local')).toBe("Drag onto another lane's Local to link");
     expect(linkDragHint('k8s')).toBe("Drag onto another lane's K8s to link");
+    // A lane env.json lists no service for says so before the drag instead of promising a link.
+    expect(linkDragHint('local', false)).toBe("No Local service in env.json yet: drag onto another lane's Local to draft the runbook");
+    expect(linkDragHint('k8s', false)).toBe("No K8s service in env.json yet: drag onto another lane's K8s to draft the runbook");
   });
 
   it('sends the link-services payload with the services\' own names', () => {
@@ -61,5 +64,47 @@ describe('the stage a link pair needs', () => {
       .toBe('The K8s env stage is off: turn it on in Settings → OpenSpec → Optional stages to link these services.');
     // A stage tagged under its old name still counts as the renamed stage.
     expect(linkStageOff(local('ui'), cluster('api'), ['Feature env'])).toBeNull();
+  });
+});
+
+describe('dropping a Link half with no service in env.json', () => {
+  const localUi = dots.find((dot) => dot.lane === 'widget-planning-ui' && dot.env === 'local')!;
+  const localApi = dots.find((dot) => dot.lane === 'widget-aggregator' && dot.env === 'local')!;
+  const noK8s = dots.filter((dot) => dot.env === 'local');
+
+  it("aims at every other lane's half of the same environment, service or not", () => {
+    expect(linkAimsOf({ lane: 'widget-planning-ui', env: 'k8s' }, ['widget-planning-ui', 'widget-aggregator', 'widget-billing'])).toEqual([
+      { lane: 'widget-aggregator', env: 'k8s' },
+      { lane: 'widget-billing', env: 'k8s' },
+    ]);
+    expect(linkAimsOf({ lane: 'widget-planning-ui', env: 'k8s' }, ['widget-planning-ui'])).toEqual([]);
+  });
+
+  it('lists the lanes missing a service, the lane dropped on first, and nothing when both have one', () => {
+    expect(linkMissingOf(localUi, localApi, dots)).toEqual([]);
+    expect(linkMissingOf({ lane: localUi.lane, env: 'k8s' }, { lane: localApi.lane, env: 'k8s' }, noK8s)).toEqual([
+      { lane: localApi.lane, env: 'k8s' },
+      { lane: localUi.lane, env: 'k8s' },
+    ]);
+    // Only the target is missing: drafting its runbook is all the pair needs.
+    expect(linkMissingOf({ lane: localUi.lane, env: 'k8s' }, { lane: localApi.lane, env: 'k8s' }, [dots[1]!])).toEqual([
+      { lane: localApi.lane, env: 'k8s' },
+    ]);
+    // Only the source is missing.
+    expect(linkMissingOf({ lane: localUi.lane, env: 'k8s' }, { lane: localApi.lane, env: 'k8s' }, [dots[3]!])).toEqual([
+      { lane: localUi.lane, env: 'k8s' },
+    ]);
+    // Across environments or on the same lane is not a link pair at all.
+    expect(linkMissingOf(localUi, dots[1]!, noK8s)).toEqual([]);
+    expect(linkMissingOf(localUi, { lane: localUi.lane, env: 'local' }, dots)).toEqual([]);
+  });
+
+  it('explains the missing service and names the draft action', () => {
+    expect(linkMissingText('k8s', 'aggregator'))
+      .toBe('aggregator has no K8s service in env.json yet. Draft its K8s runbook to add it, then link again.');
+    expect(linkMissingText('local', 'planning-ui', 'aggregator'))
+      .toBe("Neither lane has a Local service in env.json yet. Draft planning-ui's Local runbook first, then aggregator's.");
+    expect(linkMissingAction('k8s')).toBe('Draft K8s runbook');
+    expect(linkMissingAction('local')).toBe('Draft Local runbook');
   });
 });

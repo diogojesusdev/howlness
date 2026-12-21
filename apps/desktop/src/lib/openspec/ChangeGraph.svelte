@@ -2,7 +2,7 @@
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
 import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkHalfTone, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, stateWord, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
-import { linkDotId, linkDotOf, linkDragHint, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
+import { linkAimsOf, linkDotId, linkDotOf, linkDragHint, linkMissingOf, type LinkDot, type LinkDotRef } from './linkFlow';
 import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, DETAIL_TOP, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_HALF, LINK_OUTLINE, LINK_PILL_H, LINK_PILL_W, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, START_MIN, STEPS, TRUNK_Y, graphColumns, linkHitBox, linkRoute, outlinePath } from './graphGeometry';
 
 /**
@@ -203,8 +203,12 @@ function measureTrack(node: HTMLElement) {
 }
 const trackRowHeight = $derived(Math.max(18, trackHeight + 1));
 const heightBase = $derived(graph.lanes.length || graph.related.length ? trackY + trackRowHeight : TRUNK_Y + 36 + trunkExtra);
-/** Room under the drawing for the confirm popover while it is open, so the canvas never clips it. */
-const height = $derived(heightBase + (linkConfirm ? 128 : 0));
+/** Room under the drawing for the confirm (or draft-runbook) popover while it is open, so the canvas never clips it. */
+const linkConfirmMissing = $derived.by(() => {
+  const pair = linkConfirm;
+  return !!pair && linkMissingOf(pair.from, pair.to, linkDots).length > 0;
+});
+const height = $derived(heightBase + (linkConfirm ? (linkConfirmMissing ? 176 : 128) : 0));
 const PR = REPO_STEPS.indexOf('PR');
 const hue = laneHue;
 
@@ -279,9 +283,9 @@ let canvas = $state<HTMLDivElement | null>(null);
 /** Too small to be a drag: a click on the dot still selects it. */
 const DRAG_PX = 5;
 
-/** The Link halfs a source dot can link to (same environment, another lane), or null when it has no target. */
+/** The Link halfs a source dot can be dropped on (same environment, another lane), or null when there is no other lane. */
 function linkTargetsOfDot(source: LinkDotRef): ReadonlySet<string> | null {
-  const targets = linkTargetsOf(source, linkDots);
+  const targets = linkAimsOf(source, graph.lanes.map((lane) => lane.name));
   return targets.length ? new Set(targets.map(linkDotId)) : null;
 }
 
@@ -466,6 +470,7 @@ const tipOf = nodeTip;
           {#if node}
             {@const dotRef = { lane: lane.name, env }}
             {@const dotId = linkDotId(dotRef)}
+            {@const hasService = linkDots.some((dot) => dot.lane === lane.name && dot.env === env)}
             {@const target = !!linkTargets && linkTargets.has(dotId)}
             {@const starting = linkRunning && !!linkLine && dotId === linkDotId(linkLine.from)}
             <button type="button" class={`cg-link-half cg-link-dot ${linkHalfTone(node.state)}`}
@@ -474,7 +479,7 @@ const tipOf = nodeTip;
               class:is-link-starting={starting} class:is-link-off={!!linkSource && !target && dotId !== linkSource}
               data-dot={dotId}
               aria-pressed={selected.has(node.id)}
-              aria-label={tipOf(node).replace(/\n/g, ', ')} data-tip-immediate data-tip={`${linkDragHint(env)}\n${tipOf(node)}`}
+              aria-label={tipOf(node).replace(/\n/g, ', ')} data-tip-immediate data-tip={`${linkDragHint(env, hasService)}\n${tipOf(node)}`}
               onclick={() => linkClick(node.id)} onpointerdown={(event) => linkPointerDown(event, dotRef)}
               onmouseenter={() => (hovered = node.id)} onmouseleave={() => { if (hovered === node.id) hovered = null; }}
               onfocus={() => (hovered = node.id)} onblur={() => { if (hovered === node.id) hovered = null; }}>{LINK_ENV_LABEL[env]}</button>

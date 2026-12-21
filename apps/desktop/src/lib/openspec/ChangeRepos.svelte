@@ -11,7 +11,7 @@ import Spinner from '../components/Spinner.svelte';
 import RepoPicker from '../components/RepoPicker.svelte';
 import { api } from '../api';
 import { openExternal } from '../shell';
-import { ChangeEnv, ChangePrs } from './codeState.svelte';
+import { ChangeEnv, ChangePrs, KUBERNETES_MCP, draftRepoRunbook, type RunbookGate } from './codeState.svelte';
 import EnvBar from './EnvBar.svelte';
 import EnvLines from './EnvLines.svelte';
 import EnvRunPopover from './EnvRunPopover.svelte';
@@ -19,7 +19,6 @@ import { envServiceLive, envServiceTip } from './envText';
 import TextOverlay from './TextOverlay.svelte';
 import K8sRunbookGate from './K8sRunbookGate.svelte';
 import { ENV_LABEL, envRunControls, runbookGenerating } from './repoRunbook';
-import { KUBERNETES_MCP } from './codeState.svelte';
 import Popover from '../ui/Popover.svelte';
 import Menu from '../ui/Menu.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
@@ -135,16 +134,13 @@ function pickMode(next: 'local' | 'feature') {
 /** The environment the Code section shows, as a runbook names it. */
 const runbookEnv = $derived(mode === 'feature' ? 'k8s' : 'local');
 /** What stops a K8s runbook draft from starting: shown in a dialog instead of the draft. */
-let gate = $state<{ repo: string; stageOn: boolean; mcpReady: boolean } | null>(null);
+let gate = $state<RunbookGate | null>(null);
 /** The sparkle: a runbook of this environment that is not written yet is drafted with AI (K8s needs its stage and MCP first). */
 async function generateRunbook(repo: string, worktree: string | null, which: RunbookEnv): Promise<void> {
-  if (which === 'local') { env.draftRunbook(repo, worktree, 'local'); return; }
-  await store.loadMcpPresets();
-  const preset = store.mcpPresets.find((item) => item.id === KUBERNETES_MCP);
-  const stageOn = !!featureEnv;
-  const mcpReady = !!preset?.installed && !!preset.configured;
-  if (stageOn && mcpReady) env.draftRunbook(repo, worktree, 'k8s');
-  else gate = { repo, stageOn, mcpReady };
+  const status = env.env;
+  if (!status) return;
+  const blocked = await draftRepoRunbook({ scopeId, change, status, stageOn: !!featureEnv, repo, worktree, env: which });
+  if (blocked) gate = blocked;
 }
 const prs = new ChangePrs();
 $effect(() => env.attach(scopeId, change));

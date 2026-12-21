@@ -99,6 +99,21 @@ function localPrompt(input: RunbookPromptInput): string {
   ].join('\n');
 }
 
+/** The part of the Kubernetes MCP preset that decides whether a K8s runbook draft can start. */
+export interface K8sPresetState {
+  installed?: boolean;
+  configured?: boolean;
+}
+
+/**
+ * Whether a repo's runbook draft needs its setup gate: Local never; K8s when the K8s env stage is off or the Kubernetes
+ * MCP preset is not installed and configured. Same rule as ChangeRepos' sparkle and the graph's link popover.
+ */
+export function runbookGateNeeded(env: RunbookEnv, stageOn: boolean, preset: K8sPresetState | null | undefined): boolean {
+  if (env === 'local') return false;
+  return !stageOn || !preset?.installed || !preset?.configured;
+}
+
 /**
  * Whether a service's run controls (Start, Stop, Reload) are offered: only once the env's runbook exists — it is the
  * runbook that defines the services — and nothing is drafting a new one right now. You cannot start a service the

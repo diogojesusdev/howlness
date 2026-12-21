@@ -1,13 +1,18 @@
 import { canonicalStageName } from '@howlness/protocol';
-import type { LinkEnv } from './changeGraph';
+import { LINK_ENV_LABEL, type LinkEnv } from './changeGraph';
 
 /**
  * The graph's "link two services" flow: which Link halves a source half can link to, what the hover hint says, and the
  * request the confirm popover sends. Pure (no store, no DOM), so the matching and the payload are unit-tested.
  */
 
-/** The hint a Link half shows on hover: linking is drag-and-drop only, onto another lane's half of the same environment. */
-export const linkDragHint = (env: LinkEnv): string => `Drag onto another lane's ${env === 'k8s' ? 'K8s' : 'Local'} to link`;
+/**
+ * The hint a Link half shows on hover: linking is drag-and-drop only, onto another lane's half of the same environment.
+ * A lane whose env.json lists no service of that environment says why in the hint instead of promising a link it cannot start.
+ */
+export const linkDragHint = (env: LinkEnv, hasService = true): string => (hasService
+  ? `Drag onto another lane's ${LINK_ENV_LABEL[env]} to link`
+  : `No ${LINK_ENV_LABEL[env]} service in env.json yet: drag onto another lane's ${LINK_ENV_LABEL[env]} to draft the runbook`);
 
 /** One Link half of a lane: the lane's local services or its cluster (K8s) ones. */
 export interface LinkDotRef {
@@ -37,6 +42,39 @@ export function linkDotOf(id: string | null | undefined): LinkDotRef | null {
 export function linkTargetsOf(source: LinkDotRef, dots: readonly LinkDot[]): LinkDot[] {
   return dots.filter((dot) => dot.env === source.env && dot.lane !== source.lane);
 }
+
+/**
+ * The Link halves a drag from `source` can be dropped on: every other lane's half of the same environment, including a
+ * lane whose service env.json does not list yet, since dropping there offers to draft that lane's runbook.
+ */
+export function linkAimsOf(source: LinkDotRef, lanes: readonly string[]): LinkDotRef[] {
+  return lanes.filter((lane) => lane !== source.lane).map((lane) => ({ lane, env: source.env }));
+}
+
+/**
+ * The lanes of a dropped pair that have no service in env.json yet: empty when both have one; otherwise the lane dropped
+ * on first, then the lane dragged from when it is missing too. A pair across environments or lanes never links.
+ */
+export function linkMissingOf(from: LinkDotRef, to: LinkDotRef, dots: readonly LinkDot[]): LinkDotRef[] {
+  if (from.env !== to.env || from.lane === to.lane) return [];
+  const targetReady = linkTargetsOf(from, dots).some((dot) => dot.lane === to.lane && dot.env === to.env);
+  const sourceReady = dots.some((dot) => dot.lane === from.lane && dot.env === from.env);
+  const missing: LinkDotRef[] = [];
+  if (!targetReady) missing.push({ lane: to.lane, env: to.env });
+  if (!sourceReady) missing.push({ lane: from.lane, env: from.env });
+  return missing;
+}
+
+/** Why a drag cannot start a link yet: the lane dropped on (and the other, when both are missing) has no service in env.json. */
+export function linkMissingText(env: LinkEnv, label: string, other?: string): string {
+  const word = LINK_ENV_LABEL[env];
+  return other
+    ? `Neither lane has a ${word} service in env.json yet. Draft ${label}'s ${word} runbook first, then ${other}'s.`
+    : `${label} has no ${word} service in env.json yet. Draft its ${word} runbook to add it, then link again.`;
+}
+
+/** The missing-service popover's primary button label. */
+export const linkMissingAction = (env: LinkEnv): string => `Draft ${LINK_ENV_LABEL[env]} runbook`;
 
 /**
  * What Start sends: the `link-services` session the graph starts — the two services' names.
