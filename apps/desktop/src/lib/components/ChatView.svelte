@@ -9,9 +9,11 @@ import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Popover from '../ui/Popover.svelte';
 import { tick, untrack, type Snippet } from 'svelte';
-import type { ConfigChange, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
+import type { ConfigChange, PullRequest, Question, SessionSummary, TimelineItem } from '@howlness/protocol';
 import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, type Quote } from '@howlness/protocol';
 import { insertToken } from '../promptRefs';
+import { api } from '../api';
+import { branchPrLink, sessionPrPath } from '../branchPr';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { quotaMeter } from '../copilotQuota';
 import { reviewJiraLinks } from '../reviewJira';
@@ -1351,6 +1353,25 @@ $effect(() => {
   reviewsAsked = true;
   untrack(() => void store.loadReviews().catch(() => {}));
 });
+/**
+ * The branch's pull request for the header chip: asked once per session and branch (cached 30 s), never holding the
+ * header back; null until it answers or when the branch has no PR, which leaves the chip as the plain branch label.
+ */
+let branchPrLookup = $state<{ key: string; pr: PullRequest | null } | null>(null);
+const branchPrKey = $derived(session && !draft ? `${session.id}\n${session.branch ?? ''}` : '');
+const branchPr = $derived(branchPrKey && branchPrLookup?.key === branchPrKey ? branchPrLookup.pr : null);
+const branchLink = $derived(session ? branchPrLink(session, branchPr) : null);
+$effect(() => {
+  const key = branchPrKey;
+  if (!session || !key) return;
+  const path = sessionPrPath(session);
+  if (!path) return;
+  let live = true;
+  void api.cachedGet<{ pr: PullRequest | null }>(path, 30_000).then((data) => {
+    if (live) branchPrLookup = { key, pr: data.pr };
+  }, () => undefined);
+  return () => { live = false; };
+});
 const continuedFrom = $derived(session?.continuedFrom ? store.app?.sessions.find((item) => item.id === session.continuedFrom) ?? null : null);
 const parentLead = $derived(parent ? leadRole(parent.session) : null);
 
@@ -1515,7 +1536,18 @@ const kindLabel = $derived(session && !lead && !stage
               <Icon name="handoff" size={12} />Continued from {continuedFrom.title}
             </Button>
           {/if}
-          {#if session.branch}<Chip quiet class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>{/if}
+          {#if session.branch}
+            {#if branchLink}
+              <!-- The branch has a pull request: the quiet chip becomes a link to it, with the PR marker beside the name. -->
+              <button type="button" class="hl-chip hl-chip-quiet hl-branch hl-branch-link" data-tip={branchLink.title} aria-label={branchLink.title}
+                onclick={() => void openExternal(branchLink.url)}>
+                <Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span>
+                <span class="hl-branch-pr"><Icon name="git-pull-request" size={11} />{branchLink.marker}</span>
+              </button>
+            {:else}
+              <Chip quiet class="hl-branch" title={`Branch ${session.branch}`}><Icon name="git-branch" size={12} /><span class="hl-chip-text hl-branch-text">{session.branch}</span></Chip>
+            {/if}
+          {/if}
           {#if session.costUsd > 0 && session.backend !== 'copilot'}<Chip quiet class="hl-cost" title="Estimated spend of this session">{fmtUsd(session.costUsd)}</Chip>{/if}
           {#if session.backend === 'copilot' && (session.credits ?? 0) > 0}<Chip quiet class="hl-cost" title="AI credits this session has spent, read from the Copilot CLI's own usage log">{fmtCredits(session.credits)}</Chip>{/if}
           <UsageChip {session} />
@@ -2166,6 +2198,12 @@ const kindLabel = $derived(session && !lead && !stage
   /* The branch name is shown whole: it only ends in an ellipsis when the row has no room left for it. */
   .hl-chip-text.hl-branch-text { max-width: none; }
   .hl-head-chips > :global(.hl-branch) { flex: 0 1 auto; min-width: 0; }
+  /* A branch with a pull request is a link: the quiet chip keeps its look and gains the PR marker beside the name;
+     hover and focus underline the branch in the accent colour instead of drawing a box. */
+  .hl-branch-link { cursor: pointer; }
+  .hl-branch-link:hover, .hl-branch-link:focus-visible { border-color: transparent; color: var(--accent); }
+  .hl-branch-link:hover .hl-branch-text, .hl-branch-link:focus-visible .hl-branch-text { text-decoration: underline; }
+  .hl-branch-pr { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; }
   /* The row answers to its own width, not the window: side panels make the chat pane narrow on a wide window. Each step
      drops what says least, and the actions at the end never shrink, so the icons never overlap whatever the width. */
   .ws-chat-head { container: chat-head / inline-size; }

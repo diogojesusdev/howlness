@@ -340,6 +340,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   choice); the note editor takes the same two actions, and Back and the other controls keep their own keys.
 - **Things that look like links are links.** A PR URL, a file in inline code, a session id: clickable, and they go to
   what they name. A hover card may preview it.
+- **A branch with a pull request links to it.** The session header's branch chip keeps its quiet look and gains a small
+  `PR #<number>` marker with the pull-request glyph beside the branch name when the branch has a pull request (any
+  state). The chip is then a link that opens the PR in the browser, with a pointer cursor, an accent underline on hover
+  and focus, and the tooltip "Open PR #<number> on GitHub"; a branch with no PR, no remote or no answer yet keeps the
+  plain branch label.
 - **A chosen orchestration pattern is announced by one quiet card with a fixed explanation.** A `howl-approach` block
   announces a pattern the agent chose on its own judgement and is about to run — it is information, not an approval
   prompt (no buttons; agents ask the user only when the choice is genuinely theirs, they do not know the preference, or

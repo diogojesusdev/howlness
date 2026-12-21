@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
-import { checkoutBranches, discardChanges, fileDiff, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
+import { checkoutBranches, discardChanges, fileDiff, headBranchSync, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
@@ -303,6 +303,27 @@ async function withRemote(checkout: Checkout): Promise<Checkout> {
   return remote ? { ...checkout, host: remote.host, repo: remote.repo } : checkout;
 }
 
+/**
+ * The pull request of a session's branch: the session works in its own checkout (`record.cwd`: its worktree, or the
+ * scope's clone/folder), whose repository is the scope's or its `origin`. The branch is the checkout's HEAD, as the
+ * session header shows it, falling back to the branch recorded when the session started. No session, no checkout, no
+ * remote, a detached HEAD, a default branch or a branch without a pull request all give null; `hosts.prFor` caches the
+ * answer for 30 s.
+ */
+export async function sessionPr(
+  deps: Pick<SourceControlDeps, 'scopes' | 'sessions'> & HostsDep,
+  id: string,
+): Promise<PullRequest | null> {
+  const record = deps.sessions.record(id);
+  if (!record) throw new HttpError(404, 'session not found');
+  const scope = deps.scopes.get(record.scopeId);
+  if (!scope || !record.cwd || !fs.existsSync(record.cwd)) return null;
+  const checkout = await withRemote({ sessionId: record.id, path: record.cwd, host: scope.host ?? null, repo: scope.repo ?? null });
+  if (!checkout.host || !checkout.repo) return null;
+  const branch = headBranchSync(checkout.path) ?? record.branch ?? null;
+  return branch ? deps.hosts.prFor(checkout.host, checkout.repo, branch) : null;
+}
+
 function scopeOf(deps: SourceControlDeps, id: string): Scope {
   const scope = deps.scopes.get(id);
   if (!scope) throw new HttpError(404, 'scope not found');
@@ -466,6 +487,9 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
         ...repo, pr: await withOpenComments(repo.host ?? null, repo.repo ?? null, repo.pr),
       }))) };
     })
+    // The pull request of the session's branch, for its header's branch chip: an open session finds its PR without the
+    // git reads the Source control tab does, and a branch with no PR answers null (the chip stays the plain branch).
+    .get('/api/sessions/:id/pr', async ({ params }): Promise<{ pr: PullRequest | null }> => ({ pr: await sessionPr(deps, params.id) }))
     .get('/api/scopes/:id/git/branches', async ({ params, url }): Promise<{ branches: BranchOption[] }> => {
       const scope = scopeOf(deps, params.id);
       const checkout = await checkoutFor(deps, scope, url.searchParams.get('checkout'));

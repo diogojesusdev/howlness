@@ -67,6 +67,14 @@ describe('source control (fake gh)', () => {
       });
     });
 
+    it('finds the pull request of a session\'s branch for its header chip', async () => {
+      const session = await harness.api<{ id: string; branch: string | null }>('POST', `/api/scopes/${scopeId}/sessions`, { prompt: 'Say hi', title: 'PR chip' });
+      expect(session.branch).toBe('feature/widgets');
+      const { pr } = await harness.api<{ pr: { number: number; url: string; state: string } | null }>('GET', `/api/sessions/${session.id}/pr`);
+      expect(pr).toMatchObject({ number: 5, url: 'https://h.example/acme/widgets/pull/5', state: 'OPEN' });
+      await expect(harness.api('GET', '/api/sessions/nope/pr')).rejects.toThrow(/404/);
+    });
+
     it('lists the review comments, open and handled', async () => {
       const data = await harness.api<PrComments>('GET', `/api/scopes/${scopeId}/git/comments?checkout=clone`);
       expect(data.pr).toMatchObject({ host: 'h.example', repo: 'acme/widgets', number: 5, author: 'author' });
@@ -117,6 +125,8 @@ describe('source control (fake gh)', () => {
       commit(plain, 'x.txt', 'x\n');
       const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: plain });
       await expect(harness.api('GET', `/api/scopes/${scope.id}/git/comments?checkout=clone`)).rejects.toThrow(/409.*no GitHub remote/);
+      const session = await harness.api<{ id: string }>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'Hello', title: 'No PR' });
+      expect(await harness.api<{ pr: unknown }>('GET', `/api/sessions/${session.id}/pr`)).toEqual({ pr: null });
     });
   });
 
