@@ -35,6 +35,7 @@ import ClearSessionDialog from './ClearSessionDialog.svelte';
 import { setClearedAt } from '../clearedView.svelte';
 import { untrack } from 'svelte';
 import { OTHER_GROUP } from '../openspec/rail.svelte';
+import { changeJiraLink } from '../openspec/changeLinks';
 import { progressView } from '../openspec/progress.svelte';
 import { newChange } from '../openspec/newChange.svelte';
 import { draftPlace } from '../railDraft';
@@ -1357,6 +1358,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const groupRows = group.sessions.filter((session) => !inGroupBlock.has(session.id))}
                   {@const groupDone = groupArchived(group)}
                   {@const doneKey = `${groupKey}\narchived`}
+                  <!-- A change named after its Jira issue gets a link to it beside the group's + button (not "Other"). -->
+                  {@const jira = group.key !== OTHER_GROUP ? changeJiraLink(group.key, store.app?.settings.jiraBaseUrl ?? null) : null}
                   <li class="hz-group">
                     <div class="hz-group-head-row">
                     <button type="button" class="hz-group-head" aria-expanded={groupOpen}
@@ -1373,6 +1376,12 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                       {/if}
                     </button>
                     {#if group.key !== OTHER_GROUP}
+                      {#if jira}
+                        <button type="button" class="hz-group-jira" aria-label={jira.label} data-tip-immediate data-tip={jira.title}
+                          onclick={(event) => { event.stopPropagation(); void openExternal(jira.url); }}>
+                          <Icon name={jira.icon} size={12} />
+                        </button>
+                      {/if}
                       <!-- A plain session of this change, with no stage: not a stage start (those the runner makes) and
                            not a new change. The rail's narrow-rail rule keeps it: it is the only way to do this. -->
                       <button type="button" class="hz-group-new" aria-label={`New session for ${group.key}`}
@@ -1783,8 +1792,10 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
      rail width: it is the only way to start a plain session of that change. */
   .hz-group-head-row { display: flex; align-items: center; gap: 2px; }
   .hz-group-head-row .hz-group-head { flex: 1 1 auto; min-width: 0; width: auto; }
-  .hz-group-new { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
-  .hz-group-new:hover, .hz-group-new:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
+  /* The group row's two actions (its Jira issue, and + for a new session): one compact, borderless size; they pick up
+     their colour on hover and keyboard focus. */
+  .hz-group-new, .hz-group-jira { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
+  .hz-group-new:hover, .hz-group-new:focus-visible, .hz-group-jira:hover, .hz-group-jira:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
   .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 3px 5px 3px 3px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
   .hz-archived-toggle:hover { color: var(--muted); }
   .hz-archived-toggle .hz-sess-count { margin-left: auto; }
