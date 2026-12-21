@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ api: { get } }));
 
-import { clampRange, CONTEXT_LINES, readSnippet, splitHighlighted, textLines, windowRange, withContext } from './fileSnippet';
+import { clampRange, CONTEXT_LINES, highlightLines, readSnippet, splitHighlighted, textLines, windowRange, withContext } from './fileSnippet';
 
 describe('readSnippet', () => {
   it('previews an explicit path from another added folder without looking in the current repo', async () => {
@@ -105,6 +106,26 @@ describe('withContext', () => {
   });
   it('returns the same snippet when the window does not change', () => {
     expect(withContext(read, 0, 0)).toBe(read);
+  });
+});
+
+describe('markdown snippets show numbered source lines', () => {
+  it('highlights a markdown file line by line, keeping every line and its text', () => {
+    const lines = ['# Title', '', '- [ ] 5.1 Run the checks', 'See `tasks.md` for **details**']; // 4 lines
+    const out = highlightLines(lines, 'openspec/changes/archive/2026-12-21-sprint-127965/tasks.md');
+    expect(out).toHaveLength(lines.length);
+    expect(out[2]).toContain('5.1');
+    expect(out[1]).toBe('');
+    expect(out.join('\n')).toMatch(/hljs-/);
+  });
+
+  it('keeps FileSnippet on numbered source rows for markdown too, never a formatted preview', () => {
+    const source = readFileSync(new URL('./components/FileSnippet.svelte', import.meta.url), 'utf8');
+    expect(source).not.toContain('Markdown.svelte');
+    expect(source).not.toMatch(/fs-prose|fs-md|Markdown/);
+    expect(source).toContain('class="fs hljs hl-syntax"');
+    expect(source).toContain('<span class="fs-n">{number}</span>');
+    expect(source).toContain('class:fs-linked={isLinked(number)}');
   });
 });
 

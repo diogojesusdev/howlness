@@ -364,6 +364,10 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   when the file is there, by the same resolution its hover card and click use; when it is not, it stays plain code or
   text with no accent underline and no hover card (a file item in `howl-refs` stays a plain label, not a dead button).
   Until the answer is in, it is plain too, so a missing file is never briefly clickable.
+- **A file preview shows numbered source lines, markdown included.** A file reference's hover card and a reply's file
+  block show a markdown file as its numbered source (raw text, syntax-highlighted like every code file) with the linked
+  lines highlighted and the same show-more controls, so the numbers match what the agent cited; the formatted markdown
+  view stays in the Files tab (and in artifact viewers).
 - **Every icon has a label.** `IconButton`'s `label` is its tooltip and aria-label. Use the app's own tooltip, never a
   native `title` on top of it. On a plain element (an icon, a mark, a tag) the hover text is `data-tip="…"`, never
   `title="…"`: the browser's own tooltip can show beside the app's. `lib/ui/nativeTitle.test.ts` fails when a file
