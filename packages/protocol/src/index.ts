@@ -2741,6 +2741,8 @@ export type TimelineItem =
       usage?: RequestUsage;
       /** Milliseconds the backend took to generate this reply, when it measured them. Absent on older items. */
       durationMs?: number;
+      /** Milliseconds the whole turn took, from the prompt starting to be processed to this turn's final reply. On the turn's final assistant item only. */
+      turnMs?: number;
       /** An agentic hook rewrote this answer: 	ext is what the user sees, this is what the agent wrote. */
       original?: string;
       /** The hooks that rewrote it, by name. */

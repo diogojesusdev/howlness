@@ -2,12 +2,13 @@
   import { orchestrationPattern, orchestrationPatternExplanation } from '@howlness/protocol';
   import type { RichBlock } from '../../rich';
   import Icon from '../Icon.svelte';
+  import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
 
   /** The orchestration pattern a reply proposes: the catalog's title and one-line summary, the agent's own reason for
    *  this task, and the full deterministic explanation (what, when it fits, cost, how to run it) in the app's tooltip on
    *  hover or keyboard focus. An unknown or missing id never reaches this card: `parseRich` keeps it as plain code/text. */
-  let { block, durationMs = null }: { block: RichBlock; durationMs?: number | null } = $props();
+  let { block, tail = null }: { block: RichBlock; tail?: ReplyTail | null } = $props();
 
   const pattern = $derived(orchestrationPattern(block.meta.pattern));
   const why = $derived((block.meta.why ?? '').trim());
@@ -25,7 +26,7 @@
       <span class="rich-head-ico" aria-hidden="true"><Icon name="workflow" size={13} /></span>
       <span class="rich-title">{pattern.title}</span>
       <span class="rich-id">{pattern.id}</span>
-      <RichTime {durationMs} />
+      <RichTime {tail} />
     </div>
     <div class="rich-body approach-body">
       <p class="approach-what">{pattern.what}</p>

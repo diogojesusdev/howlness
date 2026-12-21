@@ -486,6 +486,8 @@ interface LiveSession {
    * showing the answer twice.
    */
   lastReply?: { id: string; text: string };
+  /** The assistant item that is this turn's final answer (published, or held in `pendingReply`): where `turnMs` goes. */
+  finalReplyId?: string;
 }
 
 const THINKING = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
@@ -3816,6 +3818,7 @@ export class SessionHost {
     live.thinkingText = '';
     live.pendingReply = undefined;
     live.lastReply = undefined;
+    live.finalReplyId = undefined;
     live.hookSettling = false;
     live.nextStepsChecked = false;
     live.nextStepsRetried = false;
@@ -3985,7 +3988,10 @@ export class SessionHost {
    */
   #askForMissingAnswer(live: LiveSession): void {
     live.lastText = '';
-    if (live.pendingReply && isQuietReply(live.pendingReply.text)) live.pendingReply = undefined;
+    if (live.pendingReply && isQuietReply(live.pendingReply.text)) {
+      live.pendingReply = undefined;
+      live.finalReplyId = undefined;
+    }
     if (live.answerRetried) {
       this.#failRun(live, new Error('The agent ended the turn without answering (NO_REPLY), so there is no reply to show.'));
       return;
@@ -4033,6 +4039,7 @@ export class SessionHost {
       this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item });
       live.lastText = '';
       live.pendingReply = undefined;
+      live.finalReplyId = undefined;
       live.nextStepsChecked = false;
       live.nextStepsRetried = false;
       this.#continueFinalization(live, feedback);
@@ -4060,10 +4067,20 @@ export class SessionHost {
     live.lastText = text;
   }
 
+  #attachTurnTime(live: LiveSession, turn: TurnRecord): void {
+    const id = live.finalReplyId;
+    if (!id) return;
+    const item = this.#timeline.list(live.record.id).find((entry) => entry.id === id);
+    if (!item || item.kind !== 'assistant') return;
+    const updated: TimelineItem = { ...item, turnMs: Math.max(0, Math.round(turn.prepMs + turn.durationMs)) };
+    this.#timeline.replace(live.record.id, updated);
+    this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item: updated });
+  }
+
   #settleNow(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
     this.#withdrawInbox(live);
-    if (!aborted && live.pendingReply) this.#publishReply(live, live.pendingReply);
+    if (!aborted && live.pendingReply) this.#publishReply(live, live.pendingReply, true);
     live.pendingReply = undefined;
     live.lastReply = undefined;
     live.hookSettling = false;
@@ -4072,6 +4089,10 @@ export class SessionHost {
     const runId = live.runId ?? '';
     live.runId = null;
     const turn = this.#endTurn(live, aborted ? 'aborted' : 'done');
+    // The whole turn's time (prep + run to settle) goes on the turn's final assistant item; never on an aborted or
+    // failed turn, nor on intermediate messages.
+    if (!aborted && turn?.end === 'done') this.#attachTurnTime(live, turn);
+    live.finalReplyId = undefined;
     const quiet = live.silentPlanTurn || (!aborted && (live.notificationReply || turn?.from === 'internal')
       && (!live.lastText.trim() || isQuietReply(live.lastText))
       && !live.questions.size && !live.secrets.size && !live.approvals.size && !live.turnWork?.offeredNextSteps);
@@ -4310,6 +4331,7 @@ export class SessionHost {
     this.#clearTransient(live);
     live.pendingReply = undefined;
     live.lastReply = undefined;
+    live.finalReplyId = undefined;
     live.hookSettling = false;
     const message = error instanceof Error ? error.message : String(error);
     const runId = live.runId ?? '';
@@ -4796,15 +4818,18 @@ export class SessionHost {
     const hold = this.#hasOutputHooks(live) || (this.#requiresNextSteps(live) && (!live.nextStepsChecked || live.nextStepsRetried));
     if (finishAck || (final && text.trim() && hold)) {
       if (finishAck) live.lastText = live.pendingReply?.text ?? '';
-      else live.pendingReply = item;
+      else {
+        live.pendingReply = item;
+        live.finalReplyId = item.id;
+      }
       // Clear the provisional stream while the session remains running; only the accepted answer becomes a row.
       this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings, usage, ...(durationMs !== undefined ? { durationMs } : {}) });
       return;
     }
-    this.#publishReply(live, item);
+    this.#publishReply(live, item, final);
   }
 
-  #publishReply(live: LiveSession, item: Extract<TimelineItem, { kind: 'assistant' }>): void {
+  #publishReply(live: LiveSession, item: Extract<TimelineItem, { kind: 'assistant' }>, final = false): void {
     if (item.text.trim() && !isQuietReply(item.text)) live.answerPublished = true;
     const repeated = live.lastReply && item.text.trim() && repeatsReply(live.lastReply.text, item.text) ? live.lastReply : undefined;
     const existing = repeated ? this.#timeline.list(live.record.id).find((entry) => entry.id === repeated.id) : undefined;
@@ -4821,12 +4846,14 @@ export class SessionHost {
         this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item: merged });
         live.lastReply = { id: repeated.id, text: item.text };
       }
+      if (final) live.finalReplyId = repeated.id;
       this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: '', settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
       return;
     }
     if (item.text.trim()) {
       this.#timeline.append(live.record.id, item);
       live.lastReply = { id: item.id, text: item.text };
+      if (final) live.finalReplyId = item.id;
     }
     this.#hub.publish({ type: 'message.end', sessionId: live.record.id, runId: live.runId ?? '', text: item.text, itemId: item.id, settings: item.settings, usage: item.usage, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) });
     if (item.original !== undefined) this.#hub.publish({ type: 'timeline.item', sessionId: live.record.id, item });

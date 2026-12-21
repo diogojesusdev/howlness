@@ -9,12 +9,12 @@ import { fileNames } from '../fileNames.svelte';
 import { fileExists, type FileRefContext } from '../fileExists.svelte';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
-import { replyTime } from '../replyTime';
+import { replyTime, type ReplyTail } from '../replyTime';
 import { store } from '../store.svelte';
 import DiagramViewer from './DiagramViewer.svelte';
 
-let { text = '', proseClass = '', streaming = false, github = false, durationMs = null, history = false }: {
-  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; durationMs?: number | null; history?: boolean;
+let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false }: {
+  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; tail?: ReplyTail | null; history?: boolean;
 } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
@@ -73,10 +73,10 @@ function tailTarget(root: HTMLElement): HTMLElement | null {
   return null;
 }
 
-/** Puts the reply's generation time at the end of its last line, as plain inline text (never a new row). */
-function drawReplyTime(root: HTMLDivElement, ms: number | null | undefined) {
+/** Puts the reply's time (the whole turn when measured, else the model's generation) at the end of its last line. */
+function drawReplyTime(root: HTMLDivElement, seen: ReplyTail | null | undefined) {
   for (const old of [...root.querySelectorAll('.hl-reply-time')]) old.remove();
-  const label = replyTime(ms);
+  const label = replyTime(seen?.ms, seen?.wholeTurn ?? false);
   if (!label) return;
   const span = document.createElement('span');
   span.className = 'hl-reply-time';
@@ -197,11 +197,11 @@ $effect(() => {
 
 $effect(() => {
   const html = rendered;
-  const ms = durationMs;
+  const seen = tail;
   // A chip follows its session: a rename, a new state or a session that vanished redraws the message's chips too.
   const sessions = store.app?.sessions;
   if (!host) return;
-  drawReplyTime(host, ms);
+  drawReplyTime(host, seen);
   const timer = setTimeout(() => {
     if (!host) return;
     void drawMermaid(host);

@@ -270,7 +270,8 @@ describe('agentic hooks', () => {
       const messages = events.filter((event) => event.sessionId === session.id && event.type === 'message.end' && event.text.trim());
       expect(messages).toHaveLength(1);
       expect(messages[0]).toMatchObject({ itemId: answers[0]!.id, text: 'Checked and rewritten answer.' });
-      expect(events.find((event) => event.sessionId === session.id && event.type === 'timeline.item' && event.item.id === answers[0]!.id)).toMatchObject({ item: answers[0] });
+      // The rewrite publishes one update, then settling adds the whole turn's time to the same item in another.
+      expect(events.filter((event) => event.sessionId === session.id && event.type === 'timeline.item' && event.item.id === answers[0]!.id).at(-1)).toMatchObject({ item: answers[0] });
     } finally {
       socket.close();
       await harness.api('DELETE', `/api/hooks/${saved.id}`);

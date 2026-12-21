@@ -12,9 +12,10 @@ import Button from '../../ui/Button.svelte';
   import type { IconName } from '../../icons';
   import Icon from '../Icon.svelte';
   import Spinner from '../Spinner.svelte';
+  import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
 
-  let { block, sessionId = null, durationMs = null }: { block: RichBlock; sessionId?: string | null; durationMs?: number | null } = $props();
+  let { block, sessionId = null, tail = null }: { block: RichBlock; sessionId?: string | null; tail?: ReplyTail | null } = $props();
 
   const session = $derived(sessionId ? store.session(sessionId) : null);
   const scopeId = $derived(session?.scopeId ?? store.scopeId);
@@ -83,7 +84,7 @@ import Button from '../../ui/Button.svelte';
     <Button size="sm" class="rich-load" disabled={loading} onclick={load} title="Read the status again" aria-label="Refresh status">
       {#if loading}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}
     </Button>
-    <RichTime {durationMs} />
+    <RichTime {tail} />
   </div>
 
   {#if failed && !report}

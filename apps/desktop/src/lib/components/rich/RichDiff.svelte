@@ -2,9 +2,10 @@
   import type { RichBlock } from '../../rich';
   import Icon from '../Icon.svelte';
   import { fileFind } from '../../fileFind.svelte';
+  import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
 
-  let { block, durationMs = null }: { block: RichBlock; durationMs?: number | null } = $props();
+  let { block, tail = null }: { block: RichBlock; tail?: ReplyTail | null } = $props();
 
   interface Line {
     text: string;
@@ -35,7 +36,7 @@
     {#if block.meta.file}<span class="rich-chip">{block.meta.file}</span>{/if}
     <span class="rich-added">+{added}</span>
     <span class="rich-removed">−{removed}</span>
-    <RichTime {durationMs} />
+    <RichTime {tail} />
   </div>
   {#if block.meta.why}<div class="rich-why">{block.meta.why}</div>{/if}
   <div class="rich-difflines">

@@ -10,9 +10,10 @@ import Button from '../../ui/Button.svelte';
   import Markdown from '../Markdown.svelte';
   import Spinner from '../Spinner.svelte';
   import { fileFind } from '../../fileFind.svelte';
+  import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
 
-  let { block, sessionId = null, durationMs = null }: { block: RichBlock; sessionId?: string | null; durationMs?: number | null } = $props();
+  let { block, sessionId = null, tail = null }: { block: RichBlock; sessionId?: string | null; tail?: ReplyTail | null } = $props();
 
   /** A file block shows its lines right away; past this many it starts folded. */
   const FOLD_AT = 12;
@@ -45,7 +46,7 @@ import Button from '../../ui/Button.svelte';
         <Icon name="file-code" size={12} />Open in Files
       </Button>
     {/if}
-    <RichTime {durationMs} />
+    <RichTime {tail} />
   </div>
   {#if block.meta.why}<div class="rich-why">{block.meta.why}</div>{/if}
   {#if fromFile}
