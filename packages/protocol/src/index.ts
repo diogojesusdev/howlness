@@ -3396,7 +3396,8 @@ export interface ReviewFocusItem {
   sha?: string | null;
 }
 
-export type AddressedStatus = 'addressed' | 'partial' | 'not-addressed' | 'unclear';
+/** A partial fix, or one that cannot be verified, is not addressed: the evidence says which. */
+export type AddressedStatus = 'addressed' | 'not-addressed';
 
 export interface AddressedVerdict {
   status: AddressedStatus;

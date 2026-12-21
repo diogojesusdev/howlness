@@ -825,13 +825,14 @@ describe('addressed checks', () => {
     t.store.mark(review.id, { postedId, status: 'addressed' });
     expect(t.store.get(review.id).posted[0]!.addressed).toMatchObject({ status: 'addressed', manual: true });
     // A thread id that is a posted comment's GitHub id marks that comment.
-    t.store.mark(review.id, { threadId: 901, status: 'partial' });
-    expect(t.store.get(review.id).posted[0]!.addressed?.status).toBe('partial');
+    t.store.mark(review.id, { threadId: 901, status: 'not-addressed' });
+    expect(t.store.get(review.id).posted[0]!.addressed?.status).toBe('not-addressed');
     t.store.mark(review.id, { threadId: 950, status: 'not-addressed' });
     expect(t.store.get(review.id).threadStatus['950']?.status).toBe('not-addressed');
     t.store.mark(review.id, { threadId: 950, status: null });
     expect(t.store.get(review.id).threadStatus['950']).toBeUndefined();
     expect(() => t.store.mark(review.id, { postedId, status: 'nope' as never })).toThrow(/Invalid status/);
+    expect(() => t.store.mark(review.id, { postedId, status: 'partial' as never })).toThrow(/Invalid status/);
     expect(() => t.store.mark(review.id, { postedId: 'missing', status: 'addressed' })).toThrow(/no such comment/);
   });
 
@@ -863,7 +864,7 @@ describe('addressed checks', () => {
     expect(after.checks[0]).toMatchObject({ id: check.id, answered: 3 });
     expect(after.posted[0]!.addressed).toMatchObject({ status: 'addressed', checkId: check.id });
     expect(after.posted[1]!.addressed?.status).toBe('not-addressed');
-    expect(after.threadStatus['950']?.status).toBe('partial');
+    expect(after.threadStatus['950']?.status).toBe('not-addressed');
   });
 
   it('a check that was running when the engine stopped is interrupted', async () => {
@@ -935,8 +936,8 @@ describe('review helpers', () => {
   });
 
   it('a thread without a posted comment takes its stored status', () => {
-    const threads = buildThreads([{ id: 1, path: 'a', line: 3, body: 'x', user: { login: 'me' } }], { posted: [], threadStatus: { 1: { status: 'unclear', evidence: '', at: '' } } }, 'me');
-    expect(threads[0]).toMatchObject({ mine: true, addressed: { status: 'unclear' } });
+    const threads = buildThreads([{ id: 1, path: 'a', line: 3, body: 'x', user: { login: 'me' } }], { posted: [], threadStatus: { 1: { status: 'not-addressed', evidence: '', at: '' } } }, 'me');
+    expect(threads[0]).toMatchObject({ mine: true, addressed: { status: 'not-addressed' } });
   });
 
   it('carries the display name of the author and repliers, and keeps the login for matching', () => {

@@ -173,8 +173,12 @@ test('a review can be stopped, new commits are noticed, and the review is submit
   if (await thread.getByRole('button', { name: 'Unfold this conversation' }).count()) await thread.getByRole('button', { name: 'Unfold this conversation' }).click();
   await expect(thread.getByText('Renamed in the next commit')).toBeVisible();
   await thread.getByRole('button', { name: 'More for this conversation' }).click();
-  await page.getByRole('menuitem', { name: 'Mark as partly addressed' }).click();
-  await expect(thread.getByText('Partly addressed')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Mark as addressed' }).click();
+  await expect(thread.getByText('Addressed', { exact: true })).toBeVisible();
+  await thread.getByRole('button', { name: 'More for this conversation' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Mark as/ })).toHaveText(['Mark as not addressed']);
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/marks.png` });
+  await page.keyboard.press('Escape');
 });
 
 test('findings are added, reworded, dismissed and undone where they are read', async ({ page }) => {

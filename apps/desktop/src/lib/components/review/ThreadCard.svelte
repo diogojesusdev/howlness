@@ -19,9 +19,7 @@ let { thread }: { thread: ReviewThread } = $props();
 
 const STATUSES: Record<AddressedStatus, { label: string; tone: string }> = {
   addressed: { label: 'Addressed', tone: 'ok' },
-  partial: { label: 'Partly addressed', tone: 'warn' },
   'not-addressed': { label: 'Not addressed', tone: 'err' },
-  unclear: { label: 'Unclear', tone: 'warn' },
 };
 
 const key = $derived(`t:${thread.id}`);

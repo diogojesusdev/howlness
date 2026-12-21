@@ -116,7 +116,9 @@ const MAX_RUNS = 10;
 const MAX_CHECKS = 10;
 const MAX_POSTED = 300;
 const MAX_SUBMISSIONS = 20;
-const ADDRESSED: AddressedStatus[] = ['addressed', 'partial', 'not-addressed', 'unclear'];
+const ADDRESSED: AddressedStatus[] = ['addressed', 'not-addressed'];
+/** Marks saved, or written by a check, before there were only two. */
+const RETIRED_MARKS = ['partial', 'unclear'];
 const ACTIVE_RUN = new Set<ReviewRun['state']>(['queued', 'running']);
 const now = () => new Date().toISOString();
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : 'unknown');
@@ -1322,6 +1324,9 @@ function normalize<T extends Review & { scopeId: string }>(review: T): T & Store
   stored.submissions ??= [];
   stored.checks ??= [];
   stored.threadStatus ??= {};
+  for (const verdict of [...stored.posted.map((item) => item.addressed), ...Object.values(stored.threadStatus)]) {
+    if (verdict && RETIRED_MARKS.includes(verdict.status)) verdict.status = 'not-addressed';
+  }
   return stored;
 }
 
@@ -1613,8 +1618,8 @@ export function addressedPrompt(review: Review, headSha: string | null, items: A
     + 'but judge the code, not only the words. Use read-only git commands (git log, git diff <commit>..<head>) to see what changed since a comment was written.\n\n'
     + `The comments:\n${rows}\n\n`
     + `Write the final result to ${outDir}/addressed.json: { "headSha": "<head>", "results": [ { "id": "<the comment id>", `
-    + '"status": "addressed" | "partial" | "not-addressed" | "unclear", "evidence": "<one or two sentences, with file:line>" } ] }. '
-    + 'Give one result for every comment; "unclear" is for what you cannot verify, saying why.';
+    + '"status": "addressed" | "not-addressed", "evidence": "<one or two sentences, with file:line>" } ] }. '
+    + 'Give one result for every comment. "addressed" only when the code shows it: a partial fix, or one you cannot verify, is "not-addressed", and the evidence says which.';
 }
 
 // ---------- reading what the agents wrote ----------
@@ -1710,9 +1715,9 @@ function readAddressed(dir: string): Array<{ id: string; status: AddressedStatus
     const raw = JSON.parse(fs.readFileSync(path.join(dir, 'addressed.json'), 'utf8')) as { results?: unknown };
     if (!Array.isArray(raw.results)) return [];
     return raw.results
-      .filter((item): item is { id: unknown; status: AddressedStatus; evidence?: unknown } =>
-        !!item && typeof item === 'object' && ADDRESSED.includes((item as { status?: AddressedStatus }).status as AddressedStatus))
-      .map((item) => ({ id: String(item.id), status: item.status, evidence: String(item.evidence ?? '').slice(0, 1000) }));
+      .filter((item): item is { id: unknown; status: string; evidence?: unknown } =>
+        !!item && typeof item === 'object' && [...ADDRESSED, ...RETIRED_MARKS].includes(String((item as { status?: unknown }).status)))
+      .map((item) => ({ id: String(item.id), status: item.status === 'addressed' ? 'addressed' : 'not-addressed', evidence: String(item.evidence ?? '').slice(0, 1000) }));
   } catch {
     return [];
   }

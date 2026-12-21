@@ -23,7 +23,7 @@ const mine = $derived((desk.threads ?? []).filter((thread) => thread.mine));
 const submissions = $derived([...(desk.review?.submissions ?? [])].sort((a, b) => b.at.localeCompare(a.at)));
 const EVENTS = { COMMENT: 'You commented', APPROVE: 'You approved', REQUEST_CHANGES: 'You requested changes' } as const;
 const inDiff = (thread: ReviewThread) => !!desk.files?.some((file) => file.path === thread.path);
-const words2 = { addressed: 'Addressed', partial: 'Partly addressed', 'not-addressed': 'Not addressed', unclear: 'Unclear' } as const;
+const words2 = { addressed: 'Addressed', 'not-addressed': 'Not addressed' } as const;
 </script>
 
 <div class="rv-list">
