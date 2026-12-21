@@ -219,4 +219,53 @@ describe('OpenSpec target repos (engine)', () => {
       fs.renameSync(archived, source);
     }
   });
+
+  it('fetches the change repos\' origin on a fresh Source control read', async () => {
+    const store2 = copyFixture('tdd-store');
+    const root2 = tempDir('fixture-fetch-');
+    try {
+      const origin = path.join(root2, 'origin.git');
+      git(root2, ['init', '-q', '--bare', '-b', 'main', origin]);
+      const repo2 = path.join(root2, 'repo');
+      fs.mkdirSync(path.join(repo2, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(repo2, 'src', 'index.ts'), 'export const a = 1;\n');
+      git(repo2, ['init', '-q', '-b', 'main']);
+      git(repo2, ['add', '-A']);
+      git(repo2, ['commit', '-q', '-m', 'start']);
+      git(repo2, ['remote', 'add', 'origin', origin]);
+      git(repo2, ['push', '-q', 'origin', 'main']);
+      git(store2, ['init', '-q', '-b', 'main']);
+      git(store2, ['add', '-A']);
+      git(store2, ['commit', '-q', '-m', 'store']);
+      const scope2 = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store2 });
+      const base2 = `/api/scopes/${scope2.id}/openspec`;
+      await harness.api('PUT', `${base2}/changes/add-dark-mode/repos`, { repos: [{ kind: 'folder', path: repo2 }] });
+      const prepared = await harness.api<PrepareReposResult>('POST', `${base2}/changes/add-dark-mode/repos/prepare`, {});
+      const dir = prepared.repos.repos[0]!.dir!;
+      // A second clone pushes the branch the change works on and a commit on top of it.
+      const other2 = path.join(root2, 'other');
+      git(root2, ['clone', '-q', origin, other2]);
+      git(other2, ['checkout', '-q', '-b', 'feat/add-dark-mode']);
+      fs.writeFileSync(path.join(other2, 'src', 'index.ts'), 'export const a = 2;\n');
+      git(other2, ['add', '-A']);
+      git(other2, ['commit', '-q', '-m', 'first']);
+      git(other2, ['push', '-q', 'origin', 'feat/add-dark-mode']);
+      git(dir, ['fetch', '-q', 'origin']);
+      git(dir, ['branch', '--set-upstream-to=origin/feat/add-dark-mode']);
+      fs.writeFileSync(path.join(other2, 'src', 'index.ts'), 'export const a = 3;\n');
+      git(other2, ['add', '-A']);
+      git(other2, ['commit', '-q', '-m', 'second']);
+      git(other2, ['push', '-q', 'origin', 'feat/add-dark-mode']);
+      // Without a fetch the remote-tracking ref is one commit behind; the fresh read fetches first and sees two.
+      const polled = await harness.api<{ columns: ChangeGitColumn[] }>('GET', `${base2}/changes/add-dark-mode/git`);
+      expect(polled.columns.find((column) => column.dir)?.repo).toMatchObject({ branch: 'feat/add-dark-mode' });
+      const fresh = await harness.api<{ columns: ChangeGitColumn[] }>('GET', `${base2}/changes/add-dark-mode/git?fresh=1`);
+      expect(fresh.columns.find((column) => column.dir)?.repo).toMatchObject({
+        branch: 'feat/add-dark-mode', upstream: 'origin/feat/add-dark-mode', behind: 2, ahead: 0,
+      });
+    } finally {
+      removeTempDir(store2);
+      removeTempDir(root2);
+    }
+  }, 60_000);
 });

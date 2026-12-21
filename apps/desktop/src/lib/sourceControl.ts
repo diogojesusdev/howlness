@@ -10,6 +10,18 @@ import { codeRepoName, repoBaseName, shortRepoNames } from './openspec/repoGroup
  * review comments to a session. Kept free of Svelte so they are unit-tested.
  */
 
+/**
+ * The scope's git read for the Source control tab (its checkouts and their pull requests). `fresh` asks the engine to
+ * fetch `origin` before reading, so ahead/behind show what is on the remote; a plain poll is the same path without the
+ * flag, where the engine only starts a throttled background fetch.
+ */
+export const scopeGitPath = (scopeId: string, fresh = false): string =>
+  `/api/scopes/${encodeURIComponent(scopeId)}/git${fresh ? '?fresh=1' : ''}`;
+
+/** The change's git read (one column per repo of the change), fresh (fetch origin first) or polled. */
+export const changeGitPath = (scopeId: string, change: string, fresh = false): string =>
+  `/api/scopes/${encodeURIComponent(scopeId)}/openspec/changes/${encodeURIComponent(change)}/git${fresh ? '?fresh=1' : ''}`;
+
 export type Tone = 'err' | 'warn' | 'info' | 'ok' | 'muted';
 export interface NextAction { key: string; label: string; tone: Tone }
 

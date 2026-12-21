@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { BranchOption, CheckoutResult, PrCommentItem, PrCommentMessage, PrComments, PrRefInfo, PullRequest, Scope, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
-import { checkoutBranches, discardChanges, fileDiff, headBranchSync, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
+import { checkoutBranches, discardChanges, fetchOriginThrottled, fileDiff, headBranchSync, remoteRepoCached, repoStatus, switchBranch, uncommittedFiles, worktreeRemovalBlock } from './git.js';
 import * as github from './github.js';
 import type { GitHubHosts } from './hosts.js';
 import type { ScopeStore } from './scopes.js';
@@ -466,14 +466,19 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       }
       throw new HttpError(404, `${repo}#${number}: ${failure}`);
     })
-    .get('/api/scopes/:id/git', async ({ params }) => {
+    .get('/api/scopes/:id/git', async ({ params, url }) => {
       const scope = scopeOf(deps, params.id);
+      const fresh = url.searchParams.get('fresh') === '1';
+      const checkouts = checkoutsOf(deps, scope).filter((base) => !base.sessionId || fs.existsSync(base.path));
+      // Ahead/behind come from the local remote-tracking refs: fetch origin before reading. An explicit refresh waits for
+      // the fetch; a poll only starts a throttled background fetch and answers with the refs it has now.
+      if (fresh) await Promise.all(checkouts.map((base) => fetchOriginThrottled(base.path, { now: true })));
+      else for (const base of checkouts) void fetchOriginThrottled(base.path);
       const repos: ScopeGitRepo[] = [];
-      for (const base of checkoutsOf(deps, scope)) {
-        if (base.sessionId && !fs.existsSync(base.path)) continue;
+      for (const base of checkouts) {
         let status: Awaited<ReturnType<typeof repoStatus>>;
         try {
-          status = await repoStatus(base.path);
+          status = await repoStatus(base.path, { fresh });
         } catch {
           continue; // not a git folder yet
         }

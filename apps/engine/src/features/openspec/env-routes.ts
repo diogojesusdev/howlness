@@ -20,7 +20,7 @@ import type {
 } from '@howlness/protocol';
 import { HttpError, jsonBody, type ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
-import { repoStatus } from '../../git.js';
+import { fetchOriginThrottled, repoStatus } from '../../git.js';
 import { withOpenComments, type PrCommentsService } from '../../source-control.js';
 import { changeDetail, etagOf } from './changes.js';
 import { readCodeWindow } from './code-window.js';
@@ -340,13 +340,21 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       const files = await changeDetail(root, readSchema(root), params.change);
       return readReview(deps.runner.reviewFolder(scope.id, files.name), params.name);
     })
-    .get(`${BASE}/changes/:change/git`, async ({ params }) => {
+    .get(`${BASE}/changes/:change/git`, async ({ params, url }) => {
       // One entry per repo of the change: the git state of its checkout on the change's branch, for the Source control columns.
       const { repos } = await load(params.id!, params.change, true);
+      const fresh = url.searchParams.get('fresh') === '1';
+      const dirs = repos.repos
+        .map((target) => (target.dir && fsSync.existsSync(target.dir) ? target.dir : null))
+        .filter((dir): dir is string => !!dir);
+      // Ahead/behind come from the local remote-tracking refs: fetch origin before reading. An explicit refresh waits for
+      // the fetch; a poll only starts a throttled background fetch and answers with the refs it has now.
+      if (fresh) await Promise.all(dirs.map((dir) => fetchOriginThrottled(dir, { now: true })));
+      else for (const dir of dirs) void fetchOriginThrottled(dir);
       const columns = await Promise.all(repos.repos.map(async (target): Promise<ChangeGitColumn> => {
         const dir = target.dir && fsSync.existsSync(target.dir) ? target.dir : null;
         const [status, pr] = await Promise.all([
-          dir ? repoStatus(dir).catch(() => null) : null,
+          dir ? repoStatus(dir, { fresh }).catch(() => null) : null,
           withOpenComments(target.host, target.repo, target.pr),
         ]);
         return {

@@ -130,6 +130,62 @@ describe('source control (fake gh)', () => {
     });
   });
 
+  describe('fetching the remote before reading a checkout', () => {
+    it('fetches on a fresh read, and in the background on a poll', async () => {
+      const root = path.join(harness.workspace, 'fetch-origin');
+      fs.mkdirSync(root, { recursive: true });
+      const origin = path.join(root, 'origin.git');
+      git(root, 'init', '-q', '--bare', '-b', 'main', origin);
+      const seed = path.join(root, 'seed');
+      git(root, 'clone', '-q', origin, seed);
+      git(seed, 'checkout', '-q', '-b', 'main');
+      commit(seed, 'a.txt', 'one\n');
+      git(seed, 'push', '-q', 'origin', 'main');
+      const cloneAt = (name: string) => {
+        const dir = path.join(root, name);
+        git(root, 'clone', '-q', origin, dir);
+        return dir;
+      };
+      const pushCommit = (dir: string, text: string) => {
+        commit(dir, 'a.txt', text);
+        git(dir, 'push', '-q', 'origin', 'main');
+      };
+      const scopeOf = async (dir: string) => (await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: dir })).id;
+
+      // Fresh: the fetch is awaited before the status read, so ahead/behind are right at once.
+      const freshRepo = cloneAt('repo-fresh');
+      const freshScope = await scopeOf(freshRepo);
+      pushCommit(cloneAt('other-fresh'), 'two\n');
+      const fresh = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${freshScope}/git?fresh=1`);
+      expect(fresh.repos[0]).toMatchObject({ branch: 'main', upstream: 'origin/main', behind: 1, ahead: 0 });
+
+      // Background: a plain poll starts the throttled fetch and answers with the refs it has now; the next read sees it.
+      const polledRepo = cloneAt('repo-polled');
+      const polledScope = await scopeOf(polledRepo);
+      pushCommit(cloneAt('other-polled'), 'three\n');
+      const first = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${polledScope}/git`);
+      expect(first.repos[0]).toMatchObject({ branch: 'main', upstream: 'origin/main' });
+      await harness.waitFor(async () => {
+        const { repos } = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${polledScope}/git`);
+        return repos[0]?.behind === 1 ? true : null;
+      }, 15_000);
+    }, 30_000);
+
+    it('still reads the status when the remote cannot be fetched', async () => {
+      const root = path.join(harness.workspace, 'fetch-bad-remote');
+      fs.mkdirSync(root, { recursive: true });
+      const repoDir = path.join(root, 'repo');
+      fs.mkdirSync(repoDir, { recursive: true });
+      git(repoDir, 'init', '-q', '-b', 'main');
+      commit(repoDir, 'a.txt', 'one\n');
+      git(repoDir, 'remote', 'add', 'origin', path.join(root, 'missing-origin.git'));
+      const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: repoDir });
+      const { repos } = await harness.api<{ repos: ScopeGitRepo[] }>('GET', `/api/scopes/${scope.id}/git?fresh=1`);
+      expect(repos[0]).toMatchObject({ branch: 'main', behind: 0 });
+      expect(repos[0]!.error).toBeUndefined();
+    }, 30_000);
+  });
+
   describe('switching the branch of a checkout', () => {
     it('lists local and remote-only branches, switches, and starts a session when git refuses', async () => {
       const root = path.join(harness.workspace, 'switch');

@@ -262,6 +262,56 @@ export async function fetchOrigin(dir: string, timeoutMs = 120_000): Promise<boo
   return result.code === 0;
 }
 
+/** How long a checkout's `origin` is left alone after a fetch attempt (success or failure). */
+export const FETCH_INTERVAL_MS = 120_000;
+/** An awaited fetch (the Source control tab opening, Refresh) gives up after this, so the status read goes on. */
+export const FETCH_TIMEOUT_MS = 25_000;
+
+interface OriginFetch { at: number; pending: Promise<void> | null }
+const originFetches = new Map<string, OriginFetch>();
+
+/** Runs the fetch itself: nothing to do for a checkout with no `origin`, and a failed fetch is ignored. */
+async function runOriginFetch(dir: string): Promise<void> {
+  const origin = await exec('git', ['remote', 'get-url', 'origin'], { cwd: dir });
+  if (origin.code !== 0) return;
+  await exec('git', ['fetch', '--prune', 'origin'], { cwd: dir, timeoutMs: FETCH_TIMEOUT_MS });
+}
+
+export interface OriginFetchOptions {
+  /** Wait for the fetch (the Source control tab opening, Refresh) instead of firing it in the background. */
+  now?: boolean;
+  /** Test hooks: the throttle interval, the fetch itself and the clock. */
+  intervalMs?: number;
+  fetch?: (dir: string) => Promise<void>;
+  nowMs?: () => number;
+}
+
+/**
+ * Fetches `origin` for a checkout, throttled per folder: a background ask (the 10 s Source control poll) starts at most
+ * one fetch every FETCH_INTERVAL_MS and returns at once; an explicit ask (`now`) waits for the fetch, bounded by
+ * FETCH_TIMEOUT_MS. Callers share an in-flight fetch, a failed attempt still counts as the attempt so a broken remote
+ * is not hammered, and nothing here throws.
+ */
+export function fetchOriginThrottled(dir: string, options: OriginFetchOptions = {}): Promise<void> {
+  const key = path.resolve(dir);
+  const now = (options.nowMs ?? Date.now)();
+  const interval = options.intervalMs ?? FETCH_INTERVAL_MS;
+  const existing = originFetches.get(key);
+  if (existing?.pending) return options.now ? existing.pending : Promise.resolve();
+  if (!options.now && existing && now - existing.at < interval) return Promise.resolve();
+  const entry: OriginFetch = { at: now, pending: null };
+  const fetch = options.fetch ?? runOriginFetch;
+  entry.pending = fetch(key).catch(() => undefined).then(() => { entry.pending = null; });
+  originFetches.set(key, entry);
+  prune(originFetches);
+  return options.now ? entry.pending : Promise.resolve();
+}
+
+/** Forgets every fetch attempt (tests). */
+export function resetOriginFetches(): void {
+  originFetches.clear();
+}
+
 /**
  * Install the pre-push guard in a clone. The hook refuses force pushes, branch
  * deletions and pushing any branch other than the one checked out in that

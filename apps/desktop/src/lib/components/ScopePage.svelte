@@ -31,7 +31,7 @@ import ChangePicker from './ChangePicker.svelte';
 import { newChange } from '../openspec/newChange.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
-import { sourceChangeId, sourceColumns, sourceWarnings } from '../sourceControl';
+import { changeGitPath, scopeGitPath, sourceChangeId, sourceColumns, sourceWarnings } from '../sourceControl';
 import { changeJiraLink } from '../openspec/changeLinks';
 import { terminals } from '../terminals.svelte';
 import { overflowView, readTabsExpanded, writeTabsExpanded, type OverflowTab } from '../tabOverflow';
@@ -107,11 +107,16 @@ const treeName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).po
 /** Only the id: the store replaces the scope object on every state push, which must not restart the polling. */
 const scopeKey = $derived(scope?.id ?? null);
 
-async function loadChangeGit(id: string, change: string, isCurrent: () => boolean, force = false) {
-  const endpoint = `/api/scopes/${id}/openspec/changes/${encodeURIComponent(change)}/git`;
+async function loadChangeGit(id: string, change: string, isCurrent: () => boolean, fresh = false) {
+  const polled = changeGitPath(id, change);
   try {
-    if (force) api.invalidateReads(endpoint);
-    const data = await api.cachedGet<{ columns: ChangeGitColumn[] }>(endpoint, 10_000);
+    // A fresh read (Refresh, or opening the Source control view) asks the engine to fetch origin before it reads; the
+    // polled read stays on the plain path and its cache, and the engine fetches in the background on its own.
+    if (fresh) api.invalidateReads(polled);
+    const data = fresh
+      ? await api.get<{ columns: ChangeGitColumn[] }>(changeGitPath(id, change, true))
+      : await api.cachedGet<{ columns: ChangeGitColumn[] }>(polled, 10_000);
+    if (fresh) api.invalidateReads(polled);
     if (!isCurrent()) return;
     changeGit = remember(`source-git\n${id}\n${change}`, data.columns);
     changeGitError = null;
@@ -120,12 +125,17 @@ async function loadChangeGit(id: string, change: string, isCurrent: () => boolea
   }
 }
 
-async function loadGit(force = false) {
+async function loadGit(fresh = false) {
   const id = untrack(() => scopeKey);
   if (!id) return;
+  const polled = scopeGitPath(id);
   try {
-    if (force) api.invalidateReads(`/api/scopes/${id}/git`);
-    const data = await api.cachedGet<{ repos: ScopeGitRepo[] }>(`/api/scopes/${id}/git`, 10_000);
+    // As in loadChangeGit: fresh fetches origin first (awaited by the engine), a poll uses the plain read and its cache.
+    if (fresh) api.invalidateReads(polled);
+    const data = fresh
+      ? await api.get<{ repos: ScopeGitRepo[] }>(scopeGitPath(id, true))
+      : await api.cachedGet<{ repos: ScopeGitRepo[] }>(polled, 10_000);
+    if (fresh) api.invalidateReads(polled);
     if (id === untrack(() => scopeKey)) git = data.repos;
   } catch {
     // A failed poll keeps what is shown; only a first read that fails shows an empty list.
@@ -298,6 +308,20 @@ async function refreshSource() {
   const change = sourceChange;
   await Promise.all([loadGit(true), id && change && loadChangeGit(id, change, () => id === scopeKey && change === sourceChange, true)]);
 }
+
+// Opening the Source control view fetches the remotes before it reads, so ahead/behind show what is on origin even
+// before the engine's 2-minute background fetch. Plain polling stays on the plain reads.
+let sourceOpenedFor: string | null = null;
+$effect(() => {
+  if (tab !== 'source') {
+    sourceOpenedFor = null;
+    return;
+  }
+  const id = scopeKey;
+  if (!id || sourceOpenedFor === id) return;
+  sourceOpenedFor = id;
+  void refreshSource();
+});
 
 const qa = $derived(scope && progressView.openQa?.scopeId === scope.id ? progressView.openQa : null);
 // Opening another session (or a draft) closes the questions modal: the reader moved on.
