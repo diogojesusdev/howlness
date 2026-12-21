@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { detectDefaultBranchCached, headBranchSync, installPushGuard, invalidateHeadBranch, parseRemoteUrl, remoteRepo, repoStatus, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
+import { detectDefaultBranchCached, headBranchSync, installPushGuard, invalidateHeadBranch, parseRemoteUrl, remoteRepo, repoStatus, sameRemote, unpushedCount, worktreeRemovalBlock } from '../src/git.js';
 import { tempDir } from './helpers/tmp.js';
 
 describe('remote URLs', () => {
@@ -11,6 +11,15 @@ describe('remote URLs', () => {
     expect(parseRemoteUrl('https://user@acme.ghe.com/Team/my.repo')).toEqual({ host: 'acme.ghe.com', repo: 'Team/my.repo' });
     expect(parseRemoteUrl('git@github.com:acme/widgets.git')).toEqual({ host: 'github.com', repo: 'acme/widgets' });
     expect(parseRemoteUrl('ssh://git@GitHub.com:22/acme/widgets.git\n')).toEqual({ host: 'github.com', repo: 'acme/widgets' });
+    expect(parseRemoteUrl('ssh://git@github.com/acme/widgets')).toEqual({ host: 'github.com', repo: 'acme/widgets' });
+    expect(parseRemoteUrl('git@GitHub.com:Acme/Widgets.GIT')).toEqual({ host: 'github.com', repo: 'Acme/Widgets' });
+  });
+
+  it('matches a parsed remote ignoring host/repo case and a .git suffix', () => {
+    expect(sameRemote(parseRemoteUrl('https://user@H.EXAMPLE/Acme/Widgets.git'), 'h.example', 'acme/widgets')).toBe(true);
+    expect(sameRemote(parseRemoteUrl('git@h.example:Acme/Widgets'), 'H.EXAMPLE', 'acme/widgets.git')).toBe(true);
+    expect(sameRemote(parseRemoteUrl('git@h.example:acme/other.git'), 'h.example', 'acme/widgets')).toBe(false);
+    expect(sameRemote(null, 'h.example', 'acme/widgets')).toBe(false);
   });
 
   it('rejects local paths and URLs that are not owner/name', () => {

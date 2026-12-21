@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Scope, ScopeClone, ScopeKind } from '@howlness/protocol';
-import { branchExists, cloneRepo, createWorktree, fetchOrigin, isClean, removeWorktree, repoStatus } from './git.js';
+import { branchExists, cloneRepo, createWorktree, fetchOrigin, isClean, remoteRepoCached, removeWorktree, repoStatus, sameRemote } from './git.js';
 import { exec } from './exec.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
@@ -144,6 +144,19 @@ export class ScopeStore {
   get(id: string): Scope | null {
     const scope = this.#find(id);
     return scope ? this.#decorate(scope) : null;
+  }
+
+  /**
+   * A normal folder workspace whose checkout's `origin` is the same repository as `host/repo`, or null. Used by PR
+   * reviews so a review reuses the folder workspace the user already has instead of registering a duplicate repo
+   * scope. Background and internal folders are not workspaces the user sees, so they never match.
+   */
+  async folderForRepo(host: string, repo: string): Promise<Scope | null> {
+    for (const scope of this.#sorted()) {
+      if (scope.kind !== 'folder' || scope.background || this.isInternal(scope)) continue;
+      if (sameRemote(await remoteRepoCached(scope.path), host, repo)) return this.#decorate(scope);
+    }
+    return null;
   }
 
   clonePath(host: string, repo: string): string {

@@ -57,6 +57,7 @@ afterEach(() => {
 
 interface Started {
   id: string;
+  scopeId: string;
   prompt: string;
   presetId: string;
   skills: string[];
@@ -68,8 +69,10 @@ const reviewFolder = (reviewId: string, runId: string, slot: 'review' | 'judge' 
   path.join(paths.reviews(), reviewId, runId, slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
 
 /** A review store with fake GitHub and sessions. Sessions stay running until the test ends them. */
-function setup() {
+function setup(options: { folderFor?: { scope: Scope; host: string; repo: string } } = {}) {
   const scope = { id: 'sc_1', kind: 'folder', label: 'repo', path: cwd } as unknown as Scope;
+  let folderFor = options.folderFor ?? null;
+  const added: Array<{ kind: string; host?: string; repo?: string }> = [];
   const states = new Map<string, SessionState>();
   const failures = new Map<string, string>();
   const started: Started[] = [];
@@ -78,7 +81,7 @@ function setup() {
   const port: ReviewSessionPort = {
     async start(input) {
       const id = `s${started.length + 1}`;
-      started.push({ id, prompt: input.prompt, presetId: input.presetId, skills: input.skills, configuration: input.configuration });
+      started.push({ id, scopeId: input.scope.id, prompt: input.prompt, presetId: input.presetId, skills: input.skills, configuration: input.configuration });
       states.set(id, 'running');
       return id;
     },
@@ -129,7 +132,16 @@ function setup() {
     },
   };
   const make = () => {
-    const store = new ReviewStore({ get: () => scope, add: () => scope, ensureCwd: async () => cwd }, port, { github: fakeGithub, pollMs: 5 });
+    const store = new ReviewStore({
+      get: () => scope,
+      add: (input: { kind: string; host?: string; repo?: string }) => { added.push(input); return scope; },
+      ensureCwd: async () => cwd,
+      folderForRepo: async (host: string, repo: string) => {
+        if (!folderFor) return null;
+        const norm = (value: string) => value.replace(/\.git$/i, '').toLowerCase();
+        return host.toLowerCase() === folderFor.host.toLowerCase() && norm(repo) === norm(folderFor.repo) ? folderFor.scope : null;
+      },
+    } as never, port, { github: fakeGithub, pollMs: 5 });
     open.push(store);
     return store;
   };
@@ -137,6 +149,8 @@ function setup() {
     store: make(),
     fakeGithub,
     make,
+    added,
+    setFolderFor: (next: { scope: Scope; host: string; repo: string } | null) => { folderFor = next; },
     started,
     resumed,
     stopped,
@@ -339,6 +353,46 @@ const write = (dir: string, name: string, data: unknown) => {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name), typeof data === 'string' ? data : JSON.stringify(data));
 };
+
+describe('review workspaces', () => {
+  const folder = { id: 'f-widgets', kind: 'folder', label: 'widgets', path: cwd } as unknown as Scope;
+
+  it('reuses a matching folder workspace instead of adding a repo scope', async () => {
+    const t = setup({ folderFor: { scope: folder, host: 'H.EXAMPLE', repo: 'Acme/Widgets' } });
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    expect(review.scopeId).toBe('f-widgets');
+    expect(t.added).toEqual([]);
+    const run = await t.store.start(review.id, 'single');
+    await wait(() => t.started.length === 1);
+    expect(t.started[0]!.scopeId).toBe('f-widgets');
+    write(reviewFolder(review.id, run.id), 'findings.json', { verdict: 'APPROVE', findings: [] });
+    t.end('s1');
+    await wait(() => t.store.get(review.id).runs[0]?.state === 'done');
+  });
+
+  it('still adds a repo scope when no folder workspace matches the pull request repository', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    expect(t.added).toEqual([{ kind: 'repo', host: 'h.example', repo: 'acme/widgets' }]);
+    expect(review.scopeId).toBe('sc_1');
+  });
+
+  it('re-points an existing review on a duplicate repo scope at the folder workspace when the next run starts', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    expect(t.added).toHaveLength(1);
+    t.setFolderFor({ scope: folder, host: 'h.example', repo: 'acme/widgets' });
+    const run = await t.store.start(review.id, 'single');
+    await wait(() => t.started.length === 1);
+    expect(t.store.get(review.id).scopeId).toBe('f-widgets');
+    expect(t.started[0]!.scopeId).toBe('f-widgets');
+    expect(t.added).toHaveLength(1);
+    expect(t.make().get(review.id).scopeId).toBe('f-widgets');
+    write(reviewFolder(review.id, run.id), 'findings.json', { verdict: 'APPROVE', findings: [] });
+    t.end('s1');
+    await wait(() => t.store.get(review.id).runs[0]?.state === 'done');
+  });
+});
 
 describe('review runs', () => {
   it('adds a remote PR without a scope and rejects invalid or duplicate links', async () => {

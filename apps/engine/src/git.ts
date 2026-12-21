@@ -229,6 +229,13 @@ export function parseRemoteUrl(url: string): { host: string; repo: string } | nu
   return host ? { host, repo: match[4]! } : null;
 }
 
+/** Whether a parsed remote is the GitHub-style repository `host`/`repo`, ignoring case and a `.git` suffix. */
+export function sameRemote(remote: { host: string; repo: string } | null | undefined, host: string, repo: string): boolean {
+  if (!remote) return false;
+  const norm = (value: string) => value.replace(/\.git$/i, '').toLowerCase();
+  return remote.host.toLowerCase() === host.toLowerCase() && norm(remote.repo) === norm(repo);
+}
+
 /** The GitHub repository `origin` points at, for folders the app did not clone itself. */
 export async function remoteRepo(dir: string): Promise<{ host: string; repo: string } | null> {
   const result = await exec('git', ['remote', 'get-url', 'origin'], { cwd: dir });

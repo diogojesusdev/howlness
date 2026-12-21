@@ -15,6 +15,7 @@ import { removeTempDir, tempDir } from './helpers/tmp.js';
 let harness: Harness;
 let sourceRoot: string;
 let sourceRepo: string;
+let folderRoot = '';
 let headSha: string;
 
 function freePort(): Promise<number> {
@@ -52,6 +53,19 @@ describe('PR reviews (engine)', () => {
     delete process.env.HOWLNESS_GH_STUB;
     delete process.env.FAKE_GH_HEAD_FILE;
     if (sourceRoot) removeTempDir(sourceRoot);
+    if (folderRoot) removeTempDir(folderRoot);
+  });
+
+  it('reuses a folder workspace whose git remote is the pull request repository', async () => {
+    folderRoot = tempDir('review-folder-');
+    execFileSync('git', ['init', '-q', folderRoot]);
+    execFileSync('git', ['remote', 'add', 'origin', 'git@h.example:acme/folder-widgets.git'], { cwd: folderRoot });
+    const folderScope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: folderRoot });
+
+    const review = await harness.api<Review>('POST', '/api/reviews', { url: 'https://h.example/acme/folder-widgets/pull/5' });
+    expect(review).toMatchObject({ scopeId: folderScope.id, host: 'h.example', repo: 'acme/folder-widgets' });
+    const state = await harness.api<{ scopes: Scope[] }>('GET', '/api/state');
+    expect(state.scopes.some((item) => item.kind === 'repo' && item.host === 'h.example' && item.repo === 'acme/folder-widgets')).toBe(false);
   });
 
   it('resolves GitHub profile names and falls back when a profile has no name', async () => {

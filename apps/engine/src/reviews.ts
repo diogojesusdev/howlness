@@ -117,7 +117,7 @@ const validRemote = (host: string, repo: string) =>
   && repo.split('/').every((part) => part !== '.' && part !== '..');
 
 export class ReviewStore {
-  #scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd'>;
+  #scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd' | 'folderForRepo'>;
   #sessions: ReviewSessionPort;
   #github: ReviewGithub;
   #pollMs: number;
@@ -133,7 +133,7 @@ export class ReviewStore {
   #onFindings: ReviewFindingsHook | null;
 
   constructor(
-    scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd'>,
+    scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd' | 'folderForRepo'>,
     sessions: ReviewSessionPort,
     options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook } = {},
   ) {
@@ -210,7 +210,8 @@ export class ReviewStore {
       throw fail('That pull request is already in the list', 409);
     }
     const pr = await this.#github.prView({ host, repo, number });
-    const scope = this.#scopes.add({ kind: 'repo', host, repo });
+    // Hang the review under the folder workspace that already is this repository, when there is one.
+    const scope = (await this.#scopes.folderForRepo(host, repo)) ?? this.#scopes.add({ kind: 'repo', host, repo });
     const review: StoredReview = normalize({
       id: shortId('rev'),
       scopeId: scope.id,
@@ -253,7 +254,7 @@ export class ReviewStore {
     if (file !== undefined && (target !== 'vscode' || typeof file !== 'string' || !file.trim() || path.isAbsolute(file) || file.split(/[\\/]/).includes('..'))) throw fail('Choose a relative reviewed file path.');
     if (line != null && (!Number.isInteger(line) || line < 1)) throw fail('Choose a positive file line.');
     if (reviewedSha && reviewedSha !== review.headSha && !review.runs.some((run) => run.headSha === reviewedSha)) throw fail('This commit is not in the review history.');
-    const scope = this.#scopeOf(review);
+    const scope = await this.#scopeOf(review);
     if (!scope) throw fail('Could not set up the repository for this PR.', 409);
     const sha = reviewedSha ?? (await this.#github.prView(ref(review))).headRefOid;
     if (!sha || !/^[a-f0-9]{40,64}$/i.test(sha)) throw fail('GitHub did not return a valid head commit.');
@@ -266,8 +267,20 @@ export class ReviewStore {
     return { path: dir };
   }
 
-  /** The repo scope of a review; one that was removed since is added again (idempotent, cloned on first use). */
-  #scopeOf(review: StoredReview): Scope | null {
+  /**
+   * The scope of a review: the folder workspace whose git remote is the reviewed repository when one exists, else the
+   * repo scope, added again if it was removed since (idempotent, cloned on first use). A review that was bound to a
+   * duplicate repo scope is re-pointed at the folder workspace the next time it is used; the old scope is left alone.
+   */
+  async #scopeOf(review: StoredReview): Promise<Scope | null> {
+    const folder = await this.#scopes.folderForRepo(review.host, review.repo);
+    if (folder) {
+      if (review.scopeId !== folder.id) {
+        review.scopeId = folder.id;
+        this.#save();
+      }
+      return folder;
+    }
     const found = this.#scopes.get(review.scopeId);
     if (found && found.kind === 'repo' && found.host === review.host && found.repo === review.repo) return found;
     const scope = this.#scopes.add({ kind: 'repo', host: review.host, repo: review.repo });
@@ -312,7 +325,7 @@ export class ReviewStore {
     }
     const focus = focusInput ? this.#resolveFocus(review, focusInput) : undefined;
     if (focusInput) kind = 'single';
-    const scope = this.#scopeOf(review);
+    const scope = await this.#scopeOf(review);
     if (!scope) throw fail('scope not found', 404);
     if (review.runs.some((run) => ACTIVE_RUN.has(run.state))) throw fail('A review of this pull request is already running', 409);
     // Review the head as it is now; a pull request that cannot be read keeps the last known head.
@@ -456,9 +469,14 @@ export class ReviewStore {
   }
 
   async #execute(review: StoredReview, run: ReviewRun, control: { stop: boolean }, resuming: boolean): Promise<void> {
-    const scope = this.#scopes.get(review.scopeId);
+    const scope = await this.#scopeOf(review);
     if (!scope) throw new Error('scope not found');
-    const cwd = scope.kind === 'repo' && scope.host === review.host && scope.repo === review.repo && run.headSha
+    // A folder workspace for this repository is a real checkout too: fetch the reviewed commit into its own temp
+    // worktree, as for an app-owned clone (a folder on another branch or with uncommitted edits is left untouched).
+    const checkout = scope.kind === 'folder'
+      ? fs.existsSync(path.join(scope.path, '.git'))
+      : scope.kind === 'repo' && scope.host === review.host && scope.repo === review.repo;
+    const cwd = checkout && run.headSha
       ? await this.#codeDirectory(review, scope, run.headSha)
       : await this.#scopes.ensureCwd(scope);
     run.state = 'running';
@@ -1021,7 +1039,7 @@ export class ReviewStore {
    */
   async checkAddressed(reviewId: string, input: { postedIds?: string[]; threadIds?: Array<number | string> } = {}): Promise<AddressedCheck> {
     const review = this.get(reviewId);
-    const scope = this.#scopes.get(review.scopeId);
+    const scope = await this.#scopeOf(review);
     if (!scope) throw fail('scope not found', 404);
     if (review.checks.some((check) => check.state === 'running')) throw fail('A check is already running for this pull request', 409);
     const postedIds = input.postedIds ?? [];
