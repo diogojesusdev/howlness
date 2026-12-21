@@ -202,8 +202,10 @@ the thing being read get emphasis.
   panel; only the Jira link, the + new session button and the ⋯ menu keep their own click. The card has one
   keyboard-focusable main control that opens it (Enter/Space), with those three as their own focusable controls. Under
   the banner come the Propose · Apply · Sync · Archive stage ribbon (done filled, the current stage amber, the rest
-  grey) and its sessions as two-column tiles with the tile's accent line; a session with a subject (Local env) spans
-  both columns so the subject reads whole, with its linked service names shortened the way the OpenSpec views name them.
+  grey) and its sessions as two-column tiles with the tile's accent line; a session with a subject (Local env) keeps
+  its place in the two-column grid while a half tile has room for its stage tag, age and a readable subject (the
+  standard Local Env · frontend reads whole from about a 280px rail), and spans both columns below that so the subject
+  reads whole, with its linked service names shortened the way the OpenSpec views name them.
   The Workspace Master is the same compact hero in purple (avatar with state mark, role name, cost + ›), with no
   subtitle line, and its launched block's connector line starts directly under its avatar rather than at a deep left
   indent. Other (and a workspace without OpenSpec) keeps its plain collapsible row with the chevron.

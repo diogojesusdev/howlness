@@ -83,16 +83,21 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(rail).toMatch(/\.hz-scope-node \{ padding: 3px 4px 5px; background: color-mix\(in srgb, var\(--surface\) 45%, var\(--surface-panel\)\); \}/);
     expect(rail).not.toContain('.hz-scope-node + .hz-scope-node { padding-top: 3px; border-top: 1px solid var(--border); }');
     expect(rail).toMatch(/\.hz-none \{[^}]*background: color-mix\(in srgb, var\(--surface\) 45%, var\(--surface-panel\)\);/);
-    expect(rail).toMatch(/\.hz-scope-list \{ container-type: inline-size; gap: 4px; padding: 2px 0; \}/);
+    expect(rail).toMatch(/\.hz-scope-list \{ container-type: inline-size; container-name: hz-scope; gap: 4px; padding: 2px 0; \}/);
   });
 
-  it('lays the change sessions out as two-column tiles, with subject sessions spanning both', () => {
+  it('lays the change sessions out as two-column tiles, keeping subject sessions two-up until the tile grid is too narrow', () => {
     expect(rail).toMatch(/\.hz-group-list\.hz-tiles \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(rail).toMatch(/\.hz-group-list\.hz-tiles \{[^}]*container-type: inline-size; container-name: hz-tiles;/);
     expect(rail).toContain('class:hz-tile={tile}');
     expect(rail).toContain('class:hz-tile-wide={tileWide}');
-    expect(rail).toContain('{@const tileWide = tile && (!stage || !!session.openspec?.subject)}');
+    expect(rail).toContain('class:hz-tile-subject={tileSubject}');
+    expect(rail).toContain('{@const tileSubject = tile && !!session.openspec?.subject}');
+    expect(rail).toContain('{@const tileWide = tile && !stage}');
+    expect(rail).toContain('{#if tileSubject}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}');
     expect(rail).toContain('<span class="hz-tile-glyph" aria-hidden="true">');
     expect(rail).toMatch(/\.hz-group-list\.hz-tiles > \.hz-sess\.hz-tile-wide \{ grid-column: 1 \/ -1; \}/);
+    expect(rail).toMatch(/@container hz-tiles \(max-width: 245px\) \{\n    \.hz-group-list\.hz-tiles > \.hz-sess\.hz-tile-subject \{ grid-column: 1 \/ -1; \}/);
     expect(rail).toMatch(/\.hz-sess\.hz-tile \{[^}]*border-left: 2px solid color-mix\(in srgb, var\(--stage, var\(--border-strong\)\)/);
   });
 

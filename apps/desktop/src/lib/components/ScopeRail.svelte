@@ -971,9 +971,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {@const stage = session.openspec?.stage}
   {@const stageOfficial = !!stage && isOpenSpecStage(stage)}
   {@const stageIcon = stageIconName(stage)}
-  {@const tileWide = tile && (!stage || !!session.openspec?.subject)}
+  {@const tileSubject = tile && !!session.openspec?.subject}
+  {@const tileWide = tile && !stage}
   {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}\nLast active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : undefined}
-  <li class="hz-sess {tile && stage ? stageClass(stage) : ''}" class:hz-tile={tile} class:hz-tile-wide={tileWide} class:hz-stage-official={stageOfficial}
+  <li class="hz-sess {tile && stage ? stageClass(stage) : ''}" class:hz-tile={tile} class:hz-tile-wide={tileWide} class:hz-tile-subject={tileSubject} class:hz-stage-official={stageOfficial}
     class:hz-sess-renaming={tile && renamingSession === session.id && !archived && !stage}
     class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}
@@ -1008,7 +1009,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               {#if tile}{@render stageAge(session)}{/if}
             {/if}
           </span>
-          {#if tileWide}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
+          {#if tileSubject}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
           {#if session.openspec && !stage && !tile}<span class="hz-sess-agent">{@render stageTag(scopeId, session, !tile)}</span>{/if}
         </span>
       </button>
@@ -1059,7 +1060,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
             <QueuedMark count={session.queued ?? 0} />
           </span>
-          {#if tileWide}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
+          {#if tileSubject}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
           {#if session.openspec && !stage && !tile}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
             <span class="hz-sess-agent">
@@ -1775,18 +1776,18 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
      menu, which carries New session — and drops cost, the +, the unread badge and the state marks. Measured: the full row
      needs ~260px and the name starts to be cut below ~210; 215 hides the signals just before that, and the row's tooltip
      still says what they said (see rowNews). The list is the container, so the rail's own width decides, not the window's. */
-  .hz-scope-list { container-type: inline-size; gap: 4px; padding: 2px 0; }
-  @container (max-width: 215px) {
+  .hz-scope-list { container-type: inline-size; container-name: hz-scope; gap: 4px; padding: 2px 0; }
+  @container hz-scope (max-width: 215px) {
     .hz-scope-cost, .hz-scope-new, .hz-unread-badge, .hz-scope-marks { display: none; }
   }
   /* A narrow rail stacks the change's tiles instead of squeezing two tiny squares, and drops the change line's hint. */
-  @container (max-width: 230px) {
+  @container hz-scope (max-width: 230px) {
     .hz-group-list.hz-tiles { grid-template-columns: minmax(0, 1fr); }
     .hz-group.hz-change-card .hz-group-hint { display: none; }
   }
   /* The bulk bar drops its text labels (Archive, Delete, Cancel) before it wraps; each button keeps its tooltip. */
   :global(.hz-bulk-icon) { display: none; }
-  @container (max-width: 300px) {
+  @container hz-scope (max-width: 300px) {
     .hz-bulk-label { display: none; }
     :global(.hz-bulk-icon) { display: inline-block; }
     .hz-bulk-archive, .hz-bulk-delete { padding: 2px 6px; }
@@ -1843,14 +1844,20 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
   /* Inside a change the sessions are square two-column tiles: one accent line, the stage glyph in its ink, the caps
-     stage name and the age; a session with a subject spans both columns so the subject reads whole. */
-  .hz-group-list.hz-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 4px; padding: 6px; align-items: stretch; }
+     stage name and the age. A session with a subject stays in the two-column grid while its half tile has room for
+     the stage tag, age and a readable subject: at a grid content width of 246px (rail width 280px) the tile is
+     121px, its body 99px, and "Local Env · frontend" at 10.08px is 95px; below that the subject tile spans both
+     columns. A tile with no stage (an ordinary session) always spans both columns. */
+  .hz-group-list.hz-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 4px; padding: 6px; align-items: stretch; container-type: inline-size; container-name: hz-tiles; }
   .hz-group-list.hz-tiles > .hz-sess-draft,
   .hz-group-list.hz-tiles > .hz-sess-archived,
   .hz-group-list.hz-tiles > .hz-sess-archived-row,
   .hz-group-list.hz-tiles > .hz-card-item,
   .hz-group-list.hz-tiles > .hz-group-empty { grid-column: 1 / -1; }
   .hz-group-list.hz-tiles > .hz-sess.hz-tile-wide { grid-column: 1 / -1; }
+  @container hz-tiles (max-width: 245px) {
+    .hz-group-list.hz-tiles > .hz-sess.hz-tile-subject { grid-column: 1 / -1; }
+  }
   .hz-group-list.hz-tiles > .hz-sess { margin-left: 0; }
   .hz-sess.hz-tile { display: flex; align-items: stretch; gap: 0; min-width: 0; min-height: 28px; border: 1px solid var(--border); border-left: 2px solid color-mix(in srgb, var(--stage, var(--border-strong)) 45%, transparent); background: var(--surface-sunken); }
   .hz-sess.hz-tile:hover { background: color-mix(in srgb, var(--text-bright) 6%, var(--surface-sunken)); }
@@ -2027,7 +2034,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
   /* A narrow rail stacks the change's tiles (one full-width tile per session) and tightens the ribbon and tile labels
      so nothing is clipped: optional hints and values give way first. */
-  @container (max-width: 230px) {
+  @container hz-scope (max-width: 230px) {
     .hz-group-list.hz-tiles { grid-template-columns: minmax(0, 1fr); }
     .hz-group.hz-change-card .hz-group-hint { display: none; }
     .hz-rib-label { font-size: .58em; letter-spacing: 0; }
