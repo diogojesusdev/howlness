@@ -51,7 +51,7 @@ Do not skip to editing: most UI rework in this repo came from code written befor
 
 ## 4. Report
 
-Follow `AGENTS.md`'s report shape. In the bullets, name the pattern you copied. Attach or reference the final
+Follow `AGENTS.md`'s report shape. Name the pattern you copied in the technical details. Attach or reference the final
 screenshots (default and narrow) so the user reviews a picture, not a guess. If the user corrects something that
 `docs/UX.md` does not cover, add the rule there in the same change.
 

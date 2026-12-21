@@ -358,13 +358,27 @@ const MAX_ASK_QUESTIONS = 4;
 /** How many secrets one ask_user_secret call may ask for at once. */
 const MAX_ASK_SECRETS = 5;
 
+/**
+ * The question's context with its technical details folded under it, as the collapsed block the question card draws.
+ * The fence is longer than any run of tildes inside, so the details can hold code blocks of their own.
+ */
+function askContext(context: unknown, details: unknown): string | undefined {
+  const plain = typeof context === 'string' ? context.trim() : '';
+  const technical = typeof details === 'string' ? details.trim() : '';
+  if (!technical) return plain || undefined;
+  const longest = Math.max(2, ...(technical.match(/~+/g) ?? []).map((run) => run.length));
+  const fence = '~'.repeat(longest + 1);
+  const block = `${fence}howl-details\ntitle: Technical details\n---\n${technical}\n${fence}`;
+  return plain ? `${plain}\n\n${block}` : block;
+}
+
 /** One question of a call, from the batch `questions` or from the lone `question` a single call asks. */
 function askQuestion(raw: any): AskUserQuestion | null {
   const question = typeof raw?.question === 'string' ? raw.question.trim() : '';
   if (!question) return null;
   return {
     question,
-    context: typeof raw.context === 'string' && raw.context.trim() ? raw.context : undefined,
+    context: askContext(raw.context, raw.details),
     choices: Array.isArray(raw.choices) ? raw.choices.map(String) : [],
     allowFreeform: raw.allow_freeform !== false,
     ...(raw.multiple === true && Array.isArray(raw.choices) && raw.choices.length > 1 ? { multiple: true } : {}),
@@ -403,6 +417,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         + 'Ask one focused question per call, or up to 4 questions in one batch when they belong together: the user answers '
         + 'a batch one by one and submits it, and all the answers arrive together as the tool result. Put the recommended '
         + 'choice first, and never write the question as a chat message instead of calling this tool. '
+        + 'Write it for someone who has not followed your work and may not know the code: a plain question, short choices that '
+        + 'each say what happens if picked, and the technical background only in details, which the card shows collapsed. '
         + 'Set multiple: true on a question whose choices can apply together (the user ticks any number and may add a note).'
         + (host.askParent
           ? ` This session was started by "${oneLine(host.askParent.title, 60)}" (${host.askParent.id}): pass ask: "parent" for a decision about how to carry out that work (which file, branch, preset or approach), and "user" (the default) for what only the user can decide (the product, a risk, their own preference). The user can answer either; when that session cannot answer now, the question goes to the user.`
@@ -423,9 +439,10 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           items: {
             type: 'object',
             properties: {
-              question: { type: 'string', description: 'One sentence question.' },
-              context: { type: 'string', description: 'A few short lines of context the user needs to decide.' },
-              choices: { type: 'array', items: { type: 'string' }, description: 'Optional choices, recommended first.' },
+              question: { type: 'string', description: 'One plain sentence, answerable without knowing the code.' },
+              context: { type: 'string', description: 'One or two plain sentences the user needs to decide; leave it out when the question is clear without it.' },
+              details: { type: 'string', description: 'Optional technical background (files, functions, commits, causes), in markdown. Shown collapsed.' },
+              choices: { type: 'array', items: { type: 'string' }, description: 'Optional choices, recommended first: short, in plain words, each saying what happens if picked.' },
               allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead.' },
               multiple: { type: 'boolean', description: 'Set true when several choices can apply at once: the user ticks any number of them.' },
             },
@@ -434,6 +451,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         },
         question: { type: 'string', description: 'A single question, a batch of one; use questions to ask several together.' },
         context: { type: 'string', description: 'Context for a single question; each entry of questions takes its own.' },
+        details: { type: 'string', description: 'Technical background for a single question, shown collapsed; each entry of questions takes its own.' },
         choices: { type: 'array', items: { type: 'string' }, description: 'Choices for a single question; each entry of questions takes its own.' },
         allow_freeform: { type: 'boolean', description: 'Whether the user may type an answer instead, for a single question.' },
         multiple: { type: 'boolean', description: 'For a single question: true when several choices can apply at once.' },

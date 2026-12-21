@@ -478,7 +478,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   the same thing in its prompt and the tool result.
 - **A list of versions is grouped by what they version.** Reviews, runs and the like are one block per repo, newest
   first; a newer one replaces the older, which stay readable but struck through and dimmed.
-- **Show the work honestly.** The final reply stays visible; folding is for steps, never for the answer. When
+- **Show the work honestly.** The final reply stays visible; folding is for steps, never for the answer. The one part
+  of a reply that starts folded is its "Technical details" block (ADR-0026), and a failure, unfinished work or a choice
+  made for the user is never only in there. A question card folds its technical background the same way. When
   something failed, say why in one sentence, in the row where it failed. A reply the model writes again after
   bookkeeping calls (the next-step check, plan updates) keeps one answer row with the latest wording instead of printing
   a second answer; other distinct replies in the same turn stay visible.

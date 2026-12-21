@@ -55,7 +55,7 @@ const SHIPPED: Shipped[] = [
     triggers: [{ on: 'before-agent-output' }],
     actions: [],
     runAs: 'self-check',
-    prompt: 'Before you finish: if you changed files, did you build and test what you changed? If not, do it now. Then write your final answer in full, as if for the first time, and say plainly what you did not verify. Do not answer this note on its own ("done", "fixed the wording above"): the user reads your last message and must get the complete answer from it.',
+    prompt: 'Before you finish: if you changed files, did you build and test what you changed? If not, do it now. Then write your final answer in full, as if for the first time, and say plainly if the main result is not verified (minor gaps go in the technical details). Do not answer this note on its own ("done", "fixed the wording above"): the user reads your last message and must get the complete answer from it.',
   },
   {
     id: 'answer-matches-the-spec',

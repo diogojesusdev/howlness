@@ -106,6 +106,20 @@ describe('harnessSections', () => {
     }
   });
 
+  it('tells both backends to write plainly, fold the technical details and never fold a failure or a choice', () => {
+    for (const backend of ['pi', 'copilot'] as const) {
+      const text = harnessSections({ backend }).join('\n');
+      expect(text).toContain('comes back to this one cold');
+      expect(text).toContain('titled "Technical details"');
+      expect(text).toContain('Never hide those last two in the details');
+      expect(text).toContain('the main result is untested');
+      expect(text).toContain('without knowing the code');
+      // The older rules that pulled every check and citation into the reply.
+      expect(text).not.toContain('Say what you checked');
+      expect(text).not.toContain('Report what you verified');
+    }
+  });
+
   it('tells both backends that the last message must stand alone', () => {
     for (const backend of ['pi', 'copilot'] as const) {
       const text = harnessSections({ backend }).join('\n');

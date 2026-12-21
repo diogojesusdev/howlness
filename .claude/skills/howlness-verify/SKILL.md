@@ -13,4 +13,4 @@ Use this before you tell the user a change works. `AGENTS.md` is the source of t
 4. Anything that renders is **not verified** until you looked at it in the running app. Use `ui_open`, `ui_snapshot`, `ui_act` and `ui_assert`, then read `ui_logs` before claiming it works. A unit test says nothing about a button that does nothing.
 5. Do not run `git push` to `main` and do not force-push. Landing goes through `node scripts/worktree.mjs land <slug>`.
 
-Close with three lines: what changed, what you ran, and what you did not verify. A half-tested claim costs more than an honest gap.
+Report in the shape of `AGENTS.md` rule 8: what you ran and minor unchecked items go in the technical details; an untested main result is said up front. A half-tested claim costs more than an honest gap.

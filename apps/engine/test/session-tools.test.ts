@@ -64,6 +64,24 @@ describe('session tools', () => {
     expect(findTool(createCustomTools(makeHost()), 'ask_user').executionMode).toBe('sequential');
   });
 
+  it('folds a question\'s technical details into its context as a collapsed block', async () => {
+    const asked: Array<string | undefined> = [];
+    const host: ToolHost = { ...makeHost(), askUser: async (input) => { asked.push(...input.questions.map((item) => item.context)); return { text: 'ok', images: [] }; } };
+    const ask = findTool(createCustomTools(host), 'ask_user');
+    await ask.execute('c1', { questions: [
+      { question: 'A?', context: 'Plain.', details: 'In `a.ts`:\n~~~~\ncode\n~~~~' },
+      { question: 'B?', details: 'Only details' },
+      { question: 'C?', context: 'Only context' },
+      { question: 'D?', details: '  ' },
+    ] });
+    expect(asked).toEqual([
+      'Plain.\n\n~~~~~howl-details\ntitle: Technical details\n---\nIn `a.ts`:\n~~~~\ncode\n~~~~\n~~~~~',
+      '~~~howl-details\ntitle: Technical details\n---\nOnly details\n~~~',
+      'Only context',
+      undefined,
+    ]);
+  });
+
   it('runs ask_user_secret alone and hands the names and descriptions to the host, capping the batch at five', async () => {
     const asked: Array<{ entries: Array<{ name: string; description: string }> }> = [];
     const host: ToolHost = {

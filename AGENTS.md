@@ -11,7 +11,7 @@ milestones and the history behind them; the living decisions are the ADRs in `do
    `npm run verify` first; run only the checks your change needs while you work.
 3. **Always land your work on `main` when you finish.** Use `node scripts/worktree.mjs land <slug>` — never by
    hand. A session that changed files is not done until it has landed; work left on a branch does not count.
-4. **Say what you did not verify.** A half-tested claim costs more than an honest gap.
+4. **Say what you did not verify** (section 8 says where). A half-tested claim costs more than an honest gap.
 5. **The Electron desktop window is the product.** The browser dev server is for parallel sessions and tests; a
    feature that only works in the browser is not done. Check the desktop window for anything touching the shell,
    clipboard, drag-and-drop, file pickers, notifications or other native integration.
@@ -33,14 +33,20 @@ milestones and the history behind them; the living decisions are the ADRs in `do
    fourth. Remove a worktree when you are done with it (`worktree.mjs remove <slug>`).
    **Stop your dev server** (`npm run dev:fake`) as soon as your UI check is done; an idle one still costs CPU that
    every landing needs.
-8. **Report briefly, in a fixed shape.** Your final message on howlness work is short and has three parts, in this order:
+8. **Report briefly, in plain words, in a fixed shape** (ADR-0026). The user runs several sessions and comes back to yours
+   cold. Your final message on howlness work has these parts, in this order:
    - **First line:** `LANDED` or `NOT LANDED` (use the `land-status` result, not your intent). For `NOT LANDED`, add the
-     reason after a dash.
-   - **Then bullets:** what was implemented, one short line each. Only what changed, not how you got there.
-   - **Last paragraph:** any issues found along the way: what you did not verify, failures, flakes, things you
-     noticed but left alone, and anything the user must do. Write "None." if there were none.
+     reason after a dash, in plain words.
+   - **What changed for the user:** one to three short sentences or bullets, in terms of what they see or can do. Files
+     may be named when it helps; exact functions, variables and commit ids only when the user has to act on them.
+   - **What needs the user,** only when there is something: a decision, a step they must take, a failure, unfinished work,
+     or a choice you made for them. Say here that something was not checked only when the main result is untested or
+     the user has to check it.
+   - **A collapsed "Technical details" block** (`howl-details`; in another harness, a short last section with that title),
+     only when there is something to keep: causes, checks run, minor unchecked items, flakes, ADRs added or superseded,
+     things you noticed but left alone.
 
-   No preamble, no recap of the request, no tables or headings. Anything not needed to understand the outcome stays out.
+   No preamble and no recap of the request.
 
 9. **Never block on the work you handed over.** A session running a landing, a push, a build, a review or any other long
    run reports back as a message: start or message it with `notify_me`, or `watch_session` it, end your turn, and act on
@@ -338,5 +344,5 @@ section is the detail behind rule 10; every session is expected to follow it wit
   the date and the sources (PLAN entry ids, docs, commits — never an invented reason or date). Add it to the
   `docs/adr/README.md` index (its area's table) in the same commit. To change an Accepted decision, write a new ADR
   that says what it supersedes and mark the old one `Superseded by ADR-NNNN`; never rewrite its why or date.
-- ADRs are docs: a docs-only landing runs no checks and does not trigger a release. In the fixed-shape final
-  report, name any ADR you added or superseded (one short line in the bullets).
+- ADRs are docs: a docs-only landing runs no checks and does not trigger a release. In the final
+  report, name any ADR you added or superseded in the technical details.

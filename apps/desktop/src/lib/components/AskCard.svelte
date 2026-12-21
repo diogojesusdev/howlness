@@ -16,6 +16,7 @@ import AttachmentChips from './AttachmentChips.svelte';
 import PromptText from './PromptText.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
+import RichMessage from './rich/RichMessage.svelte';
 import Pickers from './Pickers.svelte';
 import SecretsButton from './SecretsButton.svelte';
 import SecretWarning from './SecretWarning.svelte';
@@ -371,7 +372,7 @@ async function dismiss() {
       {/if}
       {#if showQuestion}
         <div class="hl-ask-settled-question">
-          {#if current.context}<div class="hl-ask-context"><Markdown text={current.context} /></div>{/if}
+          {#if current.context}<div class="hl-ask-context"><RichMessage text={current.context} {sessionId} /></div>{/if}
           {#if content.body}<div class="hl-ask-context"><Markdown text={content.body} /></div>{/if}
           <div class="hl-ask-q"><Markdown text={content.ask} /></div>
           {#if current.choices.length > 0}
@@ -412,7 +413,8 @@ async function dismiss() {
           <div class="hl-ask-context">It asked <strong>{current.askedOf.title}</strong>, which can answer it; you can answer it here too.</div>
         {/if}
         {#if current.context}
-          <div class="hl-ask-context"><Markdown text={current.context} /></div>
+          <!-- Keyed by question: details opened on one question of a batch start collapsed on the next. -->
+          {#key current.id}<div class="hl-ask-context"><RichMessage text={current.context} {sessionId} /></div>{/key}
         {/if}
         {#if content.body}
           <div class="hl-ask-context"><Markdown text={content.body} /></div>

@@ -302,6 +302,23 @@ test('ticks several choices, rewords one inline, adds a note, and sends them tog
   await expect(card).toContainText('Keep it short');
 });
 
+test('a question shows its technical details collapsed, and each question of a batch starts collapsed', async ({ page }) => {
+  await openScope(page);
+  const questions = [
+    { question: 'How much should I clean up?', context: 'Some old work was never merged.', details: 'See branch-one.', choices: ['Only the finished work; nothing is lost', 'Everything; unmerged work is lost'] },
+    { question: 'When should I do it?', details: 'See branch-two.', choices: ['Now', 'Later'] },
+  ];
+  await startSession(page, `[call ask_user ${JSON.stringify({ questions })}]`);
+  const card = page.locator('.hl-ask');
+  await expect(card).toContainText('Some old work was never merged.', { timeout: 30_000 });
+  await expect(card.getByText('See branch-one.')).toBeHidden();
+  await card.getByText('Technical details').click();
+  await expect(card.getByText('See branch-one.')).toBeVisible();
+  await card.getByRole('button', { name: 'Next' }).click();
+  await expect(card.getByText('Technical details')).toBeVisible();
+  await expect(card.getByText('See branch-two.')).toBeHidden();
+});
+
 test('folds a question to its header, keeps the draft, and opens it again', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[ask] Which approach should I take?');
