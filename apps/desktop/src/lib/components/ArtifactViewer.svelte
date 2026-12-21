@@ -340,23 +340,23 @@ function openInTab(): void {
       {:else}
         {#if artifact.kind === 'html' && detail && !detail.binary}
           {#if !source}
-            <IconButton icon="rotate-cw" label="Reload this HTML canvas" onclick={() => (frameReloadNonce += 1)} />
+            <IconButton quiet icon="rotate-cw" label="Reload this HTML canvas" onclick={() => (frameReloadNonce += 1)} />
           {/if}
-          <IconButton icon={source ? 'eye' : 'code'} label={source ? 'Show the canvas' : 'Show the HTML source'} pressed={source} onclick={() => (source = !source)} class={` ${source ? 'active' : ''}`} />
+          <IconButton quiet icon={source ? 'eye' : 'code'} label={source ? 'Show the canvas' : 'Show the HTML source'} pressed={source} active={source} onclick={() => (source = !source)} />
         {/if}
         {#if canEdit(detail) && detail?.artifact.id === artifact.id}
-          <IconButton icon="pencil" label="Edit the text" onclick={startEditing} />
+          <IconButton quiet icon="pencil" label="Edit the text" onclick={startEditing} />
         {/if}
-        <IconButton icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'}
+        <IconButton quiet icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'}
           onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote} />
         {#if isText}
-          <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy the text'} disabled={!detail?.content} onclick={copy} />
+          <IconButton quiet icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy the text'} disabled={!detail?.content} onclick={copy} />
         {/if}
-        <IconButton icon="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
+        <IconButton quiet icon="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
         {#if compact}
-          <IconButton icon="maximize-2" label="Open in the repo's Artifacts tab" onclick={openInTab} />
+          <IconButton quiet icon="maximize-2" label="Open in the repo's Artifacts tab" onclick={openInTab} />
         {/if}
-        <IconButton icon="trash" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
+        <IconButton quiet icon="trash" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
       {/if}
     </div>
   </div>

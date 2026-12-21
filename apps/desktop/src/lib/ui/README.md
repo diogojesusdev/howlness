@@ -34,7 +34,7 @@ Utility actions (open in Explorer / VS Code / GitHub, copy, refresh, close, dele
 ```
 
 ## CollapseToggle
-Props: `side` (`left` \| `right`: the edge the panel hugs), `collapsed`, `label` (lower-case panel name: builds "Collapse the …" / "Expand the …"), `variant` (`button` in the open panel's header \| `title` the panel's name in that header, a button too \| `strip` the collapsed panel as a vertical tab \| `row` the collapsed panel as a horizontal row), `title` (visible text), `onToggle(next)`; strip, row and title take children for a count or dot.
+Props: `side` (`left` \| `right`: the edge the panel hugs), `collapsed`, `label` (lower-case panel name: builds "Collapse the …" / "Expand the …"), `variant` (`button` in the open panel's header \| `title` the panel's name in that header, a button too \| `strip` the collapsed panel as a vertical tab \| `row` the collapsed panel as a horizontal row), `quiet` (no outline at rest on the `button` variant, for side-panel chrome), `title` (visible text), `onToggle(next)`; strip, row and title take children for a count or dot.
 The arrow **and the title** collapse the panel, and a collapsed strip or row is clickable along its whole length: never make only a small icon the target.
 ```svelte
 {#if collapsed}

@@ -159,7 +159,7 @@ function seenNow(artifact: RepoArtifact): void {
 </script>
 
 {#snippet maximize()}
-  <IconButton icon="maximize-2" label="Open the workspace's Artifacts tab (all of its artifacts)" onclick={() => (store.scopeView = 'repoArtifacts')} />
+  <IconButton quiet icon="maximize-2" label="Open the workspace's Artifacts tab (all of its artifacts)" onclick={() => (store.scopeView = 'repoArtifacts')} />
 {/snippet}
 <!-- Collapsed, one strip says what the whole panel has for the user: what needs an answer, and what is new. -->
 {#snippet edge()}

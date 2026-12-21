@@ -117,7 +117,7 @@ function keydown(event: KeyboardEvent): void {
         {/if}
         <span class="tp-grow"></span>
         {@render current.actions?.()}
-        <CollapseToggle side="right" collapsed={false} label={toggleLabel} onToggle={(next) => onToggle(!next)} />
+        <CollapseToggle quiet side="right" collapsed={false} label={toggleLabel} onToggle={(next) => onToggle(!next)} />
       </header>
       <div class="tp-body">
         {#each tabs as tab (tab.id)}

@@ -20,6 +20,7 @@ let {
   collapsed,
   label,
   variant = 'button',
+  quiet = false,
   title,
   onToggle,
   children,
@@ -29,6 +30,8 @@ let {
   /** Name of the panel, lower case: "repos and folders panel". Builds "Collapse the …" / "Expand the …". */
   label: string;
   variant?: 'button' | 'strip' | 'title' | 'row';
+  /** No outline at rest on the `button` variant (side-panel chrome); hover and focus bring the box back. */
+  quiet?: boolean;
   /** Visible text of the strip, row or title ("Workspaces"); also the title of the tab. Defaults to the label. */
   title?: string;
   onToggle: (collapsed: boolean) => void;
@@ -57,7 +60,7 @@ const icon = $derived(`panel-${side}-${collapsed ? 'open' : 'close'}` as const);
     {@render children?.()}
   </button>
 {:else}
-  <button type="button" class="ws-btn-tiny ws-btn-icon hl-collapse-btn" title={action} aria-label={action} aria-expanded={!collapsed}
+  <button type="button" class="ws-btn-tiny ws-btn-icon hl-collapse-btn" class:ws-btn-quiet={quiet} title={action} aria-label={action} aria-expanded={!collapsed}
     data-side={side} onclick={() => onToggle(!collapsed)}>
     <Icon name={icon} size={15} />
   </button>
