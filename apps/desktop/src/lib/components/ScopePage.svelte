@@ -549,7 +549,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     {:else if tab === 'retro' && scope?.openspec}
       <Lazy load={screens.retro} props={{ scopeId: scope.id }} />
     {:else if tab === 'validate' && scope?.openspec}
-      <Lazy load={screens.validate} props={{ scopeId: scope.id }} />
+      <Lazy load={screens.validate} props={{ scopeId: scope.id, change: sourceChangeLabel }} />
     {:else if tab === 'terminal' && store.terminalAvailable}
       <Lazy load={screens.terminal} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'repoArtifacts'}

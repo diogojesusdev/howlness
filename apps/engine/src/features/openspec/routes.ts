@@ -293,8 +293,14 @@ export function registerRoutes(server: ApiServer, deps: RouteDeps): void {
     .post(`${BASE}/validate`, async ({ params, body }) => {
       const { root } = rootOf(params.id!);
       const input = (body && typeof body === 'object' ? body : {}) as { change?: unknown };
-      const change = typeof input.change === 'string' && input.change.trim() ? input.change.trim() : null;
-      return deps.cli.validate(root, change);
+      const asked = typeof input.change === 'string' && input.change.trim() ? input.change.trim() : null;
+      if (asked === null) return deps.cli.validate(root, null);
+      // Resolve the change as the workspace names it: an active change by id, an archived one by its plain name or its
+      // dated folder id. The CLI validates it under its plain name, so the report names the change the user picked and
+      // an unknown name is refused instead of being validated as an empty change.
+      const entry = findChange(root, asked);
+      if (!entry) throw new HttpError(404, `no change named "${asked}" in this workspace`);
+      return deps.cli.validate(root, entry.name);
     })
     .post(`${BASE}/doctor`, async ({ params }) => {
       const { root } = rootOf(params.id!);

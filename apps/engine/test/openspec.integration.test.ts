@@ -144,6 +144,22 @@ describe('OpenSpec (engine)', () => {
     }
   }, 60_000);
 
+  it('validates one picked change, active or archived, and refuses an unknown name', async () => {
+    const base = `/api/scopes/${storeScope.id}/openspec/validate`;
+    const active = await harness.api<ValidationReport>('POST', base, { change: 'harden-auth' });
+    if (!active.cli.found) return;
+    expect(active).toMatchObject({ change: 'harden-auth', error: null });
+    expect(active.items.map((item) => item.id)).toEqual(['harden-auth']);
+    // An archived change validates by its dated folder id or its plain name, and the report names the plain change.
+    const dated = await harness.api<ValidationReport>('POST', base, { change: '2026-11-30-add-profile-photo' });
+    expect(dated).toMatchObject({ change: 'add-profile-photo', error: null });
+    expect(dated.items.map((item) => item.id)).toEqual(['add-profile-photo']);
+    const plain = await harness.api<ValidationReport>('POST', base, { change: 'add-profile-photo' });
+    expect(plain).toMatchObject({ change: 'add-profile-photo', error: null });
+    expect(plain.items.map((item) => item.id)).toEqual(['add-profile-photo']);
+    await expect(harness.api('POST', base, { change: 'no-such-change' })).rejects.toThrow(/404/);
+  }, 60_000);
+
   it('has no OpenSpec routes for a plain folder', async () => {
     expect(await status('GET', `/api/scopes/${plainScope.id}/openspec`)).toBe(404);
     expect(await status('POST', `/api/scopes/${plainScope.id}/openspec/validate`, {})).toBe(404);

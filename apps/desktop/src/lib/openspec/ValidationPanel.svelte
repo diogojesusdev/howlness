@@ -4,11 +4,16 @@ import type { OpenSpecDoctorReport, ValidationReport } from '@howlness/protocol'
 import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import CliHint from './CliHint.svelte';
+import { validationHeading } from './validateTarget';
 
 /** `openspec validate --json` results (and `doctor`), or how to install the CLI. */
 let {
   report,
   running,
+  change = null,
+  placeholder = 'All changes and specs',
+  hint = null,
+  runDisabled = false,
   doctor = null,
   doctoring = false,
   onRun,
@@ -17,6 +22,14 @@ let {
 }: {
   report: ValidationReport | null;
   running: boolean;
+  /** The change being validated (its plain name), shown as the heading until the report names it. */
+  change?: string | null;
+  /** The heading when there is neither a report nor a picked change. */
+  placeholder?: string;
+  /** Shown in place of a report when there is nothing to validate (no change picked). */
+  hint?: string | null;
+  /** Keeps Run again disabled while there is nothing to validate. */
+  runDisabled?: boolean;
   doctor?: OpenSpecDoctorReport | null;
   doctoring?: boolean;
   onRun: () => void;
@@ -24,6 +37,7 @@ let {
   onOpenChange?: (id: string) => void;
 } = $props();
 
+const heading = $derived(validationHeading(report, change, placeholder));
 const failed = $derived(report?.items.filter((item) => !item.valid) ?? []);
 const passed = $derived(report?.items.filter((item) => item.valid) ?? []);
 </script>
@@ -31,7 +45,7 @@ const passed = $derived(report?.items.filter((item) => item.valid) ?? []);
 <div class="os-validate">
   <header class="os-detail-head">
     <div class="os-detail-title">
-      <h3>{report?.change ? report.change : 'All changes and specs'}</h3>
+      <h3>{heading}</h3>
       {#if report && !report.error}
         <span class={`hl-chip ${report.ok ? 'ok' : 'err'}`}>{report.ok ? 'valid' : `${report.totals.failed} failed`}</span>
       {/if}
@@ -42,7 +56,7 @@ const passed = $derived(report?.items.filter((item) => item.valid) ?? []);
           {#if doctoring}<Spinner size={11} />{:else}<Icon name="activity" size={12} />{/if}Health
         </Button>
       {/if}
-      <Button onclick={onRun} disabled={running}>
+      <Button onclick={onRun} disabled={running || runDisabled}>
         {#if running}<Spinner size={11} />{:else}<Icon name="rotate-cw" size={12} />{/if}Run again
       </Button>
     </span>
@@ -82,6 +96,8 @@ const passed = $derived(report?.items.filter((item) => item.valid) ?? []);
         {/if}
       </article>
     {/each}
+  {:else if hint}
+    <p class="ws-faint small">{hint}</p>
   {/if}
 
   {#if doctor}

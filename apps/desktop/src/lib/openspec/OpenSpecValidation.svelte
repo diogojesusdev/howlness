@@ -7,16 +7,20 @@ import { store } from '../store.svelte';
 import { api } from '../api';
 import ValidationPanel from './ValidationPanel.svelte';
 import OpenSpecVersionPanel from './OpenSpecVersionPanel.svelte';
+import { validationTarget } from './validateTarget';
 import './openspec.css';
 
 /**
  * Runs `openspec validate` and `openspec doctor` for an OpenSpec workspace, since validation belongs to a folder's
- * files. The workspace's "OpenSpec Validate" tab passes `scopeId`: it validates that workspace, with no picker.
- * Without it the panel offers the OpenSpec workspaces to pick from and validates the first one as soon as one is
- * picked in the select.
+ * files. The workspace's "OpenSpec Validate" tab passes `scopeId` and the picked `change`: it validates only that
+ * change (active or archived), and with no change picked it shows a hint instead of a report. Without `scopeId` the
+ * panel offers the OpenSpec workspaces to pick from and validates the whole workspace as soon as one is picked.
  */
 
-let { scopeId = null }: { scopeId?: string | null } = $props();
+let { scopeId = null, change = null }: { scopeId?: string | null; change?: string | null } = $props();
+/** The picked change the workspace tab last validated; undefined before the first run. */
+let validatedChange = $state<string | null | undefined>(undefined);
+const validateTarget = $derived(validationTarget(change));
 
 const workspaces = $derived((store.app?.scopes ?? []).filter((scope) => scope.openspec));
 let selected = $state('');
@@ -39,6 +43,7 @@ $effect(() => {
   if (!list.some((scope) => scope.id === selected)) selected = list[0]!.id;
 });
 
+// The workspace itself changed (or none is targeted): forget the report and the health read.
 $effect(() => {
   const id = target;
   if (!id) {
@@ -48,10 +53,36 @@ $effect(() => {
     doctor = null;
     validating = false;
     doctoring = false;
+    validatedChange = undefined;
     return;
   }
   validation = null;
   doctor = null;
+  validatedChange = undefined;
+});
+
+// The workspace tab validates only the picked change, active or archived: picking another validates it again, and
+// with no change picked there is nothing to validate (no report; Run again waits for a pick).
+$effect(() => {
+  if (!scopeId) return;
+  const id = target;
+  const picked = validateTarget.change;
+  if (!id || validatedChange === picked) return;
+  validatedChange = picked;
+  validation = null;
+  if (!picked) {
+    runSeq += 1;
+    validating = false;
+    return;
+  }
+  void validate(id, picked);
+});
+
+// The standalone panel validates every change and spec of its picked workspace.
+$effect(() => {
+  if (scopeId) return;
+  const id = target;
+  if (!id) return;
   void validate(id, null);
 });
 
@@ -87,14 +118,18 @@ async function health(scope: string): Promise<void> {
 {#if scopeId}
   <div class="os-tab-page">
     <h3 class="os-tab-title">Validate</h3>
-    <p class="ws-faint small os-tab-note">Runs <code>openspec validate</code> for this workspace: every change and spec it holds, with the issues it found. Health runs <code>openspec doctor</code>.</p>
+    <p class="ws-faint small os-tab-note">Runs <code>openspec validate</code> for the change picked for this workspace (active or archived), with the issues it found. Health runs <code>openspec doctor</code>.</p>
     <OpenSpecVersionPanel {scopeId} />
     <ValidationPanel
       report={validation}
       running={validating}
+      change={validateTarget.change}
+      placeholder="No change picked"
+      hint={validateTarget.hint}
+      runDisabled={!validateTarget.canRun}
       {doctor}
       {doctoring}
-      onRun={() => void validate(target ?? '', validation?.change ?? null)}
+      onRun={() => { if (validateTarget.change) void validate(target ?? '', validateTarget.change); }}
       onDoctor={() => void health(target ?? '')}
     />
   </div>

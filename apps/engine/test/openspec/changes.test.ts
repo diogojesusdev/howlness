@@ -6,6 +6,7 @@ import {
   changeIdFrom,
   cleanArtifactPath,
   etagOf,
+  findChange,
   globToRegExp,
   listChanges,
   listSpecs,
@@ -35,6 +36,21 @@ const status = async (promise: Promise<unknown>): Promise<number | undefined> =>
     return (error as { status?: number }).status;
   }
 };
+
+describe('findChange', () => {
+  it('resolves an active change by its id, and an archived one by its plain name or dated folder id', () => {
+    expect(findChange(STORE, 'harden-auth')).toMatchObject({ id: 'harden-auth', name: 'harden-auth', archived: false });
+    expect(findChange(STORE, 'add-profile-photo')).toMatchObject({ id: '2026-11-30-add-profile-photo', name: 'add-profile-photo', archived: true });
+    expect(findChange(STORE, '2026-11-30-add-profile-photo')).toMatchObject({ id: '2026-11-30-add-profile-photo', name: 'add-profile-photo', archived: true });
+  });
+
+  it('has no change for an unknown name, a path or nothing', () => {
+    expect(findChange(STORE, 'no-such-change')).toBeNull();
+    expect(findChange(STORE, 'archive/2026-11-30-add-profile-photo')).toBeNull();
+    expect(findChange(STORE, 'archive')).toBeNull();
+    expect(findChange(STORE, null)).toBeNull();
+  });
+});
 
 describe('cleanArtifactPath', () => {
   it('keeps paths inside openspec/ with forward slashes', () => {

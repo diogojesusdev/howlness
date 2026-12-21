@@ -103,6 +103,10 @@ describe('OpenSpecCli', () => {
     const one = await cli.validate('C:\\store', 'harden-auth');
     expect(one).toMatchObject({ ok: false, change: 'harden-auth', totals: { failed: 1 }, error: null });
     expect(calls.at(-1)).toMatchObject({ command: 'C:\\os\\openspec.exe', args: ['validate', 'harden-auth', '--type', 'change', '--json', '--no-interactive'], options: { cwd: 'C:\\store' } });
+    // An archived change is validated by its plain name, with the same arguments as an active one.
+    const archived = await cli.validate('C:\\store', 'add-profile-photo');
+    expect(archived.change).toBe('add-profile-photo');
+    expect(calls.at(-1)).toMatchObject({ command: 'C:\\os\\openspec.exe', args: ['validate', 'add-profile-photo', '--type', 'change', '--json', '--no-interactive'], options: { cwd: 'C:\\store' } });
     const all = await cli.validate('C:\\store');
     expect(all.items).toHaveLength(4);
     expect((await cli.validate('C:\\store', 'bad & name')).error).toMatch(/Invalid change/);
