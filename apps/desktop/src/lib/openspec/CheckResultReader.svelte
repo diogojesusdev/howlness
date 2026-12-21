@@ -380,7 +380,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 <style>
   .crr-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(12, 10, 9, .62); display: flex; align-items: center; justify-content: center; padding: 24px; }
-  .crr-panel { display: flex; flex-direction: column; gap: 8px; width: min(980px, 100%); max-height: 100%; padding: 10px 12px 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow-pop); }
+  .crr-panel { display: flex; flex-direction: column; gap: 8px; width: min(980px, 100%); height: var(--modal-viewer-h); max-height: 100%; padding: 10px 12px 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow-pop); }
   .crr-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
   .crr-head h3 { margin: 0; font-size: 13px; font-weight: 700; flex: none; }
   .crr-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); padding-left: 10px; border-left: 1px solid var(--border-strong); }

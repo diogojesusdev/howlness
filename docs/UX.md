@@ -226,10 +226,13 @@ the thing being read get emphasis.
   overlay carries a quiet two-part switch (Runbook | env.json) beside its subtitle, shows the chosen file in the same
   editable body with its own Save and its own unsaved state, and keeps the other file's draft while you look, asking
   once on close if either is unsaved. Never a second dialog for the sibling file.
-- **An overlay scrolls its document, never the modal.** A modal (a runbook, a log, an artifact) is a fixed frame: its
-  head and the file's own head (path, unsaved mark, Save) stay put, and the document inside is the one scroller — the
-  code area for a text file, the rendered surface for Markdown. A wheel anywhere over the overlay, including the
-  header, padding or gutter, scrolls that document; the frame itself never scrolls and nested scrollers never chain.
+- **An overlay scrolls its document, never the modal.** A document viewer or editor (a runbook, a log, an artifact, a
+  resource, the PR comments, Clarify questions or a check result) is a fixed frame about 80% of the window height
+  (`--modal-viewer-h`): its head and the file's own head (path, unsaved mark, Save) stay put, and the document inside
+  is the one scroller — the code area for a text file, the rendered surface for Markdown. A wheel anywhere over the
+  overlay, including the header, padding or gutter, scrolls that document; the frame itself never scrolls and nested
+  scrollers never chain. Small confirmations, pickers and forms stay content-sized instead of opening an empty tall
+  frame.
 - **A log opens over the chat, never instead of it.** Reading a history — a change's Clarify questions and
   answers, a pull request's comments — is a modal over the page (centred, its own header with the copy and close
   actions, the list scrolling inside), so the session the question came from stays behind it and is still there

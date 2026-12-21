@@ -8,8 +8,19 @@ import { describe, expect, it } from 'vitest';
  */
 describe('runbook overlay scrolling', () => {
   const css = readFileSync(new URL('./openspec.css', import.meta.url), 'utf8');
+  const tokens = readFileSync(new URL('../theme/tokens.css', import.meta.url), 'utf8');
   const overlay = readFileSync(new URL('./TextOverlay.svelte', import.meta.url), 'utf8');
   const rule = (selector: string) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+
+  it('opens the viewer at the shared document height and fills the frame with its body', () => {
+    expect(tokens).toMatch(/--modal-viewer-h:\s*min\(80vh,\s*calc\(100vh - 60px\)\)/);
+    const modal = rule('.hl-modal.os-artifact-overlay');
+    expect(modal).toContain('height: var(--modal-viewer-h)');
+    expect(modal).toContain('max-height: none');
+    const body = rule('.os-artifact-overlay > .hl-modal-body');
+    expect(body).toContain('flex: 1 1 0');
+    expect(body).toContain('min-height: 0');
+  });
 
   it('keeps the artifact overlay a bounded flex column that never scrolls', () => {
     const modal = rule('.hl-modal.os-artifact-overlay');

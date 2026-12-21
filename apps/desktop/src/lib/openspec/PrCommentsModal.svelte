@@ -170,8 +170,8 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
 </div>
 
 <style>
-  .pcm { width: min(760px, 94vw); max-height: 86vh; display: flex; flex-direction: column; }
-  .pcm-body { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+  .pcm { width: min(760px, 94vw); height: var(--modal-viewer-h); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+  .pcm-body { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1 1 0; min-height: 0; }
   .pcm-h { margin: 0 0 6px; font-size: 12.5px; display: flex; align-items: baseline; gap: 6px; }
   .pcm-sticky { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; padding: 6px 0; background: var(--bg); border-bottom: 1px solid var(--border); align-items: center; }
   .pcm-all, .pcm-pick, .pcm-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

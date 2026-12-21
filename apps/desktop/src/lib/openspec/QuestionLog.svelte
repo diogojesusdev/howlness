@@ -57,8 +57,8 @@ async function copy() {
 </div>
 
 <style>
-  .qa-modal { display: flex; flex-direction: column; min-height: 0; }
-  .qa-modal .hl-modal-body { overflow-y: auto; }
+  .qa-modal { height: var(--modal-viewer-h); max-height: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .qa-modal .hl-modal-body { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .qa-modal .ws-qa-list { max-height: none; overflow: visible; }
   /* Long answers get the whole width here, wrapped, not cut to one line as in the progress column. */
   .qa-modal .ws-qa-q, .qa-modal .ws-qa-answer { white-space: pre-wrap; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }

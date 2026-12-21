@@ -60,8 +60,9 @@ const noun = $derived(target?.kind === 'mcp' ? 'MCP server' : target?.kind === '
 {/if}
 
 <style>
+  .res-viewer { height: var(--modal-viewer-h); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
   .res-title { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .res-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+  .res-body { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
   .res-body :global(pre) { overflow-x: auto; white-space: pre-wrap; }
   .res-path { font-family: var(--mono); word-break: break-all; }
 </style>

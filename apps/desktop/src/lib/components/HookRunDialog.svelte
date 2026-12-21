@@ -184,8 +184,8 @@ function openHook(): void {
 </div>
 
 <style>
-  .hr-dialog { width: min(720px, 100%); min-width: 0; max-height: 86vh; display: flex; flex-direction: column; overflow: hidden; }
-  .hr-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; }
+  .hr-dialog { width: min(720px, 100%); min-width: 0; height: var(--modal-viewer-h); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
+  .hr-body { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; }
   .hr-dialog :global(.hl-modal-head) { display: flex; justify-content: space-between; align-items: center; align-self: stretch; gap: 8px; }
   .hr-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   .hr-outcome { display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); }
