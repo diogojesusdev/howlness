@@ -91,6 +91,42 @@ export function nextStepsHint(steps: NextStepItem[]): string {
   return groups.size === 1 && steps.every((step) => !!step.group) ? 'pick one' : 'one per group';
 }
 
+/** The "new session" effect of a Next Steps step. */
+export type NextSessionEffect = Extract<NextEffect, { type: 'session' }>;
+
+export interface NextSessionStart {
+  payload: { prompt: string; title: string; model?: string; presetId?: string; worktree?: true };
+  options: { inheritPicks: false; launchedBy: string | null };
+}
+
+/**
+ * What a Next Steps "new session" step asks the store to start: launched by the session that proposed the step, and
+ * inheriting none of the viewed session's picks (so a Workspace Master's step never makes a workspace-master preset
+ * session): the step's own preset and model, or the engine's defaults, nothing more.
+ */
+export function nextSessionStart(effect: NextSessionEffect, stepLabel: string, launchedBy: string | null): NextSessionStart {
+  return {
+    payload: {
+      prompt: effect.prompt,
+      title: effect.title ?? stepLabel,
+      ...(effect.model ? { model: effect.model } : {}),
+      ...(effect.preset ? { presetId: effect.preset } : {}),
+      ...(effect.worktree ? { worktree: true } : {}),
+    },
+    options: { inheritPicks: false, launchedBy },
+  };
+}
+
+/** Runs one Next Steps "new session" effect through the store, launched by the session showing the steps. */
+export async function startNextSession(
+  host: { sessionId: string | null; createSession: (payload: NextSessionStart['payload'], options: NextSessionStart['options']) => Promise<void> },
+  effect: NextSessionEffect,
+  stepLabel: string,
+): Promise<void> {
+  const { payload, options } = nextSessionStart(effect, stepLabel, host.sessionId);
+  await host.createSession(payload, options);
+}
+
 export interface SelectionPlan {
   /** One prompt for this session: the message-style steps in order (a single one is sent as it is), or null. */
   message: string | null;

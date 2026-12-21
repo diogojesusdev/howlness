@@ -703,8 +703,19 @@ async function main(): Promise<void> {
         sessionId?: string;
         /** The OpenSpec change this session belongs to (a UI action of that change starts it), its stage and the run's subject. */
         openspec?: { change?: string; stage?: string | null; subject?: string | null } | null;
+        /** The session that proposed this one (a Next Steps button): it nests under that session as its launcher. */
+        launchedBy?: unknown;
       }>(body);
       if (!input.prompt?.trim()) throw new HttpError(400, 'the first message is required');
+      let launchedBy: string | null = null;
+      if (input.launchedBy !== undefined && input.launchedBy !== null) {
+        if (typeof input.launchedBy !== 'string' || !input.launchedBy.trim()) throw new HttpError(400, 'launchedBy must be the id of a session');
+        launchedBy = input.launchedBy.trim();
+        if (launchedBy === input.sessionId) throw new HttpError(400, 'launchedBy cannot be the new session itself');
+        const launcher = sessions.record(launchedBy);
+        if (!launcher) throw new HttpError(400, `launchedBy: no session ${launchedBy}`);
+        if (launcher.scopeId !== scope.id) throw new HttpError(400, 'launchedBy must be a session of the same workspace');
+      }
       // 'orchestrator' is the Workspace Master's old name: an older caller asking for it gets the same refusal.
       if (input.kind === 'workspace-master' || String(input.kind) === 'orchestrator') throw new HttpError(400, 'the Workspace Master is opened with POST /api/scopes/:id/workspace-master: a workspace has exactly one');
       if (input.cwd && !fs.existsSync(input.cwd)) throw new HttpError(400, 'that folder does not exist');
@@ -715,6 +726,7 @@ async function main(): Promise<void> {
         kind: input.kind === 'temporary' ? 'temporary' : 'work',
         prompt: input.prompt,
         ...(input.sessionId ? { id: input.sessionId } : {}),
+        ...(launchedBy ? { launchedBy } : {}),
         presetId: input.presetId,
         model: input.model,
         thinking: input.thinking,

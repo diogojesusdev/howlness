@@ -1447,6 +1447,24 @@ describe('engine and chat flows (mock provider)', () => {
     expect(child.launchedBy).toBe(workspaceMaster.id);
   }, 90_000);
 
+  it('starts a session launched by another session through the scopes sessions route, and refuses a bad launcher', async () => {
+    const scope = await createScope('route-launched-by');
+    const workspaceMaster = await createWorkspaceMaster('wait for the next step', scope);
+    const summary = await harness.api<{ id: string; kind: string; presetId?: string; launchedBy?: string | null }>(
+      'POST', `/api/scopes/${scope}/sessions`, { prompt: 'Do the next step', launchedBy: workspaceMaster.id });
+    expect(summary).toMatchObject({ kind: 'work', launchedBy: workspaceMaster.id });
+    // Without a presetId the engine starts a worker on its default preset, never the launcher's Workspace Master one.
+    expect(summary.presetId).not.toBe('workspace-master');
+    const user = await waitForItem(harness, summary.id, (item) => item.kind === 'user');
+    expect(user).toMatchObject({ from: 'workspace-master', text: 'Do the next step' });
+    // The launcher must be an existing session of this workspace, and cannot be the new session itself.
+    await expect(harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt: 'x', launchedBy: 'no-such-session' })).rejects.toThrow(/400.*no session/);
+    const otherMaster = await createWorkspaceMaster('wait', await createScope('route-launched-by-other'));
+    await expect(harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt: 'x', launchedBy: otherMaster.id })).rejects.toThrow(/400.*same workspace/);
+    await expect(harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt: 'x', sessionId: '11111111-1111-4111-8111-111111111111', launchedBy: '11111111-1111-4111-8111-111111111111' })).rejects.toThrow(/400.*itself/);
+    await expect(harness.api('POST', `/api/scopes/${scope}/sessions`, { prompt: 'x', launchedBy: 7 })).rejects.toThrow(/400.*session/);
+  }, 90_000);
+
   it('keeps a session attached to the Workspace Master that launched it after it is stopped and resumed', async () => {
     type Summary = { id: string; state: string; launchedBy?: string | null; messagedBy?: string | null; parentId?: string | null; archivedAt?: string | null; kind: string };
     const workspaceMaster = await createWorkspaceMaster('[orch] start the work', await createScope('workspace-master-stop-keeps'));

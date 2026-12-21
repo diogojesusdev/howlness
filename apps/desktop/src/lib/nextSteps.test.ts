@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NextStepItem } from '@howlness/protocol';
-import { nextStepsHint, planSelection, planStep, stepScope, toggleStepSelection } from './nextSteps';
+import { nextSessionStart, nextStepsHint, planSelection, planStep, startNextSession, stepScope, toggleStepSelection } from './nextSteps';
 
 describe('toggleStepSelection', () => {
   const steps: NextStepItem[] = [
@@ -29,6 +29,29 @@ describe('toggleStepSelection', () => {
 
   it('deselects a step when it is clicked again', () => {
     expect([...toggleStepSelection(steps, new Set(['Full rewrite']), 'Full rewrite')]).toEqual([]);
+  });
+});
+
+describe('a Next Steps session step', () => {
+  it('starts the session launched by the proposing session, inheriting none of its picks', async () => {
+    const calls: Array<{ payload: unknown; options: unknown }> = [];
+    const host = { sessionId: 'wm-1', createSession: async (payload: unknown, options: unknown) => { calls.push({ payload, options }); } };
+    await startNextSession(host, { type: 'session', prompt: 'Redesign the rail', title: 'Rail redesign', worktree: true }, 'Rail Redesign C');
+    expect(calls).toEqual([{
+      payload: { prompt: 'Redesign the rail', title: 'Rail redesign', worktree: true },
+      options: { inheritPicks: false, launchedBy: 'wm-1' },
+    }]);
+  });
+
+  it('names the session after the step when it has no title, and passes only what the step itself asks for', () => {
+    expect(nextSessionStart({ type: 'session', prompt: 'do it' }, 'Do it', 'master-1')).toEqual({
+      payload: { prompt: 'do it', title: 'Do it' },
+      options: { inheritPicks: false, launchedBy: 'master-1' },
+    });
+    expect(nextSessionStart({ type: 'session', prompt: 'do it', preset: 'explorer', model: 'mock-alt' }, 'X', null)).toEqual({
+      payload: { prompt: 'do it', title: 'X', model: 'mock-alt', presetId: 'explorer' },
+      options: { inheritPicks: false, launchedBy: null },
+    });
   });
 });
 

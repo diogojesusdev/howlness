@@ -1,5 +1,6 @@
 import { setClearedAt } from './clearedView.svelte';
 import { picksFromSession } from './picks';
+import { sessionCreateBody, type SessionCreatePayload } from './sessionCreate';
 import { withBack, type SessionBack } from './sessionBack';
 import type {
   AddressedStatus,
@@ -1927,53 +1928,34 @@ class Store {
     return session;
   }
 
-  async createSession(payload: {
-    prompt: string;
-    title?: string;
-    presetId?: string | null;
-    model?: string | null;
-    thinking?: string | null;
-    worktree?: boolean;
-    kind?: 'session' | 'temporary';
-    attachments?: AttachmentRef[];
-    skills?: string[];
-    quotes?: string[];
-  }): Promise<void> {
+  /**
+   * Starts a session with its first prompt. A composer session inherits the picks of the session it was composed
+   * beside (the default); `inheritPicks: false` starts from the step's own or the engine's defaults, and `launchedBy`
+   * records the session that proposed it (the Next Steps session step).
+   */
+  async createSession(payload: SessionCreatePayload, options: { inheritPicks?: boolean; launchedBy?: string | null } = {}): Promise<void> {
     if (!this.scopeId) throw new Error('No workspace selected.');
     const scopeId = this.scopeId;
     const since = this.navEpoch;
+    const inheritPicks = options.inheritPicks !== false;
     // A pending stage draft is sent as that stage, not as a plain session: the engine build and its tags apply.
-    if (this.stageDraft && this.stageDraft.scopeId === scopeId && payload.prompt) {
+    if (inheritPicks && this.stageDraft && this.stageDraft.scopeId === scopeId && payload.prompt) {
       const started = await this.startStageDraft(payload.prompt);
       if (started) return;
     }
-    const model = payload.model ?? this.picks.model;
-    // The saved default model is an OpenRouter ref; never send it to the Copilot backend.
-    const backendModel = this.backend === 'copilot' && model && !model.startsWith('copilot/') ? null : model;
     const quotes = payload.quotes?.length ? await this.expandQuotes(payload.quotes) : payload.quotes;
     const sessionId = newSessionId();
-    if (this.draft) this.draft = { ...this.draft, sessionId };
+    if (inheritPicks && this.draft) this.draft = { ...this.draft, sessionId };
     let session: SessionSummary;
     try {
-      session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, {
-        ...payload,
-        quotes,
-        sessionId,
-        presetId: payload.presetId ?? this.picks.presetId,
-        model: backendModel,
-        thinking: payload.thinking ?? this.picks.thinking,
-        ...(this.backend === 'copilot'
-          ? { contextTier: this.picks.contextTier }
-          : { contextLimit: this.picks.contextLimit }),
-        mode: this.picks.mode,
-        skills: payload.skills ?? (this.picks.skills.length ? this.picks.skills : undefined),
-        approvals: this.picks.approvals,
-        ...(this.draftChange ? { openspec: this.draftChange } : {}),
-        ...(this.draftMcp?.length ? { mcp: this.draftMcp } : {}),
-      });
+      session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, sessionCreateBody({
+        payload, picks: this.picks, backend: this.backend, quotes, sessionId,
+        draftChange: inheritPicks ? this.draftChange : null, draftMcp: inheritPicks ? this.draftMcp : null,
+        inheritPicks, launchedBy: options.launchedBy ?? null,
+      }));
     } catch (error) {
       // No session was created: the draft stays a plain "New session" row so it can be sent again.
-      if (this.draft?.sessionId === sessionId) this.draft = { scopeId: this.draft.scopeId };
+      if (inheritPicks && this.draft?.sessionId === sessionId) this.draft = { scopeId: this.draft.scopeId };
       throw error;
     }
     this.upsertSession(session);
@@ -1982,9 +1964,11 @@ class Store {
     await this.refreshState();
     // The draft the message was typed in is done with either way; the new session is only opened if the user stayed put.
     if (since === this.navEpoch) {
-      this.draftChange = null;
-      this.draftMcp = null;
-      this.draft = null;
+      if (inheritPicks) {
+        this.draftChange = null;
+        this.draftMcp = null;
+        this.draft = null;
+      }
       await this.selectSession(session.id, since);
     }
   }

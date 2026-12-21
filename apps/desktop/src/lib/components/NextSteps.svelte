@@ -5,7 +5,7 @@ import LineRow from '../ui/LineRow.svelte';
 import { CAPABILITY_SECTION, type NextEffect, type NextStepItem } from '@howlness/protocol';
 import { api } from '../api';
 import { applyCapability } from '../capabilityApply';
-import { nextStepsTitle, planSelection, planStep, stepScope, toggleStepSelection } from '../nextSteps';
+import { nextStepsTitle, planSelection, planStep, startNextSession, stepScope, toggleStepSelection } from '../nextSteps';
 import { openInternal } from '../openInternal';
 import { fetchChange, fetchRepos, openStageDraft, saveManualDeploy, startNext } from '../openspec/openspec.svelte';
 import { clusterLink, fetchEnv } from '../openspec/envApi';
@@ -55,13 +55,7 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       await store.sendMessage(effect.text, []);
       return;
     case 'session':
-      await store.createSession({
-        prompt: effect.prompt,
-        title: effect.title ?? step.label,
-        ...(effect.model ? { model: effect.model } : {}),
-        ...(effect.preset ? { presetId: effect.preset } : {}),
-        ...(effect.worktree ? { worktree: true } : {}),
-      });
+      await startNextSession(store, effect, step.label);
       return;
     case 'stage':
       // A stage prompt is edited before it starts: the composer holds it, nothing is created yet.
