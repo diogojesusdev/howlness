@@ -33,6 +33,7 @@ import { screens } from '../screens';
 import { sourceChangeId, sourceColumns, sourceWarnings } from '../sourceControl';
 import { terminals } from '../terminals.svelte';
 import { overflowView, readTabsExpanded, writeTabsExpanded, type OverflowTab } from '../tabOverflow';
+import { scopeRepoWeb } from '../scopeRepo';
 import type { IconName } from '../icons';
 
 let git = $state<ScopeGitRepo[] | null>(null);
@@ -90,6 +91,8 @@ const overview = $derived.by(() => {
   const first = git.find((item) => !item.sessionId) ?? git[0] ?? null;
   return { repos: git.length, first };
 });
+/** The workspace's repository page: a repo scope's own repo, or a folder's GitHub-style `origin` from the git read. */
+const repoWeb = $derived(scopeRepoWeb(scope, overview?.first ?? null));
 
 /** The checkout the open session works in (its own worktree), shown nested under the folder's branch. */
 const sessionTree = $derived.by(() => {
@@ -441,8 +444,8 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         {/if}
         <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
         <IconButton quiet size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
-        {#if scope?.kind === 'repo' && scope.host && scope.repo}
-          <IconButton quiet size="md" icon="external-link" label={`Open ${scope.host}/${scope.repo} on the web`} onclick={() => openExternal(`https://${scope.host}/${scope.repo}`)} />
+        {#if repoWeb}
+          <IconButton quiet size="md" icon="github" label={repoWeb.label} onclick={() => openExternal(repoWeb.url)} />
         {/if}
       </span>
     </span>

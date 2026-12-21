@@ -28,7 +28,7 @@ Props: `variant` (`default` \| `primary` \| `ghost` \| `danger` \| `send` \| `sa
 
 ## IconButton
 Props: `icon`, **`label`** (required), `size` (`sm` 26px \| `md` 30px), `href`/`download` (renders a link), `disabled`, `busy` (spinner), `active`, `pressed`, `expanded`, `bare` (no box at rest, for an action revealed with its row), `quiet` (outline only on hover/focus, any size), `onclick`.
-Utility actions (open in Explorer / VS Code / GitHub, copy, refresh, close, delete) are icon-only with the tooltip saying what they do. Use the shared icons `open-explorer`, `open-vscode`, `external-link`.
+Utility actions (open in Explorer / VS Code / GitHub, copy, refresh, close, delete) are icon-only with the tooltip saying what they do. Use the shared icons `open-explorer`, `open-vscode`, `github` (a repository or pull request on GitHub) and `external-link` (any other page on the web).
 ```svelte
 <IconButton icon="open-vscode" label="Open the folder in VS Code" busy={opening === 'vscode'} onclick={openVscode} />
 ```

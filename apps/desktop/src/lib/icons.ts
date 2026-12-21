@@ -188,7 +188,7 @@ export const ICONS = {
   'git-pull-request-draft': GitPullRequestDraft,
   /** GitHub Copilot (importing its workspaces). */
   copilot: CopilotMark,
-  /** Open something on GitHub (the pull request of a repo). */
+  /** Open a repository or pull request on GitHub. */
   github: GithubMark,
   /** The Jira issue of a thing (a change named after its key). */
   jira: JiraMark,
