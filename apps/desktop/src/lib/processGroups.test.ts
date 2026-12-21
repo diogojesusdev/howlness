@@ -5,6 +5,8 @@ import { focusView, groupTimeline, leadLine, isGroupFolded, processHeader, proce
 
 const ANSWER = 'Yes — as the record, ADRs are the right fit for howlness. But the record alone will not prevent bad prompts from undoing decisions; what prevents it is what howlness already works: a rule at the start of work to check the decisions, and the habit of writing one when a decision is made.';
 const TYPO = ANSWER.replace('what prevents it is', 'what prevents it si');
+const RESTATED = 'Yes — as a record, ADRs suit howlness well. But the record alone will not stop bad prompts from undoing decisions; what stops it is what howlness already does: a rule when work starts to check decisions, and the habit of writing one whenever a decision is made.';
+const DIFFERENT = 'Yes — as the record, ADRs are useful, but they are not enough on their own. What prevents bad prompts from undoing decisions is the review before landing and the habit of checking the ADR index whenever a new decision is made.';
 
 let counter = 0;
 const id = () => `i${(counter += 1)}`;
@@ -55,6 +57,10 @@ describe('splitTurn', () => {
     const split = splitTurn([user(), tool(), first, book, think(), again]);
     expect([...split.repeated]).toEqual([again.id]);
     expect(split.latest.get(first.id)).toBe(ANSWER);
+    const restated = say(RESTATED);
+    const rewritten = splitTurn([user(), tool(), first, book, think(), restated]);
+    expect([...rewritten.repeated]).toEqual([restated.id]);
+    expect(rewritten.latest.get(first.id)).toBe(RESTATED);
     expect(splitTurn([user(), tool(), say(ANSWER), book, say('Want me to go on?')]).repeated.size).toBe(0);
     expect(splitTurn([user(), tool(), say(ANSWER), tool(), say(ANSWER)]).repeated.size).toBe(0);
   });
@@ -151,16 +157,18 @@ describe('liftedProse', () => {
 });
 
 describe('repeatsReply', () => {
-  it('treats the same text, or a close rewrite with a fixed typo, as a repeat', () => {
+  it('treats the same text, a close rewrite, or a restated full answer as a repeat', () => {
     expect(repeatsReply(ANSWER, ANSWER)).toBe(true);
     expect(repeatsReply(TYPO, ANSWER)).toBe(true);
+    expect(repeatsReply(ANSWER, RESTATED)).toBe(true);
     expect(repeatsReply('Done.', 'Done.')).toBe(true);
   });
 
-  it('does not treat a short recap, a new answer or a two-word change as a repeat', () => {
+  it('does not treat a short recap, a new answer, a different answer or a two-word change as a repeat', () => {
     expect(repeatsReply(ANSWER, 'Want me to set up the first few?')).toBe(false);
     expect(repeatsReply(ANSWER, 'Done!')).toBe(false);
     expect(repeatsReply('Done.', 'Done!')).toBe(false);
+    expect(repeatsReply(ANSWER, DIFFERENT)).toBe(false);
     expect(repeatsReply(ANSWER, 'ADRs in howlness: a README index, a decision log, and a check that runs before each landing.')).toBe(false);
   });
 });
@@ -175,6 +183,16 @@ describe('groupTimeline', () => {
     const answers = entries.filter((entry) => entry.kind === 'item' && entry.item.kind === 'assistant');
     expect(answers.map((entry) => (entry.kind === 'item' && entry.item.kind === 'assistant' ? entry.item.text : ''))).toEqual([ANSWER]);
     expect(answers[0]).toMatchObject({ answer: { label: true }, item: { id: first.id } });
+  });
+
+  it('draws a reworded restatement of the answer once, with the latest wording', () => {
+    const book: TimelineItem = { kind: 'tool', id: id(), at, callId: id(), name: 'suggest_next_steps', title: 'suggest_next_steps' };
+    const first = say(ANSWER);
+    const again = say(RESTATED);
+    const entries = groupTimeline([user(), tool(), first, think(), book, again]);
+    const answers = entries.filter((entry) => entry.kind === 'item' && entry.item.kind === 'assistant');
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toMatchObject({ answer: { label: true }, item: { id: first.id, text: RESTATED } });
   });
 
   it('shows next steps after the answer, and not before the turn has ended', () => {

@@ -44,9 +44,10 @@ const isBookkeeping = (name: string) =>
 
 /**
  * Whether the second reply repeats the first: the same text, or a close rewrite of it (a fixed typo, a reworded
- * sentence). A model that wrote its answer and called suggest_next_steps sometimes writes the whole answer again
- * after the tool returns; a short recap or a new answer shares far fewer words. The engine keeps one row for the same
- * repeat when it can (`repeatsReply` in apps/engine/src/sessions.ts); this also folds transcripts written before it.
+ * sentence, a restated full answer). A model that wrote its answer and called suggest_next_steps sometimes writes the
+ * whole answer again after the tool returns; a short recap or a new answer shares far fewer words. The engine keeps one
+ * row for the same repeat when it can (`repeatsReply` in apps/engine/src/sessions.ts); this also folds transcripts
+ * written before it.
  */
 export function repeatsReply(previous: string, next: string): boolean {
   const a = previous.trim();
@@ -61,7 +62,7 @@ export function repeatsReply(previous: string, next: string): boolean {
   for (const word of left) if (right.has(word)) shared += 1;
   const overlap = shared / Math.max(left.size, right.size);
   const length = Math.min(a.length, b.length) / Math.max(a.length, b.length);
-  return overlap >= 0.85 && length >= 0.8;
+  return overlap >= 0.75 && length >= 0.8;
 }
 
 const NONE_LATEST: ReadonlyMap<string, string> = new Map();

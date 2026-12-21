@@ -409,7 +409,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   if (wantsNext) {
     sendToolCall(send, 'suggest_next_steps', {
       steps: [
-        { label: 'Run the tests', prompt: 'Run the tests and report the failures', kind: 'here' },
+        { label: 'Run the tests', action: { kind: 'send_prompt', prompt: 'Run the tests and report the failures' } },
         { label: 'Run verify', action: { kind: 'run_check', check: 'verify' } },
         { label: 'Commit and push', action: { kind: 'commit_and_push' } },
       ],

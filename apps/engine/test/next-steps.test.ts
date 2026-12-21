@@ -28,12 +28,16 @@ describe('next-step action registry', () => {
     };
     expect(error({ kind: 'rm_rf' })).toContain('unknown action kind');
     expect(error({ kind: 'send_prompt' })).toContain('"prompt" is required');
+    expect(error({ kind: 'send_prompt', prompt_raw: 'x' })).toContain('accepted fields for send_prompt: prompt (required)');
+    expect(error({ kind: 'send_prompt', prompt_raw: 'x' })).toContain('unexpected fields: prompt_raw');
     expect(error({ kind: 'run_check', check: 'rm -rf /' })).toContain('must be one of');
+    expect(error({ kind: 'open_pr', draft: 'yes' })).toContain('accepted fields for open_pr: title, draft');
     expect(error({ kind: 'open_pr', draft: 'yes' })).toContain('true or false');
     expect(error({ kind: 'open_url', url: 'file:///etc/passwd' })).toContain('http or https');
     expect(error({ kind: 'open_url', url: 'javascript:alert(1)' })).toContain('http or https');
     expect(error({ kind: 'send_prompt', prompt: 'x'.repeat(5000) })).toContain('longer than');
     expect(error('send_prompt')).toContain('must be an object');
+    expect(error('send_prompt')).toContain('"kind":"send_prompt"');
   });
 
   it('resolves commit, push and PR to prompts for the agent, never to a command', () => {
@@ -54,10 +58,12 @@ describe('next-step action registry', () => {
   });
 
   it('generates a schema that lists every kind and its params', () => {
-    const schema = nextActionJsonSchema() as { properties: Record<string, { enum?: string[] }> };
+    const schema = nextActionJsonSchema() as { description: string; properties: Record<string, { enum?: string[]; description?: string }> };
     // The internal kinds (another tool or the app's own state makes them) are not listed for the model.
     expect(schema.properties.kind!.enum).toEqual(NEXT_ACTION_KINDS.filter((kind) => kind !== 'capability' && kind !== 'openspec_relink_services' && kind !== 'openspec_mark_deployed'));
     for (const name of ['prompt', 'check', 'session_id', 'url', 'stage', 'draft']) expect(schema.properties[name]).toBeTruthy();
+    expect(schema.description).toContain('start_session');
+    expect(schema.properties.prompt!.description).toContain('action.prompt');
   });
 });
 

@@ -67,6 +67,7 @@ export function normalizeNextSteps(
   const list = Array.isArray(raw) ? raw : [];
   list.forEach((entry, index) => {
     const at = `step ${index + 1}`;
+    const where = `steps[${index}]`;
     if (steps.length >= MAX_NEXT_STEPS) {
       errors.push(`${at}: only ${MAX_NEXT_STEPS} steps are shown, the rest was dropped`);
       return;
@@ -79,7 +80,7 @@ export function normalizeNextSteps(
     const candidate = step.action ?? legacyAction(step);
     const parsed = parseNextAction(candidate);
     if (!parsed.ok) {
-      errors.push(`${at}: ${parsed.error}`);
+      errors.push(`${at}: ${parsed.error} (at ${step.action !== undefined ? `${where}.action` : where})`);
       return;
     }
     if (parsed.action.kind === 'capability') {

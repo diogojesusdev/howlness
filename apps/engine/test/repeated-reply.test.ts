@@ -37,6 +37,7 @@ const ANSWER = 'Yes — as the record, ADRs are the right fit for howlness. But 
   + 'prompts from undoing decisions; what prevents it is what howlness already works: a rule at the start of work to '
   + 'check the decisions, and the habit of writing one when a decision is made.';
 const TYPO = ANSWER.replace('what prevents it is', 'what prevents it si');
+const RESTATED = 'Yes — as a record, ADRs suit howlness well. But the record alone will not stop bad prompts from undoing decisions; what stops it is what howlness already does: a rule when work starts to check decisions, and the habit of writing one whenever a decision is made.';
 
 async function rig() {
   const { SessionHost } = await import('../src/sessions.js');
@@ -152,6 +153,19 @@ describe('a reply written twice in one turn', () => {
       r.reply(ANSWER, true);
     });
     expect(r.replies().map((item) => item.text)).toEqual([ANSWER]);
+    expect(r.endings().at(-1)).toMatchObject({ text: '' });
+  }, 30_000);
+
+  it('keeps one answer row with the latest wording when the model restates the answer in different words', async () => {
+    const r = await rig();
+    await r.say('Do ADRs help?', async () => {
+      r.reply(ANSWER, false);
+      await r.nextSteps();
+      r.reply(RESTATED, true);
+    });
+    const replies = r.replies();
+    expect(replies).toHaveLength(1);
+    expect(replies[0]!.text).toBe(RESTATED);
     expect(r.endings().at(-1)).toMatchObject({ text: '' });
   }, 30_000);
 

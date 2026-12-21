@@ -624,8 +624,8 @@ const isBookkeepingTool = (name: string): boolean => BOOKKEEPING_TOOLS.has(ownMc
 
 /**
  * Whether a reply repeats the one already published in this turn: the same text, or a close rewrite of it (a fixed
- * typo, a reworded sentence). Models write their whole answer again after suggest_next_steps returns, while a short
- * recap or a new answer shares far fewer words.
+ * typo, a reworded sentence, a restated full answer). Models write their whole answer again after
+ * suggest_next_steps returns, while a short recap or a new answer shares far fewer words.
  */
 export function repeatsReply(previous: string, next: string): boolean {
   const a = previous.trim();
@@ -640,7 +640,7 @@ export function repeatsReply(previous: string, next: string): boolean {
   for (const word of left) if (right.has(word)) shared += 1;
   const overlap = shared / Math.max(left.size, right.size);
   const length = Math.min(a.length, b.length) / Math.max(a.length, b.length);
-  return overlap >= 0.85 && length >= 0.8;
+  return overlap >= 0.75 && length >= 0.8;
 }
 
 /**

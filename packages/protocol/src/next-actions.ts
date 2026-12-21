@@ -69,14 +69,14 @@ export const NEXT_ACTION_SPECS = {
     label: 'Continue',
     icon: 'arrow-right',
     summary: 'Send a prompt to this session (the generic escape hatch: use a specific action when one fits).',
-    params: { prompt: { type: 'string', required: true, max: PROMPT_MAX, description: 'The full prompt.' } },
+    params: { prompt: { type: 'string', required: true, max: PROMPT_MAX, description: 'The prompt text (required for send_prompt and start_session); put it inside "action" as action.prompt.' } },
   },
   start_session: {
     label: 'Start a session',
     icon: 'plus',
     summary: 'Start a new session in this workspace with a prompt.',
     params: {
-      prompt: { type: 'string', required: true, max: PROMPT_MAX, description: 'The first prompt of the new session.' },
+      prompt: { type: 'string', required: true, max: PROMPT_MAX, description: 'The prompt text (required); put it inside "action" as action.prompt.' },
       title: { type: 'string', max: 80, description: 'Short session name.' },
       model: { type: 'string', max: 120, description: 'Model reference (as list_sessions prints it); default: the user\'s pick.' },
       preset: { type: 'string', max: 60, description: 'Agent preset id.' },
@@ -232,38 +232,46 @@ export function isHttpUrl(value: string): boolean {
  * the model can fix it and call again.
  */
 export function parseNextAction(raw: unknown): NextActionResult {
-  if (!isRecord(raw)) return { ok: false, error: 'an action must be an object with a "kind"' };
+  if (!isRecord(raw)) return { ok: false, error: 'an action must be an object with a "kind" and its parameters, e.g. {"kind":"send_prompt","prompt":"do the work"}' };
   const kind = raw.kind;
   if (typeof kind !== 'string' || !(kind in NEXT_ACTION_SPECS)) {
     return { ok: false, error: `unknown action kind ${JSON.stringify(kind)}; kinds: ${OFFERED_ACTION_KINDS.join(', ')}` };
   }
   const spec: NextActionSpec = NEXT_ACTION_SPECS[kind as NextActionKind];
+  const fail = (message: string): NextActionResult => ({ ok: false, error: `${kind}: ${message} (${actionFields(kind, spec, raw)})` });
   const out: Record<string, unknown> = { kind };
   for (const [name, param] of Object.entries(spec.params)) {
     const value = raw[name];
     const missing = value === undefined || value === null || (typeof value === 'string' && !value.trim());
     if (missing) {
-      if (param.required) return { ok: false, error: `${kind}: "${name}" is required` };
+      if (param.required) return fail(`"${name}" is required`);
       continue;
     }
     if (param.type === 'boolean') {
-      if (typeof value !== 'boolean') return { ok: false, error: `${kind}: "${name}" must be true or false` };
+      if (typeof value !== 'boolean') return fail(`"${name}" must be true or false`);
       out[name] = value;
       continue;
     }
-    if (typeof value !== 'string') return { ok: false, error: `${kind}: "${name}" must be a string` };
+    if (typeof value !== 'string') return fail(`"${name}" must be a string`);
     const text = value.trim();
     if (param.type === 'enum' && !param.values?.includes(text)) {
-      return { ok: false, error: `${kind}: "${name}" must be one of ${param.values?.join(', ')}` };
+      return fail(`"${name}" must be one of ${param.values?.join(', ')}`);
     }
-    if (param.max && text.length > param.max) return { ok: false, error: `${kind}: "${name}" is longer than ${param.max} characters` };
+    if (param.max && text.length > param.max) return fail(`"${name}" is longer than ${param.max} characters`);
     out[name] = text;
   }
-  if (kind === 'open_url' && !isHttpUrl(String(out.url))) return { ok: false, error: 'open_url: "url" must be an http or https URL' };
+  if (kind === 'open_url' && !isHttpUrl(String(out.url))) return fail('"url" must be an http or https URL');
   if (kind === 'capability' && !CAPABILITY_STATES[out.target as CapabilityTarget].includes(String(out.state))) {
-    return { ok: false, error: `capability: "state" for ${String(out.target)} must be one of ${CAPABILITY_STATES[out.target as CapabilityTarget].join(', ')}` };
+    return fail(`"state" for ${String(out.target)} must be one of ${CAPABILITY_STATES[out.target as CapabilityTarget].join(', ')}`);
   }
   return { ok: true, action: out as unknown as NextAction };
+}
+
+/** The fields a kind accepts, and the ones it was given that are not its params, so a model can fix its call. */
+function actionFields(kind: string, spec: NextActionSpec, raw: Record<string, unknown>): string {
+  const accepted = Object.entries(spec.params).map(([name, param]) => (param.required ? `${name} (required)` : name)).join(', ') || '(none)';
+  const unexpected = Object.keys(raw).filter((key) => key !== 'kind' && !(key in spec.params));
+  return `accepted fields for ${kind}: ${accepted}${unexpected.length ? `; unexpected fields: ${unexpected.join(', ')}` : ''}`;
 }
 
 /** What one click does. The UI maps each effect to the call it already has; nothing here executes. */
@@ -371,7 +379,9 @@ export const defaultNextLabel = (action: NextAction): string => {
 
 /** The JSON-schema `action` property of `suggest_next_steps`, generated from the registry so the two never drift. */
 export function nextActionJsonSchema(): Record<string, unknown> {
-  const properties: Record<string, unknown> = { kind: { type: 'string', enum: OFFERED_ACTION_KINDS } };
+  const properties: Record<string, unknown> = {
+    kind: { type: 'string', enum: OFFERED_ACTION_KINDS, description: 'Which action to run; the other fields in this object are its parameters (see the tool description for the fields each kind takes).' },
+  };
   for (const spec of Object.values(NEXT_ACTION_SPECS) as NextActionSpec[]) {
     if (spec.internal) continue;
     for (const [name, param] of Object.entries(spec.params)) {
@@ -381,7 +391,12 @@ export function nextActionJsonSchema(): Record<string, unknown> {
         : { type: 'string', description: param.description, ...(param.values ? { enum: param.values } : {}) };
     }
   }
-  return { type: 'object', properties, required: ['kind'] };
+  return {
+    type: 'object',
+    description: 'Required. The action and its parameters, e.g. {"kind":"start_session","prompt":"Do the work","title":"Work"}. Put the prompt text in "prompt" (required for send_prompt and start_session); the other fields each kind accepts are listed in the tool description.',
+    properties,
+    required: ['kind'],
+  };
 }
 
 /** One line per kind, for the tool description: `kind (param, param?)  summary`. */

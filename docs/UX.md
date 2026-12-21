@@ -409,7 +409,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **A list of versions is grouped by what they version.** Reviews, runs and the like are one block per repo, newest
   first; a newer one replaces the older, which stay readable but struck through and dimmed.
 - **Show the work honestly.** The final reply stays visible; folding is for steps, never for the answer. When
-  something failed, say why in one sentence, in the row where it failed.
+  something failed, say why in one sentence, in the row where it failed. A reply the model writes again after
+  bookkeeping calls (the next-step check, plan updates) keeps one answer row with the latest wording instead of printing
+  a second answer; other distinct replies in the same turn stay visible.
 - **Optimistic and immediate.** A sent prompt appears at once, before the engine confirms it. A click reacts in the
   same frame (pressed state, spinner via `busy`).
 - **A new session's draft row becomes the session, in place.** While a session is being composed the rail's "New

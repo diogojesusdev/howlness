@@ -48,7 +48,7 @@ How it stays safe:
   that check on. They only start stages; the stage prompts and gates are the OpenSpec feature's own.
 - **Readable before clicking.** A row shows the bold label, the muted hint and where it runs (this session, a new session and
   its preset, a change, a link). Dismiss hides the block for that turn only.
-- Steps in the older shape (`prompt` + `kind: here|session|open`) are converted to actions, and old timeline items still render.
+- Steps in the older shape (`prompt` + `kind: here|session|open`) are accepted and converted to actions, and old timeline items still render; the tool schema advertises only the typed `action` shape. A rejected step comes back to the model with the exact path, accepted fields and any unexpected field names.
 - **Pinned steps of an OpenSpec change.** For a session tagged with a change (a stage session or the Change Master), the
   engine puts up to `PINNED_STEPS_MAX` (2) steps that the change's state calls for in front of the model's own, drops the
   model's duplicates and stays within `MAX_NEXT_STEPS`; the model's grouped options are kept whole. The steps come from a

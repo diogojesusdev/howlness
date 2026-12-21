@@ -547,8 +547,9 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       description:
         `Required before your final reply. Offer up to ${MAX_NEXT_STEPS} next steps as buttons when the user has a useful follow-up or choice. Pass {"steps":[]} when there is nothing to offer, or when you will carry out the next step yourself. `
         + 'Calling it again in the same turn replaces the block already shown, so a revised list is the only one the user sees. '
-        + 'Nothing runs until the user clicks. Each step has a short button label, an optional `hint`, and an `action` of one of these kinds '
-        + '(pick the most specific one; send_prompt is the generic fallback):\n'
+        + 'Nothing runs until the user clicks. Each step is an object like {"label":"Run the tests","hint":"Runs the project tests in this session.","action":{"kind":"run_check","check":"test"}}: '
+        + 'put the action kind and all its fields inside the step\'s `action` object, and put any prompt text in `action.prompt` (required for send_prompt and start_session). '
+        + 'An `action` is one of these kinds (pick the most specific one; send_prompt is the generic fallback):\n'
         + describeNextActions()
         + soloNote
         + '\nA `label` must make sense with your reply deleted: never "option A", "1+2", "the second one" or a reference to a numbered part of your message. '
@@ -568,12 +569,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
               hint: { type: 'string', description: `One plain sentence saying what the step will do and where it runs (up to ${NEXT_STEP_HINT_MAX} characters); shown under the label.` },
               group: { type: 'string', description: `Optional: steps that share a group are options the user must choose between, selecting one clears its siblings (up to ${NEXT_STEP_GROUP_MAX} characters).` },
               action: nextActionJsonSchema(),
-              // Older shape, still accepted: a prompt run here / in a new session, or a link.
-              prompt: { type: 'string', description: 'Deprecated: use action.' },
-              kind: { type: 'string', enum: ['session', 'here', 'open'], description: 'Deprecated: use action.' },
-              target: { type: 'string', description: 'Deprecated: use action.' },
             },
-            required: ['label'],
+            required: ['label', 'action'],
           },
         },
       }, ['steps']),

@@ -211,6 +211,28 @@ describe('session tools', () => {
   });
 
   describe('suggest_next_steps', () => {
+    it('advertises only the typed action shape, never the deprecated step fields', () => {
+      const tool = findTool(createCustomTools(makeHost()), 'suggest_next_steps');
+      const items = (tool.parameters as { properties: { steps: { items: { properties: Record<string, { description?: string }>; required: string[] } } } }).properties.steps.items;
+      expect(Object.keys(items.properties).sort()).toEqual(['action', 'group', 'hint', 'label']);
+      expect(items.required).toEqual(['label', 'action']);
+      expect(items.properties.action!.description).toContain('start_session');
+      expect(items.properties.action!.description).toContain('"prompt"');
+      expect(tool.description).toContain('{"label":');
+      expect(tool.description).toContain('action.prompt');
+    });
+
+    it('names the exact path, accepted fields and unexpected fields when a step is invalid', async () => {
+      const tool = findTool(createCustomTools(makeHost()), 'suggest_next_steps');
+      const reply = outputOf(await tool.execute('bad', {
+        steps: [{ label: 'Fix', action: { kind: 'start_session', preset: 'developer', prompt_contents: 'x', prompt_raw: 'y' } }],
+      }));
+      expect(reply).toContain('steps[0].action');
+      expect(reply).toContain('start_session: "prompt" is required');
+      expect(reply).toContain('accepted fields for start_session: prompt (required), title, model, preset, worktree');
+      expect(reply).toContain('unexpected fields: prompt_contents, prompt_raw');
+    });
+
     it('accepts an explicit empty decision but not missing or invalid steps', async () => {
       const decisions: unknown[][] = [];
       const tool = findTool(createCustomTools({ ...makeHost(), suggestNextSteps: (steps) => void decisions.push(steps) }), 'suggest_next_steps');
