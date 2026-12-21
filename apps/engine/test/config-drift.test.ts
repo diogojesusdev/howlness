@@ -6,13 +6,13 @@ const change = (field: ConfigChange['field'], from: string | null, to: string): 
 
 describe('pending settings follow the value, not the touch', () => {
   it('keeps one entry per field, from the value in force to the last pick', () => {
-    const first = mergePending([], [change('mode', 'normal', 'grill')]);
-    const second = mergePending(first, [change('mode', 'grill', 'plan')]);
+    const first = mergePending([], [change('mode', 'normal', 'autopilot')]);
+    const second = mergePending(first, [change('mode', 'autopilot', 'plan')]);
     expect(second).toEqual([change('mode', 'normal', 'plan')]);
   });
 
   it.each([
-    ['mode', 'normal', 'grill'],
+    ['mode', 'normal', 'autopilot'],
     ['approvals', 'safe', 'ask'],
     ['context', 'model maximum', '200,000 tokens'],
     ['effort', 'high', 'low'],
@@ -32,14 +32,14 @@ describe('pending settings follow the value, not the touch', () => {
   });
 
   it('keeps other fields waiting when one reverts', () => {
-    const both = mergePending(mergePending([], [change('mode', 'normal', 'grill')]), [change('approvals', 'safe', 'ask')]);
-    expect(mergePending(both, [change('mode', 'grill', 'normal')])).toEqual([change('approvals', 'safe', 'ask')]);
+    const both = mergePending(mergePending([], [change('mode', 'normal', 'autopilot')]), [change('approvals', 'safe', 'ask')]);
+    expect(mergePending(both, [change('mode', 'autopilot', 'normal')])).toEqual([change('approvals', 'safe', 'ask')]);
   });
 
   it('compares skills as sets and everything else as text', () => {
     expect(sameSetting('skills', null, 'automatic')).toBe(true);
     expect(sameSetting('skills', 'a, b', 'b,a')).toBe(true);
     expect(sameSetting('skills', 'a', 'a, b')).toBe(false);
-    expect(sameSetting('mode', 'normal', 'grill')).toBe(false);
+    expect(sameSetting('mode', 'normal', 'autopilot')).toBe(false);
   });
 });

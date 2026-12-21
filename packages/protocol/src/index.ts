@@ -1825,8 +1825,8 @@ export interface SessionWait {
   since: string;
 }
 export type SessionState = 'idle' | 'running' | 'needs' | 'error' | 'interrupted';
-/** How freely the agent works: autopilot rarely stops, normal is the default, grill questions everything unclear. */
-export type SessionMode = 'autopilot' | 'normal' | 'grill';
+/** How freely the agent works: autopilot rarely stops, normal is the default and questions everything unclear. */
+export type SessionMode = 'autopilot' | 'normal';
 
 export type ContextTier = 'default' | 'long_context';
 /** A context size kept in Settings: a tier on Copilot, a token cap on PI (null is the model's maximum). A missing field is no choice. */

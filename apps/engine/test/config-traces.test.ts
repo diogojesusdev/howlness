@@ -172,18 +172,18 @@ describe('Apply now', () => {
     const created = await host.create({ scope, title: 'apply', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
 
     await host.message(created.record.id, 'Long job.');
-    await host.configure(created.record.id, { mode: 'grill' });
+    await host.configure(created.record.id, { mode: 'autopilot' });
     expect(host.summary(host.record(created.record.id)!).pendingConfig).toEqual(['mode']);
 
     const applied = await host.configure(created.record.id, { applyNow: true });
     expect(applied.pendingConfig).toBeUndefined();
-    expect(applied.mode).toBe('grill');
+    expect(applied.mode).toBe('autopilot');
     expect(applied.state).toBe('running');
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain('Long job.');
     // One trace for the whole apply, and it says why it is there.
     expect(traces(appended)).toEqual([{
-      changes: [{ field: 'mode', from: 'normal', to: 'grill', applied: true }],
+      changes: [{ field: 'mode', from: 'normal', to: 'autopilot', applied: true }],
       reason: 'apply-now',
     }]);
     await host.dispose();

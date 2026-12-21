@@ -2,20 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { modeGuidance, parseSessionMode, unattendedSession } from '../src/session-mode.js';
 
 describe('session modes', () => {
-  it('accepts only the three known modes', () => {
+  it('accepts only the two known modes, and reads a legacy saved grill as normal', () => {
     expect(parseSessionMode('autopilot')).toBe('autopilot');
     expect(parseSessionMode('normal')).toBe('normal');
-    expect(parseSessionMode('grill')).toBe('grill');
-    expect(parseSessionMode('grilla')).toBe('grill'); // legacy saved value
+    expect(parseSessionMode('grill')).toBe('normal'); // legacy saved value
+    expect(parseSessionMode('grilla')).toBe('normal'); // legacy saved value
     expect(parseSessionMode('turbo')).toBeNull();
     expect(parseSessionMode(undefined)).toBeNull();
   });
 
-  it('gives normal mode its own block, which asks only when a choice really matters', () => {
+  it('gives normal mode the adversarial block that asks whenever something is unclear', () => {
     const block = modeGuidance('normal', undefined);
     expect(block).toContain('NORMAL');
-    expect(block).toContain('ask_user');
-    expect(block).toContain('Never ask what you can look up');
+    expect(block).toContain('Be adversarial and careful');
+    expect(block).toContain('call ask_user before going further');
+    expect(block).toContain('one focused question at a time');
     expect(block.split(/\s+/).length).toBeLessThan(150);
     expect(modeGuidance('normal', 'normal')).toBe(block);
   });
@@ -26,15 +27,15 @@ describe('session modes', () => {
   });
 
   it('tells the agent when a session goes back to normal', () => {
-    expect(modeGuidance('normal', 'grill')).toContain('Earlier mode instructions no longer apply');
-    expect(modeGuidance('normal', 'grill')).toContain('NORMAL');
-    expect(modeGuidance('normal', 'grill', false)).toContain('NORMAL');
+    expect(modeGuidance('normal', 'autopilot')).toContain('Earlier mode instructions no longer apply');
+    expect(modeGuidance('normal', 'autopilot')).toContain('NORMAL');
+    expect(modeGuidance('normal', 'autopilot', false)).toContain('NORMAL');
     expect(modeGuidance('normal', 'autopilot', false)).toContain('Earlier mode instructions no longer apply');
   });
 
-  it('leaves autopilot and grill as they were whether or not the session asks', () => {
+  it('leaves autopilot as it was whether or not the session asks', () => {
     expect(modeGuidance('autopilot', undefined, false)).toBe(modeGuidance('autopilot', undefined));
-    expect(modeGuidance('grill', 'normal', false)).toBe(modeGuidance('grill', 'normal'));
+    expect(modeGuidance('autopilot', 'normal', false)).toBe(modeGuidance('autopilot', 'normal'));
   });
 
   it('treats leads, hook runs, reviews, runbooks, sub-agents and OpenSpec stage runs as unattended', () => {
@@ -48,10 +49,10 @@ describe('session modes', () => {
     expect(unattendedSession({ kind: 'work', openspec: { stage: 'apply' } })).toBe(true);
   });
 
-  it('gives autopilot and grill opposite instructions about asking', () => {
+  it('gives autopilot and normal opposite instructions about asking', () => {
     expect(modeGuidance('autopilot', undefined)).toContain('AUTOPILOT');
     expect(modeGuidance('autopilot', undefined)).toContain('truly cannot proceed');
-    expect(modeGuidance('grill', 'normal')).toContain('GRILL');
-    expect(modeGuidance('grill', 'normal')).toContain('call ask_user before going further');
+    expect(modeGuidance('normal', 'autopilot')).toContain('NORMAL');
+    expect(modeGuidance('normal', 'autopilot')).toContain('call ask_user before going further');
   });
 });

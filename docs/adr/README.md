@@ -45,6 +45,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0020](0020-change-master-never-archived.md) | A Change Master session is never archived | Superseded by ADR-0023 | 2026-12-21 |
 | [0023](0023-leads-never-deleted-or-archived.md) | Leads are never deleted or archived; their history can be cleared in place | Accepted | 2026-12-21 |
 | [0024](0024-archived-changes-keep-a-change-master.md) | Archived changes keep a Change Master, even an empty one | Accepted | 2026-12-21 |
+| [0025](0025-merge-grill-into-normal.md) | Two session modes only; normal carries grill's adversarial instructions | Accepted | 2026-12-21 |
 
 ### Security & secrets
 

@@ -934,6 +934,18 @@ export class SessionHost {
           changed = true;
         }
       }
+      // The modes were merged: a session saved in `grill` (or the older `grilla`) keeps its adversarial
+      // instructions, which are now `normal`. The announced mode is migrated too, so it does not read as a change.
+      const mode = parseSessionMode(record.mode);
+      if (mode && record.mode !== mode) {
+        record.mode = mode;
+        changed = true;
+      }
+      const announced = parseSessionMode(record.modeAnnounced);
+      if (announced && record.modeAnnounced !== announced) {
+        record.modeAnnounced = announced;
+        changed = true;
+      }
       const title = typeof record.title === 'string' ? record.title : '';
       if (title === 'Orchestrator') {
         record.title = 'Workspace Master';
@@ -4587,8 +4599,8 @@ export class SessionHost {
     if (forced) parts.push(forced);
     // Composed per turn, so a mode picked mid-session applies from the next message.
     const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
-    // Normal mode's "ask when a choice matters" text names ask_user: only for a session a person is working with and
-    // whose agent has the tool.
+    // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
+    // the tool.
     const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
     const asks = !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
     const guidance = modeGuidance(mode, record.modeAnnounced, asks);
@@ -7171,7 +7183,7 @@ export class SessionHost {
           `Session "${sessionLabel(record)}" (${record.id})`,
           `Scope: ${scopeLabel} · folder ${record.cwd}${record.branch ? ` · branch ${record.branch}` : ''}`,
           `Kind: ${record.kind} · state: ${state}${record.archivedAt ? ' · archived' : ''}`,
-          `Backend: ${record.backend ?? 'openrouter'} · model ${record.model ?? 'default'} · effort ${record.thinking} · mode ${record.mode ?? DEFAULT_SESSION_MODE} · preset ${record.presetId ?? 'default'}`,
+          `Backend: ${record.backend ?? 'openrouter'} · model ${record.model ?? 'default'} · effort ${record.thinking} · mode ${parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE} · preset ${record.presetId ?? 'default'}`,
           record.skills?.length ? `Skills: ${record.skills.join(', ')}` : '',
           record.parentId ? `Sub-agent of ${record.parentId}` : record.launchedBy ? `Started by ${record.launchedBy}` : '',
           meta.queue.length ? `Queued messages: ${meta.queue.length}` : '',
