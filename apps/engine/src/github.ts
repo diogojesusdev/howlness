@@ -689,6 +689,93 @@ export async function postIssueComment({ host, repo, number, body }: { host: str
   }
 }
 
+/** One open pull request found by a Jira key search on a host. */
+export interface JiraPrHit {
+  host: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  draft: boolean;
+}
+
+interface GhSearchIssue {
+  number?: number;
+  title?: string;
+  html_url?: string;
+  state?: string;
+  draft?: boolean;
+  repository_url?: string;
+  pull_request?: { html_url?: string; merged_at?: string | null } | null;
+}
+
+/** Namespaces teams commonly put before a Jira key in a branch name; GitHub's `head:` qualifier only matches a prefix. */
+const JIRA_BRANCH_PREFIXES = ['', 'feature/', 'bugfix/', 'fix/'];
+
+const pullFromHtmlUrl = (value: string): { repo: string; number: number } | null => {
+  const match = /^https?:\/\/[^/]+\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#]|$)/i.exec(value.trim());
+  return match ? { repo: `${match[1]}/${match[2]}`, number: Number(match[3]) } : null;
+};
+
+const pullFromRepositoryUrl = (value: string, number: unknown): { repo: string; number: number } | null => {
+  const match = /\/repos\/([\w.-]+)\/([\w.-]+?)\/?$/.exec(value.trim());
+  const parsed = Number(number);
+  return match && Number.isSafeInteger(parsed) && parsed > 0 ? { repo: `${match[1]}/${match[2]}`, number: parsed } : null;
+};
+
+/**
+ * The open pull requests (ready or draft, never merged or closed) of one GitHub issue-search answer, with the
+ * repository read from the address so the same mapper works on github.com and GitHub Enterprise.
+ */
+export function toJiraPrHits(host: string, payload: { items?: GhSearchIssue[] }): JiraPrHit[] {
+  const hits: JiraPrHit[] = [];
+  for (const item of payload.items ?? []) {
+    if (!item?.pull_request) continue;
+    if ((item.state ?? '').toLowerCase() !== 'open') continue;
+    if (item.pull_request.merged_at) continue;
+    const ref = pullFromHtmlUrl(item.html_url ?? item.pull_request.html_url ?? '')
+      ?? pullFromRepositoryUrl(item.repository_url ?? '', item.number);
+    if (!ref || !Number.isSafeInteger(ref.number) || ref.number < 1) continue;
+    hits.push({
+      host,
+      repo: ref.repo,
+      number: ref.number,
+      title: item.title ?? '',
+      url: item.html_url ?? `https://${host}/${ref.repo}/pull/${ref.number}`,
+      draft: item.draft === true,
+    });
+  }
+  return hits;
+}
+
+/**
+ * The open pull requests (drafts included, merged and closed left out) mentioning a Jira key on one host, across
+ * every repository the signed-in account can read. Titles and bodies are searched as text; head branches are
+ * searched with GitHub's `head:` qualifier, which matches a branch prefix, so each common namespace is asked too.
+ * Throws the gh error when a search fails.
+ */
+export async function searchPullRequestsByKey({ host, key }: { host: string; key: string }): Promise<JiraPrHit[]> {
+  if (!/^[A-Z][A-Z0-9]+-\d+$/i.test(key)) throw new Error('Give a Jira issue key like SPRINT-12.');
+  const queries = [
+    `${key} type:pr is:open in:title,body`,
+    ...JIRA_BRANCH_PREFIXES.map((prefix) => `type:pr is:open head:${prefix}${key}`),
+  ];
+  const payloads = await Promise.all(queries.map((q) => ghJson<{ items?: GhSearchIssue[] }>([
+    'api', '-X', 'GET', 'search/issues', '-f', `q=${q}`, '-f', 'per_page=100', ...hostnameArgs(host),
+  ], { host })));
+  const seen = new Set<string>();
+  const hits: JiraPrHit[] = [];
+  for (const payload of payloads) {
+    for (const hit of toJiraPrHits(host, payload)) {
+      const id = `${hit.host}/${hit.repo}#${hit.number}`.toLowerCase();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      hits.push(hit);
+    }
+  }
+  return hits.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
+}
+
 export function parsePrReference(input: string): { host: string; repo: string; number: number } | null {
   const text = String(input ?? '').trim();
   const url = /^https?:\/\/([^/]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/i.exec(text);

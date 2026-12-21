@@ -8,7 +8,7 @@ import Card from '../ui/Card.svelte';
 import Select from '../ui/Select.svelte';
 import Button from '../ui/Button.svelte';
 import { tick as nextTick, untrack } from 'svelte';
-import type { AddressedStatus, AddressedVerdict, ContextTier, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, ReviewCommentDraft, ReviewConfiguration, ReviewFreshness, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
+import type { AddressedStatus, AddressedVerdict, ContextTier, DiffFile, Finding, FindingSnippet, PullRequest, RepoSuggestion, RepoSuggestions, Review, ReviewCommentDraft, ReviewConfiguration, ReviewFreshness, ReviewJiraImport, ReviewItemFreshness, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { api } from '../api';
 import { fmtContext, fmtTime } from '../format';
 import { githubNames } from '../githubNames.svelte';
@@ -18,7 +18,8 @@ import { markdownPreview } from '../markdownText';
 import { highlightDiff, parsePatch, type DiffRow } from '../fileDiff';
 import { highlightLines } from '../fileSnippet';
 import { findingComment, findingQuote, findingSuggestion, githubBlobUrl, newSideLines, threadQuote } from '../reviewLinks';
-import { reviewJiraLinks } from '../reviewJira';
+import { jiraUrl } from '../chips';
+import { groupReviewsByJira, reviewJiraLinks } from '../reviewJira';
 import { affectedStrategyDescription, affectedStrategyLabel, effectiveReviewStrategy, initialReviewStrategy, reviewButtonState, reviewSubmitLabel, type ReviewStrategy } from '../reviewSetup';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
@@ -33,7 +34,10 @@ import Spinner from './Spinner.svelte';
 let adding = $state(false);
 let splitWidth = $state(readSize('reviews-rail', 240, 180, 420));
 let passUrl = $state('');
-let addMode = $state<'link' | 'browse'>('link');
+let addMode = $state<'link' | 'browse' | 'jira'>('link');
+let jiraInput = $state('');
+/** What the last Jira search found/added, and the per-host notes under it. */
+let jiraResult = $state<{ text: string; notes: string[] } | null>(null);
 let repoQuery = $state('');
 let repoResults = $state<RepoSuggestion[]>([]);
 let chosenRepo = $state<RepoSuggestion | null>(null);
@@ -324,9 +328,11 @@ const STATUSES: Array<{ value: AddressedStatus; label: string }> = [
 ];
 
 const reviews = $derived(store.reviews);
+const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
+const reviewGroups = $derived(groupReviewsByJira(reviews));
 const selected = $derived(reviews.find((review) => review.id === store.reviewId) ?? reviews[0] ?? null);
 const selectedJira = $derived(selected
-  ? reviewJiraLinks({ review: { title: selected.title, headRef: selected.headRef ?? pr?.head ?? null }, jiraBase: store.app?.settings.jiraBaseUrl ?? null })
+  ? reviewJiraLinks({ review: { title: selected.title, headRef: selected.headRef ?? pr?.head ?? null }, jiraBase })
   : []);
 const selectedKey = $derived(selected?.id ?? null);
 const repoOptions = $derived((chosenRepo && !repoResults.some((item) => item.host === chosenRepo?.host && item.repo === chosenRepo?.repo)
@@ -613,10 +619,39 @@ async function act(key: string, work: () => Promise<unknown>, done?: string) {
   }
 }
 
+/** One line for the outcome of a Jira search: found, added, already listed, nothing found. */
+function jiraSummary(result: ReviewJiraImport): { text: string; notes: string[] } {
+  const added = result.added.length;
+  const there = result.alreadyPresent.length;
+  const found = added + there;
+  const pullRequests = (count: number) => `${count} pull request${count === 1 ? '' : 's'}`;
+  let text: string;
+  if (found === 0) text = `No open pull requests found for ${result.key}.`;
+  else if (added === 0) text = found === 1
+    ? `The pull request for ${result.key} is already in the list.`
+    : `All ${found} pull requests for ${result.key} are already in the list.`;
+  else if (there === 0) text = `Found and added ${pullRequests(added)} for ${result.key}.`;
+  else text = `Found ${pullRequests(found)} for ${result.key}: added ${added}, ${there} already in the list.`;
+  return { text, notes: result.notes };
+}
+
+function openJira(key: string): void {
+  const url = jiraUrl(key, { jiraBase });
+  if (url) void openExternal(url);
+}
+
 async function addReview() {
-  if (addMode === 'link' ? !passUrl.trim() : !chosenRepo || !chosenPr) return;
+  if (addMode === 'link' && !passUrl.trim()) return;
+  if (addMode === 'browse' && (!chosenRepo || !chosenPr)) return;
+  if (addMode === 'jira' && !jiraInput.trim()) return;
   busy = 'add';
   try {
+    if (addMode === 'jira') {
+      const result = await store.addReviewsFromJira(jiraInput.trim());
+      jiraResult = jiraSummary(result);
+      if (result.added[0]) store.reviewId = result.added[0].id;
+      return;
+    }
     const review = await store.addReview(addMode === 'link'
       ? { url: passUrl.trim() }
       : { host: chosenRepo!.host, repo: chosenRepo!.repo, number: Number(chosenPr) });
@@ -994,6 +1029,32 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   {:else}{@render draftCard(item.draft)}{/if}
 {/snippet}
 
+{#snippet reviewCard(review: Review)}
+  {@const run = review.runs[0]}
+  {@const done = review.runs.find((item) => item.state === 'done')}
+  {@const loadingThis = busy === 'load' && review.id === selected?.id}
+  <button type="button" class="hl-git-card" class:on={review.id === selected?.id} onclick={() => (store.reviewId = review.id)}>
+    <span class="hl-git-name">
+      {#if loadingThis}<Spinner size={11} />{:else}<Icon name="git-pull-request" size={12} />{/if}
+      {review.repo.split('/').pop()} #{review.number}
+    </span>
+    <span class="hl-git-path">{review.title}</span>
+    <span class="hl-chips">
+      {#if run}
+        <Chip tone={chipClass(run.state)}>
+          {#if run.state === 'running' || run.state === 'queued'}<Spinner size={10} />{:else if run.state === 'done'}<Icon name="check" size={11} />{:else if run.state === 'error'}<Icon name="x" size={11} />{/if}
+          {run.state === 'done' ? (REVIEW_VERDICTS[run.verdict ?? ''] ?? `${run.findings?.length ?? 0} findings`) : run.state}
+        </Chip>
+        <Chip>{run.kind}</Chip>
+        {#if done?.headSha && review.headSha && done.headSha !== review.headSha}<Chip tone="warn">new commits</Chip>{/if}
+      {:else}
+        <Chip>not reviewed</Chip>
+      {/if}
+      {#if review.posted?.length}<Chip>{review.posted.length} posted</Chip>{/if}
+    </span>
+  </button>
+{/snippet}
+
 <dialog bind:this={setupDialog} class="hl-review-dialog" aria-labelledby="review-setup-title">
   <form onsubmit={(event) => { event.preventDefault(); startConfiguredReview(); }}>
     <header class="hl-row"><h2 id="review-setup-title">AI code review</h2><span class="grow"></span>
@@ -1045,13 +1106,24 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
     {#if adding}
       <Card as="form" onsubmit={(event: SubmitEvent) => { event.preventDefault(); void addReview(); }} style="padding:9px">
         <div class="ws-seg ws-seg-fill" role="group" aria-label="Add pull request by">
-          <button type="button" aria-pressed={addMode === 'link'} onclick={() => (addMode = 'link')}>PR link</button>
-          <button type="button" aria-pressed={addMode === 'browse'} onclick={() => (addMode = 'browse')}>Browse repositories</button>
+          <button type="button" aria-pressed={addMode === 'link'} onclick={() => { addMode = 'link'; jiraResult = null; }}>PR link</button>
+          <button type="button" aria-pressed={addMode === 'browse'} onclick={() => { addMode = 'browse'; jiraResult = null; }}>Browse</button>
+          <button type="button" aria-pressed={addMode === 'jira'} onclick={() => { addMode = 'jira'; jiraResult = null; }}>Jira PBI</button>
         </div>
         {#if addMode === 'link'}
           <Field label="Pull request link">
             <Input bind:value={passUrl} placeholder="https://host/owner/name/pull/12" spellcheck="false" />
           </Field>
+        {:else if addMode === 'jira'}
+          <Field label="Jira link or key">
+            <Input bind:value={jiraInput} placeholder="SPRINT-12 or https://jira.example.com/browse/SPRINT-12" spellcheck="false" oninput={() => (jiraResult = null)} />
+          </Field>
+          {#if jiraResult}
+            <p class="ws-faint small" role="status">{jiraResult.text}</p>
+            {#each jiraResult.notes as note}
+              <p class="ws-faint small hl-review-warn" role="alert">{note}</p>
+            {/each}
+          {/if}
         {:else}
           <div class="hl-field"><span>Repository</span>
             <SearchSelect options={repoOptions} value={chosenRepo ? `${chosenRepo.host}/${chosenRepo.repo}` : ''}
@@ -1068,9 +1140,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           {#if prNote}<p class="ws-faint small" role="alert">{prNote}</p>{/if}
         {/if}
         <div class="hl-row">
-          <Button variant="send" class={` ${busy === 'add' ? 'is-busy' : ''}`} type="submit" disabled={busy === 'add' || (addMode === 'link' ? !passUrl.trim() : !chosenRepo || !chosenPr)}>
+          <Button variant="send" class={` ${busy === 'add' ? 'is-busy' : ''}`} type="submit" disabled={busy === 'add' || (addMode === 'link' ? !passUrl.trim() : addMode === 'jira' ? !jiraInput.trim() : !chosenRepo || !chosenPr)}>
             {#if busy === 'add'}<Spinner size={13} />{:else}<Icon name="plus" size={14} />{/if}
-            {busy === 'add' ? 'Adding…' : 'Add'}
+            {busy === 'add' ? (addMode === 'jira' ? 'Searching…' : 'Adding…') : 'Add'}
           </Button>
           <Button onclick={() => (adding = false)}>
             <Icon name="x" size={13} />Cancel
@@ -1079,30 +1151,25 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       </Card>
     {/if}
 
-    {#each reviews as review (review.id)}
-      {@const run = review.runs[0]}
-      {@const done = review.runs.find((item) => item.state === 'done')}
-      {@const loadingThis = busy === 'load' && review.id === selected?.id}
-      <button type="button" class="hl-git-card" class:on={review.id === selected?.id} onclick={() => (store.reviewId = review.id)}>
-        <span class="hl-git-name">
-          {#if loadingThis}<Spinner size={11} />{:else}<Icon name="git-pull-request" size={12} />{/if}
-          {review.repo.split('/').pop()} #{review.number}
-        </span>
-        <span class="hl-git-path">{review.title}</span>
-        <span class="hl-chips">
-          {#if run}
-            <Chip tone={chipClass(run.state)}>
-              {#if run.state === 'running' || run.state === 'queued'}<Spinner size={10} />{:else if run.state === 'done'}<Icon name="check" size={11} />{:else if run.state === 'error'}<Icon name="x" size={11} />{/if}
-              {run.state === 'done' ? (REVIEW_VERDICTS[run.verdict ?? ''] ?? `${run.findings?.length ?? 0} findings`) : run.state}
-            </Chip>
-            <Chip>{run.kind}</Chip>
-            {#if done?.headSha && review.headSha && done.headSha !== review.headSha}<Chip tone="warn">new commits</Chip>{/if}
+    {#each reviewGroups.groups as group (group.key)}
+      <div class="hl-jira-group" role="group" aria-label={`${group.key} pull requests`}>
+        <div class="hl-jira-head">
+          {#if jiraBase && jiraUrl(group.key, { jiraBase })}
+            <button type="button" class="hl-jira-key small hl-jira-link" aria-label={`Open Jira issue ${group.key}`}
+              data-tip={`Open ${group.key} on Jira in your browser`} onclick={() => openJira(group.key)}>
+              <Icon name="jira" size={11} /><span>{group.key}</span>
+            </button>
           {:else}
-            <Chip>not reviewed</Chip>
+            <span class="hl-jira-key small"><Icon name="jira" size={11} /><span>{group.key}</span></span>
           {/if}
-          {#if review.posted?.length}<Chip>{review.posted.length} posted</Chip>{/if}
-        </span>
-      </button>
+        </div>
+        {#each group.reviews as review (review.id)}
+          {@render reviewCard(review)}
+        {/each}
+      </div>
+    {/each}
+    {#each reviewGroups.ungrouped as review (review.id)}
+      {@render reviewCard(review)}
     {/each}
     {#if reviews.length === 0 && !adding}<p class="ws-faint small">No reviews yet. Add a remote pull request to review it.</p>{/if}
   </aside>
@@ -1558,7 +1625,7 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
       <div class="hl-empty" style="height:auto">
         <Card variant="empty">
           <h2>Review someone's pull request</h2>
-          <p>Add a pull request by link or by browsing repositories. Then read the diff, see what others commented, run an AI review and submit your own review. The AI reviewer is a session you can open and talk to; it cannot change the repository, push or post. Nothing is published without your confirmation.</p>
+          <p>Add a pull request by link, by browsing repositories or by Jira issue. Then read the diff, see what others commented, run an AI review and submit your own review. The AI reviewer is a session you can open and talk to; it cannot change the repository, push or post. Nothing is published without your confirmation.</p>
         </Card>
       </div>
     {/if}
@@ -1578,6 +1645,12 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
   .hl-review-options > * { min-width: 0; }
     .hl-review-approved { color: var(--ok); }
   /* Header: the PR in one line, its state in a second, then the four steps of a review. */
+  /* Jira PBI groups of the review list: a quiet heading per key, then that key's cards as before. */
+  .hl-jira-group { display: grid; gap: 6px; min-width: 0; }
+  .hl-jira-head { display: flex; align-items: center; min-width: 0; }
+  .hl-jira-key { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font-family: var(--mono); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .hl-jira-link { cursor: pointer; }
+  .hl-jira-link:hover { color: var(--text); }
   .hl-review-head { display: grid; gap: 6px; min-width: 0; }
   .hl-review-titlebar { gap: 8px; min-width: 0; color: var(--muted); }
   .hl-review-name { font-size: 14px; color: var(--text); white-space: nowrap; }

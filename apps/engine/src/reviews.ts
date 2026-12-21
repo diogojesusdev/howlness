@@ -11,6 +11,7 @@ import type {
   PostedReviewComment,
   Review,
   ReviewCommentDraft,
+  ReviewJiraImport,
   ReviewConfiguration,
   ReviewFocusItem,
   ReviewFreshness,
@@ -28,6 +29,7 @@ import type { SessionHost } from './sessions.js';
 import * as github from './github.js';
 import { exec } from './exec.js';
 import { openTarget } from './open-target.js';
+import { jiraKeyFromInput } from './jira-key.js';
 
 interface StoredReview extends Review {
   scopeId: string;
@@ -101,6 +103,12 @@ export function reviewSessionPort(sessions: SessionHost): ReviewSessionPort {
 /** Called with a finished run's findings; answers the ids to drop. */
 export type ReviewFindingsHook = (input: { title: string; findings: Finding[]; sessionId: string | null }) => Promise<string[]>;
 
+/** Finds the open pull requests of a Jira key across the configured GitHub hosts. */
+export type ReviewJiraSearch = (key: string) => Promise<{
+  prs: Array<{ host: string; repo: string; number: number }>;
+  notes: string[];
+}>;
+
 const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const MAX_RUNS = 10;
 const MAX_CHECKS = 10;
@@ -131,15 +139,18 @@ export class ReviewStore {
   #savingDraft = new Set<string>();
   /** The review-finding agentic hooks: the ids of findings to drop (features/hooks). */
   #onFindings: ReviewFindingsHook | null;
+  /** The Jira key search across the configured GitHub hosts (PR Reviews' Jira PBI add mode). */
+  #searchJira: ReviewJiraSearch | null;
 
   constructor(
     scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd' | 'folderForRepo'>,
     sessions: ReviewSessionPort,
-    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook } = {},
+    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook; searchJira?: ReviewJiraSearch } = {},
   ) {
     this.#scopes = scopes;
     this.#sessions = sessions;
     this.#onFindings = options.onFindings ?? null;
+    this.#searchJira = options.searchJira ?? null;
     this.#github = options.github ?? github;
     this.#pollMs = options.pollMs ?? 1000;
     this.#data = readJson<ReviewsFile>(paths.reviewsIndex(), { reviews: [], drafts: [] });
@@ -210,7 +221,63 @@ export class ReviewStore {
       throw fail('That pull request is already in the list', 409);
     }
     const pr = await this.#github.prView({ host, repo, number });
-    // Hang the review under the folder workspace that already is this repository, when there is one.
+    return this.#createReview({ host, repo, number }, pr);
+  }
+
+  /**
+   * Finds the open pull requests of a Jira issue across every configured GitHub host and adds the ones not in the
+   * list yet, recording the searched key on each review so a pull request that only mentions the key in its body or
+   * head branch still sits under that key's group.
+   */
+  async addByJira(input: string): Promise<ReviewJiraImport> {
+    const key = jiraKeyFromInput(input);
+    if (!key) throw fail('Give a Jira issue link like https://jira.example.com/browse/SPRINT-12 or its key like SPRINT-12');
+    if (!this.#searchJira) throw fail('Jira search is not available.', 503);
+    const found = await this.#searchJira(key);
+    const added: Review[] = [];
+    const alreadyPresent: Review[] = [];
+    const notes = [...found.notes];
+    const seen = new Set<string>();
+    for (const hit of found.prs) {
+      const host = String(hit?.host ?? '').toLowerCase();
+      const repo = String(hit?.repo ?? '');
+      const number = Number(hit?.number);
+      if (!validRemote(host, repo) || !Number.isSafeInteger(number) || number < 1) continue;
+      const id = `${host}/${repo.toLowerCase()}#${number}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const existing = this.#data.reviews.find((item) =>
+        item.host.toLowerCase() === host && item.repo.toLowerCase() === repo.toLowerCase() && item.number === number);
+      if (existing) {
+        if (this.#recordJiraKey(existing, key)) this.#save();
+        alreadyPresent.push(existing);
+        continue;
+      }
+      let pr: github.GhPr;
+      try {
+        pr = await this.#github.prView({ host, repo, number });
+      } catch (error) {
+        notes.push(`${host}/${repo}#${number}: ${github.ghErrorLine(error)}`);
+        continue;
+      }
+      // A pull request that closed between the search and this read is no longer one to add.
+      if (pr.state && pr.state.toUpperCase() !== 'OPEN') continue;
+      added.push(await this.#createReview({ host, repo, number }, pr, [key]));
+    }
+    return { key, added, alreadyPresent, notes };
+  }
+
+  /** Keeps a searched key on a review; returns whether the list changed. */
+  #recordJiraKey(review: StoredReview, key: string): boolean {
+    const keys = review.jiraKeys ?? [];
+    if (keys.includes(key)) return false;
+    review.jiraKeys = [...keys, key];
+    return true;
+  }
+
+  /** Stores one review under its repository's folder workspace when one exists, else its repo scope. */
+  async #createReview(target: { host: string; repo: string; number: number }, pr: github.GhPr, jiraKeys?: string[]): Promise<StoredReview> {
+    const { host, repo, number } = target;
     const scope = (await this.#scopes.folderForRepo(host, repo)) ?? this.#scopes.add({ kind: 'repo', host, repo });
     const review: StoredReview = normalize({
       id: shortId('rev'),
@@ -224,6 +291,7 @@ export class ReviewStore {
       headRef: pr.headRefName ?? null,
       createdAt: now(),
       runs: [],
+      ...(jiraKeys?.length ? { jiraKeys } : {}),
     } as Review & { scopeId: string });
     this.#data.reviews.unshift(review);
     this.#save();

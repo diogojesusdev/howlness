@@ -14,6 +14,9 @@ import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession } from '../railSessions';
 import { sessionAge } from '../sessionAge.svelte';
 import { stageChipClass, stageIconName } from '../openspec/stageStyle';
+import { jiraUrl } from '../chips';
+import { groupReviewSessionsByJira } from '../reviewJira';
+import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
@@ -214,6 +217,22 @@ const reviewsByScope = $derived.by(() => {
   }
   for (const list of map.values()) list.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   return map;
+});
+
+const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
+
+function openJira(key: string): void {
+  const url = jiraUrl(key, { jiraBase });
+  if (url) void openExternal(url);
+}
+
+/** Reviews are read once when the rail lists review sessions, so PR reviews can be headed by their Jira keys. */
+let reviewsAsked = false;
+$effect(() => {
+  if (reviewsAsked || store.reviews.length > 0) return;
+  if (!railList.some((session) => session.kind === 'review' && !session.archivedAt)) return;
+  reviewsAsked = true;
+  untrack(() => void store.loadReviews().catch(() => {}));
 });
 
 /**
@@ -1008,6 +1027,34 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   </li>
 {/snippet}
 
+<!--
+  The PR reviews of a scope (or of No workspace): a quiet heading per Jira key its reviews carry, with that key's
+  review sessions under it; reviews with no key stay listed as they were, under the PR reviews fold.
+-->
+{#snippet reviewRows(scopeId: string, sessions: SessionSummary[])}
+  {@const grouped = groupReviewSessionsByJira(sessions, store.reviews)}
+  {#each grouped.groups as group (group.key)}
+    <li class="hz-jira-group">
+      {#if jiraUrl(group.key, { jiraBase })}
+        <button type="button" class="hz-jira-head hz-jira-link" aria-label={`Open Jira issue ${group.key}`}
+          data-tip={`Open ${group.key} on Jira in your browser`} onclick={() => openJira(group.key)}>
+          <Icon name="jira" size={10} /><span class="hz-jira-key">{group.key}</span>
+        </button>
+      {:else}
+        <span class="hz-jira-head"><Icon name="jira" size={10} /><span class="hz-jira-key">{group.key}</span></span>
+      {/if}
+      <ul class="hz-jira-list">
+        {#each group.sessions as session (session.id)}
+          {@render sessionRow(scopeId, session)}
+        {/each}
+      </ul>
+    </li>
+  {/each}
+  {#each grouped.ungrouped as session (session.id)}
+    {@render sessionRow(scopeId, session)}
+  {/each}
+{/snippet}
+
 <!-- A session of a feature's group as MAI Workstation's session card: status dot, stage tag, cost, name, what it does now, age. -->
 {#snippet sessionCard(scopeId: string, session: SessionSummary, info: RailRowInfo, archived = false, landing = false)}
   {@const active = landing || (!archived && store.scopeId === scopeId && store.sessionId === session.id)}
@@ -1393,9 +1440,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 </button>
               </li>
               {#if reviewsOpen[scope.id] || query.trim()}
-                {#each reviews as session (session.id)}
-                  {@render sessionRow(scope.id, session)}
-                {/each}
+                {@render reviewRows(scope.id, reviews)}
               {/if}
             {/if}
             {#if archived.length > 0}
@@ -1501,9 +1546,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 </button>
               </li>
               {#if reviewsOpen[id] || query.trim()}
-                {#each noWorkspace.reviews as session (session.id)}
-                  {@render sessionRow(id, session)}
-                {/each}
+                {@render reviewRows(id, noWorkspace.reviews)}
               {/if}
             {/if}
             {#if noWorkspace.archived.length > 0}
@@ -1624,8 +1667,14 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. */
   .hz-group { list-style: none; margin-top: 3px; }
-  .hz-group-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
-  .hz-group-head:hover { color: var(--text); }
+  .hz-group-head, .hz-jira-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
+  .hz-group-head:hover, .hz-jira-link:hover { color: var(--text); }
+  /* The Jira key heading of a PR reviews group: quiet at rest, a link to Jira only when a Jira site is configured. */
+  .hz-jira-head { padding-left: 3px; cursor: default; }
+  .hz-jira-head.hz-jira-link { cursor: pointer; }
+  .hz-jira-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hz-jira-group { list-style: none; margin: 2px 0 1px; min-width: 0; }
+  .hz-jira-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; }
   .hz-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }

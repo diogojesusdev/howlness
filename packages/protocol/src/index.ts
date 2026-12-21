@@ -3264,6 +3264,8 @@ export interface Review {
   headSha?: string | null;
   /** The pull request's head branch: a Jira key usually sits in it when the title has none. */
   headRef?: string | null;
+  /** Jira keys recorded when a Jira search found this pull request (its title and head branch supply the rest). */
+  jiraKeys?: string[];
   createdAt: string;
   runs: ReviewRun[];
   /** Comments sent to GitHub from this app, newest last. */
@@ -3276,6 +3278,18 @@ export interface Review {
   threadStatus?: Record<string, AddressedVerdict>;
   /** A pending GitHub review created by this app, never a submitted review. */
   pendingReview?: { id: number; nodeId: string; url: string; body: string; summary?: string } | null;
+}
+
+/** What a Jira key search in the PR Reviews tab added, and what it found already listed. */
+export interface ReviewJiraImport {
+  /** The key parsed from the pasted Jira link or id. */
+  key: string;
+  /** The open pull requests of the key that were added to the review list now. */
+  added: Review[];
+  /** The open pull requests of the key that were already in the list (any new key is recorded on them). */
+  alreadyPresent: Review[];
+  /** Per-host search failures or pull requests that could not be read; the other results are still included. */
+  notes: string[];
 }
 
 export interface ReviewPrDetails {

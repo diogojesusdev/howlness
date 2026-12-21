@@ -1,6 +1,6 @@
 import type { DeployRun, DeployWorkflow, PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, requiredApprovals, reviewPrDetails, suggestRepos, workflowRun, type PrStanding } from './github.js';
+import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, requiredApprovals, reviewPrDetails, searchPullRequestsByKey, suggestRepos, workflowRun, type JiraPrHit, type PrStanding } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -76,6 +76,23 @@ export class GitHubHosts {
     // A failure is not worth remembering: the user may sign in a moment later.
     if (!value.note) this.#repoCache.set(key, { at: Date.now(), value });
     return value;
+  }
+
+  /**
+   * Open pull requests mentioning a Jira key on every configured host, across every repository the account can read.
+   * One host failing only leaves a note, so a stale GHE login never hides the other hosts' pull requests.
+   */
+  async searchJira(key: string): Promise<{ prs: JiraPrHit[]; notes: string[] }> {
+    const hostList = [...new Set([...this.#settings.get().hosts.filter(isGitHubHost), ...this.#hosts])];
+    if (hostList.length === 0) {
+      return { prs: [], notes: [this.#gh ? 'gh is not signed in to any host.' : 'Install the GitHub CLI (gh) to search pull requests.'] };
+    }
+    const notes: string[] = [];
+    const settled = await Promise.all(hostList.map((name) => searchPullRequestsByKey({ host: name, key }).catch((error) => {
+      notes.push(`${name}: ${ghErrorLine(error)}`);
+      return [] as JiraPrHit[];
+    })));
+    return { prs: settled.flat(), notes };
   }
 
   async prFor(host: string, repo: string, branch: string): Promise<PullRequest | null> {

@@ -131,7 +131,7 @@ test('adds remote pull requests by link or by repository search', async ({ page 
   await page.getByRole('button', { name: 'Add', exact: true }).last().click();
   await expect(page.getByRole('heading', { name: `acme/widgets#${number}` })).toBeVisible();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: 'Browse repositories' }).click();
+  await page.getByRole('button', { name: 'Browse', exact: true }).click();
   await page.getByRole('button', { name: /Repository: Search repositories/ }).click();
   await page.getByRole('combobox', { name: 'Filter repository' }).fill('widgets');
   await page.getByRole('option', { name: /acme\/widgets/ }).click();

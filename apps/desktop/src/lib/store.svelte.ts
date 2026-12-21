@@ -42,6 +42,7 @@ import type {
   QuestionAnswer,
   Review,
   ReviewCommentDraft,
+  ReviewJiraImport,
   ReviewThread,
   ReviewFreshness,
   PostedReviewComment,
@@ -2839,6 +2840,14 @@ class Store {
     await this.refreshState();
     await this.loadReviews();
     return review;
+  }
+
+  /** Finds the open pull requests of a Jira issue across the configured hosts and adds the new ones. */
+  async addReviewsFromJira(jira: string): Promise<ReviewJiraImport> {
+    const result = await api.post<ReviewJiraImport>('/api/reviews/jira', { jira });
+    await this.refreshState();
+    await this.loadReviews();
+    return result;
   }
 
   /** Starts a review; with `focus` it looks again only at those findings and comments. */
