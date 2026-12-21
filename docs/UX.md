@@ -237,6 +237,15 @@ the thing being read get emphasis.
   that row again: the repo's name and its buttons are on the lane box above, and the detail holds only what the box
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it
   twice": repeating the row costs height and reads as a second, separate repo.
+- **A graph step's detail opens with its step, not the repo or state the graph already shows.** The panel head names only
+  the picked step (Propose, Apply, Commit, Local link, Repo, Related PRs…) beside its close control (its section's
+  aria-label still names the repo for assistive technology); the repo name, lane state words and dot glyphs stay on the
+  graph above. Its prose is shown only when it adds a fact the dot, badge, buttons or env/link/PR rows do not — files
+  written, a review verdict, why specs are stale, which PRs block Sync, failing check names, what a link writes, or a
+  repo that could not be read — never a restated count, state, action or wait already beside a button; a review gate
+  and Apply-anyway state are written once, by their control. Every action button, waiting reason, Checks strip,
+  uncommitted-files list, Clarify question control, env/link row, PR line and Related PRs content stays; a section
+  heading already in the panel head is not drawn a second time in the body.
 - **A repo's Link step is one pill of two halves, Local | K8s, and its detail names each thing once.** In OpenSpec
   Overview the Link column shows one segmented pill per lane with Local on the left and K8s on the right, the label
   inside each half: linked fills green (`--ok` with dark text), not linked the muted fill, and unknown/unreadable amber

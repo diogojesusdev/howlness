@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { APPLY_NODE_ID, changeGraph, changeWideStage, CURRENT_IDLE_WORD, engineNext, focusNode, graphNext, graphNextChoices, linkHalfTone, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, SPECS_NODE_ID, stateWord, STATE_WORD, stepPanelActions, togglePick } from './changeGraph';
+import { APPLY_NODE_ID, changeGraph, changeWideStage, CURRENT_IDLE_WORD, engineNext, focusNode, graphNext, graphNextChoices, linkHalfTone, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, panelDetailText, REPO_STEPS, SPECS_NODE_ID, stateWord, STATE_WORD, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -770,5 +770,50 @@ describe('state words: only what is working says "in progress"', () => {
     }), 'a', 'Merge');
     expect(ready).toMatchObject({ state: 'current', running: false, word: 'ready' });
     expect(nodeTip(ready)).toBe('Merge: ready');
+  });
+});
+
+
+describe('panelDetailText', () => {
+  const base = { id: 'a:Commit', label: 'Commit', state: 'current' as const, body: 'plain' as const, text: '3 files changed and not committed.', reviewGate: null, reviewOverride: false };
+
+  it('keeps only the prose that adds a fact the graph, badge or buttons do not already show', () => {
+    expect(panelDetailText(base)).toBe('');
+    expect(panelDetailText({ ...base, label: 'Commit', text: 'The repo could not be read.' })).toBe('The repo could not be read.');
+    expect(panelDetailText({ ...base, id: 'a:Push', label: 'Push', text: '2 commits not pushed yet. The branch is 1 commit behind its remote.' }))
+      .toBe('The branch is 1 commit behind its remote.');
+    expect(panelDetailText({ ...base, id: 'a:Push', label: 'Push', text: '2 commits not pushed yet.' })).toBe('');
+    expect(panelDetailText({ ...base, id: 'a:CI', label: 'CI', state: 'failed', text: 'Failing: test, lint.' })).toBe('Failing: test, lint.');
+    expect(panelDetailText({ ...base, id: 'a:CI', label: 'CI', state: 'done', text: 'Every check passes.' })).toBe('');
+    expect(panelDetailText({ ...base, id: 'a:PR', label: 'PR', state: 'current', text: '#21: conflicts with its base.' })).toBe('#21: conflicts with its base.');
+    expect(panelDetailText({ ...base, id: 'a:PR', label: 'PR', state: 'done', text: '#21 has what it needs to merge.' })).toBe('');
+    expect(panelDetailText({ ...base, id: 'a:Merge', label: 'Merge', text: 'Ready to merge on GitHub.' })).toBe('');
+  });
+
+  it('drops a repo lane pick summary, the Apply prose and the Related PRs prose', () => {
+    expect(panelDetailText({ ...base, id: 'repo:a', label: 'Repo', body: 'repo', text: 'Next on this branch: Commit.' })).toBe('');
+    expect(panelDetailText({ ...base, id: 'trunk:Apply', label: 'Apply', body: 'apply', text: '3 of 7 tasks done.' })).toBe('');
+    expect(panelDetailText({ ...base, id: 'related:acme/x#2', label: 'Related PR', body: 'related', text: 'Open, waiting to merge.' })).toBe('');
+  });
+
+  it('keeps the review verdict and link meaning, stripping the gate and override already shown beside their controls', () => {
+    expect(panelDetailText({ ...base, id: 'trunk:Review', label: 'Review', state: 'done', body: 'review', text: 'review.md passes (APPROVE), so Apply may start.' }))
+      .toBe('review.md passes (APPROVE), so Apply may start.');
+    expect(panelDetailText({ ...base, id: 'trunk:Review', label: 'Review', state: 'failed', body: 'review', text: 'review.md does not pass yet (REVISE). review.md verdict is REVISE.', reviewGate: 'review.md verdict is REVISE' }))
+      .toBe('review.md does not pass yet (REVISE).');
+    expect(panelDetailText({ ...base, id: 'trunk:Review', label: 'Review', state: 'failed', body: 'review', text: 'review.md does not pass yet (REVISE). You chose Apply anyway for this change.', reviewOverride: true }))
+      .toBe('review.md does not pass yet (REVISE).');
+    expect(panelDetailText({ ...base, id: 'link:a>b:local', label: 'Local link', body: 'env', state: 'done', text: 'Calls the local service on this computer.' }))
+      .toBe('Calls the local service on this computer.');
+  });
+
+  it('keeps waits for Sync and the archived date, strips waits already listed beside the buttons', () => {
+    expect(panelDetailText({ ...base, id: 'trunk:Sync', label: 'Sync', state: 'todo', body: 'plain', text: 'Waits for a, b to merge.' })).toBe('Waits for a, b to merge.');
+    expect(panelDetailText({ ...base, id: 'trunk:Sync', label: 'Sync', state: 'done', body: 'plain', text: 'The delta specs were merged into openspec/specs/.' })).toBe('');
+    expect(panelDetailText({ ...base, id: 'trunk:Archive', label: 'Archive', state: 'todo', body: 'plain', text: 'Moves the change to openspec/changes/archive/. Waits until Verify is complete.' })).toBe('');
+    expect(panelDetailText({ ...base, id: 'trunk:Archive', label: 'Archive', state: 'done', body: 'plain', text: 'Archived on 2026-12-21.' })).toBe('Archived on 2026-12-21.');
+    expect(panelDetailText({ ...base, id: 'trunk:Propose', label: 'Propose', state: 'todo', body: 'propose', text: 'Nothing is written yet. Waits: no CLI.' })).toBe('Nothing is written yet.');
+    expect(panelDetailText({ ...base, id: 'trunk:Propose', label: 'Propose', state: 'done', body: 'propose', text: 'Written: proposal, design, specs.' })).toBe('Written: proposal, design, specs.');
+    expect(panelDetailText({ ...base, id: 'trunk:Propose', label: 'Propose', state: 'current', body: 'propose', text: 'Propose is writing the proposal.' })).toBe('');
   });
 });

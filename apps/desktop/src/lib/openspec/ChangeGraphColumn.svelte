@@ -16,9 +16,9 @@ import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
-  changeGraph, engineNext, graphNextChoices, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkStateWord,
+  changeGraph, engineNext, graphNextChoices, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkStateWord, panelDetailText,
   togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, stateWord, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
-  type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction,
+  type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction, type PanelBodyKind,
 } from './changeGraph';
 import { changeLinks } from './changeLinks';
 import { pickedChange } from './changePick';
@@ -413,6 +413,12 @@ type Zoom = {
   lane: string | null;
 };
 
+/** The body kind panelDetailText uses for a picked item. */
+function panelBodyOf(z: Zoom): PanelBodyKind {
+  if (typeof z.body === 'string') return z.body === 'none' ? 'plain' : z.body;
+  return z.body.code.show === 'env' ? 'env' : z.body.code.show === 'pr' ? 'pr' : 'repo';
+}
+
 function zoomOf(id: string): Zoom | null {
   if (!graph) return null;
   const node = nodeById(graph, id);
@@ -591,10 +597,6 @@ let artifact = $state<string | null>(null);
 const tasksOpen = $derived(!!detail?.artifacts.some((item) => item.id === 'tasks' && item.present));
 const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply'));
 
-/** The step rail's row for the panel's head: its state class and the glyph in its circle. */
-const railState = (state: GraphState) => (state === 'done' ? 'done' : state === 'todo' ? 'todo' : 'current');
-const GLYPH: Record<GraphState, string> = { done: '✓', current: '•', stale: '↻', failed: '✕', needs: '?', todo: '' };
-
 /** The uncommitted files of a repo, from the Checks report (it reads where the code last changed). */
 function dirtyOf(lane: string): { count: number; files: string[] } | null {
   const place = checks?.code.find((item) => item.name === lane || item.name.endsWith(`/${lane}`) || lane.endsWith(`/${item.name}`));
@@ -767,29 +769,21 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
     {@const items = stepPanelActions(detail, z.step, z.actions, nextStep?.stage ?? null, checkNames.names(scopeId, detail.id), menuStagesOf(z.id))}
     {@const ready = items.filter((entry) => !entry.disabled)}
     {@const waiting = items.filter((entry) => entry.disabled)}
+    {@const bodyText = panelDetailText({ id: z.id, label: z.label, state: z.state, body: panelBodyOf(z), text: z.text, reviewGate: detail.reviewGate, reviewOverride: detail.reviewOverride })}
     <!-- The step panel: a z on the picked item. Its head is the step rail's row; its pointer sits under the item. -->
     <section class="cg-zoom" class:cg-inline={!floating} aria-label={`${z.where}: ${z.label}`}>
       {#if floating && anchor !== null}<span class="cg-caret" style:left={`${Math.max(6, anchor - 14)}px`} aria-hidden="true"></span>{/if}
-      <ol class="ws-stepper ws-rail-steps os-steps cg-zoom-head">
-        <li class={`ws-stage ws-rail-step os-stage ${railState(z.state)} ${z.running ? 'busy running' : z.state === 'needs' ? 'busy needs' : ''}`}>
-          <span class="ws-stage-num" aria-hidden="true">
-            {#if z.state === 'needs'}<span class="ws-ask-icon">?</span>{:else if z.running}<span class="ws-spinner"></span>{:else}{GLYPH[z.state]}{/if}
-          </span>
-          <span class="ws-rail-text">
-            <strong class="ws-stage-name"><span class="cg-where" style:color={z.hue}>{z.where}</span> {z.label}</strong>
-            <span class="ws-stage-sub">{z.word}</span>
-          </span>
-          {#if z.id === 'trunk:Propose' && questions.length > 0}
-            <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
-              aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
-              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> Clarify · {questions.length}</button>
-          {/if}
-          <IconButton immediate quiet icon="x" label="Close the step detail" title="Close this detail (pick the step again to reopen it)" onclick={() => closeDetail(slot)} />
-        </li>
-      </ol>
+      <div class="cg-zoom-head">
+        <strong class="ws-stage-name cg-detail-title">{z.label}</strong>
+        {#if z.id === 'trunk:Propose' && questions.length > 0}
+          <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
+            aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
+            onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> Clarify · {questions.length}</button>
+        {/if}
+        <IconButton immediate quiet icon="x" label="Close the step detail" title="Close this detail (pick the step again to reopen it)" onclick={() => closeDetail(slot)} />
+      </div>
       <div class="cg-zoom-body">
-        <!-- The Apply detail goes straight to its actions and Checks: the prose stays in the dot's tooltip. -->
-        {#if z.text && z.body !== 'apply'}<p class="cg-text">{z.text}</p>{/if}
+        {#if bodyText}<p class="cg-text">{bodyText}</p>{/if}
         {#if ready.length}
           <div class="cg-actions">
             {#each ready as entry (entry.key)}
@@ -820,9 +814,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         {/if}
         {#if z.step === 'Archive'}<QuickArchive {scopeId} {detail} bind:asking={quickArchive} />{/if}
 
-        {#if z.body === 'propose'}
-          {#if questions.length === 0}<p class="ws-faint small">Clarify has recorded no questions for this change.</p>{/if}
-        {:else if z.body === 'review'}
+        {#if z.body === 'review'}
           {#if detail.reviewGate}
             <div class="ws-lock-row">
               <span class="ws-faint small"><span aria-hidden="true">🔒</span> Apply is locked: {detail.reviewGate}</span>
@@ -846,7 +838,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           {/if}
         {:else if z.body === 'related'}
           {#key `${scopeId}\n${detail.name}`}<RelatedPrs {scopeId} change={detail.name} archived={detail.archived} />{/key}
-        {:else if z.body !== 'none'}
+        {:else if typeof z.body === 'object'}
           {@const focus = passive.length ? { ...z.body.code, passiveLinks: passive } : z.body.code}
           {#key `${scopeId}\n${detail.name}\n${z.id}`}
             <ChangeRepos {scopeId} change={detail.name} {featureEnv} {focus} hues={laneHues} allEnvs bind:mode={codeMode} />
@@ -925,11 +917,15 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   :global(.cg-trunk-detail) .cg-zoom :global(.os-repo),
   :global(.cg-lane-detail) .cg-zoom :global(.os-repo) { border: 0; background: transparent; padding-left: 0; }
   :global(.cg-lane-head.on) :global(.os-repo) { border: 0; background: transparent; }
+  /* The panel head already names the section: Related PRs keeps its actions without a second heading. */
+  :global(.cg-zoom-body .os-related) { margin-top: 0; }
+  :global(.cg-zoom-body .os-related .os-code-label) { display: none; }
   .cg-zoom.cg-inline .cg-zoom-body { padding: 2px 2px 4px; }
   .cg-caret { position: absolute; top: -8px; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 6px solid var(--primary); }
-  .cg-zoom-head { margin: 0; padding: 2px 4px 0; }
-  .cg-zoom-head :global(.ws-stage) { border-bottom: 0; }
-  .cg-where { font-weight: 600; margin-right: 4px; }
+  .cg-zoom-head { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 2px 4px 0; }
+  .cg-detail-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The Clarify toggle shares the close button's height in the detail head. */
+  .cg-zoom-head :global(.ws-qa-bubble) { box-sizing: border-box; height: var(--ctl-sm); min-height: var(--ctl-sm); padding-block: 0; display: inline-flex; align-items: center; }
   .cg-zoom-body { display: grid; gap: 6px; min-width: 0; padding: 0 10px 10px; }
   .cg-text { margin: 0; font-size: 0.6875rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .cg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

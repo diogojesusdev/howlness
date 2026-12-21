@@ -925,6 +925,54 @@ export function focusNode(graph: ChangeGraph, nextStage: string | null): GraphNo
   return nodes.find((item) => item.state === 'todo') ?? nodes[0] ?? null;
 }
 
+/** What a picked item's detail panel draws under its head: only the parts of the body it gives to ChangeGraphColumn. */
+export type PanelBodyKind = 'propose' | 'review' | 'apply' | 'commit' | 'plain' | 'related' | 'repo' | 'env' | 'pr';
+
+export interface PanelDetailInput {
+  id: string;
+  /** The picked step's visible label (Commit, Local link, Related PRs...). */
+  label: string;
+  state: GraphState;
+  body: PanelBodyKind;
+  text: string;
+  reviewGate?: string | null;
+  reviewOverride?: boolean;
+}
+
+/**
+ * The prose a graph step's detail panel shows, if any. The panel hangs under the lane/dot that already shows the repo,
+ * its state and its badge, and its buttons carry their own waits; text stays only when it adds a fact those do not
+ * (the files Propose wrote, a review verdict, why specs are stale, which PRs block Sync, failing check names, what a
+ * link writes, or a repo that could not be read). Restated counts, states, actions and the review gate already shown
+ * beside its Apply anyway row are left out.
+ */
+export function panelDetailText(input: PanelDetailInput): string {
+  const { id, label, state, body, text, reviewGate, reviewOverride } = input;
+  if (!text || body === 'apply' || body === 'related') return '';
+  // The lane pick's summary restates the dots above it; its env rows and PR line are the detail.
+  if (id.startsWith('repo:')) return '';
+  if (label === 'Commit') return /could not be read/i.test(text) ? text : '';
+  if (label === 'Push') return /The branch is .*?behind its remote\./.exec(text)?.[0] ?? '';
+  if (label === 'Merge') return '';
+  if (label === 'CI') return state === 'failed' || state === 'current' ? text : '';
+  if (label === 'PR') return state === 'current' ? text : '';
+  if (label === 'Sync') return state === 'todo' && /^Waits for /.test(text) ? text : '';
+  if (label === 'Archive') return /^Archived/.test(text) ? text : '';
+  const withoutWait = text.replace(/\s+Waits[^.]*\.$/, '');
+  if (label === 'Review') {
+    if (state === 'current' && / is reading /.test(text)) return '';
+    let out = withoutWait;
+    if (reviewGate) out = out.replace(` ${reviewGate}.`, '').replace(`${reviewGate}.`, '');
+    if (reviewOverride) out = out.replace(' You chose Apply anyway for this change.', '');
+    return out.trim();
+  }
+  if (label === 'Propose') {
+    if (state === 'current' && / is writing /.test(text)) return '';
+    return withoutWait.trim();
+  }
+  return text;
+}
+
 /** What hovering a step says: its state, its badge and, for Apply, every code check nested in it. */
 export function nodeTip(item: GraphNode): string {
   const word = stateWord(item.state, item.running, item.word);
