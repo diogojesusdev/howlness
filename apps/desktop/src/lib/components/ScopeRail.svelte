@@ -8,7 +8,7 @@ import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
 import { awaitsApproval, launchedState, leadForgetNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
-import { noWorkspaceSessions } from '../noWorkspace';
+import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession } from '../railSessions';
 import { sessionAge } from '../sessionAge.svelte';
@@ -251,7 +251,9 @@ const noWorkspace = $derived(noWorkspaceSessions(
 ));
 const noWorkspaceCount = $derived(noWorkspace.live.length + noWorkspace.reviews.length + noWorkspace.archived.length);
 /** Shown while it holds a session (a search narrows that), and while the user is working in it. */
-const showNoWorkspace = $derived(!!internalScope && (noWorkspaceCount > 0 || store.scopeId === internalScope.id));
+const showNoWorkspace = $derived(showsNoWorkspaceSection(!!internalScope, noWorkspaceCount, store.scopeId === internalScope?.id));
+/** While the section does not exist yet, the list's bottom row is the way in to a session with no workspace. */
+const showNewNoWorkspace = $derived(showsNewNoWorkspaceEntry(showNoWorkspace, !!query.trim(), store.stateRetrying));
 
 const archivedByScope = $derived.by(() => {
   const map = new Map<string, SessionSummary[]>();
@@ -1441,6 +1443,19 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
       </li>
     {/each}
 
+    <!-- With no session of its own yet, "No workspace" is one quiet row at the bottom of the list, where its section
+         opens up once the session exists: the way to start one is always there. -->
+    {#if showNewNoWorkspace}
+      <li class="hz-none-add">
+        <button type="button" class="hz-none-add-btn" aria-label="New session with no workspace"
+          data-tip-immediate data-tip="New session with no workspace: runs in the app's own folder and shows under No workspace"
+          disabled={newBusy} onclick={(event) => { event.stopPropagation(); stopSelecting(); void newTopLevel(); }}>
+          {#if newBusy}<Spinner size={12} />{:else}<Icon name="plus" size={14} stroke={2} />{/if}
+          <span class="hz-none-add-label">New session</span>
+        </button>
+      </li>
+    {/if}
+
     <!-- The sessions that belong to no repo or folder: a section of their own, never a workspace row with a
          lead, a change picker, totals or a drag handle. -->
     {#if internalScope && showNoWorkspace}
@@ -1545,6 +1560,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The sessions that belong to no repo or folder: a dashed, muted section under the workspaces, so it reads as
      something else than a repo or folder row from the first glance. */
   .hz-none { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
+  /* The way into "No workspace" before that section exists: the section's own dashed rule over one quiet row in the
+     box its header takes, so it reads as that section's entry rather than as another workspace. */
+  .hz-none-add { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
+  .hz-none-add-btn { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+  .hz-none-add-btn:hover:not(:disabled), .hz-none-add-btn:focus-visible { color: var(--text); }
+  .hz-none-add-btn:disabled { opacity: .6; cursor: default; }
+  .hz-none-add-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hz-none-head { display: flex; align-items: stretch; min-width: 0; background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
   .hz-none.on > .hz-none-head { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-none-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }

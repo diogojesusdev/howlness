@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { noWorkspaceSessions } from './noWorkspace';
+import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from './noWorkspace';
 
 const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
   id, scopeId: 'own', title: id, kind: 'work', state: 'idle', createdAt: '2026-12-09T10:00:00.000Z',
@@ -38,6 +38,20 @@ describe('noWorkspaceSessions', () => {
   it('follows the rail order the user dragged the rows into', () => {
     const list = [session('a', { createdAt: '2026-12-09T10:00:00.000Z' }), session('b', { createdAt: '2026-12-08T10:00:00.000Z' }), session('c', { createdAt: '2026-12-07T10:00:00.000Z' })];
     expect(ids(noWorkspaceSessions(list, 'own', ['c', 'b', 'a']).live)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('shows the No workspace section once it holds a session or is the selected folder, and never without the folder', () => {
+    expect(showsNoWorkspaceSection(true, 0, false)).toBe(false);
+    expect(showsNoWorkspaceSection(true, 1, false)).toBe(true);
+    expect(showsNoWorkspaceSection(true, 0, true)).toBe(true);
+    expect(showsNoWorkspaceSection(false, 3, true)).toBe(false);
+  });
+
+  it('offers the bottom New session row only while the section is hidden, nothing is searched and the state is there', () => {
+    expect(showsNewNoWorkspaceEntry(false, false)).toBe(true);
+    expect(showsNewNoWorkspaceEntry(true, false)).toBe(false);
+    expect(showsNewNoWorkspaceEntry(false, true)).toBe(false);
+    expect(showsNewNoWorkspaceEntry(false, false, true)).toBe(false);
   });
 
   it('narrows every list by the search words, newest updated first among reviews', () => {

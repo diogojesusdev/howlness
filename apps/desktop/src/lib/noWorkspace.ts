@@ -18,6 +18,22 @@ export interface NoWorkspaceSessions {
 const EMPTY: NoWorkspaceSessions = { live: [], reviews: [], archived: [] };
 
 /**
+ * Whether the rail shows its "No workspace" section: while it holds a session, or while the user is working in the
+ * app's own folder.
+ */
+export const showsNoWorkspaceSection = (hasScope: boolean, sessionCount: number, selected: boolean): boolean =>
+  hasScope && (sessionCount > 0 || selected);
+
+/**
+ * Whether the rail shows the quiet "New session" row at the bottom of the workspaces: it stands in for the "No
+ * workspace" section until that section exists, so the way to start a session with no workspace is always there. It
+ * does not need the app's folder to exist yet (the first session creates it). A typed search narrows the rail to what
+ * matches, so it hides then (the header keeps the same button), and so while the state is being read again.
+ */
+export const showsNewNoWorkspaceEntry = (sectionShown: boolean, searching: boolean, reconnecting = false): boolean =>
+  !sectionShown && !searching && !reconnecting;
+
+/**
  * `search` narrows all three lists by title, as the rail's search does for a repo or folder; an empty one
  * leaves them whole. `order` is the rail order the user dragged the section's rows into, if any.
  */
