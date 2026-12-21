@@ -56,6 +56,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0011](0011-missing-file-references-stay-plain.md) | A file reference that does not exist stays plain code or text | Accepted | 2026-12-19 |
+| [0021](0021-top-bar-picks-change-and-branch.md) | The OpenSpec top bar picks the change and checks out its branch | Accepted | 2026-12-21 |
 
 ### Distribution & release
 

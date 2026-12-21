@@ -130,6 +130,11 @@ the thing being read get emphasis.
 - **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's Workspace Master, else the most recently updated session the user can call their own, and only when nothing else is left a session a Workspace Master launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
 - **OpenSpec workspaces open on OpenSpec Overview.** The side panel's first tab is OpenSpec Overview (the change
   graph), left of OpenSpec progress; a tab the user explicitly picked stays selected for that workspace.
+- **An OpenSpec workspace picks its change in the top bar, beside its branch.** A chip next to the branch picker
+  shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
+  marked `archived`. Picking an active change switches the view and, when its branch is not the checkout's current
+  branch, attempts that checkout like the branch picker (a refused or missing branch opens the sort-it-out session).
+  Picking an archived change switches the view only and never checks out a branch.
 - **Archiving keeps the change in view.** When the last open change of a workspace is archived, OpenSpec Overview and
   the Source control tab keep showing that archived change (read-only, with the "This change is archived" note and
   its code repo columns still listed) instead of falling back to "No change yet" and the specs repo alone. An open

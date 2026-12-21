@@ -471,9 +471,12 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
       const checkout = await checkoutFor(deps, scope, url.searchParams.get('checkout'));
       return { branches: await checkoutBranches(checkout.path) };
     })
+    // `startSessionOnInvalid`: a caller that proposes a branch the checkout may not have yet (the OpenSpec change picker
+    // switches to a change's branch) gets the same sort-it-out session as a refused switch when the branch is missing,
+    // instead of the 400 a hand-typed invalid name gets.
     .post('/api/scopes/:id/git/checkout', async ({ params, body }): Promise<CheckoutResult> => {
       const scope = scopeOf(deps, params.id);
-      const input = jsonBody<{ checkout?: string | null; branch?: string }>(body);
+      const input = jsonBody<{ checkout?: string | null; branch?: string; startSessionOnInvalid?: boolean }>(body);
       const branch = String(input.branch ?? '').trim();
       if (!branch) throw new HttpError(400, 'Which branch?');
       const checkout = await checkoutFor(deps, scope, input.checkout);
@@ -489,7 +492,7 @@ export function registerSourceControl(server: ApiServer, deps: SourceControlDeps
         deps.sessions.republishBranchIn(checkout.path);
         return { ok: true, branch };
       }
-      if (result.invalid) throw new HttpError(400, result.error);
+      if (result.invalid && !input.startSessionOnInvalid) throw new HttpError(400, result.error);
       const created = await deps.sessions.create({
         scope,
         cwd: checkout.path,

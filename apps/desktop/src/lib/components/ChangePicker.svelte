@@ -1,0 +1,253 @@
+<script lang="ts">
+/**
+ * The OpenSpec change the workspace shows, in its top bar next to the branch picker. Clicking it opens a list of the
+ * workspace's active and archived changes with a free-text filter. Picking a change switches the OpenSpec view to it,
+ * and for an active change checks out its branch when the checkout is on another one (the same checkout the branch
+ * picker runs; when git refuses, or the branch does not exist, that sort-it-out session opens). An archived change
+ * switches the view only and never touches the checkout.
+ */
+import type { ChangeSummary, CheckoutResult } from '@howlness/protocol';
+import { api } from '../api';
+import { store } from '../store.svelte';
+import Icon from './Icon.svelte';
+import Input from '../ui/Input.svelte';
+import Spinner from './Spinner.svelte';
+import { floating } from '../ui/floating';
+import { fetchRepos } from '../openspec/openspec.svelte';
+import { progressView } from '../openspec/progress.svelte';
+import { filterChanges, pickChange, type ChangePickerApi } from '../openspec/changePicker';
+
+let {
+  scopeId,
+  changes,
+  archived = [],
+  current,
+  onchanged,
+  onOpenSession,
+}: {
+  scopeId: string;
+  /** The workspace's active changes, or null until its overview has been read. */
+  changes: ChangeSummary[] | null;
+  /** Its archived changes, listed after the active ones with an `archived` hint. */
+  archived?: ChangeSummary[];
+  /** The change id the OpenSpec views show (the picked one, else the fallback). */
+  current: string | null;
+  /** The checkout moved (or the attempt started a session): refresh what is shown. */
+  onchanged?: () => void;
+  onOpenSession?: (id: string) => void;
+} = $props();
+
+let open = $state(false);
+let query = $state('');
+let active = $state(0);
+let switching = $state(false);
+let rootEl = $state<HTMLSpanElement | null>(null);
+let popEl = $state<HTMLDivElement | null>(null);
+let searchEl = $state<HTMLInputElement | null>(null);
+
+const listId = `hz-changes-${Math.random().toString(36).slice(2, 9)}`;
+const label = $derived.by(() => {
+  if (!current) return 'No change';
+  return (changes ?? []).find((item) => item.id === current)?.name
+    ?? archived.find((item) => item.id === current)?.name
+    ?? current;
+});
+const all = $derived.by(() => [...(changes ?? []), ...archived]);
+const shown = $derived(filterChanges(all, query));
+const activeIndex = $derived(Math.min(active, Math.max(0, shown.length - 1)));
+
+function openList() {
+  if (open || switching) return;
+  open = true;
+  query = '';
+  const index = all.findIndex((item) => item.id === current);
+  active = index < 0 ? 0 : index;
+}
+
+function close() {
+  open = false;
+  query = '';
+}
+
+const pickerApi: ChangePickerApi = {
+  choose: (id, change) => progressView.choose(id, change),
+  branchOf: async (id, change) => {
+    const endpoint = `/api/scopes/${encodeURIComponent(id)}/openspec/changes/${encodeURIComponent(change)}/repos`;
+    api.invalidateReads(endpoint);
+    const repos = await fetchRepos(id, change);
+    return { branch: repos.branch, current: repos.store.current };
+  },
+  checkout: (id, branch) => api.post<CheckoutResult>(`/api/scopes/${encodeURIComponent(id)}/git/checkout`, { branch, startSessionOnInvalid: true }),
+};
+
+async function pick(item: ChangeSummary) {
+  if (switching) return;
+  close();
+  const readsBranch = !item.archived && item.id !== current;
+  if (readsBranch) switching = true;
+  try {
+    const outcome = await pickChange(scopeId, item, current, pickerApi);
+    if (outcome.kind === 'switched') {
+      store.toast('info', `Switched to ${outcome.branch}.`);
+      onchanged?.();
+    } else if (outcome.kind === 'refused') {
+      store.toast('error', `Could not switch to ${outcome.branch}: ${outcome.error.split('\n')[0].replace(/[:.]+$/, '')}. A session is working on it with you.`);
+      onOpenSession?.(outcome.sessionId);
+      onchanged?.();
+    } else if (outcome.kind === 'failed') {
+      store.toast('error', outcome.error);
+    }
+  } finally {
+    switching = false;
+  }
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  } else if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    active = Math.min(activeIndex + 1, Math.max(0, shown.length - 1));
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    active = Math.max(activeIndex - 1, 0);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    const item = shown[activeIndex];
+    if (item) void pick(item);
+  }
+}
+
+$effect(() => {
+  if (!open) return;
+  searchEl?.focus({ preventScroll: true });
+  const onPointerDown = (event: PointerEvent) => {
+    const target = event.target;
+    if (target instanceof Node && (rootEl?.contains(target) || popEl?.contains(target))) return;
+    close();
+  };
+  document.addEventListener('pointerdown', onPointerDown, true);
+  return () => document.removeEventListener('pointerdown', onPointerDown, true);
+});
+
+$effect(() => {
+  if (!open || shown.length === 0) return;
+  popEl?.querySelectorAll<HTMLElement>('[data-change]')[activeIndex]?.scrollIntoView({ block: 'nearest' });
+});
+</script>
+
+<span class="hz-change-picker" bind:this={rootEl}>
+  <button
+    type="button"
+    class="hl-chip hz-change-trigger"
+    class:open
+    aria-haspopup="listbox"
+    aria-expanded={open}
+    aria-label={`Current OpenSpec change: ${label}. Pick another change`}
+    data-tip={open ? undefined : `Current OpenSpec change: ${label}. Click to switch change.`}
+    onclick={() => (open ? close() : openList())}
+  >
+    <Icon name="file-text" size={12} /><span class="hz-change-text">{label}</span>
+    {#if switching}<Spinner size={11} />{:else}<Icon name="chevron-down" size={11} />{/if}
+  </button>
+
+  {#if open}
+    <div class="hz-change-pop" bind:this={popEl} use:floating={{ maxHeight: 360 }}>
+      <Input
+        bind:el={searchEl}
+        bind:value={query}
+        role="combobox"
+        aria-expanded="true"
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-label="Filter OpenSpec changes"
+        placeholder="Search changes…"
+        autocomplete="off"
+        spellcheck="false"
+        class="hz-change-search"
+        oninput={() => (active = 0)}
+        onkeydown={onKeydown}
+      />
+      <div class="hz-change-list" id={listId} role="listbox" aria-label="OpenSpec changes">
+        {#if changes === null}
+          <p class="hz-change-empty" role="status"><Spinner size={11} /> Loading changes…</p>
+        {:else}
+          {#each shown as item, index (item.id)}
+            <button
+              type="button"
+              class="hz-change-option"
+              class:active={index === activeIndex}
+              class:current={item.id === current}
+              role="option"
+              aria-selected={item.id === current}
+              tabindex="-1"
+              data-change
+              onmouseenter={() => (active = index)}
+              onclick={() => void pick(item)}
+            >
+              <span class="hz-change-check" aria-hidden="true">{#if item.id === current}<Icon name="check" size={12} />{/if}</span>
+              <span class="hz-change-name">{item.name}</span>
+              {#if item.archived}<span class="hz-change-hint">archived</span>{/if}
+            </button>
+          {/each}
+          {#if shown.length === 0}
+            <p class="hz-change-empty" role="status">{query.trim() ? 'No change matches.' : 'No changes.'}</p>
+          {/if}
+        {/if}
+      </div>
+    </div>
+  {/if}
+</span>
+
+<style>
+  .hz-change-picker { display: inline-flex; position: relative; max-width: 100%; min-width: 0; }
+  .hz-change-trigger { cursor: pointer; font: inherit; max-width: 100%; min-width: 0; }
+  .hz-change-trigger:hover, .hz-change-trigger.open, .hz-change-trigger:focus-visible { outline: none; border-color: var(--primary); }
+  .hz-change-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .hz-change-pop {
+    z-index: var(--layer-popup);
+    display: flex;
+    flex-direction: column;
+    min-width: 280px;
+    max-width: min(560px, calc(100vw - 16px));
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-pop);
+    overflow: hidden;
+  }
+  :global(.hz-change-search) {
+    flex: none;
+    width: 100%;
+    padding: 8px 11px;
+    border: 0;
+    border-bottom: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+    color: var(--text);
+    font: 0.8125rem var(--sans);
+  }
+  :global(.hz-change-search:focus) { outline: none; }
+  :global(.hz-change-search::placeholder) { color: var(--faint); }
+  .hz-change-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
+  .hz-change-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: 0.75rem var(--mono);
+    text-align: left;
+    cursor: pointer;
+  }
+  .hz-change-option.active { background: color-mix(in srgb, var(--primary) 16%, transparent); }
+  .hz-change-option.current .hz-change-name { color: var(--accent); }
+  .hz-change-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
+  .hz-change-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .hz-change-hint { flex: none; margin-left: auto; padding-left: 8px; color: var(--faint); font: 0.6875rem var(--mono); }
+  .hz-change-empty { margin: 0; padding: 8px 10px; color: var(--muted); font-size: 0.75rem; }
+</style>

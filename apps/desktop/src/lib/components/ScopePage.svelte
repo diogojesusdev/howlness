@@ -27,6 +27,7 @@ import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
 import WorkspaceSecrets from './WorkspaceSecrets.svelte';
 import BranchPicker from './BranchPicker.svelte';
+import ChangePicker from './ChangePicker.svelte';
 import { newChange } from '../openspec/newChange.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
@@ -252,10 +253,17 @@ const showSidePanel = $derived(!!scope);
 // OpenSpec folders: the change the OpenSpec Overview column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
 const openSpecScope = $derived(scope?.openspec ? scope.id : null);
+/** Bumped after a checkout moved the folder's branch: the changes on disk may belong to another branch now. */
+let overviewReload = $state(0);
+let shownOverviewScope: string | null = null;
 $effect(() => {
   const id = openSpecScope;
-  sourceOverview = id ? lastSeen<OpenSpecOverview>(`overview\n${id}`) : null;
-  sourceOverviewError = null;
+  void overviewReload;
+  if (shownOverviewScope !== id) {
+    shownOverviewScope = id;
+    sourceOverview = id ? lastSeen<OpenSpecOverview>(`overview\n${id}`) : null;
+    sourceOverviewError = null;
+  }
   if (!id) return;
   let live = true;
   const load = () => void fetchOverview(id).then((next) => {
@@ -381,7 +389,13 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
       <Icon name={scope?.kind === 'repo' ? 'worktree' : scope?.internal ? 'circle-dashed' : 'folder'} size={17} stroke={1.8} />
     </span>
     <h2 class="hz-name" title={scope?.path ?? undefined}>{scope?.internal ? 'No workspace' : scope?.label}</h2>
-    {#if scope?.openspec}<OpenSpecTag info={scope.openspec} size={12} />{/if}
+    {#if scope?.openspec}
+      <OpenSpecTag info={scope.openspec} size={12} />
+      <!-- The change the OpenSpec views show, next to the branch picker: picking one switches the view and, for an
+           active change, its branch when the checkout is on another one. -->
+      <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
+        onchanged={() => { void loadGit(true); overviewReload += 1; }} onOpenSession={openSession} />
+    {/if}
     <span class="hz-git">
       {#if scope?.kind === 'repo'}
         {#if clone?.state === 'cloning'}

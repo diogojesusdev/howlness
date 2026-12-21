@@ -174,6 +174,25 @@ describe('source control (fake gh)', () => {
         return state.sessions.find((item) => item.id === refused.session.id)?.branch === 'main' ? true : null;
       });
     }, 20_000);
+
+    it('starts the sort-it-out session for a missing branch only when asked', async () => {
+      const root = path.join(harness.workspace, 'switch-missing');
+      fs.mkdirSync(root, { recursive: true });
+      const repoDir = path.join(root, 'repo');
+      fs.mkdirSync(repoDir, { recursive: true });
+      git(repoDir, 'init', '-q', '-b', 'main');
+      commit(repoDir, 'a.ts', 'one\n');
+      const scope = await harness.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: repoDir });
+      await expect(harness.api('POST', `/api/scopes/${scope.id}/git/checkout`, { branch: 'feature/missing' })).rejects.toThrow(/400.*no branch "feature\/missing"/i);
+      // The change picker proposes a change's branch, which the checkout may not have yet: it gets the session.
+      const missing = await harness.api<CheckoutResult>('POST', `/api/scopes/${scope.id}/git/checkout`, { branch: 'feature/missing', startSessionOnInvalid: true });
+      if (missing.ok) throw new Error('the switch should have been refused');
+      expect(missing.error).toMatch(/no branch "feature\/missing"/i);
+      expect(missing.session.title).toBe('Switch to feature/missing');
+      expect(git(repoDir, 'branch', '--show-current').trim()).toBe('main');
+      const first = await waitForItem(harness, missing.session.id, (item) => item.kind === 'user');
+      expect(first.text).toContain('feature/missing');
+    }, 20_000);
   });
 
   describe('removing a session worktree', () => {
