@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LINK_DRAG_HINT, linkDotId, linkDotOf, linkPairInput, linkPairLabel, linkStageOf, linkStageOff, linkTargetsOf, type LinkDot } from './linkFlow';
+import { linkDotId, linkDotOf, linkDragHint, linkPairInput, linkPairLabel, linkStageOf, linkStageOff, linkTargetsOf, type LinkDot } from './linkFlow';
 
 const dots: LinkDot[] = [
   { lane: 'equipment-planning-ui', env: 'local', service: 'equipment-planning-ui', label: 'planning-ui' },
@@ -9,7 +9,7 @@ const dots: LinkDot[] = [
 ];
 
 describe('link dots', () => {
-  it('round-trip the graph id of a lane\'s Link dot, and leave other ids alone', () => {
+  it('round-trip the graph id of a lane\'s Link half, and leave other ids alone', () => {
     expect(linkDotId({ lane: 'equipment-planning-ui', env: 'k8s' })).toBe('equipment-planning-ui:Link:k8s');
     expect(linkDotOf('equipment-planning-ui:Link:k8s')).toEqual({ lane: 'equipment-planning-ui', env: 'k8s' });
     expect(linkDotOf('equipment-planning-ui:Link:local')).toEqual({ lane: 'equipment-planning-ui', env: 'local' });
@@ -29,7 +29,8 @@ describe('link dots', () => {
   });
 
   it('hints that a link is made by dragging from one dot to another', () => {
-    expect(LINK_DRAG_HINT).toBe("Drag onto another lane's dot to link");
+    expect(linkDragHint('local')).toBe("Drag onto another lane's Local to link");
+    expect(linkDragHint('k8s')).toBe("Drag onto another lane's K8s to link");
   });
 
   it('sends the link-services payload with the services\' own names', () => {

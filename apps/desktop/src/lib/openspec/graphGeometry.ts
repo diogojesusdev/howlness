@@ -2,8 +2,8 @@ import type { LinkEnv } from './changeGraph';
 
 /**
  * Pure geometry of the change graph's drawing: the columns, the lane heads' boxes and the route a link line takes from
- * one Link dot to another. The component supplies the lane heights (they depend on open details) and draws what these
- * helpers return; tests check that a link line's corridor never crosses a lane head at any panel width.
+ * one lane's Link half to another's. The component supplies the lane heights (they depend on open details) and draws
+ * what these helpers return; tests check that a link line's corridor never crosses a lane head at any panel width.
  */
 
 /** A selected dot's halo is 10.5px around the dot plus its 1.25px stroke: the drawing keeps this much clear of both edges. */
@@ -40,25 +40,29 @@ export const PLAIN_BAND_ABOVE = 27;
 export const STEPS = 6;
 /** The Link column: links between branches are drawn beside it. */
 export const REPO_LINK = 4;
-/** The Link column's two dots stack around the branch line: Local above it, K8s below it. */
-export const LINK_DOT: Record<LinkEnv, number> = { local: -8, k8s: 8 };
-/** Extra room before the Link column: its two "Local Svc"/"K8s Svc" labels sit beside their dots, clear of CI's dot. */
-export const LINK_W = 21;
+/** The Link column's pill: two halves `Local | K8s`, each 44px wide and 18px high inside a 1px border, centred on the
+ * column's x. */
+export const LINK_HALF_W = 44;
+export const LINK_HALF_H = 18;
+export const LINK_PILL_W = LINK_HALF_W * 2 + 2;
+export const LINK_PILL_H = LINK_HALF_H + 2;
+/** A half's centre from the Link column's x: the left Local half and the right K8s half, meeting at the centre. */
+export const LINK_HALF: Record<LinkEnv, number> = { local: -LINK_HALF_W / 2, k8s: LINK_HALF_W / 2 };
+/** Extra room before the Link column: the pill's left half and CI's dot halo sit clear of each other, less the minimum gap. */
+export const LINK_W = Math.ceil(LINK_PILL_W / 2 + DOT_HALO + 2 - MIN_GAP);
 /** Apply and Update Specs are the trunk's slightly bigger steps: their labels reach wider than a lane column. */
 export const BIG_SPAN = 92;
 /** Branches leave the trunk (and a related pull request rises back into Sync) this far apart, for up to this many of them. */
 export const BUS = 4;
 export const BUS_MAX = 3;
 
-/** Every lane head ends this far above its branch line: below it the link route may leave the Link dots. */
+/** Every lane head ends this far above its branch line: below it the link route may leave the Link halves. */
 export const HEAD_BELOW = 22;
 /** Link lines run in a gutter this far right of the lane head, so no head's background can cover them. */
 export const LINK_GUTTER_GAP = 6;
 /** The vertical lines of neighbouring links sit 6px apart (also the width of their hit target). */
 export const LINK_SPACING = 6;
-/** The first link's stub line sits this far right of the Link dot column. */
-export const LINK_STUB_OFFSET = 10;
-/** Room kept between the last stub's picked outline and the Merge column's label and dot halo (half a 29px label + 2px). */
+/** Room kept between the pill's right half and the Merge column's label and dot halo (half a 29px label + 2px). */
 export const MERGE_CLEAR = 17;
 /** The horizontal shelf of a lane's links sits this far below its branch line, clear of the step labels. */
 export const SHELF_TOP = 28;
@@ -101,10 +105,10 @@ export function graphColumns({ width, laneCount, laneHead, envRows, linkCount }:
   const bus = BUS * Math.min(Math.max(laneCount - 1, 0), BUS_MAX - 1);
   const toSync = 16 + bus;
   const fixed = 2 * PAD + START_MIN + END_MIN + bus + ELBOW + toSync + LINK_W;
-  // The Link–Merge gap widens when its link corridor needs more room than a normal column gap: the corridor grows 6px
-  // per link and never runs into the Merge column's label or dot halo. First the other gaps tighten a little so the
-  // drawing still fits the panel; only when they reach their minimum does it scroll sideways.
-  const corridorNeed = linkCount > 0 ? LINK_STUB_OFFSET + LINK_OUTLINE + MERGE_CLEAR + (linkCount - 1) * LINK_SPACING : 0;
+  // The Link–Merge gap keeps the pill's right half clear of the Merge column's label and dot halo, and widens toward
+  // MERGE_CLEAR when the panel can hold it. First the other gaps tighten a little so the drawing still fits the panel;
+  // only when they reach their minimum does it scroll sideways.
+  const corridorNeed = LINK_PILL_W / 2 + MERGE_CLEAR;
   const build = (gap: number) => {
     const propose = PAD;
     const review = PAD + Math.max(START_MIN, Math.round(gap * 0.85));
@@ -155,8 +159,8 @@ export function laneHeadBox(cols: GraphColumns, laneY: number, laneHead: boolean
   return { left: cols.headLeft, right: cols.headRight, top: laneY - above, bottom: laneY - HEAD_BELOW };
 }
 
-/** The vertical line of a link at its Link column side (the small end dot and the stub down to its shelf). */
-export const linkStubX = (cols: GraphColumns, index: number): number => cols.x.dots[REPO_LINK]! + LINK_STUB_OFFSET + index * LINK_SPACING;
+/** Where a lane's link line meets its pill: the centre of that environment's half, both at the lane's height. */
+export const linkEndX = (cols: GraphColumns, env: LinkEnv): number => cols.x.dots[REPO_LINK]! + LINK_HALF[env];
 /** The vertical line of a link in the gutter beside the lane heads. */
 export const linkGutterX = (cols: GraphColumns, index: number): number => cols.gutterStart + index * LINK_SPACING;
 
@@ -188,7 +192,8 @@ export const detailTop = (count: number): number => (count > 0 ? shelfClear(coun
 export const belowBase = (count: number): number => Math.max(BAND_BELOW, shelfClear(count));
 
 export interface LinkRoute {
-  stubX: number;
+  /** The centre x of the environment's pill half, where the line leaves and meets each lane. */
+  endX: number;
   gutterX: number;
   fromY: number;
   toY: number;
@@ -197,24 +202,24 @@ export interface LinkRoute {
   points: Point[];
 }
 
-/** The route of one link: from its source dot down to its shelf, right to the gutter, up/down the gutter, back to the
- * target's shelf and up to its dot. Every corner is a rounded elbow. */
-export function linkRoute(cols: GraphColumns, index: number, span: LinkSpan, offset: number, lanesY: readonly number[], levels: ReadonlyArray<ReadonlyMap<number, number>>): LinkRoute {
-  const stubX = linkStubX(cols, index);
+/** The route of one link: from the centre of its environment's pill half down to its shelf, right to the gutter,
+ * up/down the gutter, back to the target's shelf and up to its half. Every corner is a rounded elbow. */
+export function linkRoute(cols: GraphColumns, index: number, span: LinkSpan, offsetX: number, lanesY: readonly number[], levels: ReadonlyArray<ReadonlyMap<number, number>>): LinkRoute {
+  const endX = cols.x.dots[REPO_LINK]! + offsetX;
   const gutterX = linkGutterX(cols, index);
-  const fromY = lanesY[span.fromLane]! + offset;
-  const toY = lanesY[span.toLane]! + offset;
+  const fromY = lanesY[span.fromLane]!;
+  const toY = lanesY[span.toLane]!;
   const fromShelf = lanesY[span.fromLane]! + shelfOffset(levels[span.fromLane]?.get(index) ?? 0);
   const toShelf = lanesY[span.toLane]! + shelfOffset(levels[span.toLane]?.get(index) ?? 0);
   const points: Point[] = [
-    { x: stubX, y: fromY },
-    { x: stubX, y: fromShelf },
+    { x: endX, y: fromY },
+    { x: endX, y: fromShelf },
     { x: gutterX, y: fromShelf },
     { x: gutterX, y: toShelf },
-    { x: stubX, y: toShelf },
-    { x: stubX, y: toY },
+    { x: endX, y: toShelf },
+    { x: endX, y: toY },
   ];
-  return { stubX, gutterX, fromY, toY, fromShelf, toShelf, points };
+  return { endX, gutterX, fromY, toY, fromShelf, toShelf, points };
 }
 
 const fmt = (value: number): string => `${Math.round(value * 100) / 100}`;

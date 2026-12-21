@@ -1,9 +1,9 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
-import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, stateWord, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
-import { LINK_DRAG_HINT, linkDotId, linkDotOf, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
-import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_DOT, LINK_OUTLINE, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, ROUTE_RADIUS, START_MIN, STEPS, TRUNK_Y, belowBase, detailTop, graphColumns, linkRoute, linkShelfLevels, outlinePath, roundedPath } from './graphGeometry';
+import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkHalfTone, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, stateWord, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
+import { linkDotId, linkDotOf, linkDragHint, linkTargetsOf, type LinkDot, type LinkDotRef } from './linkFlow';
+import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_HALF, LINK_OUTLINE, LINK_PILL_H, LINK_PILL_W, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, ROUTE_RADIUS, START_MIN, STEPS, TRUNK_Y, belowBase, detailTop, graphColumns, linkRoute, linkShelfLevels, outlinePath, roundedPath } from './graphGeometry';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -44,7 +44,7 @@ let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable
   openTrunk?: string | null;
   /** The detail of that trunk step, drawn above the first lane (the lanes move down by its height). */
   trunkDetail?: Snippet<[{ id: string }]> | null;
-  /** Every Link dot that has a service to link: its environment's links target the other lanes' dots in the same list. */
+  /** Every Link half that has a service to link: its environment's links target the other lanes' dots in the same list. */
   linkDots?: readonly LinkDot[];
   /** The pair the preview line joins while the confirm popover is open, or while its session starts. */
   linkLine?: { from: LinkDotRef; to: LinkDotRef } | null;
@@ -54,7 +54,7 @@ let { graph, selected, active = null, onPick, labelOf = null, anchor = $bindable
   linkConfirm?: { from: LinkDotRef; to: LinkDotRef } | null;
   /** What the confirm popover holds (the column's kit form), drawn at the source dot. */
   linkPopover?: Snippet<[{ from: LinkDotRef; to: LinkDotRef }]> | null;
-  /** A drag from one Link dot was dropped on a target dot: open the confirm popover for (source, target). */
+  /** A drag from one Link half was dropped on a target dot: open the confirm popover for (source, target). */
   onLinkConfirm?: ((from: LinkDotRef, to: LinkDotRef) => void) | null;
 } = $props();
 
@@ -84,7 +84,7 @@ let hovered = $state<string | null>(null);
 const envRows = $derived(!!laneHead && lanesWithEnv);
 /**
  * The links drawn between branches, one per lane pair and environment, in the order their columns are laid out. A link
- * is drawn from its source Link dot down to a shelf under the lane's labels, along a gutter beside the lane heads and
+ * is drawn from its source Link half down to a shelf under the lane's labels, along a gutter beside the lane heads and
  * back to its target dot: the heads' opaque backgrounds would otherwise hide every line that passed behind them.
  */
 const linkSpans = $derived.by(() => {
@@ -229,7 +229,7 @@ const trunkDone = $derived(graph.start.filter((item) => item.id === 'trunk:Propo
 const links = $derived.by(() => {
   const lanesY = graph.lanes.map((_, index) => laneY(index));
   return linkSpans.map((span, index) => {
-    const route = linkRoute(geo, index, span, LINK_DOT[span.env], lanesY, shelfLevels);
+    const route = linkRoute(geo, index, span, LINK_HALF[span.env], lanesY, shelfLevels);
     return {
       id: span.id, tip: span.tip, state: span.state, env: span.env, ...route,
       path: roundedPath(route.points, ROUTE_RADIUS), outline: outlinePath(route.points, LINK_OUTLINE),
@@ -249,14 +249,12 @@ const placed = $derived.by(() => {
   if (apply) out.push({ node: apply, cx: x.apply, cy: TRUNK_Y, above: true, group: 'trunk', big: true });
   const specs = graph.start.find((item) => item.id === SPECS_NODE_ID);
   if (specs) out.push({ node: specs, cx: x.specs, cy: TRUNK_Y, above: true, group: 'trunk', big: true });
-  // A lane's two Link dots sit in the one Link column, stacked around the branch line.
+  // A lane's two Link halves sit side by side in the Link column's pill, both at the branch line's height.
   graph.lanes.forEach((lane, index) => {
     const y = laneY(index);
     for (const item of lane.nodes) {
-      out.push({
-        node: item, cx: x.dots[columnOf(item)]!, cy: item.linkEnv ? y + LINK_DOT[item.linkEnv] : y,
-        above: false, group: lane.name,
-      });
+      const cx = item.linkEnv ? x.dots[REPO_LINK]! + LINK_HALF[item.linkEnv] : x.dots[columnOf(item)]!;
+      out.push({ node: item, cx, cy: y, above: false, group: lane.name });
     }
   });
   return out;
@@ -269,14 +267,14 @@ const dimmedGroups = $derived.by(() => {
   return groups;
 });
 
-/** Where one lane's Link dot of an environment sits on the canvas, or null when that lane is not drawn. */
+/** Where one lane's Link half of an environment sits on the canvas (its half's centre, at the lane's height), or null. */
 function dotPos(dot: LinkDotRef): { x: number; y: number } | null {
   const index = graph.lanes.findIndex((lane) => lane.name === dot.lane);
   if (index < 0) return null;
-  return { x: x.dots[REPO_LINK]!, y: laneY(index) + LINK_DOT[dot.env] };
+  return { x: x.dots[REPO_LINK]! + LINK_HALF[dot.env], y: laneY(index) };
 }
 
-/** The dot button pressed during a drag from a Link dot, and where the pointer is while it moves. */
+/** The dot button pressed during a drag from a Link half, and where the pointer is while it moves. */
 let drag = $state<{ dot: LinkDotRef; x: number; y: number; moved: boolean } | null>(null);
 let dragPoint = $state<{ x: number; y: number } | null>(null);
 let dragAim = $state<string | null>(null);
@@ -287,15 +285,17 @@ let canvas = $state<HTMLDivElement | null>(null);
 /** Too small to be a drag: a click on the dot still selects it. */
 const DRAG_PX = 5;
 
-/** The Link dots a source dot can link to (same environment, another lane), or null when it has no target. */
+/** The Link halfs a source dot can link to (same environment, another lane), or null when it has no target. */
 function linkTargetsOfDot(source: LinkDotRef): ReadonlySet<string> | null {
   const targets = linkTargetsOf(source, linkDots);
   return targets.length ? new Set(targets.map(linkDotId)) : null;
 }
 
 const hoveredLink = $derived(hovered ? linkDotOf(hovered) : null);
-/** Targets lit while a Link dot is hovered at rest, or while a drag from one is under way. */
+/** Targets lit while a Link half is hovered at rest, or while a drag from one is under way. */
 const linkTargets = $derived(drag ? linkTargetsOfDot(drag.dot) : hoveredLink ? linkTargetsOfDot(hoveredLink) : null);
+/** The half whose hover or drag lights the targets (its own half stays at full strength while the others dim). */
+const linkSource = $derived(drag ? linkDotId(drag.dot) : hoveredLink ? linkDotId(hoveredLink) : null);
 
 function linkClick(id: string): void {
   if (dragged) { dragged = false; return; }
@@ -418,8 +418,6 @@ const tipOf = nodeTip;
       {/each}
       {#each links as link (link.id)}
         <path class={`cg-link ${link.state}`} d={link.path} />
-        <circle class={`cg-link-end ${link.state}`} cx={link.stubX} cy={link.fromY} r="2.5" />
-        <circle class={`cg-link-end ${link.state}`} cx={link.stubX} cy={link.toY} r="2.5" />
         {#if selected.has(link.id)}<path class="cg-sel" d={link.outline} />{/if}
       {/each}
       <!-- The link being made: the dashed preview follows the target or the pointer, in the working look while it starts. -->
@@ -428,16 +426,14 @@ const tipOf = nodeTip;
       {/if}
       {#if point}<path class="cg-guide" d={`M${point.x} ${point.y}V${height}`} />{/if}
       {#each placed as item (item.node.id)}
-        {@const on = selected.has(item.node.id)}
-        {@const dim = dimmedGroups.has(item.group) && !on}
-        {@const dotId = item.node.linkEnv ? linkDotId({ lane: item.group, env: item.node.linkEnv }) : ''}
-        {@const target = !!item.node.linkEnv && !!linkTargets && linkTargets.has(dotId)}
-        {@const starting = linkRunning && !!item.node.linkEnv && !!linkLine && dotId === linkDotId(linkLine.from)}
-        {#if item.node.running || starting}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r={item.big ? 10 : 8} />{/if}
-        {#if on}<circle class="cg-halo" cx={item.cx} cy={item.cy} r={item.big ? 13.5 : 10.5} />{/if}
-        <circle class={`cg-dot ${item.node.state}`} class:selected={on} class:big={item.big} class:dim={dim && hovered !== item.node.id}
-          class:is-link-target={target} class:is-link-aim={target && dragAim === item.node.id} class:is-link-starting={!!starting}
-          cx={item.cx} cy={item.cy} r={on ? (item.big ? 8 : 6.5) : item.big ? 6 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} />
+        {#if !item.node.linkEnv}
+          {@const on = selected.has(item.node.id)}
+          {@const dim = dimmedGroups.has(item.group) && !on}
+          {#if item.node.running}<circle class="cg-pulse" cx={item.cx} cy={item.cy} r={item.big ? 10 : 8} />{/if}
+          {#if on}<circle class="cg-halo" cx={item.cx} cy={item.cy} r={item.big ? 13.5 : 10.5} />{/if}
+          <circle class={`cg-dot ${item.node.state}`} class:selected={on} class:big={item.big} class:dim={dim && hovered !== item.node.id}
+            cx={item.cx} cy={item.cy} r={on ? (item.big ? 8 : 6.5) : item.big ? 6 : item.node.state === 'current' || item.node.state === 'needs' ? 5 : 4.5} />
+        {/if}
       {/each}
     </svg>
     {#each graph.lanes as lane, index (lane.name)}
@@ -453,6 +449,34 @@ const tipOf = nodeTip;
           style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip-immediate data-tip={`${lane.name}: its checkout, services and pull request`}
           onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
       {/if}
+    {/each}
+    {#each graph.lanes as lane, index (lane.name)}
+      {@const linkX = x.dots[REPO_LINK]!}
+      <!-- The Link column's pill: Local | K8s side by side, each half filled by its own state. Clicking a half selects
+           that environment's links; dragging from it starts a link to another lane's half of the same environment. -->
+      <div class="cg-link-pill" role="group" aria-label={`Links of ${laneLabel(lane.name)}`}
+        style:left={`${linkX - LINK_PILL_W / 2}px`} style:top={`${laneY(index) - LINK_PILL_H / 2}px`}
+        style:width={`${LINK_PILL_W}px`} style:height={`${LINK_PILL_H}px`}>
+        {#each LINK_ENV_ORDER as env (env)}
+          {@const node = lane.nodes.find((item) => item.linkEnv === env)}
+          {#if node}
+            {@const dotRef = { lane: lane.name, env }}
+            {@const dotId = linkDotId(dotRef)}
+            {@const target = !!linkTargets && linkTargets.has(dotId)}
+            {@const starting = linkRunning && !!linkLine && dotId === linkDotId(linkLine.from)}
+            <button type="button" class={`cg-link-half cg-link-dot ${linkHalfTone(node.state)}`}
+              class:dim={dimmedGroups.has(lane.name) && !selected.has(node.id)}
+              class:is-link-target={target} class:is-link-aim={target && dragAim === node.id}
+              class:is-link-starting={starting} class:is-link-off={!!linkSource && !target && dotId !== linkSource}
+              data-dot={dotId}
+              aria-pressed={selected.has(node.id)}
+              aria-label={tipOf(node).replace(/\n/g, ', ')} data-tip-immediate data-tip={`${linkDragHint(env)}\n${tipOf(node)}`}
+              onclick={() => linkClick(node.id)} onpointerdown={(event) => linkPointerDown(event, dotRef)}
+              onmouseenter={() => (hovered = node.id)} onmouseleave={() => { if (hovered === node.id) hovered = null; }}
+              onfocus={() => (hovered = node.id)} onblur={() => { if (hovered === node.id) hovered = null; }}>{LINK_ENV_LABEL[env]}</button>
+          {/if}
+        {/each}
+      </div>
     {/each}
     {#each links as link (link.id)}
       <button type="button" class="cg-link-hit" aria-pressed={selected.has(link.id)} aria-label={link.tip} data-tip-immediate data-tip={`${link.tip}. Pick it to link or unlink.`}
@@ -474,27 +498,9 @@ const tipOf = nodeTip;
         data-tip-immediate data-tip="Track a pull request of another repo: one that blocks yours or that impacts your implementation" onclick={() => onPick(TRACK_ID)}>+ Related PR (e.g., PRs that block yours or PRs that impact your implementation)</button>
     {/if}
     {#each placed as item (item.node.id)}
-      {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
-      {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : item.big ? BIG_SPAN : gap}
-      {#if item.node.linkEnv}
-        {@const dotRef = { lane: item.group, env: item.node.linkEnv }}
-        {@const dotId = linkDotId(dotRef)}
-        {@const target = !!linkTargets && linkTargets.has(dotId)}
-        <!-- A Link dot: one of the two stacked in the Link column, its label right-aligned beside it, the dot itself on the column.
-             Clicking selects it like any step; dragging from it onto a target dot links the two services. -->
-        <button type="button" class={`cg-step cg-split cg-link-dot ${item.node.state}`}
-          class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
-          class:is-link-target={target}
-          data-dot={dotId}
-          aria-pressed={selected.has(item.node.id)}
-          style:left={`${item.cx - gap / 2 - LINK_W}px`} style:top={`${item.cy - 8}px`} style:width={`${gap + LINK_W}px`} style:height="16px" style:padding={`0 ${gap / 2 + 8}px 0 0`}
-          aria-label={tipOf(item.node).replace(/\n/g, ', ')} data-tip-immediate data-tip={`${LINK_DRAG_HINT}\n${tipOf(item.node)}`}
-          onclick={() => linkClick(item.node.id)} onpointerdown={(event) => linkPointerDown(event, dotRef)}
-          onmouseenter={() => (hovered = item.node.id)} onmouseleave={() => { if (hovered === item.node.id) hovered = null; }}
-          onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
-          <span class="cg-label">{item.node.label}</span>
-        </button>
-      {:else}
+      {#if !item.node.linkEnv}
+        {@const edge = item.node.id === graph.start[0]?.id ? 'start' : item.node.id === graph.end[1]?.id ? 'end' : ''}
+        {@const span = edge === 'start' ? START_MIN : edge === 'end' ? END_MIN : item.big ? BIG_SPAN : gap}
         <button type="button" class={`cg-step ${item.node.state} ${edge}`} class:above={item.above} class:big={!!item.big}
           class:dim={dimmedGroups.has(item.group) && !selected.has(item.node.id)}
           aria-pressed={selected.has(item.node.id)}
@@ -505,12 +511,12 @@ const tipOf = nodeTip;
           onfocus={() => (hovered = item.node.id)} onblur={() => { if (hovered === item.node.id) hovered = null; }}>
           <span class="cg-label">{item.node.label}</span>
         </button>
-      {/if}
-      {#if item.node.badge}
-        {@const badge = item.node.badge}
-        <!-- Centred above the dot and inside the step's hit area (which reaches up to it): in a lane the label is under the
-             dot, and on the trunk the label is over the dot, so the badge sits above the label there. -->
-        <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.above ? item.cy - (item.big ? 37 : 34) : item.cy - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
+        {#if item.node.badge}
+          {@const badge = item.node.badge}
+          <!-- Centred above the dot and inside the step's hit area (which reaches up to it): in a lane the label is under the
+               dot, and on the trunk the label is over the dot, so the badge sits above the label there. -->
+          <span class={`cg-badge ${badge.tone}`} style:left={`${item.cx}px`} style:top={`${item.above ? item.cy - (item.big ? 37 : 34) : item.cy - 19}px`} aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={10} stroke={2} />{/if}{badge.text}</span>
+        {/if}
       {/if}
     {/each}
     <!-- The trunk step's detail, under the trunk's line and above the first lane: the lanes make room for its height. -->
@@ -554,16 +560,8 @@ const tipOf = nodeTip;
   .cg-link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 3; }
   /* The link being made (preview, or starting now): the same dashed line as a drawn link, primary while it starts. */
   .cg-link-preview.cg-link-running { stroke: var(--primary); }
-  /* While a Link dot is hovered or dragged from, the dots it can link to carry the primary ring; the one aimed at fills. */
-  .cg-dot.is-link-target { stroke: var(--primary); stroke-width: 1.75; }
-  .cg-dot.is-link-aim { fill: color-mix(in srgb, var(--primary) 45%, var(--bg)); }
-  .cg-dot.is-link-starting { stroke: var(--primary); stroke-width: 2; }
-  .cg-link-dot.is-link-target .cg-label { color: var(--primary-text); }
   .cg-link.done { stroke: var(--ok); stroke-dasharray: none; }
   .cg-link.current { stroke: var(--warn); }
-  .cg-link-end { fill: var(--muted); }
-  .cg-link-end.done { fill: var(--ok); }
-  .cg-link-end.current { fill: var(--warn); }
   .cg-dot { fill: var(--bg); stroke: var(--border-strong); stroke-width: 1.5; }
   /* A finished step is green on the trunk and in every lane: the lane's hue stays in its band, its name and its branch
      line, so "done" reads as complete rather than as the lane's colour. */
@@ -615,9 +613,26 @@ const tipOf = nodeTip;
   /* Update Specs is the trunk's slightly bigger step: a larger dot (in the SVG) and a larger, semibold label. */
   .cg-step.above.big { height: 49px; }
   .cg-step.big .cg-label { font-size: 0.6875rem; font-weight: 600; line-height: 14px; }
-  /* The Link column's two dots (Local Svc over K8s Svc) carry their labels beside them, right-aligned against the dot. */
-  .cg-step.cg-split { flex-direction: row; justify-content: flex-end; align-items: center; min-height: 0; }
-  .cg-step.cg-split .cg-label { max-width: none; padding: 0; white-space: nowrap; }
+  /* The Link column's pill: Local | K8s side by side in one bordered box, each 44×18 inside its 1px border, its fill
+     carrying its state (linked green, not linked muted, unknown/unreadable amber). */
+  .cg-link-pill { position: absolute; box-sizing: border-box; display: flex; border: 1px solid var(--border-strong); border-radius: 5px; overflow: hidden; background: var(--surface); }
+  .cg-link-half { box-sizing: border-box; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; font: inherit; font-size: 0.625rem; font-weight: 600; line-height: 1; cursor: grab; }
+  .cg-link-half + .cg-link-half { border-left: 1px solid var(--border-strong); }
+  .cg-link-half.done { background: var(--ok); color: var(--on-primary); }
+  .cg-link-half.todo { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); }
+  .cg-link-half.current { background: var(--warn); color: var(--on-primary); }
+  .cg-link-half:hover { text-decoration: underline; }
+  .cg-link-half:active { cursor: grabbing; }
+  .cg-link-half:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
+  .cg-link-half[aria-pressed="true"] { outline: 1px solid var(--primary); outline-offset: -1px; }
+  /* While a Link half is hovered or dragged from, the halves it can link to carry the primary ring and the one aimed at
+     fills; the other halves dim, and the source half keeps the running look while the link starts. */
+  .cg-link-half.is-link-target { outline: 1px solid var(--primary); outline-offset: 1px; }
+  .cg-link-half.is-link-aim { background: color-mix(in srgb, var(--primary) 45%, var(--surface)); color: var(--primary-text); }
+  .cg-link-half.is-link-starting { outline: 1px solid var(--primary); outline-offset: 1px; }
+  .cg-link-half.is-link-off { opacity: .45; }
+  .cg-link-half.dim { opacity: .58; }
+  .cg-link-half.dim:hover, .cg-link-half.dim:focus-visible { opacity: 1; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   /* A label may reach a little into its neighbours' room (their names are shorter) before it is cut. */
   .cg-label { max-width: calc(100% + 8px); text-align: center; font-size: 0.5625rem; line-height: 12px; padding: 0 1px; }

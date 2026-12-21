@@ -98,7 +98,7 @@ export interface GraphNode {
   actions: GraphAction[];
   /** The code checks nested in this step (Apply only), in the order they run. */
   checks: GraphCheck[];
-  /** The environment of a Link dot (the Link column stacks Local Svc over K8s Svc): both carry their own state and line. */
+  /** The environment of a Link half (the Link column's pill shows Local | K8s): each half carries its own state and line. */
   linkEnv?: LinkEnv;
   /** The state word when the generic one does not fit (a Link dot reads linked / not linked / unknown). */
   word?: string;
@@ -106,18 +106,25 @@ export interface GraphNode {
 
 /** The environment a link writes: the app's Local env (a file on this computer) or the K8s env (a cluster ConfigMap). */
 export type LinkEnv = 'local' | 'k8s';
-/** Local first, K8s second: the order the two Link dots stack in. */
+/** Local first, K8s second: the order the pill's two halves read in. */
 export const LINK_ENV_ORDER: readonly LinkEnv[] = ['local', 'k8s'];
-export const LINK_ENV_LABEL: Record<LinkEnv, string> = { local: 'Local Svc', k8s: 'K8s Svc' };
+export const LINK_ENV_LABEL: Record<LinkEnv, string> = { local: 'Local', k8s: 'K8s' };
 
 /** Which environment a link belongs to: a cluster setting (or a remote feature service) is K8s, everything else local. */
 export const linkEnv = (link: Pick<LocalEnvLink, 'type' | 'toRemote'>): LinkEnv => (link.type === 'configmap' || link.toRemote ? 'k8s' : 'local');
 
-/** The word a Link dot's state reads as (linked / not linked / unknown) in tooltips and the step panel. */
+/** The word a Link half's state reads as (linked / not linked / unknown) in tooltips and the step panel. */
 export const LINK_WORD: Record<GraphState, string> = {
   done: 'linked', current: 'unknown', stale: 'unknown', failed: 'not linked', needs: 'not linked', todo: 'not linked',
 };
 export const linkStateWord = (state: GraphState): string => LINK_WORD[state];
+
+/**
+ * The state class a pill half paints: linked (done) fills green, unknown/unreadable (current) amber, and everything else
+ * (not linked, or no link declared for the environment) the muted not-linked fill.
+ */
+export const linkHalfTone = (state: GraphState): 'done' | 'current' | 'todo' =>
+  state === 'done' ? 'done' : state === 'current' || state === 'stale' ? 'current' : 'todo';
 
 /** One line drawn between two branches: the links that reach one lane's environment from another lane. */
 export interface GraphLink {
@@ -475,8 +482,8 @@ const linkStateOf = (links: readonly LocalEnvLink[]): GraphState => {
   return 'todo';
 };
 
-/** One Link dot: every link of one environment that touches this lane, outgoing or incoming (the Link column stacks
- * Local Svc over K8s Svc, each with its own state). */
+/** One Link half: every link of one environment that touches this lane, outgoing or incoming (the Link column's pill
+ * shows Local and K8s side by side, each with its own state). */
 function linkNode(lane: string, env: LinkEnv, links: readonly LocalEnvLink[]): GraphNode {
   const id = `${lane}:Link:${env}`;
   const label = LINK_ENV_LABEL[env];

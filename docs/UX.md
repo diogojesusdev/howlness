@@ -40,7 +40,7 @@ the thing being read get emphasis.
   spinner on a running call). Idle indicators are static. Never stop an animation that means "working" to save CPU;
   slow it instead (see `lib/animations.ts`).
 - **Only something that is working says "in progress".** A tooltip, aria-label or step panel says "in progress" only
-  for a dot whose session or checks are working right now (OpenSpec Overview's Commit, Push, Apply, PR and Link dots
+  for a dot whose session or checks are working right now (OpenSpec Overview's Commit, Push, Apply, PR and Link halves
   do not: a branch with uncommitted files, unpushed commits, half-done tasks, an open pull request or a link it could
   not read says "not finished", "open" or "ready", and its badge and detail carry what is true without a session).
 - **A link the graph cannot start says why before Start.** In OpenSpec Overview's Link confirm popover, a pair whose
@@ -166,16 +166,16 @@ the thing being read get emphasis.
   solid muted fill of their hue with the text and icon in its ink and a matching border. Every other stage (the built-in
   checks, environments, Runbook, Summary, PR triage and custom stages) is an outline tag with no fill in its own hue; a
   custom or unknown stage takes the neutral stage colour.
-- **A service link is made by dragging from one Link dot to another.** In OpenSpec Overview, hovering a lane's Link
-  dot shows the hint "Drag onto another lane's dot to link" and lights up the dots it can link to with the primary ring
-  (a Local Svc dot only targets other lanes' local services, a K8s Svc dot only their cluster ones); the rings clear when the
-  pointer leaves. Dragging from the source dot past a few pixels draws the dashed preview line following the pointer,
-  and releasing on a valid target dot opens one small popover at the source dot: `shortName(from) → shortName(to)`,
-  Start / Cancel. Releasing anywhere else cancels with no popover. Enter starts, Esc and a click away close the
-  popover. A press that does not move is just a click: it selects the Link dot like any other step. While the link
-  session runs, the preview line and the source dot keep the working look until the real link line appears. Linking is
-  drag-and-drop only: there are no "Link to…" chips in the dot's detail, no click-a-target path, and deliberately no
-  keyboard path. There is no link form anywhere else.
+- **A service link is made by dragging from one Link half to another lane's half of the same environment.** In OpenSpec
+  Overview, hovering a pill half shows the hint "Drag onto another lane's Local to link" (or its K8s twin) and lights up
+  the same-environment halves it can link to with the primary ring while the other halves dim; the rings clear when the
+  pointer leaves. Dragging from the source half past a few pixels draws the dashed preview line from that half following
+  the pointer, and releasing on a valid target half opens one small popover at the source half:
+  `shortName(from) → shortName(to)`, Start / Cancel. Releasing anywhere else cancels with no popover. Enter starts, Esc
+  and a click away close the popover. A press that does not move is just a click: it selects the half like any other
+  step. While the link session runs, the preview line and the source half keep the working look until the real link line
+  appears. Linking is drag-and-drop only: there are no "Link to…" chips in the half's detail, no click-a-target path, and
+  deliberately no keyboard path. There is no link form anywhere else.
 - **Next suggestions stay compact.** In OpenSpec Overview the artifacts row sits between the title and up to four ranked
   Next suggestions shown as short buttons; warnings and reasons unfold in place from one labelled trigger, not a
   floating panel over the graph.
@@ -214,14 +214,17 @@ the thing being read get emphasis.
   that row again: the repo's name and its buttons are on the lane box above, and the detail holds only what the box
   leaves out (the uncommitted files of Commit, the links of Link, the comments line of PR). Same rule as "don't say it
   twice": repeating the row costs height and reads as a second, separate repo.
-- **A repo's Link step is one dot per environment, and its detail names each thing once.** In OpenSpec Overview the
-  Link column stacks a Local Svc dot over a K8s Svc dot, each with its own state word (linked / not linked / unknown),
-  tooltip and drawn line to the matching dot of the linked lane (solid green linked, dashed muted not linked, amber
-  unknown); a lane's link line runs from dot to dot around the lane heads in a gutter beside them, never behind a head,
-  and its dot and detail cover the links that start from it and the incoming ones that point at it (an incoming row
-  names its caller, e.g. planning-ui → aggregator). Picking one shows only that environment's link rows, naming each
-  thing once and keeping its actions, live and cluster result; an environment with no link says so in one sentence
-  instead of repeating what a row already says.
+- **A repo's Link step is one pill of two halves, Local | K8s, and its detail names each thing once.** In OpenSpec
+  Overview the Link column shows one segmented pill per lane with Local on the left and K8s on the right, the label
+  inside each half: linked fills green (`--ok` with dark text), not linked the muted fill, and unknown/unreadable amber
+  (`--warn`); a lane with no link of that environment still shows its half in the not-linked fill. Each half carries its
+  own state word (linked / not linked / unknown), tooltip and drawn line to the matching half of the linked lane (solid
+  green linked, dashed muted not linked, amber unknown); a lane's link line runs from the centre of its half to the
+  centre of the target's half around the lane heads in a gutter beside them, never behind a head, and its half and
+  detail cover the links that start from it and the incoming ones that point at it (an incoming row names its caller,
+  e.g. planning-ui → aggregator). Picking a half shows only that environment's link rows, naming each thing once and
+  keeping its actions, live and cluster result; an environment with no link says so in one sentence instead of
+  repeating what a row already says.
 - **Change-wide steps live on the trunk; a lane keeps only its repo's own steps.** In OpenSpec Overview, Apply and
   Update Specs act on every repo, so they are slightly larger trunk dots between Review and Sync; lanes carry Commit,
   Push, PR, CI, Link and Merge only. A step detail goes straight to its actions and checks: it never restates the

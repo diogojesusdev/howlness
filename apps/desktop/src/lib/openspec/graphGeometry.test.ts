@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BAND_BELOW, DOT_HALO, HEAD_LANE_FIRST, HEAD_LANE_GAP, HEAD_BELOW, LINK_DOT, LINK_OUTLINE, LINK_SPACING, MERGE_CLEAR, MIN_GAP, SHELF_TOP,
-  detailTop, belowBase, graphColumns, insideBox, laneHeadBox, linkGutterX, linkRoute, linkShelfLevels, linkStubX,
+  BAND_BELOW, DOT_HALO, HEAD_LANE_FIRST, HEAD_LANE_GAP, HEAD_BELOW, LINK_HALF, LINK_HALF_W, LINK_OUTLINE, LINK_PILL_H, LINK_PILL_W, LINK_SPACING, MERGE_CLEAR, MIN_GAP, SHELF_TOP,
+  detailTop, belowBase, graphColumns, insideBox, laneHeadBox, linkEndX, linkGutterX, linkRoute, linkShelfLevels,
   outlinePath, roundedPath, shelfClear, type LinkSpan, type Point,
 } from './graphGeometry';
 
@@ -87,7 +87,8 @@ describe('graph link corridor', () => {
         const heads = lanesY.map((y) => laneHeadBox(cols, y, true, true)!);
         for (const box of heads) expect(box.right).toBeLessThanOrEqual(cols.x.total);
         spans.forEach((span, index) => {
-          const route = linkRoute(cols, index, span, LINK_DOT[index % 2 === 0 ? 'local' : 'k8s'], lanesY, levels);
+          const env = index % 2 === 0 ? 'local' : 'k8s';
+          const route = linkRoute(cols, index, span, LINK_HALF[env], lanesY, levels);
           // Gutter and shelves never enter a head box.
           for (const head of heads) {
             for (let i = 0; i < route.points.length - 1; i += 1) {
@@ -103,9 +104,12 @@ describe('graph link corridor', () => {
             expect(shelf).toBeGreaterThan(lanesY[lane]! + 21);
             expect(shelf + LINK_OUTLINE).toBeLessThanOrEqual(lanesY[lane]! + belowBase(levels[lane]!.size));
           }
-          // The stub line stays beside the Link column, its picked outline clear of the Merge label and dot halo.
-          expect(route.stubX).toBe(linkStubX(cols, index));
-          expect(route.stubX + LINK_OUTLINE).toBeLessThanOrEqual(cols.x.dots[5]! - MERGE_CLEAR);
+          // The line leaves and meets its lane at the centre of that environment's pill half, both at the lane's height.
+          expect(route.endX).toBe(linkEndX(cols, env));
+          expect(route.fromY).toBe(lanesY[span.fromLane]);
+          expect(route.toY).toBe(lanesY[span.toLane]);
+          expect(route.points[0]).toEqual({ x: route.endX, y: route.fromY });
+          expect(route.points[route.points.length - 1]).toEqual({ x: route.endX, y: route.toY });
         });
       }
     }
@@ -118,7 +122,7 @@ describe('graph link corridor', () => {
     const lanesY = lanePositions(levels, { 0: 140, 2: 70 });
     const heads = lanesY.map((y) => laneHeadBox(cols, y, true, true)!);
     spans.forEach((span, index) => {
-      const route = linkRoute(cols, index, span, LINK_DOT.k8s, lanesY, levels);
+      const route = linkRoute(cols, index, span, LINK_HALF.k8s, lanesY, levels);
       // The shelves sit below the labels; the detail opens below the shelves, never where the route runs.
       for (const lane of [span.fromLane, span.toLane]) {
         const shelf = lane === span.fromLane ? route.fromShelf : route.toShelf;
@@ -160,13 +164,32 @@ describe('graph link corridor', () => {
     expect(outline).not.toMatch(/NaN|undefined/);
   });
 
+  it('places the pill halves side by side in the Link column, clear of CI and Merge', () => {
+    expect(LINK_HALF).toEqual({ local: -LINK_HALF_W / 2, k8s: LINK_HALF_W / 2 });
+    expect(LINK_PILL_W).toBe(LINK_HALF_W * 2 + 2);
+    expect(LINK_PILL_H).toBe(20);
+    for (const width of SAMPLE_WIDTHS) {
+      for (const laneCount of [1, 2, 3]) {
+        const cols = graphColumns({ width, laneCount, laneHead: true, envRows: true, linkCount: 2 });
+        const linkX = cols.x.dots[4]!;
+        const pillLeft = linkX - LINK_PILL_W / 2;
+        const pillRight = linkX + LINK_PILL_W / 2;
+        // The CI dot's halo and label stay clear of the pill's left half; Merge's label and halo clear of its right half.
+        expect(linkX - pillLeft, `width ${width}, ${laneCount} lanes`).toBeGreaterThan(0);
+        expect(cols.x.dots[3]! + DOT_HALO).toBeLessThanOrEqual(pillLeft);
+        expect(cols.x.dots[5]! - MERGE_CLEAR).toBeGreaterThanOrEqual(pillRight);
+        expect(linkEndX(cols, 'local')).toBe(pillLeft + 1 + LINK_HALF_W / 2);
+        expect(linkEndX(cols, 'k8s')).toBe(pillRight - 1 - LINK_HALF_W / 2);
+      }
+    }
+  });
+
   it('ends the lane head clear of the gutter even with a narrow panel clamp', () => {
     for (const width of [260, 300, 400]) {
       const cols = graphColumns({ width, laneCount: 3, laneHead: true, envRows: true, linkCount: 2 });
       const head = laneHeadBox(cols, 400, true, true)!;
       expect(head.right).toBe(cols.headRight);
       expect(head.bottom).toBe(400 - HEAD_BELOW);
-      expect(cols.x.dots[4]! + 10).toBe(linkStubX(cols, 0));
       expect(cols.gutterStart).toBeGreaterThan(head.right);
     }
   });

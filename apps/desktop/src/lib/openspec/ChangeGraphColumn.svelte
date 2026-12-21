@@ -230,14 +230,14 @@ function repoLabel(name: string): string {
 /** Each branch's colour, the same one its repo row carries in the Code list. */
 const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, laneHue(index)])));
 
-// ---- Linking two services from the graph: drag a Link dot onto a target dot, then confirm in the popover at the dot. ----
+// ---- Linking two services from the graph: drag a Link half onto another lane's half, then confirm in the popover at the half. ----
 /** The pair whose confirm popover is open. */
 let linkConfirm = $state<{ from: LinkDot; to: LinkDot } | null>(null);
 /** The pair being started (or just started): its preview line shows it is working until the link lands or its session ends. */
 let linkRunning = $state<{ from: LinkDot; to: LinkDot; sessionId: string } | null>(null);
 let pairing = $state(false);
 
-/** Each lane's Link dot of an environment that has a service to link, with the short name the confirm popover shows. */
+/** Each lane's Link half of an environment that has a service to link, with the short name the confirm popover shows. */
 const linkDots = $derived.by((): LinkDot[] => {
   if (!env) return [];
   const groups = groupEnv(repos?.repos ?? [], env.services, []);
@@ -367,7 +367,7 @@ const openDetails = $derived.by(() => {
 });
 let anchor = $state<number | null>(null);
 
-/** The link ids a lane's open detail lists: its Link dot, a drawn line between lanes, or the repo's own env rows. */
+/** The link ids a lane's open detail lists: its Link half, a drawn line between lanes, or the repo's own env rows. */
 function linkIdsShown(laneName: string, id: string): Array<LocalEnvStatus['links'][number]['id']> {
   const lane = graph?.lanes.find((item) => item.name === laneName);
   if (!lane) return [];
@@ -420,7 +420,7 @@ function zoomOf(id: string): Zoom | null {
     const lane = laneOf(graph, id);
     const step = node.linkEnv ? 'Link' : node.id.slice(node.id.indexOf(':') + 1);
     const code = (show: 'env' | 'pr', links?: Array<LocalEnvStatus['links'][number]['id']>) => (lane ? { code: { part: 'repo' as const, repo: lane.name, show, ...(links ? { links } : {}) } } : 'none' as const);
-    // A Link dot opens only its own environment's rows, which already name each target and its state: no prose repeats them.
+    // A Link half opens only its own environment's rows, which already name each target and its state: no prose repeats them.
     const linkIds = node.linkEnv && lane ? graph.lanes[lane.index]!.linkIds[node.linkEnv] : [];
     // A step's detail adds what its dot does not: Push (the unpushed commits, the action) draws nothing under its text,
     // since the repo's line and its buttons are already the lane box the panel hangs under.

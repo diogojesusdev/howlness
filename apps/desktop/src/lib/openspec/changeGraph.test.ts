@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { APPLY_NODE_ID, changeGraph, changeWideStage, CURRENT_IDLE_WORD, engineNext, focusNode, graphNext, graphNextChoices, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, SPECS_NODE_ID, stateWord, STATE_WORD, stepPanelActions, togglePick } from './changeGraph';
+import { APPLY_NODE_ID, changeGraph, changeWideStage, CURRENT_IDLE_WORD, engineNext, focusNode, graphNext, graphNextChoices, linkHalfTone, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, REPO_STEPS, SPECS_NODE_ID, stateWord, STATE_WORD, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -58,8 +58,8 @@ const applyOf = (graph: ReturnType<typeof changeGraph>) => graph.start.find((ite
 describe('changeGraph', () => {
   it('gives every repo the same steps, dots for what has not happened included', () => {
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')) });
-    // Apply and Update Specs are on the trunk; the Link column holds two dots (Local Svc over K8s Svc) for one Link step.
-    const steps = ['Commit', 'Push', 'PR', 'CI', 'Local Svc', 'K8s Svc', 'Merge'];
+    // Apply and Update Specs are on the trunk; the Link column holds one pill (Local | K8s) for one Link step.
+    const steps = ['Commit', 'Push', 'PR', 'CI', 'Local', 'K8s', 'Merge'];
     expect(graph.lanes.map((lane) => lane.nodes.map((item) => item.label))).toEqual([steps, steps]);
     expect(REPO_STEPS).toEqual(['Commit', 'Push', 'PR', 'CI', 'Link', 'Merge']);
     expect(stateOf(graph, 'desk-web', 'Merge').state).toBe('todo');
@@ -348,20 +348,23 @@ describe('changeGraph', () => {
       { id: 'link:desk-web>desk-api:k8s', from: 'desk-web', to: 'desk-api', env: 'k8s', ids: [1], state: 'todo' },
     ]);
     expect(linkId('desk-web', 'desk-api', 'local')).toBe('link:desk-web>desk-api:local');
-    // Each Link dot reads its own environment: the local link is done even though the cluster one is not linked.
+    // Each Link half reads its own environment: the local link is done even though the cluster one is not linked.
     expect(web.linkIds).toEqual({ local: [0], k8s: [1] });
     expect(web.incomingIds).toEqual({ local: [], k8s: [] });
-    expect(stateOf(graph, 'desk-web', 'Local Svc')).toMatchObject({ state: 'done', word: 'linked', linkEnv: 'local' });
-    expect(stateOf(graph, 'desk-web', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s' });
-    expect(nodeTip(stateOf(graph, 'desk-web', 'K8s Svc'))).toBe('K8s Svc link: not linked');
-    // The repo it calls reads the incoming link on its own dot: linked local, not linked cluster, naming its caller.
+    expect(stateOf(graph, 'desk-web', 'Local')).toMatchObject({ state: 'done', word: 'linked', linkEnv: 'local' });
+    expect(stateOf(graph, 'desk-web', 'K8s')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s' });
+    expect(nodeTip(stateOf(graph, 'desk-web', 'K8s'))).toBe('K8s link: not linked');
+    // The pill paints linked green, not linked muted, unknown amber.
+    expect(linkHalfTone(stateOf(graph, 'desk-web', 'Local').state)).toBe('done');
+    expect(linkHalfTone(stateOf(graph, 'desk-web', 'K8s').state)).toBe('todo');
+    // The repo it calls reads the incoming link on its own half: linked local, not linked cluster, naming its caller.
     const api = graph.lanes.find((lane) => lane.name === 'desk-api')!;
     expect(api.links).toEqual([]);
     expect(api.linkIds).toEqual({ local: [0], k8s: [1] });
     expect(api.incomingIds).toEqual({ local: [0], k8s: [1] });
-    expect(stateOf(graph, 'desk-api', 'Local Svc')).toMatchObject({ state: 'done', word: 'linked', linkEnv: 'local', detail: 'Linked: desk-web → desk-api.' });
-    expect(stateOf(graph, 'desk-api', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s', detail: 'Not linked: desk-web → desk-api-ft-127.' });
-    expect(nodeTip(stateOf(graph, 'desk-api', 'Local Svc'))).toBe('Local Svc link: linked');
+    expect(stateOf(graph, 'desk-api', 'Local')).toMatchObject({ state: 'done', word: 'linked', linkEnv: 'local', detail: 'Linked: desk-web → desk-api.' });
+    expect(stateOf(graph, 'desk-api', 'K8s')).toMatchObject({ state: 'todo', word: 'not linked', linkEnv: 'k8s', detail: 'Not linked: desk-web → desk-api-ft-127.' });
+    expect(nodeTip(stateOf(graph, 'desk-api', 'Local'))).toBe('Local link: linked');
   });
 
   it('marks a link the app could not read as unknown, and a repo with no link of an environment as not linked', () => {
@@ -372,12 +375,14 @@ describe('changeGraph', () => {
       links: [{ ...base, id: 0, type: 'file', from: 'desk-web', to: 'desk-api', status: 'unknown', toRemote: false }],
     } as unknown as LocalEnvStatus;
     const graph = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')), env });
-    expect(stateOf(graph, 'desk-web', 'Local Svc')).toMatchObject({ state: 'current', word: 'unknown' });
-    expect(stateOf(graph, 'desk-web', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8s link of this repo.' });
+    expect(stateOf(graph, 'desk-web', 'Local')).toMatchObject({ state: 'current', word: 'unknown' });
+    expect(stateOf(graph, 'desk-web', 'K8s')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8s link of this repo.' });
+    expect(linkHalfTone(stateOf(graph, 'desk-web', 'Local').state)).toBe('current');
+    expect(linkHalfTone(stateOf(graph, 'desk-web', 'K8s').state)).toBe('todo');
     expect(graph.lanes.find((lane) => lane.name === 'desk-web')!.links[0]).toMatchObject({ state: 'current' });
     // The target lane reads the same unreadable link as unknown too, and has no K8S link of its own or incoming.
-    expect(stateOf(graph, 'desk-api', 'Local Svc')).toMatchObject({ state: 'current', word: 'unknown', detail: 'Could not read every link: desk-web → desk-api.' });
-    expect(stateOf(graph, 'desk-api', 'K8s Svc')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8s link of this repo.' });
+    expect(stateOf(graph, 'desk-api', 'Local')).toMatchObject({ state: 'current', word: 'unknown', detail: 'Could not read every link: desk-web → desk-api.' });
+    expect(stateOf(graph, 'desk-api', 'K8s')).toMatchObject({ state: 'todo', word: 'not linked', detail: 'No K8s link of this repo.' });
   });
 
   it('lists a lane\'s own and incoming links once each, ignoring same-repo and detected links', () => {
@@ -397,10 +402,19 @@ describe('changeGraph', () => {
     expect(api.linkIds).toEqual({ local: [2, 0], k8s: [] });
     expect(api.incomingIds).toEqual({ local: [0], k8s: [] });
     expect(new Set(api.linkIds.local).size).toBe(api.linkIds.local.length);
-    expect(stateOf(graph, 'desk-api', 'Local Svc')).toMatchObject({
+    expect(stateOf(graph, 'desk-api', 'Local')).toMatchObject({
       state: 'done', word: 'linked', detail: 'Linked: desk-api → desk-api-db, desk-web → desk-api.',
     });
     expect(api.links).toEqual([]);
+  });
+
+  it('maps a pill half\'s node state to its painted tone: linked, unknown or not linked', () => {
+    expect(linkHalfTone('done')).toBe('done');
+    expect(linkHalfTone('current')).toBe('current');
+    expect(linkHalfTone('stale')).toBe('current');
+    expect(linkHalfTone('todo')).toBe('todo');
+    expect(linkHalfTone('needs')).toBe('todo');
+    expect(linkHalfTone('failed')).toBe('todo');
   });
 });
 
@@ -567,8 +581,8 @@ describe('the actions that run once for the whole change', () => {
     expect(stateOf(graph, 'a', 'Push').actions.every((action) => action.scope !== 'change')).toBe(true);
     expect(stateOf(graph, 'a', 'PR').actions.filter((action) => action.scope === 'change').map((action) => action.label)).toEqual(['Start Open PR']);
     expect(stateOf(graph, 'a', 'CI').actions).toEqual([]);
-    expect(stateOf(graph, 'a', 'Local Svc').actions.every((action) => action.scope !== 'change')).toBe(true);
-    expect(stateOf(graph, 'a', 'K8s Svc').actions.every((action) => action.scope !== 'change')).toBe(true);
+    expect(stateOf(graph, 'a', 'Local').actions.every((action) => action.scope !== 'change')).toBe(true);
+    expect(stateOf(graph, 'a', 'K8s').actions.every((action) => action.scope !== 'change')).toBe(true);
     // The panel entry keeps the mark, so the button can show it.
     const panel = stepPanelActions(detail(), 'Apply', applyOf(graph).actions, null, [], menuStagesOf(APPLY_NODE_ID));
     expect(panel[0]).toMatchObject({ scope: 'change' });

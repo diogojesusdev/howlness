@@ -2,29 +2,29 @@ import { canonicalStageName } from '@howlness/protocol';
 import type { LinkEnv } from './changeGraph';
 
 /**
- * The graph's "link two services" flow: which Link dots a source dot can link to, what the hover hint says, and the
+ * The graph's "link two services" flow: which Link halves a source half can link to, what the hover hint says, and the
  * request the confirm popover sends. Pure (no store, no DOM), so the matching and the payload are unit-tested.
  */
 
-/** The hint a Link dot shows on hover: linking is drag-and-drop only. */
-export const LINK_DRAG_HINT = "Drag onto another lane's dot to link";
+/** The hint a Link half shows on hover: linking is drag-and-drop only, onto another lane's half of the same environment. */
+export const linkDragHint = (env: LinkEnv): string => `Drag onto another lane's ${env === 'k8s' ? 'K8s' : 'Local'} to link`;
 
-/** One Link dot of a lane: the lane's local services or its cluster (K8s) ones. */
+/** One Link half of a lane: the lane's local services or its cluster (K8s) ones. */
 export interface LinkDotRef {
   lane: string;
   env: LinkEnv;
 }
 
-/** A Link dot that can be linked: the lane's service in that environment, and the short name the popover shows. */
+/** A Link half that can be linked: the lane's service in that environment, and the short name the popover shows. */
 export interface LinkDot extends LinkDotRef {
   service: string;
   label: string;
 }
 
-/** The graph's id for a lane's Link dot (`linkNode` in changeGraph.ts). */
+/** The graph's id for a lane's Link half (`linkNode` in changeGraph.ts). */
 export const linkDotId = (dot: LinkDotRef): string => `${dot.lane}:Link:${dot.env}`;
 
-/** The lane and environment a Link dot's id stands for, or null for any other graph id. */
+/** The lane and environment a Link half's id stands for, or null for any other graph id. */
 export function linkDotOf(id: string | null | undefined): LinkDotRef | null {
   const match = /^(.*):Link:(local|k8s)$/.exec(id ?? '');
   return match ? { lane: match[1]!, env: match[2] as LinkEnv } : null;
