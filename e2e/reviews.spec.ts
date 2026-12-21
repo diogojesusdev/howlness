@@ -30,11 +30,12 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
-async function prepareRepo(scopeId: string): Promise<void> {
+async function prepareRepo(scopeId: string): Promise<string> {
   const state = await api<{ scopes: Array<{ id: string; path: string }> }>('GET', '/api/state');
   const repo = state.scopes.find((scope) => scope.id === scopeId)!;
   fs.mkdirSync(repo.path, { recursive: true });
   if (!fs.existsSync(path.join(repo.path, '.git'))) execFileSync('git', ['init', '-q', repo.path]);
+  return repo.path;
 }
 
 const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections' });
@@ -189,7 +190,7 @@ test('findings are added, reworded, dismissed and undone where they are read', a
     const response = await route.fetch();
     const list = await response.json() as Review[];
     for (const item of list) if (item.id === review.id) {
-      item.runs = [{ id: 'run-e2e', state: 'done', kind: 'single', createdAt: new Date().toISOString(), headSha: OLD, verdict: 'REQUEST_CHANGES', summary: 'Changes one constant.', findings } as unknown as ReviewRun];
+      item.runs = [{ id: 'run-e2e', state: 'done', kind: 'single', createdAt: new Date().toISOString(), headSha: OLD, sessionIds: [], verdict: 'REQUEST_CHANGES', summary: 'Changes one constant.', findings } as unknown as ReviewRun];
     }
     return route.fulfill({ response, json: list });
   });
@@ -264,16 +265,20 @@ test('comments load by themselves, and what the user writes is saved privately t
 
 test('the discussion opens beside the diff, and is the same session in the Workspace tab', async ({ page }) => {
   test.setTimeout(150_000);
-  fs.writeFileSync(headFile, OLD);
   const number = 100 + (Date.now() % 9000);
   const review = await api<{ id: string; scopeId: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
-  await prepareRepo(review.scopeId);
+  // The AI reads the pull request's head from a copy of the repository, so its commit has to exist at the remote.
+  const repo = await prepareRepo(review.scopeId);
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { encoding: 'utf8' }).trim();
+  git('commit', '-q', '--allow-empty', '-m', 'Head of the pull request');
+  if (!git('remote')) git('remote', 'add', 'origin', repo);
+  fs.writeFileSync(headFile, git('rev-parse', 'HEAD'));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await openReview(page, review.id);
   await panel(page).getByRole('tab', { name: /Chat/ }).click();
   await panel(page).getByRole('button', { name: 'What could this break?' }).click();
   await expect(panel(page).getByRole('textbox', { name: /Message/ })).toBeVisible({ timeout: 40_000 });
-  await expect(panel(page)).toContainText('What could this break?');
+  await expect(panel(page).locator('.ws-chat')).toContainText('What could this break?');
   await panel(page).getByRole('button', { name: 'Open this session in the Workspace tab' }).click();
   const workspacePage = page.getByRole('region', { name: 'Workspace' });
   await expect(workspacePage).toBeVisible();

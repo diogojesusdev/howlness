@@ -46,7 +46,7 @@ async function submit(): Promise<void> {
 
 <Popover bind:open align="end" maxHeight={560} label="Finish your review" class="rv-pop rv-finish">
   {#snippet trigger({ open: shown, toggle })}
-    <Button variant={drafts.length ? 'send' : 'default'} class="rv-finish-open" aria-expanded={shown} onclick={toggle}>Finish review{#if drafts.length}<span class="rv-n" data-pending-count={drafts.length}>({drafts.length})</span>{/if}</Button>
+    <Button variant={drafts.length ? 'send' : 'default'} class="rv-finish-open" aria-expanded={shown} onclick={toggle}>Finish review{#if drafts.length}{' '}<span class="rv-n" data-pending-count={drafts.length}>({drafts.length})</span>{/if}</Button>
   {/snippet}
   <form class="rv-form" onsubmit={(submitted) => { submitted.preventDefault(); void submit(); }}>
     {#if drafts.length}

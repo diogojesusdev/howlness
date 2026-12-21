@@ -594,7 +594,7 @@ class ReviewDesk {
       await store.refreshState();
       await store.loadReviews();
       this.chatId = sessionId;
-    });
+    }, undefined, true);
   }
 
   // ---------- the list ----------
