@@ -11,7 +11,9 @@ import {
   CODE_CHECKS,
   checkNames,
   checksToRun,
+  checksToStart,
   checkStates,
+  displayedChecks,
   lastFinishedRuns,
   branchOfStatus,
   moveCheck,
@@ -226,6 +228,58 @@ describe('orderChecks and moveCheck', () => {
     expect(moveCheck([], 'Code review', -1)).toEqual(['Code review', 'E2E Validation', 'Code quality']);
     expect(moveCheck(['Code quality'], 'Code quality', 1)).toEqual(['E2E Validation', 'Code quality', 'Code review']);
     expect(moveCheck([], 'Missing', 1)).toEqual(['E2E Validation', 'Code review', 'Code quality']);
+  });
+});
+
+describe('displayed checks and the merged row', () => {
+  const stages = [...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }];
+  const names = checkNames(stages);
+
+  it('collapses the merged pair into one row where the first of its stages stands', () => {
+    expect(displayedChecks([], CODE_CHECKS)).toEqual(['E2E Validation', MERGED_CHECK]);
+    expect(displayedChecks([], names, stages)).toEqual(['E2E Validation', MERGED_CHECK, 'SonarQube']);
+    expect(displayedChecks(['SonarQube', 'Code quality'], names, stages)).toEqual(['SonarQube', MERGED_CHECK, 'E2E Validation']);
+  });
+
+  it('reads a saved order holding the merged check name as its two stages, quality first', () => {
+    expect(orderChecks(['SonarQube', MERGED_CHECK, 'E2E Validation'], names)).toEqual(['SonarQube', 'Code quality', 'Code review', 'E2E Validation']);
+    expect(orderChecks(['SonarQube', 'Code review & quality', 'E2E Validation'], names)).toEqual(['SonarQube', 'Code quality', 'Code review', 'E2E Validation']);
+    // Without both stages in this folder there is no merged check: the name is unknown and dropped.
+    expect(orderChecks([MERGED_CHECK, 'SonarQube'], ['E2E Validation', 'SonarQube'])).toEqual(['SonarQube', 'E2E Validation']);
+  });
+
+  it('resolves the orders a row move saves to the rows the strip drew', () => {
+    const rows = (order: string[]) => checkStates(applying, [], [], order, names, stages).map((check) => check.name);
+    expect(rows([])).toEqual(['E2E Validation', MERGED_CHECK, 'SonarQube']);
+    // The merged row moved up: the pair sits where the row is, quality first.
+    expect(rows(['Code quality', 'Code review', 'E2E Validation', 'SonarQube'])).toEqual([MERGED_CHECK, 'E2E Validation', 'SonarQube']);
+    // The merged row moved down, or SonarQube moved up past it: the pair stands last, still one row.
+    expect(rows(['E2E Validation', 'SonarQube', 'Code quality', 'Code review'])).toEqual(['E2E Validation', 'SonarQube', MERGED_CHECK]);
+    // A saved order holding the merged check's own name lands the row the same way.
+    expect(rows([MERGED_CHECK, 'E2E Validation', 'SonarQube'])).toEqual([MERGED_CHECK, 'E2E Validation', 'SonarQube']);
+    expect(rows(['SonarQube', MERGED_CHECK])).toEqual(['SonarQube', MERGED_CHECK, 'E2E Validation']);
+  });
+});
+
+describe('checksToStart', () => {
+  const stages = [...STAGES, { ...STAGES[0]!, name: 'SonarQube', check: true }];
+  const names = checkNames(stages);
+
+  it('starts the merged check as its pair, quality first, beside the other picked checks in the strip order', () => {
+    expect(checksToStart([], [MERGED_CHECK, 'SonarQube'], names, stages)).toEqual(['Code quality', 'Code review', 'SonarQube']);
+    expect(checksToStart(['SonarQube'], [MERGED_CHECK, 'SonarQube'], names, stages)).toEqual(['SonarQube', 'Code quality', 'Code review']);
+    expect(checksToStart([], [MERGED_CHECK], names, stages)).toEqual(['Code quality', 'Code review']);
+    expect(checksToStart([], ['SonarQube', MERGED_CHECK, 'E2E Validation'], names, stages)).toEqual(['E2E Validation', 'Code quality', 'Code review', 'SonarQube']);
+  });
+
+  it('keeps a half picked by its own stage name on its own, in the saved order', () => {
+    expect(checksToStart([], ['Code review', 'Code quality'], names, stages)).toEqual(['Code review', 'Code quality']);
+    expect(checksToStart(['Code quality'], ['Code review', 'Code quality'], names, stages)).toEqual(['Code quality', 'Code review']);
+    expect(checksToStart([], ['Code quality', 'SonarQube'], names, stages)).toEqual(['Code quality', 'SonarQube']);
+  });
+
+  it('takes the legacy merged name as the merged check', () => {
+    expect(checksToStart([], ['Code review & quality', 'SonarQube'], names, stages)).toEqual(['Code quality', 'Code review', 'SonarQube']);
   });
 });
 

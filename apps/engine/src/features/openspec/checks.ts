@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CheckRun, CheckState, CodeChange, SessionSummary } from '@howlness/protocol';
 import { exec } from '../../exec.js';
-import { actionClashes, actionEnabled, actionWaitText, canonicalCheckName, clashText, MERGED_CHECK, mergedCheckStages, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
+import { actionClashes, actionEnabled, actionWaitText, canonicalCheckName, clashText, MERGED_CHECK, MERGED_PAIR, mergedCheckStages, STAGES, stageByName, stageFinished, stageRuns, stateKind, visibleStages, type StageChange, type StageDef } from './stages.js';
 export { canonicalCheckName, MERGED_CHECK };
 
 /**
@@ -137,12 +137,58 @@ export function lastFinishedRuns(sessions: SessionSummary[]): Map<string, { at: 
   return result;
 }
 
-/** The checks in the order the user saved: unknown names are dropped, checks missing from `order` follow in stage order. */
+/** The merged pair when both its stages are checks of this folder, else null. */
+const pairIn = (checks: string[]): [string, string] | null =>
+  (checks.includes(MERGED_PAIR[0]) && checks.includes(MERGED_PAIR[1]) ? [...MERGED_PAIR] : null);
+
+/**
+ * The checks in the order the user saved: unknown names are dropped, checks missing from `order` follow in stage order.
+ * The merged check's name (current or legacy) stands for its two stages, quality first, so an order saved for the one
+ * row keeps the place that row had.
+ */
 export const orderChecks = (order: unknown, checks: string[] = CODE_CHECKS): string[] => {
-  const list = Array.isArray(order) ? order.filter((name): name is string => typeof name === 'string') : [];
-  const saved = list.filter((name, index) => checks.includes(name) && list.indexOf(name) === index);
+  const list = Array.isArray(order) ? order.filter((name): name is string => typeof name === 'string').map(canonicalCheckName) : [];
+  const pair = pairIn(checks);
+  const expanded = list.flatMap((name) => (name === MERGED_CHECK && pair ? [...pair] : [name]));
+  const saved = expanded.filter((name, index) => checks.includes(name) && expanded.indexOf(name) === index);
   return [...saved, ...checks.filter((name) => !saved.includes(name))];
 };
+
+/**
+ * The rows the Checks strip shows for a saved order: the merged check's two stages collapse into one row where the
+ * first of them stands.
+ */
+export function displayedChecks(order: unknown, checks: string[] = CODE_CHECKS, stages: StageDef[] = STAGES): string[] {
+  const list = orderChecks(order, checks);
+  const pair = mergedPair(stages);
+  if (!pair || !checks.includes(pair[0]) || !checks.includes(pair[1])) return list;
+  const at = list.findIndex((name) => pair.includes(name));
+  const rows = list.filter((name) => !pair.includes(name));
+  rows.splice(at < 0 ? 0 : at, 0, MERGED_CHECK);
+  return rows;
+}
+
+/**
+ * The stage names to start for the checks the user picked, in the order the strip shows them: the merged check runs
+ * as its pair (quality first) where its row stands. A stage picked by its own name (an older window or a script)
+ * still runs on its own, in the saved order.
+ */
+export function checksToStart(order: unknown, wanted: string[], checks: string[] = CODE_CHECKS, stages: StageDef[] = STAGES): string[] {
+  const picked = new Set(wanted.map(canonicalCheckName));
+  const list = orderChecks(order, checks);
+  const pair = mergedPair(stages);
+  const canMerge = !!pair && checks.includes(pair[0]) && checks.includes(pair[1]);
+  const names: string[] = [];
+  for (const row of displayedChecks(order, checks, stages)) {
+    if (canMerge && row === MERGED_CHECK) {
+      if (picked.has(MERGED_CHECK)) names.push(...pair!);
+      else names.push(...list.filter((name) => pair!.includes(name) && picked.has(name)));
+    } else if (picked.has(row)) {
+      names.push(row);
+    }
+  }
+  return names;
+}
 
 /** `order` with `name` moved `delta` places (-1 up, 1 down), kept inside the list. */
 export const moveCheck = (order: unknown, name: string, delta: number, checks: string[] = CODE_CHECKS): string[] => {
@@ -204,10 +250,7 @@ export function checkStates(
       stagesDone: Math.min(done, 2),
     });
     // The pair is one row where the first of its stages would be; any other check keeps its own.
-    const ordered = orderChecks(order, checks).filter((name) => !pair.includes(name));
-    const at = orderChecks(order, checks).findIndex((name) => pair.includes(name));
-    ordered.splice(at < 0 ? 0 : at, 0, MERGED_CHECK);
-    return ordered.map((name) => {
+    return displayedChecks(order, checks, stages).map((name) => {
       if (name === MERGED_CHECK) return mergedRow;
       return singleRow(name);
     });

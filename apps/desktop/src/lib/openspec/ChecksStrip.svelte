@@ -8,6 +8,7 @@ import { store } from '../store.svelte';
 import CheckResultReader from './CheckResultReader.svelte';
 import { FALLBACK_STAGE_ICON, stageChipClass, stageIconName } from './stageStyle';
 import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
+import { displayedCheckOrder, mergedRowOf, moveCheckRow, queuedCheckRows } from './checkOrder';
 import { lastSeen, remember } from './lastSeen';
 
 /**
@@ -90,6 +91,10 @@ $effect(() => {
   seededFor = key;
   ticked = Object.fromEntries(outdated.map((name) => [name, true]));
 });
+/** The row that stands for the merged pair of code checks, if this folder has one: moves treat it as one row. */
+const merged = $derived(report ? mergedRowOf(report.checks) : null);
+/** The waiting checks by their displayed rows: the merged row's queued stages count as that one row. */
+const queuedRows = $derived(report ? queuedCheckRows(report.queued, merged) : []);
 const codeNote = $derived(report?.code.find((place) => place.error)?.error ?? null);
 const applyAction = $derived(detail.actions.find((action) => action.name === 'Apply') ?? null);
 /** Checks are hidden until Apply has completed at least one run, or the tasks are all done (Apply may have run outside howlness). */
@@ -138,17 +143,19 @@ async function cancelCheck(check: CheckState) {
 
 async function move(name: string, delta: number) {
   if (!report) return;
-  const order = [...report.order];
-  const from = order.indexOf(name);
-  const to = from + delta;
-  if (from < 0 || to < 0 || to >= order.length) return;
-  order.splice(to, 0, order.splice(from, 1)[0]!);
+  // The engine saves the order by stage name; the merged row moves as one unit with both its stages.
+  const order = moveCheckRow(report.order, merged, name, delta);
+  if (!order) return;
   const byName = new Map(report.checks.map((check) => [check.name, check]));
-  report = { ...report, order, checks: order.map((item) => byName.get(item)).filter((check): check is CheckState => !!check) };
+  // A load already in flight describes the order before this click: let it land nowhere, then read back after the save.
+  seq += 1;
+  report = { ...report, order, checks: displayedCheckOrder(order, merged).map((item) => byName.get(item)).filter((check): check is CheckState => !!check) };
   try {
     await saveCheckPrefs(scopeId, { checkOrder: order });
+    await load(detail.id);
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
+    await load(detail.id);
   }
 }
 
@@ -180,7 +187,7 @@ async function run() {
       <div class="ws-checks-list">
         {#each report.checks as check, index (check.name)}
           {@const working = !!check.running || (running && picked.includes(check.name))}
-          {@const wait = report.queued.indexOf(check.name)}
+          {@const wait = check.running ? -1 : queuedRows.indexOf(check.name)}
           {@const on = !!ticked[check.name] && check.enabled && !check.running}
           <div class="ws-check-item" class:is-queued={wait >= 0}>
             <button type="button" class={`ws-action-bubble ws-run-bubble ${stageChipClass(check.name)} run-${check.run.kind} ${working ? 'is-running' : ''}`}

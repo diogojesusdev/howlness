@@ -597,6 +597,47 @@ describe('running checks', () => {
     expect((await runner.checks(scope, root, schema(), 'harden-auth')).queued).toEqual([]);
   });
 
+  it('runs the merged check beside the other ticked checks, in the strip order, one after another', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['Code Review', 'SonarQube'] });
+    expect(result.refused).toEqual([]);
+    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['Code quality']);
+    expect(result.queued).toEqual(['Code review', 'SonarQube']);
+    const first = result.started[0]!;
+    first.state = 'idle';
+    const second = await runner.checkFinished(first.id, true);
+    expect(second).toMatchObject({ dropped: [] });
+    expect(second?.started?.openspec?.stage).toBe('Code review');
+    sessions.find((session) => session.id === second!.started!.id)!.state = 'idle';
+    const third = await runner.checkFinished(second!.started!.id, true);
+    expect(third?.started?.openspec?.stage).toBe('SonarQube');
+    sessions.find((session) => session.id === third!.started!.id)!.state = 'idle';
+    await runner.checkFinished(third!.started!.id, true);
+    // SonarQube is no half of the operation: running it never moves the moment the pair was last checked.
+    const operations = runner.operationsOf(scope.id, 'harden-auth');
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ stages: ['Code quality', 'Code review'], done: ['Code quality', 'Code review'] });
+  });
+
+  it('runs a check picked before the merged check first, then the pair quality first', async () => {
+    const result = await runner.runChecks(scope, root, schema(), 'harden-auth', { names: ['E2E Validation', 'Code Review'] });
+    expect(result.started.map((session) => session.openspec?.stage)).toEqual(['E2E Validation']);
+    expect(result.queued).toEqual(['Code quality', 'Code review']);
+    const e2e = result.started[0]!;
+    e2e.state = 'idle';
+    const quality = await runner.checkFinished(e2e.id, true);
+    expect(quality?.started?.openspec?.stage).toBe('Code quality');
+    // The earlier check is not recorded as a half of the pair's operation.
+    expect(runner.operationsOf(scope.id, 'harden-auth')[0]?.done).toEqual([]);
+    sessions.find((session) => session.id === quality!.started!.id)!.state = 'idle';
+    const review = await runner.checkFinished(quality!.started!.id, true);
+    expect(review?.started?.openspec?.stage).toBe('Code review');
+    expect(runner.operationsOf(scope.id, 'harden-auth')[0]?.done).toEqual(['Code quality']);
+    sessions.find((session) => session.id === review!.started!.id)!.state = 'idle';
+    await runner.checkFinished(review!.started!.id, true);
+    expect(runner.operationsOf(scope.id, 'harden-auth')[0]).toMatchObject({ done: ['Code quality', 'Code review'] });
+    expect(runner.operationsOf(scope.id, 'harden-auth')[0]?.endedAt).toBeTruthy();
+  });
+
   it('reports the saved order with the checks', async () => {
     state.update(scope.id, { checkOrder: ['Code quality', 'Bogus'] });
     const report = await runner.checks(scope, root, schema(), 'harden-auth');

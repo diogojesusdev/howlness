@@ -717,10 +717,13 @@ export const MERGED_CHECK = 'Code Review';
 export const LEGACY_MERGED_CHECK = 'Code review & quality';
 export const canonicalCheckName = (name: string): string => (name === LEGACY_MERGED_CHECK ? MERGED_CHECK : name);
 
+/** The two stages the merged check runs, quality first. */
+export const MERGED_PAIR: [string, string] = ['Code quality', 'Code review'];
+
 /** The two stage names the merged check runs, quality first; null when the folder has not got both. */
 export function mergedCheckStages(stages: StageDef[] = STAGES): [string, string] | null {
   const names = new Set(stages.filter((stage) => stage.check).map((stage) => stage.name));
-  return names.has('Code quality') && names.has('Code review') ? ['Code quality', 'Code review'] : null;
+  return names.has(MERGED_PAIR[0]) && names.has(MERGED_PAIR[1]) ? [...MERGED_PAIR] : null;
 }
 
 export const stageFinished = (session: SessionSummary): boolean => {

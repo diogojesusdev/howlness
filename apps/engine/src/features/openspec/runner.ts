@@ -25,7 +25,7 @@ import type { SessionHost } from '../../sessions.js';
 import { listSkills } from '../../skills.js';
 import { changeDetail, changeIdFrom, changeNames, createChangeFolder, removeEmptyChange } from './changes.js';
 import { pairRenames } from './rename.js';
-import { canonicalCheckName, checkNames, checkStates, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
+import { canonicalCheckName, checkNames, checkStates, checksToStart, mergedPair, MERGED_CHECK, orderChecks, readCodeChange, supersededSessions, type CheckOperation } from './checks.js';
 import { codeStateNote, dirtyWarning, readRuns, toCodeState, writeRun } from './codeState.js';
 import { LOCAL_ENV_STAGE } from './custom.js';
 import { K8S_ENV_STAGE } from './feature-env.js';
@@ -710,7 +710,9 @@ export class StageRunner {
   #advanceOperation(scopeId: string, change: string, id: string, stage: string): void {
     const operations = this.operationsOf(scopeId, change);
     const current = operations.find((item) => item.id === id);
-    if (!current) return;
+    // Another check queued beside the pair ends its own session against the same entry: it is no half of the operation,
+    // and a finished operation's end (the code state the review is judged against) is never moved by a later check.
+    if (!current || current.endedAt || !current.stages.includes(stage)) return;
     current.done = current.done.includes(stage) ? current.done : [...current.done, stage];
     if (current.stages.every((name) => current.done.includes(name))) current.endedAt = new Date().toISOString();
     this.#writeOperations(scopeId, change, operations);
@@ -755,17 +757,17 @@ export class StageRunner {
     const files = await changeDetail(root, schema, id);
     const wanted = Array.isArray(input.names) ? input.names.filter((name): name is string => typeof name === 'string').map(canonicalCheckName) : [];
     const result: ChecksRunResult = { started: [], queued: [], refused: [] };
-    const checks = checkNames(this.#deps.state.stages(scope.id));
-    const pair = mergedPair(this.#deps.state.stages(scope.id));
-    // The strip offers the merged check; the engine runs it as its two stages, quality first.
-    const merged = !!pair && wanted.includes(MERGED_CHECK);
+    const stages = this.#deps.state.stages(scope.id);
+    const checks = checkNames(stages);
+    const pair = mergedPair(stages);
+    // The strip offers the merged check; the engine runs it as its two stages, quality first, beside any other check.
+    const canMerge = !!pair && checks.includes(pair[0]) && checks.includes(pair[1]);
+    const merged = canMerge && wanted.includes(MERGED_CHECK);
     for (const name of wanted) {
-      if (name === MERGED_CHECK && pair) continue;
+      if (name === MERGED_CHECK && canMerge) continue;
       if (!checks.includes(name)) result.refused.push({ name, reason: `${name} is not a code check` });
     }
-    const names = merged
-      ? [...pair!]
-      : orderChecks(this.#deps.state.get(scope.id).checkOrder, checks).filter((name) => wanted.includes(name));
+    const names = checksToStart(this.#deps.state.get(scope.id).checkOrder, wanted, checks, stages);
     if (!names.length) {
       if (!result.refused.length) throw fail('Pick at least one check');
       return result;
