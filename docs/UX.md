@@ -312,6 +312,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   and My Notes all show the same floating `Quote selection` button over the highlighted text (nothing for a caret or a
   one-letter selection), which puts the passage in the quotes row of the next message and says so in a toast; Esc clears
   the selection. A new surface that shows readable text copies that pattern instead of adding its own quote control.
+- **A quote takes the reader back to where it came from.** Clicking a quote chip (inline in a prompt, under a prompt, or
+  in the composer's quotes row) scrolls the thread to the quoted message, centred, and flashes it; a file or artifact
+  quote opens that tab instead. A chip whose source message id is stale or missing falls back to matching the quote's
+  opening words against messages' own prose (not chip labels, not the prompt holding the chip, and earlier messages
+  first); only when no message holds the passage does it say the message is no longer in the conversation.
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.

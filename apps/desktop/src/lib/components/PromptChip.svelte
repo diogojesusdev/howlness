@@ -17,6 +17,7 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 import StateMark from './StateMark.svelte';
+import { GOTO_ITEM_EVENT } from '../quoteJump';
 
 let { ref, scope, onopen, onremove }: { ref: PromptRef; scope: RefScope; onopen?: () => void; /** Editable chips only: what the × does (take the reference out of the prompt). */ onremove?: () => void } = $props();
 
@@ -31,7 +32,7 @@ const detail = $derived(live ? `${store.scope(live.scopeId)?.label ?? 'session'}
 const attachment = $derived(ref.kind === 'att' ? scope.attachments.find((item) => String(item.number) === ref.id) ?? null : null);
 const icon = $derived(iconOf(ref, info?.attachment?.kind ?? attachment?.kind));
 const quote = $derived(ref.kind === 'quote' ? parseQuote(ref.id) : null);
-const clickable = $derived(!broken && (['file', 'session', 'artifact', 'change'].includes(ref.kind) || attachment?.kind === 'image' || !!quote?.source));
+const clickable = $derived(!broken && (['file', 'session', 'artifact', 'change'].includes(ref.kind) || attachment?.kind === 'image' || !!quote));
 
 let el = $state<HTMLElement | undefined>();
 let card = $state<{ left: number; top: number } | null>(null);
@@ -89,7 +90,12 @@ function open(event: MouseEvent) {
   else if (ref.kind === 'session') openInternal({ kind: 'session', id: ref.id });
   else if (ref.kind === 'artifact') openInternal({ kind: 'artifact', id: ref.id });
   else if (ref.kind === 'change') openInternal({ kind: 'change', id: ref.id });
-  else if (quote?.source) window.dispatchEvent(new CustomEvent('howl-goto-item', { detail: { id: quote.source } }));
+  else if (quote) {
+    const excludeId = el?.closest<HTMLElement>('[data-find-id]')?.dataset.findId;
+    window.dispatchEvent(new CustomEvent(GOTO_ITEM_EVENT, {
+      detail: { ...(quote.source ? { id: quote.source } : {}), text: quote.text, ...(excludeId ? { excludeId } : {}) },
+    }));
+  }
 }
 </script>
 
@@ -118,7 +124,7 @@ function open(event: MouseEvent) {
       <img class="hl-pref-thumb" src={api.attachmentUrl(attachment.id)} alt={attachment.name} />
     {/if}
     {#if quote}
-      <div class="hl-pref-title"><Icon name="quote" size={12} /> {quote.author === 'you' ? 'You wrote' : 'The agent wrote'}{#if quote.source}<span class="hl-pref-hint">click to find it</span>{/if}</div>
+      <div class="hl-pref-title"><Icon name="quote" size={12} /> {quote.author === 'you' ? 'You wrote' : 'The agent wrote'}<span class="hl-pref-hint">click to find it</span></div>
       <div class="hl-pref-quote">{quote.text}</div>
     {:else}
     <div class="hl-pref-title"><Icon name={broken ? 'triangle-alert' : icon} size={12} /> {label}</div>

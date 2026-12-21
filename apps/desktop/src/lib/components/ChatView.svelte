@@ -27,6 +27,7 @@ import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte'
 import { messageDraft } from '../drafts.svelte';
 import { store } from '../store.svelte';
 import { openQuote } from '../openQuote';
+import { GOTO_ITEM_EVENT, matchQuote, normalizeQuoteText, type QuoteCandidate } from '../quoteJump';
 import { switchTargetOf } from '../handoff';
 import { blockingWaitText, leadBackOf, leadClearNote, leadRole, leadTitle, parentOf, recoveryLabel, workerTitle, type LeadRole } from '../orchestration';
 import { hookReturnTarget, isHookSession } from '../railSessions';
@@ -524,7 +525,10 @@ function onScroll() {
   if (!scroller) return;
   const distance = endDistance(scroller);
   distanceFromEnd = distance;
-  setFollow(followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance }));
+  const nextFollow = followAfterScroll(follow, { top: scroller.scrollTop, lastTop, distance });
+  // A quote jump scrolls away from the end; the smooth scroll's own events must not turn following back on and yank
+  // the thread to the bottom before the quoted message arrives.
+  setFollow(quoteJumping && nextFollow ? false : nextFollow);
   lastTop = scroller.scrollTop;
   if (positionOwner === store.sessionId) rememberTop(store.sessionId, scroller.scrollTop);
   scrollTop = scroller.scrollTop;
@@ -534,6 +538,8 @@ function onScroll() {
 /** Back to the newest output, and follow it again from there. */
 function jumpToLatest() {
   if (!scroller) return;
+  quoteJumping = false;
+  if (quoteJumpTimer) clearTimeout(quoteJumpTimer);
   setFollow(true);
   scroller.scrollTop = scroller.scrollHeight;
 }
@@ -754,35 +760,99 @@ function quoteOrigin(node: Node | null): Pick<Quote, 'author' | 'source'> {
   return { author: mine ? 'you' : 'agent', source: item?.dataset.findId };
 }
 
+/** Opens collapsed details around a quoted item so it can actually be scrolled to. */
+function revealItem(holder: HTMLElement): void {
+  for (let parent = holder.parentElement; parent; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement && !parent.open) parent.open = true;
+  }
+}
+
+/**
+ * The rendered box of a timeline item: its `.hl-find-item` holder is `display: contents` (no box to scroll to or to
+ * flash), so the message inside it is the target. A user row flashes its bubble, an agent reply its whole row.
+ */
+function quoteElement(holder: HTMLElement): HTMLElement {
+  revealItem(holder);
+  if (holder.getClientRects().length) return holder;
+  for (const child of holder.children) {
+    if (!(child instanceof HTMLElement) || !child.getClientRects().length) continue;
+    if (child.matches('.ws-msg-user')) return child.querySelector<HTMLElement>('.ws-bubble') ?? child;
+    return child;
+  }
+  return holder;
+}
+
+/**
+ * A timeline item's prose for text matching: its words without chips that carry quoted words, with space around block
+ * elements so text split across paragraphs or list items matches a real selection.
+ */
+function quoteProse(holder: HTMLElement): string {
+  const skip = '.hl-chips, .hl-prompt-chip, .hl-pref[data-ref-kind="quote"], .hl-msg-actions, .hl-cancelled-actions';
+  const block = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|DD|DIV|DL|DT|FIELDSET|FIGCAPTION|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|TABLE|TD|TH|TR|UL)$/;
+  const parts: string[] = [];
+  const walk = (node: Node): void => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      parts.push(node.nodeValue ?? '');
+      return;
+    }
+    if (!(node instanceof HTMLElement) || node.matches(skip) || node.getAttribute('aria-hidden') === 'true') return;
+    const separate = block.test(node.tagName);
+    if (separate) parts.push(' ');
+    for (const child of node.childNodes) walk(child);
+    if (separate) parts.push(' ');
+  };
+  walk(holder);
+  return normalizeQuoteText(parts.join(''));
+}
+
+let flashNode: HTMLElement | null = null;
+let flashTimer: ReturnType<typeof setTimeout> | undefined;
+let quoteJumping = false;
+let quoteJumpTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Highlights the quoted message for a moment; a second click restarts the flash. */
+function flash(item: HTMLElement): void {
+  if (flashTimer) clearTimeout(flashTimer);
+  if (flashNode) flashNode.classList.remove('hl-flash');
+  flashNode = item;
+  void item.offsetWidth;
+  item.classList.add('hl-flash');
+  flashTimer = setTimeout(() => {
+    item.classList.remove('hl-flash');
+    if (flashNode === item) flashNode = null;
+  }, 1400);
+}
+
 /** A quote chip was clicked: scroll the thread to the message it came from and flash it. */
 function gotoItem(event: Event) {
-  const { id, text } = (event as CustomEvent<{ id?: string; text?: string }>).detail ?? {};
-  let node = id ? scroller?.querySelector<HTMLElement>(`[data-find-id="${CSS.escape(id)}"]`) ?? null : null;
-  // A passage quoted without its message id: the last message whose text holds its first words.
-  if (!node && text && scroller) {
-    const probe = text.replace(/\s+/g, ' ').trim().slice(0, 60);
-    const found = [...scroller.querySelectorAll<HTMLElement>('[data-find-id]')].reverse()
-      .find((candidate) => {
-        // The message that carries the quote chip holds the words too: only its prose counts.
-        const copy = candidate.cloneNode(true) as HTMLElement;
-        copy.querySelectorAll('.hl-chips').forEach((chips) => chips.remove());
-        return (copy.textContent ?? '').replace(/\s+/g, ' ').includes(probe);
-      });
-    node = found ?? null;
-  }
-  if (!scroller || !node) {
+  const { id, text, excludeId } = (event as CustomEvent<{ id?: string; text?: string; excludeId?: string }>).detail ?? {};
+  if (!scroller) {
     store.toast('info', 'That message is not in this conversation any more.');
     return;
   }
+  const holders = [...scroller.querySelectorAll<HTMLElement>('[data-find-id]')].filter((holder) => !!holder.dataset.findId);
+  let holder = id ? holders.find((item) => item.dataset.findId === id) ?? null : null;
+  if (!holder && text) {
+    const candidates: QuoteCandidate[] = holders.map((item) => ({ id: item.dataset.findId!, prose: quoteProse(item) }));
+    const hit = matchQuote(candidates, { source: id, text }, excludeId ?? null);
+    holder = hit ? holders.find((item) => item.dataset.findId === hit) ?? null : null;
+  }
+  if (!holder) {
+    store.toast('info', 'That message is not in this conversation any more.');
+    return;
+  }
+  const node = quoteElement(holder);
   pauseFollow();
+  quoteJumping = true;
+  if (quoteJumpTimer) clearTimeout(quoteJumpTimer);
+  quoteJumpTimer = setTimeout(() => { quoteJumping = false; quoteJumpTimer = undefined; }, 1000);
   node.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  node.classList.add('hl-flash');
-  setTimeout(() => node.classList.remove('hl-flash'), 1400);
+  flash(node);
 }
 
 $effect(() => {
-  window.addEventListener('howl-goto-item', gotoItem);
-  return () => window.removeEventListener('howl-goto-item', gotoItem);
+  window.addEventListener(GOTO_ITEM_EVENT, gotoItem);
+  return () => window.removeEventListener(GOTO_ITEM_EVENT, gotoItem);
 });
 
 async function retry() {
@@ -1725,7 +1795,7 @@ const kindLabel = $derived(session && !lead && !stage
                 {/if}
                 {#if item.quotes?.length && !item.from}
                   <div class="hl-chips">
-                    {#each item.quotes as quote (quote)}<button type="button" class="hl-quote-chip" title="Go to what this quotes" onclick={() => openQuote(quote)}><Chip><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</Chip></button>{/each}
+                    {#each item.quotes as quote (quote)}<button type="button" class="hl-quote-chip" title="Go to what this quotes" onclick={() => openQuote(quote, item.id)}><Chip><Icon name="quote" size={11} />{quote.slice(0, 60)}{quote.length > 60 ? '…' : ''}</Chip></button>{/each}
                   </div>
                 {/if}
                 {#if item.attachments?.length && !item.from}

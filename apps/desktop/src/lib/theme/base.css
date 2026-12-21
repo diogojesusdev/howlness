@@ -865,5 +865,5 @@ a.att-chip:hover { border-color: var(--primary); }
 .att-num-inline { font: 600 11px var(--mono); color: var(--primary); margin-right: 4px; }
 
 /* The message a quote chip pointed back to, for a moment after the thread scrolled to it. */
-.hl-find-item.hl-flash { animation: hl-flash 1.4s ease-out; }
+.hl-flash { animation: hl-flash 1.4s ease-out; }
 @keyframes hl-flash { 0%, 40% { background: color-mix(in srgb, var(--primary) 22%, transparent); } 100% { background: transparent; } }
