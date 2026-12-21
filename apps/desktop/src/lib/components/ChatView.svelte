@@ -64,6 +64,7 @@ import PlanPanel from './PlanPanel.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
+import EngineLoading from './EngineLoading.svelte';
 import UsageChip from './UsageChip.svelte';
 import { showsResume } from '../interruptedTurn';
 import SubagentCard from './SubagentCard.svelte';
@@ -1712,10 +1713,15 @@ const kindLabel = $derived(session && !lead && !stage
           The first message starts the session{scope?.kind === 'repo' ? ' in the app\'s clone' : ' in the folder'}. Ask for anything: explore, change code, run tests, debug.
         </div>
       </div>
+    {:else if visibleTimeline.length === 0 && !liveText && store.chatLoad === 'loading'}
+      <!-- Not read yet, so not known to be empty: the loader below waits over the thread. -->
     {:else if visibleTimeline.length === 0 && !liveText}
       <div class="hl-empty" style="height:auto;padding:30px 10px">
         <Card variant="empty">
-          {#if clearedAt}
+          {#if store.chatLoad === 'failed'}
+            <h2>Could not load this conversation</h2>
+            <p>Check that the engine is running, then try again. <Button onclick={() => void store.refreshChat()}>Try again</Button></p>
+          {:else if clearedAt}
             <h2>View cleared</h2>
             <p>The conversation is still there; this view only hides it. <Button onclick={showCleared}>Show it again</Button></p>
           {:else if lead === 'workspace-master' || lead === 'change master'}
@@ -2036,6 +2042,9 @@ const kindLabel = $derived(session && !lead && !stage
       </div>
     {/if}
     </div>
+    {#if !draft && visibleTimeline.length === 0 && !liveText && store.chatLoad === 'loading'}
+      <div class="hl-chat-loading"><EngineLoading pane status="Loading the session…" /></div>
+    {/if}
     {#if findOpen}
       <FindBar bind:query={findQuery} bind:el={findInput} index={findIndex} total={findHits.length} onstep={stepFind} onclose={closeFind} />
     {/if}
@@ -2179,7 +2188,7 @@ const kindLabel = $derived(session && !lead && !stage
       <!-- Suggested prompts are for a session with nothing in it (no history, or a view the user cleared): once the
            conversation has started, the replies' own next steps lead on. A clean Change Master lists them in its empty
            card's "Things you can ask it" list instead. -->
-      {#if !draft && session && scope?.openspec && visibleTimeline.length === 0 && !liveText && !(lead === 'change master' && !clearedAt)}
+      {#if !draft && session && scope?.openspec && store.chatLoad === 'ready' && visibleTimeline.length === 0 && !liveText && !(lead === 'change master' && !clearedAt)}
         <SuggestedPrompts {session} onSend={(text) => send(text, [])} />
       {/if}
       {#if draft}<StageDraftMarker />{/if}
@@ -2277,6 +2286,8 @@ const kindLabel = $derived(session && !lead && !stage
   .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, auto); height: 100%; }
   .hl-find-item { display: contents; }
   .ws-messages-wrap { position: relative; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
+  /* Over the empty thread rather than in it: the thread's rows are content-sized and could not centre it. */
+  .hl-chat-loading { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
   .ws-messages-wrap > :global(.hl-jump-latest) {
     position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5;
     background: var(--surface-highlight); color: var(--accent); border-color: var(--primary); box-shadow: var(--shadow-pop);

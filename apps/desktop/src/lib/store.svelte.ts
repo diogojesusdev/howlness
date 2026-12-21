@@ -83,6 +83,7 @@ import { isVisibleSession, sessionReturn, visitSession, type SessionPlace } from
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { focusOwner, focusRequest, readFocusRequests, recordFocus, withoutFocus, writeFocusRequests, type FocusRequests } from './artifactFocus';
 import { ChatCache } from './chatCache';
+import { chatLoadState, type ChatLoad } from './chatLoad';
 import { sharedInstance } from './sharedInstance';
 import { nextAppState, shouldReadOnFocus, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
@@ -293,6 +294,12 @@ class Store {
   artifactFocus = $state<FocusRequests>(readFocusRequests());
   /** The loaded chat payload: it says what this session's backend can do. */
   chat = $state<ChatPayload | null>(null);
+  /** The session whose conversation could not be read, so the chat offers to try again instead of waiting for ever. */
+  chatFailed = $state<string | null>(null);
+  /** Whether the open session's conversation is here yet: an empty thread only means "empty" once it is `ready`. */
+  get chatLoad(): ChatLoad {
+    return chatLoadState(this.sessionId, this.chat !== null, this.chatFailed);
+  }
   /** Text snippets the user selected in the thread and attached to the next message. */
   get quotes(): string[] { return messageDraft(this.sessionId, this.scopeId).quotes; }
   set quotes(value: string[]) { messageDraft(this.sessionId, this.scopeId).quotes = value; }
@@ -1559,6 +1566,7 @@ class Store {
     // refresh takes an unanswered question off the screen while the turn waits for it.
     const askedBefore = this.questions;
     const secretsBefore = this.secrets;
+    if (this.chatFailed === id) this.chatFailed = null;
     try {
       let data: ChatPayload;
       let revision: number;
@@ -1598,6 +1606,7 @@ class Store {
       this.#shownChat = id;
       this.#rememberChat();
     } catch (error) {
+      if (this.sessionId === id) this.chatFailed = id;
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
   }

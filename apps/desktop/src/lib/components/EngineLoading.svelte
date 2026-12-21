@@ -4,17 +4,21 @@
  * counter-rotating accent rings around the ◇ mark, the letter-spaced wordmark and one muted status line — brought
  * into the page so the window reads as one app from the first frame. It is a wait, not progress: the text says the
  * engine is starting and nothing claims a percentage.
+ *
+ * `pane` is the same mark for a wait inside the page (a session's conversation being read): smaller, without the
+ * wordmark, and held back a moment so a quick read shows nothing rather than a flash.
  */
+let { status = 'Starting the engine…', pane = false }: { status?: string; pane?: boolean } = $props();
 </script>
 
-<div class="hl-loading">
+<div class="hl-loading" class:pane>
   <div class="hl-loading-mark" aria-hidden="true">
     <span class="hl-loading-ring"></span>
     <span class="hl-loading-ring slow"></span>
     <span class="hl-loading-glyph">◇</span>
   </div>
-  <p class="hl-loading-name" aria-hidden="true">howlness</p>
-  <p class="hl-loading-status" role="status">Starting the engine…</p>
+  {#if !pane}<p class="hl-loading-name" aria-hidden="true">howlness</p>{/if}
+  <p class="hl-loading-status" role="status">{status}</p>
 </div>
 
 <style>
@@ -69,6 +73,12 @@
     font: 0.875rem var(--sans);
     color: var(--muted);
   }
+  .hl-loading.pane { animation: hl-loader-in 0.2s ease-out 0.15s both; }
+  .pane .hl-loading-mark { width: 56px; height: 56px; }
+  .pane .hl-loading-ring.slow { inset: 7px; }
+  .pane .hl-loading-glyph { font-size: 1.25rem; }
+  .hl-loading.pane .hl-loading-status { margin-top: -4px; font-size: 0.75rem; }
+  @keyframes hl-loader-in { from { opacity: 0; } }
   @keyframes hl-loader-spin { to { transform: rotate(360deg); } }
   @keyframes hl-loader-pulse {
     0%, 100% { opacity: 0.55; transform: scale(0.94); }
