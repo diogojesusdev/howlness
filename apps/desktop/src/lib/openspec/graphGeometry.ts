@@ -22,10 +22,10 @@ export const MAX_GAP = 50;
 /** The trunk's dots sit low enough for a label over the dot and, when a step has trouble, its badge over the label. */
 export const TRUNK_Y = 39;
 /** With a repo's Code row and its band above the branch, the lane needs room for both the header and its labels. */
-export const HEAD_LANE_FIRST = 103;
-export const HEAD_LANE_GAP = 92;
+export const HEAD_LANE_FIRST = 122;
+export const HEAD_LANE_GAP = 111;
 /** The head sits 4px higher than it once did: that room is the badge's, which needs 2px of air above the dot. */
-export const HEAD_ABOVE = 46;
+export const HEAD_ABOVE = 65;
 /** The band's padding: its edge hugs the header, branch and labels without drawing a full card around them. */
 export const BAND_ABOVE = 51;
 export const BAND_BELOW = 38;

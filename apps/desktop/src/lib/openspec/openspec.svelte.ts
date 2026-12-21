@@ -375,9 +375,9 @@ export async function fetchRelatedCandidates(scopeId: string, change: string, fr
   return api.get<RelatedPrCandidates>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/related-prs/candidates${fresh ? '?fresh=1' : ''}`);
 }
 
-/** Creates the change's missing worktrees on its branch. */
-export async function prepareRepos(scopeId: string, change: string): Promise<PrepareReposResult> {
-  return api.post<PrepareReposResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/prepare`, {});
+/** Creates the change's missing worktrees on its branch, or just one repo's when `name` is given. */
+export async function prepareRepos(scopeId: string, change: string, name?: string): Promise<PrepareReposResult> {
+  return api.post<PrepareReposResult>(`${base(scopeId)}/changes/${encodeURIComponent(change)}/repos/prepare`, name ? { name } : {});
 }
 
 /** The pull request of each active change's branch in the store's repo, for the change list. */

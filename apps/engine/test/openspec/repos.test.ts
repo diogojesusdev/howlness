@@ -449,6 +449,11 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(result.warning).toBeNull();
     expect(first).toMatchObject({ name: 'fixture-app', self: false, source: 'change', state: 'missing', dir: null, worktree: path.join(worktrees, scopeIdOfTarget(appTarget()), 'openspec-harden-auth'), scopeLabel: 'fixture-app' });
     expect(first.target).toEqual(appTarget());
+    // The missing row carries what Prepare will do, one action per line.
+    expect(first.prepareSteps).toEqual([
+      `Create the worktree ${path.join(worktrees, scopeIdOfTarget(appTarget()), 'openspec-harden-auth')}`,
+      'Check out a new branch feat/harden-auth from main',
+    ]);
     // A folder that exists is adopted as a background scope, so it needs no workspace.
     expect(second.state).not.toBe('no-scope');
     expect(third).toMatchObject({ host: 'github.com', repo: 'acme/ghost' });
@@ -469,6 +474,52 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     const again = await repos.prepare(storeScope, store, await ref());
     expect(again.results[0]).toMatchObject({ action: 'already', dir });
     expect(describeTargets(again.repos, store)).toContain(`fixture-app in its worktree for this change, ${dir} (branch feat/harden-auth)`);
+  });
+
+  it('lists the branch, origin and clone actions Prepare takes for a missing worktree', async () => {
+    // A local branch that already exists is checked out as it is (no origin line: the folder has no remote).
+    git(app, ['branch', 'feat/harden-auth']);
+    pick([appTarget()]);
+    const worktree = path.join(worktrees, scopeIdOfTarget(appTarget()), 'openspec-harden-auth');
+    expect((await repos.resolve(storeScope, store, await ref(), { prs: false })).repos[0]!.prepareSteps).toEqual([
+      `Create the worktree ${worktree}`,
+      'Check out the existing local branch feat/harden-auth',
+    ]);
+    git(app, ['branch', '-D', 'feat/harden-auth']);
+
+    // An origin branch is tracked after fetching; a missing remote branch becomes a new branch from the default.
+    git(app, ['remote', 'add', 'origin', 'https://h.example/acme/fixture-app.git']);
+    git(app, ['update-ref', 'refs/remotes/origin/feat/harden-auth', 'HEAD']);
+    expect((await repos.resolve(storeScope, store, await ref(), { prs: false })).repos[0]!.prepareSteps).toEqual([
+      'Fetch origin',
+      `Create the worktree ${worktree}`,
+      'Check out feat/harden-auth tracking origin/feat/harden-auth',
+    ]);
+
+    // A repo scope whose app clone is missing clones first, then uses the generic branch rule.
+    const remote: RepoTarget = { kind: 'repo', host: 'github.com', repo: 'acme/widgets' };
+    pick([remote]);
+    const resolved = await repos.resolve(storeScope, store, await ref(), { prs: false });
+    const scope = scopes.find((item) => item.id === scopeIdOfTarget(remote))!;
+    expect(resolved.repos[0]!.prepareSteps).toEqual([
+      `Clone ${scope.host}/${scope.repo} into ${scope.path}`,
+      `Create the worktree ${path.join(worktrees, scope.id, 'openspec-harden-auth')}`,
+      'Check out branch feat/harden-auth: track origin/feat/harden-auth if it exists, else a new branch from the default branch',
+    ]);
+  });
+
+  it('prepares only the named repo, and prepares every missing repo when no name is given', async () => {
+    pick([appTarget(), otherTarget()]);
+    const otherName = path.basename(other);
+    const partial = await repos.prepare(storeScope, store, await ref(), 'fixture-app');
+    expect(partial.results.map((item) => item.name)).toEqual(['fixture-app']);
+    expect(partial.repos.repos.find((item) => item.name === 'fixture-app')).toMatchObject({ state: 'ready' });
+    expect(partial.repos.repos.find((item) => item.name === otherName)).toMatchObject({ state: 'missing', dir: null });
+    await expect(repos.prepare(storeScope, store, await ref(), 'ghost')).rejects.toMatchObject({ status: 404 });
+
+    const all = await repos.prepare(storeScope, store, await ref());
+    expect(all.results.map((item) => item.name).sort()).toEqual(['fixture-app', otherName].sort());
+    expect(all.repos.missing).toBe(0);
   });
 
   it('uses a checkout that already has the branch instead of adding a worktree', async () => {

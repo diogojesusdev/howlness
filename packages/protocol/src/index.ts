@@ -632,6 +632,8 @@ export interface TargetRepo {
   dir: string | null;
   /** The change's worktree in this repo (existing or where Prepare puts it); null for the store itself. */
   worktree: string | null;
+  /** When the worktree is missing: what Prepare will do for this repo, one action per line; null/absent otherwise. */
+  prepareSteps?: string[] | null;
   state: TargetRepoState;
   /** The branch `dir` is on now. */
   current: string | null;

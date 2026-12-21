@@ -243,6 +243,39 @@ function locked<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 /**
+ * What Prepare will do for a scoped target with no worktree yet, one action per line. It mirrors `prepare`: clone a
+ * missing repo scope, fetch origin when there is one, create the worktree, and check out the branch (the existing local
+ * branch, a tracking branch of `origin/<branch>`, else a new branch from the default branch).
+ */
+async function prepareSteps(scope: Scope, worktree: string, branch: string): Promise<string[]> {
+  if (fs.existsSync(worktree) && !fs.existsSync(path.join(worktree, '.git')) && fs.readdirSync(worktree).length) {
+    return [`Move ${worktree} away first: it exists and is not a checkout of ${branch}.`];
+  }
+  const lines: string[] = [];
+  if (scope.kind === 'repo' && !fs.existsSync(path.join(scope.path, '.git'))) {
+    lines.push(`Clone ${scope.host}/${scope.repo} into ${scope.path}`);
+    lines.push(`Create the worktree ${worktree}`);
+    lines.push(`Check out branch ${branch}: track origin/${branch} if it exists, else a new branch from the default branch`);
+    return lines;
+  }
+  const repoDir = scope.path;
+  const agent = scope.kind === 'repo' || fs.existsSync(path.join(repoDir, '.git'));
+  if (agent && originOf(repoDir)) lines.push('Fetch origin');
+  lines.push(`Create the worktree ${worktree}`);
+  const has = async (ref: string) => (await git(repoDir, ['rev-parse', '--verify', '--quiet', ref])).ok;
+  if (agent && await has(`refs/heads/${branch}`)) {
+    lines.push(`Check out the existing local branch ${branch}`);
+  } else if (agent && await has(`refs/remotes/origin/${branch}`)) {
+    lines.push(`Check out ${branch} tracking origin/${branch}`);
+  } else {
+    const base = agent ? await detectDefaultBranch(repoDir) : null;
+    const from = base && await has(`refs/remotes/origin/${base}`) ? `origin/${base}` : base;
+    lines.push(from ? `Check out a new branch ${branch} from ${from}` : `Check out a new branch ${branch} from the default branch`);
+  }
+  return lines;
+}
+
+/**
  * Makes sure `branch` is checked out for the change: the checkout that already
  * has it, or a new worktree at `worktree` (the local branch, else a tracking
  * branch of `origin/<branch>`, else a new branch from the default branch).
@@ -603,6 +636,7 @@ export class TargetRepos {
       } else if (base.state === 'ready') {
         base.state = 'missing';
       }
+      if (base.state === 'missing' && scope && base.worktree) base.prepareSteps = await prepareSteps(scope, base.worktree, branch);
     }
     // A folder scope has no GitHub repo of its own: the checkout's `origin` tells which one it belongs to. Read even
     // when PRs are skipped (deploy, code and tool callers ask with prs: false and still need the host and repo).
@@ -665,12 +699,14 @@ export class TargetRepos {
     };
   }
 
-  /** Creates the missing worktrees on the change's branch (cloning a repo scope on first use). */
-  async prepare(scope: Scope, root: string, change: ChangeRef): Promise<PrepareReposResult> {
+  /** Creates the missing worktrees on the change's branch (cloning a repo scope on first use); `only` limits it to one repo by name. */
+  async prepare(scope: Scope, root: string, change: ChangeRef, only?: string): Promise<PrepareReposResult> {
     const { branch } = this.branchOf(change);
     const single = !scope.openspec?.storeId;
     if (!single) this.#adopt(this.selected(scope, change.name));
-    const planned = single ? [this.#selfPlan(scope, root)] : this.selected(scope, change.name).map((target) => this.#plan(target, scope, root));
+    const all = single ? [this.#selfPlan(scope, root)] : this.selected(scope, change.name).map((target) => this.#plan(target, scope, root));
+    const planned = only === undefined ? all : all.filter((target) => target.name === only);
+    if (only !== undefined && !planned.length) throw fail(`No repo named "${only}" is in this change.`, 404);
     const results: PrepareReposResult['results'] = [];
     for (const target of planned) {
       if (target.self || !target.scope) {

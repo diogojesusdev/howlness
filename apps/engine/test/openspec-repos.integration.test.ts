@@ -172,6 +172,11 @@ describe('OpenSpec target repos (engine)', () => {
     expect(first.repos).toMatchObject({ missing: 0 });
     const again = await harness.api<PrepareReposResult>('POST', `${base()}/changes/harden-auth/repos/prepare`, {});
     expect(again.results[0]).toMatchObject({ action: 'already', dir });
+    // A name the change does not have is a 404; naming an existing repo prepares only it.
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/repos/prepare`, { name: 'not-a-repo' })).rejects.toThrow(/404.*No repo named/);
+    const named = await harness.api<PrepareReposResult>('POST', `${base()}/changes/harden-auth/repos/prepare`, { name: again.results[0]!.name });
+    expect(named.results.map((item) => item.name)).toEqual([again.results[0]!.name]);
+    await expect(harness.api('POST', `${base()}/changes/harden-auth/repos/prepare`, { name: '' })).rejects.toThrow(/400/);
   });
 
   it('starts Apply with the worktree path in its prompt, and offers Open PR', async () => {

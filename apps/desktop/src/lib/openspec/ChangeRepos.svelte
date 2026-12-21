@@ -231,11 +231,11 @@ async function markDeployed(target: TargetRepo) {
   }
 }
 
-async function prepare() {
+async function prepare(target: TargetRepo) {
   if (!repos || busy) return;
-  busy = 'prepare';
+  busy = `prepare:${target.name}`;
   try {
-    const result = await prepareRepos(scopeId, change);
+    const result = await prepareRepos(scopeId, change, target.name);
     if (change === shown) repos = result.repos;
     const failed = result.results.filter((item) => item.action === 'failed');
     if (failed.length) store.toast('error', failed.map((item) => `${item.name}: ${item.note}`).join('\n'));
@@ -244,6 +244,12 @@ async function prepare() {
   } finally {
     busy = null;
   }
+}
+
+/** The hover text of a repo's Prepare button: what Prepare will do for that repo, one action per line. */
+function prepareTip(target: TargetRepo, branch: string): string {
+  const steps = target.prepareSteps ?? [];
+  return steps.length ? steps.join('\n') : `Prepare ${nameOf(target)} on ${branch}: create its worktree and check out the branch`;
 }
 
 async function add(target: TargetRepo) {
@@ -305,7 +311,6 @@ const newCandidates = $derived.by(() => {
 const repoFootShown = $derived(!!repos && !locked && (
   !!repos.warning
   || (!repos.repos.some((target) => !target.self) && !repos.hasProposal)
-  || repos.missing > 0
   || adding
   || (!repos.single && newCandidates.length > 0)
 ));
@@ -461,7 +466,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {@render suggestCard()}
           {/if}
         {/if}
-        {@render prepareButton()}
       </section>
     {/if}
   {:else if error}
@@ -471,7 +475,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {:else if repos}
   <section class="os-repos" aria-label="Repos">
     {@render repoWarning()}
-    {@render prepareButton()}
     {#each focus ? [] : repos.repos as target (target.target ? targetKey(target.target) : target.name)}
       <div class="os-repo" data-state={target.state} style:--repo-hue={hues?.get(target.name) ?? null}>
         {@render repoHead(target)}
@@ -540,6 +543,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             </Button>
           {/if}
           <span class="ws-env-repo-actions">
+            {#if target.state === 'missing'}
+              <Button immediate size="sm" class="os-repo-prepare" icon="folder-plus" busy={busy === `prepare:${target.name}`} disabled={!!busy}
+                title={prepareTip(target, repos!.branch)} onclick={() => void prepare(target)}>Prepare</Button>
+            {/if}
             <IconButton immediate quiet icon="open-vscode" label={`Open ${nameOf(target)} in VS Code`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'vscode')} />
             <IconButton immediate quiet icon="open-explorer" label={`Open the folder of ${nameOf(target)}`} disabled={!target.dir && !target.self} onclick={() => void open(target, 'folder')} />
             {#if target.pr}
@@ -693,16 +700,6 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {/if}
 {/snippet}
 
-{#snippet prepareButton()}
-  {#if repos && repos.missing > 0}
-    <div class="os-repo-prepare">
-      <Button immediate size="sm" icon="folder-plus" busy={busy === 'prepare'} disabled={!!busy}
-        title={`Create the change's worktree${repos.missing === 1 ? '' : 's'} on ${repos.branch} (the repos' own checkouts are left alone)`}
-        onclick={() => void prepare()}>Prepare {repos.missing} repo{repos.missing === 1 ? '' : 's'}</Button>
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet repoPicker()}
   <RepoPicker
     submitLabel="Pick for this change"
@@ -793,24 +790,25 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
   /* A repo's row carries the colour of its branch in the Change graph when the panel gives one (hues), so the two read
      as the same repo; the progress column, which has no graph, keeps the neutral spine. */
-  .os-repo-prepare { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid var(--repo-hue, color-mix(in srgb, var(--stage-env) 35%, transparent)); }
-  /* The repo's own line: its name and state on the left, its actions at the far end. Nothing else shares it. It is a
-     query container so a narrow row (the graph's lane box, a narrow panel) drops the Mark deployed button's words for
-     its check icon instead of overflowing the row and squeezing the repo's name to nothing. */
-  .os-repo-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; container-type: inline-size; container-name: repo-head; }
-  .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: none; }
+  /* The repo's own line: its name never truncates — it wraps on its own line when the head is narrow, and the state,
+     Prepare and actions wrap beside or under it instead of squeezing it out. The head is a query container so a narrow
+     row drops the Mark deployed button's words for its check icon. */
+  .os-repo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; font-size: 11px; container-type: inline-size; container-name: repo-head; }
+  .os-repo-head .ws-env-repo-name { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
+  .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+  .os-repo-head :global(.os-repo-prepare) { flex: none; }
   .os-repo-head :global(.os-mark-narrow) { display: none; }
   @container repo-head (max-width: 430px) {
     .os-repo-head :global(.os-mark-wide) { display: none; }
     .os-repo-head :global(.os-mark-narrow) { display: inline-flex; }
   }
-  .os-repo-pick { flex: 0 1 auto; padding: 0; border: 0; background: transparent; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+  .os-repo-pick { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: transparent; font: inherit; line-height: inherit; text-align: left; cursor: pointer; }
   .os-repo-pick:hover { text-decoration: underline; }
   .os-repo-pick[aria-pressed="true"] { color: var(--primary-text); }
   /* Remove is destructive and its neighbours are used all the time: a wider gap keeps a slip of the hand harmless. */
   .os-repo-head :global(.os-repo-remove) { margin-left: 8px; }
-  .os-repo-state { min-width: 0; overflow-wrap: anywhere; color: var(--faint); }
+  .os-repo-state { flex: none; max-width: 100%; min-width: 0; overflow-wrap: anywhere; color: var(--faint); }
   .os-repo-dirty { display: inline-flex; flex: none; color: var(--info); }
   /* The graph view's column inset rides on the Code parts (header, Other services, add-repo row), not on the drawing:
      the drawing spans the whole panel so it can scroll sideways on its own. */

@@ -170,11 +170,13 @@ export function registerRepoRoutes(server: ApiServer, deps: {
         throw new HttpError(502, ghLine(error));
       }
     })
-    .post(`${BASE}/changes/:change/repos/prepare`, async ({ params }): Promise<PrepareReposResult> => {
+    .post(`${BASE}/changes/:change/repos/prepare`, async ({ params, body }): Promise<PrepareReposResult> => {
       const { scope, root } = rootOf(params.id!);
       const files = await changeDetail(root, readSchema(root), params.change);
       if (files.archived) throw new HttpError(409, 'The change is archived.');
-      const result = await deps.repos.prepare(scope, root, changeRef(root, files));
+      const input = jsonBody<{ name?: unknown }>(body ?? {});
+      if (input.name !== undefined && (typeof input.name !== 'string' || !input.name.trim())) throw new HttpError(400, 'name must be a non-empty string');
+      const result = await deps.repos.prepare(scope, root, changeRef(root, files), typeof input.name === 'string' ? input.name : undefined);
       deps.notify(scope.id, files.name);
       return result;
     })

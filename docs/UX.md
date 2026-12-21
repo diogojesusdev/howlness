@@ -160,6 +160,13 @@ the thing being read get emphasis.
   step's hit area and is not a second control.
 - **A repo lane is one visual group.** In OpenSpec Overview, its Code row, controls, branch and every step share one
   subtly hue-tinted band; the shared trunk steps stay outside, so it is clear at rest what belongs to that repo.
+- **A repo's name is never truncated in its Code card, and Prepare sits on the missing card.** In the Code section
+  (the graph's lane heads and the focused repo detail alike), the repo name always reads in full whatever its state:
+  the head wraps its state chip, actions and Prepare button onto the next line rather than squeezing the name to an
+  ellipsis. A repo whose worktree is missing (`no worktree yet`) carries its own small `Prepare` button on its card
+  (no shared "Prepare N repos" button under the graph or in the focus view), and its hover lists exactly the actions
+  Prepare will take for that repo, one action per line (clone when the app's clone is missing, fetch origin, create
+  the worktree, check out the branch, naming the existing local branch, origin tracking or new branch it uses).
 - **Green means complete.** In OpenSpec Overview a finished step is a green dot (`--ok`), on the trunk and inside every
   repo lane alike; a lane's hue only identifies the lane (its band, its name, its branch line) and never says "done".
   The other states keep their own colours (current accent, stale and needs amber, failed error, not yet a hollow dot),
