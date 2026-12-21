@@ -75,53 +75,59 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(lead).toContain('<button type="button" class="os-lead-main"');
     expect(lead).toContain('<span class="os-lead-heading">');
     expect(lead).toContain('<div class="os-lead-meta">{@render changeMeta()}</div>');
-    expect(lead).toMatch(/\.os-lead-card\.ws-lead \{[\s\S]*?padding: 2px 6px;/);
-    expect(lead).toMatch(/\.os-lead-card\.ws-lead\.master \{[\s\S]*?padding: 2px 6px 3px;/);
+    expect(lead).not.toContain('os-lead-go');
+    expect(lead).toMatch(/\.os-lead-card\.ws-lead \{[\s\S]*?border: 0;[\s\S]*?background: transparent;/);
+    expect(lead).not.toContain('linear-gradient(90deg');
   });
 
-  it('gives every workspace block a softly tinted background', () => {
-    expect(rail).toMatch(/\.hz-scope-node \{ padding: 3px 4px 5px; background: color-mix\(in srgb, var\(--surface\) 45%, var\(--surface-panel\)\); \}/);
-    expect(rail).not.toContain('.hz-scope-node + .hz-scope-node { padding-top: 3px; border-top: 1px solid var(--border); }');
-    expect(rail).toMatch(/\.hz-none \{[^}]*background: color-mix\(in srgb, var\(--surface\) 45%, var\(--surface-panel\)\);/);
-    expect(rail).toMatch(/\.hz-scope-list \{ container-type: inline-size; container-name: hz-scope; gap: 4px; padding: 2px 0; \}/);
+  it('separates workspace blocks with a hairline, with no tint or box', () => {
+    expect(rail).toContain('.hz-scope-node { padding: 4px 0 6px; }');
+    expect(rail).toContain('.hz-scope-node + .hz-scope-node { border-top: 1px solid var(--border); }');
+    expect(rail).toMatch(/\.hz-none \{ [^}]*border-top: 1px dashed var\(--border-strong\); \}/);
+    expect(rail).toContain('.hz-scope-node, .hz-none { --slot: 23px; }');
   });
 
-  it('lays the change sessions out as two-column tiles, keeping subject sessions two-up until the tile grid is too narrow', () => {
-    expect(rail).toMatch(/\.hz-group-list\.hz-tiles \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-    expect(rail).toMatch(/\.hz-group-list\.hz-tiles \{[^}]*container-type: inline-size; container-name: hz-tiles;/);
-    expect(rail).toContain('class:hz-tile={tile}');
-    expect(rail).toContain('class:hz-tile-wide={tileWide}');
-    expect(rail).toContain('class:hz-tile-subject={tileSubject}');
-    expect(rail).toContain('{@const tileSubject = tile && !!session.openspec?.subject}');
-    expect(rail).toContain('{@const tileWide = tile && !stage}');
-    expect(rail).toContain('{#if tileSubject}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}');
-    expect(rail).toContain('<span class="hz-tile-glyph" aria-hidden="true">');
-    expect(rail).toMatch(/\.hz-group-list\.hz-tiles > \.hz-sess\.hz-tile-wide \{ grid-column: 1 \/ -1; \}/);
-    expect(rail).toMatch(/@container hz-tiles \(max-width: 245px\) \{\n    \.hz-group-list\.hz-tiles > \.hz-sess\.hz-tile-subject \{ grid-column: 1 \/ -1; \}/);
-    expect(rail).toMatch(/\.hz-sess\.hz-tile \{[^}]*border-left: 2px solid color-mix\(in srgb, var\(--stage, var\(--border-strong\)\)/);
+  it('lists a change session on one line: icon in the leading slot, stage, subject, then state and age', () => {
+    expect(rail).not.toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    expect(rail).not.toContain('hz-tile-sub');
+    expect(rail).toContain('{@render rowGlyph(session)}');
+    expect(rail).toContain('<span class="hz-sess-subject">{rowSubject(shortSubjectOf(scopeId, session) ?? \'\')}</span>');
+    const line = rail.slice(rail.indexOf('{@render stageTag(scopeId, session, archived)}'));
+    expect(line.indexOf('{@render stageSubject(scopeId, session)}')).toBeLessThan(line.indexOf('class="hz-sess-state"'));
+    expect(line.indexOf('class="hz-sess-state"')).toBeLessThan(line.indexOf('{@render stageAge(session)}'));
+  });
+
+  it('threads sessions to their Master, only when there is one to reach', () => {
+    expect(rail).toContain('class:hz-threaded={isChange && !!Lead && (groupRows.length > 0 || draftHere?.group === group.key)}');
+    expect(rail).toContain('.hz-threaded { --thread: var(--lead-master); }');
+    expect(rail).toContain('class:hz-bare={tile && !stage && !session.emoji}');
+    expect(lead).toContain('--launched-line: var(--lead-workspace-master);');
+    expect(lead).toContain('class:bead={!!stage || !!item.emoji}');
+  });
+
+  it('draws a state once: on the rows while a section is open, on its head while it is folded', () => {
+    const meta = rail.slice(rail.indexOf('{#snippet changeGroupMeta'), rail.indexOf('{#snippet plainGroupHead'));
+    expect(meta).not.toContain('<StateMark');
+    expect(rail).toContain('{#if !groupOpen && group.state}<StateMark');
+    expect(rail).toContain('{#if !showSessions}<span class="hz-scope-marks">');
+    expect(rail).toContain('{#if headSummary && !noWorkspaceOpen}<StateMark');
   });
 
   it('keeps every session tile a full row: state mark, pick/tick, actions, rename and drag markup stay', () => {
-    expect(rail).toContain('{#if tile && stageIcon}<span class="hz-tile-glyph" aria-hidden="true"><Icon name={stageIcon} size={11} stroke={2} /></span>{/if}');
-    expect(rail).toContain('{@render stageTag(scopeId, session, !tile)}');
     expect(rail).toContain('{@render sessionMenu(session, archived ? \'archived\' : \'session\', archived || stage ? null : session.title || \'Untitled session\')}');
     expect(rail).toContain('<IconButton bare icon="pencil" size="sm" label="Rename this session"');
     expect(rail).toContain('class:hz-sess-renaming={tile && renamingSession === session.id && !archived && !stage}');
   });
 
-  it('marks official OpenSpec stages without a chip box: bold full-ink name and a solid 3px tile edge', () => {
+  it('names every stage in its own ink without a chip box, the official OpenSpec stages bolder', () => {
     expect(rail).toContain("import { isOpenSpecStage, stageChipClass, stageClass, stageIconName } from '../openspec/stageStyle';");
     expect(rail).toContain('class:hz-stage-official={!!stageName && isOpenSpecStage(stageName)}');
     expect(rail).toContain('class:hz-stage-official={stageOfficial}');
     expect(rail).toContain('{@const stageOfficial = !!stage && isOpenSpecStage(stage)}');
     expect(rail).not.toContain('.hz-sess-stage.stage-chip-filled { background:');
-    expect(rail).toMatch(/\.hz-sess\.hz-tile\.hz-stage-official \{ border-left-width: 3px; border-left-color: var\(--stage/);
-    expect(rail).toMatch(/\.hz-sess-stage\.hz-stage-official \{ color: var\(--stage, var\(--stage-custom\)\); font-weight: 700;/);
-    expect(rail).toMatch(/\.hz-sess\.hz-tile\.hz-stage-official\.on \{ border-left-color: var\(--stage/);
-    expect(rail).toMatch(/\.hz-sess\.hz-tile\.hz-stage-official\.unread:not\(\.on\) \{ border-left-color: var\(--stage/);
     expect(lead).toContain('class:hz-stage-official={isOpenSpecStage(stage)}');
-    expect(lead).toMatch(/\.ws-launched-row \.ws-launched-stage \{[\s\S]*?border: 0; background: transparent;[\s\S]*?color: color-mix\(in srgb, var\(--stage, var\(--stage-custom\)\) 55%, var\(--muted\)\);/);
-    expect(lead).toMatch(/\.ws-launched-row \.ws-launched-stage\.hz-stage-official \{ color: var\(--stage, var\(--stage-custom\)\); font-weight: 700;/);
+    expect(rail).toContain('.hz-sess-stage.hz-stage-official { font-weight: 800; }');
+    expect(lead).toContain('.ws-launched-row .ws-launched-stage.hz-stage-official { font-weight: 800; }');
   });
 
   it('shortens a subject\'s linked repo names with the OpenSpec helpers and caches the labels per change', () => {
@@ -140,8 +146,6 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(lead).toContain('class="ws-card ws-lead os-lead-card"');
     expect(lead).toContain('class="os-lead-avatar" aria-hidden="true">◎</span>');
     expect(lead).toContain('{#if !master && block.length > 0}');
-    expect(lead).toMatch(/\.ws-launched\.lead-workspace-master \{[\s\S]*?margin: 3px 0 2px 19px; padding: 4px 0 2px 8px;[\s\S]*?border-left: 2px solid color-mix\(in srgb, var\(--lead-workspace-master\) 75%, transparent\);/);
-    expect(lead).toMatch(/\.os-lead-card\.ws-lead\.master \{[\s\S]*?border-bottom: 1px solid color-mix\(in srgb, var\(--lead\) 32%, var\(--border\)\);/);
   });
 
   it('drops the lead cards subtitle line while keeping its info in the tooltip and accessible name', () => {

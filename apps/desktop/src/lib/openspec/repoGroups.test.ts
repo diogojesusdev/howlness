@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, PullRequest, TargetRepo } from '@howlness/protocol';
-import { groupEnv, prAttention, prEntryOf, repoOfService, shortEnvName, shortRepoNames, shortSessionTitle, shortSubject } from './repoGroups';
+import { groupEnv, prAttention, prEntryOf, repoOfService, rowSubject, shortEnvName, shortRepoNames, shortSessionTitle, shortSubject } from './repoGroups';
 
 const target = (name: string, repo: string | null, self = false): TargetRepo => ({
   name, self, source: 'change', scopeId: null, scopeLabel: null, host: 'github.com', repo, dir: null, worktree: null,
@@ -139,5 +139,15 @@ describe('prEntryOf and prAttention', () => {
 
   it('says nothing for a merged or closed pull request', () => {
     expect(prAttention(pr({ state: 'MERGED', checks: { passing: 0, failing: 1, pending: 0 } }), null)).toBeNull();
+  });
+});
+
+describe('the subject on a rail row', () => {
+  it('names only the repo of a Local Env run and writes any other environment out', () => {
+    expect(rowSubject('Local env · frontend')).toBe('frontend');
+    expect(rowSubject('Local Env · frontend')).toBe('frontend');
+    expect(rowSubject('K8s env · frontend')).toBe('K8s env · frontend');
+    expect(rowSubject('web → api')).toBe('web → api');
+    expect(rowSubject('Local env')).toBe('Local env');
   });
 });

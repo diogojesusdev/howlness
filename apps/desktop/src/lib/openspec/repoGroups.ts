@@ -54,6 +54,13 @@ export function shortSubject(subject: string, names: ReadonlyMap<string, string>
   return subject.replace(/[^\s,→·]+/g, (token) => shortEnvName(token, names));
 }
 
+/**
+ * A subject as the rail's one-line row says it: a Local Env run is the ordinary case, so only its repo is named
+ * (`Local Env · frontend` reads `frontend`); any other environment stays in front of the repo. The row's tooltip and
+ * accessible name keep the whole subject.
+ */
+export const rowSubject = (subject: string): string => subject.replace(/^local env\s*·\s*(?=\S)/i, '');
+
 /** A session's label with its OpenSpec subject shortened, leaving the stored subject (used to match runs) untouched. */
 export function shortSessionTitle(
   session: { title: string; openspec?: { subject?: string | null; change?: string | null; stage?: string | null } | null },

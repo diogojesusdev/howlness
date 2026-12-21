@@ -519,7 +519,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-launched-row:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transparent); }
 .ws-launched-row.selected { border-color: var(--primary); background: var(--surface-chosen); }
 .ws-launched-row.needs { border-color: var(--warn); }
-.ws-launched-title { line-height: 18px; flex: 1; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ws-launched-title { line-height: 18px; flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-launched-row .ws-stage-tag { line-height: 13px; font-size: 9px; padding: 0 4px; }
 .ws-launched-row .ws-card-time { flex: none; line-height: 16px; }
 .ws-launched-row .ws-result-link { line-height: 14px; }

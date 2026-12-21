@@ -130,7 +130,7 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     && !(store.stageDraft && store.stageDraft.scopeId === scope.id);
   if (other.length || plainDraft) {
     const ordered = [...byAttention(other.filter((session) => session.kind !== 'temporary')), ...byAttention(other.filter((session) => session.kind === 'temporary'))];
-    groups.push({ key: OTHER_GROUP, label: 'Other', hint: 'not tagged with a change', sessions: ordered, state: groupState(other) });
+    groups.push({ key: OTHER_GROUP, label: 'Other', title: 'Other: sessions not tagged with a change', sessions: ordered, state: groupState(other) });
   }
   // Every change keeps its own collapsible group: the rail lists them all, and the panel follows the group clicked.
   return groups;

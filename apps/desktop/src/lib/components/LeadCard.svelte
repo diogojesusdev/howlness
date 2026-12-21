@@ -10,9 +10,9 @@ import { clearedAt } from '../clearedView.svelte';
 import { isUnread } from '../sessionsSeen';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
 import { cardLine } from '../openspec/sessionList';
-import { isOpenSpecStage, stageChipClass, stageIconName } from '../openspec/stageStyle';
+import { isOpenSpecStage, stageChipClass, stageClass, stageIconName } from '../openspec/stageStyle';
 import { railRepos } from '../openspec/railRepos.svelte';
-import { shortSessionTitle } from '../openspec/repoGroups';
+import { rowSubject, shortSessionTitle, shortSubject } from '../openspec/repoGroups';
 import Icon from './Icon.svelte';
 import SelectionTick from './SelectionTick.svelte';
 import SubagentMark from './SubagentMark.svelte';
@@ -147,7 +147,6 @@ const activate = (item: SessionSummary) => {
         </span>
       {/if}
       {#if shownCost}<span class="os-lead-cost ws-credits" data-tip={master ? 'Spent by every session of this change, archived and deleted ones included' : 'What this conversation has cost so far'}>{shownCost}</span>{/if}
-      <span class="os-lead-go" aria-hidden="true">›</span>
     </span>
   </div>
   {#if master && changeMeta}
@@ -168,7 +167,7 @@ const activate = (item: SessionSummary) => {
       <!-- The row is a container, not a button: its checkbox and its ⋯ menu are real buttons of their own, and a
            button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
            opens the session and Enter/Space work from the keyboard. -->
-      <div class="ws-launched-row" class:selecting class:checked={checked}
+      <div class="ws-launched-row" class:bead={!!stage || !!item.emoji} class:pickable={selecting || !!onPick} class:selecting class:checked={checked}
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}>
         {#if selecting}
           <!-- The tick is drawn in the state mark's slot and this row's own body is the checkbox: one control, the
@@ -185,21 +184,24 @@ const activate = (item: SessionSummary) => {
           aria-label={selecting ? `${checked ? 'Deselect' : 'Select'} ${shownTitle || 'Untitled session'}` : `Open ${shownTitle || 'Untitled session'}`}
           aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
           onclick={() => activate(item)}>
-          <span class="hz-sess-mark">
-            <StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} />
+          <!-- What the session is (its stage's icon or its emoji) is a bead on the Master's thread; a session with neither
+               hangs from it on a short elbow. -->
+          <span class="hz-sess-mark" aria-hidden="true">
+            {#if stage}<span class={`ws-launched-glyph ${stageClass(stage)}`}><Icon name={stageIconName(stage)!} size={13} stroke={2} /></span>{:else if item.emoji}{item.emoji}{/if}
           </span>
           {#if stage}
-            <span class={`ws-stage-tag ws-launched-stage ${stageChipClass(stage)}`} class:superseded={superseded.has(item.id)} class:hz-stage-official={isOpenSpecStage(stage)} data-tip={superseded.has(item.id) ? 'Replaced by a newer run of this stage' : undefined}>{#if stageIconName(stage)}<Icon name={stageIconName(stage)!} size={9} stroke={2} />{/if}{stage}</span>
-            <!-- No title on a stage session: when it last did something stands in its place. -->
-            <span class="ws-launched-age" class:superseded={superseded.has(item.id)}>{sessionAge(item)}</span>
+            <span class={`ws-stage-tag ws-launched-stage ${stageChipClass(stage)}`} class:superseded={superseded.has(item.id)} class:hz-stage-official={isOpenSpecStage(stage)} data-tip={superseded.has(item.id) ? 'Replaced by a newer run of this stage' : undefined}>{stage}</span>
+            <span class="ws-launched-subject">{item.openspec?.subject ? rowSubject(item.openspec.change ? shortSubject(item.openspec.subject, railRepos.names(scope.id, item.openspec.change) ?? new Map()) : item.openspec.subject) : ''}</span>
           {:else}
             {#if itemRole}
               <span class="ws-stage-tag ws-lead-tag" class:master={itemRole === 'change master'}>{leadTitle(itemRole)}</span>
             {/if}
             <span class="ws-launched-title">{name}</span>
-            <span class="ws-launched-age">{sessionAge(item)}</span>
           {/if}
           <SubagentMark activity={subagentActivity.get(item.id)} />
+          {#if stateMark(item)}<span class="ws-launched-state"><StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} /></span>{/if}
+          <!-- No title on a stage session: when it last did something says which run it is. -->
+          <span class="ws-launched-age" class:superseded={!!stage && superseded.has(item.id)}>{sessionAge(item)}</span>
         </button>
         {#if rowMenu}{@render rowMenu(item)}{/if}
       </div>
@@ -208,36 +210,31 @@ const activate = (item: SessionSummary) => {
 {/if}
 
 <style>
-  /* Both leads share one compact hero shape: a tinted band, the round ◎ avatar, the role in bold with its state line
-     inline beside it, and cost + › on the right. The Change Master card is the change card's top banner, with the
-     change's own meta row (collapse/name/status/Jira/+ tools) folded into it; the Workspace Master hero sits under the
-     workspace row with a purple left edge and its launched block hangs directly under it. */
+  /* Both leads are one plain row: the round ◎ avatar in the rail's leading slot (--slot, set by ScopeRail) and the role
+     in its hue. The Workspace Master has no surface of its own; the Change Master is the change card's top band, a flat
+     wash of teal, with the change's own meta row (name/tasks/Jira/+) under the role, on the role's text edge. */
   .os-lead-card.ws-lead {
     --lead: var(--lead-workspace-master);
     --lead-text: var(--lead-workspace-master-text);
-    width: 100%; min-width: 0; margin: 1px 0 2px; padding: 2px 6px;
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px;
+    width: 100%; min-width: 0; min-height: 28px; margin: 0; padding: 0 6px 0 var(--slot, 8px);
+    display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 1px;
     color: var(--text); text-align: left;
-    border: 1px solid color-mix(in srgb, var(--lead) 38%, var(--border));
-    border-left: 3px solid var(--lead);
+    border: 0;
     border-radius: var(--radius);
-    background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 17%, var(--surface)), color-mix(in srgb, var(--lead) 6%, var(--surface)));
+    background: transparent;
     position: relative;
   }
-  .os-lead-card.ws-lead:hover { border-color: color-mix(in srgb, var(--lead) 60%, var(--border)); border-left-color: var(--lead); background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 22%, var(--surface)), color-mix(in srgb, var(--lead) 8%, var(--surface))); }
+  .os-lead-card.ws-lead:hover { background: color-mix(in srgb, var(--lead) 10%, transparent); }
   .os-lead-card.ws-lead.master {
     --lead: var(--lead-master);
     --lead-text: var(--lead-master-text);
-    margin: 0; padding: 2px 6px 3px; gap: 1px;
-    border: 0;
-    border-bottom: 1px solid color-mix(in srgb, var(--lead) 32%, var(--border));
-    background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 22%, var(--surface)), color-mix(in srgb, var(--lead) 8%, var(--surface)));
+    padding: 4px 4px 3px var(--slot, 8px);
+    background: color-mix(in srgb, var(--lead) 12%, var(--surface));
   }
-  .os-lead-card.ws-lead.master:hover { border-color: transparent; border-bottom-color: color-mix(in srgb, var(--lead) 55%, var(--border)); background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 26%, var(--surface)), color-mix(in srgb, var(--lead) 10%, var(--surface))); }
-  .os-lead-card.ws-lead.selected { border-color: var(--primary); border-left-color: var(--primary); background: color-mix(in srgb, var(--lead) 16%, var(--surface-chosen)); }
-  .os-lead-card.ws-lead.master.selected { border-color: transparent; border-bottom-color: color-mix(in srgb, var(--primary) 55%, var(--border)); box-shadow: inset 3px 0 0 var(--primary); background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 20%, var(--surface-chosen)), color-mix(in srgb, var(--lead) 8%, var(--surface-chosen))); }
-  .os-lead-card.ws-lead.needs:not(.selected) { border-left-color: var(--warn); }
-  .os-lead-card.ws-lead.master.needs:not(.selected) { box-shadow: inset 3px 0 0 var(--warn); }
+  .os-lead-card.ws-lead.master:hover { background: color-mix(in srgb, var(--lead) 18%, var(--surface)); }
+  .os-lead-card.ws-lead.selected { background: color-mix(in srgb, var(--primary) 14%, transparent); }
+  .os-lead-card.ws-lead.master.selected { background: color-mix(in srgb, var(--primary) 14%, color-mix(in srgb, var(--lead) 12%, var(--surface))); }
+  .os-lead-card.ws-lead.needs:not(.selected) { box-shadow: inset 3px 0 0 var(--warn); }
   .os-lead-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .os-lead-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .os-lead-main:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
@@ -260,17 +257,16 @@ const activate = (item: SessionSummary) => {
   }
   /* A lead with no conversation still reads as the band that opens it; the line beside the name says it is empty. */
   .os-lead-heading { flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden; }
-  .os-lead-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86em; font-weight: 700; line-height: 1.25; color: var(--lead-text); }
-  .os-lead-card.master .os-lead-name { font-size: .88em; }
+  .os-lead-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .96em; font-weight: 600; line-height: 1.25; color: var(--lead-text); }
   .os-lead-side { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-  .os-lead-cost { flex: none; }
-  .os-lead-go { flex: none; color: var(--lead-text); font-size: .9em; line-height: 1; }
-  .os-lead-meta { min-width: 0; }
+  /* The spend shows while the card is pointed at or focused, as on a workspace row. */
+  .os-lead-card .os-lead-cost { display: none; flex: none; }
+  .os-lead-card:hover .os-lead-cost, .os-lead-card:focus-within .os-lead-cost { display: inline; }
+  .os-lead-meta { min-width: 0; padding-left: 23px; }
   /* Empty is not a disabled look for a lead: the band opens the (new) conversation; its title and accessible name say it is empty. */
   .os-lead-card.empty :global(.ws-lead-name) { opacity: 1; }
   /* Unread: the same loud accent fill, wide bar and bright bold name as an unread session row in the rail. */
-  .os-lead-card.ws-lead.unread:not(.selected) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); border-left-color: var(--accent); box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); animation: os-lead-unread-in 1.6s ease-out 1; }
-  .os-lead-card.ws-lead.master.unread:not(.selected) { border-color: transparent; border-bottom-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+  .os-lead-card.ws-lead.unread:not(.selected) { box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); animation: os-lead-unread-in 1.6s ease-out 1; }
   .os-lead-card.ws-lead.unread :global(.ws-lead-name) { color: var(--text-unread); font-weight: 700; opacity: 1; }
   .os-lead-new { flex: none; padding: 0 5px; background: var(--accent); color: var(--on-primary); font-family: var(--mono); font-size: .7em; font-weight: 700; line-height: 1.6; text-transform: uppercase; letter-spacing: .06em; }
   @keyframes os-lead-unread-in {
@@ -288,57 +284,51 @@ const activate = (item: SessionSummary) => {
   .os-lead-menu :global(.hz-sess-more) { opacity: 1; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
   .os-lead-card:has(:global(.ws-menu)) { position: relative; z-index: 25; }
 
-  /* The Workspace Master's launched sessions: a lane-tinted block whose connector line starts directly under the
-     master's avatar (not indented far left), with the same state mark and title rows as before. */
-  .ws-launched.lead-workspace-master {
-    display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px;
-    margin: 3px 0 2px 19px; padding: 4px 0 2px 8px;
-    border-left: 2px solid color-mix(in srgb, var(--lead-workspace-master) 75%, transparent);
-    --launched-line: transparent;
-  }
-  .ws-launched.lead-workspace-master .ws-launched-row {
-    border: 0;
-    background: color-mix(in srgb, var(--lead-workspace-master) 7%, transparent);
-    padding: 1px 5px;
-  }
-  .ws-launched.lead-workspace-master .ws-launched-row:hover { background: color-mix(in srgb, var(--lead-workspace-master) 14%, transparent); border-color: transparent; }
-  .ws-launched.lead-workspace-master .ws-launched-row.selected { background: var(--surface-chosen); box-shadow: inset 2px 0 0 var(--primary); }
+  /* The Workspace Master's launched sessions: plain rows on its thread, a thin line in its hue that starts under the
+     badge and gives each row a short elbow. Faint at rest, full while the workspace is pointed at. */
+  .ws-launched.lead-workspace-master { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; padding: 0; --launched-line: var(--lead-workspace-master); }
+  .ws-launched.lead-workspace-master .ws-launched-row { min-height: 28px; padding: 0 6px 0 var(--slot, 8px); border: 0; }
+  .ws-launched.lead-workspace-master .ws-launched-row:hover { background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
+  .ws-launched.lead-workspace-master .ws-launched-row.selected { background: color-mix(in srgb, var(--primary) 12%, transparent); }
   .ws-launched.lead-workspace-master .ws-launched-row.needs:not(.selected) { box-shadow: inset 2px 0 0 var(--warn); }
-  .ws-launched.lead-workspace-master .ws-launched-row.checked { background: var(--surface-chosen); }
-  .ws-launched.lead-workspace-master .ws-launched-row::before,
-  .ws-launched.lead-workspace-master .ws-launched-row::after { content: none; }
-  .ws-launched-row :global(.hz-sess-menu) { flex: none; display: flex; align-self: stretch; margin-right: -4px; }
-  .ws-launched-row :global(.hz-sess-more) { width: 20px; }
-  .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more), .ws-launched-row :global(.hz-sess-more[aria-expanded='true']) { opacity: 1; }
+  .ws-launched.lead-workspace-master .ws-launched-row.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+  .ws-launched.lead-workspace-master .ws-launched-row::before { left: calc(var(--slot, 8px) + 8px); top: 0; bottom: 0; width: 1px; opacity: .5; transition: opacity .12s; pointer-events: none; }
+  .ws-launched.lead-workspace-master .ws-launched-row::after { left: calc(var(--slot, 8px) + 9px); top: 50%; width: 8px; height: 1px; opacity: .5; transition: opacity .12s; pointer-events: none; }
+  .ws-launched.lead-workspace-master .ws-launched-row:first-child::before { top: -5px; }
+  .ws-launched.lead-workspace-master .ws-launched-row:last-child::before { bottom: calc(50% - 1px); }
+  :global(.hz-scope-node:hover) .ws-launched.lead-workspace-master .ws-launched-row::before,
+  :global(.hz-scope-node:hover) .ws-launched.lead-workspace-master .ws-launched-row::after { opacity: 1; }
+  /* Something sits in the slot (an icon, an emoji, the checkbox): the line stops short of it on both sides. */
+  .ws-launched.lead-workspace-master .ws-launched-row:is(.bead, .selecting, .pickable:hover)::after { content: none; }
+  .ws-launched.lead-workspace-master .ws-launched-row:is(.bead, .selecting, .pickable:hover)::before { background: linear-gradient(to bottom, var(--launched-line) 0 5px, transparent 5px calc(100% - 5px), var(--launched-line) calc(100% - 5px)); }
+  .ws-launched.lead-workspace-master .ws-launched-row:is(.bead, .selecting, .pickable:hover):first-child::before { background: linear-gradient(to bottom, var(--launched-line) 0 10px, transparent 10px calc(100% - 5px), var(--launched-line) calc(100% - 5px)); }
+  .ws-launched.lead-workspace-master .ws-launched-row:is(.bead, .selecting, .pickable:hover):last-child::before { bottom: auto; height: 5px; background: var(--launched-line); }
+  .ws-launched.lead-workspace-master .ws-launched-row:is(.bead, .selecting, .pickable:hover):first-child:last-child::before { height: 10px; }
+  @media (prefers-reduced-motion: reduce) { .ws-launched.lead-workspace-master .ws-launched-row::before, .ws-launched.lead-workspace-master .ws-launched-row::after { transition: none; } }
+  .ws-launched-row :global(.hz-sess-menu) { flex: none; display: flex; align-items: center; align-self: stretch; margin-right: -4px; }
+  .ws-launched-row:hover :global(.hz-sess-more), .ws-launched-row:focus-within :global(.hz-sess-more), .ws-launched-row :global(.hz-sess-more[aria-expanded='true']) { width: 22px; opacity: 1; }
   /* The open control spans the session's label; the tick and menu are separate controls. */
-  .ws-launched-open { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .ws-launched-open { flex: 1 1 auto; min-width: 0; display: flex; align-self: stretch; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .ws-launched-open:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
-  .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
-  /* A block row's leading slot holds the state mark; it is hidden under the tick on hover and in selecting mode.
-     The slot is as wide as the widest mark, so a row without one keeps the same title position as its neighbours. */
-  .ws-launched-row .hz-sess-mark { width: auto; min-width: 12px; gap: 5px; }
+  /* The rail's leading slot, 18px like the badge above it; it is empty under the tick on hover and in selecting mode. */
+  .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; font-size: .92em; }
+  .ws-launched-state { flex: none; display: inline-flex; align-items: center; margin-right: 3px; }
+  .ws-launched-subject { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
+  .ws-launched-glyph { display: inline-flex; color: var(--stage, var(--stage-custom)); }
   .ws-launched-row.selecting .hz-sess-mark { visibility: hidden; }
   /* The selection tick takes the hover pick's slot (.ws-launched-pick), so the title does not move. */
-  .ws-launched-row > .ws-launched-tick { position: absolute; left: 7px; top: 0; display: flex; align-items: center; justify-content: center; width: 12px; height: 18px; pointer-events: none; }
-  /* In the rail a launched stage is a boxless caps name: official OpenSpec stages bold in full ink, the rest muted
-     in their hue (the glyph always keeps the stage's ink). */
-  .ws-launched-row .ws-launched-stage { min-width: 0; padding: 0; border: 0; background: transparent; color: color-mix(in srgb, var(--stage, var(--stage-custom)) 55%, var(--muted)); font-family: var(--sans); font-size: .68em; font-weight: 500; letter-spacing: .02em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ws-launched-row .ws-launched-stage.hz-stage-official { color: var(--stage, var(--stage-custom)); font-weight: 700; letter-spacing: .04em; }
-  .ws-launched-row .ws-launched-stage > :global(.hl-ico) { vertical-align: -1px; margin-right: 3px; color: var(--stage, var(--stage-custom)); }
-  .ws-launched-age { flex: 0 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .8em; }
+  .ws-launched-row > .ws-launched-tick { position: absolute; left: calc(var(--slot, 8px) + 3px); top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; width: 12px; pointer-events: none; }
+  .ws-launched.lead-workspace-master .ws-launched-row > .ws-launched-pick { left: calc(var(--slot, 8px) + 3px); top: 0; bottom: 0; height: auto; }
+  /* In the rail a launched stage is a boxless caps name in the stage's own ink, the official OpenSpec stages bolder. */
+  .ws-launched-row .ws-launched-stage { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--stage, var(--stage-custom)); font-family: var(--sans); font-size: .78em; font-weight: 600; letter-spacing: .02em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-launched-row .ws-launched-stage.hz-stage-official { font-weight: 800; }
+  .ws-launched-age { flex: 0 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
   .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }
 
-  /* A narrow rail keeps the role's name, total cost and › affordance whole. */
+  /* A narrow rail gives the role's name the room first. */
   @container (max-width: 230px) {
-    .os-lead-card.ws-lead { padding: 2px 5px; }
     .os-lead-card.ws-lead .os-lead-top { gap: 2px; }
-    .os-lead-card.ws-lead .os-lead-main { gap: 3px; }
-    .os-lead-card.ws-lead .os-lead-go { display: none; }
-    .os-lead-card.ws-lead .os-lead-name { font-size: .72em; }
-    .os-lead-card.ws-lead .os-lead-side { gap: 3px; }
+    .os-lead-card.ws-lead .os-lead-name { font-size: .84em; }
     .os-lead-card.ws-lead .os-lead-cost { font-size: .74em; }
-    .os-lead-card.ws-lead .os-lead-right { height: 16px; }
-    .os-lead-card.ws-lead .os-lead-menu :global(.hz-sess-more) { width: 16px; height: 16px; }
-    .os-lead-card.ws-lead.master { padding: 2px 5px 3px; }
   }
 </style>

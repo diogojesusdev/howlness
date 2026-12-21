@@ -136,8 +136,8 @@ test('the change picker says "needs you" when a session of the change asks a que
   await api('POST', `${base}/changes/harden-auth/stages/Code%20quality`, { notes: '[ask]' });
   const other = panel.getByRole('group', { name: 'Other changes that need you' }).getByRole('button', { name: 'harden-auth needs you' });
   await expect(other).toBeVisible({ timeout: 60_000 });
-  // The rail's group for that change carries the same news, drawn in its header without opening anything.
-  await expect(changeGroup(page, 'harden-auth').locator('.state-q')).toHaveCount(1);
+  // The rail's card for that change carries the same news once, on the session's own row, without opening anything.
+  await expect(page.locator('.hz-change-card', { has: changeGroup(page, 'harden-auth') }).locator('.state-q')).toHaveCount(1);
 
   // The chip picks that change for the column, which says it needs you.
   await other.click();

@@ -85,11 +85,12 @@ the thing being read get emphasis.
   does not declare).
 - **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
   permission must stand out clearly (red or accent). Everything else stays muted.
-- **A folded rail section shows the most urgent session inside.** A workspace row (open or folded), a change or Other
-  group, the PR reviews group and the No workspace head each carry one `StateMark` for what their sessions add up to:
-  needs (a question, or the permission shield when one asks for a tool permission), then failed (an error or an
-  interrupted turn), then running; nothing when every session is idle or finished, and archived history carries no
-  mark. A narrow rail that hides the row's marks keeps the same news in its tooltip and accessible name.
+- **A folded rail section shows the most urgent session inside.** A folded workspace row, Other group, PR reviews group
+  or No workspace head carries one `StateMark` for what its sessions add up to: needs (a question, or the permission
+  shield when one asks for a tool permission), then failed (an error or an interrupted turn), then running; nothing when
+  every session is idle or finished, and archived history carries no mark. Open, it carries none: the mark is on the
+  session's own row, at its right end before the age, so one piece of news is drawn once. A narrow rail that hides the
+  row's marks keeps the same news in its tooltip and accessible name.
 - **The session in front of the user is never new.** A turn that ends in the open session while the window is looked at
   (it is in front, or the user has just clicked or typed in it) is read as it ends, with no NEW tag, unread accent or
   unread count on its row, card or workspace. A turn that ends while the window is hidden or in another app stays
@@ -188,32 +189,38 @@ the thing being read get emphasis.
   the ones the OpenSpec CLI runs, listed in `OPENSPEC_STAGES` in `lib/openspec/stageStyle.ts`) have a filled tag — a
   solid muted fill of their hue with the text and icon in its ink and a matching border. Every other stage (the built-in
   checks, environments, Runbook, Summary, PR triage and custom stages) is an outline tag with no fill in its own hue; a
-  custom or unknown stage takes the neutral stage colour. Inside the Workspaces rail the stage is never a chip box: an
-  official OpenSpec stage is its caps name bold in full stage ink with a solid 3px stage-ink tile edge (kept when the
-  tile is selected or unread), while every other stage is a muted caps name with a thinner translucent edge; the glyph
-  keeps the stage's own ink everywhere, on the rail's rows and a Change Master's launched rows too.
-- **A change's card leads with its Change Master.** In the Workspaces rail an OpenSpec change is one compact card whose
-  Change Master banner is the whole change header. Its top line carries the round ◎ avatar with its state mark,
-  "Change Master" and the change's total cost with › — no subtitle or state line (the empty hint, current activity or
-  last reply, last active time and what the role does live in the card's tooltip and accessible name); the second line
-  carries the change name (sprint id), the archived pill, state mark and task progress, with the Jira link and + new
-  session buttons at the right. There is no chevron, filled Open button or separate change head row: clicking anywhere
-  on the card opens the Change Master session, expands that change's sessions and picks the change in the OpenSpec
-  panel; only the Jira link, the + new session button and the ⋯ menu keep their own click. The card has one
-  keyboard-focusable main control that opens it (Enter/Space), with those three as their own focusable controls. Under
-  the banner come the Propose · Apply · Sync · Archive stage ribbon (done filled, the current stage amber, the rest
-  grey) and its sessions as two-column tiles with the tile's accent line; a session with a subject (Local env) keeps
-  its place in the two-column grid while a half tile has room for its stage tag, age and a readable subject (the
-  standard Local Env · frontend reads whole from about a 280px rail), and spans both columns below that so the subject
-  reads whole, with its linked service names shortened the way the OpenSpec views name them.
-  The Workspace Master is the same compact hero in purple (avatar with state mark, role name, cost + ›), with no
-  subtitle line, and its launched block's connector line starts directly under its avatar rather than at a deep left
-  indent. Other (and a workspace without OpenSpec) keeps its plain collapsible row with the chevron.
-- **Each workspace is one block.** On the Workspaces rail a workspace's row, its Workspace Master card and its session
-  list (change cards, Other, PR reviews, Archived) sit on one softly tinted background block, separated from the next
-  workspace by a small gap rather than a hairline; the active-row highlight, change card surface and stage inks sit
-  above the tint. Workspaces without OpenSpec (flat lists), Other, PR reviews, Archived and No workspace use the same
-  block, and it survives collapsing, searching and the narrow rail.
+  custom or unknown stage takes the neutral stage colour. Inside the Workspaces rail the stage is never a chip box: its icon and its
+  caps name are in the full stage ink, and an official OpenSpec stage's name is the bolder one. A Change Master's
+  launched rows read the same.
+- **A change's card leads with its Change Master.** In the Workspaces rail an OpenSpec change is one compact card, the one
+  filled surface of its workspace and without an outline, whose Change Master band is the whole change header. Its top
+  line carries the round ◎ badge with its state mark and "Change Master" — no subtitle or state line (the empty hint,
+  current activity or last reply, last active time and what the role does live in the card's tooltip and accessible
+  name); the second line, on the role's text edge, carries the change name (sprint id), the archived pill and task
+  progress, with the Jira link and + new session buttons at the right. There is no chevron, filled Open button or
+  separate change head row: clicking anywhere on the card opens the Change Master session, expands that change's sessions
+  and picks the change in the OpenSpec panel; only the Jira link, the + new session button and the ⋯ menu keep their own
+  click. The card has one keyboard-focusable main control that opens it (Enter/Space), with those three as their own
+  focusable controls. Under the band come the Propose · Apply · Sync · Archive stage ribbon (done filled, the current
+  stage amber and the only coloured label, the rest grey) and its sessions. The Workspace Master is the same row in
+  purple with no surface of its own. Other (and a workspace without OpenSpec) keeps its plain collapsible row with the
+  chevron; what Other means is in its tooltip.
+- **A rail session is one line.** What it is (its stage's icon, or its own emoji) in the leading slot, then its name, or
+  its stage and subject, then its state mark and age at the right. No box, fill or coloured edge at rest. A Runbook of
+  the Local Env names only its repo (`RUNBOOK frontend`), any other environment is written out, and the tooltip keeps
+  the whole subject. Every leading slot of a workspace (folder icon, Master's badge, stage icon, emoji) shares one
+  column, and so do the names. The hover checkbox takes the slot, so the name never moves.
+- **A thread ties sessions to their Master.** A 1px line in the Master's hue (purple for the Workspace Master, teal for a
+  Change Master) runs from its badge to each session of its own: a session with an icon is a bead on it, one without
+  hangs from it on a short elbow, and it ends at the last session, before Archived. It is faint at rest and full while
+  the workspace or the change card is pointed at. No thread means no Master launched it, so Other has none.
+- **Figures and rare actions wait for the pointer.** A workspace's and a Master's cost, the ⋯ menu, rename and the
+  Archived trash show on hover or keyboard focus; the + stays. The `openspec` tag gives way to its icon then, and in a
+  narrow rail.
+- **Each workspace is one block, set apart by a hairline.** On the Workspaces rail a workspace's row, its Workspace Master
+  and its session list (change cards, Other, PR reviews, Archived) follow each other with no tint or box; a hairline
+  separates it from the next workspace, and No workspace has a dashed one. It survives collapsing, searching and the
+  narrow rail.
 - **A service link is made by dragging from one Link half to another lane's half of the same environment.** In OpenSpec
   Overview, hovering a pill half shows the hint "Drag onto another lane's Local to link" (or its K8s twin) and lights up
   the other lanes' same-environment halves with the primary ring while the other halves dim; the rings clear when the

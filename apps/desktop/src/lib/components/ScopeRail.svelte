@@ -16,7 +16,7 @@ import { sessionAge } from '../sessionAge.svelte';
 import { isOpenSpecStage, stageChipClass, stageClass, stageIconName } from '../openspec/stageStyle';
 import { ribbonLabel } from '../openspec/stageRibbon';
 import { railRepos } from '../openspec/railRepos.svelte';
-import { shortSessionTitle, shortSubject } from '../openspec/repoGroups';
+import { shortSessionTitle, rowSubject, shortSubject } from '../openspec/repoGroups';
 import { jiraUrl } from '../chips';
 import { readSize, writeSize } from '../layout';
 import { groupReviewSessionsByJira, groupReviewSessionsByPull } from '../reviewJira';
@@ -893,7 +893,14 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   env and repo), and when it last did something stand in its place. The subject's full text is the row's tooltip.
 -->
 {#snippet stageSubject(scopeId: string, session: SessionSummary)}
-  {#if session.openspec?.subject}<span class="hz-sess-subject">{shortSubjectOf(scopeId, session)}</span>{/if}
+  {#if session.openspec?.subject}<span class="hz-sess-subject">{rowSubject(shortSubjectOf(scopeId, session) ?? '')}</span>{/if}
+{/snippet}
+
+<!-- The row's leading slot: what the session is (its stage's icon, or its own emoji). Under a Master it is a bead on the thread. -->
+{#snippet rowGlyph(session: SessionSummary)}
+  {@const icon = stageIconName(session.openspec?.stage)}
+  {#if icon}<span class="hz-sess-glyph" aria-hidden="true"><Icon name={icon} size={13} stroke={2} /></span>
+  {:else if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
 {/snippet}
 
 {#snippet stageAge(session: SessionSummary)}
@@ -970,11 +977,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {@const mark = archived ? '' : stateMark(session)}
   {@const stage = session.openspec?.stage}
   {@const stageOfficial = !!stage && isOpenSpecStage(stage)}
-  {@const stageIcon = stageIconName(stage)}
-  {@const tileSubject = tile && !!session.openspec?.subject}
-  {@const tileWide = tile && !stage}
   {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}\nLast active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : undefined}
-  <li class="hz-sess {tile && stage ? stageClass(stage) : ''}" class:hz-tile={tile} class:hz-tile-wide={tileWide} class:hz-tile-subject={tileSubject} class:hz-stage-official={stageOfficial}
+  <li class="hz-sess {stage ? stageClass(stage) : ''}" class:hz-tile={tile} class:hz-bare={tile && !stage && !session.emoji} class:hz-stage-official={stageOfficial}
     class:hz-sess-renaming={tile && renamingSession === session.id && !archived && !stage}
     class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}
@@ -999,17 +1003,14 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
         <span class="hz-sess-body">
           <span class="hz-sess-line">
             {#if stage}
-              {#if tile && stageIcon}<span class="hz-tile-glyph" aria-hidden="true"><Icon name={stageIcon} size={11} stroke={2} /></span>{/if}
-              {@render stageTag(scopeId, session, !tile)}
-              {#if !tile}{@render stageSubject(scopeId, session)}{/if}
+              {@render stageTag(scopeId, session, false)}
+              {@render stageSubject(scopeId, session)}
               {@render stageAge(session)}
             {:else}
-              {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
               {#if tile}{@render stageAge(session)}{/if}
             {/if}
           </span>
-          {#if tileSubject}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
           {#if session.openspec && !stage && !tile}<span class="hz-sess-agent">{@render stageTag(scopeId, session, !tile)}</span>{/if}
         </span>
       </button>
@@ -1040,27 +1041,26 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             <Spinner size={10} />
           {:else if archived}
             <Icon name="archive" size={11} />
-          {:else if mark}
-            <StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} />
+          {:else}
+            {@render rowGlyph(session)}
           {/if}
         </span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
             {#if stage}
-              {#if tile && stageIcon}<span class="hz-tile-glyph" aria-hidden="true"><Icon name={stageIcon} size={11} stroke={2} /></span>{/if}
-              {@render stageTag(scopeId, session, !tile)}
-              {#if !tile}{@render stageSubject(scopeId, session)}{/if}
-              {@render stageAge(session)}
+              {@render stageTag(scopeId, session, archived)}
+              {@render stageSubject(scopeId, session)}
             {:else}
-              {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
+              {#if archived && session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
-              {#if tile}{@render stageAge(session)}{/if}
             {/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
             <QueuedMark count={session.queued ?? 0} />
+            <!-- The state sits at the row's right end, before the age: the left slot says what the session is. -->
+            {#if mark}<span class="hz-sess-state"><StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} /></span>{/if}
+            {#if stage || tile}{@render stageAge(session)}{/if}
           </span>
-          {#if tileSubject}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
           {#if session.openspec && !stage && !tile}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
             <span class="hz-sess-agent">
@@ -1215,7 +1215,6 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       <span class="hz-group-label">{group.label}</span>
       {#if group.changeArchived}<span class="hz-arch-pill">archived</span>{/if}
       {#if group.hint && !group.changeArchived}<span class="hz-group-hint">{group.hint}</span>{/if}
-      {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
     </span>
     {#if group.key !== OTHER_GROUP}
       {#if jira}
@@ -1240,13 +1239,13 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 {#snippet plainGroupHead(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}
   <div class="hz-group-head-row">
     <button type="button" class="hz-group-head" aria-expanded={groupOpen}
-      data-tip={group.key === OTHER_GROUP ? group.label : `${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
+      data-tip={group.key === OTHER_GROUP ? group.title ?? group.label : `${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
       onclick={() => pickGroup(scope.id, group)}>
       <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
       <span class="hz-group-label">{group.label}</span>
       {#if group.changeArchived}<span class="hz-arch-pill">archived</span>{/if}
       {#if group.hint && !group.changeArchived}<span class="hz-group-hint">{group.hint}</span>{/if}
-      {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
+      {#if !groupOpen && group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
       {#if !groupOpen && group.sessions.length > 0}
         {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
         {#if n > 0}<span class="hz-unread-badge" data-tip={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
@@ -1406,7 +1405,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               </span>
               <span class="hz-scope-text">
                 <span class="hz-scope-name">{scope.label}</span>
-                {#if scope.openspec}<OpenSpecTag info={scope.openspec} />{/if}
+                {#if scope.openspec}<OpenSpecTag info={scope.openspec} quiet />{/if}
               </span>
               {#if spend > 0}
                 <span class="hz-scope-cost" title={`Estimated spend of this workspace: every session it ran, archived ones included`}>{fmtUsdCents(spend)}</span>
@@ -1415,10 +1414,11 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                 {@const n = countUnread(sessions, store.seenSessions(scope.id))}
                 <span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>
               {/if}
-              <span class="hz-scope-marks">
+              <!-- A folded workspace carries its sessions' news; an open one shows it on the rows themselves. -->
+              {#if !showSessions}<span class="hz-scope-marks">
                 {#if summary}<StateMark state={summary.state} approval={summary.approval} title={summary.title} />{/if}
                 {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
-              </span>
+              </span>{/if}
             </button>
           {/if}
           <span class="ws-head-menu hz-scope-menu">
@@ -1500,7 +1500,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                   {@const changeArchived = !!group.changeArchived}
                   <!-- A change named after its Jira issue gets a link to it beside the group's + button (not "Other"). -->
                   {@const jira = group.key !== OTHER_GROUP ? changeJiraLink(group.key, store.app?.settings.jiraBaseUrl ?? null) : null}
-                  <li class="hz-group" class:hz-change-card={isChange}>
+                  <!-- The thread from the Change Master's badge down to its sessions is drawn only when there is one to reach. -->
+                  <li class="hz-group" class:hz-change-card={isChange} class:hz-threaded={isChange && !!Lead && (groupRows.length > 0 || draftHere?.group === group.key)}>
                     {#if Lead}
                       <!-- The Change Master card is the whole change header: its banner also carries the change's own
                            meta row (collapse/name/status, Jira, + new session), with no separate head row below it. -->
@@ -1562,7 +1563,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                   onclick={() => toggleReviews(scope.id, !reviewsShown(scope.id))}>
                   <Icon name={reviewsShown(scope.id) || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
-                  {#if reviewSummary}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
+                  {#if reviewSummary && !(reviewsShown(scope.id) || query.trim())}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
                   <span class="hz-sess-count">{reviews.length}</span>
                 </button>
               </li>
@@ -1644,7 +1645,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             title="Sessions that belong to no repo or folder: they run in the app's own private folder" onclick={toggleNoWorkspace}>
             <span class="hz-scope-icon" aria-hidden="true"><Icon name="circle-dashed" size={14} /></span>
             <span class="hz-scope-name">No workspace</span>
-            {#if headSummary}<StateMark state={headSummary.state} approval={headSummary.approval} title={headSummary.title} />{/if}
+            {#if headSummary && !noWorkspaceOpen}<StateMark state={headSummary.state} approval={headSummary.approval} title={headSummary.title} />{/if}
             {#if noWorkspace.live.length > 0}<span class="hz-sess-count" title={`${noWorkspace.live.length} session${noWorkspace.live.length === 1 ? '' : 's'}`}>{noWorkspace.live.length}</span>{/if}
           </button>
           <!-- The section's own +, the same slot and glyph as a workspace row's: a new session with no repo or folder, in
@@ -1668,7 +1669,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                   onclick={() => toggleReviews(id, !reviewsShown(id))}>
                   <Icon name={reviewsShown(id) || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
-                  {#if reviewSummary}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
+                  {#if reviewSummary && !(reviewsShown(id) || query.trim())}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
                   <span class="hz-sess-count">{noWorkspace.reviews.length}</span>
                 </button>
               </li>
@@ -1734,7 +1735,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 <style>
   /* The sessions that belong to no repo or folder: a dashed, muted block under the workspaces, so it reads as
      something else than a repo or folder row from the first glance. */
-  .hz-none { margin-top: 4px; padding: 3px 4px 5px; border-top: 1px dashed var(--border-strong); background: color-mix(in srgb, var(--surface) 45%, var(--surface-panel)); }
+  .hz-none { margin-top: 0; padding: 4px 0 6px; border-top: 1px dashed var(--border-strong); }
   /* The way into "No workspace" before that section exists: the section's own dashed rule over one quiet row in the
      box its header takes, so it reads as that section's entry rather than as another workspace. */
   .hz-none-add { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
@@ -1748,8 +1749,6 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-none-name:hover, .hz-none.on .hz-none-name { color: var(--text); }
   .hz-none-name .hz-scope-name { color: inherit; font-weight: 600; font-style: italic; }
   .hz-none-name .hz-sess-count { margin-left: auto; }
-  /* Its sessions keep the usual rows, one quiet guide line in from the section's edge */
-  .hz-none-list { border-left-style: dashed; }
 
   .hz-rail-reconnect { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 2px 0; }
   .hz-scope-edit { cursor: default; }
@@ -1758,10 +1757,15 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-rename-action:disabled { opacity: .5; cursor: default; }
 
   /* What the whole workspace has cost, to the cent, so two of them can be compared at a glance. */
-  /* The name over the OpenSpec tag: the name gets the whole width, the tag sits under it. */
-  .hz-scope-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-  .hz-scope-text .hz-scope-name { flex: none; max-width: 100%; }
-  .hz-scope-cost { flex: none; color: var(--muted); font: 10.5px/16px var(--mono); white-space: nowrap; }
+  /* The name, then the OpenSpec tag on the same line. The tag is its icon alone (the tooltip says the rest) in a
+     narrow rail and while the row shows its cost and actions, so the name keeps the room. */
+  .hz-scope-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+  .hz-scope-text .hz-scope-name { flex: 0 1 auto; }
+  .hz-scope-text :global(.hz-os-badge) { padding: 0; border: 0; }
+  .hz-scope-row:hover :global(.hz-os-label), .hz-scope-row:focus-within :global(.hz-os-label) { display: none; }
+  .hz-scope-cost { display: none; flex: none; color: var(--muted); font: 10.5px/16px var(--mono); white-space: nowrap; }
+  /* What it cost shows while the row is pointed at or focused: at rest the list is names, not figures. */
+  .hz-scope-row:hover .hz-scope-cost, .hz-scope-row:focus-within .hz-scope-cost { display: inline; }
   /* The row's summary mark and sub-agent badge sit on one line: the marks are flex items, so an 8px state dot is a dot */
   .hz-scope-marks { display: inline-flex; align-items: center; gap: 4px; }
 
@@ -1776,14 +1780,9 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
      menu, which carries New session — and drops cost, the +, the unread badge and the state marks. Measured: the full row
      needs ~260px and the name starts to be cut below ~210; 215 hides the signals just before that, and the row's tooltip
      still says what they said (see rowNews). The list is the container, so the rail's own width decides, not the window's. */
-  .hz-scope-list { container-type: inline-size; container-name: hz-scope; gap: 4px; padding: 2px 0; }
+  .hz-scope-list { container-type: inline-size; container-name: hz-scope; gap: 0; padding: 0; }
   @container hz-scope (max-width: 215px) {
-    .hz-scope-cost, .hz-scope-new, .hz-unread-badge, .hz-scope-marks { display: none; }
-  }
-  /* A narrow rail stacks the change's tiles instead of squeezing two tiny squares, and drops the change line's hint. */
-  @container hz-scope (max-width: 230px) {
-    .hz-group-list.hz-tiles { grid-template-columns: minmax(0, 1fr); }
-    .hz-group.hz-change-card .hz-group-hint { display: none; }
+    .hz-scope-row .hz-scope-cost, .hz-scope-new, .hz-unread-badge, .hz-scope-marks { display: none; }
   }
   /* The bulk bar drops its text labels (Archive, Delete, Cancel) before it wraps; each button keeps its tooltip. */
   :global(.hz-bulk-icon) { display: none; }
@@ -1792,16 +1791,20 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     :global(.hz-bulk-icon) { display: inline-block; }
     .hz-bulk-archive, .hz-bulk-delete { padding: 2px 6px; }
   }
-  /* A workspace is one softly tinted block: its row, its Workspace Master card, its change cards and its session list
-     (including PR reviews and Archived). The tint stays below the change card's surface and the active/threat colours. */
-  .hz-scope-node { padding: 3px 4px 5px; background: color-mix(in srgb, var(--surface) 45%, var(--surface-panel)); }
-  .hz-scope-node + .hz-scope-node { margin-top: 0; }
+  /* A workspace is one block: its row, its Workspace Master, its change cards and its session list (PR reviews and
+     Archived included), set apart from the next one by a hairline. No tint and no box: the change card is the one
+     surface in it. --slot is where every row's leading slot starts (a Master's badge, a stage icon, an emoji): 18px
+     wide, centred under the workspace's folder icon, so badges, icons and names each share one column. */
+  .hz-scope-node, .hz-none { --slot: 23px; }
+  .hz-scope-node { padding: 4px 0 6px; }
+  .hz-scope-node + .hz-scope-node { border-top: 1px solid var(--border); }
+  .hz-scope-row { min-height: 30px; }
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. A change is one card:
-     its Change Master banner on top, then the change line, the stage ribbon and the sessions as two-column tiles. */
+     its Change Master banner on top, then the change line, the stage ribbon and its sessions, one line each. */
   .hz-group { list-style: none; margin-top: 3px; }
-  .hz-group.hz-change-card { margin-top: 6px; border: 1px solid var(--border); background: var(--surface); min-width: 0; }
-  .hz-group-banner { min-width: 0; }
+  .hz-group.hz-change-card { --slot: 8px; position: relative; margin: 3px 2px 4px; background: var(--surface); min-width: 0; }
+  .hz-group-banner { position: relative; min-width: 0; }
   /* The change's own controls sit inside the Change Master banner's second line (no separate head row). */
   .hz-change-meta { display: flex; align-items: center; gap: 3px; min-width: 0; }
   .hz-change-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; min-height: 18px; padding: 0 2px 0 0; color: var(--muted); font: 600 10.5px/1.3 var(--mono); }
@@ -1810,26 +1813,27 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-change-main .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--mono); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
   /* The change's stage ribbon: four equal tracks, done filled, the current one partly amber, the rest grey. */
-  .hz-ribbon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 7px; }
+  .hz-ribbon { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 6px 8px 6px calc(var(--slot) + 23px); }
   .hz-rib-seg { display: grid; gap: 3px; min-width: 0; }
   .hz-rib-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
   .hz-rib-fill { display: block; height: 100%; width: 0; background: var(--ok); }
   .hz-rib-seg.done .hz-rib-fill { width: 100%; }
   .hz-rib-seg.current .hz-rib-fill { width: 55%; background: var(--primary); }
-  .hz-rib-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .68em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
-  .hz-rib-seg.done .hz-rib-label { color: var(--stage, var(--text)); }
+  .hz-rib-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .68em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   .hz-rib-seg.current .hz-rib-label { color: var(--primary); }
   .hz-group-head, .hz-jira-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
+  .hz-group-head { min-height: 26px; padding: 3px 4px 3px 4px; gap: 7px; font: 500 .92em/1.3 var(--sans); }
+  .hz-group-head .hz-group-label { color: inherit; }
   .hz-group-head:hover, .hz-jira-link:hover { color: var(--text); }
   /* The Jira key heading of a PR reviews group: quiet at rest, a link to Jira only when a Jira site is configured. */
-  .hz-jira-head { padding-left: 3px; cursor: default; }
+  .hz-jira-head { padding-left: calc(var(--slot) + 4px); cursor: default; }
   .hz-jira-head.hz-jira-link { cursor: pointer; }
   .hz-jira-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hz-jira-group { list-style: none; margin: 2px 0 1px; min-width: 0; }
   .hz-jira-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; }
   /* A pull request in PR reviews: its title, and at the end the one thing it waits for. */
   .hz-pull { list-style: none; min-width: 0; }
-  .hz-pull-head { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; min-height: 24px; padding: 2px 6px 2px 3px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: .84em; text-align: left; cursor: pointer; }
+  .hz-pull-head { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; min-height: 26px; padding: 2px 6px 2px calc(var(--slot) + 4px); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: .84em; text-align: left; cursor: pointer; }
   .hz-pull-head:hover { color: var(--text); background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hz-pull-head > :global(.hl-ico) { flex: none; }
   .hz-pull-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1838,56 +1842,40 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-pull-state.live { color: var(--running); }
   .hz-pull-state.err { color: var(--error-bright); }
   .hz-pull-state.ok { color: var(--ok); }
-  .hz-pull > .hz-jira-list { padding-left: 8px; }
+  .hz-pull > .hz-jira-list { --slot: 41px; }
   .hz-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
-  /* Inside a change the sessions are square two-column tiles: one accent line, the stage glyph in its ink, the caps
-     stage name and the age. A session with a subject stays in the two-column grid while its half tile has room for
-     the stage tag, age and a readable subject: at a grid content width of 246px (rail width 280px) the tile is
-     121px, its body 99px, and "Local Env · frontend" at 10.08px is 95px; below that the subject tile spans both
-     columns. A tile with no stage (an ordinary session) always spans both columns. */
-  .hz-group-list.hz-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 4px; padding: 6px; align-items: stretch; container-type: inline-size; container-name: hz-tiles; }
-  .hz-group-list.hz-tiles > .hz-sess-draft,
-  .hz-group-list.hz-tiles > .hz-sess-archived,
-  .hz-group-list.hz-tiles > .hz-sess-archived-row,
-  .hz-group-list.hz-tiles > .hz-card-item,
-  .hz-group-list.hz-tiles > .hz-group-empty { grid-column: 1 / -1; }
-  .hz-group-list.hz-tiles > .hz-sess.hz-tile-wide { grid-column: 1 / -1; }
-  @container hz-tiles (max-width: 245px) {
-    .hz-group-list.hz-tiles > .hz-sess.hz-tile-subject { grid-column: 1 / -1; }
+  /* A Master's thread: one thin line in its hue from its badge down to each session of its own, so which session is
+     whose reads without boxes or deeper indents. A row with an icon in its slot is a bead on it (the line stops short of
+     the icon on both sides); it ends at the last session, before Archived. Faint at rest, full while the card (here) or
+     the workspace (LeadCard, the Workspace Master's own thread) is pointed at. */
+  .hz-group-list.hz-tiles { padding: 0 0 2px; gap: 0; }
+  .hz-threaded { --thread: var(--lead-master); }
+  .hz-threaded > .hz-group-banner::after, .hz-threaded > .hz-ribbon::before,
+  .hz-threaded > .hz-tiles > .hz-tile::before, .hz-threaded > .hz-tiles > .hz-sess-draft::before {
+    content: ''; position: absolute; left: calc(var(--slot) + 8px); top: 0; bottom: 0; width: 1px; pointer-events: none;
+    background: var(--thread); opacity: .5; transition: opacity .12s;
   }
-  .hz-group-list.hz-tiles > .hz-sess { margin-left: 0; }
-  .hz-sess.hz-tile { display: flex; align-items: stretch; gap: 0; min-width: 0; min-height: 28px; border: 1px solid var(--border); border-left: 2px solid color-mix(in srgb, var(--stage, var(--border-strong)) 45%, transparent); background: var(--surface-sunken); }
-  .hz-sess.hz-tile:hover { background: color-mix(in srgb, var(--text-bright) 6%, var(--surface-sunken)); }
-  .hz-sess.hz-tile.on { background: color-mix(in srgb, var(--primary) 12%, var(--surface-sunken)); border-color: var(--primary); border-left-color: var(--primary); }
-  /* An official OpenSpec stage is the special one: a solid 3px stage-ink edge on its tile (also kept when selected or
-     unread), and its caps name in full ink, bold. Other stages keep their glyph and a thinner, muted line and label. */
-  .hz-sess.hz-tile.hz-stage-official { border-left-width: 3px; border-left-color: var(--stage, var(--border-strong)); }
-  .hz-sess.hz-tile.hz-stage-official.on { border-left-color: var(--stage, var(--border-strong)); }
-  .hz-tile .hz-sess-open { align-items: center; padding: 4px 4px 4px 5px; gap: 2px; height: 100%; }
-  .hz-tile .hz-sess-body { gap: 2px; }
-  .hz-tile .hz-sess-line { gap: 2px; }
-  .hz-tile-glyph { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 10px; color: var(--stage, var(--muted)); }
-  .hz-tile .hz-sess-stage { font-size: .64em; }
-  .hz-tile .hz-sess-age { flex: none; margin-left: auto; padding-left: 2px; font-size: .7em; }
-  .hz-tile .hz-sess-name { flex: 1; min-width: 0; font-size: .82em; }
-  .hz-tile .hz-tile-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .72em; line-height: 1.3; }
-  .hz-tile .hz-sess-rename { margin: 2px 4px; align-self: center; width: 100%; }
-  .hz-tiles > .hz-sess.hz-sess-renaming { grid-column: 1 / -1; }
-  .hz-sess.hz-tile.unread:not(.on) { border-left-color: var(--accent); }
-  .hz-sess.hz-tile.hz-stage-official.unread:not(.on) { border-left-color: var(--stage, var(--border-strong)); box-shadow: none; }
-  .hz-tile .hz-new-tag { margin-right: 2px; padding: 0 3px; font-size: .6em; }
-  .hz-tile .hz-sess-menu { align-self: center; }
-  /* Everything under a group header (the Change Master card, its sessions, Archived, the empty note) takes the same one
-     step in, so the header, the card and the rows read as one column and none pokes out left of its parent. */
-  /* One tree: the change's own card starts at the change's chevron, and the stage runs under it sit one step in, so a
-     row reads as a session of the change rather than as the Change Master's own row. */
-  .hz-group-list > li { margin-left: 0; }
-  .hz-group-list:not(.hz-tiles) > .hz-sess, .hz-group-list:not(.hz-tiles) > .hz-card-item { margin-left: 10px; }
+  .hz-threaded > .hz-group-banner::after { top: 24px; }
+  .hz-threaded > .hz-tiles > .hz-tile::before, .hz-threaded > .hz-tiles > .hz-sess-draft::before {
+    background: linear-gradient(to bottom, var(--thread) 0 5px, transparent 5px calc(100% - 5px), var(--thread) calc(100% - 5px));
+  }
+  .hz-threaded > .hz-tiles > :is(.hz-tile, .hz-sess-draft):not(:has(+ .hz-tile))::before { bottom: auto; height: 5px; background: var(--thread); }
+  /* A session with neither icon nor emoji hangs from the line on a short elbow (until the checkbox takes its slot). */
+  .hz-threaded > .hz-tiles > .hz-bare:not(:hover, .hz-sess-selecting)::before { background: var(--thread); }
+  .hz-threaded > .hz-tiles > .hz-bare:not(:hover, .hz-sess-selecting):not(:has(+ .hz-tile))::before { height: 50%; }
+  .hz-threaded > .hz-tiles > .hz-bare:not(:hover, .hz-sess-selecting)::after { content: ''; position: absolute; left: calc(var(--slot) + 9px); top: 50%; width: 8px; height: 1px; background: var(--thread); opacity: .5; transition: opacity .12s; pointer-events: none; }
+  .hz-threaded:hover > .hz-tiles > .hz-bare::after { opacity: 1; }
+  .hz-threaded:hover > .hz-group-banner::after, .hz-threaded:hover > .hz-ribbon::before,
+  .hz-threaded:hover > .hz-tiles > .hz-tile::before, .hz-threaded:hover > .hz-tiles > .hz-sess-draft::before { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) {
+    .hz-threaded > .hz-group-banner::after, .hz-threaded > .hz-ribbon::before,
+    .hz-threaded > .hz-tiles > .hz-tile::before, .hz-threaded > .hz-tiles > .hz-sess-draft::before { transition: none; }
+  }
   /* The Workspace Master's card sits right under the workspace row, tucked in left of the session rows below it. */
-  .hz-lead { margin: 2px 0 2px 0; min-width: 0; }
+  .hz-lead { margin: 0; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
   .hz-lead:has(:global(.ws-menu)), .hz-group-lead:has(:global(.ws-menu)) { position: relative; z-index: 25; }
   /* Sessions of an OpenSpec change as the legacy tool's cards (theme/workspace.css has the card itself) */
@@ -1922,11 +1910,11 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-card .hz-sess-more { width: 22px; opacity: 1; }
   .hz-card .ws-card-title { font-size: 11.5px; }
   .hz-restore { flex: none; padding: 1px 8px; font-size: 11px; }
-  .hz-group-empty { padding: 2px 4px 4px 2px; list-style: none; }
+  .hz-group-empty { padding: 2px 4px 4px calc(var(--slot, 0px) + 4px); list-style: none; }
 
-  /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
-  .hz-sess-list { list-style: none; margin: 2px 0 4px; padding: 0 0 0 2px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; border-left: 1px solid var(--border); margin-left: 3px; }
-  .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; }
+  /* The sessions of a repo/folder: plain one-line rows under it */
+  .hz-sess-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .hz-sess { position: relative; display: flex; align-items: center; gap: 1px; min-width: 0; min-height: 28px; }
   .hz-sess:hover { background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
   .hz-sess.dragging { opacity: .45; }
   /* The line sits in the gap above or below a block (a row and what it launched), like the repos and folders' drop line */
@@ -1953,32 +1941,38 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-unread-badge { flex: none; padding: 0 5px; border: 1px solid var(--accent); color: var(--accent); font: 600 10px/15px var(--mono); text-transform: uppercase; letter-spacing: .04em; }
   .hz-sess.on .hz-sess-name { color: var(--accent); }
   .hz-sess.dim .hz-sess-name { color: var(--muted); font-weight: 500; }
-  .hz-sess-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; padding: 4px 4px 4px 5px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .hz-sess-open { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 5px; padding: 3px 6px 3px var(--slot, 5px); border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .hz-sess-body { flex: 1; min-width: 0; display: grid; }
   .hz-sess-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
   .hz-sess-emoji { flex: none; font-size: 12px; line-height: 1.3; }
-  .hz-sess-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; line-height: 1.3; }
+  .hz-sess-glyph { display: inline-flex; color: var(--stage, var(--stage-custom)); }
+  .hz-sess-state { flex: none; display: inline-flex; align-items: center; margin-right: 3px; }
+  .hz-sess-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; line-height: 1.3; }
   /* The agent driving the session, one line under its name: quieter than the title */
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
-  /* In the rail a stage is its glyph and caps name, never a chip box: an official OpenSpec stage is bold in full stage
-     ink (and its tile has the solid edge above), every other stage is a muted caps name in its hue with the glyph in ink. */
-  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; color: color-mix(in srgb, var(--stage, var(--stage-custom)) 55%, var(--muted)); background: transparent; font: 500 .68em/1.2 var(--sans); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hz-sess-stage.hz-stage-official { color: var(--stage, var(--stage-custom)); font-weight: 700; letter-spacing: .04em; }
+  /* In the rail a stage is its glyph and caps name in the stage's own ink, never a chip box; an official OpenSpec stage's
+     name is the bold one. */
+  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; color: var(--stage, var(--stage-custom)); background: transparent; font: 600 .78em/1.2 var(--sans); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-sess-stage.hz-stage-official { font-weight: 800; }
   .hz-sess-stage > :global(.hl-ico) { vertical-align: -1px; margin-right: 3px; color: var(--stage, var(--stage-custom)); }
   /* Which run of the stage it is, when the tag alone does not say (a Runbook's env and repo): quiet, and the part that
      gives way (the tag and the age stay whole) so the row never wraps. */
   .hz-sess-subject { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
+  .hz-sess-state + .hz-sess-age { margin-left: 0; }
+  .hz-sess-stage ~ .hz-sess-state:not(.hz-sess-subject ~ .hz-sess-state) { margin-left: auto; }
   .hz-sess-line:has(.hz-sess-subject) .hz-sess-stage, .hz-sess-line:has(.hz-sess-subject) .hz-sess-age { flex: none; }
   /* The time since the stage session last did something, where its title would be. */
-  .hz-sess-age { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
+  .hz-sess-age { flex: 0 1 auto; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
   /* A newer run of the same stage replaced it: still listed, struck through, quieter. */
   .hz-sess-stage.superseded, .hz-sess-age.superseded { text-decoration: line-through; opacity: .55; }
-  .hz-sess-count { flex: none; min-width: 15px; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: 9.5px var(--mono); line-height: 14px; text-align: center; }
-  .hz-sess-nested { margin-left: 4px; border-left: 1px solid var(--border-strong); }
+  .hz-sess-count { flex: none; color: var(--muted); font: 9.5px var(--mono); line-height: 14px; }
+  /* A session launched by an ordinary one sits one step in, on a short elbow from its launcher. */
+  .hz-sess-nested { --slot: 41px; }
+  .hz-sess-nested::before { content: ''; position: absolute; left: 32px; top: 0; bottom: 50%; width: 8px; border: solid var(--border-strong); border-width: 0 0 1px 1px; pointer-events: none; }
   .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
-  .hz-sess-menu { flex: none; display: flex; align-self: stretch; }
+  .hz-sess-menu { flex: none; display: flex; align-items: center; align-self: stretch; }
   /* The pencil and the ⋯ take no width until the row is hovered (or focused, or its menu is open): at rest the title has the
      whole row, and on hover it shortens to make room. They stay in the tab order, and focusing one brings them in. */
   .hz-sess-pencil { flex: none; display: flex; align-self: center; width: 0; overflow: hidden; opacity: 0; }
@@ -1986,8 +1980,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 0; height: 21px; padding: 0; overflow: hidden; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { width: 22px; opacity: 1; color: var(--muted); }
   .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
-  .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
-  .hz-sess-archived { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+  .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; }
+  .hz-sess-archived { display: flex; align-items: center; gap: 2px; min-height: 26px; }
   /* A change group's +: the row's own control, so a group header carries its actions on one line. It stays at every
      rail width: it is the only way to start a plain session of that change. */
   .hz-group-head-row { display: flex; align-items: center; gap: 2px; }
@@ -1996,12 +1990,13 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
      their colour on hover and keyboard focus. */
   .hz-group-new, .hz-group-jira { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
   .hz-group-new:hover, .hz-group-new:focus-visible, .hz-group-jira:hover, .hz-group-jira:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
-  .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 3px 5px 3px 3px; border: 0; background: transparent; color: var(--faint); font-family: inherit; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; text-align: left; }
-  .hz-archived-toggle:hover { color: var(--muted); }
-  .hz-archived-toggle .hz-sess-count { margin-left: auto; }
-  .hz-archived-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
+  .hz-archived-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 3px 5px 3px calc(var(--slot, 0px) + 4px); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: .88em; cursor: pointer; text-align: left; }
+  .hz-archived-toggle:hover { color: var(--text); }
+  .hz-archived-toggle .hz-sess-count { font: inherit; }
+  .hz-archived-clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border: 0; background: transparent; color: var(--faint); cursor: pointer; opacity: 0; }
+  .hz-sess-archived:hover .hz-archived-clear, .hz-sess-archived:focus-within .hz-archived-clear { opacity: 1; }
   .hz-archived-clear:hover:not(:disabled) { color: var(--error); background: color-mix(in srgb, var(--error) 15%, transparent); }
-  .hz-archived-clear:disabled { opacity: .5; cursor: default; }
+  .hz-sess-archived .hz-archived-clear:disabled { opacity: .5; cursor: default; }
   .hz-sess.hz-sess-archived-row { opacity: .8; }
   /* The open row's menu must paint above the next repo/folder row, and the archived row's
      opacity would otherwise trap it (opacity makes a stacking context). Cards do the same. */
@@ -2009,12 +2004,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
   /* Multi-select: a tick replaces the row's state mark, and the bar under the
      list acts on this repo/folder's sessions only */
-  /* The hover checkbox and the selection tick both sit in the state mark's slot, with the same numbers, over the
-     status mark, so the title never moves: the pick is a button (it starts selecting), the tick is drawn by the
-     row's own checkbox button. A tile's tighter gap leaves only 10px before its stage glyph (padding 5 + mark 8 +
-     gap 2), so the 12px box starts 2px in from the row's edge there and still clears the glyph and the title. */
-  .hz-sess-pick, .hz-sess-tick { position: absolute; left: 5px; top: 4px; display: flex; align-items: center; justify-content: center; width: 12px; height: 17px; }
-  .hz-tile > .hz-sess-pick, .hz-tile > .hz-sess-tick { left: 2px; }
+  /* The hover checkbox and the selection tick both sit in the row's leading slot, over its icon or emoji (which steps
+     aside), so the title never moves: the pick is a button (it starts selecting), the tick is drawn by the row's own
+     checkbox button. */
+  .hz-sess-pick, .hz-sess-tick { position: absolute; left: calc(var(--slot, 5px) + 3px); top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; width: 12px; }
   .hz-sess-pick { z-index: 2; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
   .hz-sess-tick { pointer-events: none; }
   .hz-sess:hover > .hz-sess-pick, .hz-sess > .hz-sess-pick:focus-visible { opacity: 1; }
@@ -2032,14 +2025,12 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-bulk-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 20%, transparent); }
   .hz-bulk-delete:disabled { opacity: .45; cursor: default; }
 
-  /* A narrow rail stacks the change's tiles (one full-width tile per session) and tightens the ribbon and tile labels
-     so nothing is clipped: optional hints and values give way first. */
+  /* A narrow rail drops the task count and tightens the ribbon's labels, so nothing is clipped. */
   @container hz-scope (max-width: 230px) {
-    .hz-group-list.hz-tiles { grid-template-columns: minmax(0, 1fr); }
     .hz-group.hz-change-card .hz-group-hint { display: none; }
     .hz-rib-label { font-size: .58em; letter-spacing: 0; }
-    .hz-tile .hz-sess-stage { font-size: .66em; }
-    .hz-tile .hz-tile-sub { font-size: .7em; }
   }
-
+  @container hz-scope (max-width: 270px) {
+    .hz-scope-row :global(.hz-os-label) { display: none; }
+  }
 </style>
