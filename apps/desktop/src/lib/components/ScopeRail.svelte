@@ -1356,8 +1356,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const inGroupBlock = new Set(groupLead ? index.blockRows(groupLead).map((row) => row.session.id) : [])}
                   {@const describe = selectingFor === scope.id ? undefined : group.describe}
                   {@const groupRows = group.sessions.filter((session) => !inGroupBlock.has(session.id))}
-                  {@const groupDone = groupArchived(group)}
-                  {@const doneKey = `${groupKey}\narchived`}
                   <!-- A change named after its Jira issue gets a link to it beside the group's + button (not "Other"). -->
                   {@const jira = group.key !== OTHER_GROUP ? changeJiraLink(group.key, store.app?.settings.jiraBaseUrl ?? null) : null}
                   <li class="hz-group">
@@ -1410,10 +1408,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                             {@render sessionRow(scope.id, item, false)}
                           {/if}
                         {/each}
-                        <!-- Only with nothing of its own to list: what the lead's card draws is already on screen above this line. -->
-                        {#if (describe || group.keepEmpty) && groupRows.length === 0 && inGroupBlock.size === 0 && groupDone.length === 0 && draftHere?.group !== group.key && !query.trim()}
-                          <li class="ws-faint small hz-group-empty">No session yet. Ask the Change Master, or start a stage.</li>
-                        {/if}
                         <!-- Its archived sessions sit at the bottom of their own change, not in a block below every group. -->
                         {@render archivedOfGroup(scope, group)}
                       </ul>
