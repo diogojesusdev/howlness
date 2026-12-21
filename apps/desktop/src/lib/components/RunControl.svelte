@@ -45,7 +45,7 @@ const phase = $derived(run?.state ?? 'stopped');
     <span class="hz-run-state running" title="The project is running"><span class="hz-run-dot"></span>Running</span>
     {#if run?.url}<a class="hz-run-url" href={run.url} target="_blank" rel="noreferrer">{run.url.replace(/^https?:\/\//i, '')} <Icon name="arrow-up-right" size={11} /></a>{/if}
     {#if run?.sessionId}
-      <Button size="sm" onclick={() => onOpen(run.sessionId!)}>
+      <Button size="sm" quiet onclick={() => onOpen(run.sessionId!)}>
         <Icon name="message-square" size={12} />Chat
       </Button>
     {/if}
@@ -56,19 +56,19 @@ const phase = $derived(run?.state ?? 'stopped');
   {/if}
 
   {#if phase === 'starting' || phase === 'running'}
-    <IconButton size="sm" icon="file-text" label="Runbook, services and logs" onclick={onDialog} />
-    <Button size="sm" class={`hz-stop ${busy ? 'is-busy' : ''}`} disabled={busy} onclick={stop} title="Stop the services env.json describes and remove the temporary session">
+    <IconButton quiet size="sm" icon="file-text" label="Runbook, services and logs" onclick={onDialog} />
+    <Button size="sm" quiet class={`hz-stop ${busy ? 'is-busy' : ''}`} disabled={busy} onclick={stop} title="Stop the services env.json describes and remove the temporary session">
       {#if busy}<Spinner size={11} />{:else}<Icon name="square" size={12} />{/if}
       Stop
     </Button>
   {:else if phase === 'exited'}
-    <IconButton size="sm" icon="file-text" label="Runbook, services and logs" onclick={onDialog} />
-    <IconButton icon="x" label="Remove the temporary session" disabled={busy} onclick={stop} busy={busy} />
+    <IconButton quiet size="sm" icon="file-text" label="Runbook, services and logs" onclick={onDialog} />
+    <IconButton quiet icon="x" label="Remove the temporary session" disabled={busy} onclick={stop} busy={busy} />
   {:else}
     {#if run?.sessionId}
-      <IconButton size="sm" icon="message-square" label="Open the session that worked the project out" onclick={() => onOpen(run.sessionId!)} />
+      <IconButton quiet size="sm" icon="message-square" label="Open the session that worked the project out" onclick={() => onOpen(run.sessionId!)} />
     {/if}
-    <Button size="sm" class="hz-play" onclick={onDialog} title="The runbook, the services and how it runs. The project starts from there">
+    <Button size="sm" quiet class="hz-play" onclick={onDialog} title="The runbook, the services and how it runs. The project starts from there">
       <Icon name="play" size={12} />Runbook
     </Button>
   {/if}

@@ -393,7 +393,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     </span>
     <h2 class="hz-name" title={scope?.path ?? undefined}>{scope?.internal ? 'No workspace' : scope?.label}</h2>
     {#if scope?.openspec}
-      <OpenSpecTag info={scope.openspec} size={12} />
+      <OpenSpecTag info={scope.openspec} size={12} quiet />
       <!-- The change the OpenSpec views show, next to the branch picker: picking one switches the view and, for an
            active change, its branch when the checkout is on another one. -->
       <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
@@ -405,7 +405,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
           <span class="ws-faint small" title="The repo is being cloned into the app's own copy"><Spinner size={11} /> Cloning…</span>
         {:else if clone?.state === 'failed'}
           <span class="small hz-clone-err" title={clone.error}>Clone failed: {clone.error}</span>
-          <Button size="sm" icon="rotate-cw" busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
+          <Button size="sm" icon="rotate-cw" quiet busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
         {:else if overview && overview.repos > 0}
           {#if overview.first && !overview.first.error}
             <BranchPicker scopeId={scope!.id} branch={overview.first.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
@@ -435,7 +435,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     {#if scope?.openspec}
       <!-- What the rail's Change row used to offer (and the rail's + menu still offers as New OpenSpec change, through the
            same flow): the Workspace Master opens with a prompt to edit, so a change starts with a sentence and no set-up step. -->
-      <Button size="sm" icon="plus" class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"
+      <Button size="sm" icon="plus" quiet class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"
         onclick={() => newChange.open(scope?.id)}>New change…</Button>
     {/if}
     <span class="hz-state">
@@ -612,6 +612,12 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
      there, while the name, the chips and the open buttons keep the width they need. */
   /* The workspace's kind is its glyph alone, in the accent colour: no filled square. */
   .ws-key.hz-kind { padding: 0 2px; background: transparent; color: var(--accent); }
+  /* The workspace header is borderless chrome: its tags and chips keep their colours and their heights, with no
+     outline at rest; the interactive ones (pickers, buttons, the question tag) keep the box on keyboard focus. */
+  .hz-head :global(.hl-chip.err),
+  .hz-head :global(.hl-chip.hz-tree),
+  .hz-head :global(.ws-sa-tag),
+  .hz-head :global(.ws-tag.ws-tag-button) { border-color: transparent; }
   /* The branch is shown whole; it is cut only when it alone is wider than the header. */
   :global(.hz-branch) { max-width: 100%; min-width: 0; }
   .hz-main { height: 100%; }

@@ -33,7 +33,10 @@ The app is a place people watch agents work for hours. The resting state must be
 the thing being read get emphasis.
 
 - **No boxes on chrome.** Header and row actions are `IconButton`s that are `quiet` or `bare`: no fill or outline until
-  hover or focus. Tool calls in the chat have no outline or fill.
+  hover or focus. Tool calls in the chat have no outline or fill. The workspace header bar is borderless chrome too:
+  its OpenSpec tag, change and branch pickers, `+ New change…`, Runbook/Stop and the run-state, question and
+  sub-agent tags keep their colours and heights with no outline at rest; the pickers and buttons get a quiet hover
+  fill, and keyboard focus brings the box (and focus ring) back.
 - **One emphasis at a time.** A row carries at most one coloured chip; header information (branch, cost, model) is a
   `quiet` `Chip`, plain muted text, not a badge.
 - **Still means idle, motion means working.** Animate only something that is live (a running session's mark, a

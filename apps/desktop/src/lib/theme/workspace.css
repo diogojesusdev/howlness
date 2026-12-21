@@ -1498,17 +1498,20 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
 
 /* Run / Stop of a folder (Workspace header) */
 .hz-run { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-.hz-run-state { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; transition: color .14s, border-color .14s, background .14s; }
+.hz-run-state { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; transition: color .14s, border-color .14s, background .14s; }
 button.hz-run-state:not(:disabled) { cursor: pointer; }
-button.hz-run-state:not(:disabled):hover { color: var(--text); border-color: color-mix(in srgb, var(--neutral) 50%, transparent); }
-.hz-run-state.running { color: var(--ok); border-color: var(--ok); }
-.hz-run-state.exited { color: var(--warn); border-color: var(--warn); }
+button.hz-run-state:not(:disabled):hover { color: var(--text); border-color: transparent; background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
+button.hz-run-state:not(:disabled):focus-visible { border-color: var(--border-strong); }
+.hz-run-state.running { color: var(--ok); }
+.hz-run-state.exited { color: var(--warn); }
 .hz-run-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); animation: hz-pulse 2s infinite; }
 @keyframes hz-pulse { 70% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ok) 0%, transparent); } 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 0%, transparent); } }
 .hz-run-url { font-size: 12px; color: var(--primary); text-decoration: none; }
 .hz-run-url:hover { text-decoration: underline; }
-.hz-play { color: var(--ok); border-color: var(--ok); }
-.hz-stop { color: var(--error); border-color: var(--error); }
+.hz-play { color: var(--ok); }
+.hz-play:hover:not(:disabled), .hz-play:focus-visible { color: var(--ok); }
+.hz-stop { color: var(--error); }
+.hz-stop:hover:not(:disabled), .hz-stop:focus-visible { color: var(--error); }
 
 /* Temporary sessions (they run a folder's project): the group is a caption in the
    sessions panel, drawn by SessionList; only the worktree note below belongs here */

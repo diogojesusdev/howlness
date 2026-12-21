@@ -203,8 +203,12 @@ $effect(() => {
 
 <style>
   .hz-change-picker { display: inline-flex; position: relative; max-width: 100%; min-width: 0; }
-  .hz-change-trigger { cursor: pointer; font: inherit; max-width: 100%; min-width: 0; }
-  .hz-change-trigger:hover, .hz-change-trigger.open, .hz-change-trigger:focus-visible { outline: none; border-color: var(--primary); }
+  .hz-change-trigger { cursor: pointer; font: inherit; max-width: 100%; min-width: 0; border-color: transparent; }
+  /* Borderless at rest, like the rest of the workspace header: a quiet fill on hover and while its list is open, and
+     the box only for keyboard focus. */
+  .hz-change-trigger:hover, .hz-change-trigger.open { border-color: transparent; background: color-mix(in srgb, var(--text-bright) 8%, transparent); color: var(--text); }
+  .hz-change-trigger.open { background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
+  .hz-change-trigger:focus-visible { outline: none; border-color: var(--border-strong); }
   .hz-change-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .hz-change-pop {

@@ -190,8 +190,12 @@ $effect(() => {
 
 <style>
   .hz-picker { display: inline-flex; position: relative; max-width: 100%; min-width: 0; }
-  .hz-branch-trigger { cursor: pointer; font: inherit; max-width: 100%; }
-  .hz-branch-trigger:hover, .hz-branch-trigger.open, .hz-branch-trigger:focus-visible { outline: none; border-color: var(--primary); }
+  .hz-branch-trigger { cursor: pointer; font: inherit; max-width: 100%; border-color: transparent; }
+  /* Borderless at rest, like the rest of the workspace header: a quiet fill on hover and while its list is open, and
+     the box only for keyboard focus. */
+  .hz-branch-trigger:hover, .hz-branch-trigger.open { border-color: transparent; background: color-mix(in srgb, var(--text-bright) 8%, transparent); color: var(--text); }
+  .hz-branch-trigger.open { background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
+  .hz-branch-trigger:focus-visible { outline: none; border-color: var(--border-strong); }
   .hz-branch-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .hz-branch-pop {

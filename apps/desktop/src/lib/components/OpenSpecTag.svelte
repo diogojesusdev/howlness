@@ -7,7 +7,7 @@ import Icon from './Icon.svelte';
  * rail says it under the row's label, so both read as a property of the folder. It shows for every root (with a
  * store or without, with a change picked or not); the change being worked on is a separate chip.
  */
-let { info, size = 11 }: { info: OpenSpecInfo; size?: number } = $props();
+let { info, size = 11, quiet = false }: { info: OpenSpecInfo; size?: number; quiet?: boolean } = $props();
 
 const changes = $derived(info.activeChanges === 0
   ? 'no active changes'
@@ -15,8 +15,10 @@ const changes = $derived(info.activeChanges === 0
 const title = $derived(`OpenSpec root ${info.root} · ${changes}${info.storeId ? ` · store ${info.storeId}` : ''}`);
 </script>
 
-<span class="hz-os-badge" {title}><Icon name="layers" {size} />openspec</span>
+<span class="hz-os-badge" class:quiet {title}><Icon name="layers" {size} />openspec</span>
 
 <style>
   .hz-os-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: 10.5px/16px var(--mono); white-space: nowrap; }
+  /* Borderless chrome (the workspace header): the tag keeps its colour, not a box. */
+  .hz-os-badge.quiet { border-color: transparent; }
 </style>
