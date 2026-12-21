@@ -22,6 +22,18 @@ export const MERGED_CHECK_NAME = 'Code Review';
 export const stageClass = (name: string): string => (name === MERGED_CHECK_NAME ? 'stage-code-review-merged' : `stage-${name.toLowerCase().replace(/\s+/g, '-')}`);
 
 /**
+ * The official OpenSpec stages: the ones the OpenSpec CLI itself runs (in the engine's STAGES these are the defs whose
+ * skill is an `openspec-…` one). Only these get the filled stage chip; every other stage (the built-in checks,
+ * environments, Runbook, Summary, PR triage and custom stages) is an outline chip in its own colour. Change this one
+ * list to move a stage between the two.
+ */
+export const OPENSPEC_STAGES = ['Propose', 'Review', 'Apply', 'Update change', 'Sync', 'Archive'];
+export const isOpenSpecStage = (name: string | null | undefined): boolean => !!name && OPENSPEC_STAGES.includes(name);
+
+/** The classes that paint a stage's chip: its colour class, plus the filled chip for an official OpenSpec stage. */
+export const stageChipClass = (name: string): string => `${stageClass(name)}${isOpenSpecStage(name) ? ' stage-chip-filled' : ''}`;
+
+/**
  * The one stage icon map: each stage the app knows has its own glyph from the app's icon vocabulary, so a stage reads
  * the same in the rail tag, the launched rows, the Checks strip and the step menu, and no two stages look alike.
  */

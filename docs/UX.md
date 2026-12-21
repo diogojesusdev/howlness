@@ -149,10 +149,13 @@ the thing being read get emphasis.
   repo lane alike; a lane's hue only identifies the lane (its band, its name, its branch line) and never says "done".
   The other states keep their own colours (current accent, stale and needs amber, failed error, not yet a hollow dot),
   and a picked finished dot stays green under its primary ring.
-- **A stage's tag carries its own colour.** Every OpenSpec stage has one hue from the stage tokens (`--stage-*` in
-  `lib/theme/tokens.css`): its tag and check chip paint the text and icon in that hue over a solid muted fill of the
-  same hue, with a matching border, so the same stage reads the same on the rail's session rows, the Change Master's
-  launched rows and the Checks strip; a custom or unknown stage takes the neutral stage colour.
+- **A stage's tag carries its own colour.** Every stage has one hue from the stage tokens (`--stage-*` in
+  `lib/theme/tokens.css`), so the same stage reads the same on the rail's session rows, the Change Master's launched
+  rows and the Checks strip. Only the official OpenSpec stages (Propose, Review, Apply, Update change, Sync, Archive:
+  the ones the OpenSpec CLI runs, listed in `OPENSPEC_STAGES` in `lib/openspec/stageStyle.ts`) have a filled tag — a
+  solid muted fill of their hue with the text and icon in its ink and a matching border. Every other stage (the built-in
+  checks, environments, Runbook, Summary, PR triage and custom stages) is an outline tag with no fill in its own hue; a
+  custom or unknown stage takes the neutral stage colour.
 - **A service link is made by dragging from one Link dot to another.** In OpenSpec Overview, hovering a lane's Link
   dot shows the hint "Drag onto another lane's dot to link" and lights up the dots it can link to with the primary ring
   (a Local Svc dot only targets other lanes' local services, a K8s Svc dot only their cluster ones); the rings clear when the

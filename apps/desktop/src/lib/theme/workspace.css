@@ -234,9 +234,10 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-row-items { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .ws-open-repo { display: inline-flex; align-items: center; gap: 4px 6px; margin-right: 8px; }
 /* OpenSpec stage chips. A stage class only names its hue (--stage, from the --stage-* tokens in tokens.css); the chip
-   paints its text and icon in that hue, a solid muted fill of it and a border of the same hue, so the same stage reads
-   the same in the rail's tags, the launched rows, the Checks strip and the step menus. A custom or unknown stage has no
-   hue class and takes --stage-custom. */
+   paints its text and icon in that hue with a border of the same hue, so the same stage reads the same in the rail's
+   tags, the launched rows, the Checks strip and the step menus. Only an official OpenSpec stage (stageStyle.ts's
+   OPENSPEC_STAGES) carries `stage-chip-filled` and gets a solid muted fill of its hue; every other stage, and a custom
+   or unknown one, is an outline chip with no fill. */
 .stage-propose { --stage: var(--stage-propose); }
 .stage-review { --stage: var(--stage-review); }
 .stage-open-pr { --stage: var(--stage-pr); }
@@ -254,7 +255,8 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .stage-summary { --stage: var(--stage-summary); }
 .stage-sync { --stage: var(--stage-sync); }
 .stage-archive { --stage: var(--stage-archive); }
-.ws-run-bubble { padding: 1px 10px; font-weight: 600; color: var(--stage, var(--stage-custom)); background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); }
+.ws-run-bubble { padding: 1px 10px; font-weight: 600; color: var(--stage, var(--stage-custom)); background: transparent; border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); }
+.ws-run-bubble.stage-chip-filled { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); }
 .ws-run-bubble span[aria-hidden] { font-size: 9px; }
 .ws-run-bubble.stage-e2e-validation span[aria-hidden], .ws-run-bubble.stage-code-review span[aria-hidden], .ws-run-bubble.stage-code-quality span[aria-hidden], .ws-run-bubble.stage-sonarqube span[aria-hidden], .ws-run-bubble.stage-open-pr span[aria-hidden], .ws-run-bubble.stage-local-env span[aria-hidden] { font-size: 11px; }
 .ws-tool-bubble { border-radius: 0; }
@@ -470,7 +472,9 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-card-title { width: 100%; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .ws-card:hover .ws-card-title { -webkit-line-clamp: unset; line-clamp: unset; display: block; }
 .ws-card-rename { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 13px; font-weight: 600; padding: 2px 6px; color: inherit; background: #0f0d0c; border: 1px solid var(--accent); border-radius: 4px; }
-.ws-stage-tag { flex: none; padding: 0 6px; border-radius: 0; border: 1px solid color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); color: var(--stage, var(--stage-custom)); background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); font-size: 10px; font-weight: 600; line-height: 16px; text-transform: uppercase; letter-spacing: .03em; }
+.ws-stage-tag { flex: none; padding: 0 6px; border-radius: 0; border: 1px solid color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); color: var(--stage, var(--stage-custom)); background: transparent; font-size: 10px; font-weight: 600; line-height: 16px; text-transform: uppercase; letter-spacing: .03em; }
+/* An official OpenSpec stage's tag is filled with its hue; every other stage stays an outline in the same hue. */
+.ws-stage-tag.stage-chip-filled { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); }
 /* The stage's glyph sits inside the tag's own line box, so a tag reads the same whether or not it carries an icon. */
 .ws-stage-tag > .hl-ico { vertical-align: -1.5px; margin-right: 3px; }
 .ws-chat-head h3 .ws-stage-tag { vertical-align: middle; }

@@ -2,7 +2,7 @@ import type { SessionSummary } from '@howlness/protocol';
 import { fmtUsd } from '../format';
 import { blockingWaitText, launchedState, stateMark, waitingFor, waitingText } from '../orchestration';
 import type { RailRowInfo } from '../railGroups';
-import { isJobStage, stageClass, stageIconName } from './stageStyle';
+import { isJobStage, stageChipClass, stageIconName } from './stageStyle';
 
 /**
  * How the sessions of an OpenSpec change are listed, after MAI Workstation's
@@ -47,7 +47,7 @@ export function rowInfo(session: SessionSummary, context: { all: SessionSummary[
   const orchestrating = session.kind === 'workspace-master' && state === 'idle' && waitingFor(session, context.all).length > 0;
   return {
     title: stage ? undefined : session.title || 'Untitled session',
-    tag: stage ? { text: stage, className: stageClass(stage), icon: stageIconName(stage) } : null,
+    tag: stage ? { text: stage, className: stageChipClass(stage), icon: stageIconName(stage) } : null,
     dot: orchestrating ? 'running' : stateMark(session),
     line: cardLine(session, context.all),
     cost: session.costUsd > 0 ? fmtUsd(session.costUsd) : null,

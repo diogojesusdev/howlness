@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { FALLBACK_STAGE_ICON, isJobStage, MERGED_CHECK_NAME, stageActionLabel, stageClass, stageIconName } from './stageStyle';
+import { FALLBACK_STAGE_ICON, isJobStage, isOpenSpecStage, MERGED_CHECK_NAME, OPENSPEC_STAGES, stageActionLabel, stageChipClass, stageClass, stageIconName } from './stageStyle';
 
 /** Every stage the app lists: the engine's stages and the extra or shipped ones (checks, environments, runbook, triage). */
 const STAGE_NAMES = [
@@ -53,12 +53,56 @@ describe('stage colours', () => {
     expect(used).not.toContain('--stage-custom');
   });
 
-  it('paints the tags and the check chips from the stage hue with a solid fill, not a transparent tint', () => {
+  const hex = (token: string): string => {
+    const value = tokens.match(new RegExp(`\\${token}:\\s*(#[0-9a-fA-F]{6});`))?.[1];
+    expect(value, `${token} has no hex value`).toBeDefined();
+    return value!;
+  };
+  const rgb = (value: string): number[] => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+  const lum = (color: number[]): number => {
+    const v = color.map((c) => { const x = c / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * v[0]! + 0.7152 * v[1]! + 0.0722 * v[2]!;
+  };
+  const contrast = (a: number[], b: number[]): number => {
+    const [hi, lo] = lum(a) > lum(b) ? [lum(a), lum(b)] : [lum(b), lum(a)];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const mix = (ink: number[], base: number[], share: number): number[] => ink.map((v, i) => v * share + base[i]! * (1 - share));
+
+  it('fills the tag of an official OpenSpec stage only, and leaves every other stage an outline chip', () => {
+    // The official set is the OpenSpec CLI's own stages, one list in stageStyle.ts.
+    expect(OPENSPEC_STAGES).toEqual(['Propose', 'Review', 'Apply', 'Update change', 'Sync', 'Archive']);
+    for (const name of STAGE_NAMES) {
+      expect(isOpenSpecStage(name), name).toBe(OPENSPEC_STAGES.includes(name));
+      expect(stageChipClass(name), name).toBe(`${stageClass(name)}${isOpenSpecStage(name) ? ' stage-chip-filled' : ''}`);
+    }
+    // Custom and unknown stages are not official either.
+    expect(isOpenSpecStage('Security scan')).toBe(false);
+    expect(isOpenSpecStage(null)).toBe(false);
+    expect(stageChipClass('Security scan')).toBe('stage-security-scan');
+    // The base chip is an outline; only the stage-chip-filled class paints the solid fill.
     for (const selector of ['.ws-stage-tag', '.ws-run-bubble']) {
       const rule = css.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
-      expect(rule).toContain('color: var(--stage, var(--stage-custom))');
-      expect(rule).toMatch(/background: color-mix\(in srgb, var\(--stage, var\(--stage-custom\)\) \d+%, var\(--surface-deep\)\)/);
+      expect(rule, selector).toContain('color: var(--stage, var(--stage-custom))');
+      expect(rule, selector).toContain('background: transparent');
+      expect(css, selector).toContain(`${selector}.stage-chip-filled { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); }`);
     }
+    const overrides = readFileSync(new URL('../theme/overrides.css', import.meta.url), 'utf8');
+    expect(overrides).toMatch(/\.ws-checks-row \.ws-run-bubble,[\s\S]*?background: transparent;/);
+  });
+
+  it('keeps the stage ink readable on the filled chip (official) and on the panel (every other stage)', () => {
+    const filled = css.match(/\.ws-stage-tag\.stage-chip-filled\s*\{([^}]*)\}/)?.[1] ?? '';
+    const share = Number(filled.match(/color-mix\(in srgb, var\(--stage, var\(--stage-custom\)\) (\d+)%, var\(--surface-deep\)\)/)?.[1] ?? 0) / 100;
+    expect(share).toBeGreaterThan(0);
+    const deep = rgb(hex('--surface-deep'));
+    const panel = rgb(hex('--surface'));
+    for (const name of STAGE_NAMES) {
+      const ink = rgb(hex(stageToken(name)!));
+      const ratio = isOpenSpecStage(name) ? contrast(ink, mix(ink, deep, share)) : contrast(ink, panel);
+      expect(ratio, `${name} contrast`).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(rgb(hex('--stage-custom')), panel)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

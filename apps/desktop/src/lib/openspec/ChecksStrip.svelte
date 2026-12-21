@@ -6,7 +6,7 @@ import Spinner from '../components/Spinner.svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import CheckResultReader from './CheckResultReader.svelte';
-import { FALLBACK_STAGE_ICON, stageClass, stageIconName } from './stageStyle';
+import { FALLBACK_STAGE_ICON, stageChipClass, stageIconName } from './stageStyle';
 import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 
@@ -183,7 +183,7 @@ async function run() {
           {@const wait = report.queued.indexOf(check.name)}
           {@const on = !!ticked[check.name] && check.enabled && !check.running}
           <div class="ws-check-item" class:is-queued={wait >= 0}>
-            <button type="button" class={`ws-action-bubble ws-run-bubble ${stageClass(check.name)} run-${check.run.kind} ${working ? 'is-running' : ''}`}
+            <button type="button" class={`ws-action-bubble ws-run-bubble ${stageChipClass(check.name)} run-${check.run.kind} ${working ? 'is-running' : ''}`}
               aria-pressed={check.running || wait >= 0 ? undefined : on} disabled={!check.enabled && !check.running} title={tooltip(check)} onclick={() => toggle(check)}>
               {#if working}
                 <span class="ws-spinner ws-spinner-tiny ws-check-spin" aria-label={check.running?.state === 'needs' ? 'waiting for you' : 'running'}></span>
