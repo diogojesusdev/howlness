@@ -1968,8 +1968,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
      list acts on this repo/folder's sessions only */
   /* The hover checkbox and the selection tick both sit in the state mark's slot, with the same numbers, over the
      status mark, so the title never moves: the pick is a button (it starts selecting), the tick is drawn by the
-     row's own checkbox button. */
+     row's own checkbox button. A tile's tighter gap leaves only 10px before its stage glyph (padding 5 + mark 8 +
+     gap 2), so the 12px box starts 2px in from the row's edge there and still clears the glyph and the title. */
   .hz-sess-pick, .hz-sess-tick { position: absolute; left: 5px; top: 4px; display: flex; align-items: center; justify-content: center; width: 12px; height: 17px; }
+  .hz-tile > .hz-sess-pick, .hz-tile > .hz-sess-tick { left: 2px; }
   .hz-sess-pick { z-index: 2; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
   .hz-sess-tick { pointer-events: none; }
   .hz-sess:hover > .hz-sess-pick, .hz-sess > .hz-sess-pick:focus-visible { opacity: 1; }
