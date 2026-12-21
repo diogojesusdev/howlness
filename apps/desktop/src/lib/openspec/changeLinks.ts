@@ -13,7 +13,7 @@ export interface ChangeLink {
 }
 
 /**
- * The Jira issue link of a change named after its issue key (`SPRINT-123-…` → `SPRINT-123`), with a Jira site set in
+ * The Jira issue link of a change named after its issue key (`PROJ-123-…` → `PROJ-123`), with a Jira site set in
  * Settings; null when the name carries no key or no site is set. One rule for the OpenSpec Overview header and the
  * workspace top bar, so both show (and open) the same issue for the same change.
  */

@@ -112,7 +112,7 @@ describe('withContext', () => {
 describe('markdown snippets show numbered source lines', () => {
   it('highlights a markdown file line by line, keeping every line and its text', () => {
     const lines = ['# Title', '', '- [ ] 5.1 Run the checks', 'See `tasks.md` for **details**']; // 4 lines
-    const out = highlightLines(lines, 'openspec/changes/archive/2026-12-21-sprint-127965/tasks.md');
+    const out = highlightLines(lines, 'openspec/changes/archive/2026-12-21-example-change/tasks.md');
     expect(out).toHaveLength(lines.length);
     expect(out[2]).toContain('5.1');
     expect(out[1]).toBe('');

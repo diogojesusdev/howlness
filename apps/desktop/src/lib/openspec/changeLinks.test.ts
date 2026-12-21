@@ -12,25 +12,25 @@ beforeEach(() => resetLearnedJira());
 
 describe('changeJiraLink', () => {
   it('links the Jira issue when the change name carries a key and a Jira site is set', () => {
-    // A picked change uses its name, active or archived: `sprint-127965` is SPRINT-127965.
-    expect(changeJiraLink('sprint-127965', 'https://jira.example.com/')).toEqual({
-      icon: 'jira', url: 'https://jira.example.com/browse/SPRINT-127965',
-      label: 'Open Jira issue SPRINT-127965', title: 'Open SPRINT-127965 on Jira in your browser',
+    // A picked change uses its name, active or archived: `proj-42` is PROJ-42.
+    expect(changeJiraLink('proj-42', 'https://jira.example.com/')).toEqual({
+      icon: 'jira', url: 'https://jira.example.com/browse/PROJ-42',
+      label: 'Open Jira issue PROJ-42', title: 'Open PROJ-42 on Jira in your browser',
     });
-    expect(changeJiraLink('SPRINT-123-add-thing', 'https://jira.example.com')).toEqual(changeJiraLink('sprint-123-add-thing', 'https://jira.example.com'));
+    expect(changeJiraLink('PROJ-123-add-thing', 'https://jira.example.com')).toEqual(changeJiraLink('proj-123-add-thing', 'https://jira.example.com'));
   });
 
   it('is null without a Jira site, a key in the change name, or a picked change', () => {
-    expect(changeJiraLink('sprint-127965', null)).toBeNull();
+    expect(changeJiraLink('proj-42', null)).toBeNull();
     expect(changeJiraLink('add-dark-mode', 'https://jira.example.com')).toBeNull();
-    expect(changeJiraLink('2026-11-30-sprint-127965', 'https://jira.example.com')).toBeNull();
+    expect(changeJiraLink('2026-11-30-proj-42', 'https://jira.example.com')).toBeNull();
     expect(changeJiraLink(null, 'https://jira.example.com')).toBeNull();
     expect(changeJiraLink(undefined, 'https://jira.example.com')).toBeNull();
   });
 
   it('is the same link the OpenSpec Overview header draws for that change', () => {
-    expect(changeLinks({ change: 'SPRINT-123-add-thing', jiraBase: 'https://jira.example.com', specsPr: null }))
-      .toEqual([changeJiraLink('SPRINT-123-add-thing', 'https://jira.example.com')]);
+    expect(changeLinks({ change: 'PROJ-123-add-thing', jiraBase: 'https://jira.example.com', specsPr: null }))
+      .toEqual([changeJiraLink('PROJ-123-add-thing', 'https://jira.example.com')]);
   });
 
   it('is shown in the workspace top bar for the picked change name, beside the other header actions', () => {
