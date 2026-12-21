@@ -137,7 +137,7 @@ test('the change picker says "needs you" when a session of the change asks a que
   const other = panel.getByRole('group', { name: 'Other changes that need you' }).getByRole('button', { name: 'harden-auth needs you' });
   await expect(other).toBeVisible({ timeout: 60_000 });
   // The rail's card for that change carries the same news once, on the session's own row, without opening anything.
-  await expect(page.locator('.hz-change-card', { has: changeGroup(page, 'harden-auth') }).locator('.state-q')).toHaveCount(1);
+  await expect(changeGroup(page, 'harden-auth').locator('xpath=ancestor::li[contains(@class, "hz-change-card")]').locator('.state-q')).toHaveCount(1);
 
   // The chip picks that change for the column, which says it needs you.
   await other.click();

@@ -81,7 +81,7 @@ describe('the Workspaces rail change card (Design C)', () => {
   });
 
   it('separates workspace blocks with a hairline, with no tint or box', () => {
-    expect(rail).toContain('.hz-scope-node { padding: 4px 0 6px; }');
+    expect(rail).toContain('.hz-scope-node { padding: 4px 4px 6px; }');
     expect(rail).toContain('.hz-scope-node + .hz-scope-node { border-top: 1px solid var(--border); }');
     expect(rail).toMatch(/\.hz-none \{ [^}]*border-top: 1px dashed var\(--border-strong\); \}/);
     expect(rail).toContain('.hz-scope-node, .hz-none { --slot: 23px; }');
@@ -138,7 +138,7 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(rail).toContain('railRepos.names(scopeId, change)');
     expect(rail).toContain('return names ? shortSubject(subject, names) : subject;');
     expect(rail).toContain('return shortSessionTitle(session, shortNamesOf(scopeId, session));');
-    expect(rail).toContain('{shortSubjectOf(scopeId, session)}');
+    expect(rail).toContain('rowSubject(shortSubjectOf(scopeId, session)');
     expect(lead).toContain('shortSessionTitle(item, item.openspec?.change ? railRepos.names(scope.id, item.openspec.change) : null)');
   });
 

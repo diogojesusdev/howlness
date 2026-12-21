@@ -1735,7 +1735,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 <style>
   /* The sessions that belong to no repo or folder: a dashed, muted block under the workspaces, so it reads as
      something else than a repo or folder row from the first glance. */
-  .hz-none { margin-top: 0; padding: 4px 0 6px; border-top: 1px dashed var(--border-strong); }
+  .hz-none { margin-top: 0; padding: 4px 4px 6px; border-top: 1px dashed var(--border-strong); }
   /* The way into "No workspace" before that section exists: the section's own dashed rule over one quiet row in the
      box its header takes, so it reads as that section's entry rather than as another workspace. */
   .hz-none-add { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
@@ -1794,16 +1794,17 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   /* A workspace is one block: its row, its Workspace Master, its change cards and its session list (PR reviews and
      Archived included), set apart from the next one by a hairline. No tint and no box: the change card is the one
      surface in it. --slot is where every row's leading slot starts (a Master's badge, a stage icon, an emoji): 18px
-     wide, centred under the workspace's folder icon, so badges, icons and names each share one column. */
+     wide, centred under the workspace's folder icon, so badges, icons and names each share one column.
+     The side padding keeps the row's ⋯ (a sliver until hover) clear of the panel's resize handle. */
   .hz-scope-node, .hz-none { --slot: 23px; }
-  .hz-scope-node { padding: 4px 0 6px; }
+  .hz-scope-node { padding: 4px 4px 6px; }
   .hz-scope-node + .hz-scope-node { border-top: 1px solid var(--border); }
   .hz-scope-row { min-height: 30px; }
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. A change is one card:
      its Change Master banner on top, then the change line, the stage ribbon and its sessions, one line each. */
   .hz-group { list-style: none; margin-top: 3px; }
-  .hz-group.hz-change-card { --slot: 8px; position: relative; margin: 3px 2px 4px; background: var(--surface); min-width: 0; }
+  .hz-group.hz-change-card { --slot: 8px; position: relative; margin: 3px 0 4px; background: var(--surface); min-width: 0; }
   .hz-group-banner { position: relative; min-width: 0; }
   /* The change's own controls sit inside the Change Master banner's second line (no separate head row). */
   .hz-change-meta { display: flex; align-items: center; gap: 3px; min-width: 0; }
