@@ -1,12 +1,13 @@
 import type { ChangeSummary, Scope, SessionSummary } from '@howlness/protocol';
 import LeadCard from '../components/LeadCard.svelte';
 import { leadRole } from '../orchestration';
+import { railSummaryState } from '../railSummary';
 import { addRailGrouper, type RailGroup } from '../railGroups';
 import { fmtSpent, spentTitle } from '../format';
 import { store } from '../store.svelte';
 import { pickedChange } from './changePick';
 import { needsByChange } from './needs';
-import { fetchOverview, liveState, onOpenSpecChanged } from './openspec.svelte';
+import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention } from './sessionList';
 import { sessionsByChange } from './sessionsByChange';
@@ -71,10 +72,8 @@ class RailChanges {
 
 export const railChanges = new RailChanges();
 
-const groupState = (sessions: SessionSummary[]): 'running' | 'needs' | null => {
-  const states = sessions.map(liveState);
-  return states.includes('needs') ? 'needs' : states.includes('running') ? 'running' : null;
-};
+/** The group head's one summary mark: the most urgent state of its sessions (needs, then failed, then running). */
+const groupState = (sessions: SessionSummary[]) => railSummaryState(sessions);
 
 export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGroup[] | null {
   if (!scope.openspec) return null;

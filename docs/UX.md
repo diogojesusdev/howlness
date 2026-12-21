@@ -71,6 +71,11 @@ the thing being read get emphasis.
   does not declare).
 - **Attention is loud, the rest is not.** Unread sessions, a question waiting for the user, a failed hook and a denied
   permission must stand out clearly (red or accent). Everything else stays muted.
+- **A folded rail section shows the most urgent session inside.** A workspace row (open or folded), a change or Other
+  group, the PR reviews group and the No workspace head each carry one `StateMark` for what their sessions add up to:
+  needs (a question, or the permission shield when one asks for a tool permission), then failed (an error or an
+  interrupted turn), then running; nothing when every session is idle or finished, and archived history carries no
+  mark. A narrow rail that hides the row's marks keeps the same news in its tooltip and accessible name.
 - **The session in front of the user is never new.** A turn that ends in the open session while the window is looked at
   (it is in front, or the user has just clicked or typed in it) is read as it ends, with no NEW tag, unread accent or
   unread count on its row, card or workspace. A turn that ends while the window is hidden or in another app stays

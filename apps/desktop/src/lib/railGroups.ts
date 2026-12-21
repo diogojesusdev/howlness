@@ -1,6 +1,7 @@
 import type { Component, Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import type { IconName } from './icons';
+import type { RailSummary } from './railSummary';
 import { isWorkspaceMaster } from './orchestration';
 
 /**
@@ -18,8 +19,8 @@ export interface RailGroup {
   hint?: string | null;
   /** Tooltip of the header. */
   title?: string | null;
-  /** A session of the group works or waits for the user. */
-  state?: 'running' | 'needs' | null;
+  /** The most urgent state of a session in the group (see `railSummaryState`), shown on the group's head. */
+  state?: RailSummary | null;
   sessions: SessionSummary[];
   /**
    * Rendered at the top of the group, before its sessions (OpenSpec: the change's Change Master card). The rail hands

@@ -5,8 +5,9 @@ import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, launchedState, leadForgetNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
+import { awaitsApproval, leadForgetNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
+import { countSummarySession, emptySummaryCounts, railSummaryState, summaryMark, type SummaryCounts } from '../railSummary';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
 import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
@@ -273,24 +274,21 @@ const archivedByScope = $derived.by(() => {
  * to walk every session for this.
  */
 const scopeTotals = $derived.by(() => {
-  const totals = new Map<string, { waiting: number; approvals: number; running: number; agents: number; spend: number }>();
+  const totals = new Map<string, SummaryCounts & { agents: number; spend: number }>();
   for (const session of store.app?.sessions ?? []) {
-    const entry = totals.get(session.scopeId) ?? { waiting: 0, approvals: 0, running: 0, agents: 0, spend: 0 };
+    const entry = totals.get(session.scopeId) ?? { ...emptySummaryCounts(), agents: 0, spend: 0 };
     // The spend of a workspace covers every session it ever ran, archived and review sessions included.
     entry.spend += session.costUsd ?? 0;
     if (!session.archivedAt && !isHookSession(session)) {
-      const state = launchedState(session);
-      if (state === 'needs') entry.waiting += 1;
-      // The row's own mark is a shield as soon as one of them asks for a tool permission.
-      if (state === 'needs' && awaitsApproval(session)) entry.approvals += 1;
-      if (state === 'running') entry.running += 1;
+      // Waiting, approval, failed and running sessions: the row's summary mark comes from these counts.
+      countSummarySession(entry, session);
       entry.agents += session.subagentsRunning ?? 0;
     }
     totals.set(session.scopeId, entry);
   }
   return totals;
 });
-const NO_TOTALS = { waiting: 0, approvals: 0, running: 0, agents: 0, spend: 0 };
+const NO_TOTALS: SummaryCounts & { agents: number; spend: number } = { ...emptySummaryCounts(), agents: 0, spend: 0 };
 
 /** A search shows every match with its sessions: that is what the user is looking for. */
 function isOpen(scope: Scope): boolean {
@@ -453,16 +451,17 @@ const groupArchived = (group: RailGroup): SessionSummary[] => {
  * row's tooltip and description carry the news instead of losing it. Null when there is nothing to say, which leaves the
  * row without a tooltip of its own (its name still has one: the folder's path).
  */
-function rowNews(status: { waiting: number; approvals: number; running: number }, unread: number, open: boolean): string | undefined {
+function rowNews(status: SummaryCounts, unread: number, open: boolean): string | undefined {
   const parts: string[] = [];
-  if (status.waiting > 0) parts.push(status.approvals > 0 ? 'a session asks for a tool permission' : 'a session waits for your answer');
+  if (status.needs > 0) parts.push(status.approvals > 0 ? 'a session asks for a tool permission' : 'a session waits for your answer');
+  if (status.failed > 0) parts.push('a session failed or was interrupted');
   if (status.running > 0) parts.push(`${status.running} session${status.running === 1 ? ' is' : 's are'} working`);
   if (!open && unread > 0) parts.push(`${unread} finished session${unread === 1 ? '' : 's'} you have not read`);
   return parts.length ? parts.join(' · ') : undefined;
 }
 
 /** The row group's accessible name: the workspace and, when it has any, the news its marks would show. */
-const groupNews = (label: string, status: { waiting: number; approvals: number; running: number }, unread: number, open: boolean): string => {
+const groupNews = (label: string, status: SummaryCounts, unread: number, open: boolean): string => {
   const news = rowNews(status, unread, open);
   return news ? `${label}, ${news}` : label;
 };
@@ -1141,6 +1140,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
     {#each scopes as scope (scope.id)}
       {@const totals = scopeTotals.get(scope.id) ?? NO_TOTALS}
       {@const status = totals}
+      {@const summary = summaryMark(totals)}
       {@const spend = totals.spend}
       {@const busyRow = busyId === scope.id}
       {@const all = sessionsByScope.get(scope.id) ?? []}
@@ -1232,8 +1232,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                 <span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>
               {/if}
               <span class="hz-scope-marks">
-                {#if status.waiting > 0}<StateMark state="needs" approval={status.approvals > 0} title={status.approvals > 0 ? 'A session asks for a tool permission' : 'A session waits for your answer'} />
-                {:else if status.running > 0}<StateMark state="running" title="A session is working" />{/if}
+                {#if summary}<StateMark state={summary.state} approval={summary.approval} title={summary.title} />{/if}
                 {#if status.agents > 0}<span class="ws-sa-badge" title={`${status.agents} sub-agent${status.agents === 1 ? '' : 's'} working`}><Icon name="git-fork" size={11} /> {status.agents}</span>{/if}
               </span>
             </button>
@@ -1326,7 +1325,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                       <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
                       <span class="hz-group-label">{group.label}</span>
                       {#if group.hint}<span class="hz-group-hint">{group.hint}</span>{/if}
-                      {#if group.state}<StateMark state={group.state} check={false} />{/if}
+                      {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
                       {#if !groupOpen && group.sessions.length > 0}
                         {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
                         {#if n > 0}<span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
@@ -1383,11 +1382,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {/each}
             {/if}
             {#if reviews.length > 0}
+              {@const reviewSummary = railSummaryState(reviews)}
               <li class="hz-sess-archived">
                 <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[scope.id] || !!query.trim()}
                   onclick={() => toggleReviews(scope.id, !reviewsOpen[scope.id])}>
                   <Icon name={reviewsOpen[scope.id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
+                  {#if reviewSummary}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
                   <span class="hz-sess-count">{reviews.length}</span>
                 </button>
               </li>
@@ -1460,6 +1461,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
          lead, a change picker, totals or a drag handle. -->
     {#if internalScope && showNoWorkspace}
       {@const id = internalScope.id}
+      {@const headSummary = railSummaryState(noWorkspace.live)}
       <li class="hz-none" class:on={store.scopeId === id}>
         <div class="hz-none-head">
           <button type="button" class="hz-scope-caret" aria-expanded={noWorkspaceOpen}
@@ -1470,6 +1472,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
             title="Sessions that belong to no repo or folder: they run in the app's own private folder" onclick={toggleNoWorkspace}>
             <span class="hz-scope-icon" aria-hidden="true"><Icon name="circle-dashed" size={14} /></span>
             <span class="hz-scope-name">No workspace</span>
+            {#if headSummary}<StateMark state={headSummary.state} approval={headSummary.approval} title={headSummary.title} />{/if}
             {#if noWorkspace.live.length > 0}<span class="hz-sess-count" title={`${noWorkspace.live.length} session${noWorkspace.live.length === 1 ? '' : 's'}`}>{noWorkspace.live.length}</span>{/if}
           </button>
           <!-- The section's own +, the same slot and glyph as a workspace row's: a new session with no repo or folder, in
@@ -1487,11 +1490,13 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
               {@render sessionRow(id, session)}
             {/each}
             {#if noWorkspace.reviews.length > 0}
+              {@const reviewSummary = railSummaryState(noWorkspace.reviews)}
               <li class="hz-sess-archived">
                 <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[id] || !!query.trim()}
                   onclick={() => toggleReviews(id, !reviewsOpen[id])}>
                   <Icon name={reviewsOpen[id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
+                  {#if reviewSummary}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
                   <span class="hz-sess-count">{noWorkspace.reviews.length}</span>
                 </button>
               </li>
@@ -1587,6 +1592,8 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-scope-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   .hz-scope-text .hz-scope-name { flex: none; max-width: 100%; }
   .hz-scope-cost { flex: none; color: var(--muted); font: 10.5px/16px var(--mono); white-space: nowrap; }
+  /* The row's summary mark and sub-agent badge sit on one line: the marks are flex items, so an 8px state dot is a dot */
+  .hz-scope-marks { display: inline-flex; align-items: center; gap: 4px; }
 
   /* The caret that opens a scope's sessions. It keeps its slot when the scope is
      empty, so every repo/folder icon lines up down the rail. */
