@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import type { ReviewFreshness, ReviewThread } from '@howlness/protocol';
 
-export async function checkGitHubNames(page: Page, reviewId: string, number: number): Promise<void> {
+export async function checkGitHubNames(page: Page, reviewId: string): Promise<void> {
   await page.route(`**/api/reviews/${reviewId}/freshness`, async (route) => {
     const response = await route.fetch();
     const data = await response.json() as ReviewFreshness;
@@ -27,21 +27,17 @@ export async function checkGitHubNames(page: Page, reviewId: string, number: num
     await route.fulfill({ response, json: data });
   });
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
-  const overview = page.getByRole('region', { name: 'Pull request state' });
-  await expect(overview.locator('[title="Author"]')).toContainText('Alice');
-  await expect(overview.locator('[title="Approved"]')).toContainText('Riley');
-  await overview.getByRole('button', { name: 'Show checks, people and description' }).click();
-  await expect(overview.locator('[title="Assignees"]')).toContainText('no-profile, profile-fail');
-  await expect(overview.locator('[title="Assignees"]')).toContainText('Sam');
-  await expect(overview.locator('[title="Commented"]')).toContainText('Taylor');
-  await expect(overview).not.toContainText('@example.com');
-  const discussion = page.getByRole('region', { name: 'Threads on GitHub' });
-  await expect(discussion.locator('[data-thread="950"]')).toContainText('Taylor');
-  await expect(discussion.locator('.hl-review-reply')).toContainText('Alice');
-  await discussion.getByText('General discussion', { exact: false }).click();
-  await expect(discussion.locator('.hl-review-general').getByText(/Taylor/).last()).toBeVisible();
-  await discussion.getByLabel('Filter comments').fill('Alice');
-  await expect(discussion.locator('[data-thread="950"]')).toBeVisible();
-  await expect(page.locator('.hl-review-people')).not.toContainText('@example.com');
+  await page.locator(`[data-review="${reviewId}"] .rv-row-main`).click();
+  const facts = page.getByRole('group', { name: 'Pull request facts' });
+  await expect(facts).toContainText('Alice');
+  await expect(facts.locator('[data-tip^="Approved by"]')).toHaveAttribute('data-tip', /Riley/);
+  await expect(facts).not.toContainText('@example.com');
+  const thread = page.locator('[data-thread="950"]');
+  if (await thread.getByRole('button', { name: 'Unfold this conversation' }).count()) await thread.getByRole('button', { name: 'Unfold this conversation' }).click();
+  await expect(thread).toContainText('Taylor');
+  await expect(thread).toContainText('Alice');
+  const panel = page.getByRole('region', { name: 'Review', exact: true });
+  await panel.getByRole('tab', { name: /Comments/ }).click();
+  await expect(panel.locator('.rv-said')).toContainText('Taylor');
+  await expect(panel).not.toContainText('@example.com');
 }

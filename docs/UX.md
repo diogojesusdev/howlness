@@ -508,6 +508,19 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   the composer and its example asks as plain text (no example repeats one of those buttons). Ordinary sessions keep the
   one-line start copy.
 
+## PR reviews
+
+- One screen, read top to bottom: the AI's summary, then every file. What the AI found and what people said sit under
+  the line they are about; the panel beside the diff lists them, and a click there moves the diff.
+- A finding is decided where it is read: Add to review, Edit, Ask AI, Dismiss. Once decided it folds to one line that
+  says so and can be undone. Rarer actions wait in its `…` menu.
+- Nothing the user writes needs saving: added comments go to their private pending review on GitHub in the background.
+  Only a failed save says so. "Submit review" and "Post now" are the only buttons that publish, and both say it.
+- A step that failed says why where it was started, with what was typed still there; a toast is for things that
+  finished elsewhere.
+- The Workspaces rail lists review sessions under their pull request, with the same state words as the PR Reviews list.
+  A click on the pull request opens the review, a click on a session opens it in the workspace.
+
 ## Reference screens
 
 When unsure, open these and match them:
@@ -516,6 +529,7 @@ When unsure, open these and match them:
 |---|---|
 | A list row with hover actions | The Workspaces rail (`components/ScopeRail.svelte`) |
 | A side panel with tabs | `components/RightPanel.svelte` on `SideDock` / `TabDockPanel` |
+| Reading code with remarks under its lines | `components/review/ReviewDiff.svelte`, `FileView.svelte` |
 | A one-line header with quiet info | The session chat header (`components/ChatView.svelte`) |
 | Controls on one row that adapt to width | `components/Composer.svelte` and `Pickers.svelte` |
 | A settings row with one control column | Capabilities (`components/ScopeCapabilities.svelte`) |

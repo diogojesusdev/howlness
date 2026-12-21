@@ -211,6 +211,18 @@ describe('pending GitHub review drafts', () => {
     return { ...t, review, pending, additions, deletions, submissions };
   }
 
+  it('keeps a summary written late until the review is submitted, because GitHub refuses it on a review that has none', async () => {
+    const t = await pendingDraft();
+    t.pending.body = '';
+    t.store.get(t.review.id).pendingReview!.body = '';
+    const sent: string[] = [];
+    t.fakeGithub.updatePendingReview = async () => { throw new Error('Could not edit a review with a missing body.'); };
+    t.fakeGithub.submitPendingReview = async (_ref, id, _event, body) => { sent.push(body); return { id, html_url: t.review.url }; };
+    expect((await t.store.saveDraft(t.review.id, 'Written at the end')).summary).toBe('Written at the end');
+    await t.store.submit(t.review.id, { event: 'COMMENT', body: 'Written at the end' });
+    expect(sent).toEqual(['Written at the end']);
+  });
+
   it('appends and deletes inline comments within the same pending review', async () => {
     const t = await pendingDraft();
     t.store.addDraft(t.review.id, { path: 'src/a.ts', line: 3, body: 'Second comment' });
@@ -345,6 +357,7 @@ describe('pending GitHub review drafts', () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'Keep this comment' });
+    t.setCompare([{ filename: 'src/a.ts', status: 'modified' }]);
     t.moveHead(NEW_SHA);
     await expect(t.store.saveDraft(review.id, 'Summary')).rejects.toThrow('new commits');
     expect(t.store.drafts(review.id)[0]?.body).toBe('Keep this comment');
@@ -704,10 +717,20 @@ describe('submitting and the posted list', () => {
     await expect(t.store.submit(review.id, { event: 'COMMENT' })).rejects.toThrow(/Write a summary/);
   });
 
-  it('asks for confirmation when the head moved since a draft was written', async () => {
+  it('does not ask when the head moved without touching the file of a draft', async () => {
     const t = setup();
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'old' });
+    t.moveHead(NEW_SHA);
+    // A push that did not touch the comment's file leaves its line where it was: nothing to confirm.
+    expect(await t.store.headCheck(review.id)).toMatchObject({ headSha: NEW_SHA, stale: 0, from: null });
+  });
+
+  it('asks for confirmation when a push changed the file of a draft', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.addDraft(review.id, { path: 'src/a.ts', line: 2, body: 'old' });
+    t.setCompare([{ filename: 'src/a.ts', status: 'modified' }]);
     t.moveHead(NEW_SHA);
     expect(await t.store.headCheck(review.id)).toMatchObject({ headSha: NEW_SHA, stale: 1, from: SHA });
     await expect(t.store.submit(review.id, { event: 'COMMENT' })).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/new commits.*aaaaaaa → bbbbbbb/) });
@@ -715,6 +738,62 @@ describe('submitting and the posted list', () => {
     await t.store.submit(review.id, { event: 'COMMENT', force: true });
     expect(t.submitted).toHaveLength(1);
     expect(t.store.get(review.id).posted[0]!.sha).toBe(NEW_SHA);
+  });
+});
+
+describe('triage and reading progress', () => {
+  const finished = async (t: ReturnType<typeof setup>) => {
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const run = await t.store.start(review.id, 'single');
+    await wait(() => t.started.length === 1);
+    write(reviewFolder(review.id, run.id), 'findings.json', {
+      verdict: 'REVISE', summary: 'Renames b. Not safe yet.',
+      findings: [{ id: 'B1', severity: 'major', file: 'src/a.ts', line: 2, title: 'b is reassigned', problem: 'The value of b changes.' }],
+    });
+    t.end('s1');
+    await wait(() => t.store.get(review.id).runs[0]?.state === 'done');
+    return { review, run };
+  };
+
+  it('keeps the summary and the short titles of a run', async () => {
+    const t = setup();
+    const { review } = await finished(t);
+    expect(t.store.get(review.id).runs[0]).toMatchObject({ summary: 'Renames b. Not safe yet.', findings: [{ id: 'B1', title: 'b is reassigned' }] });
+  });
+
+  it('sets a finding aside, tells the next review about it, and forgets it with its run', async () => {
+    const t = setup();
+    const { review, run } = await finished(t);
+    expect(() => t.store.setDismissed(review.id, { runId: run.id, findingId: 'nope', dismissed: true })).toThrow('no such finding');
+    t.store.setDismissed(review.id, { runId: run.id, findingId: 'B1', dismissed: true });
+    await t.store.start(review.id, 'single');
+    await wait(() => t.started.length === 2);
+    expect(t.started[0]!.prompt).not.toContain('decided not to raise');
+    expect(t.started[1]!.prompt).toContain('decided not to raise them');
+    expect(t.started[1]!.prompt).toContain('src/a.ts:2: The value of b changes.');
+    t.store.setDismissed(review.id, { runId: run.id, findingId: 'B1', dismissed: false });
+    expect(t.store.get(review.id).dismissed).toEqual({});
+    t.store.setDismissed(review.id, { runId: run.id, findingId: 'B1', dismissed: true });
+    t.store.discard(review.id, run.id);
+    expect(t.store.get(review.id).dismissed).toEqual({});
+  });
+
+  it('remembers which files were viewed, and at which patch', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    t.store.setViewed(review.id, { path: 'src/a.ts', mark: 'm1' });
+    expect(t.make().get(review.id).viewed).toEqual({ 'src/a.ts': 'm1' });
+    t.store.setViewed(review.id, { path: 'src/a.ts', mark: null });
+    expect(t.store.get(review.id).viewed).toEqual({});
+  });
+
+  it('starts a discussion with the question and what the pull request is', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    await expect(t.store.chat(review.id, { message: ' ' })).rejects.toThrow('Write a question');
+    const { sessionId } = await t.store.chat(review.id, { message: 'What does this change?' });
+    expect(t.started.at(-1)!.prompt).toMatch(/^What does this change\?[\s\S]*pull request #5 in h\.example\/acme\/widgets/);
+    expect(t.store.get(review.id).chatSessionId).toBe(sessionId);
   });
 });
 
@@ -813,7 +892,7 @@ describe('review helpers', () => {
     expect(read.findings).toEqual([{ id: 'X', severity: 'minor', file: 'a', line: null, problem: 'p', fix: undefined, code: undefined, reviewers: undefined }]);
     const md = path.join(root, 'm');
     write(md, 'review.md', '# Review\n\nVERDICT: APPROVE_WITH_CHANGES\n');
-    expect(readFindings(md)).toEqual({ findings: [], verdict: 'APPROVE_WITH_CHANGES' });
+    expect(readFindings(md)).toEqual({ findings: [], summary: null, verdict: 'APPROVE_WITH_CHANGES' });
   });
 
   it('the prompts tell reviewers to leave the code alone and send the judge to both folders', () => {

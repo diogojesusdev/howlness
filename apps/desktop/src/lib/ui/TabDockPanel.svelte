@@ -20,7 +20,7 @@ import Icon from '../components/Icon.svelte';
 import Chip from './Chip.svelte';
 import CollapseToggle from './CollapseToggle.svelte';
 import Tab from './Tab.svelte';
-import { dock, dockAnyOpen } from './dock.svelte';
+import { clearDockPanel, dockAnyOpen, dockGroup, setDockOpen } from './dock.svelte';
 
 let {
   id,
@@ -61,14 +61,15 @@ let {
   body: Snippet<[string]>;
 } = $props();
 
+const group = dockGroup();
 $effect(() => {
-  dock.open[id] = open;
+  setDockOpen(group, id, open);
 });
 onDestroy(() => {
-  delete dock.open[id];
+  clearDockPanel(group, id);
 });
 
-const anyOpen = $derived(dockAnyOpen());
+const anyOpen = $derived(dockAnyOpen(group));
 const tabbed = $derived(tabs.length > 1);
 const current = $derived(tabs.find((tab) => tab.id === active) ?? tabs[0] ?? null);
 const toggleLabel = $derived(tabbed ? label ?? 'side panel' : `${(current?.title ?? '').toLowerCase()} panel`);

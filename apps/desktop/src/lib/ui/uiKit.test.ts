@@ -79,8 +79,7 @@ describe('UI kit', () => {
       const text = readFileSync(path.resolve(lib, file), 'utf8');
       expect(text, file).toMatch(/<CollapseToggle[^>]*variant="(?:title|strip)"/);
     }
-    const reviews = readFileSync(path.resolve(lib, 'components/ReviewsPage.svelte'), 'utf8');
-    expect(reviews).toContain('variant="title"');
-    expect(reviews).toContain('variant="strip"');
+    expect(readFileSync(path.resolve(lib, 'components/review/ReviewInbox.svelte'), 'utf8')).toContain('variant="title"');
+    expect(readFileSync(path.resolve(lib, 'components/ReviewsPage.svelte'), 'utf8')).toContain('variant="strip"');
   });
 });

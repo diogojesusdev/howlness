@@ -62,6 +62,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0011](0011-missing-file-references-stay-plain.md) | A file reference that does not exist stays plain code or text | Accepted | 2026-12-19 |
 | [0021](0021-top-bar-picks-change-and-branch.md) | The OpenSpec top bar picks the change and checks out its branch | Accepted | 2026-12-21 |
 | [0022](0022-jira-key-pr-reviews.md) | Find and group PR reviews by Jira key through GitHub search | Accepted | 2026-12-21 |
+| [0027](0027-pr-review-beside-the-diff.md) | A PR review is one screen: findings in the diff, its chat beside it, comments saved to GitHub as you go | Accepted | 2026-12-21 |
 
 ### Distribution & release
 

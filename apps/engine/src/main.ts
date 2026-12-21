@@ -1179,6 +1179,7 @@ async function main(): Promise<void> {
 
     // reviews
     .get('/api/reviews', () => reviews.list())
+    .get('/api/reviews/suggested', ({ url }) => hosts.reviewSuggestions(url.searchParams.get('fresh') === '1'))
     .post('/api/reviews', async ({ body }) => {
       const input = jsonBody<{ url?: string; host?: string; repo?: string; number?: number }>(body);
       return reviews.add(input);
@@ -1192,6 +1193,10 @@ async function main(): Promise<void> {
       return { ok: true };
     })
     .get('/api/reviews/:id/diff', async ({ params }) => ({ files: await reviews.diff(params.id) }))
+    .get('/api/reviews/:id/file', async ({ params, url }) => reviews.file(params.id, url.searchParams.get('path') ?? ''))
+    .post('/api/reviews/:id/viewed', ({ params, body }) => reviews.setViewed(params.id, jsonBody(body)))
+    .post('/api/reviews/:id/dismissed', ({ params, body }) => reviews.setDismissed(params.id, jsonBody(body)))
+    .post('/api/reviews/:id/chat', async ({ params, body }) => reviews.chat(params.id, jsonBody(body)))
     .get('/api/reviews/:id/comments', async ({ params }) => ({ comments: await reviews.comments(params.id) }))
     .post('/api/reviews/:id/open', async ({ params, body }) => {
       const input = jsonBody<{ target: 'folder' | 'vscode'; file?: string; line?: number | null; sha?: string | null }>(body);

@@ -1,4 +1,4 @@
-import type { DeployRun, DeployWorkflow, DiffFile, PrRefInfo, PullRequest, RepoSuggestion, ReviewPrDetails } from '@howlness/protocol';
+import type { DeployRun, DeployWorkflow, DiffFile, PrRefInfo, PullRequest, RepoSuggestion, ReviewPrDetails, ReviewSuggestion } from '@howlness/protocol';
 import { parseWorkflowDispatch } from './features/openspec/workflows.js';
 import { exec } from './exec.js';
 
@@ -34,9 +34,20 @@ async function gh(args: string[], { host = '', input, timeoutMs = 60_000 }: { ho
   return exec('gh', args, { env: envFor(host), input, timeoutMs });
 }
 
+/** `gh api` prints only the status on stderr; why GitHub refused is in the JSON body it prints on stdout. */
+export function ghFailure(result: { stdout: string; stderr: string }): string {
+  const status = result.stderr.trim();
+  let reason = '';
+  try {
+    const body = JSON.parse(result.stdout) as { message?: string; errors?: (string | { message?: string })[] };
+    reason = (body.errors ?? []).map((error) => (typeof error === 'string' ? error : error.message ?? '')).filter(Boolean).join(' ');
+  } catch { /* not a GitHub error body */ }
+  return [status, reason].filter(Boolean).join(': ') || result.stdout.trim() || 'gh failed';
+}
+
 async function ghJson<T>(args: string[], options: { host?: string; input?: string } = {}): Promise<T> {
   const result = await gh(args, options);
-  if (result.code !== 0) throw new Error(result.stderr.trim() || result.stdout.trim() || 'gh failed');
+  if (result.code !== 0) throw new Error(ghFailure(result));
   try {
     return JSON.parse(result.stdout) as T;
   } catch {
@@ -774,6 +785,26 @@ export async function searchPullRequestsByKey({ host, key }: { host: string; key
     }
   }
   return hits.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
+}
+
+/** Open pull requests of the signed-in account on one host: the ones waiting for its review, or the ones it opened. */
+export async function searchMyPullRequests({ host, reason }: { host: string; reason: ReviewSuggestion['reason'] }): Promise<ReviewSuggestion[]> {
+  const payload = await ghJson<{ items?: Array<GhSearchIssue & { user?: { login?: string } | null; updated_at?: string }> }>([
+    'api', '-X', 'GET', 'search/issues', '-f', `q=is:pr is:open archived:false ${reason === 'requested' ? 'review-requested' : 'author'}:@me`,
+    '-f', 'sort=updated', '-f', 'per_page=30', ...hostnameArgs(host),
+  ], { host });
+  const extra = new Map((payload.items ?? []).map((item) => [item.html_url, item]));
+  return toJiraPrHits(host, payload).map((hit) => ({
+    ...hit, reason, author: extra.get(hit.url)?.user?.login ?? null, updatedAt: extra.get(hit.url)?.updated_at ?? null,
+  }));
+}
+
+/** The text of one file at a commit, read through the API so no checkout is needed. */
+export async function fileAtCommit({ host, repo, path, sha }: { host: string; repo: string; path: string; sha: string }): Promise<string> {
+  const result = await gh(['api', '-H', 'Accept: application/vnd.github.raw', `repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(sha)}`],
+    { host, timeoutMs: 30_000 });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || 'Could not read the file on GitHub.');
+  return result.stdout;
 }
 
 export function parsePrReference(input: string): { host: string; repo: string; number: number } | null {

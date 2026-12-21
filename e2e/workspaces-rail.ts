@@ -126,12 +126,9 @@ export async function checkReviewSessions(page: Page, screenshotPath?: string): 
   const list = page.getByRole('list', { name: 'Sessions in Review workspace' });
   const reviews = list.getByRole('button', { name: 'PR reviews 1' });
   const archived = list.getByRole('button', { name: 'Archived 1' });
-  await expect(reviews).toHaveAttribute('aria-expanded', 'false');
-  await expect(list.getByRole('button', { name: 'Review PR 42', exact: true })).toHaveCount(0);
-  await expect(reviews).toBeVisible();
+  await expect(reviews).toHaveAttribute('aria-expanded', 'true');
   await expect(archived).toBeVisible();
   expect((await reviews.boundingBox())!.y).toBeLessThan((await archived.boundingBox())!.y);
-  await reviews.click();
   await expect(list.getByRole('button', { name: 'Review PR 42', exact: true })).toBeVisible();
   await expect(list.locator('.hz-sess', { hasText: 'Review PR 42' }).locator('.ws-status.running')).toBeVisible();
   if (screenshotPath) await page.screenshot({ path: screenshotPath });
@@ -218,8 +215,7 @@ export async function checkReviewSessionSelection(page: Page, screenshotPath?: s
   };
 
   // The hover checkbox sits on a review row as on any other, and the row's own mark steps aside for it.
-  await expect(fold).toHaveAttribute('aria-expanded', 'false');
-  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
   await reviewRow.hover();
   await expect(reviewRow.locator('.hz-sess-pick')).toHaveCSS('opacity', '1');
   await expect(reviewRow.locator('.hz-sess-mark')).toHaveCSS('visibility', 'hidden');

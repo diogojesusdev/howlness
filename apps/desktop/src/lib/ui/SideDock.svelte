@@ -6,20 +6,30 @@
  * whose whole length expands it again. It can still hold several panels stacked top to bottom, so more than one of
  * them shares that width and height.
  */
-import type { Snippet } from 'svelte';
+import { untrack, type Snippet } from 'svelte';
 import { readSize, writeSize } from '../layout';
 import ResizeHandle from '../components/ResizeHandle.svelte';
-import { dock, dockAnyOpen } from './dock.svelte';
+import { DEFAULT_DOCK, dockAnyOpen, provideDockGroup } from './dock.svelte';
 
-let { children }: { children: Snippet } = $props();
+let { group = DEFAULT_DOCK, sizeKey = 'dockWidth', defaultWidth = 400, children }: {
+  /** Names the dock when a second page has one: its panels only decide this dock's width. */
+  group?: string;
+  /** Where the dragged width is remembered. */
+  sizeKey?: string;
+  defaultWidth?: number;
+  children: Snippet;
+} = $props();
 
-let width = $state(readSize('dockWidth', 400, 260, 1000));
-const anyOpen = $derived(dockAnyOpen() && Object.keys(dock.open).length > 0);
+// A dock is one group, stored under one key, for as long as it is on screen.
+const dockName = untrack(() => group);
+provideDockGroup(dockName);
+let width = $state(untrack(() => readSize(sizeKey, defaultWidth, 260, 1000)));
+const anyOpen = $derived(dockAnyOpen(dockName));
 </script>
 
 {#if anyOpen}
   <ResizeHandle class="sd-divider" value={width} min={260} max={1000} invert label="Resize the side panels"
-    onchange={(value) => { width = value; writeSize('dockWidth', value); }} />
+    onchange={(value) => { width = value; writeSize(sizeKey, value); }} />
 {/if}
 <div class="sd" class:sd-open={anyOpen} style={anyOpen ? `width:${width}px` : undefined} role="group" aria-label="Side panels">
   {@render children()}

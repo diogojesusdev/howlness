@@ -18,7 +18,9 @@ import { ribbonLabel } from '../openspec/stageRibbon';
 import { railRepos } from '../openspec/railRepos.svelte';
 import { shortSessionTitle, shortSubject } from '../openspec/repoGroups';
 import { jiraUrl } from '../chips';
-import { groupReviewSessionsByJira } from '../reviewJira';
+import { readSize, writeSize } from '../layout';
+import { groupReviewSessionsByJira, groupReviewSessionsByPull } from '../reviewJira';
+import { plainTitle, reviewStatus } from '../review/model';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -150,6 +152,8 @@ $effect(() => {
 /** Scopes whose archived sessions are showing. */
 let archivedOpen = $state<Record<string, boolean>>({});
 let reviewsOpen = $state<Record<string, boolean>>({});
+/** Open until the user folds it: a review and what was discussed about it are found without looking for them. */
+const reviewsShown = (key: string): boolean => reviewsOpen[key] ?? readSize(`railReviewsFolded.${key}`, 0, 0, 1) === 0;
 /** The scope whose sessions are in multi-select mode, and the ones ticked. */
 let selectingFor = $state<string | null>(null);
 let selected = $state<string[]>([]);
@@ -334,7 +338,7 @@ function startSelecting(scopeId: string) {
   selectingFor = scopeId;
   selected = [];
   setExpanded({ ...expanded, [scopeId]: true });
-  if (reviewsOpen[scopeId] !== true) reviewsOpen = { ...reviewsOpen, [scopeId]: true };
+  if (!reviewsShown(scopeId)) reviewsOpen = { ...reviewsOpen, [scopeId]: true };
 }
 
 function stopSelecting() {
@@ -348,6 +352,7 @@ function stopSelecting() {
  */
 function toggleReviews(key: string, open: boolean) {
   reviewsOpen = { ...reviewsOpen, [key]: open };
+  writeSize(`railReviewsFolded.${key}`, open ? 0 : 1);
   if (open || query.trim()) return;
   const hidden = new Set((reviewsByScope.get(key) ?? []).map((session) => session.id));
   if (hidden.size > 0) setSelected(selected.filter((id) => !hidden.has(id)));
@@ -1094,13 +1099,32 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
         <span class="hz-jira-head"><Icon name="jira" size={10} /><span class="hz-jira-key">{group.key}</span></span>
       {/if}
       <ul class="hz-jira-list">
-        {#each group.sessions as session (session.id)}
+        {@render reviewPulls(scopeId, group.sessions)}
+      </ul>
+    </li>
+  {/each}
+  {@render reviewPulls(scopeId, grouped.ungrouped)}
+{/snippet}
+
+<!-- One line per pull request (its title and what it waits for; a click opens it in PR Reviews), its sessions below. -->
+{#snippet reviewPulls(scopeId: string, sessions: SessionSummary[])}
+  {@const grouped = groupReviewSessionsByPull(sessions, store.reviews)}
+  {#each grouped.pulls as pull (pull.review.id)}
+    {@const status = reviewStatus(pull.review, store.reviewId === pull.review.id ? store.drafts : [])}
+    <li class="hz-pull">
+      <button type="button" class="hz-pull-head" aria-label={`Open ${pull.review.repo} #${pull.review.number} in PR Reviews`}
+        data-tip={`${pull.review.title}\n${pull.review.repo} #${pull.review.number} · ${status.text}\nClick to open its diff and findings in PR Reviews`} onclick={() => store.openReview(pull.review.id)}>
+        <Icon name="git-pull-request" size={11} /><span class="hz-pull-title">#{pull.review.number} {plainTitle(pull.review.title)}</span>
+        <span class={`hz-pull-state ${status.tone}`}>{status.text}</span>
+      </button>
+      <ul class="hz-jira-list">
+        {#each pull.sessions as session (session.id)}
           {@render sessionRow(scopeId, session)}
         {/each}
       </ul>
     </li>
   {/each}
-  {#each grouped.ungrouped as session (session.id)}
+  {#each grouped.other as session (session.id)}
     {@render sessionRow(scopeId, session)}
   {/each}
 {/snippet}
@@ -1533,15 +1557,15 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             {#if reviews.length > 0}
               {@const reviewSummary = railSummaryState(reviews)}
               <li class="hz-sess-archived">
-                <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[scope.id] || !!query.trim()}
-                  onclick={() => toggleReviews(scope.id, !reviewsOpen[scope.id])}>
-                  <Icon name={reviewsOpen[scope.id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
+                <button type="button" class="hz-archived-toggle" aria-expanded={reviewsShown(scope.id) || !!query.trim()}
+                  onclick={() => toggleReviews(scope.id, !reviewsShown(scope.id))}>
+                  <Icon name={reviewsShown(scope.id) || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
                   {#if reviewSummary}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
                   <span class="hz-sess-count">{reviews.length}</span>
                 </button>
               </li>
-              {#if reviewsOpen[scope.id] || query.trim()}
+              {#if reviewsShown(scope.id) || query.trim()}
                 {@render reviewRows(scope.id, reviews)}
               {/if}
             {/if}
@@ -1639,15 +1663,15 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             {#if noWorkspace.reviews.length > 0}
               {@const reviewSummary = railSummaryState(noWorkspace.reviews)}
               <li class="hz-sess-archived">
-                <button type="button" class="hz-archived-toggle" aria-expanded={!!reviewsOpen[id] || !!query.trim()}
-                  onclick={() => toggleReviews(id, !reviewsOpen[id])}>
-                  <Icon name={reviewsOpen[id] || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
+                <button type="button" class="hz-archived-toggle" aria-expanded={reviewsShown(id) || !!query.trim()}
+                  onclick={() => toggleReviews(id, !reviewsShown(id))}>
+                  <Icon name={reviewsShown(id) || query.trim() ? 'chevron-down' : 'chevron-right'} size={11} />
                   <span>PR reviews</span>
                   {#if reviewSummary}<StateMark state={reviewSummary.state} approval={reviewSummary.approval} title={reviewSummary.title} check={false} />{/if}
                   <span class="hz-sess-count">{noWorkspace.reviews.length}</span>
                 </button>
               </li>
-              {#if reviewsOpen[id] || query.trim()}
+              {#if reviewsShown(id) || query.trim()}
                 {@render reviewRows(id, noWorkspace.reviews)}
               {/if}
             {/if}
@@ -1802,6 +1826,18 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-jira-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hz-jira-group { list-style: none; margin: 2px 0 1px; min-width: 0; }
   .hz-jira-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; }
+  /* A pull request in PR reviews: its title, and at the end the one thing it waits for. */
+  .hz-pull { list-style: none; min-width: 0; }
+  .hz-pull-head { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; min-height: 24px; padding: 2px 6px 2px 3px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: .84em; text-align: left; cursor: pointer; }
+  .hz-pull-head:hover { color: var(--text); background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
+  .hz-pull-head > :global(.hl-ico) { flex: none; }
+  .hz-pull-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hz-pull-state { flex: none; }
+  .hz-pull-state.warn { color: var(--warn); }
+  .hz-pull-state.live { color: var(--running); }
+  .hz-pull-state.err { color: var(--error-bright); }
+  .hz-pull-state.ok { color: var(--ok); }
+  .hz-pull > .hz-jira-list { padding-left: 8px; }
   .hz-group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }

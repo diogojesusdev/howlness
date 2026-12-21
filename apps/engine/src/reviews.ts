@@ -13,6 +13,7 @@ import type {
   ReviewCommentDraft,
   ReviewJiraImport,
   ReviewConfiguration,
+  ReviewFile,
   ReviewFocusItem,
   ReviewFreshness,
   ReviewItemFreshness,
@@ -48,7 +49,7 @@ interface ReviewsFile {
 export type ReviewGithub = Pick<typeof github,
   'prView' | 'prDiff' | 'prReviewComments' | 'reviewInlineComments' | 'submitReview' | 'replyToComment' | 'viewerLogin' | 'userName'
   | 'compareCommits' | 'postReviewComment' | 'postIssueComment' | 'listPullRequests'> & Partial<Pick<typeof github,
-  'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'addPendingReply' | 'removePendingComment' | 'submitPendingReview'>>;
+  'fileAtCommit' | 'createPendingReview' | 'pendingReview' | 'updatePendingReview' | 'editPendingComment' | 'addPendingComment' | 'addPendingReply' | 'removePendingComment' | 'submitPendingReview'>>;
 
 /** What the review store needs from the session host. */
 export interface ReviewSessionPort {
@@ -60,6 +61,7 @@ export interface ReviewSessionPort {
     presetId: string;
     reviewId: string;
     skills: string[];
+    quotes?: string[];
     configuration?: ReviewConfiguration;
   }): Promise<string>;
   /** Sends a follow-up prompt to an existing session (resuming an interrupted run). */
@@ -136,7 +138,10 @@ export class ReviewStore {
   #active = new Map<string, { stop: boolean }>();
   /** Set on shutdown: loops let go without writing, so the next start sees the runs as interrupted. */
   #closed = false;
-  #savingDraft = new Set<string>();
+  /** The last queued GitHub write of each review's pending draft: they run one at a time, in order. */
+  #draftWrites = new Map<string, Promise<unknown>>();
+  /** Files read for the lines a diff leaves out, by `<repo>:<sha>:<path>`: a commit never changes. */
+  #files = new Map<string, ReviewFile>();
   /** The review-finding agentic hooks: the ids of findings to drop (features/hooks). */
   #onFindings: ReviewFindingsHook | null;
   /** The Jira key search across the configured GitHub hosts (PR Reviews' Jira PBI add mode). */
@@ -312,6 +317,78 @@ export class ReviewStore {
     return this.#github.prDiff(ref(review));
   }
 
+  /** The whole new version of one changed file, for the lines the diff leaves out. */
+  async file(id: string, filePath: string): Promise<ReviewFile> {
+    const review = this.get(id);
+    if (!filePath || path.isAbsolute(filePath) || filePath.split(/[\\/]/).includes('..')) throw fail('Choose a file of the pull request.');
+    if (!this.#github.fileAtCommit) throw fail('Reading files is not available.', 503);
+    const sha = review.headSha ?? (await this.#github.prView(ref(review))).headRefOid;
+    if (!sha) throw fail('Could not read the head commit of the pull request.', 502);
+    const key = `${review.host}/${review.repo}:${sha}:${filePath}`;
+    const hit = this.#files.get(key);
+    if (hit) return hit;
+    const text = await this.#github.fileAtCommit({ host: review.host, repo: review.repo, path: filePath, sha });
+    const value: ReviewFile = { path: filePath, sha, lines: text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') };
+    if (this.#files.size >= 60) this.#files.delete(this.#files.keys().next().value!);
+    this.#files.set(key, value);
+    return value;
+  }
+
+  /** Marks a file as viewed with the mark of the patch the user saw, or clears it with `null`. */
+  setViewed(id: string, input: { path: string; mark: string | null }): Review {
+    const review = this.get(id);
+    const filePath = String(input.path ?? '');
+    if (!filePath) throw fail('Choose a file of the pull request.');
+    const viewed = { ...(review.viewed ?? {}) };
+    if (input.mark) viewed[filePath] = String(input.mark).slice(0, 80);
+    else delete viewed[filePath];
+    review.viewed = viewed;
+    this.#save();
+    return review;
+  }
+
+  /** Sets a finding aside (it will not be raised with the author), or brings it back. */
+  setDismissed(id: string, input: { runId: string; findingId: string; dismissed: boolean }): Review {
+    const review = this.get(id);
+    const run = this.#run(review, String(input.runId ?? ''));
+    if (!run.findings?.some((finding) => finding.id === input.findingId)) throw fail('There is no such finding', 404);
+    const dismissed = { ...(review.dismissed ?? {}) };
+    const key = `${run.id}:${input.findingId}`;
+    if (input.dismissed) dismissed[key] = { at: now() };
+    else delete dismissed[key];
+    review.dismissed = dismissed;
+    this.#save();
+    return review;
+  }
+
+  /**
+   * Starts a conversation about the pull request with a first question, for one that has no AI review yet: the agent
+   * works in the code at the current head, and the session is listed with the review's own ones.
+   */
+  async chat(id: string, input: { message: string; quotes?: string[]; configuration?: ReviewConfiguration }): Promise<{ sessionId: string }> {
+    const review = this.get(id);
+    const message = String(input.message ?? '').trim();
+    if (!message) throw fail('Write a question first.');
+    const scope = await this.#scopeOf(review);
+    if (!scope) throw fail('scope not found', 404);
+    const pr = await this.#github.prView(ref(review));
+    if (pr?.headRefOid) review.headSha = pr.headRefOid;
+    const cwd = await this.#cwdAt(review, scope, review.headSha);
+    const sessionId = await this.#sessions.start({
+      scope, cwd,
+      title: `Discussion · PR #${review.number}`,
+      prompt: chatPrompt(review, message),
+      presetId: 'code-reviewer',
+      reviewId: review.id,
+      skills: [],
+      ...(input.quotes?.length ? { quotes: input.quotes.map(String).slice(0, 10) } : {}),
+      configuration: input.configuration,
+    });
+    review.chatSessionId = sessionId;
+    this.#save();
+    return { sessionId };
+  }
+
   async comments(id: string) {
     const review = this.get(id);
     return this.#github.prReviewComments(ref(review));
@@ -358,6 +435,18 @@ export class ReviewStore {
       this.#save();
     }
     return scope;
+  }
+
+  /**
+   * Where a session about the pull request works. A folder workspace for this repository is a real checkout too: the
+   * reviewed commit is fetched into its own temp worktree, as for an app-owned clone (a folder on another branch or
+   * with uncommitted edits is left untouched).
+   */
+  async #cwdAt(review: StoredReview, scope: Scope, sha: string | null | undefined): Promise<string> {
+    const checkout = scope.kind === 'folder'
+      ? fs.existsSync(path.join(scope.path, '.git'))
+      : scope.kind === 'repo' && scope.host === review.host && scope.repo === review.repo;
+    return checkout && sha ? this.#codeDirectory(review, scope, sha) : this.#scopes.ensureCwd(scope);
   }
 
   async #codeDirectory(review: StoredReview, scope: Scope, sha: string): Promise<string> {
@@ -492,6 +581,7 @@ export class ReviewStore {
     const run = this.#run(review, runId);
     if (ACTIVE_RUN.has(run.state)) throw fail('Stop the run before discarding it', 409);
     review.runs = review.runs.filter((item) => item.id !== runId);
+    if (review.dismissed) review.dismissed = Object.fromEntries(Object.entries(review.dismissed).filter(([key]) => !key.startsWith(`${runId}:`)));
     fs.rmSync(runDir(review.id, run.id), { recursive: true, force: true });
     this.#save();
   }
@@ -541,21 +631,14 @@ export class ReviewStore {
   async #execute(review: StoredReview, run: ReviewRun, control: { stop: boolean }, resuming: boolean): Promise<void> {
     const scope = await this.#scopeOf(review);
     if (!scope) throw new Error('scope not found');
-    // A folder workspace for this repository is a real checkout too: fetch the reviewed commit into its own temp
-    // worktree, as for an app-owned clone (a folder on another branch or with uncommitted edits is left untouched).
-    const checkout = scope.kind === 'folder'
-      ? fs.existsSync(path.join(scope.path, '.git'))
-      : scope.kind === 'repo' && scope.host === review.host && scope.repo === review.repo;
-    const cwd = checkout && run.headSha
-      ? await this.#codeDirectory(review, scope, run.headSha)
-      : await this.#scopes.ensureCwd(scope);
+    const cwd = await this.#cwdAt(review, scope, run.headSha);
     run.state = 'running';
     this.#save();
     const slots = run.slots ?? (run.slots = slotsFor(run.kind));
     const reviewers = slots.filter((slot) => slot.slot !== 'judge');
 
     await Promise.all(reviewers.map((slot) => this.#runSlot(review, run, slot, scope, cwd, control, resuming,
-      reviewerPrompt(review, run, slotDir(review.id, run.id, slot.slot), slot.slot, run.focus))));
+      reviewerPrompt(review, run, slotDir(review.id, run.id, slot.slot), slot.slot, run.focus, dismissedFindings(review)))));
     if (this.#closed) return;
     if (control.stop) return this.#finish(run, 'stopped');
 
@@ -572,12 +655,14 @@ export class ReviewStore {
       const result = readFindings(slotDir(review.id, run.id, 'judge'));
       run.findings = result.findings;
       run.verdict = result.verdict;
+      run.summary = result.summary;
     } else {
       const only = reviewers[0]!;
       if (only.state !== 'done') return this.#finish(run, 'error', run.error ?? 'The reviewer failed.');
       const result = readFindings(slotDir(review.id, run.id, only.slot));
       run.findings = result.findings;
       run.verdict = result.verdict;
+      run.summary = result.summary;
       if (run.focus) run.resolved = readResolved(slotDir(review.id, run.id, only.slot));
     }
     if (this.#onFindings && run.findings?.length) {
@@ -660,11 +745,25 @@ export class ReviewStore {
     return this.#data.drafts.filter((draft) => draft.reviewId === reviewId);
   }
 
+  /**
+   * Runs one GitHub write of a review's pending draft after the ones before it. The user keeps adding and editing
+   * comments while one is on its way: those are local, and the next save picks them up.
+   */
+  async #draftWrite<T>(reviewId: string, work: () => Promise<T>): Promise<T> {
+    const running = (this.#draftWrites.get(reviewId) ?? Promise.resolve()).then(work);
+    const settled = running.catch(() => undefined);
+    this.#draftWrites.set(reviewId, settled);
+    try {
+      return await running;
+    } finally {
+      if (this.#draftWrites.get(reviewId) === settled) this.#draftWrites.delete(reviewId);
+    }
+  }
+
   addDraft(reviewId: string, draft: {
-    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null;
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; runId?: string | null;
     inReplyTo?: number | null; inReplyToNode?: string | null;
   }): ReviewCommentDraft[] {
-    if (this.#savingDraft.has(reviewId)) throw fail('Wait for the GitHub draft to finish saving.', 409);
     const review = this.get(reviewId);
     const body = String(draft.body ?? '').trim();
     if (!body) throw fail('The comment is empty');
@@ -679,7 +778,9 @@ export class ReviewStore {
       ...(rangeStart(draft.startLine, line) ? { startLine: draft.startLine! } : {}),
       body,
       findingId: draft.findingId ?? null,
-      sha: reviewed ?? review.headSha ?? null,
+      runId: draft.findingId ? draft.runId ?? null : null,
+      // A finding was written on the commit its run read; the user's own comment on the head they are looking at.
+      sha: (draft.findingId ? review.runs.find((run) => run.id === draft.runId)?.headSha ?? reviewed : null) ?? review.headSha ?? reviewed,
       createdAt: now(),
       ...(Number.isInteger(draft.inReplyTo) && draft.inReplyTo! > 0
         ? { inReplyTo: draft.inReplyTo!, inReplyToNode: draft.inReplyToNode ? String(draft.inReplyToNode) : null }
@@ -690,23 +791,21 @@ export class ReviewStore {
     return this.drafts(reviewId);
   }
 
-  async removeDraft(reviewId: string, draftId: string): Promise<ReviewCommentDraft[]> {
-    if (this.#savingDraft.has(reviewId)) throw fail('Wait for the GitHub draft to finish saving.', 409);
+  removeDraft(reviewId: string, draftId: string): Promise<ReviewCommentDraft[]> {
+    return this.#draftWrite(reviewId, () => this.#removeDraft(reviewId, draftId));
+  }
+
+  async #removeDraft(reviewId: string, draftId: string): Promise<ReviewCommentDraft[]> {
     const draft = this.drafts(reviewId).find((item) => item.id === draftId);
     if (draft?.ghId) {
       const review = this.get(reviewId);
       if (!review.pendingReview || !this.#github.pendingReview || !this.#github.removePendingComment) throw fail('This comment is saved on GitHub. Remove it there.', 409);
-      this.#savingDraft.add(reviewId);
-      try {
-        const pending = await this.#github.pendingReview(ref(review), review.pendingReview.id);
-        if (!pending || pending.state !== 'PENDING') throw fail('The review is no longer pending. Keep its published comments.', 409);
-        const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: pending.id });
-        const remote = comments.find((comment) => comment.id === draft.ghId);
-        if (!remote || remote.body !== draft.ghBody) throw fail('This comment changed on GitHub. Keep that edit and remove it there.', 409);
-        await this.#github.removePendingComment(ref(review), draft.ghId);
-      } finally {
-        this.#savingDraft.delete(reviewId);
-      }
+      const pending = await this.#github.pendingReview(ref(review), review.pendingReview.id);
+      if (!pending || pending.state !== 'PENDING') throw fail('The review is no longer pending. Keep its published comments.', 409);
+      const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: pending.id });
+      const remote = comments.find((comment) => comment.id === draft.ghId);
+      if (!remote || remote.body !== draft.ghBody) throw fail('This comment changed on GitHub. Keep that edit and remove it there.', 409);
+      await this.#github.removePendingComment(ref(review), draft.ghId);
     }
     this.#data.drafts = this.#data.drafts.filter((draft) => !(draft.reviewId === reviewId && draft.id === draftId));
     this.#save();
@@ -714,7 +813,6 @@ export class ReviewStore {
   }
 
   updateDraft(reviewId: string, draftId: string, body: string): ReviewCommentDraft[] {
-    if (this.#savingDraft.has(reviewId)) throw fail('Wait for the GitHub draft to finish saving.', 409);
     const draft = this.drafts(reviewId).find((item) => item.id === draftId);
     if (!draft) throw fail('Draft not found', 404);
     if (typeof body !== 'string' || !body.trim()) throw fail('The comment is empty');
@@ -724,117 +822,119 @@ export class ReviewStore {
   }
 
   /** Saves only a pending review. Each successful remote write is persisted before the next. */
-  async saveDraft(reviewId: string, body: string, force = false): Promise<NonNullable<Review['pendingReview']>> {
-    if (this.#savingDraft.has(reviewId)) throw fail('This draft is already being saved.', 409);
-    this.#savingDraft.add(reviewId);
-    try {
-      const review = this.get(reviewId);
-      const text = String(body ?? '').trim();
-      const drafts = this.drafts(reviewId);
-      if (!drafts.length && !text && !review.pendingReview) throw fail('Write a summary or add a comment first.');
-      const check = await this.headCheck(reviewId);
-      if (check.stale && !force) throw fail('The PR has new commits. Read the current diff before saving these comments.', 409);
-      const files = await this.diff(reviewId);
-      const lines = new Map(files.map((file) => [file.path, commentableLines(file.patch)]));
-      // Replies attach to their thread wherever its line is now, so they are neither new threads nor summary text.
-      const replies = drafts.filter((draft) => draft.inReplyTo);
-      const inline = drafts.filter((draft) => !draft.inReplyTo && isCommentable(lines.get(draft.path), draft));
-      const general = drafts.filter((draft) => !draft.inReplyTo && !inline.includes(draft));
-      if (replies.some((draft) => !draft.inReplyToNode)) throw fail('A reply is missing its thread. Refresh the conversation, then draft it again.', 409);
-      const summary = [text, ...general.map((draft) => `**${draft.path}:${draft.line}**\n\n${draft.body}`)].filter(Boolean).join('\n\n---\n\n');
-      const create = this.#github.createPendingReview;
-      const read = this.#github.pendingReview;
-      const update = this.#github.updatePendingReview;
-      const edit = this.#github.editPendingComment;
-      const add = this.#github.addPendingComment;
-      const addReply = this.#github.addPendingReply;
-      if (!create || !read || !update || !edit || !add) throw fail('Pending GitHub reviews are not available.', 503);
-      if (replies.length && !addReply) throw fail('Replies cannot be saved in a pending review here. Post them now instead.', 503);
-      const saveReplies = async (nodeId: string, existing: github.GhReviewComment[]) => {
-        for (const draft of replies) {
-          if (draft.ghId) continue;
-          const found = existing.find((comment) => comment.in_reply_to_id === draft.inReplyTo && comment.body === draft.body && !drafts.some((item) => item.ghId === comment.id));
-          draft.ghId = found?.id ?? await addReply!(ref(review), nodeId, draft.inReplyToNode!, draft.body);
-          draft.ghBody = draft.body;
-          this.#save();
-        }
-      };
-      if (!review.pendingReview) {
-        const result = await create(ref(review), { body: summary, commitId: check.headSha, comments: inline });
-        review.pendingReview = { id: result.id, nodeId: result.node_id, url: result.html_url, body: summary, summary: text };
-        this.#save();
-        const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: result.id });
-        const used = new Set<number>();
-        for (const draft of inline) {
-          const match = comments.find((comment) => !used.has(comment.id) && comment.path === draft.path && comment.body === draft.body && commentLineInDiff(comment, files.find((file) => file.path === draft.path)?.patch ?? '') === draft.line);
-          if (!match) throw fail('GitHub saved the review but its comments could not be matched. Open the draft on GitHub before retrying.', 409);
-          used.add(match.id);
-          draft.ghId = match.id;
-          draft.ghBody = draft.body;
-          this.#save();
-        }
-        await saveReplies(result.node_id, comments);
-        return review.pendingReview;
-      }
-      const pending = review.pendingReview;
-      const remote = await read(ref(review), pending.id);
-      if (!remote || remote.state !== 'PENDING') {
-        review.pendingReview = null;
-        this.#data.drafts = this.#data.drafts.filter((draft) =>
-          draft.reviewId !== reviewId || !remote || !draft.ghId || draft.body !== draft.ghBody);
-        for (const draft of this.drafts(reviewId)) {
-          delete draft.ghId;
-          delete draft.ghBody;
-        }
-        this.#save();
-        throw fail(remote
-          ? 'This review was submitted on GitHub. Published drafts were removed; unsaved edits are kept locally. Refresh before saving a new review.'
-          : 'This review was discarded on GitHub. Your local drafts are kept. Refresh and save again to create a new pending review.', 409);
-      }
-      if (general.some((draft) => draft.ghId)) throw fail('A saved inline comment is no longer in the current diff. Remove it and draft it again to avoid posting it twice.', 409);
-      if ((remote.body ?? '') !== pending.body) throw fail('The draft summary changed on GitHub. Keep that edit and finish the review there.', 409);
-      const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: pending.id });
-      for (const draft of replies.filter((item) => item.ghId)) {
-        const remoteComment = comments.find((comment) => comment.id === draft.ghId);
-        if (!remoteComment || remoteComment.body !== draft.ghBody) throw fail('A saved reply changed on GitHub. Finish that draft there to preserve your edits.', 409);
-        if (draft.body !== draft.ghBody) {
-          await edit(ref(review), draft.ghId!, draft.body);
-          draft.ghBody = draft.body;
-          this.#save();
-        }
-      }
-      await saveReplies(pending.nodeId, comments);
-      for (const draft of inline) {
-        if (!draft.ghId) {
-          // Recover a write whose response was lost, rather than duplicating it.
-          const existing = comments.find((comment) => comment.path === draft.path && comment.body === draft.body && commentLineInDiff(comment, files.find((file) => file.path === draft.path)?.patch ?? '') === draft.line && !drafts.some((item) => item.ghId === comment.id));
-          draft.ghId = existing?.id ?? await add(ref(review), pending.nodeId, draft);
-          draft.ghBody = draft.body;
-          this.#save();
-        } else {
-          const remoteComment = comments.find((comment) => comment.id === draft.ghId);
-          if (!remoteComment || remoteComment.body !== draft.ghBody) throw fail('A saved comment changed on GitHub. Finish that draft there to preserve your edits.', 409);
-          if (draft.body !== draft.ghBody) {
-            await edit(ref(review), draft.ghId, draft.body);
-            draft.ghBody = draft.body;
-            this.#save();
-          }
-        }
-      }
-      if (summary !== pending.body) {
-        await update(ref(review), pending.id, summary);
-        pending.body = summary;
-        this.#save();
-      }
-      pending.summary = text;
-      this.#save();
-      return pending;
-    } finally {
-      this.#savingDraft.delete(reviewId);
-    }
+  saveDraft(reviewId: string, body: string, force = false): Promise<NonNullable<Review['pendingReview']>> {
+    return this.#draftWrite(reviewId, () => this.#saveDraft(reviewId, body, force));
   }
 
-  /** Reads the pull request's head now and says which drafts were written on an older one. */
+  async #saveDraft(reviewId: string, body: string, force: boolean): Promise<NonNullable<Review['pendingReview']>> {
+    const review = this.get(reviewId);
+    const text = String(body ?? '').trim();
+    // What this save sends: a comment edited meanwhile keeps its newer text, which the next save picks up.
+    const drafts = this.drafts(reviewId).map((live) => ({ ...live, live }));
+    const saved = (draft: (typeof drafts)[number], ghId: number) => {
+      draft.ghId = draft.live.ghId = ghId;
+      draft.ghBody = draft.live.ghBody = draft.body;
+      this.#save();
+    };
+    if (!drafts.length && !text && !review.pendingReview) throw fail('Write a summary or add a comment first.');
+    const check = await this.headCheck(reviewId);
+    if (check.stale && !force) throw fail('The PR has new commits. Read the current diff before saving these comments.', 409);
+    const files = await this.diff(reviewId);
+    const lines = new Map(files.map((file) => [file.path, commentableLines(file.patch)]));
+    // Replies attach to their thread wherever its line is now, so they are neither new threads nor summary text.
+    const replies = drafts.filter((draft) => draft.inReplyTo);
+    const inline = drafts.filter((draft) => !draft.inReplyTo && isCommentable(lines.get(draft.path), draft));
+    const general = drafts.filter((draft) => !draft.inReplyTo && !inline.includes(draft));
+    if (replies.some((draft) => !draft.inReplyToNode)) throw fail('A reply is missing its thread. Refresh the conversation, then draft it again.', 409);
+    const summary = [text, ...general.map((draft) => `**${draft.path}:${draft.line}**\n\n${draft.body}`)].filter(Boolean).join('\n\n---\n\n');
+    const create = this.#github.createPendingReview;
+    const read = this.#github.pendingReview;
+    const update = this.#github.updatePendingReview;
+    const edit = this.#github.editPendingComment;
+    const add = this.#github.addPendingComment;
+    const addReply = this.#github.addPendingReply;
+    if (!create || !read || !update || !edit || !add) throw fail('Pending GitHub reviews are not available.', 503);
+    if (replies.length && !addReply) throw fail('Replies cannot be saved in a pending review here. Post them now instead.', 503);
+    const saveReplies = async (nodeId: string, existing: github.GhReviewComment[]) => {
+      for (const draft of replies) {
+        if (draft.ghId) continue;
+        const found = existing.find((comment) => comment.in_reply_to_id === draft.inReplyTo && comment.body === draft.body && !drafts.some((item) => item.ghId === comment.id));
+        saved(draft, found?.id ?? await addReply!(ref(review), nodeId, draft.inReplyToNode!, draft.body));
+      }
+    };
+    if (!review.pendingReview) {
+      const result = await create(ref(review), { body: summary, commitId: check.headSha, comments: inline.map(({ live: _live, ...draft }) => draft) });
+      review.pendingReview = { id: result.id, nodeId: result.node_id, url: result.html_url, body: summary, summary: text };
+      this.#save();
+      const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: result.id });
+      const used = new Set<number>();
+      for (const draft of inline) {
+        const match = comments.find((comment) => !used.has(comment.id) && comment.path === draft.path && comment.body === draft.body && commentLineInDiff(comment, files.find((file) => file.path === draft.path)?.patch ?? '') === draft.line);
+        if (!match) throw fail('GitHub saved the review but its comments could not be matched. Open the draft on GitHub before retrying.', 409);
+        used.add(match.id);
+        saved(draft, match.id);
+      }
+      await saveReplies(result.node_id, comments);
+      return review.pendingReview;
+    }
+    const pending = review.pendingReview;
+    const remote = await read(ref(review), pending.id);
+    if (!remote || remote.state !== 'PENDING') {
+      review.pendingReview = null;
+      this.#data.drafts = this.#data.drafts.filter((draft) =>
+        draft.reviewId !== reviewId || !remote || !draft.ghId || draft.body !== draft.ghBody);
+      for (const draft of this.drafts(reviewId)) {
+        delete draft.ghId;
+        delete draft.ghBody;
+      }
+      this.#save();
+      throw fail(remote
+        ? 'This review was submitted on GitHub. Published drafts were removed; unsaved edits are kept locally. Refresh before saving a new review.'
+        : 'This review was discarded on GitHub. Your local drafts are kept. Refresh and save again to create a new pending review.', 409);
+    }
+    if (general.some((draft) => draft.ghId)) throw fail('A saved inline comment is no longer in the current diff. Remove it and draft it again to avoid posting it twice.', 409);
+    if ((remote.body ?? '') !== pending.body) throw fail('The draft summary changed on GitHub. Keep that edit and finish the review there.', 409);
+    const comments = await this.#github.reviewInlineComments({ ...ref(review), reviewId: pending.id });
+    for (const draft of replies.filter((item) => item.ghId)) {
+      const remoteComment = comments.find((comment) => comment.id === draft.ghId);
+      if (!remoteComment || remoteComment.body !== draft.ghBody) throw fail('A saved reply changed on GitHub. Finish that draft there to preserve your edits.', 409);
+      if (draft.body !== draft.ghBody) {
+        await edit(ref(review), draft.ghId!, draft.body);
+        saved(draft, draft.ghId!);
+      }
+    }
+    await saveReplies(pending.nodeId, comments);
+    for (const draft of inline) {
+      if (!draft.ghId) {
+        // Recover a write whose response was lost, rather than duplicating it.
+        const existing = comments.find((comment) => comment.path === draft.path && comment.body === draft.body && commentLineInDiff(comment, files.find((file) => file.path === draft.path)?.patch ?? '') === draft.line && !drafts.some((item) => item.ghId === comment.id));
+        const { live: _live, ...comment } = draft;
+        saved(draft, existing?.id ?? await add(ref(review), pending.nodeId, comment));
+      } else {
+        const remoteComment = comments.find((comment) => comment.id === draft.ghId);
+        if (!remoteComment || remoteComment.body !== draft.ghBody) throw fail('A saved comment changed on GitHub. Finish that draft there to preserve your edits.', 409);
+        if (draft.body !== draft.ghBody) {
+          await edit(ref(review), draft.ghId, draft.body);
+          saved(draft, draft.ghId);
+        }
+      }
+    }
+    // GitHub refuses to give a body to a pending review that has none, or to empty one. The text is kept here until the
+    // review is submitted, which sends it whole.
+    if (summary !== pending.body && summary && pending.body) {
+      await update(ref(review), pending.id, summary);
+      pending.body = summary;
+      this.#save();
+    }
+    pending.summary = text;
+    this.#save();
+    return pending;
+  }
+
+  /**
+   * Reads the pull request's head now and says which drafts a push may have moved: written on an older commit, on a
+   * file that changed since. A comment on a file no later commit touched still points at the same line.
+   */
   async headCheck(reviewId: string): Promise<{ headSha: string | null; stale: number; from: string | null; reviewedSha: string | null }> {
     const review = this.get(reviewId);
     const pr = await this.#github.prView(ref(review));
@@ -846,7 +946,12 @@ export class ReviewStore {
     if (pr.title) review.title = pr.title;
     if (pr.headRefName) review.headRef = pr.headRefName;
     if (prChanged) this.#save();
-    const stale = this.drafts(reviewId).filter((draft) => draft.sha && head && draft.sha !== head);
+    const older = this.drafts(reviewId).filter((draft) => draft.sha && head && draft.sha !== head);
+    const stale: ReviewCommentDraft[] = [];
+    for (const draft of older) {
+      const files = await this.#compare(review, draft.sha!, head!).catch(() => null);
+      if (!files || itemFreshness(files, draft.path, draft.line, draft.startLine ?? null) !== 'current') stale.push(draft);
+    }
     const reviewedSha = review.runs.find((run) => run.state === 'done')?.headSha ?? null;
     return { headSha: head, stale: stale.length, from: stale[0]?.sha ?? null, reviewedSha };
   }
@@ -856,7 +961,11 @@ export class ReviewStore {
    * inline comments, so they go into the review text. When the head moved since
    * a draft was written, it refuses unless `force` is set (the UI confirms first).
    */
-  async submit(reviewId: string, input: { event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body?: string; force?: boolean }): Promise<{ url?: string; inline: number; inReviewText: number }> {
+  submit(reviewId: string, input: { event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body?: string; force?: boolean }): Promise<{ url?: string; inline: number; inReviewText: number }> {
+    return this.#draftWrite(reviewId, () => this.#submit(reviewId, input));
+  }
+
+  async #submit(reviewId: string, input: { event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body?: string; force?: boolean }): Promise<{ url?: string; inline: number; inReviewText: number }> {
     const review = this.get(reviewId);
     if (!['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(input.event)) throw fail('The event must be COMMENT, APPROVE or REQUEST_CHANGES');
     const drafts = this.drafts(reviewId);
@@ -877,7 +986,7 @@ export class ReviewStore {
     const generalText = general.map((draft) => `${draft.path ? `**${draft.path}:${draft.line}**\n\n` : ''}${draft.body}`);
     const reviewBody = [text, ...generalText].filter(Boolean).join('\n\n---\n\n') || (input.event === 'REQUEST_CHANGES' ? 'Changes requested.' : '');
     // A reply can only be published through a pending review, so drafts with replies always go through one.
-    const pending = review.pendingReview || hasReplies ? await this.saveDraft(reviewId, text, input.force) : null;
+    const pending = review.pendingReview || hasReplies ? await this.#saveDraft(reviewId, text, !!input.force) : null;
     const result = pending && this.#github.submitPendingReview
       ? await this.#github.submitPendingReview(ref(review), pending.id, input.event, reviewBody)
       : await this.#github.submitReview({
@@ -900,14 +1009,14 @@ export class ReviewStore {
       const match = stored.find((item) => !used.has(item.id) && item.path === draft.path && item.body === draft.body);
       if (match) used.add(match.id);
       review.posted.push({
-        id: draft.id, path: draft.path, line: draft.line, startLine: draft.startLine ?? null, body: draft.body, findingId: draft.findingId ?? null,
+        id: draft.id, path: draft.path, line: draft.line, startLine: draft.startLine ?? null, body: draft.body, findingId: draft.findingId ?? null, runId: draft.runId ?? null,
         sha: head, postedAt: at, ghReviewId: result.id ?? null, ghId: match?.id ?? null,
         url: match?.html_url ?? result.html_url ?? null, addressed: null,
       });
     }
     for (const draft of general) {
       review.posted.push({
-        id: draft.id, path: draft.path, line: draft.line, body: draft.body, findingId: draft.findingId ?? null,
+        id: draft.id, path: draft.path, line: draft.line, body: draft.body, findingId: draft.findingId ?? null, runId: draft.runId ?? null,
         sha: head, postedAt: at, ghReviewId: result.id ?? null, ghId: null, url: result.html_url ?? null,
         inReviewText: true, addressed: null,
       });
@@ -918,7 +1027,9 @@ export class ReviewStore {
       url: result.html_url ?? null, body: reviewBody.slice(0, 500),
     });
     review.submissions = review.submissions.slice(0, MAX_SUBMISSIONS);
-    this.#data.drafts = this.#data.drafts.filter((draft) => draft.reviewId !== reviewId);
+    // Only what was sent: a comment written while the review was on its way stays a draft.
+    const sent = new Set(drafts.map((draft) => draft.id));
+    this.#data.drafts = this.#data.drafts.filter((draft) => !sent.has(draft.id));
     this.#save();
     return { url: result.html_url, inline: inline.length, inReviewText: general.length };
   }
@@ -930,7 +1041,7 @@ export class ReviewStore {
    * comment was written it refuses unless `force` is set (the UI confirms first).
    */
   async postComment(reviewId: string, input: {
-    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; draftId?: string | null; force?: boolean;
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; runId?: string | null; draftId?: string | null; force?: boolean;
   }): Promise<PostedReviewComment> {
     const review = this.get(reviewId);
     const body = String(input.body ?? '').trim();
@@ -943,12 +1054,13 @@ export class ReviewStore {
     if (input.draftId && !draft) throw fail('There is no such draft', 404);
     if (draft?.ghId) throw fail('This comment is part of your pending GitHub review. Submit that review, rather than posting the comment twice.', 409);
     const findingId = input.findingId ?? draft?.findingId ?? null;
-    if (findingId && review.posted.some((item) => item.findingId === findingId && item.path === filePath && item.line === (line || null))) {
+    const runId = findingId ? input.runId ?? draft?.runId ?? null : null;
+    if (findingId && review.posted.some((item) => item.findingId === findingId && item.path === filePath && item.line === (line || null) && (!item.runId || !runId || item.runId === runId))) {
       throw fail('This finding was already posted from here.', 409);
     }
     // Which commit the text was written for: the draft's, else the run the finding came from.
     const writtenOn = draft?.sha
-      ?? (findingId ? review.runs.find((run) => run.state === 'done' && run.findings?.some((f) => f.id === findingId))?.headSha : null)
+      ?? (findingId ? review.runs.find((run) => run.state === 'done' && (!runId || run.id === runId) && run.findings?.some((f) => f.id === findingId))?.headSha : null)
       ?? null;
     const head = (await this.headCheck(reviewId)).headSha;
     if (!head) throw fail('Could not read the head commit of the pull request.', 502);
@@ -971,7 +1083,7 @@ export class ReviewStore {
       url = result?.html_url ?? null;
     }
     const posted: PostedReviewComment = {
-      id: draft?.id ?? shortId('dr'), path: filePath, line: line || null, startLine, body, findingId, sha: head, postedAt: at,
+      id: draft?.id ?? shortId('dr'), path: filePath, line: line || null, startLine, body, findingId, runId, sha: head, postedAt: at,
       ghReviewId: null, ghId, url: url ?? review.url, ...(inline ? {} : { inReviewText: true }), addressed: null,
     };
     review.posted.push(posted);
@@ -1400,11 +1512,12 @@ const MARKDOWN_RULES = 'Write "problem", "fix", "label" and review.md as clean G
   + 'put identifiers, method calls, annotations, config keys, file paths and short code in `inline code` (for example `getRows`, `@CacheResult`, `quarkus.rest-client.read-timeout=60000`, `src/main/App.java`); '
   + 'put code of more than one line in a fenced block with a language tag; use short paragraphs or bullets, not one dense block of text; use **bold** sparingly, for the key point only. '
   + '"problem" and "fix" are also joined into the comment the user may post to GitHub, so keep them natural prose to the author that renders correctly there. '
+  + 'The author reads it as a comment on one line, so be brief: "problem" says in two or three short sentences what goes wrong and when, "fix" in one or two what to do instead. Leave how you verified it, long evidence and alternatives to review.md and "related". '
   + 'The app adds the \`\`\`suggestion block itself from "suggestion" (raw replacement code): never write a fence or a suggestion block inside "suggestion", and use a suggestion block in prose only if it is a literal replacement of the commented lines.';
 
 const FINDINGS_SHAPE = '{ "version": 1, "headSha": "<the head commit you reviewed>", "verdict": "APPROVE" | "APPROVE_WITH_CHANGES" | "REVISE", '
-  + '"summary": "<one or two sentences>", "findings": [ { "id": "B1", "severity": "blocker" | "major" | "minor" | "nit" | "info", '
-  + '"file": "<path as in the diff>", "startLine": 10, "line": 12, "problem": "what is wrong and why it matters (Markdown)", "fix": "what to do, in words (Markdown)", '
+  + '"summary": "<one or two sentences: what the change does and whether it is safe to merge>", "findings": [ { "id": "B1", "severity": "blocker" | "major" | "minor" | "nit" | "info", '
+  + '"file": "<path as in the diff>", "startLine": 10, "line": 12, "title": "<the problem in at most ten words, plain text, no trailing period>", "problem": "what is wrong and why it matters (Markdown)", "fix": "what to do, in words (Markdown)", '
   + '"suggestion": "the exact replacement for lines startLine..line (or just line) of the new file, as it should read after the fix", '
   + '"related": [ { "file": "<path>", "startLine": 40, "endLine": 52, "label": "why this code matters here", "code": "the code, copied from the repository" } ] } ] }. '
   + 'Every finding that has a concrete code fix carries a "suggestion": the exact text that replaces those lines, without markdown fences or line numbers, with the indentation of the file. '
@@ -1416,7 +1529,7 @@ const PRINT_FULL_REVIEW = 'reply with the COMPLETE text of review.md exactly as 
   + '(the verdict, every finding with its location, evidence, impact and fix, and the resolved or not-verified notes), '
   + 'not a summary: the user reads your reply in the chat.';
 
-export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[]): string {
+export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[], dismissed: string[] = []): string {
   const second = slot === 'a' || slot === 'b'
     ? 'You are one of two reviewers who review this pull request independently and in parallel: do your own complete review and do not look for the other reviewer\'s files.\n\n'
     : '';
@@ -1428,13 +1541,33 @@ export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, 
   return `Review pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + 'Follow the pr-review skill (PR mode). '
-    + `${REVIEW_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : ''}`
+    + `${REVIEW_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : dismissedSection(dismissed)}`
     + `Write your results only in ${outDir}:\n`
     + `1. review.md: the Markdown review in the pr-review template, ending with a line \`VERDICT: <verdict>\`. Create it early and keep it up to date.\n`
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
     + 'A finding that points at code uses a line of the new version of the file, inside the diff when possible (only those lines can get an inline comment).\n'
     + `${MARKDOWN_RULES}\n`
     + `Only report findings you are confident about; a wrong finding is worse than a missing one. ${delivery}`;
+}
+
+/** Findings of earlier runs the user set aside, newest run first. */
+function dismissedFindings(review: Review): string[] {
+  return review.runs.flatMap((run) => (run.findings ?? [])
+    .filter((finding) => review.dismissed?.[`${run.id}:${finding.id}`])
+    .map((finding) => `${finding.file}${finding.line ? `:${finding.line}` : ''}: ${finding.problem.replace(/\s+/g, ' ').slice(0, 300)}`)).slice(0, 20);
+}
+
+function dismissedSection(dismissed: string[]): string {
+  if (!dismissed.length) return '';
+  return 'The user already read these findings of an earlier review and decided not to raise them. Do not report them again unless the code they are about changed in a way that makes them worse:\n'
+    + `${dismissed.map((item) => `- ${item}`).join('\n')}\n\n`;
+}
+
+/** The first message of a conversation about a pull request that has no AI review: what it is about, then the question. */
+export function chatPrompt(review: Review, message: string): string {
+  return `${message}\n\n---\nThis is about pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}" (${review.url}), head commit ${review.headSha ?? 'unknown'}, which is checked out in the working folder. `
+    + `The user is reviewing it: help them understand and judge it. Read it with \`gh pr view ${review.number} --repo ${review.host}/${review.repo}\` and \`gh pr diff ${review.number} --repo ${review.host}/${review.repo}\`. `
+    + 'Do not change files, push, or post to GitHub. Answer briefly, and name code as file:line.';
 }
 
 /** What a targeted re-review is asked to do instead of reviewing the whole pull request. */
@@ -1499,12 +1632,12 @@ function findingsOutputError(dir: string): string | null {
   return null;
 }
 
-export function readFindings(dir: string): { findings: Finding[]; verdict: string | null } {
-  let raw: { findings?: Array<Partial<Finding> & { file?: string; problem?: string; title?: string }>; verdict?: unknown } = {};
+export function readFindings(dir: string): { findings: Finding[]; verdict: string | null; summary: string | null } {
+  let raw: { findings?: Array<Partial<Finding> & { file?: string; problem?: string; title?: string }>; verdict?: unknown; summary?: unknown } = {};
   try {
     raw = JSON.parse(fs.readFileSync(path.join(dir, 'findings.json'), 'utf8'));
   } catch {
-    return { findings: [], verdict: verdictFromMarkdown(dir) };
+    return { findings: [], verdict: verdictFromMarkdown(dir), summary: null };
   }
   const list = Array.isArray(raw.findings) ? raw.findings : [];
   const findings = list
@@ -1517,6 +1650,7 @@ export function readFindings(dir: string): { findings: Finding[]; verdict: strin
       file: String(item.file ?? ''),
       line: typeof item.line === 'number' && Number.isInteger(item.line) && item.line > 0 ? item.line : null,
       ...(rangeStart(item.startLine, typeof item.line === 'number' ? item.line : 0) ? { startLine: item.startLine as number } : {}),
+      ...(item.title && item.problem ? { title: String(item.title).replace(/\s+/g, ' ').trim().slice(0, 140) } : {}),
       problem: String(item.problem ?? item.title ?? ''),
       fix: item.fix ? String(item.fix) : undefined,
       // `code` is the older name of the suggested replacement.
@@ -1525,7 +1659,8 @@ export function readFindings(dir: string): { findings: Finding[]; verdict: strin
       reviewers: Array.isArray(item.reviewers) ? item.reviewers.map(String) : undefined,
     }));
   const verdict = typeof raw.verdict === 'string' && raw.verdict.trim() ? raw.verdict.trim() : verdictFromMarkdown(dir);
-  return { findings, verdict };
+  const summary = typeof raw.summary === 'string' && raw.summary.trim() ? raw.summary.trim().slice(0, 1500) : null;
+  return { findings, verdict, summary };
 }
 
 /** Code blocks shown with a finding; anything that is not a file and some code is dropped. */

@@ -546,7 +546,9 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     {#if tab === 'sessions'}
       <div class="hz-sessions-row">
       <div class="ws-main hz-chat-pane">
-        {#if store.draft}
+        {#if store.reviewChat}
+          <!-- That session is open beside its pull request in PR Reviews: one chat at a time. -->
+        {:else if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
           {#if scope?.openspec}<ChatView head={openspecHead} />{:else}<ChatView />{/if}

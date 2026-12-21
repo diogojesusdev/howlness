@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { groupReviewSessionsByJira, groupReviewsByJira, jiraKeysFromText, reviewAllJiraKeys, reviewJiraKeys, reviewJiraLinks } from './reviewJira';
+import { groupReviewSessionsByJira, groupReviewSessionsByPull, groupReviewsByJira, jiraKeysFromText, reviewAllJiraKeys, reviewJiraKeys, reviewJiraLinks } from './reviewJira';
 
 describe('Jira keys on a pull review', () => {
   it('reads distinct keys from the PR title and head branch, upper-cased and in order', () => {
@@ -31,11 +31,11 @@ describe('Jira keys on a pull review', () => {
 
   it('renders the link buttons in both review headers from that list', () => {
     const chat = readFileSync(new URL('./components/ChatView.svelte', import.meta.url), 'utf8');
-    const reviews = readFileSync(new URL('./components/ReviewsPage.svelte', import.meta.url), 'utf8');
+    const reviews = readFileSync(new URL('./components/review/ReviewHeader.svelte', import.meta.url), 'utf8');
     expect(chat).toContain('reviewJiraLinks(');
     expect(chat).toMatch(/\{#each reviewJira as link[\s\S]*?IconButton quiet icon="jira"/);
     expect(reviews).toContain('reviewJiraLinks(');
-    expect(reviews).toMatch(/\{#each selectedJira as link[\s\S]*?IconButton icon="jira"/);
+    expect(reviews).toMatch(/\{#each jira as link[\s\S]*?IconButton bare size="sm" icon="jira"/);
   });
 });
 
@@ -90,12 +90,21 @@ describe('grouping PR reviews and their rail sessions by Jira key', () => {
     expect(ungrouped.map((item) => item.id)).toEqual(['s3', 's4', 's5', 's6']);
   });
 
+  it('puts review sessions under their pull request, and keeps the ones whose pull request is gone', () => {
+    const { pulls, other } = groupReviewSessionsByPull(
+      [{ id: 's1', reviewId: 'a' }, { id: 's2', reviewId: 'gone' }, { id: 's3', reviewId: 'b' }, { id: 's4', reviewId: 'a' }, { id: 's5' }],
+      [review('b', 'Second'), review('a', 'First')],
+    );
+    expect(pulls.map((pull) => [pull.review.id, pull.sessions.map((session) => session.id)])).toEqual([['a', ['s1', 's4']], ['b', ['s3']]]);
+    expect(other.map((session) => session.id)).toEqual(['s2', 's5']);
+  });
+
   it('is what both lists render from', () => {
-    const page = readFileSync(new URL('./components/ReviewsPage.svelte', import.meta.url), 'utf8');
+    const page = readFileSync(new URL('./components/review/ReviewInbox.svelte', import.meta.url), 'utf8');
     const rail = readFileSync(new URL('./components/ScopeRail.svelte', import.meta.url), 'utf8');
     expect(page).toContain('groupReviewsByJira(');
-    expect(page).toMatch(/hl-jira-group[\s\S]*?group\.key[\s\S]*?reviewCard\(review\)/);
+    expect(page).toMatch(/groups\.groups as group[\s\S]*?group\.key[\s\S]*?row\(review\)/);
     expect(rail).toContain('groupReviewSessionsByJira(');
-    expect(rail).toMatch(/hz-jira-group[\s\S]*?group\.key[\s\S]*?sessionRow\(scopeId, session\)/);
+    expect(rail).toMatch(/hz-jira-group[\s\S]*?group\.key[\s\S]*?reviewPulls\(/);
   });
 });

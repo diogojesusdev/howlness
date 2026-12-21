@@ -65,7 +65,7 @@
     "zIndex": 1
   },
   "lib/components/FileSnippet.svelte": {
-    "fontSize": 3
+    "fontSize": 2
   },
   "lib/components/FindBar.svelte": {
     "zIndex": 1
@@ -165,11 +165,6 @@
   },
   "lib/components/ResourceTabs.svelte": {
     "fontSize": 2
-  },
-  "lib/components/ReviewsPage.svelte": {
-    "colour": 3,
-    "fontSize": 19,
-    "zIndex": 3
   },
   "lib/components/RewindDialog.svelte": {
     "fontSize": 1
@@ -286,7 +281,7 @@
     "zIndex": 1
   },
   "lib/openspec/parity-env.css": {
-    "fontSize": 18
+    "fontSize": 16
   },
   "lib/openspec/parity.css": {
     "fontSize": 9
@@ -304,16 +299,16 @@
   },
   "lib/theme/overrides.css": {
     "colour": 18,
-    "fontSize": 61,
+    "fontSize": 59,
     "zIndex": 4
   },
   "lib/theme/reviews.css": {
-    "fontSize": 32,
-    "zIndex": 2
+    "fontSize": 20,
+    "zIndex": 1
   },
   "lib/theme/workspace.css": {
     "colour": 78,
-    "fontSize": 270,
+    "fontSize": 269,
     "zIndex": 16
   },
   "lib/ui/CollapseToggle.svelte": {

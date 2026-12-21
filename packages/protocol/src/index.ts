@@ -3281,6 +3281,39 @@ export interface Review {
   threadStatus?: Record<string, AddressedVerdict>;
   /** A pending GitHub review created by this app, never a submitted review. */
   pendingReview?: { id: number; nodeId: string; url: string; body: string; summary?: string } | null;
+  /** Findings the user decided not to raise, by `<runId>:<findingId>`. The next full review is told not to repeat them. */
+  dismissed?: Record<string, { at: string }>;
+  /** Files the user marked as viewed, with the mark of the patch they saw: a push that changes the patch clears it. */
+  viewed?: Record<string, string>;
+  /** The session started from "Ask about this pull request", when no AI review had run yet. */
+  chatSessionId?: string | null;
+}
+
+/** An open pull request of the signed-in account that PR Reviews offers to add. */
+export interface ReviewSuggestion {
+  host: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  draft: boolean;
+  author: string | null;
+  updatedAt: string | null;
+  /** `requested`: a review of the user is asked for. `mine`: the user opened it. */
+  reason: 'requested' | 'mine';
+}
+
+export interface ReviewSuggestions {
+  items: ReviewSuggestion[];
+  /** Per-host search failures; the other hosts are still included. */
+  notes: string[];
+}
+
+/** One file of the pull request at a commit, for the lines the diff leaves out. */
+export interface ReviewFile {
+  path: string;
+  sha: string;
+  lines: string[];
 }
 
 /** What a Jira key search in the PR Reviews tab added, and what it found already listed. */
@@ -3334,6 +3367,8 @@ export interface ReviewRun {
   judgeSessionId?: string | null;
   findings?: Finding[];
   verdict?: string | null;
+  /** What the reviewer says about the whole change, in a sentence or two. */
+  summary?: string | null;
   error?: string | null;
   /** A targeted re-review: only these items were looked at again (finding, draft and posted comment ids). */
   focus?: ReviewFocusItem[];
@@ -3380,6 +3415,8 @@ export interface PostedReviewComment {
   line: number | null;
   body: string;
   findingId?: string | null;
+  /** The run the finding belongs to: every run numbers its own findings. */
+  runId?: string | null;
   /** The head commit the comment was posted on. */
   sha: string | null;
   postedAt: string;
@@ -3472,6 +3509,8 @@ export interface Finding {
   line?: number | null;
   /** First line of the range the finding (and its suggestion) covers; `line` is the last. Absent for a single line. */
   startLine?: number | null;
+  /** The problem in a few words; older runs have none. */
+  title?: string;
   problem: string;
   fix?: string;
   /** The exact replacement for lines `startLine`..`line` of the new file: it becomes a GitHub suggestion block. */
@@ -3501,6 +3540,8 @@ export interface ReviewCommentDraft {
   startLine?: number | null;
   body: string;
   findingId?: string | null;
+  /** The run the finding belongs to: every run numbers its own findings. */
+  runId?: string | null;
   /** The head commit the draft was written on: a newer head asks before it is posted. */
   sha?: string | null;
   createdAt?: string;

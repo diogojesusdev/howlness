@@ -1611,7 +1611,9 @@ const kindLabel = $derived(session && !lead && !stage
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
-          {#if reviewOf}
+          {#if reviewOf && store.reviewChat?.sessionId === session.id}
+            <IconButton bare size="sm" icon="external-link" label="Open this session in the Workspace tab" onclick={() => store.openReviewSession(session.scopeId, session.id)} />
+          {:else if reviewOf}
             <Button class="hl-opt" size="sm" variant="ghost" title={`Open ${reviewOf.repo}#${reviewOf.number} in PR Reviews: its diff, comments and findings`} onclick={() => store.openReview(reviewOf!.id)}>
               <Icon name="git-pull-request" size={12} />{reviewOf.repo.split('/').pop()} #{reviewOf.number}
             </Button>
@@ -1689,7 +1691,8 @@ const kindLabel = $derived(session && !lead && !stage
           {#if subagentGroups.length > 0}<SubagentSessions rows={subagentGroups} onjump={(childId) => void jumpToSubagent(childId)} bind:open={subagentsOpen} />{/if}
         </div>
       {/if}
-      <PlanPanel />
+      <!-- Beside a diff the room is for the conversation: a plan shows there only while it is being worked on. -->
+      {#if store.reviewChat?.sessionId !== session.id || session.state === 'running'}<PlanPanel />{/if}
     {:else}
       <div class="hz-id"><h2>No session selected</h2></div>
     {/if}
@@ -2469,7 +2472,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
   .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }
   .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
-  .hl-quote-chip { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  .hl-quote-chip { max-width: 100%; overflow: hidden; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .hl-quote-chip:hover :global(*) { border-color: var(--primary); }
   .hl-quote-btn {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);

@@ -86,6 +86,10 @@ Props: `open` (bindable), `align` (`start` \| `end`), `maxHeight`, **`label`** (
 ```
 Known exceptions (see the guard test): the code editor's textarea and the rename inputs that need `use:focusOnMount`.
 
+## SideDock groups
+Panels that open and close together share a dock. `SideDock group="…"` names that set (default: the workspace's), so a
+second page with its own dock does not open or fold the first one; `sizeKey` remembers its width and `defaultWidth` starts it.
+
 ## Card
 Props: `variant` (`group` \| `empty`), `icon` + `title` (header), `as` (`div` \| `section` \| `form`), `title`, `actions` (snippet), children; other attributes (aria-label, style, onsubmit) go to the element.
 

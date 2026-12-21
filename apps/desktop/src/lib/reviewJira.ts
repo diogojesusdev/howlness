@@ -89,6 +89,29 @@ export function groupReviewSessionsByJira<T extends { reviewId?: string | null }
 }
 
 /**
+ * Review sessions of the rail under the pull request they are about, in the order the sessions come; `other` holds the
+ * ones whose pull request is not in PR Reviews any more.
+ */
+export function groupReviewSessionsByPull<T extends { reviewId?: string | null }, R extends { id: string }>(
+  sessions: readonly T[],
+  reviews: readonly R[],
+): { pulls: Array<{ review: R; sessions: T[] }>; other: T[] } {
+  const pulls = new Map<string, { review: R; sessions: T[] }>();
+  const other: T[] = [];
+  for (const session of sessions) {
+    const review = reviews.find((item) => item.id === session.reviewId);
+    if (!review) {
+      other.push(session);
+      continue;
+    }
+    const entry = pulls.get(review.id) ?? { review, sessions: [] };
+    entry.sessions.push(session);
+    pulls.set(review.id, entry);
+  }
+  return { pulls: [...pulls.values()], other };
+}
+
+/**
  * The Jira links a review header shows: one per distinct key in the pull request's title or head branch, and none when
  * no key is found or no Jira site is set in Settings.
  */

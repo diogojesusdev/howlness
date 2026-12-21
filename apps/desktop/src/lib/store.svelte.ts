@@ -2815,8 +2815,52 @@ class Store {
     this.tab = 'reviews';
   }
 
+  /**
+   * The review session shown beside the diff in PR Reviews. It is the app's open session while it is there, so its
+   * chat is the same one the Workspace tab shows; `place` is what the Workspace tab had open, to put back.
+   */
+  reviewChat = $state<{ scopeId: string; sessionId: string } | null>(null);
+  #placeBeforeChat: { scopeId: string | null; sessionId: string | null; view: Tab; saved: string | null; draft: Store['draft'] } | null = null;
+
+  openReviewChat(scopeId: string, sessionId: string): void {
+    if (this.reviewChat?.sessionId === sessionId && this.sessionId === sessionId) return;
+    this.#placeBeforeChat ??= {
+      scopeId: this.scopeId, sessionId: this.sessionId, view: this.scopeView, draft: this.draft,
+      saved: localStorage.getItem(`howlness.session.${scopeId}`),
+    };
+    this.reviewChat = { scopeId, sessionId };
+    this.navEpoch++;
+    this.#selectScopeId(scopeId, 'keep');
+    void this.selectSession(sessionId);
+  }
+
+  /** The chat beside the diff closes: the Workspace tab gets back the session it had, unless another was opened since. */
+  closeReviewChat(): void {
+    const chat = this.reviewChat;
+    const place = this.#placeBeforeChat;
+    this.reviewChat = null;
+    this.#placeBeforeChat = null;
+    if (!chat || !place || this.sessionId !== chat.sessionId) return;
+    // Reading a review here does not make it the session its workspace opens on.
+    const key = `howlness.session.${chat.scopeId}`;
+    if (place.saved) localStorage.setItem(key, place.saved);
+    else localStorage.removeItem(key);
+    this.navEpoch++;
+    this.#selectScopeId(place.scopeId, 'keep');
+    this.scopeView = place.view;
+    if (place.sessionId) void this.selectSession(place.sessionId);
+    else {
+      this.sessionId = null;
+      this.resetChat();
+      this.draft = place.draft;
+    }
+  }
+
   /** Opens a review session in the Workspace tab like any other session, under the repository it belongs to. */
   openReviewSession(scopeId: string, sessionId: string): void {
+    this.reviewChat = null;
+    this.#placeBeforeChat = null;
+    this.scopeView = 'sessions';
     this.navEpoch++;
     this.tab = 'workspace';
     this.#selectScopeId(scopeId);
@@ -2880,7 +2924,7 @@ class Store {
 
   /** Posts one comment to GitHub now, in the user's name. */
   async postReviewComment(reviewId: string, input: {
-    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; draftId?: string | null; force?: boolean;
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; runId?: string | null; draftId?: string | null; force?: boolean;
   }): Promise<PostedReviewComment> {
     const posted = await api.post<PostedReviewComment>(`/api/reviews/${reviewId}/comment`, input);
     if (input.draftId) this.drafts = this.drafts.filter((draft) => draft.id !== input.draftId);
@@ -2903,15 +2947,21 @@ class Store {
   }
 
   async loadReviewDrafts(reviewId: string): Promise<void> {
-    this.drafts = await api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`);
+    this.#setDrafts(reviewId, await api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`));
+  }
+
+  /** `drafts` belongs to the pull request on screen: an answer about another one (the user moved on) is not shown. */
+  #setDrafts(reviewId: string, drafts: ReviewCommentDraft[]): void {
+    if (this.reviewId === null || this.reviewId === reviewId) this.drafts = drafts;
   }
 
   async addDraft(reviewId: string, draft: {
-    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null;
+    path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; runId?: string | null;
     inReplyTo?: number | null; inReplyToNode?: string | null;
   }): Promise<ReviewCommentDraft[]> {
-    this.drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`, draft);
-    return this.drafts;
+    const drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`, draft);
+    this.#setDrafts(reviewId, drafts);
+    return drafts;
   }
 
   /** Publishes a reply to a GitHub thread now, outside any review. */
@@ -2939,11 +2989,11 @@ class Store {
   }
 
   async removeDraft(reviewId: string, draftId: string): Promise<void> {
-    this.drafts = await api.del<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`);
+    this.#setDrafts(reviewId, await api.del<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`));
   }
 
   async updateReviewDraft(reviewId: string, draftId: string, body: string): Promise<void> {
-    this.drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`, { body });
+    this.#setDrafts(reviewId, await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`, { body }));
   }
 
   async saveReviewDraft(reviewId: string, body: string, force = false): Promise<void> {
@@ -2956,8 +3006,7 @@ class Store {
 
   async submitReview(reviewId: string, event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES', body: string, force = false): Promise<{ url?: string; inline: number; inReviewText: number }> {
     const result = await api.post<{ url?: string; inline: number; inReviewText: number }>(`/api/reviews/${reviewId}/submit`, { event, body, force });
-    this.drafts = [];
-    await this.loadReviews();
+    await Promise.all([this.loadReviewDrafts(reviewId), this.loadReviews()]);
     return result;
   }
 

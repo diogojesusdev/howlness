@@ -1,6 +1,6 @@
-import type { DeployRun, DeployWorkflow, PrRefInfo, PullRequest, RepoSuggestions } from '@howlness/protocol';
+import type { DeployRun, DeployWorkflow, PrRefInfo, PullRequest, RepoSuggestions, ReviewSuggestion, ReviewSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
-import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, requiredApprovals, reviewPrDetails, searchPullRequestsByKey, suggestRepos, workflowRun, type JiraPrHit, type PrStanding } from './github.js';
+import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, requiredApprovals, reviewPrDetails, searchMyPullRequests, searchPullRequestsByKey, suggestRepos, workflowRun, type JiraPrHit, type PrStanding } from './github.js';
 
 interface CacheEntry {
   at: number;
@@ -23,6 +23,7 @@ export class GitHubHosts {
   #requiredTtl = 60 * 60_000;
   #repoCache = new Map<string, { at: number; value: RepoSuggestions }>();
   #repoTtl = 60_000;
+  #suggested: { at: number; value: ReviewSuggestions } | null = null;
 
   constructor(settings: SettingsStore) {
     this.#settings = settings;
@@ -93,6 +94,32 @@ export class GitHubHosts {
       return [] as JiraPrHit[];
     })));
     return { prs: settled.flat(), notes };
+  }
+
+  /**
+   * What PR Reviews offers to add: open pull requests that ask for the user's review, then the user's own, across
+   * every configured host. One host failing only leaves a note.
+   */
+  async reviewSuggestions(fresh = false): Promise<ReviewSuggestions> {
+    if (!fresh && this.#suggested && Date.now() - this.#suggested.at < this.#repoTtl) return this.#suggested.value;
+    const hostList = [...new Set([...this.#settings.get().hosts.filter(isGitHubHost), ...this.#hosts])];
+    const notes: string[] = [];
+    const settled = await Promise.all(hostList.flatMap((host) => (['requested', 'mine'] as const).map((reason) =>
+      searchMyPullRequests({ host, reason }).catch((error) => {
+        const note = `${host}: ${ghErrorLine(error)}`;
+        if (!notes.includes(note)) notes.push(note);
+        return [] as ReviewSuggestion[];
+      }))));
+    const seen = new Set<string>();
+    const items = settled.flat()
+      .sort((a, b) => (a.reason === b.reason ? (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '') : a.reason === 'requested' ? -1 : 1))
+      .filter((item) => {
+        const id = `${item.host}/${item.repo}#${item.number}`.toLowerCase();
+        return !seen.has(id) && !!seen.add(id);
+      });
+    const value: ReviewSuggestions = { items, notes };
+    if (!notes.length) this.#suggested = { at: Date.now(), value };
+    return value;
   }
 
   async prFor(host: string, repo: string, branch: string): Promise<PullRequest | null> {

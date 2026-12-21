@@ -367,12 +367,10 @@ test('adds a remote PR from the desktop review form', async ({}, testInfo) => {
   page.on('pageerror', (error) => errors.push(error.message));
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
   await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByText('Scope', { exact: true })).toHaveCount(0);
-  await page.getByLabel('Pull request link').fill('https://h.example/acme/widgets/pull/5');
+  await page.getByLabel('Pull request link or Jira key').fill('https://h.example/acme/widgets/pull/5');
   await page.screenshot({ path: testInfo.outputPath('remote-review-form.png') });
-  await page.getByRole('button', { name: 'Add', exact: true }).last().click();
-  await expect(page.getByRole('heading', { name: 'acme/widgets#5' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'acme/widgets #5', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

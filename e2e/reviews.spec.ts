@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { AppState } from '@howlness/protocol';
+import { expect, test, type Page } from '@playwright/test';
+import type { AppState, Finding, Review, ReviewRun } from '@howlness/protocol';
 import { checkGitHubNames } from './github-names';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -37,25 +37,21 @@ async function prepareRepo(scopeId: string): Promise<void> {
   if (!fs.existsSync(path.join(repo.path, '.git'))) execFileSync('git', ['init', '-q', repo.path]);
 }
 
-const section = (page: Page, name: string) => page.getByRole('region', { name });
-/** Picks an option of a UI-kit Select: a button named "<label>: <value>" that opens a list of options. */
-async function choose(page: Page, scope: Locator, label: string, option: string) {
-  await scope.getByRole('button', { name: new RegExp(`^${label}:`) }).click();
-  await page.getByRole('option', { name: option, exact: true }).click();
-}
-async function startReview(page: Page) {
-  await page.getByRole('button', { name: 'AI code review', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'AI code review' });
-  await expect(dialog.getByText('One reviewer reads the PR', { exact: false })).toBeVisible();
-  await expect(dialog.getByText('Two independent reviewers', { exact: false })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Start review', exact: true }).click();
+const sections = (page: Page) => page.getByRole('navigation', { name: 'Sections' });
+const panel = (page: Page) => page.getByRole('region', { name: 'Review', exact: true });
+const card = (page: Page, key: string) => page.locator(`[data-card="${key}"]`);
+
+async function openReview(page: Page, id: string): Promise<void> {
+  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.locator(`[data-review="${id}"] .rv-row-main`).click();
+  await expect(page.locator('[data-file="src/a.ts"]')).toBeVisible();
 }
 
 test('shows clean GitHub display names throughout reviews', async ({ page }) => {
   const number = 10000 + Date.now() % 10000;
   const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await checkGitHubNames(page, review.id, number);
+  await checkGitHubNames(page, review.id);
 });
 
 test('shows the GitHub account display name in settings', async ({ page }) => {
@@ -78,70 +74,66 @@ test('switching sections keeps the workspace and review state without reloading 
   fs.writeFileSync(headFile, OLD);
   const number = 10000 + Date.now() % 10000;
   const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
-  let diffLoads = 0;
-  let threadLoads = 0;
-  let freshnessLoads = 0;
+  const loads = { diff: 0, threads: 0, freshness: 0 };
   page.on('request', (request) => {
-    const url = new URL(request.url());
-    if (url.pathname === `/api/reviews/${review.id}/diff`) diffLoads++;
-    if (url.pathname === `/api/reviews/${review.id}/threads`) threadLoads++;
-    if (url.pathname === `/api/reviews/${review.id}/freshness`) freshnessLoads++;
+    const name = new URL(request.url()).pathname.split(`/api/reviews/${review.id}/`)[1];
+    if (name && name in loads) loads[name as keyof typeof loads] += 1;
   });
 
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   const workspacePage = page.getByRole('region', { name: 'Workspace' });
   await expect(workspacePage).toBeVisible();
   await workspacePage.evaluate((element) => { element.setAttribute('data-navigation-test', 'retained'); });
-  const sections = page.getByRole('navigation', { name: 'Sections' });
-  await sections.getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
-  await expect(section(page, 'Threads on GitHub').getByText('Renamed in the next commit')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Changed file:/ })).toBeVisible();
-  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
-  await page.getByLabel('Summary', { exact: true }).fill('Unsent review summary');
-  const initialDiffLoads = diffLoads;
-  const initialThreadLoads = threadLoads;
+  await openReview(page, review.id);
+  await expect(page.locator('[data-thread="950"]')).toBeVisible();
+  await page.getByRole('button', { name: /^Finish review/ }).click();
+  await page.getByLabel('Review summary').fill('Unsent review summary');
+  await page.keyboard.press('Escape');
+  const before = { ...loads };
 
-  await sections.getByRole('button', { name: 'Workspace' }).click();
+  await sections(page).getByRole('button', { name: 'Workspace' }).click();
   await expect(workspacePage).toHaveAttribute('data-navigation-test', 'retained');
-  await sections.getByRole('button', { name: /PR Reviews/ }).click();
-  await expect(page.getByLabel('Summary', { exact: true })).toHaveValue('Unsent review summary');
-  await expect(page.getByRole('heading', { name: `acme/widgets#${number}` })).toBeVisible();
-  expect(diffLoads).toBe(initialDiffLoads);
-  expect(threadLoads).toBe(initialThreadLoads);
-  await sections.getByRole('button', { name: 'Workspace' }).click();
-  const hiddenFreshnessLoads = freshnessLoads;
+  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  await expect(page.locator('[data-thread="950"]')).toBeVisible();
+  expect(loads.diff).toBe(before.diff);
+  expect(loads.threads).toBe(before.threads);
+  await sections(page).getByRole('button', { name: 'Workspace' }).click();
+  const hidden = loads.freshness;
   await page.waitForTimeout(16_000);
-  expect(freshnessLoads).toBe(hiddenFreshnessLoads);
-  await sections.getByRole('button', { name: /PR Reviews/ }).click();
-  await expect.poll(() => freshnessLoads).toBeGreaterThan(hiddenFreshnessLoads);
-  await expect.poll(() => threadLoads).toBeGreaterThan(initialThreadLoads);
-  await expect(page.getByLabel('Summary', { exact: true })).toHaveValue('Unsent review summary');
+  expect(loads.freshness).toBe(hidden);
+  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  await expect.poll(() => loads.freshness).toBeGreaterThan(hidden);
+  await page.getByRole('button', { name: /^Finish review/ }).click();
+  await expect(page.getByLabel('Review summary')).toHaveValue('Unsent review summary');
 });
 
-test('adds remote pull requests by link or by repository search', async ({ page }) => {
+test('adds pull requests by link, from a repository, and from the ones that wait for the user', async ({ page }) => {
   await page.route('**/api/repos?*', (route) => route.fulfill({ json: { repos: [{ host: 'h.example', repo: 'acme/widgets' }], note: null } }));
   await page.route('**/api/review-pull-requests?*', (route) => route.fulfill({ json: [{ number: 5, title: 'Widgets', url: 'https://h.example/acme/widgets/pull/5', state: 'OPEN', draft: false }] }));
+  const waiting = 30000 + Date.now() % 10000;
+  await page.route('**/api/reviews/suggested*', (route) => route.fulfill({ json: { items: [{ host: 'h.example', repo: 'acme/widgets', number: waiting, title: 'Needs `your` eyes', url: `https://h.example/acme/widgets/pull/${waiting}`, author: 'author', draft: false, updatedAt: '', reason: 'requested' }], notes: [] } }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByText('Scope', { exact: true })).toHaveCount(0);
+  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  const form = page.getByRole('form', { name: 'Add a pull request' });
+  const open = async () => { if (!await form.isVisible()) await page.getByRole('button', { name: 'Add a pull request', exact: true }).click(); };
+  const shows = (number: number) => expect(page.getByRole('button', { name: `acme/widgets #${number}`, exact: true })).toBeVisible();
   const number = 10000 + Date.now() % 10000;
-  await page.getByLabel('Pull request link').fill(`https://h.example/acme/widgets/pull/${number}`);
-  await page.getByRole('button', { name: 'Add', exact: true }).last().click();
-  await expect(page.getByRole('heading', { name: `acme/widgets#${number}` })).toBeVisible();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: 'Browse', exact: true }).click();
-  await page.getByRole('button', { name: /Repository: Search repositories/ }).click();
-  await page.getByRole('combobox', { name: 'Filter repository' }).fill('widgets');
+  await open();
+  await form.getByLabel('Pull request link or Jira key').fill(`https://h.example/acme/widgets/pull/${number}`);
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await shows(number);
+  await open();
+  await form.getByRole('button', { name: 'Needs your eyes' }).click();
+  await shows(waiting);
+  await open();
+  await form.getByRole('button', { name: 'Browse a repository' }).click();
+  await form.getByRole('button', { name: /^Repository/ }).click();
   await page.getByRole('option', { name: /acme\/widgets/ }).click();
-  await page.getByRole('button', { name: /Pull request: Choose a pull request/ }).click();
-  await page.getByRole('option', { name: /#5 Widgets/ }).click();
-  await page.getByRole('button', { name: 'Add', exact: true }).last().click();
-  await expect(page.getByRole('heading', { name: 'acme/widgets#5' })).toBeVisible();
+  await form.getByRole('button', { name: /Widgets.*#5/ }).click();
+  await shows(5);
 });
 
-test('the Reviews page stops a run, keeps its history, confirms new commits, and tracks posted comments and threads', async ({ page }) => {
+test('a review can be stopped, new commits are noticed, and the review is submitted from one place', async ({ page }) => {
   test.setTimeout(180_000);
   fs.writeFileSync(headFile, OLD);
   // A fresh pull request number per attempt, so a retry does not collide with the first one.
@@ -149,165 +141,145 @@ test('the Reviews page stops a run, keeps its history, confirms new commits, and
   const review = await api<{ id: string; scopeId: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
   await prepareRepo(review.scopeId);
   await api('POST', `/api/reviews/${review.id}/drafts`, { path: 'src/a.ts', line: 2, body: 'Rename b to something clearer' });
-
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
-  await expect(page.getByRole('heading', { name: `acme/widgets#${number}` })).toBeVisible();
+  await openReview(page, review.id);
 
-  // 5.10: start a review, stop it, and find it in the history.
-  await startReview(page);
-  const stop = page.getByRole('button', { name: 'Stop', exact: true }).first();
-  await expect(stop).toBeVisible({ timeout: 30_000 });
-  await stop.click();
-  await page.getByRole('tab', { name: 'History' }).click();
-  const history = section(page, 'Run history');
-  await expect(history.locator('[data-state="stopped"]')).toHaveCount(1, { timeout: 30_000 });
-  await expect(history.getByRole('button', { name: 'Discard this run' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'AI code review', exact: true })).toBeEnabled();
+  // One click starts a review with what was used last; it says it is running and can be stopped.
+  await page.getByRole('button', { name: 'Review with AI', exact: true }).click();
+  const running = page.getByRole('status').filter({ hasText: 'AI is reviewing this pull request' });
+  await expect(running).toBeVisible({ timeout: 30_000 });
+  await running.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(panel(page).getByText('This AI review did not finish.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Review again', exact: true })).toBeEnabled();
 
-  // 5.11: the head moved since the draft was written: submitting asks first, then posts.
-  const dialogs: string[] = [];
-  page.on('dialog', (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.accept();
-  });
-  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
-  await expect(section(page, 'Draft comments').getByText('src/a.ts:2')).toBeVisible();
+  // The page polls every 15 seconds: a push that edited the comment's lines asks before submitting.
   fs.writeFileSync(headFile, NEW);
-  // The page polls the pull request every 15 seconds: it notices the push and marks the draft whose lines the push edited.
-  await expect(page.locator('.hl-fresh[data-fresh="moved"]')).toBeVisible({ timeout: 40_000 });
-  await expect(page.locator('[data-draft][data-fresh="invalidated"]')).toHaveCount(1);
-  // The warning sits on the AI code review button; the freshness row keeps only the quiet status.
-  const recheck = page.locator('.hl-review-steps').getByRole('button', { name: 'Re-review affected (1)', exact: true });
-  await expect(recheck).toBeVisible();
-  await expect(recheck).toHaveAttribute('data-tone', 'warn');
-  const fresh = page.locator('.hl-fresh');
-  await expect(fresh).not.toContainText('Updated');
-  await expect(fresh).not.toContainText('affected');
-  await recheck.click();
-  const setup = page.getByRole('dialog', { name: 'AI code review' });
-  await expect(setup.getByRole('radio', { name: /Re-review affected \(1\)/ })).toBeChecked();
-  await setup.getByRole('button', { name: 'Cancel' }).click();
-  await page.getByRole('button', { name: 'Submit review' }).click();
-  await page.getByRole('tab', { name: 'History' }).click();
-  const posted = section(page, 'Posted comments');
-  await expect(posted.locator('[data-posted]')).toHaveCount(1, { timeout: 20_000 });
-  expect(dialogs[0]).toMatch(/new commits since a draft was written \(aaaaaaa → bbbbbbb\)/);
-  expect(dialogs[1]).toMatch(/Submit 1 line comment/);
-  await expect(posted.getByRole('button', { name: 'Open on GitHub' })).toBeVisible();
-  await expect(posted.getByRole('button', { name: 'Open the review on GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Finish review (1)' }).click();
+  const finish = page.getByRole('dialog', { name: 'Finish your review' });
+  const submit = finish.getByRole('button', { name: 'Submit review' });
+  const anyway = finish.getByRole('checkbox', { name: /New commits changed the file/ });
+  await expect(anyway).toBeVisible({ timeout: 40_000 });
+  await expect(submit).toBeDisabled();
+  await anyway.check();
+  await submit.click();
+  await expect(finish).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator(`[data-review="${review.id}"]`)).toContainText('You commented');
+  await panel(page).getByRole('tab', { name: /Comments/ }).click();
+  await expect(panel(page).getByRole('button', { name: /You commented/ })).toBeVisible();
 
-  // 5.12: mark the posted comment by hand.
-  await choose(page, posted, 'Addressed status', 'Addressed');
-  await expect(posted.getByText('Addressed (by you)')).toBeVisible();
-
-  // ...and the threads on GitHub: outdated by a later commit, with the author's reply.
-  const threads = section(page, 'Threads on GitHub');
-  await page.getByRole('tab', { name: 'Comments', exact: true }).click();
-  await page.getByRole('button', { name: /Reload the threads/ }).click();
-  const thread = threads.locator('[data-thread="950"]');
-  await expect(thread).toBeVisible();
-  // A thread folds to one row; opening it shows its replies and its status.
-  if (await thread.getByRole('button', { name: /^Thread status:/ }).count() === 0) await thread.getByRole('button').first().click();
-  await expect(thread.getByText('outdated')).toBeVisible();
-  await expect(thread.getByText(/Renamed in the next commit/)).toBeVisible();
-  await choose(page, thread, 'Thread status', 'Partly addressed');
-  await expect(thread.getByText('Partly addressed (by you)')).toBeVisible();
+  // The conversation on GitHub sits under its line, with the author's answer; it can be marked by hand.
+  const thread = page.locator('[data-thread="950"]');
+  if (await thread.getByRole('button', { name: 'Unfold this conversation' }).count()) await thread.getByRole('button', { name: 'Unfold this conversation' }).click();
+  await expect(thread.getByText('Renamed in the next commit')).toBeVisible();
+  await thread.getByRole('button', { name: 'More for this conversation' }).click();
+  await page.getByRole('menuitem', { name: 'Mark as partly addressed' }).click();
+  await expect(thread.getByText('Partly addressed')).toBeVisible();
 });
 
-test('the diff can take the full width: the review panel and the reviews list close and reopen', async ({ page }) => {
+test('findings are added, reworded, dismissed and undone where they are read', async ({ page }) => {
+  fs.writeFileSync(headFile, OLD);
+  const number = 100 + (Date.now() % 9000);
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  const findings: Finding[] = [
+    { id: 'M1', severity: 'major', file: 'src/a.ts', line: 2, title: 'b changes without a reason', problem: 'Nothing says why b is 3 now.', fix: 'Say why.' },
+    { id: 'N1', severity: 'nit', file: 'src/a.ts', line: 1, title: 'a is a poor name', problem: 'a says nothing.', fix: 'Rename it.' },
+  ];
+  await page.route(/\/api\/reviews$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const list = await response.json() as Review[];
+    for (const item of list) if (item.id === review.id) {
+      item.runs = [{ id: 'run-e2e', state: 'done', kind: 'single', createdAt: new Date().toISOString(), headSha: OLD, verdict: 'REQUEST_CHANGES', summary: 'Changes one constant.', findings } as unknown as ReviewRun];
+    }
+    return route.fulfill({ response, json: list });
+  });
+  await page.route(`**/api/reviews/${review.id}/runs/run-e2e/findings`, (route) => route.fulfill({ json: findings }));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openReview(page, review.id);
+  await expect(page.getByRole('region', { name: 'AI summary' })).toContainText('Changes one constant.');
+  await expect(panel(page).getByText('2 to check')).toBeVisible();
+
+  const major = card(page, 'f:M1');
+  await major.getByRole('button', { name: 'Edit', exact: true }).click();
+  await major.getByLabel('Comment for the author').fill('Why does b change here?');
+  await major.getByRole('button', { name: 'Add to review' }).click();
+  await expect(major).toHaveAttribute('data-standing', 'added');
+  await expect(major).toContainText('In your review, reworded');
+  await expect(page.getByRole('button', { name: 'Finish review (1)' })).toBeVisible();
+  const drafts = await api<Array<{ body: string; findingId?: string }>>('GET', `/api/reviews/${review.id}/drafts`);
+  expect(drafts).toMatchObject([{ body: 'Why does b change here?', findingId: 'M1' }]);
+
+  await major.getByRole('button', { name: 'Undo' }).click();
+  await expect(major).toHaveAttribute('data-standing', 'open');
+  await expect(page.getByRole('button', { name: 'Finish review', exact: true })).toBeVisible();
+});
+
+test('the diff can take the full width, and a line number opens a comment box', async ({ page }) => {
   fs.writeFileSync(headFile, OLD);
   const number = 10000 + Date.now() % 10000;
-  await api('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
-  const diff = page.getByLabel(/^Diff of /);
-  await expect(diff).toBeVisible();
+  await openReview(page, review.id);
+  const diff = page.getByRole('region', { name: 'Changes', exact: true });
   const narrow = (await diff.boundingBox())!.width;
-
-  // Clicking the open panel's tab closes it; hiding the list gives the diff the rest.
-  await page.getByRole('tab', { name: 'Comments', exact: true }).click();
-  await expect(section(page, 'Threads on GitHub')).toBeHidden();
-  await page.getByRole('button', { name: 'Collapse the reviews list' }).first().click();
+  await panel(page).getByRole('button', { name: 'Collapse the review panel' }).click();
+  await page.getByRole('button', { name: 'Collapse the reviews panel' }).first().click();
   await expect.poll(async () => (await diff.boundingBox())!.width).toBeGreaterThan(narrow + 300);
 
-  // A line number in the diff opens a comment form right under that line, and the comment lands in the pending review.
-  await diff.getByTitle('Comment on line 2', { exact: true }).click();
-  const inline = page.getByRole('form', { name: 'New comment on line 2' });
-  await inline.getByRole('textbox').fill('Inline note');
-  await inline.getByRole('button', { name: 'Add to review' }).click();
-  await expect(inline).toBeHidden();
+  await diff.getByRole('button', { name: 'Comment on line 2', exact: true }).click();
+  await diff.getByLabel('New comment').fill('Inline note');
+  await diff.getByRole('button', { name: 'Add to review' }).click();
+  await expect(diff.getByLabel('New comment')).toHaveCount(0);
+  await expect(diff.getByRole('article', { name: 'Your comment' })).toContainText('Inline note');
   await expect(page.locator('[data-pending-count="1"]')).toBeVisible();
-  await expect(diff.locator('[data-inline-draft]', { hasText: 'Inline note' })).toBeVisible();
-  await page.getByRole('button', { name: 'Expand the reviews list' }).click();
-  await expect(page.locator('.hl-git-card', { hasText: `widgets #${number}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Expand the reviews panel' }).click();
+  await expect(page.locator(`[data-review="${review.id}"]`)).toContainText('Not submitted yet');
 });
 
-test('Post sends one drafted comment to GitHub after one confirmation', async ({ page }) => {
-  test.setTimeout(120_000);
-  fs.writeFileSync(headFile, OLD);
-  const number = 100 + (Date.now() % 9000);
-  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
-  await api('POST', `/api/reviews/${review.id}/drafts`, { path: 'src/a.ts', line: 2, body: 'Rename b to something clearer' });
-
-  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
-  const dialogs: string[] = [];
-  page.on('dialog', (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.accept();
-  });
-  const drafts = section(page, 'Draft comments');
-  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
-  await drafts.getByRole('button', { name: 'Post', exact: true }).click();
-  await expect(drafts.locator('[data-draft]')).toHaveCount(0);
-  await page.getByRole('tab', { name: 'History' }).click();
-  await expect(section(page, 'Posted comments').locator('[data-posted]')).toHaveCount(1, { timeout: 20_000 });
-  expect(dialogs).toHaveLength(1);
-  expect(dialogs[0]).toMatch(/Post this comment on src\/a\.ts:2 to GitHub now, as you\?/);
-  await expect(section(page, 'Posted comments').getByRole('button', { name: 'Open on GitHub' })).toBeVisible();
-});
-
-test('comments load automatically with full context, and editable drafts save privately to GitHub', async ({ page }) => {
+test('comments load by themselves, and what the user writes is saved privately to GitHub in the background', async ({ page }) => {
   fs.writeFileSync(headFile, OLD);
   const number = 100 + (Date.now() % 9000);
   const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
-  await page.locator('.hl-git-card', { hasText: `widgets #${number}` }).click();
-  await expect(section(page, 'Pull request state').getByTitle('Approved')).toContainText('reviewer');
-  await expect(section(page, 'Threads on GitHub').getByText('Renamed in the next commit')).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Changed file:/ })).toBeVisible();
-  // Other people's threads show inline in the diff, collapsed until opened.
-  const inlineThread = page.locator('[data-inline-thread]').first();
-  await expect(inlineThread).toBeVisible();
-  await inlineThread.getByRole('button').first().click();
-  await expect(inlineThread.getByRole('button', { name: /Discuss this thread|Open on GitHub/ }).first()).toBeVisible();
-  await page.setViewportSize({ width: 980, height: 760 });
+  await openReview(page, review.id);
+  await expect(page.getByRole('group', { name: 'Pull request facts' })).toContainText('1 approved');
+  await page.setViewportSize({ width: 900, height: 760 });
   await expect.poll(() => page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.hl-review-main, .hl-review-work, .hl-review-work > .hl-scroll')]
+    [...document.querySelectorAll<HTMLElement>('.rv-main, .rv-work, .rv-scroll')]
       .every((element) => element.scrollWidth <= element.clientWidth + 1))).toBe(true);
-  await page.getByRole('tab', { name: 'Submit', exact: true }).click();
-  await page.getByText('Comment on a line outside the diff', { exact: true }).click();
-  await page.getByLabel('New-file line').fill('2');
-  await page.getByLabel('Comment text').fill('Please name this value after its purpose.');
-  await page.getByRole('button', { name: 'Add local draft' }).click();
-  const drafts = section(page, 'Draft comments');
-  await expect(drafts.locator('[data-draft]')).toHaveCount(1);
-  await page.getByLabel('Summary', { exact: true }).fill('Review in progress');
-  await page.getByRole('button', { name: 'Save draft to GitHub' }).click();
-  await expect(page.getByRole('button', { name: 'Open pending review' })).toBeVisible();
-  await expect(drafts.getByText('Saved on GitHub', { exact: true })).toBeVisible();
-  await drafts.getByRole('button', { name: 'Edit', exact: true }).click();
-  await drafts.getByLabel('Comment', { exact: true }).fill('Please use a clear domain name.');
-  await drafts.getByRole('button', { name: 'Save locally' }).click();
-  await page.getByRole('button', { name: 'Save draft to GitHub' }).click();
-  await expect(drafts.getByText('Saved on GitHub', { exact: true })).toBeVisible();
-  const saved = await api<Array<{ ghBody: string }>>('GET', `/api/reviews/${review.id}/drafts`);
-  expect(saved[0].ghBody).toBe('Please use a clear domain name.');
+
+  await page.getByRole('button', { name: 'Comment on line 2', exact: true }).click();
+  await page.getByLabel('New comment').fill('Please name this value after its purpose.');
+  await page.getByRole('button', { name: 'Add to review' }).click();
+  const drafts = () => api<Array<{ ghId?: number; ghBody?: string }>>('GET', `/api/reviews/${review.id}/drafts`);
+  await expect.poll(async () => (await drafts())[0]?.ghBody).toBe('Please name this value after its purpose.');
+  const mine = page.getByRole('article', { name: 'Your comment' });
+  await mine.getByRole('button', { name: 'Edit', exact: true }).click();
+  await mine.getByLabel('Your comment').fill('Please use a clear domain name.');
+  await mine.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await drafts())[0]?.ghBody).toBe('Please use a clear domain name.');
   const reviews = await api<Array<{ id: string; submissions: unknown[] }>>('GET', '/api/reviews');
   expect(reviews.find((item) => item.id === review.id)?.submissions).toHaveLength(0);
+});
+
+test('the discussion opens beside the diff, and is the same session in the Workspace tab', async ({ page }) => {
+  test.setTimeout(150_000);
+  fs.writeFileSync(headFile, OLD);
+  const number = 100 + (Date.now() % 9000);
+  const review = await api<{ id: string; scopeId: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  await prepareRepo(review.scopeId);
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openReview(page, review.id);
+  await panel(page).getByRole('tab', { name: /Chat/ }).click();
+  await panel(page).getByRole('button', { name: 'What could this break?' }).click();
+  await expect(panel(page).getByRole('textbox', { name: /Message/ })).toBeVisible({ timeout: 40_000 });
+  await expect(panel(page)).toContainText('What could this break?');
+  await panel(page).getByRole('button', { name: 'Open this session in the Workspace tab' }).click();
+  const workspacePage = page.getByRole('region', { name: 'Workspace' });
+  await expect(workspacePage).toBeVisible();
+  await expect(workspacePage).toContainText('What could this break?');
+  const pull = workspacePage.locator('.hz-pull', { hasText: `#${number} ` });
+  await expect(pull.locator('.hz-sess')).toHaveCount(1);
+  await pull.locator('.hz-pull-head').click();
+  await expect(page.locator('[data-file="src/a.ts"]')).toBeVisible();
 });
