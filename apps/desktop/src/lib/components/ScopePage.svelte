@@ -32,6 +32,7 @@ import { newChange } from '../openspec/newChange.svelte';
 import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
 import { sourceChangeId, sourceColumns, sourceWarnings } from '../sourceControl';
+import { changeJiraLink } from '../openspec/changeLinks';
 import { terminals } from '../terminals.svelte';
 import { overflowView, readTabsExpanded, writeTabsExpanded, type OverflowTab } from '../tabOverflow';
 import { scopeRepoWeb } from '../scopeRepo';
@@ -286,6 +287,8 @@ const sourceChangeLabel = $derived(sourceChange
     ?? sourceOverview?.archived.find((change) => change.id === sourceChange)?.name
     ?? sourceChange
   : null);
+/** The picked change's Jira issue (the change name carries its key), when a Jira site is set in Settings. */
+const jiraLink = $derived(changeJiraLink(sourceChangeLabel, store.app?.settings.jiraBaseUrl ?? null));
 const columns = $derived(sourceColumns(scopeKey ?? '', git, sourceChange ? changeGit : null));
 const warnings = $derived(sourceWarnings(columns));
 const sourceLoading = $derived(sourceChange && !changeGitError ? changeGit === null : git === null);
@@ -458,6 +461,9 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
         {/if}
         <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
         <IconButton quiet size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
+        {#if jiraLink}
+          <IconButton quiet size="md" icon={jiraLink.icon} label={jiraLink.label} title={jiraLink.title} onclick={() => openExternal(jiraLink.url)} />
+        {/if}
         {#if repoWeb}
           <IconButton quiet size="md" icon="github" label={repoWeb.label} onclick={() => openExternal(repoWeb.url)} />
         {/if}
