@@ -196,12 +196,17 @@ const trackY = $derived(graph.lanes.length || graph.related.length ? baseBottom 
 /** The track caption takes the drawing's width and wraps in a narrow one, so the canvas keeps room for every line. */
 let trackHeight = $state(0);
 function measureTrack(node: HTMLElement) {
+  let frame = 0;
   const observer = new ResizeObserver(() => {
-    const next = Math.round(node.getBoundingClientRect().height);
-    if (next !== trackHeight) trackHeight = next;
+    // Measured after the resize notification: growing the canvas inside it would resize the drawing in the same frame.
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      const next = Math.round(node.getBoundingClientRect().height);
+      if (next !== trackHeight) trackHeight = next;
+    });
   });
   observer.observe(node);
-  return { destroy() { observer.disconnect(); } };
+  return { destroy() { observer.disconnect(); cancelAnimationFrame(frame); } };
 }
 const trackRowHeight = $derived(Math.max(18, trackHeight + 1));
 const heightBase = $derived(graph.lanes.length || graph.related.length ? trackY + trackRowHeight : TRUNK_Y + 36 + trunkExtra);
