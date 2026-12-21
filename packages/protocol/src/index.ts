@@ -3262,6 +3262,8 @@ export interface Review {
   host: string;
   repo: string;
   headSha?: string | null;
+  /** The pull request's head branch: a Jira key usually sits in it when the title has none. */
+  headRef?: string | null;
   createdAt: string;
   runs: ReviewRun[];
   /** Comments sent to GitHub from this app, newest last. */

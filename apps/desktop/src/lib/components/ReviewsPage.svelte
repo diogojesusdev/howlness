@@ -18,6 +18,7 @@ import { markdownPreview } from '../markdownText';
 import { highlightDiff, parsePatch, type DiffRow } from '../fileDiff';
 import { highlightLines } from '../fileSnippet';
 import { findingComment, findingQuote, findingSuggestion, githubBlobUrl, newSideLines, threadQuote } from '../reviewLinks';
+import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
@@ -323,6 +324,9 @@ const STATUSES: Array<{ value: AddressedStatus; label: string }> = [
 
 const reviews = $derived(store.reviews);
 const selected = $derived(reviews.find((review) => review.id === store.reviewId) ?? reviews[0] ?? null);
+const selectedJira = $derived(selected
+  ? reviewJiraLinks({ review: { title: selected.title, headRef: selected.headRef ?? pr?.head ?? null }, jiraBase: store.app?.settings.jiraBaseUrl ?? null })
+  : []);
 const selectedKey = $derived(selected?.id ?? null);
 const repoOptions = $derived((chosenRepo && !repoResults.some((item) => item.host === chosenRepo?.host && item.repo === chosenRepo?.repo)
   ? [chosenRepo, ...repoResults] : repoResults).map((item) => ({
@@ -1095,6 +1099,9 @@ function verdictLabel(verdict: AddressedVerdict | null | undefined): string {
           <h2 class="hl-review-name">{selected.repo}#{selected.number}</h2>
           <span class="hl-review-title" title={selected.title}>{selected.title}</span>
           <span class="grow"></span>
+          {#each selectedJira as link (link.key)}
+            <IconButton icon="jira" label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
+          {/each}
           <IconButton icon="external-link" label="Open on GitHub" onclick={() => openExternal(selected!.url)} />
           <IconButton icon="open-explorer" label="Open an isolated copy of the PR head in Explorer (not your working branch)" disabled={rowBusy === 'open-code'} onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'folder' }))} />
           <IconButton icon="open-vscode" label="Open an isolated copy of the PR head in VS Code" disabled={rowBusy === 'open-code'} onclick={() => act('open-code', () => api.post(`/api/reviews/${selected!.id}/open`, { target: 'vscode' }))} />

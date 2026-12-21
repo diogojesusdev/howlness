@@ -106,7 +106,7 @@ function setup(options: { folderFor?: { scope: Scope; host: string; repo: string
   let compareFails = false;
   const fakeGithub: ReviewGithub = {
     listPullRequests: async () => [],
-    prView: async ({ number }) => ({ number, title: 'Widgets', url: `https://h.example/acme/widgets/pull/${number}`, isDraft: false, state: 'OPEN', headRefOid: head }),
+    prView: async ({ number }) => ({ number, title: 'Widgets', url: `https://h.example/acme/widgets/pull/${number}`, isDraft: false, state: 'OPEN', headRefName: 'feature/SPRINT-128282-widgets', headRefOid: head }),
     prDiff: async () => [{ path: 'src/a.ts', added: 3, removed: 2, patch: PATCH }],
     prReviewComments: async () => comments,
     reviewInlineComments: async () => [{ id: 901, path: 'src/a.ts', line: 2, body: 'inline one', html_url: 'https://h.example/acme/widgets/pull/5#discussion_r901' }],
@@ -361,6 +361,7 @@ describe('review workspaces', () => {
     const t = setup({ folderFor: { scope: folder, host: 'H.EXAMPLE', repo: 'Acme/Widgets' } });
     const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
     expect(review.scopeId).toBe('f-widgets');
+    expect(review.headRef).toBe('feature/SPRINT-128282-widgets');
     expect(t.added).toEqual([]);
     const run = await t.store.start(review.id, 'single');
     await wait(() => t.started.length === 1);

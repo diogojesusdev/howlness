@@ -14,6 +14,7 @@ import { inlineQuotes, plainPrompt, quoteRef, refToken, stripLeakedToolCalls, ty
 import { insertToken } from '../promptRefs';
 import { fmtClock, fmtCredits, fmtTokens, fmtUsd, shortModel } from '../format';
 import { quotaMeter } from '../copilotQuota';
+import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
 import { openChangeMaster } from '../openspec/openspec.svelte';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
@@ -1344,6 +1345,8 @@ const launcher = $derived.by(() => {
 /** The session this one continues ("Continue on another backend/model"), when it still exists. */
 /** The pull request a review session reviews: the header links back to it. */
 const reviewOf = $derived(session?.reviewId ? store.reviews.find((item) => item.id === session.reviewId) ?? null : null);
+/** Jira issues named by the reviewed pull request itself (its title or head branch), when a Jira site is set. */
+const reviewJira = $derived(reviewJiraLinks({ review: reviewOf, jiraBase: store.app?.settings.jiraBaseUrl ?? null }));
 /** Reviews are read when the PR Reviews tab opens; a review session opened first reads them once for its link. */
 let reviewsAsked = false;
 $effect(() => {
@@ -1521,6 +1524,9 @@ const kindLabel = $derived(session && !lead && !stage
           <UsageChip {session} />
         </div>
         <div class="hz-head-actions">
+          {#each reviewJira as link (link.key)}
+            <IconButton quiet icon="jira" label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
+          {/each}
           <IconButton quiet icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <span class="ws-head-menu">
             <IconButton quiet icon="more" label={lead ? 'Clear' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />

@@ -221,6 +221,7 @@ export class ReviewStore {
       title: pr.title,
       url: pr.url,
       headSha: pr.headRefOid ?? null,
+      headRef: pr.headRefName ?? null,
       createdAt: now(),
       runs: [],
     } as Review & { scopeId: string });
@@ -332,6 +333,7 @@ export class ReviewStore {
     const pr = await this.#github.prView(ref(review));
     if (pr?.headRefOid) review.headSha = pr.headRefOid;
     if (pr?.title) review.title = pr.title;
+    if (pr?.headRefName) review.headRef = pr.headRefName;
     const run: ReviewRun = {
       configuration,
       id: shortId('rv'),
@@ -769,10 +771,13 @@ export class ReviewStore {
     const review = this.get(reviewId);
     const pr = await this.#github.prView(ref(review));
     const head = pr.headRefOid ?? review.headSha ?? null;
-    if (head && head !== review.headSha) {
-      review.headSha = head;
-      this.#save();
-    }
+    const prChanged = (!!head && head !== review.headSha)
+      || (!!pr.title && pr.title !== review.title)
+      || (!!pr.headRefName && pr.headRefName !== review.headRef);
+    if (head && head !== review.headSha) review.headSha = head;
+    if (pr.title) review.title = pr.title;
+    if (pr.headRefName) review.headRef = pr.headRefName;
+    if (prChanged) this.#save();
     const stale = this.drafts(reviewId).filter((draft) => draft.sha && head && draft.sha !== head);
     const reviewedSha = review.runs.find((run) => run.state === 'done')?.headSha ?? null;
     return { headSha: head, stale: stale.length, from: stale[0]?.sha ?? null, reviewedSha };
@@ -917,10 +922,13 @@ export class ReviewStore {
     const review = this.get(reviewId);
     const pr = await this.#github.prView(ref(review));
     const head = pr.headRefOid ?? review.headSha ?? null;
-    if (head && head !== review.headSha) {
-      review.headSha = head;
-      this.#save();
-    }
+    const prChanged = (!!head && head !== review.headSha)
+      || (!!pr.title && pr.title !== review.title)
+      || (!!pr.headRefName && pr.headRefName !== review.headRef);
+    if (head && head !== review.headSha) review.headSha = head;
+    if (pr.title) review.title = pr.title;
+    if (pr.headRefName) review.headRef = pr.headRefName;
+    if (prChanged) this.#save();
     const reviewedSha = review.runs.find((run) => run.state === 'done')?.headSha ?? null;
     const result: ReviewFreshness = {
       pr: github.reviewPrDetails(pr),
