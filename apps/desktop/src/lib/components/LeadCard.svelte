@@ -33,11 +33,13 @@ import StateMark from './StateMark.svelte';
  * bulk bar and its confirmation do the deleting).
  */
 let {
-  scope, group, rowMenu, selecting = false, selectedIds = [], onPick, onToggleSelected,
+  scope, group, rowMenu, changeMeta, selecting = false, selectedIds = [], onPick, onToggleSelected,
 }: {
   scope: Scope;
   group?: RailGroup;
   rowMenu?: Snippet<[SessionSummary]>;
+  /** The change's own meta row (collapse/name/status/Jira/+ tools), folded into the Change Master banner. */
+  changeMeta?: Snippet;
   selecting?: boolean;
   selectedIds?: string[];
   onPick?: (id: string) => void;
@@ -78,15 +80,17 @@ const about = $derived(master
     : `Handles everything inside ${group?.key ?? 'this change'}: asks, plans and runs its stages, and hands what lies outside it to the Workspace Master`
   : `Sees every session${scope.openspec ? ', change' : ''} and repo of ${scope.label}: ask it anything, or have it delegate to ${scope.openspec ? 'the Change Masters and to ' : ''}new sessions`);
 const cost = $derived(session && session.costUsd > 0 ? fmtUsd(session.costUsd) : null);
-/** The line under the role: what it does now (or its last reply), or that an empty lead opens with one press. */
+/** The Workspace Master shows its own conversation's spend; a Change Master shows the whole change's total spend. */
+const shownCost = $derived(master ? group?.cost ?? null : cost);
+/** The line beside the role: what it does now (or its last reply), or that an empty lead opens with one press. */
 const subtitle = $derived(master
   ? empty
     ? 'empty · press to open the conversation'
-    : [cost, line.text].filter(Boolean).join(' · ') || 'Idle'
+    : line.text || 'Idle'
   : empty
     ? 'empty'
     : line.text || 'Idle');
-const cardTitle = $derived([empty ? emptyHint : '', line.text, session ? `Last active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : '', about].filter(Boolean).join('\n'));
+const cardTitle = $derived([empty ? emptyHint : '', line.text, session ? `Last active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : '', about, master && cost ? `This Change Master spent ${cost}` : ''].filter(Boolean).join('\n'));
 
 async function open() {
   if (busy) return;
@@ -112,39 +116,39 @@ const activate = (item: SessionSummary) => {
 };
 </script>
 
-<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty class:unread
-  role="button" tabindex="0"
-  aria-label={`Open the ${label} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
-  title={cardTitle}
-  onclick={() => void open()}
-  onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void open(); } }}>
-  <span class="os-lead-avatar-wrap">
-    <span class="os-lead-avatar" aria-hidden="true">◎</span>
-    {#if busy || (dot && dot !== 'done') || (dot === 'done' && unread)}
-      <span class="hz-sess-mark os-lead-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && unread} seed={session?.id ?? ''} approval={!!session && awaitsApproval(session)} />{/if}</span>
-    {/if}
-  </span>
-  <span class="os-lead-text">
-    <span class="os-lead-name ws-lead-name">{label}</span>
-    <span class="os-lead-sub">{subtitle}</span>
-  </span>
-  <span class="os-lead-side">
-    {#if session}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
-    {#if session}
-      <!-- The new tag and the ⋯ share one slot, so the card keeps its height. The menu is a control of its own:
-           its clicks and keys must not open the card. Only an existing session has anything to act on. -->
-      <span class="os-lead-right" role="presentation" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
-        {#if unread}<span class="os-lead-new" data-tip="New answer you have not read">new</span>{/if}
-        {#if rowMenu}<span class="os-lead-menu">{@render rowMenu(session)}</span>{/if}
-      </span>
-    {/if}
-    {#if master}
-      <span class="os-lead-open" aria-hidden="true">Open</span>
-    {:else}
-      {#if cost}<span class="os-lead-cost ws-credits" data-tip="What this conversation has cost so far">{cost}</span>{/if}
+<div class="ws-card ws-lead os-lead-card" class:master class:selected={active} class:needs={runState === 'needs'} class:empty class:unread>
+  <div class="os-lead-top" role="button" tabindex="0"
+    aria-label={`Open the ${label} of ${group?.key ?? scope.label}${empty ? ' (empty)' : ''}${unread ? ' (new answer)' : ''}`}
+    title={cardTitle}
+    onclick={() => void open()}
+    onkeydown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) { event.preventDefault(); void open(); } }}>
+    <span class="os-lead-avatar-wrap">
+      <span class="os-lead-avatar" aria-hidden="true">◎</span>
+      {#if busy || (dot && dot !== 'done') || (dot === 'done' && unread)}
+        <span class="hz-sess-mark os-lead-mark">{#if busy}<Spinner size={10} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && unread} seed={session?.id ?? ''} approval={!!session && awaitsApproval(session)} />{/if}</span>
+      {/if}
+    </span>
+    <span class="os-lead-heading">
+      <span class="os-lead-name ws-lead-name">{label}</span>
+      <span class="os-lead-sub">{subtitle}</span>
+    </span>
+    <span class="os-lead-side">
+      {#if session}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
+      {#if session}
+        <!-- The new tag and the ⋯ share one slot, so the card keeps its height. The menu is a control of its own:
+             its clicks and keys must not open the card. Only an existing session has anything to act on. -->
+        <span class="os-lead-right" role="presentation" onclick={(event) => event.stopPropagation()} onkeydown={(event) => event.stopPropagation()}>
+          {#if unread}<span class="os-lead-new" data-tip="New answer you have not read">new</span>{/if}
+          {#if rowMenu}<span class="os-lead-menu">{@render rowMenu(session)}</span>{/if}
+        </span>
+      {/if}
+      {#if shownCost}<span class="os-lead-cost ws-credits" data-tip={master ? 'Spent by every session of this change, archived and deleted ones included' : 'What this conversation has cost so far'}>{shownCost}</span>{/if}
       <span class="os-lead-go" aria-hidden="true">›</span>
-    {/if}
-  </span>
+    </span>
+  </div>
+  {#if master && changeMeta}
+    <div class="os-lead-meta">{@render changeMeta()}</div>
+  {/if}
 </div>
 
 {#if !master && block.length > 0}
@@ -200,15 +204,15 @@ const activate = (item: SessionSummary) => {
 {/if}
 
 <style>
-  /* Both leads share one hero shape: a tinted band, the round ◎ avatar, the role in bold with one state line under it,
-     and a right-hand affordance. The Change Master card is the change card's top banner (a full-width band with a
-     hairline under it and a filled Open button); the Workspace Master hero sits under the workspace row with a purple
-     left edge and cost + ›, and its launched block hangs directly under it. */
+  /* Both leads share one compact hero shape: a tinted band, the round ◎ avatar, the role in bold with its state line
+     inline beside it, and cost + › on the right. The Change Master card is the change card's top banner, with the
+     change's own meta row (collapse/name/status/Jira/+ tools) folded into it; the Workspace Master hero sits under the
+     workspace row with a purple left edge and its launched block hangs directly under it. */
   .os-lead-card.ws-lead {
     --lead: var(--lead-workspace-master);
     --lead-text: var(--lead-workspace-master-text);
-    width: 100%; min-width: 0; margin: 1px 0 2px; padding: 6px 8px;
-    display: flex; align-items: center; gap: 8px;
+    width: 100%; min-width: 0; margin: 1px 0 2px; padding: 2px 6px;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px;
     color: var(--text); text-align: left;
     border: 1px solid color-mix(in srgb, var(--lead) 38%, var(--border));
     border-left: 3px solid var(--lead);
@@ -220,7 +224,7 @@ const activate = (item: SessionSummary) => {
   .os-lead-card.ws-lead.master {
     --lead: var(--lead-master);
     --lead-text: var(--lead-master-text);
-    margin: 0; padding: 8px 7px; gap: 5px;
+    margin: 0; padding: 2px 6px 3px; gap: 1px;
     border: 0;
     border-bottom: 1px solid color-mix(in srgb, var(--lead) 32%, var(--border));
     background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 22%, var(--surface)), color-mix(in srgb, var(--lead) 8%, var(--surface)));
@@ -230,41 +234,34 @@ const activate = (item: SessionSummary) => {
   .os-lead-card.ws-lead.master.selected { border-color: transparent; border-bottom-color: color-mix(in srgb, var(--primary) 55%, var(--border)); box-shadow: inset 3px 0 0 var(--primary); background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 20%, var(--surface-chosen)), color-mix(in srgb, var(--lead) 8%, var(--surface-chosen))); }
   .os-lead-card.ws-lead.needs:not(.selected) { border-left-color: var(--warn); }
   .os-lead-card.ws-lead.master.needs:not(.selected) { box-shadow: inset 3px 0 0 var(--warn); }
-  .os-lead-avatar-wrap { position: relative; flex: none; display: inline-flex; width: 22px; height: 22px; }
-  .os-lead-card.master .os-lead-avatar-wrap { width: 26px; height: 26px; }
+  .os-lead-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .os-lead-avatar-wrap { position: relative; flex: none; display: inline-flex; width: 18px; height: 18px; }
   .os-lead-avatar {
     width: 100%; height: 100%; border-radius: 50%;
     display: grid; place-items: center;
     color: var(--lead-text); background: color-mix(in srgb, var(--lead) 24%, var(--surface));
-    font-size: .95em; line-height: 1;
+    font-size: .82em; line-height: 1;
   }
   .os-lead-card.master .os-lead-avatar {
     background: color-mix(in srgb, var(--lead) 28%, var(--surface));
     border: 1px solid color-mix(in srgb, var(--lead) 55%, transparent);
-    font-size: 1.1em;
+    font-size: .92em;
   }
   /* The lead's state mark is a small badge on its avatar's corner, so the avatar stays at the band's left edge. */
   .os-lead-card .os-lead-mark {
     position: absolute; right: -4px; bottom: -3px; width: auto; height: auto;
     padding: 1px; border-radius: 50%; background: var(--surface);
   }
-  /* A lead with no conversation still reads as the band that opens it; the line under the name says it is empty. */
-  .os-lead-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-  .os-lead-name { flex: 1; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9em; font-weight: 700; line-height: 1.25; color: var(--lead-text); }
-  .os-lead-card.master .os-lead-name { font-size: .92em; }
-  .os-lead-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .72em; font-weight: 400; line-height: 1.3; }
+  /* A lead with no conversation still reads as the band that opens it; the line beside the name says it is empty. */
+  .os-lead-heading { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 5px; overflow: hidden; }
+  .os-lead-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .86em; font-weight: 700; line-height: 1.25; color: var(--lead-text); }
+  .os-lead-card.master .os-lead-name { font-size: .88em; }
+  .os-lead-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .68em; font-weight: 400; line-height: 1.3; }
   .os-lead-card.master .os-lead-sub { font-size: .66em; }
-  .os-lead-side { flex: none; display: inline-flex; align-items: center; gap: 5px; margin-left: auto; }
-  .os-lead-open {
-    flex: none; display: inline-flex; align-items: center; justify-content: center;
-    padding: 4px 5px; border-radius: var(--radius-sm);
-    background: var(--lead); color: var(--on-primary);
-    font-size: .74em; font-weight: 600; line-height: 1.2; white-space: nowrap;
-    transition: filter .12s;
-  }
-  .os-lead-card:hover .os-lead-open { filter: brightness(1.14); }
+  .os-lead-side { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
   .os-lead-cost { flex: none; }
-  .os-lead-go { flex: none; color: var(--lead-text); font-size: .95em; line-height: 1; }
+  .os-lead-go { flex: none; color: var(--lead-text); font-size: .9em; line-height: 1; }
+  .os-lead-meta { min-width: 0; }
   /* Empty is not a disabled look for a lead: the band opens the (new) conversation, the subtitle says it is empty. */
   .os-lead-card.empty :global(.ws-lead-name) { opacity: 1; }
   /* Unread: the same loud accent fill, wide bar and bright bold name as an unread session row in the rail. */
@@ -279,12 +276,12 @@ const activate = (item: SessionSummary) => {
   @media (prefers-reduced-motion: reduce) { .os-lead-card.ws-lead.unread { animation: none !important; } }
   /* The new tag and the ⋯ menu share one slot (no extra height). The menu replaces the tag when the card is hovered,
      focused or has its menu open, and is always in the tab order. */
-  .os-lead-right { flex: none; display: grid; grid-template-columns: auto; align-items: center; justify-items: end; height: 20px; }
+  .os-lead-right { flex: none; display: grid; grid-template-columns: auto; align-items: center; justify-items: end; height: 18px; }
   .os-lead-right > .os-lead-new { grid-area: 1 / 1; }
   .os-lead-right > .os-lead-menu { grid-area: 1 / 1; display: flex; justify-content: flex-end; opacity: 0; pointer-events: none; }
   .os-lead-card:hover .os-lead-menu, .os-lead-card:focus-within .os-lead-menu, .os-lead-card:has(:global(.ws-menu)) .os-lead-menu, .os-lead-card:has(:global(.hz-sess-more[aria-expanded='true'])) .os-lead-menu { opacity: 1; pointer-events: auto; }
   .os-lead-card:hover .os-lead-right > :not(.os-lead-menu), .os-lead-card:focus-within .os-lead-right > :not(.os-lead-menu), .os-lead-card:has(:global(.ws-menu)) .os-lead-right > :not(.os-lead-menu), .os-lead-card:has(:global(.hz-sess-more[aria-expanded='true'])) .os-lead-right > :not(.os-lead-menu) { visibility: hidden; }
-  .os-lead-menu :global(.hz-sess-more) { opacity: 1; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; }
+  .os-lead-menu :global(.hz-sess-more) { opacity: 1; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; }
   .os-lead-card:has(:global(.ws-menu)) { position: relative; z-index: 25; }
 
   /* The Workspace Master's launched sessions: a lane-tinted block whose connector line starts directly under the
@@ -327,15 +324,17 @@ const activate = (item: SessionSummary) => {
   .ws-launched-age { flex: 0 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .8em; }
   .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }
 
-  /* A narrow rail keeps the role's name and its Open / › affordance whole: the optional subtitle and cost give way. */
+  /* A narrow rail keeps the role's name, total cost and › affordance whole: the optional subtitle gives way. */
   @container (max-width: 230px) {
-    .os-lead-card.ws-lead { gap: 5px; padding: 5px 6px; }
-    .os-lead-card.ws-lead .os-lead-name { font-size: .86em; }
-    .os-lead-card.ws-lead.master { gap: 4px; padding: 6px 5px; }
-    .os-lead-card.ws-lead.master .os-lead-avatar-wrap { width: 20px; height: 20px; }
-    .os-lead-card.ws-lead.master .os-lead-name { font-size: .8em; }
-    .os-lead-card.ws-lead.master .os-lead-sub { display: none; }
-    .os-lead-card.ws-lead .os-lead-open { padding: 3px 5px; font-size: .68em; }
-    .os-lead-card.ws-lead .os-lead-cost { display: none; }
+    .os-lead-card.ws-lead { padding: 2px 5px; }
+    .os-lead-card.ws-lead .os-lead-top { gap: 2px; }
+    .os-lead-card.ws-lead .os-lead-sub { display: none; }
+    .os-lead-card.ws-lead .os-lead-go { display: none; }
+    .os-lead-card.ws-lead .os-lead-name { font-size: .72em; }
+    .os-lead-card.ws-lead .os-lead-side { gap: 3px; }
+    .os-lead-card.ws-lead .os-lead-cost { font-size: .74em; }
+    .os-lead-card.ws-lead .os-lead-right { height: 16px; }
+    .os-lead-card.ws-lead .os-lead-menu :global(.hz-sess-more) { width: 16px; height: 16px; }
+    .os-lead-card.ws-lead.master { padding: 2px 5px 3px; }
   }
 </style>

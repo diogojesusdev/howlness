@@ -39,6 +39,7 @@ import { setClearedAt } from '../clearedView.svelte';
 import { untrack } from 'svelte';
 import { OTHER_GROUP } from '../openspec/rail.svelte';
 import { changeJiraLink } from '../openspec/changeLinks';
+import type { ChangeLink } from '../openspec/changeLinks';
 import { progressView } from '../openspec/progress.svelte';
 import { newChange } from '../openspec/newChange.svelte';
 import { draftPlace } from '../railDraft';
@@ -1171,6 +1172,75 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   </li>
 {/snippet}
 
+{#snippet changeGroupMeta(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}
+  <div class="hz-change-meta">
+    <button type="button" class="hz-group-head" aria-expanded={groupOpen}
+      data-tip={`${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
+      onclick={(event) => { event.stopPropagation(); pickGroup(scope.id, group); }}
+      onkeydown={(event) => event.stopPropagation()}>
+      <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
+      <span class="hz-group-label">{group.label}</span>
+      {#if group.changeArchived}<span class="hz-arch-pill">archived</span>{/if}
+      {#if group.hint && !group.changeArchived}<span class="hz-group-hint">{group.hint}</span>{/if}
+      {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
+      {#if !groupOpen && group.sessions.length > 0}
+        {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
+        {#if n > 0}<span class="hz-unread-badge" data-tip={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
+        <span class="hz-sess-count">{group.sessions.length}</span>
+      {/if}
+    </button>
+    {#if group.key !== OTHER_GROUP}
+      {#if jira}
+        <button type="button" class="hz-group-jira" aria-label={jira.label} data-tip-immediate data-tip={jira.title}
+          onclick={(event) => { event.stopPropagation(); void openExternal(jira.url); }}
+          onkeydown={(event) => event.stopPropagation()}>
+          <Icon name={jira.icon} size={12} />
+        </button>
+      {/if}
+      <!-- A plain session of this change, with no stage: not a stage start (those the runner makes) and not a new
+           change. The rail's narrow-rail rule keeps it: it is the only way to do this. -->
+      <button type="button" class="hz-group-new" aria-label={`New session for ${group.key}`}
+        data-tip={`New session for ${group.key}: an ordinary session tagged with this change, no stage`}
+        onclick={(event) => { event.stopPropagation(); startInChange(scope.id, group.key); }}
+        onkeydown={(event) => event.stopPropagation()}>
+        <Icon name="plus" size={12} stroke={2} />
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet plainGroupHead(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}
+  <div class="hz-group-head-row">
+    <button type="button" class="hz-group-head" aria-expanded={groupOpen}
+      data-tip={group.key === OTHER_GROUP ? group.label : `${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
+      onclick={() => pickGroup(scope.id, group)}>
+      <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
+      <span class="hz-group-label">{group.label}</span>
+      {#if group.changeArchived}<span class="hz-arch-pill">archived</span>{/if}
+      {#if group.hint && !group.changeArchived}<span class="hz-group-hint">{group.hint}</span>{/if}
+      {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
+      {#if !groupOpen && group.sessions.length > 0}
+        {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
+        {#if n > 0}<span class="hz-unread-badge" data-tip={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
+        <span class="hz-sess-count">{group.sessions.length}</span>
+      {/if}
+    </button>
+    {#if group.key !== OTHER_GROUP}
+      {#if jira}
+        <button type="button" class="hz-group-jira" aria-label={jira.label} data-tip-immediate data-tip={jira.title}
+          onclick={(event) => { event.stopPropagation(); void openExternal(jira.url); }}>
+          <Icon name={jira.icon} size={12} />
+        </button>
+      {/if}
+      <button type="button" class="hz-group-new" aria-label={`New session for ${group.key}`}
+        data-tip={`New session for ${group.key}: an ordinary session tagged with this change, no stage`}
+        onclick={(event) => { event.stopPropagation(); startInChange(scope.id, group.key); }}>
+        <Icon name="plus" size={12} stroke={2} />
+      </button>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="ws-top hz-scopes">
   <!-- The fixed top of the rail: the title and what you add with, the one session that belongs to no workspace, and the
        search. A line under it separates it from the list, which is the only part that scrolls. -->
@@ -1403,43 +1473,19 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                   {@const jira = group.key !== OTHER_GROUP ? changeJiraLink(group.key, store.app?.settings.jiraBaseUrl ?? null) : null}
                   <li class="hz-group" class:hz-change-card={isChange}>
                     {#if Lead}
-                      <!-- The Change Master is the card's banner: the first, most clickable thing in the change card. -->
+                      <!-- The Change Master card is the whole change header: its banner also carries the change's own
+                           meta row (collapse/name/status, Jira, + new session), with no separate head row below it. -->
                       <div class="hz-group-banner">
                         <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
-                          onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
+                          onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected}>
+                          {#snippet changeMeta()}
+                            {@render changeGroupMeta(scope, group, groupOpen, jira)}
+                          {/snippet}
+                        </Lead>
                       </div>
+                    {:else}
+                      {@render plainGroupHead(scope, group, groupOpen, jira)}
                     {/if}
-                    <div class="hz-group-head-row">
-                    <button type="button" class="hz-group-head" aria-expanded={groupOpen}
-                      title={group.key === OTHER_GROUP ? group.label : `${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
-                      onclick={() => pickGroup(scope.id, group)}>
-                      <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
-                      <span class="hz-group-label">{group.label}</span>
-                      {#if changeArchived}<span class="hz-arch-pill">archived</span>{/if}
-                      {#if group.hint && !changeArchived}<span class="hz-group-hint">{group.hint}</span>{/if}
-                      {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
-                      {#if !groupOpen && group.sessions.length > 0}
-                        {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
-                        {#if n > 0}<span class="hz-unread-badge" title={`${n} finished session${n === 1 ? '' : 's'} you have not read`}>{n} new</span>{/if}
-                        <span class="hz-sess-count">{group.sessions.length}</span>
-                      {/if}
-                    </button>
-                    {#if group.key !== OTHER_GROUP}
-                      {#if jira}
-                        <button type="button" class="hz-group-jira" aria-label={jira.label} data-tip-immediate data-tip={jira.title}
-                          onclick={(event) => { event.stopPropagation(); void openExternal(jira.url); }}>
-                          <Icon name={jira.icon} size={12} />
-                        </button>
-                      {/if}
-                      <!-- A plain session of this change, with no stage: not a stage start (those the runner makes) and
-                           not a new change. The rail's narrow-rail rule keeps it: it is the only way to do this. -->
-                      <button type="button" class="hz-group-new" aria-label={`New session for ${group.key}`}
-                        title={`New session for ${group.key}: an ordinary session tagged with this change, no stage`}
-                        onclick={(event) => { event.stopPropagation(); startInChange(scope.id, group.key); }}>
-                        <Icon name="plus" size={12} stroke={2} />
-                      </button>
-                    {/if}
-                    </div>
                     {#if isChange && group.stages && group.stages.length > 0}
                       <!-- The change's stage ribbon: Propose, Apply, Sync, Archive, from its real stage state. -->
                       <div class="hz-ribbon" role="img" aria-label={`Stages: ${ribbonLabel(group.stages)}`}>
@@ -1657,9 +1703,9 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   onClearView={clearLeadView} onForget={(options) => void forgetLead(options)} onCancel={() => (clearTarget = null)} />
 
 <style>
-  /* The sessions that belong to no repo or folder: a dashed, muted section under the workspaces, so it reads as
+  /* The sessions that belong to no repo or folder: a dashed, muted block under the workspaces, so it reads as
      something else than a repo or folder row from the first glance. */
-  .hz-none { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
+  .hz-none { margin-top: 4px; padding: 3px 4px 5px; border-top: 1px dashed var(--border-strong); background: color-mix(in srgb, var(--surface) 45%, var(--surface-panel)); }
   /* The way into "No workspace" before that section exists: the section's own dashed rule over one quiet row in the
      box its header takes, so it reads as that section's entry rather than as another workspace. */
   .hz-none-add { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
@@ -1701,7 +1747,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
      menu, which carries New session — and drops cost, the +, the unread badge and the state marks. Measured: the full row
      needs ~260px and the name starts to be cut below ~210; 215 hides the signals just before that, and the row's tooltip
      still says what they said (see rowNews). The list is the container, so the rail's own width decides, not the window's. */
-  .hz-scope-list { container-type: inline-size; }
+  .hz-scope-list { container-type: inline-size; gap: 4px; padding: 2px 0; }
   @container (max-width: 215px) {
     .hz-scope-cost, .hz-scope-new, .hz-unread-badge, .hz-scope-marks { display: none; }
   }
@@ -1717,17 +1763,23 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     :global(.hz-bulk-icon) { display: inline-block; }
     .hz-bulk-archive, .hz-bulk-delete { padding: 2px 6px; }
   }
-  /* A workspace and everything in it (its Workspace Master, Change Masters, sessions) are set apart by the space between the
-     blocks and one hairline, not by a tint: colour is left to the states that ask for it (hover, selection, unread). */
-  .hz-scope-node { padding-bottom: 3px; }
-  .hz-scope-node + .hz-scope-node { padding-top: 3px; border-top: 1px solid var(--border); }
+  /* A workspace is one softly tinted block: its row, its Workspace Master card, its change cards and its session list
+     (including PR reviews and Archived). The tint stays below the change card's surface and the active/threat colours. */
+  .hz-scope-node { padding: 3px 4px 5px; background: color-mix(in srgb, var(--surface) 45%, var(--surface-panel)); }
+  .hz-scope-node + .hz-scope-node { margin-top: 0; }
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. A change is one card:
      its Change Master banner on top, then the change line, the stage ribbon and the sessions as two-column tiles. */
   .hz-group { list-style: none; margin-top: 3px; }
   .hz-group.hz-change-card { margin-top: 6px; border: 1px solid var(--border); background: var(--surface); min-width: 0; }
   .hz-group-banner { min-width: 0; }
-  .hz-group.hz-change-card .hz-group-head-row { padding: 4px 5px 3px 4px; border-bottom: 1px solid var(--border); }
+  /* The change's own controls sit inside the Change Master banner's second line (no separate head row). */
+  .hz-change-meta { display: flex; align-items: center; gap: 3px; min-width: 0; }
+  .hz-change-meta .hz-group-head { flex: 1 1 auto; width: auto; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 0 2px 0 0; min-height: 18px; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
+  .hz-change-meta .hz-group-head:hover { color: var(--text); }
+  .hz-change-meta .hz-group-label { flex: 0 1 auto; min-width: 0; }
+  .hz-change-meta .hz-arch-pill { margin-left: 1px; }
+  .hz-change-meta .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--mono); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
   /* The change's stage ribbon: four equal tracks, done filled, the current one partly amber, the rest grey. */
   .hz-ribbon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 7px; }
@@ -1740,7 +1792,6 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-rib-seg.done .hz-rib-label { color: var(--stage, var(--text)); }
   .hz-rib-seg.current .hz-rib-label { color: var(--primary); }
   .hz-group-head, .hz-jira-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
-  .hz-group.hz-change-card .hz-group-head { align-items: center; padding: 2px 3px 2px 0; min-height: 18px; }
   .hz-group-head:hover, .hz-jira-link:hover { color: var(--text); }
   /* The Jira key heading of a PR reviews group: quiet at rest, a link to Jira only when a Jira site is configured. */
   .hz-jira-head { padding-left: 3px; cursor: default; }
@@ -1790,7 +1841,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-group-list > li { margin-left: 0; }
   .hz-group-list:not(.hz-tiles) > .hz-sess, .hz-group-list:not(.hz-tiles) > .hz-card-item { margin-left: 10px; }
   /* The Workspace Master's card sits right under the workspace row, tucked in left of the session rows below it. */
-  .hz-lead { margin: 1px 0 2px 2px; min-width: 0; }
+  .hz-lead { margin: 2px 0 2px 0; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
   .hz-lead:has(:global(.ws-menu)), .hz-group-lead:has(:global(.ws-menu)) { position: relative; z-index: 25; }
   /* Sessions of an OpenSpec change as the legacy tool's cards (theme/workspace.css has the card itself) */

@@ -99,14 +99,15 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
     const master = index.changeMaster(scope.id, name);
     const archivedChange = summary ? null : archivedByName.get(name) ?? null;
     const leadShown = changeShowsLead({ active: !!summary, archived: !!archivedChange, master: !!master });
-    const tasks = summary?.tasks ? ` · ${summary.tasks.done}/${summary.tasks.total}` : '';
+    const tasks = summary?.tasks ? `${summary.tasks.done}/${summary.tasks.total}` : '';
     const spent = fmtSpent(summary?.spent);
     return {
       key: name,
       label: name,
-      // The step ("Verifying") is in the tooltip: the row keeps the room for the change's name.
-      hint: summary ? [tasks.slice(3), spent].filter(Boolean).join(' · ') : 'not active',
-      title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks${tasks.slice(2)}` : ''}${spent ? `\n${spentTitle(summary.spent)}` : ''}` : `${name} (archived or not on disk)`,
+      // The step ("Verifying") is in the tooltip: the card keeps the room for the change's name.
+      hint: summary ? tasks : 'not active',
+      cost: spent || null,
+      title: summary ? `${summary.title} · ${summary.step}: ${summary.label}${tasks ? ` · tasks ${tasks}` : ''}${spent ? `\n${spentTitle(summary.spent)}` : ''}` : `${name} (archived or not on disk)`,
       state: groupState(master ? [...list, master] : list),
       sessions: list,
       // Every active or archived change has a Change Master card, even before it is first used; a change whose folder

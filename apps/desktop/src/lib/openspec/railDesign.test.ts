@@ -9,24 +9,57 @@ describe('the Workspaces rail change card (Design C)', () => {
   const lead = read('../components/LeadCard.svelte');
   const grouper = read('./rail.svelte.ts');
 
-  it('gives each change group its archived state and stage ribbon', () => {
+  it('gives each change group its archived state, total cost and stage ribbon', () => {
     expect(grouper).toContain("import { ribbonSegments } from './stageRibbon';");
     expect(grouper).toContain('changeArchived: !!archivedChange,');
+    expect(grouper).toContain("hint: summary ? tasks : 'not active',");
+    expect(grouper).toContain('cost: spent || null,');
     expect(grouper).toContain('stages: summary ? ribbonSegments(summary, list) : archivedChange ? ribbonSegments(archivedChange, archived) : null,');
   });
 
-  it('puts the Change Master banner, change line, ribbon and tiles in that order', () => {
+  it('folds the change meta row into the Change Master banner, before the ribbon and tiles', () => {
+    const snippet = rail.indexOf('{#snippet changeGroupMeta(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}');
     const banner = rail.indexOf('<div class="hz-group-banner">');
-    const line = rail.indexOf('<div class="hz-group-head-row">');
+    const meta = rail.indexOf('{@render changeGroupMeta(scope, group, groupOpen, jira)}');
     const ribbon = rail.indexOf('<div class="hz-ribbon" role="img"');
     const list = rail.indexOf('class:hz-tiles={isChange}');
+    expect(snippet).toBeGreaterThan(-1);
     expect(banner).toBeGreaterThan(-1);
-    expect(banner).toBeLessThan(line);
-    expect(line).toBeLessThan(ribbon);
+    expect(banner).toBeLessThan(meta);
+    expect(meta).toBeLessThan(ribbon);
     expect(ribbon).toBeLessThan(list);
+    expect(rail).toContain('{#snippet changeMeta()}');
+    expect(lead).toContain('changeMeta?: Snippet');
+    expect(lead).toContain('{@render changeMeta()}');
+    expect(lead).toContain('const shownCost = $derived(master ? group?.cost ?? null : cost);');
+    expect(rail).toContain('<div class="hz-change-meta">');
     expect(rail).toContain('<span class="hz-arch-pill">archived</span>');
     expect(rail).toContain('aria-label={`Stages: ${ribbonLabel(group.stages)}`}');
     expect(rail).toContain('{#each group.stages as segment (segment.name)}');
+  });
+
+  it('keeps a plain head row for Other, while the change card has no separate head row', () => {
+    expect(rail).toContain('{#snippet plainGroupHead(scope: Scope, group: RailGroup, groupOpen: boolean, jira: ChangeLink | null)}');
+    expect(rail).toContain('{@render plainGroupHead(scope, group, groupOpen, jira)}');
+    expect(rail).toContain('<div class="hz-group-head-row">');
+    expect(rail).not.toContain('.hz-group.hz-change-card .hz-group-head-row');
+  });
+
+  it('removes the Change Master Open button and renders both lead cards compactly', () => {
+    expect(lead).not.toContain('os-lead-open');
+    expect(lead).not.toContain('aria-hidden="true">Open<');
+    expect(lead).toContain('<div class="os-lead-top" role="button" tabindex="0"');
+    expect(lead).toContain('<span class="os-lead-heading">');
+    expect(lead).toContain('<div class="os-lead-meta">{@render changeMeta()}</div>');
+    expect(lead).toMatch(/\.os-lead-card\.ws-lead \{[\s\S]*?padding: 2px 6px;/);
+    expect(lead).toMatch(/\.os-lead-card\.ws-lead\.master \{[\s\S]*?padding: 2px 6px 3px;/);
+  });
+
+  it('gives every workspace block a softly tinted background', () => {
+    expect(rail).toMatch(/\.hz-scope-node \{ padding: 3px 4px 5px; background: color-mix\(in srgb, var\(--surface\) 45%, var\(--surface-panel\)\); \}/);
+    expect(rail).not.toContain('.hz-scope-node + .hz-scope-node { padding-top: 3px; border-top: 1px solid var(--border); }');
+    expect(rail).toMatch(/\.hz-none \{[^}]*background: color-mix\(in srgb, var\(--surface\) 45%, var\(--surface-panel\)\);/);
+    expect(rail).toMatch(/\.hz-scope-list \{ container-type: inline-size; gap: 4px; padding: 2px 0; \}/);
   });
 
   it('lays the change sessions out as two-column tiles, with subject sessions spanning both', () => {
@@ -77,7 +110,6 @@ describe('the Workspaces rail change card (Design C)', () => {
   it('renders the Change Master as the banner and the Workspace Master as the same hero with a aligned launched block', () => {
     expect(lead).toContain('class="ws-card ws-lead os-lead-card"');
     expect(lead).toContain('class="os-lead-avatar" aria-hidden="true">◎</span>');
-    expect(lead).toContain('<span class="os-lead-open" aria-hidden="true">Open</span>');
     expect(lead).toContain("'empty · press to open the conversation'");
     expect(lead).toContain('{#if !master && block.length > 0}');
     expect(lead).toMatch(/\.ws-launched\.lead-workspace-master \{[\s\S]*?margin: 3px 0 2px 19px; padding: 4px 0 2px 8px;[\s\S]*?border-left: 2px solid color-mix\(in srgb, var\(--lead-workspace-master\) 75%, transparent\);/);

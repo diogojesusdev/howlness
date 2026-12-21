@@ -15,8 +15,10 @@ export interface RailGroup {
   /** Stable within the scope (used for collapse state and keys). */
   key: string;
   label: string;
-  /** A short line after the label (OpenSpec: the step and the task progress). */
+  /** A short line after the label (OpenSpec: the task progress). */
   hint?: string | null;
+  /** The group's total spend, shown on its card (OpenSpec: every session of the change). */
+  cost?: string | null;
   /** Tooltip of the header. */
   title?: string | null;
   /** The most urgent state of a session in the group (see `railSummaryState`), shown on the group's head. */
@@ -31,6 +33,8 @@ export interface RailGroup {
     scope: Scope;
     group: RailGroup;
     rowMenu?: Snippet<[SessionSummary]>;
+    /** The change's own meta row (collapse/name/status, Jira, + new session), drawn inside the lead banner. */
+    changeMeta?: Snippet;
     selecting?: boolean;
     selectedIds?: string[];
     onPick?: (id: string) => void;
