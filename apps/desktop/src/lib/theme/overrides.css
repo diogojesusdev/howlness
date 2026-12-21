@@ -479,6 +479,9 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .rich-task-detail summary { cursor: pointer; font: 10.5px var(--mono); color: var(--faint); }
 .rich-task-detail p { margin: 3px 0; }
 .rich-caret { margin-left: auto; color: var(--faint); }
+/* The technical details are read as text, so they keep the column of the reply around them, unlike the other rich panels. */
+.rich.rich-details { width: 100%; max-width: var(--prose-measure); margin-inline: auto; }
+.rich-details > .rich-body { overflow-x: auto; }
 .rich-details > .rich-head { cursor: pointer; list-style: none; }
 .rich-details > .rich-head::-webkit-details-marker { display: none; }
 .rich-diffline { padding: 0 8px; white-space: pre; }

@@ -849,6 +849,11 @@ test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await expect(page.locator('.rich').filter({ hasText: 'Fix the handler' })).toContainText('+1');
   await page.getByRole('tab', { name: 'After' }).click();
   await expect(page.locator('.rich-tablist')).toContainText('After');
+  // The details section is text to read: it lines up with the reply's column, while a code panel uses the pane.
+  const measure = (await page.locator('.hl-prose-history > p', { hasText: 'Here is a worked example' }).boundingBox())!;
+  const details = (await page.locator('.rich-details').boundingBox())!;
+  expect(Math.abs(details.x - measure.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(details.width - measure.width)).toBeLessThanOrEqual(1);
   await expect(page.getByText('trims the input')).toBeVisible();
 });
 

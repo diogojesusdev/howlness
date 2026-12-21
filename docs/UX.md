@@ -127,7 +127,8 @@ the thing being read get emphasis.
   row spans the measure column, so the user's prompt bubble sits at its right edge and a notification from another
   session, a Workspace Master or the app at its left edge — a short message is never centred in the column. Wide
   elements may use the full pane width, bleeding out on both sides: code blocks and the `howl-*`
-  rich blocks stay full-width panels, while a content-width one (a table, a diagram, an image alone in its paragraph)
+  rich blocks stay full-width panels, except `howl-details` (the technical details), which is text to read and keeps the
+  measure, with anything wider scrolling inside it, while a content-width one (a table, a diagram, an image alone in its paragraph)
   is centred in the pane like the prose, and one wider than the pane still takes the full width — a wide table scrolls
   inside its own box from its left edge rather than stretching the text or sitting flush left. A reply's hover actions
   (quote, details) sit at the measure's right edge, not the far right of the pane. In a pane narrower than the measure
