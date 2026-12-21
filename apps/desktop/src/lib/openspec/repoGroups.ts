@@ -44,6 +44,27 @@ export function shortEnvName(name: string, names: ReadonlyMap<string, string>): 
   return shortened;
 }
 
+/**
+ * Shorten the repo/service names in a session subject the way the OpenSpec views name them: a link subject
+ * ("widget-planning-ui → widget-aggregator"), comma-separated link jobs, and a runbook subject ("Local env · widget-planning-ui").
+ * Only the name tokens change; every separator and unknown name stays as written.
+ */
+export function shortSubject(subject: string, names: ReadonlyMap<string, string>): string {
+  if (!subject || names.size === 0) return subject;
+  return subject.replace(/[^\s,→·]+/g, (token) => shortEnvName(token, names));
+}
+
+/** A session's label with its OpenSpec subject shortened, leaving the stored subject (used to match runs) untouched. */
+export function shortSessionTitle(
+  session: { title: string; openspec?: { subject?: string | null; change?: string | null; stage?: string | null } | null },
+  names: ReadonlyMap<string, string> | null | undefined,
+): string {
+  const subject = session.openspec?.subject;
+  if (!names || !subject) return session.title;
+  const short = shortSubject(subject, names);
+  return short === subject ? session.title : session.title.replace(subject, short);
+}
+
 /** The engine's rule (localenv.ts `sameRepo`): "owner/name", "host/owner/name", "name" or a path name the same repo. */
 export function sameRepo(declared: string | null | undefined, repo: string | null | undefined): boolean {
   const a = clean(declared);

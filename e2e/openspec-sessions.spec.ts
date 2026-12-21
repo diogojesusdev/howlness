@@ -59,9 +59,9 @@ test('a launched custom stage shows just its stage tag in the rail and chat', as
   const showSessions = page.getByRole('button', { name: `Show sessions in ${name}` });
   if (await showSessions.isVisible()) await showSessions.click();
   const group = page.getByRole('list', { name: 'Sessions of harden-auth', exact: true });
-  const launched = group.getByRole('button', { name: 'Open Lint check · harden-auth', exact: true });
-  const launchedTag = launched.locator('.ws-stage-tag');
-  await expect(launched.locator('.ws-launched-title')).toHaveCount(0);
+  const launched = group.getByRole('button', { name: 'Lint check · harden-auth', exact: true });
+  const launchedTag = launched.locator('.hz-sess-stage');
+  await expect(launched.locator('.hz-sess-name')).toHaveCount(0);
   await expect(launchedTag).toContainText('Lint check');
 
   const divider = page.getByRole('separator', { name: 'Resize the repos and folders panel' });

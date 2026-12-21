@@ -40,6 +40,10 @@ export interface RailGroup {
   keepEmpty?: boolean;
   /** The change is archived: its Change Master is read-only (no stage can run). */
   leadReadOnly?: boolean;
+  /** The change is archived (its card line carries the archived pill). */
+  changeArchived?: boolean;
+  /** The change's stage ribbon, when the feature can say where its stages stand. */
+  stages?: RailStage[] | null;
   /** How a session of the group is listed: as a card (see RailRowInfo) instead of a plain row. */
   describe?: (session: SessionSummary) => RailRowInfo;
   /**
@@ -47,6 +51,12 @@ export interface RailGroup {
    * "Archived" toggle instead of the scope's. Ignored when the group is not shown.
    */
   archived?: SessionSummary[];
+}
+
+/** One segment of a change group's stage ribbon (Propose, Apply, Sync, Archive) and where it stands. */
+export interface RailStage {
+  name: string;
+  state: 'done' | 'current' | 'todo';
 }
 
 /** What a card in a group shows besides the session's own fields (the legacy tool's session card). */

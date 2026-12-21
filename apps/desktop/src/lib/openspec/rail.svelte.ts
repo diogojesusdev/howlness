@@ -11,6 +11,7 @@ import { fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 import { byAttention } from './sessionList';
 import { changeMasterChanges, changeShowsLead, sessionsByChange } from './sessionsByChange';
+import { ribbonSegments } from './stageRibbon';
 // The rail shows OpenSpec cards before any OpenSpec view mounts.
 import './openspec.css';
 
@@ -113,6 +114,8 @@ export function openspecGroups(scope: Scope, sessions: SessionSummary[]): RailGr
       lead: leadShown ? LeadCard : undefined,
       keepEmpty: leadShown,
       ...(archivedChange ? { leadReadOnly: true } : {}),
+      changeArchived: !!archivedChange,
+      stages: summary ? ribbonSegments(summary, list) : archivedChange ? ribbonSegments(archivedChange, archived) : null,
       archived,
     };
   };

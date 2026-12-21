@@ -19,7 +19,7 @@
   "components/ImagePreview.svelte": 1,
   "components/ImportReview.svelte": 1,
   "components/LaunchedSessions.svelte": 2,
-  "components/LeadCard.svelte": 6,
+  "components/LeadCard.svelte": 1,
   "components/Library.svelte": 4,
   "components/LiveStrip.svelte": 2,
   "components/McpServers.svelte": 4,

@@ -177,7 +177,18 @@ the thing being read get emphasis.
   the ones the OpenSpec CLI runs, listed in `OPENSPEC_STAGES` in `lib/openspec/stageStyle.ts`) have a filled tag — a
   solid muted fill of their hue with the text and icon in its ink and a matching border. Every other stage (the built-in
   checks, environments, Runbook, Summary, PR triage and custom stages) is an outline tag with no fill in its own hue; a
-  custom or unknown stage takes the neutral stage colour.
+  custom or unknown stage takes the neutral stage colour. Inside the Workspaces rail the stage is never a chip box: an
+  official OpenSpec stage is its caps name bold in full stage ink with a solid 3px stage-ink tile edge (kept when the
+  tile is selected or unread), while every other stage is a muted caps name with a thinner translucent edge; the glyph
+  keeps the stage's own ink everywhere, on the rail's rows and a Change Master's launched rows too.
+- **A change's card leads with its Change Master.** In the Workspaces rail an OpenSpec change is one card: a full-width
+  Change Master banner on top (the whole band opens it; an empty one says "empty · press to open the conversation" and
+  carries the filled Open button), then the change line (chevron, name, archived pill, state mark, Jira and + tools),
+  its Propose · Apply · Sync · Archive stage ribbon (done filled, the current stage amber, the rest grey), and its
+  sessions as two-column tiles with the tile's accent line; a session with a subject (Local env) spans both columns so
+  the subject reads whole, with its linked service names shortened the way the OpenSpec views name them. The Workspace
+  Master is the same hero in purple (avatar, "empty"/cost + ›), and its launched block's connector line starts directly
+  under its avatar rather than at a deep left indent.
 - **A service link is made by dragging from one Link half to another lane's half of the same environment.** In OpenSpec
   Overview, hovering a pill half shows the hint "Drag onto another lane's Local to link" (or its K8s twin) and lights up
   the same-environment halves it can link to with the primary ring while the other halves dim; the rings clear when the

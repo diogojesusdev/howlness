@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangePrCommentsEntry, LocalEnvLink, LocalEnvService, PullRequest, TargetRepo } from '@howlness/protocol';
-import { groupEnv, prAttention, prEntryOf, repoOfService, shortEnvName, shortRepoNames } from './repoGroups';
+import { groupEnv, prAttention, prEntryOf, repoOfService, shortEnvName, shortRepoNames, shortSessionTitle, shortSubject } from './repoGroups';
 
 const target = (name: string, repo: string | null, self = false): TargetRepo => ({
   name, self, source: 'change', scopeId: null, scopeLabel: null, host: 'github.com', repo, dir: null, worktree: null,
@@ -38,6 +38,32 @@ describe('short environment names', () => {
     expect(shortEnvName('widget-aggregator-ft-1', shortRepoNames([agg]))).toBe('widget-aggregator-ft-1');
     const names = new Map([['widget-planning', 'planning'], ['widget-planning-ui', 'ui']]);
     expect(shortEnvName('widget-planning-ui-ft-1', names)).toBe('ui-ft-1');
+  });
+});
+
+describe('short session subjects', () => {
+  const names = shortRepoNames(targets);
+
+  it('shortens the linked service names in a link subject, keeping the arrow and unknown names', () => {
+    expect(shortSubject('widget-planning-ui → widget-aggregator', names)).toBe('planning-ui → aggregator');
+    expect(shortSubject('widget-aggregator-ft-127965 → widget-unrelated-ft-1', names)).toBe('aggregator-ft-127965 → widget-unrelated-ft-1');
+  });
+
+  it('shortens every link of a comma-separated refresh job', () => {
+    expect(shortSubject('widget-planning-ui → widget-aggregator, widget-aggregator → widget-planning-ui', names))
+      .toBe('planning-ui → aggregator, aggregator → planning-ui');
+  });
+
+  it('shortens a runbook subject too, and falls back to the raw subject without labels', () => {
+    expect(shortSubject('Local env · widget-planning-ui', names)).toBe('Local env · planning-ui');
+    expect(shortSubject('widget-planning-ui → widget-aggregator', new Map())).toBe('widget-planning-ui → widget-aggregator');
+  });
+
+  it('shortens a stage session label without touching a stored subject used for matching', () => {
+    const session = { title: 'Local env · widget-planning-ui → widget-aggregator · harden-auth', openspec: { change: 'harden-auth', stage: 'Local env', subject: 'widget-planning-ui → widget-aggregator' } };
+    expect(shortSessionTitle(session, names)).toBe('Local env · planning-ui → aggregator · harden-auth');
+    expect(shortSessionTitle(session, null)).toBe(session.title);
+    expect(shortSessionTitle({ title: 'Tweak auth copy', openspec: { change: 'harden-auth', stage: null } }, names)).toBe('Tweak auth copy');
   });
 });
 

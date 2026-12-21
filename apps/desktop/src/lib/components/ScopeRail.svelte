@@ -13,7 +13,10 @@ import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection 
 import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession } from '../railSessions';
 import { sessionAge } from '../sessionAge.svelte';
-import { stageChipClass, stageIconName } from '../openspec/stageStyle';
+import { isOpenSpecStage, stageChipClass, stageClass, stageIconName } from '../openspec/stageStyle';
+import { ribbonLabel } from '../openspec/stageRibbon';
+import { railRepos } from '../openspec/railRepos.svelte';
+import { shortSessionTitle, shortSubject } from '../openspec/repoGroups';
 import { jiraUrl } from '../chips';
 import { groupReviewSessionsByJira } from '../reviewJira';
 import { openExternal } from '../shell';
@@ -574,7 +577,7 @@ async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore
   menu = null;
   // The Workspace Master and the Change Masters are permanent: the menu does not offer these, and nothing else may do it either.
   if (kind !== 'restore' && leadRole(session)) return;
-  if (kind === 'delete' && !window.confirm(`Delete ${session.title}?`)) return;
+  if (kind === 'delete' && !window.confirm(`Delete ${shownTitle(session.scopeId, session)}?`)) return;
   busyId = session.id;
   try {
     if (kind === 'archive') await store.archiveSession(session.id, true);
@@ -767,6 +770,25 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   // A launched session follows its launcher: it is never dragged out from under it, nor dropped elsewhere as its own block.
   return { rootId: block.rootId, mark, movable: !row.nested, drop: () => dropSessionOn(scopeId, blocks) };
 }
+
+/** The change's repo short names, when the rail has loaded them (null keeps the stored subject unchanged). */
+function shortNamesOf(scopeId: string, session: SessionSummary): ReadonlyMap<string, string> | null {
+  const change = session.openspec?.change;
+  return change ? railRepos.names(scopeId, change) : null;
+}
+
+/** The stage's subject with its linked repo/service names shortened the way the OpenSpec views name them. */
+function shortSubjectOf(scopeId: string, session: SessionSummary): string | undefined {
+  const subject = session.openspec?.subject;
+  if (!subject) return undefined;
+  const names = shortNamesOf(scopeId, session);
+  return names ? shortSubject(subject, names) : subject;
+}
+
+/** A session's label with the subject's repo names shortened (the stored subject stays as it is for matching runs). */
+function shownTitle(scopeId: string, session: SessionSummary): string {
+  return shortSessionTitle(session, shortNamesOf(scopeId, session));
+}
 </script>
 
 <svelte:window
@@ -791,8 +813,9 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
+  {@const menuLabel = shownTitle(session.scopeId, session)}
   <span class="ws-head-menu hz-sess-menu">
-    <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title}`}
+    <button type="button" class="hz-sess-more" aria-label={`Actions for ${menuLabel}`}
       title={kind === 'archived' ? 'Restore, copy id or delete' : leadRole(session) ? 'Open, copy id, mark as read or clear' : session.openspec?.stage ? 'Open, copy id, archive or delete' : 'Open, copy id, rename, archive or delete'}
       aria-expanded={menu?.kind === kind && menu.id === session.id}
       onclick={() => toggleMenu(kind, session.id)}>
@@ -842,17 +865,19 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   </span>
 {/snippet}
 
-{#snippet stageTag(session: SessionSummary)}
-  <span class={`hz-sess-stage ${session.openspec!.stage ? stageChipClass(session.openspec!.stage) : ''}`} class:superseded={superseded.has(session.id)}
-    title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${session.openspec!.subject ? ` (${session.openspec!.subject})` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{#if session.openspec!.stage}{@const icon = stageIconName(session.openspec!.stage)}{#if icon}<Icon name={icon} size={9} stroke={2} />{/if}{/if}{session.openspec!.stage ?? 'change'}</span>
+{#snippet stageTag(scopeId: string, session: SessionSummary, showIcon = true)}
+  {@const stageName = session.openspec!.stage}
+  <span class={`hz-sess-stage ${stageName ? stageChipClass(stageName) : ''}`} class:superseded={superseded.has(session.id)}
+    class:hz-stage-official={!!stageName && isOpenSpecStage(stageName)}
+    title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${session.openspec!.subject ? ` (${shortSubjectOf(scopeId, session) ?? ''})` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{#if session.openspec!.stage && showIcon}{@const icon = stageIconName(session.openspec!.stage)}{#if icon}<Icon name={icon} size={9} stroke={2} />{/if}{/if}{session.openspec!.stage ?? 'change'}</span>
 {/snippet}
 
 <!--
   A stage session has no title: what it is (the stage), which run it is when the stage alone does not say (a Runbook's
   env and repo), and when it last did something stand in its place. The subject's full text is the row's tooltip.
 -->
-{#snippet stageSubject(session: SessionSummary)}
-  {#if session.openspec?.subject}<span class="hz-sess-subject">{session.openspec.subject}</span>{/if}
+{#snippet stageSubject(scopeId: string, session: SessionSummary)}
+  {#if session.openspec?.subject}<span class="hz-sess-subject">{shortSubjectOf(scopeId, session)}</span>{/if}
 {/snippet}
 
 {#snippet stageAge(session: SessionSummary)}
@@ -922,14 +947,19 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 {/snippet}
 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false,
-  drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null, landing = false)}
+  drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null, landing = false, tile = false)}
   {@const active = landing || (!archived && store.scopeId === scopeId && store.sessionId === session.id)}
   {@const selecting = !archived && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
   {@const mark = archived ? '' : stateMark(session)}
   {@const stage = session.openspec?.stage}
+  {@const stageOfficial = !!stage && isOpenSpecStage(stage)}
+  {@const stageIcon = stageIconName(stage)}
+  {@const tileWide = tile && (!stage || !!session.openspec?.subject)}
   {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}\nLast active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : undefined}
-  <li class="hz-sess" class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
+  <li class="hz-sess {tile && stage ? stageClass(stage) : ''}" class:hz-tile={tile} class:hz-tile-wide={tileWide} class:hz-stage-official={stageOfficial}
+    class:hz-sess-renaming={tile && renamingSession === session.id && !archived && !stage}
+    class:unread={!archived && sessionUnread(session)} class:on={active && !selecting} class:checked={checked} class:dim={archived || session.kind === 'temporary'}
     class:hz-sess-archived-row={archived} class:hz-sess-selecting={selecting} class:hz-sess-nested={nested}
     class:menu-open={menu?.kind !== 'scope' && menu?.id === session.id}
     class:dragging={!!drag && dragSession?.id === session.id} class:drop-before={drag?.mark === 'before'} class:drop-after={drag?.mark === 'after'}
@@ -945,18 +975,25 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
            keeps its place whether the row is being hovered, selected or neither. -->
       <span class="hz-sess-tick" aria-hidden="true"><SelectionTick {checked} /></span>
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked}
-        aria-label={`${checked ? 'Deselect' : 'Select'} ${session.title || 'Untitled session'}`}
-        title={hoverTitle(session, session.title, stageTime ?? '')}
+        aria-label={`${checked ? 'Deselect' : 'Select'} ${shownTitle(scopeId, session) || 'Untitled session'}`}
+        title={hoverTitle(session, shownTitle(scopeId, session), stageTime ?? '')}
         onclick={() => toggleSelected(session.id)}>
         <span class="hz-sess-mark"></span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if stage}{@render stageTag(session)}{@render stageSubject(session)}{@render stageAge(session)}{:else}
+            {#if stage}
+              {#if tile && stageIcon}<span class="hz-tile-glyph" aria-hidden="true"><Icon name={stageIcon} size={11} stroke={2} /></span>{/if}
+              {@render stageTag(scopeId, session, !tile)}
+              {#if !tile}{@render stageSubject(scopeId, session)}{/if}
+              {@render stageAge(session)}
+            {:else}
               {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+              {#if tile}{@render stageAge(session)}{/if}
             {/if}
           </span>
-          {#if session.openspec && !stage}<span class="hz-sess-agent">{@render stageTag(session)}</span>{/if}
+          {#if tileWide}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
+          {#if session.openspec && !stage && !tile}<span class="hz-sess-agent">{@render stageTag(scopeId, session, !tile)}</span>{/if}
         </span>
       </button>
     {:else if renamingSession === session.id && !archived && !stage}
@@ -971,14 +1008,15 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         }} />
     {:else}
       {#if !archived}
-        <button type="button" class="hz-sess-pick" aria-label={`Select ${session.title || 'Untitled session'}`}
+        <button type="button" class="hz-sess-pick" aria-label={`Select ${shownTitle(scopeId, session) || 'Untitled session'}`}
           title="Select this session" draggable="false"
           onclick={(event) => { event.stopPropagation(); startSelectingWith(scopeId, session.id); }}>
           <SelectionTick />
         </button>
       {/if}
-      <button type="button" class="hz-sess-open" aria-label={stage ? session.title : undefined}
-        title={hoverTitle(session, session.title, stageTime ?? '')}
+      <button type="button" class="hz-sess-open" aria-label={stage ? shownTitle(scopeId, session) : undefined}
+        aria-current={active && !selecting ? 'true' : undefined}
+        title={hoverTitle(session, shownTitle(scopeId, session), stageTime ?? '')}
         onclick={() => void openSession(scopeId, session)}>
         <span class="hz-sess-mark">
           {#if openingId === session.id}
@@ -991,18 +1029,25 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
         </span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
-            {#if stage}{@render stageTag(session)}{@render stageSubject(session)}{@render stageAge(session)}{:else}
+            {#if stage}
+              {#if tile && stageIcon}<span class="hz-tile-glyph" aria-hidden="true"><Icon name={stageIcon} size={11} stroke={2} /></span>{/if}
+              {@render stageTag(scopeId, session, !tile)}
+              {#if !tile}{@render stageSubject(scopeId, session)}{/if}
+              {@render stageAge(session)}
+            {:else}
               {#if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
               <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
+              {#if tile}{@render stageAge(session)}{/if}
             {/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
             <QueuedMark count={session.queued ?? 0} />
           </span>
-          {#if session.openspec && !stage}
+          {#if tileWide}<span class="hz-sess-subject hz-tile-sub">{shortSubjectOf(scopeId, session)}</span>{/if}
+          {#if session.openspec && !stage && !tile}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
             <span class="hz-sess-agent">
-              {@render stageTag(session)}
+              {@render stageTag(scopeId, session, !tile)}
               {#if session.launchedBy}<Icon name="orbit" size={9} />{/if}
             </span>
           {/if}
@@ -1061,7 +1106,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   <li class="hz-card-item">
     <div class="ws-card hz-card" class:unread={!archived && sessionUnread(session)} class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
       class:no-stage={!tag} class:dim={archived} class:menu-open={menu?.id === session.id && menu.kind !== 'scope'}
-      role="button" tabindex="0" aria-label={stage ? session.title : undefined} aria-current={active ? 'true' : undefined}
+      role="button" tabindex="0" aria-label={stage ? shownTitle(session.scopeId, session) : undefined} aria-current={active ? 'true' : undefined}
       title={hoverTitle(session, shown, tag ? `OpenSpec stage: ${tag.text}` : '', archived ? 'Archived' : info.line?.text ?? '')}
       onclick={() => void openSession(scopeId, session)}
       onkeydown={(event) => {
@@ -1350,22 +1395,28 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                   {@const groupKey = `${scope.id}\n${group.key}`}
                   {@const groupOpen = !groupClosed[groupKey]}
                   {@const Lead = group.lead}
-                  <!-- The Change Master's own card draws its block (what it launched), so the group's
-                       list leaves those rows out: a launch is listed once, inside its launcher's block. -->
-                  {@const groupLead = Lead ? index.changeMaster(scope.id, group.key) : null}
-                  {@const inGroupBlock = new Set(groupLead ? index.blockRows(groupLead).map((row) => row.session.id) : [])}
                   {@const describe = selectingFor === scope.id ? undefined : group.describe}
-                  {@const groupRows = group.sessions.filter((session) => !inGroupBlock.has(session.id))}
+                  {@const groupRows = group.sessions}
+                  {@const isChange = group.key !== OTHER_GROUP}
+                  {@const changeArchived = !!group.changeArchived}
                   <!-- A change named after its Jira issue gets a link to it beside the group's + button (not "Other"). -->
                   {@const jira = group.key !== OTHER_GROUP ? changeJiraLink(group.key, store.app?.settings.jiraBaseUrl ?? null) : null}
-                  <li class="hz-group">
+                  <li class="hz-group" class:hz-change-card={isChange}>
+                    {#if Lead}
+                      <!-- The Change Master is the card's banner: the first, most clickable thing in the change card. -->
+                      <div class="hz-group-banner">
+                        <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
+                          onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
+                      </div>
+                    {/if}
                     <div class="hz-group-head-row">
                     <button type="button" class="hz-group-head" aria-expanded={groupOpen}
                       title={group.key === OTHER_GROUP ? group.label : `${group.title ?? group.label}\nClick to show this change in the OpenSpec panel`}
                       onclick={() => pickGroup(scope.id, group)}>
                       <Icon name={groupOpen ? 'chevron-down' : 'chevron-right'} size={10} />
                       <span class="hz-group-label">{group.label}</span>
-                      {#if group.hint}<span class="hz-group-hint">{group.hint}</span>{/if}
+                      {#if changeArchived}<span class="hz-arch-pill">archived</span>{/if}
+                      {#if group.hint && !changeArchived}<span class="hz-group-hint">{group.hint}</span>{/if}
                       {#if group.state}<StateMark state={group.state.state} approval={group.state.approval} title={group.state.title} check={false} />{/if}
                       {#if !groupOpen && group.sessions.length > 0}
                         {@const n = countUnread(group.sessions, store.seenSessions(scope.id))}
@@ -1389,15 +1440,20 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                       </button>
                     {/if}
                     </div>
+                    {#if isChange && group.stages && group.stages.length > 0}
+                      <!-- The change's stage ribbon: Propose, Apply, Sync, Archive, from its real stage state. -->
+                      <div class="hz-ribbon" role="img" aria-label={`Stages: ${ribbonLabel(group.stages)}`}>
+                        {#each group.stages as segment (segment.name)}
+                          <span class={`hz-rib-seg ${segment.state} ${stageClass(segment.name)}`} data-tip={`${segment.name}: ${segment.state === 'done' ? 'done' : segment.state === 'current' ? 'in progress' : 'not started'}`}>
+                            <span class="hz-rib-track"><span class="hz-rib-fill"></span></span>
+                            <span class="hz-rib-label">{segment.name}</span>
+                          </span>
+                        {/each}
+                      </div>
+                    {/if}
                     {#if groupOpen}
-                      <ul class="hz-group-list" class:hz-cards={!!describe} aria-label={`Sessions of ${group.label}`}>
-                        {#if Lead}
-                          <li class="hz-group-lead">
-                            <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
-                              onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
-                          </li>
-                        {/if}
-                        <!-- The draft sits with the sessions, after the Change Master's card, where its final row will be. -->
+                      <ul class="hz-group-list" class:hz-cards={!!describe} class:hz-tiles={isChange} aria-label={`Sessions of ${group.label}`}>
+                        <!-- The draft sits with the sessions, where its final row will be. -->
                         {#if draftHere?.group === group.key}{@render draftRow(scope.id, describe)}{/if}
                         <!-- Inside a change every session sits at one indentation, in the group's order: no row is nested
                              under the session that launched it. -->
@@ -1405,7 +1461,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
                           {#if describe}
                             {@render sessionCard(scope.id, item, describe(item))}
                           {:else}
-                            {@render sessionRow(scope.id, item, false)}
+                            {@render sessionRow(scope.id, item, false, false, null, false, isChange)}
                           {/if}
                         {/each}
                         <!-- Its archived sessions sit at the bottom of their own change, not in a block below every group. -->
@@ -1649,6 +1705,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   @container (max-width: 215px) {
     .hz-scope-cost, .hz-scope-new, .hz-unread-badge, .hz-scope-marks { display: none; }
   }
+  /* A narrow rail stacks the change's tiles instead of squeezing two tiny squares, and drops the change line's hint. */
+  @container (max-width: 230px) {
+    .hz-group-list.hz-tiles { grid-template-columns: minmax(0, 1fr); }
+    .hz-group.hz-change-card .hz-group-hint { display: none; }
+  }
   /* The bulk bar drops its text labels (Archive, Delete, Cancel) before it wraps; each button keeps its tooltip. */
   :global(.hz-bulk-icon) { display: none; }
   @container (max-width: 300px) {
@@ -1661,9 +1722,25 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-scope-node { padding-bottom: 3px; }
   .hz-scope-node + .hz-scope-node { padding-top: 3px; border-top: 1px solid var(--border); }
 
-  /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. */
+  /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. A change is one card:
+     its Change Master banner on top, then the change line, the stage ribbon and the sessions as two-column tiles. */
   .hz-group { list-style: none; margin-top: 3px; }
+  .hz-group.hz-change-card { margin-top: 6px; border: 1px solid var(--border); background: var(--surface); min-width: 0; }
+  .hz-group-banner { min-width: 0; }
+  .hz-group.hz-change-card .hz-group-head-row { padding: 4px 5px 3px 4px; border-bottom: 1px solid var(--border); }
+  .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--mono); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
+  /* The change's stage ribbon: four equal tracks, done filled, the current one partly amber, the rest grey. */
+  .hz-ribbon { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 6px 8px 7px; }
+  .hz-rib-seg { display: grid; gap: 3px; min-width: 0; }
+  .hz-rib-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 10%, transparent); overflow: hidden; }
+  .hz-rib-fill { display: block; height: 100%; width: 0; background: var(--ok); }
+  .hz-rib-seg.done .hz-rib-fill { width: 100%; }
+  .hz-rib-seg.current .hz-rib-fill { width: 55%; background: var(--primary); }
+  .hz-rib-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .68em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+  .hz-rib-seg.done .hz-rib-label { color: var(--stage, var(--text)); }
+  .hz-rib-seg.current .hz-rib-label { color: var(--primary); }
   .hz-group-head, .hz-jira-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
+  .hz-group.hz-change-card .hz-group-head { align-items: center; padding: 2px 3px 2px 0; min-height: 18px; }
   .hz-group-head:hover, .hz-jira-link:hover { color: var(--text); }
   /* The Jira key heading of a PR reviews group: quiet at rest, a link to Jira only when a Jira site is configured. */
   .hz-jira-head { padding-left: 3px; cursor: default; }
@@ -1675,12 +1752,43 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
   .hz-group-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .hz-group-lead { list-style: none; min-width: 0; }
+  /* Inside a change the sessions are square two-column tiles: one accent line, the stage glyph in its ink, the caps
+     stage name and the age; a session with a subject spans both columns so the subject reads whole. */
+  .hz-group-list.hz-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; gap: 4px; padding: 6px; align-items: stretch; }
+  .hz-group-list.hz-tiles > .hz-sess-draft,
+  .hz-group-list.hz-tiles > .hz-sess-archived,
+  .hz-group-list.hz-tiles > .hz-sess-archived-row,
+  .hz-group-list.hz-tiles > .hz-card-item,
+  .hz-group-list.hz-tiles > .hz-group-empty { grid-column: 1 / -1; }
+  .hz-group-list.hz-tiles > .hz-sess.hz-tile-wide { grid-column: 1 / -1; }
+  .hz-group-list.hz-tiles > .hz-sess { margin-left: 0; }
+  .hz-sess.hz-tile { display: flex; align-items: stretch; gap: 0; min-width: 0; min-height: 28px; border: 1px solid var(--border); border-left: 2px solid color-mix(in srgb, var(--stage, var(--border-strong)) 45%, transparent); background: var(--surface-sunken); }
+  .hz-sess.hz-tile:hover { background: color-mix(in srgb, var(--text-bright) 6%, var(--surface-sunken)); }
+  .hz-sess.hz-tile.on { background: color-mix(in srgb, var(--primary) 12%, var(--surface-sunken)); border-color: var(--primary); border-left-color: var(--primary); }
+  /* An official OpenSpec stage is the special one: a solid 3px stage-ink edge on its tile (also kept when selected or
+     unread), and its caps name in full ink, bold. Other stages keep their glyph and a thinner, muted line and label. */
+  .hz-sess.hz-tile.hz-stage-official { border-left-width: 3px; border-left-color: var(--stage, var(--border-strong)); }
+  .hz-sess.hz-tile.hz-stage-official.on { border-left-color: var(--stage, var(--border-strong)); }
+  .hz-tile .hz-sess-open { align-items: center; padding: 4px 4px 4px 5px; gap: 2px; height: 100%; }
+  .hz-tile .hz-sess-body { gap: 2px; }
+  .hz-tile .hz-sess-line { gap: 2px; }
+  .hz-tile-glyph { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 10px; color: var(--stage, var(--muted)); }
+  .hz-tile .hz-sess-stage { font-size: .64em; }
+  .hz-tile .hz-sess-age { flex: none; margin-left: auto; padding-left: 2px; font-size: .7em; }
+  .hz-tile .hz-sess-name { flex: 1; min-width: 0; font-size: .82em; }
+  .hz-tile .hz-tile-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .72em; line-height: 1.3; }
+  .hz-tile .hz-sess-rename { margin: 2px 4px; align-self: center; width: 100%; }
+  .hz-tiles > .hz-sess.hz-sess-renaming { grid-column: 1 / -1; }
+  .hz-sess.hz-tile.unread:not(.on) { border-left-color: var(--accent); }
+  .hz-sess.hz-tile.hz-stage-official.unread:not(.on) { border-left-color: var(--stage, var(--border-strong)); box-shadow: none; }
+  .hz-tile .hz-new-tag { margin-right: 2px; padding: 0 3px; font-size: .6em; }
+  .hz-tile .hz-sess-menu { align-self: center; }
   /* Everything under a group header (the Change Master card, its sessions, Archived, the empty note) takes the same one
      step in, so the header, the card and the rows read as one column and none pokes out left of its parent. */
   /* One tree: the change's own card starts at the change's chevron, and the stage runs under it sit one step in, so a
      row reads as a session of the change rather than as the Change Master's own row. */
   .hz-group-list > li { margin-left: 0; }
-  .hz-group-list > .hz-sess, .hz-group-list > .hz-card-item { margin-left: 10px; }
+  .hz-group-list:not(.hz-tiles) > .hz-sess, .hz-group-list:not(.hz-tiles) > .hz-card-item { margin-left: 10px; }
   /* The Workspace Master's card sits right under the workspace row, tucked in left of the session rows below it. */
   .hz-lead { margin: 1px 0 2px 2px; min-width: 0; }
   /* The lead card's ⋯ menu hangs below it: lift the block above the rows that follow. */
@@ -1756,10 +1864,11 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   /* The agent driving the session, one line under its name: quieter than the title */
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
-  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0 4px; border: 1px solid color-mix(in srgb, var(--stage, var(--stage-custom)) 62%, transparent); color: var(--stage, var(--stage-custom)); background: transparent; font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* Only an official OpenSpec stage's tag is filled; the rest are outlines in their own hue. */
-  .hz-sess-stage.stage-chip-filled { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 28%, var(--surface-deep)); }
-  .hz-sess-stage > :global(.hl-ico) { vertical-align: -1px; margin-right: 3px; }
+  /* In the rail a stage is its glyph and caps name, never a chip box: an official OpenSpec stage is bold in full stage
+     ink (and its tile has the solid edge above), every other stage is a muted caps name in its hue with the glyph in ink. */
+  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; color: color-mix(in srgb, var(--stage, var(--stage-custom)) 55%, var(--muted)); background: transparent; font: 500 .68em/1.2 var(--sans); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-sess-stage.hz-stage-official { color: var(--stage, var(--stage-custom)); font-weight: 700; letter-spacing: .04em; }
+  .hz-sess-stage > :global(.hl-ico) { vertical-align: -1px; margin-right: 3px; color: var(--stage, var(--stage-custom)); }
   /* Which run of the stage it is, when the tag alone does not say (a Runbook's env and repo): quiet, and the part that
      gives way (the tag and the age stay whole) so the row never wraps. */
   .hz-sess-subject { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
@@ -1777,7 +1886,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
      whole row, and on hover it shortens to make room. They stay in the tab order, and focusing one brings them in. */
   .hz-sess-pencil { flex: none; display: flex; align-self: center; width: 0; overflow: hidden; opacity: 0; }
   .hz-sess:hover .hz-sess-pencil, .hz-sess-pencil:focus-within, .hz-sess.menu-open .hz-sess-pencil { width: auto; overflow: visible; opacity: 1; }
-  .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 0; padding: 0; overflow: hidden; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
+  .hz-sess-more { display: inline-flex; align-items: center; justify-content: center; width: 0; height: 21px; padding: 0; overflow: hidden; border: 0; background: transparent; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
   .hz-sess:hover .hz-sess-more, .hz-sess-more:focus-visible, .hz-sess-more[aria-expanded="true"] { width: 22px; opacity: 1; color: var(--muted); }
   .hz-sess-more:hover, .hz-sess-more[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
   .hz-sess-mark { flex: none; display: flex; align-items: center; justify-content: center; width: 8px; height: 17px; }
@@ -1823,5 +1932,15 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-bulk-archive:disabled { opacity: .45; cursor: default; }
   .hz-bulk-delete:hover:not(:disabled) { background: color-mix(in srgb, var(--error) 20%, transparent); }
   .hz-bulk-delete:disabled { opacity: .45; cursor: default; }
+
+  /* A narrow rail stacks the change's tiles (one full-width tile per session) and tightens the ribbon and tile labels
+     so nothing is clipped: optional hints and values give way first. */
+  @container (max-width: 230px) {
+    .hz-group-list.hz-tiles { grid-template-columns: minmax(0, 1fr); }
+    .hz-group.hz-change-card .hz-group-hint { display: none; }
+    .hz-rib-label { font-size: .58em; letter-spacing: 0; }
+    .hz-tile .hz-sess-stage { font-size: .66em; }
+    .hz-tile .hz-tile-sub { font-size: .7em; }
+  }
 
 </style>
