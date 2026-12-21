@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
-   * The hover card of reference chips (pull requests, Jira issues, OpenSpec tasks) and the look of the chips
+   * The hover card of reference chips (pull requests, Jira issues, OpenSpec tasks, workspace artifacts) and the look of the chips
    * themselves. One instance lives in the app shell and listens on the document, so every rendered message
    * gets it without wiring.
    */
   import { jiraTitle, jiraUrl } from '../chips';
+  import { artifactCardFacts } from '../artifactCard';
   import { isOutsideFilePath, parseInternalHref } from '../internalLinks';
   import { CONTEXT_LINES, readSnippet, withContext, type Snippet } from '../fileSnippet';
   import { codeFileUrl } from '../codeFiles';
@@ -18,7 +19,7 @@
   import Icon from './Icon.svelte';
   import { IconButton } from '../ui';
 
-  type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file' | 'session'; data: Record<string, string>; left: number; top: number | null; bottom: number | null; /** The px the card may use on the side it opened. */ room: number };
+  type Card = { el: HTMLElement; anchorTop: number; anchorLeft: number; kind: 'pr' | 'jira' | 'task' | 'file' | 'session' | 'artifact'; data: Record<string, string>; left: number; top: number | null; bottom: number | null; /** The px the card may use on the side it opened. */ room: number };
 
   let card = $state<Card | null>(null);
   let snippet = $state<Snippet | null>(null);
@@ -29,6 +30,7 @@
   const FILE_CARD_WIDTH = 920;
   /** A session card is a handful of lines: narrow, so it never covers the sentence it explains. */
   const SESSION_CARD_WIDTH = 400;
+  const ARTIFACT_CARD_WIDTH = 400;
   const fileTarget = $derived.by(() => {
     const target = card?.kind === 'file' ? parseInternalHref(card.data.hl ?? '') : null;
     return target?.kind === 'file' ? target : null;
@@ -51,6 +53,22 @@
   const sessionFacts = $derived(session
     ? sessionCardFacts(session, { workspace: store.app?.scopes.find((entry) => entry.id === session.scopeId)?.label ?? null })
     : null);
+  /** An artifact link carries its id; the card reads the workspace's artifact list, loaded on open if needed. */
+  let artifactLoading = $state(false);
+  let artifactLoadSeq = 0;
+  const artifactTarget = $derived.by(() => {
+    if (card?.kind !== 'artifact') return null;
+    const id = artifactIdOf(card.data);
+    return id ? { kind: 'artifact' as const, id } : null;
+  });
+  const artifactFacts = $derived(artifactTarget
+    ? artifactCardFacts(artifactTarget.id, {
+      artifacts: store.repoArtifacts,
+      deleted: store.deletedArtifacts,
+      loaded: store.artifactsScope === store.scopeId,
+      loading: artifactLoading,
+    })
+    : null);
 
   const jira = $derived(card?.kind === 'jira' ? {
     key: card.data.key ?? '',
@@ -58,6 +76,12 @@
     status: jiraLookup?.status === 'ok' ? jiraLookup.data.status ?? null : null,
     url: jiraUrl(card.data.key ?? '', { jiraBase: store.app?.settings.jiraBaseUrl ?? null }),
   } : null);
+
+  function artifactIdOf(data: Record<string, string>): string {
+    if (data.artifact) return data.artifact;
+    const target = parseInternalHref(data.hl ?? '');
+    return target?.kind === 'artifact' ? target.id : '';
+  }
 
   function chipOf(event: Event): HTMLElement | null {
     const node = event.target;
@@ -68,10 +92,10 @@
     // A chip says what it is (`data-ref`); a plain internal link is only known by its `data-hl`, and of those only a
     // file and a session have a card.
     const link = el.dataset.ref ? null : parseInternalHref(el.dataset.hl ?? '');
-    const kind = (el.dataset.ref ?? (link?.kind === 'file' || link?.kind === 'session' ? link.kind : undefined)) as Card['kind'] | undefined;
-    if (kind !== 'pr' && kind !== 'jira' && kind !== 'task' && kind !== 'file' && kind !== 'session') return;
+    const kind = (el.dataset.ref ?? (link?.kind === 'file' || link?.kind === 'session' || link?.kind === 'artifact' ? link.kind : undefined)) as Card['kind'] | undefined;
+    if (kind !== 'pr' && kind !== 'jira' && kind !== 'task' && kind !== 'file' && kind !== 'session' && kind !== 'artifact') return;
     const rect = el.getBoundingClientRect();
-    const width = kind === 'file' ? FILE_CARD_WIDTH : kind === 'session' ? SESSION_CARD_WIDTH : 560;
+    const width = kind === 'file' ? FILE_CARD_WIDTH : kind === 'session' ? SESSION_CARD_WIDTH : kind === 'artifact' ? ARTIFACT_CARD_WIDTH : 560;
     const tall = kind === 'file' ? 520 : 200;
     // Open on the side with the most room, and let the card use what that side has: a file card carries lines of
     // context now, and a card that runs off the window hides the lines it is there to show.
@@ -101,6 +125,15 @@
       return;
     }
     if (kind === 'jira' && card.data.key) void refs.loadJira(card.data.key);
+    if (kind === 'artifact') {
+      artifactLoading = false;
+      const seq = ++artifactLoadSeq;
+      if (scopeId && artifactIdOf(card.data) && store.artifactsScope !== scopeId) {
+        artifactLoading = true;
+        void store.loadArtifacts(scopeId).finally(() => { if (seq === artifactLoadSeq) artifactLoading = false; });
+      }
+      return;
+    }
     if (!scopeId) return;
     if (kind === 'pr' && card.data.repo) void refs.loadPr(scopeId, { kind: 'pr', host: card.data.host || null, repo: card.data.repo, number: Number(card.data.number) });
     if (kind === 'task' && card.data.change && card.data.task) void refs.loadTask(scopeId, card.data.change, card.data.task);
@@ -162,6 +195,7 @@
     // `openSession` rather than `openInternal`: a session named here may belong to another workspace, and opening it
     // has to switch the scope with it.
     if (kind === 'session' && session) void store.openSessionFromCard(session.scopeId, session.id);
+    if (kind === 'artifact' && artifactTarget) openInternal(artifactTarget);
     if (kind === 'file' && fileTarget) openInternal(snippet?.status === 'ok' && !snippet.artifact ? { ...fileTarget, path: snippet.path } : fileTarget);
     close();
   }
@@ -174,7 +208,7 @@
   <div
     class="hl-refcard"
     class:wide={card.kind === 'file'}
-    class:compact={card.kind === 'session'}
+    class:compact={card.kind === 'session' || card.kind === 'artifact'}
     style:left="{card.left}px"
     style:top={card.top === null ? undefined : `${card.top}px`}
     style:bottom={card.bottom === null ? undefined : `${card.bottom}px`}
@@ -182,7 +216,35 @@
     onmouseenter={() => clearTimeout(hideTimer)}
     onmouseleave={() => { hideTimer = setTimeout(() => (card = null), 160); }}
   >
-    {#if card.kind === 'session'}
+    {#if card.kind === 'artifact'}
+      {#if !artifactFacts || artifactFacts.state === 'loading'}
+        <div class="hl-refcard-head"><Icon name="artifact" size={13} /><span class="hl-refcard-title">Loading artifact…</span></div>
+      {:else if artifactFacts.state === 'deleted'}
+        <div class="hl-refcard-head">
+          <Icon name="artifact" size={13} />
+          <span class="hl-refcard-title">{artifactFacts.title}</span>
+          <span class="hl-refcard-state bad">Deleted</span>
+        </div>
+        <p class="hl-refcard-note">Deleted on {new Date(artifactFacts.deletedAt).toLocaleString()}.</p>
+      {:else if artifactFacts.state === 'missing'}
+        <div class="hl-refcard-head">
+          <Icon name="artifact" size={13} />
+          <span class="hl-refcard-title">{card.data.refTitle || 'Artifact'}</span>
+          <span class="hl-refcard-state warn">Not found</span>
+        </div>
+        <p class="hl-refcard-note">This artifact is not in this workspace's artifacts. It may belong to another repo or folder.</p>
+      {:else}
+        {@const facts = artifactFacts}
+        <div class="hl-refcard-head">
+          <Icon name={facts.icon} size={13} />
+          <span class="hl-refcard-title">{facts.artifact.title}</span>
+          <span class="hl-refcard-state">{facts.kind}</span>
+        </div>
+        {#if facts.summary}<p class="hl-refcard-summary">{facts.summary}</p>{/if}
+        <p class="hl-refcard-note">{facts.publisher} · updated {new Date(facts.artifact.updatedAt).toLocaleString()}</p>
+        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="artifact" size={11} />Open in Artifacts</button>
+      {/if}
+    {:else if card.kind === 'session'}
       {#if !session || !sessionFacts}
         <div class="hl-refcard-head"><Icon name="messages" size={13} /><span class="hl-refcard-title">That session no longer exists.</span></div>
       {:else}
@@ -308,6 +370,7 @@
   .hl-refcard-state.merged { color: var(--lead-workspace-master-text); }
   .hl-refcard-facts .warn { color: var(--warn); }
   .hl-refcard-text { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+  .hl-refcard-summary { margin: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-refcard-md :global(.hl-prose > :first-child) { margin-top: 0; }
   .hl-refcard-md :global(.hl-prose > :last-child) { margin-bottom: 0; }
   .hl-refcard-note { margin: 0; font: 11px var(--mono); color: var(--faint); overflow-wrap: anywhere; }
@@ -325,9 +388,15 @@
     font: 600 0.88em var(--mono); text-decoration: none; white-space: nowrap; vertical-align: baseline;
   }
   :global(a.hl-ref:hover) { border-color: var(--primary); background: var(--surface-highlight); }
+  :global(a.hl-ref .hl-ref-label) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   :global(a.hl-ref::before) {
     content: ''; align-self: center; width: 11px; height: 11px; flex: none; background-color: currentColor;
     -webkit-mask: var(--ref-icon) center / contain no-repeat; mask: var(--ref-icon) center / contain no-repeat;
+  }
+  :global(a.hl-ref-artifact) {
+    color: var(--stage-pr);
+    max-width: min(46ch, 100%);
+    --ref-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M8.3 10a.7.7 0 0 1-.626-1.079L11.4 3a.7.7 0 0 1 1.198-.043L16.3 8.9a.7.7 0 0 1-.572 1.1Z'/><rect x='3' y='14' width='7' height='7' rx='1'/><circle cx='17.5' cy='17.5' r='3.5'/></svg>");
   }
   :global(a.hl-ref-pr) {
     --ref-icon: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='18' cy='18' r='3'/><circle cx='6' cy='6' r='3'/><path d='M13 6h3a2 2 0 0 1 2 2v7'/><line x1='6' x2='6' y1='9' y2='21'/></svg>");

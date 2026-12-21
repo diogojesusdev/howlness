@@ -120,4 +120,35 @@ describe('file destinations in agent replies', () => {
       expect(renderMarkdown('[a change](howlness:change/x)')).toContain('data-hl="howlness:change/x"');
     });
   });
+
+  describe('an artifact reference', () => {
+    it('renders a markdown artifact link as an artifact chip with the agent label', () => {
+      const label = 'Workspaces rail — 3 refined designs (tiles, ribbon, Change Master hero)';
+      const html = renderMarkdown(`[${label}](howlness:artifact/art_71d299c2cbed)`);
+      expect(html).toContain('class="hl-ilink hl-ref hl-ref-artifact"');
+      expect(html).toContain('data-hl="howlness:artifact/art_71d299c2cbed"');
+      expect(html).toContain('data-ref="artifact"');
+      expect(html).toContain('data-artifact="art_71d299c2cbed"');
+      expect(html).toContain(`<span class="hl-ref-label">${label}</span>`);
+      expect(html).not.toContain('class="hl-ilink" data-hl');
+    });
+
+    it('labels a bare artifact link by default and keeps escaping in its label and title', () => {
+      const bare = renderMarkdown('[howlness:artifact/art_x](howlness:artifact/art_x)');
+      expect(bare).toContain('<span class="hl-ref-label">artifact art_x</span>');
+      expect(bare).toContain('data-artifact="art_x"');
+      const escaped = renderMarkdown('[A & B < C](howlness:artifact/art_y "Full <title> & more")');
+      expect(escaped).toContain('data-artifact="art_y"');
+      expect(escaped).toContain('data-ref-title="Full &lt;title&gt; &amp; more"');
+      expect(escaped).toContain('<span class="hl-ref-label">A &amp; B &lt; C</span>');
+    });
+
+    it('leaves file, change and settings links as plain internal links', () => {
+      for (const [href, expected] of [['howlness:file/src/a.ts', 'howlness:file/src%2Fa.ts'], ['howlness:change/x', 'howlness:change/x'], ['howlness:settings/app/skills', 'howlness:settings/app/skills']]) {
+        const html = renderMarkdown(`[open](${href})`);
+        expect(html).toContain(`data-hl="${expected}"`);
+        expect(html).not.toContain('hl-ref');
+      }
+    });
+  });
 });

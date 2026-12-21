@@ -15,7 +15,7 @@ export interface ChipContext {
 export const NO_CHIPS: ChipContext = { change: null, jiraBase: null };
 
 type PrTarget = Extract<InternalTarget, { kind: 'pr' }>;
-type ChipTarget = Extract<InternalTarget, { kind: 'pr' | 'jira' | 'task' }>;
+export type ChipTarget = Extract<InternalTarget, { kind: 'pr' | 'jira' | 'task' | 'artifact' }>;
 
 /** What earlier messages taught us about Jira: the site, project prefixes, and the titles the agent wrote. */
 const learned = { base: null as string | null, prefixes: new Set<string>(), titles: new Map<string, string>() };
@@ -87,13 +87,14 @@ export function prUrl(target: PrTarget): string | null {
 
 /** The `howlness:` link that stands for a chip target. */
 export function chipHref(target: ChipTarget): string {
+  if (target.kind === 'artifact') return `howlness:artifact/${target.id}`;
   if (target.kind === 'pr') return `howlness:pr/${target.host ? `${target.host}/` : ''}${target.repo}/${target.number}`;
   if (target.kind === 'jira') return `howlness:jira/${target.key}`;
   return `howlness:task/${target.change ? `${target.change}/` : ''}${target.id}`;
 }
 
 export function isChipTarget(target: InternalTarget | null): target is ChipTarget {
-  return !!target && (target.kind === 'pr' || target.kind === 'jira' || target.kind === 'task');
+  return !!target && (target.kind === 'pr' || target.kind === 'jira' || target.kind === 'task' || target.kind === 'artifact');
 }
 
 /**
@@ -113,6 +114,7 @@ function esc(text: string): string {
 }
 
 export function defaultLabel(target: ChipTarget, ctx: ChipContext = NO_CHIPS): string {
+  if (target.kind === 'artifact') return `artifact ${target.id}`;
   if (target.kind === 'pr') return `${target.repo}#${target.number}`;
   if (target.kind === 'jira') return target.key;
   void ctx;
@@ -123,6 +125,7 @@ export function defaultLabel(target: ChipTarget, ctx: ChipContext = NO_CHIPS): s
 export function chipHtml(target: ChipTarget, labelHtml: string, ctx: ChipContext, title?: string | null): string {
   const resolved = target.kind === 'task' && !target.change ? { ...target, change: ctx.change } : target;
   const attrs: Record<string, string | number | null | undefined> = { 'data-ref': resolved.kind };
+  if (resolved.kind === 'artifact') Object.assign(attrs, { 'data-artifact': resolved.id });
   if (resolved.kind === 'pr') Object.assign(attrs, { 'data-host': resolved.host, 'data-repo': resolved.repo, 'data-number': resolved.number });
   if (resolved.kind === 'jira') Object.assign(attrs, { 'data-key': resolved.key, 'data-url': jiraUrl(resolved.key, ctx) });
   if (resolved.kind === 'task') Object.assign(attrs, { 'data-change': resolved.change, 'data-task': resolved.id });
@@ -131,7 +134,7 @@ export function chipHtml(target: ChipTarget, labelHtml: string, ctx: ChipContext
     .filter(([, value]) => value !== null && value !== undefined && value !== '')
     .map(([key, value]) => ` ${key}="${esc(String(value))}"`)
     .join('');
-  return `<a href="#" class="hl-ilink hl-ref hl-ref-${resolved.kind}" data-hl="${esc(chipHref(resolved))}"${data}>${labelHtml}</a>`;
+  return `<a href="#" class="hl-ilink hl-ref hl-ref-${resolved.kind}" data-hl="${esc(chipHref(resolved))}"${data}><span class="hl-ref-label">${labelHtml}</span></a>`;
 }
 
 const SKIP = /(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>|<a\s[\s\S]*?<\/a>|<[^>]+>)/;

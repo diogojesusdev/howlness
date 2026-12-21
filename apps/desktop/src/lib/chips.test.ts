@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { linkifyText, resetLearnedJira, targetOfUrl, type ChipContext } from './chips';
+import { chipHref, chipHtml, defaultLabel, isChipTarget, linkifyText, NO_CHIPS, resetLearnedJira, targetOfUrl, type ChipContext } from './chips';
 
 const ctx: ChipContext = { change: 'proj-123-add-thing', jiraBase: 'https://jira.example.com' };
 
@@ -24,5 +24,22 @@ describe('reference chips', () => {
   it('leaves code, links and unknown prefixes alone', () => {
     const html = linkifyText('<p><code>acme/app#21</code> UTF-8 <a href="x">task 1.1</a></p>', ctx);
     expect(html).not.toContain('hl-ref');
+  });
+
+  it('renders an artifact reference as its own chip with the artifact id in the link and data', () => {
+    const target = { kind: 'artifact' as const, id: 'art_71d299c2cbed' };
+    expect(isChipTarget(target)).toBe(true);
+    expect(chipHref(target)).toBe('howlness:artifact/art_71d299c2cbed');
+    expect(defaultLabel(target, ctx)).toBe('artifact art_71d299c2cbed');
+    const html = chipHtml(target, 'Workspaces rail — 3 refined designs', ctx);
+    expect(html).toContain('class="hl-ilink hl-ref hl-ref-artifact"');
+    expect(html).toContain('data-hl="howlness:artifact/art_71d299c2cbed"');
+    expect(html).toContain('data-ref="artifact"');
+    expect(html).toContain('data-artifact="art_71d299c2cbed"');
+    expect(html).toContain('<span class="hl-ref-label">Workspaces rail — 3 refined designs</span>');
+    // Attributes are escaped even when an id carries characters that would break out of them.
+    const unsafe = chipHtml({ kind: 'artifact', id: 'art_2" data-x="1&<' }, 'Title', NO_CHIPS);
+    expect(unsafe).toContain('data-artifact="art_2&quot; data-x=&quot;1&amp;&lt;"');
+    expect(unsafe).toContain('data-hl="howlness:artifact/art_2&quot; data-x=&quot;1&amp;&lt;"');
   });
 });
