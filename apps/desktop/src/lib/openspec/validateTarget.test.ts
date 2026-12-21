@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 describe('the workspace Validate tab target', () => {
   it('validates the picked change only, active or archived, by its plain name', () => {
     expect(validationTarget('proj-127965')).toEqual({ change: 'proj-127965', hint: null, canRun: true });
-    expect(validationTarget('  sprint-127965  ')).toEqual({ change: 'sprint-127965', hint: null, canRun: true });
+    expect(validationTarget('  proj-127965  ')).toEqual({ change: 'proj-127965', hint: null, canRun: true });
   });
 
   it('has nothing to run without a picked change and says to pick one', () => {
@@ -17,8 +17,8 @@ describe('the workspace Validate tab target', () => {
   });
 
   it('heads the panel with the report change, else the picked change, else the placeholder', () => {
-    expect(validationHeading({ change: 'sprint-127965' }, 'other-change', 'No change picked')).toBe('sprint-127965');
-    expect(validationHeading(null, 'sprint-127965', 'No change picked')).toBe('sprint-127965');
+    expect(validationHeading({ change: 'proj-127965' }, 'other-change', 'No change picked')).toBe('proj-127965');
+    expect(validationHeading(null, 'proj-127965', 'No change picked')).toBe('proj-127965');
     expect(validationHeading(null, null, 'No change picked')).toBe('No change picked');
     expect(validationHeading({ change: null }, null, 'All changes and specs')).toBe('All changes and specs');
   });
