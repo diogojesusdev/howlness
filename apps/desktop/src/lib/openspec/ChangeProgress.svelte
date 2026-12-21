@@ -4,6 +4,7 @@ import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
 import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol';
 import { store } from '../store.svelte';
+import Icon from '../components/Icon.svelte';
 import Spinner from '../components/Spinner.svelte';
 import QuickArchive from './QuickArchive.svelte';
 
@@ -184,7 +185,7 @@ async function setOverride(on: boolean) {
             aria-disabled={!detail.next.enabled && !running} disabled={startingNext || running}
             title={running ? `${detail.next.name}: a session is working on it` : detail.next.enabled ? (detail.next.checks ? `Run ${detail.next.checks.join(', ')}, one after another` : `${detail.next.name}: start it`) : `${detail.next.text}: ${detail.next.waitText ?? 'not available yet'}`}
             onclick={() => void runNext()}>
-            {#if startingNext || running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">{nextAction?.icon ?? '▶'}</span>{/if}
+            {#if startingNext || running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<Icon name={stageIconName(detail.next?.name) ?? 'play'} size={11} />{/if}
             Next: {detail.next.text}
           </button>
         {/if}

@@ -10,7 +10,7 @@ import { clearedAt } from '../clearedView.svelte';
 import { isUnread } from '../sessionsSeen';
 import { liveState, openChangeMaster } from '../openspec/openspec.svelte';
 import { cardLine } from '../openspec/sessionList';
-import { stageClass, stageIcon } from '../openspec/stageStyle';
+import { stageClass, stageIconName } from '../openspec/stageStyle';
 import Icon from './Icon.svelte';
 import SelectionTick from './SelectionTick.svelte';
 import SubagentMark from './SubagentMark.svelte';
@@ -153,7 +153,7 @@ const activate = (item: SessionSummary) => {
             <StateMark state={stateMark(item)} check={false} seed={item.id} approval={awaitsApproval(item)} />
           </span>
           {#if stage}
-            <span class={`ws-stage-tag ws-launched-stage ${stageClass(stage)}`} class:superseded={superseded.has(item.id)} title={superseded.has(item.id) ? 'Replaced by a newer run of this stage' : undefined}>{#if stageIcon(stage)}<span class="os-tag-ico" aria-hidden="true">{stageIcon(stage)}</span>{/if}{stage}</span>
+            <span class={`ws-stage-tag ws-launched-stage ${stageClass(stage)}`} class:superseded={superseded.has(item.id)} title={superseded.has(item.id) ? 'Replaced by a newer run of this stage' : undefined}>{#if stageIconName(stage)}<Icon name={stageIconName(stage)!} size={9} stroke={2} />{/if}{stage}</span>
             <!-- No title on a stage session: when it last did something stands in its place. -->
             <span class="ws-launched-age" class:superseded={superseded.has(item.id)}>{sessionAge(item)}</span>
           {:else}
@@ -171,7 +171,6 @@ const activate = (item: SessionSummary) => {
 {/if}
 
 <style>
-  .os-tag-ico { margin-right: 3px; }
   /* The launched rows' ⋯ menu (drawn by the rail) shows only while its row is hovered, focused or open. */
   .ws-launched-row :global(.hz-sess-menu) { flex: none; display: flex; align-self: stretch; margin-right: -4px; }
   .ws-launched-row :global(.hz-sess-more) { width: 20px; }

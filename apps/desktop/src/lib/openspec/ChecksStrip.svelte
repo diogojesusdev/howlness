@@ -6,7 +6,7 @@ import Spinner from '../components/Spinner.svelte';
 import type { ChangeDetail, CheckState, ChecksReport } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import CheckResultReader from './CheckResultReader.svelte';
-import { stageClass, stageIcon } from './stageStyle';
+import { FALLBACK_STAGE_ICON, stageClass, stageIconName } from './stageStyle';
 import { fetchChecks, checkNames, liveState, onOpenSpecChanged, runChecks, saveCheckPrefs } from './openspec.svelte';
 import { lastSeen, remember } from './lastSeen';
 
@@ -192,7 +192,7 @@ async function run() {
               {:else}
                 <span class="ws-check-mark" aria-hidden="true">{on ? '☑' : '☐'}</span>
               {/if}
-              <span aria-hidden="true">{check.icon ?? stageIcon(check.name) ?? ''}</span> {check.name}{#if !working && wait < 0}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
+              <Icon name={stageIconName(check.name) ?? FALLBACK_STAGE_ICON} size={11} stroke={2} /> {check.name}{#if !working && wait < 0}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
               {#if check.stages}
                 <!-- One check, two stages: how far into the pair this run is (quality first, then the review). -->
                 <span class="ws-check-steps" title={`${check.stages.map((stage, index) => `${index < (check.stagesDone ?? 0) ? '✓' : '·'} ${stage}`).join('\n')}\n\nOne operation: quality first, then the review, so the verdict reads the code the fixer left.`}>{check.stagesDone ?? 0}/{check.stages.length}</span>

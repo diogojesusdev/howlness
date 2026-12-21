@@ -1,5 +1,6 @@
 import type { Component, Snippet } from 'svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
+import type { IconName } from './icons';
 import { isWorkspaceMaster } from './orchestration';
 
 /**
@@ -49,8 +50,8 @@ export interface RailGroup {
 export interface RailRowInfo {
   /** The name shown (default: the session's title). */
   title?: string;
-  /** A coloured tag before the name; `className` is a `.ws-stage-tag` colour class. */
-  tag?: { text: string; className?: string; icon?: string | null } | null;
+  /** A coloured tag before the name; `className` is a `.ws-stage-tag` colour class, `icon` its `Icon` name. */
+  tag?: { text: string; className?: string; icon?: IconName | null } | null;
   /** The status mark (`stateMark` in orchestration.ts): needs you, works, failed, finished or none. */
   dot?: 'needs' | 'running' | 'failed' | 'done' | '';
   /** The line under the name. */

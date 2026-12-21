@@ -12,6 +12,7 @@ import Spinner from '../components/Spinner.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import { store } from '../store.svelte';
 import { fetchOpenSpecConfig, saveOpenSpecConfig } from './openspec.svelte';
+import { FALLBACK_STAGE_ICON, stageIconName } from './stageStyle';
 import './openspec.css';
 
 /**
@@ -276,7 +277,7 @@ async function removeCustom(stage: CustomStage): Promise<void> {
           <label class="sc-opt-row" data-tip={item.description}>
             <input type="checkbox" checked={item.enabled} disabled={saving !== null || item.replaced}
               aria-label={`${item.name} stage`} onchange={(event) => void toggleShipped(item, event.currentTarget.checked)} />
-            <span class="sc-opt-name">{item.icon ?? ''} {item.name}</span>
+            <span class="sc-opt-name"><Icon name={stageIconName(item.name) ?? FALLBACK_STAGE_ICON} size={12} /> {item.name}</span>
             {#if item.needs}<span class="ws-faint small">needs {item.needs}</span>{/if}
             {#if item.replaced}<span class="ws-faint small">a custom stage runs instead</span>{/if}
           </label>

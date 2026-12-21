@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
 import { byAttention, cardLine, rowInfo } from './sessionList';
-import { isJobStage, ordinal, stageClass, stageIcon } from './stageStyle';
+import { isJobStage, ordinal, stageClass, stageIconName } from './stageStyle';
 
 const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, '0')}:00.000Z`;
 
@@ -14,8 +14,8 @@ describe('stage tags', () => {
   it('derives MAI\'s colour class, icon and job rule from the stage name', () => {
     expect(stageClass('Code review')).toBe('stage-code-review');
     expect(stageClass('Apply')).toBe('stage-apply');
-    expect(stageIcon('Code quality')).toBe('✨');
-    expect(stageIcon('Apply')).toBeNull();
+    expect(stageIconName('Code quality')).toBe('wrench');
+    expect(stageIconName('Apply')).toBe('code');
     expect(['Open PR', 'Code review', 'Code quality', 'SonarQube', 'Local env'].every(isJobStage)).toBe(true);
     expect(isJobStage('Apply')).toBe(false);
     expect(isJobStage(null)).toBe(false);
@@ -80,7 +80,7 @@ describe('the card of a session', () => {
   it('has the stage tag without a separate title, plus the cost of the job stage', () => {
     const info = rowInfo(session('s', { title: 'Code review · c1', openspec: { change: 'c1', stage: 'Code review' }, costUsd: 0.0123 }), context);
     expect(info.title).toBeUndefined();
-    expect(info.tag).toEqual({ text: 'Code review', className: 'stage-code-review', icon: '🔍' });
+    expect(info.tag).toEqual({ text: 'Code review', className: 'stage-code-review', icon: 'scan-search' });
     expect(info.cost).toBe('$0.012');
     expect(info.compact).toBe(true);
   });

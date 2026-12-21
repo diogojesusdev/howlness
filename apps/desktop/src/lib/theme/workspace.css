@@ -457,6 +457,8 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-card:hover .ws-card-title { -webkit-line-clamp: unset; line-clamp: unset; display: block; }
 .ws-card-rename { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 13px; font-weight: 600; padding: 2px 6px; color: inherit; background: #0f0d0c; border: 1px solid var(--accent); border-radius: 4px; }
 .ws-stage-tag { flex: none; padding: 0 6px; border-radius: 0; border: 1px solid; font-size: 10px; font-weight: 600; line-height: 16px; text-transform: uppercase; letter-spacing: .03em; }
+/* The stage's glyph sits inside the tag's own line box, so a tag reads the same whether or not it carries an icon. */
+.ws-stage-tag > .hl-ico { vertical-align: -1.5px; margin-right: 3px; }
 .ws-stage-tag.stage-propose { color: #ecd8b5; border-color: rgba(236, 216, 181, 0.6); background: rgba(236, 216, 181, 0.12); }
 .ws-stage-tag.stage-apply { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 60%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .ws-stage-tag.stage-update-change { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }

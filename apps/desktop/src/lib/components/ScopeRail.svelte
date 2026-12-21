@@ -12,6 +12,7 @@ import { noWorkspaceSessions } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession } from '../railSessions';
 import { sessionAge } from '../sessionAge.svelte';
+import { stageIconName } from '../openspec/stageStyle';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ContactMark from './ContactMark.svelte';
@@ -829,7 +830,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
 
 {#snippet stageTag(session: SessionSummary)}
   <span class="hz-sess-stage" class:superseded={superseded.has(session.id)}
-    title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${session.openspec!.subject ? ` (${session.openspec!.subject})` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{session.openspec!.stage ?? 'change'}</span>
+    title={`OpenSpec change ${session.openspec!.change}${session.openspec!.stage ? `, stage ${session.openspec!.stage}` : ''}${session.openspec!.subject ? ` (${session.openspec!.subject})` : ''}${superseded.has(session.id) ? '\nReplaced by a newer run of this stage' : ''}`}>{#if session.openspec!.stage}{@const icon = stageIconName(session.openspec!.stage)}{#if icon}<Icon name={icon} size={9} stroke={2} />{/if}{/if}{session.openspec!.stage ?? 'change'}</span>
 {/snippet}
 
 <!--
@@ -1035,7 +1036,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
           {#if tag || info.cost || (!archived && subagentActivity.has(session.id)) || (session.queued ?? 0) > 0}
             <div class="ws-card-meta">
               {#if tag}
-                <span class={`ws-stage-tag ${tag.className ?? ''}`} title={`OpenSpec stage: ${tag.text}`}>{#if tag.icon}<span class="hz-tag-ico" aria-hidden="true">{tag.icon}</span>{/if}{tag.text}</span>
+                <span class={`ws-stage-tag ${tag.className ?? ''}`} title={`OpenSpec stage: ${tag.text}`}>{#if tag.icon}<Icon name={tag.icon} size={10} stroke={2} />{/if}{tag.text}</span>
               {/if}
               {#if info.cost}<span class="ws-credits" title="What this session has cost so far">{info.cost}</span>{/if}
               {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
@@ -1642,7 +1643,6 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-card .hz-sess-more { width: 22px; opacity: 1; }
   .hz-card .ws-card-title { font-size: 11.5px; }
   .hz-restore { flex: none; padding: 1px 8px; font-size: 11px; }
-  .hz-tag-ico { margin-right: 3px; }
   .hz-group-empty { padding: 2px 4px 4px 2px; list-style: none; }
 
   /* The sessions of a repo/folder: a tree under its row, with one quiet guide line */
@@ -1683,6 +1683,7 @@ function rowDrag(scopeId: string, blocks: RailBlock[], block: RailBlock, row: { 
   .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
   .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--info); font: 9.5px var(--mono); line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-sess-stage > :global(.hl-ico) { vertical-align: -1px; margin-right: 3px; }
   /* Which run of the stage it is, when the tag alone does not say (a Runbook's env and repo): quiet, and the part that
      gives way (the tag and the age stay whole) so the row never wraps. */
   .hz-sess-subject { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }

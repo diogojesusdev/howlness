@@ -3,7 +3,7 @@ import type { IconName } from '../icons';
 /**
  * How a stage looks wherever a session of it is listed: the coloured tag
  * (`.ws-stage-tag.stage-…` in theme/workspace.css, the same colours as MAI
- * Workstation's) and the icon some stages carry.
+ * Workstation's) and its icon.
  */
 
 /**
@@ -21,26 +21,36 @@ export const MERGED_CHECK_NAME = 'Code Review';
 /** `Code review` → `stage-code-review`; the merged check gets its own class so it never takes the Code review stage's colours. */
 export const stageClass = (name: string): string => (name === MERGED_CHECK_NAME ? 'stage-code-review-merged' : `stage-${name.toLowerCase().replace(/\s+/g, '-')}`);
 
-const ICONS: Record<string, string> = {
-  'Open PR': '🔀',
-  'E2E Validation': '🧪',
-  'Code review': '🔍',
-  'Code quality': '✨',
-  /** The merged check of both code checks (`checks.ts`'s `MERGED_CHECK`): the fixer, then the verdict. */
-  [MERGED_CHECK_NAME]: '🔍✨',
-  SonarQube: '📡',
-  'Local env': '🧪',
+/**
+ * The one stage icon map: each stage the app knows has its own glyph from the app's icon vocabulary, so a stage reads
+ * the same in the rail tag, the launched rows, the Checks strip and the step menu, and no two stages look alike.
+ */
+export const STAGE_ICONS: Record<string, IconName> = {
+  Propose: 'file-text',
+  Review: 'eye',
+  'Open PR': 'git-pull-request',
+  Apply: 'code',
+  'Update change': 'pencil',
+  'E2E Validation': 'flask',
+  'Code review': 'scan-search',
+  'Code quality': 'wrench',
+  /** The merged check of both code checks (`checks.ts`'s `MERGED_CHECK`): the quality fixer, then the verdict. */
+  [MERGED_CHECK_NAME]: 'shield-check',
+  SonarQube: 'activity',
+  'Local env': 'laptop',
+  'K8s env': 'globe',
+  Runbook: 'terminal',
+  'PR triage': 'list-checks',
+  Summary: 'sparkles',
+  Sync: 'rotate-cw',
+  Archive: 'archive',
 };
 
-export const stageIcon = (name: string | null | undefined): string | null => (name ? ICONS[name] ?? null : null);
+/** A custom or unknown stage still gets one quiet glyph of its own, never a blank tag or a crash. */
+export const FALLBACK_STAGE_ICON: IconName = 'workflow';
 
-/**
- * The app's own glyph (an `Icon` name) for a stage the UI draws with one instead of an emoji, so it looks like the
- * sparkles the rest of the app shows for AI work.
- */
-const ICON_NAMES: Partial<Record<string, IconName>> = { Summary: 'sparkles' };
-
-export const stageIconName = (name: string | null | undefined): IconName | null => (name ? ICON_NAMES[name] ?? null : null);
+/** A stage's glyph: its own for a stage the app knows, the fallback for a custom one, null when there is no stage. */
+export const stageIconName = (name: string | null | undefined): IconName | null => (name ? STAGE_ICONS[name] ?? FALLBACK_STAGE_ICON : null);
 
 /**
  * Stages whose session is a job: it runs on its own and leaves a result (a
