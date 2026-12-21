@@ -15,7 +15,6 @@ import Card from '../ui/Card.svelte';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import ReviewDiff from './review/ReviewDiff.svelte';
-import ReviewFiles from './review/ReviewFiles.svelte';
 import ReviewHeader from './review/ReviewHeader.svelte';
 import ReviewInbox from './review/ReviewInbox.svelte';
 import ReviewPanel from './review/ReviewPanel.svelte';
@@ -105,7 +104,6 @@ $effect(() => {
   {#if listOpen}
     <nav class="rv-rail" aria-label="Pull requests and files">
       <ReviewInbox onCollapse={() => setList(false)} />
-      {#if desk.review && desk.files?.length && !desk.adding}<ReviewFiles />{/if}
     </nav>
     <ResizeHandle value={width} min={200} max={460} label="Resize the reviews panel" onchange={(value) => { width = value; writeSize('reviews-rail', value); }} />
   {:else}

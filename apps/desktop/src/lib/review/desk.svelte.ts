@@ -12,7 +12,8 @@ import { api } from '../api';
 import { githubNames } from '../githubNames.svelte';
 import { findingComment, findingQuote, threadQuote } from '../reviewLinks';
 import { store } from '../store.svelte';
-import { ACTIVE_RUN, defaultRun, findingStanding, fromFinding, patchMark, sortFindings, type Standing } from './model';
+import { ACTIVE_RUN, defaultRun, findingStanding, fromFinding, listedFiles, patchMark, sortFindings, type Standing } from './model';
+import { linesRef } from './selectionQuote';
 
 export type PanelTab = 'findings' | 'conversation' | 'chat';
 export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
@@ -64,8 +65,12 @@ class ReviewDesk {
   sync = $state<{ state: 'idle' | 'saving' | 'failed' | 'moved'; error: string | null }>({ state: 'idle', error: null });
   /** The session the chat tab shows, when the user picked one. */
   chatId = $state<string | null>(null);
-  /** The form that adds a pull request is open: it takes the room of the file list. */
+  /** The form that adds a pull request is open. */
   adding = $state(false);
+  /** The pull requests whose files the list shows: the one on screen and those of its Jira issue opened before it. */
+  listed = $state<string[]>([]);
+  /** The last diff read of each pull request, so a listed one keeps its files while another is on screen. */
+  #diffs = $state.raw<Record<string, DiffFile[]>>({});
   /** Set by the page: opens the side panel. */
   reveal: () => void = () => {};
 
@@ -119,6 +124,7 @@ class ReviewDesk {
     this.#loaded = id;
     this.#locals[id] ??= newLocal();
     store.reviewId = id;
+    this.listed = listedFiles(this.listed, id, store.reviews);
     store.drafts = [];
     this.files = null;
     this.diffError = null;
@@ -148,6 +154,7 @@ class ReviewDesk {
       const diff = await api.get<{ files: DiffFile[] }>(`/api/reviews/${id}/diff`);
       if (!this.#isOpen(id)) return;
       this.files = diff.files;
+      this.#diffs = { ...this.#diffs, [id]: diff.files };
       this.diffError = null;
     } catch (error) {
       if (this.#isOpen(id)) this.diffError = errorText(error);
@@ -224,6 +231,11 @@ class ReviewDesk {
   }
 
   // ---------- reading the diff ----------
+
+  /** The changed files of a listed pull request: none until its diff was read once. */
+  filesOf(id: string): DiffFile[] {
+    return (this.review?.id === id ? this.files : null) ?? this.#diffs[id] ?? [];
+  }
 
   isViewed(file: DiffFile): boolean {
     return this.review?.viewed?.[file.path] === patchMark(file.patch);
@@ -561,12 +573,28 @@ class ReviewDesk {
 
   // ---------- the conversation ----------
 
-  /** Puts a quote in the chat's message box, unsent, and shows the chat. */
-  #ask(quote: string): void {
+  /** Puts quotes in the chat's message box, unsent, and shows the chat with the cursor in that box. */
+  #ask(...quotes: string[]): void {
     const session = this.chatSession;
-    if (session && store.quoteInto(session.id, session.scopeId, [quote]) === 0) store.toast('error', 'A message holds at most 10 quotes. Send it, or remove one.');
-    else if (!session) this.pendingQuotes = [...this.pendingQuotes.filter((item) => item !== quote), quote].slice(-10);
+    if (session && store.quoteInto(session.id, session.scopeId, quotes) < quotes.length) store.toast('error', 'A message holds at most 10 quotes. Send it, or remove one.');
+    else if (!session) this.pendingQuotes = [...this.pendingQuotes.filter((item) => !quotes.includes(item)), ...quotes].slice(-10);
     this.showTab('chat');
+    void this.#focusChat();
+  }
+
+  /** The box is drawn after the tab, and a session's only once that session is open. */
+  async #focusChat(): Promise<void> {
+    for (let tries = 0; tries < 40 && this.tab === 'chat'; tries += 1) {
+      await tick();
+      const box = document.querySelector<HTMLElement>('.rv-chat [data-prompt-editor], .rv-chat textarea');
+      if (box) return box.focus();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  /** What was selected in the files, one quote per file. */
+  quoteSelection(quotes: string[]): void {
+    if (quotes.length) this.#ask(...quotes);
   }
 
   /** Quotes waiting for the first question, when no session exists yet. */
@@ -582,7 +610,7 @@ class ReviewDesk {
   }
 
   askLines(path: string, from: number, to: number, code: string): void {
-    this.#ask(`${path}:${from < to ? `${from}-` : ''}${to}${this.review?.headSha ? ` @ ${this.review.headSha.slice(0, 7)}` : ''}\n\n${code}`);
+    this.#ask(`${linesRef(path, from, to, this.review?.headSha)}\n\n${code}`);
   }
 
   async startChat(message: string, configuration: ReviewConfiguration): Promise<boolean> {
@@ -607,6 +635,7 @@ class ReviewDesk {
         store.reviewId = null;
       }
       delete this.#locals[review.id];
+      this.listed = this.listed.filter((item) => item !== review.id);
       await store.loadReviews();
     });
   }

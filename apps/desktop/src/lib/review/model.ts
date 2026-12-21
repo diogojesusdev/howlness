@@ -2,6 +2,7 @@
 import type { DiffFile, Finding, PostedReviewComment, Review, ReviewCommentDraft, ReviewRun, ReviewThread } from '@howlness/protocol';
 import { parsePatch, type DiffRow } from '../fileDiff';
 import { markdownPlain } from '../markdownText';
+import { reviewAllJiraKeys, type ReviewJiraSource } from '../reviewJira';
 
 export const SEVERITIES: Finding['severity'][] = ['blocker', 'major', 'minor', 'nit', 'info'];
 export const ACTIVE_RUN = new Set<ReviewRun['state']>(['queued', 'running']);
@@ -191,4 +192,14 @@ export function reviewStatus(review: Review, drafts: readonly ReviewCommentDraft
   if (open > 0) return { text: `${open} finding${open === 1 ? '' : 's'} to check`, tone: 'warn' };
   if (run?.state === 'done') return { text: run.findings?.length ? 'All findings checked' : 'No findings', tone: 'ok' };
   return { text: 'Not reviewed', tone: '' };
+}
+
+/**
+ * The pull requests whose files the list shows once `opened` is on screen: it, and the ones of `listed` that share a
+ * Jira issue with it. Going to another issue, or to a pull request with none, folds the rest away.
+ */
+export function listedFiles(listed: string[], opened: string, reviews: readonly (ReviewJiraSource & { id: string })[]): string[] {
+  const keys = (id: string) => reviewAllJiraKeys(reviews.find((review) => review.id === id));
+  const own = keys(opened);
+  return [...listed.filter((id) => id !== opened && keys(id).some((key) => own.includes(key))), opened];
 }

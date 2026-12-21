@@ -12,6 +12,8 @@ type Option = {
   hint?: string;
   /** Extra text matched by the filter but not shown. */
   keywords?: string;
+  /** A longer explanation, shown only on hovering the option. */
+  tip?: string;
   /** Shown but not pickable. */
   disabled?: boolean;
 };
@@ -260,7 +262,8 @@ $effect(() => {
             aria-selected={option.value === value}
             tabindex="-1"
             data-option
-            title={option.label}
+            title={option.tip ? undefined : option.label}
+            data-tip={option.tip ? `${option.label}\n${option.tip}` : undefined}
             disabled={option.disabled}
             onmouseenter={() => (active = index)}
             onclick={() => pick(option)}

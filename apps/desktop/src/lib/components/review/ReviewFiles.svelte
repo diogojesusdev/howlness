@@ -1,14 +1,23 @@
 <script lang="ts">
-/** The changed files of the pull request: where the reader is, what is viewed, and where the AI has something to say. */
+/**
+ * The changed files of a listed pull request, inside its card: where the reader is, what is viewed, and where the AI
+ * has something to say. Picking a file of a pull request that is not on screen goes there first.
+ */
+import type { DiffFile, Review } from '@howlness/protocol';
 import { desk } from '../../review/desk.svelte';
-import { SEVERITIES } from '../../review/model';
+import { patchMark, SEVERITIES } from '../../review/model';
 import Icon from '../Icon.svelte';
 
-const files = $derived(desk.files ?? []);
-/** The open findings of each file, by path, the most serious first. */
+let { review }: { review: Review } = $props();
+
+const current = $derived(review.id === desk.review?.id);
+const files = $derived(desk.filesOf(review.id));
+const isViewed = (file: DiffFile) => review.viewed?.[file.path] === patchMark(file.patch);
+const viewedCount = $derived(files.filter(isViewed).length);
+/** The open findings of each file, by path, the most serious first. Only the pull request on screen knows them. */
 const open = $derived.by(() => {
   const map = new Map<string, { count: number; severity: string }>();
-  for (const finding of desk.openFindings) {
+  for (const finding of current ? desk.openFindings : []) {
     const at = map.get(finding.file);
     if (!at) map.set(finding.file, { count: 1, severity: finding.severity });
     else {
@@ -18,19 +27,24 @@ const open = $derived.by(() => {
   }
   return map;
 });
+
+function go(path: string): void {
+  desk.open(review.id);
+  desk.goToFile(path);
+}
 </script>
 
-<section class="rv-files" aria-label="Changed files">
-  <h3 class="rv-label"><span>{files.length} {files.length === 1 ? 'file' : 'files'}</span><span class="grow"></span><span data-tip="Files you marked as viewed">{desk.viewedCount} viewed</span></h3>
-  <div class="rv-files-list">
+{#if files.length}
+  <section class="rv-files" aria-label={`Changed files of ${review.repo} #${review.number}`}>
+    <p class="rv-files-count rv-quiet"><span>{files.length} {files.length === 1 ? 'file' : 'files'}</span><span data-tip="Files you marked as viewed">{viewedCount} viewed</span></p>
     {#each files as file (file.path)}
       {@const slash = file.path.lastIndexOf('/') + 1}
       {@const mark = open.get(file.path)}
-      <button type="button" class="rv-file-row" class:on={desk.currentFile === file.path} class:viewed={desk.isViewed(file)} data-tip={file.path} onclick={() => { desk.goToFile(file.path); }}>
-        <span class="rv-tick">{#if desk.isViewed(file)}<Icon name="check" size={12} />{/if}</span>
+      <button type="button" class="rv-file-row" class:on={current && desk.currentFile === file.path} class:viewed={isViewed(file)} data-tip={file.path} onclick={() => go(file.path)}>
+        <span class="rv-tick">{#if isViewed(file)}<Icon name="check" size={12} />{/if}</span>
         <span class="rv-path"><span class="rv-base">{file.path.slice(slash)}</span> <span class="rv-dir">{file.path.slice(0, slash).replace(/\/$/, '')}</span></span>
         {#if mark}<span class={`rv-dot sev-${mark.severity}`} data-tip={`${mark.count} finding${mark.count === 1 ? '' : 's'} to check`}>{mark.count}</span>{/if}
       </button>
     {/each}
-  </div>
-</section>
+  </section>
+{/if}

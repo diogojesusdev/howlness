@@ -364,6 +364,15 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   and My Notes all show the same floating `Quote selection` button over the highlighted text (nothing for a caret or a
   one-letter selection), which puts the passage in the quotes row of the next message and says so in a toast; Esc clears
   the selection. A new surface that shows readable text copies that pattern instead of adding its own quote control.
+  Text selected in a pull request's files goes to that review's chat: the side panel opens on Chat with the cursor in
+  the message box, which is the confirmation (no toast), and code is quoted with its path and line numbers.
+- **A pull request's files sit inside its card.** In PR Reviews the changed files are listed indented under the pull
+  request they belong to. Opening a pull request folds away the files of the others, except those of the same Jira
+  issue already opened, which stay until the user goes to another issue or to a pull request with none.
+- **An agent selector lists names only.** An agent's description (its frontmatter) is never written under or beside its
+  name: it is the option's tip (`tip` on a `Select` option), still matched by the filter.
+- **A diff's line number shows that it takes a comment.** On the line under the pointer the number turns into a filled
+  button with a comment-and-plus mark, and its tip says to click or drag over several lines.
 - **A quote takes the reader back to where it came from.** Clicking a quote chip (inline in a prompt, under a prompt, or
   in the composer's quotes row) scrolls the thread to the quoted message, centred, and flashes it; a file or artifact
   quote opens that tab instead. A chip whose source message id is stale or missing falls back to matching the quote's

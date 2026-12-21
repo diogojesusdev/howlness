@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding, Review, ReviewCommentDraft, ReviewRun } from '@howlness/protocol';
-import { defaultRun, fileChange, fileRows, findingStanding, findingTitle, fromFinding, inDiff, patchMark, placeInline, plainTitle, reviewStatus, sortFindings, titleParts } from './model';
+import { defaultRun, fileChange, fileRows, findingStanding, findingTitle, fromFinding, inDiff, listedFiles, patchMark, placeInline, plainTitle, reviewStatus, sortFindings, titleParts } from './model';
 
 const finding = (over: Partial<Finding> = {}): Finding => ({ id: 'F1', severity: 'major', file: 'a.ts', line: 3, problem: 'The value is lost. It should be kept.', ...over });
 const run = (over: Partial<ReviewRun> = {}): ReviewRun => ({ id: 'rv1', reviewId: 'r', kind: 'single', state: 'done', createdAt: '2026-01-01T00:00:00Z', finishedAt: '2026-01-01T00:10:00Z', sessionIds: [], findings: [finding()], ...over });
@@ -109,5 +109,22 @@ describe('the state of a pull request in the list', () => {
     expect(reviewStatus(review({ submissions: [sent] })).text).toBe('You approved');
     // A newer AI review brings its findings back to the front.
     expect(reviewStatus(review({ submissions: [{ ...sent, at: '2025-12-31T00:00:00Z' }] })).text).toBe('1 finding to check');
+  });
+});
+
+describe('listedFiles', () => {
+  const of = (id: string, ...jiraKeys: string[]) => ({ id, title: id, headRef: '', jiraKeys });
+  const reviews = [of('a', 'AB-1'), of('b', 'AB-1'), of('c', 'AB-2'), of('both', 'AB-1', 'AB-2'), of('x'), of('y')];
+
+  it('keeps the files of the pull requests of the same issue', () => {
+    expect(listedFiles(['a'], 'b', reviews)).toEqual(['a', 'b']);
+    expect(listedFiles(['a', 'b'], 'a', reviews)).toEqual(['b', 'a']);
+    expect(listedFiles(['a', 'c'], 'both', reviews)).toEqual(['a', 'c', 'both']);
+  });
+
+  it('folds them away for another issue, or a pull request with none', () => {
+    expect(listedFiles(['a', 'b'], 'c', reviews)).toEqual(['c']);
+    expect(listedFiles(['a', 'b'], 'x', reviews)).toEqual(['x']);
+    expect(listedFiles(['x'], 'y', reviews)).toEqual(['y']);
   });
 });

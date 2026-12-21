@@ -27,6 +27,8 @@ let shown = $state<LineRange[]>([]);
 /** The first line of a range being picked by dragging over the line numbers. */
 let anchor = $state<number | null>(null);
 let hover = $state<number | null>(null);
+/** The line under the pointer: its number shows that it takes a comment. */
+let over = $state<number | null>(null);
 
 const folded = $derived(desk.isFolded(file));
 const viewed = $derived(desk.isViewed(file));
@@ -153,10 +155,11 @@ const blob = $derived(desk.review ? githubBlobUrl(desk.review, desk.review.headS
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class={`rv-line ${row.kind}`} data-line={number} class:marked={number !== undefined && marked.has(number)}
               class:picked={!!picking && number !== undefined && number >= picking[0] && number <= picking[1]}
-              onpointerenter={() => { if (anchor !== null && number !== undefined) hover = number; }}>
+              onpointerenter={() => { over = number ?? null; if (anchor !== null && number !== undefined) hover = number; }}
+              onpointerleave={() => (over = null)}>
               <span class="rv-num">{row.oldLine ?? ''}</span>
               {#if number !== undefined}
-                <button type="button" class="rv-num rv-num-add" tabindex="-1" aria-label={`Comment on line ${number}`} onpointerdown={(event) => { if (event.button === 0) { event.preventDefault(); anchor = number; hover = number; } }}>{number}</button>
+                <button type="button" class="rv-num rv-num-add" tabindex="-1" aria-label={`Comment on line ${number}`} data-tip="Add a comment: click, or drag over several lines" onpointerdown={(event) => { if (event.button === 0) { event.preventDefault(); anchor = number; hover = number; } }}>{#if over === number}<Icon name="message-square-plus" size={13} />{/if}{number}</button>
               {:else}<span class="rv-num"></span>{/if}
               <span class="rv-sign">{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}</span>
               <span class="rv-text">{@html html[index] ?? ''}</span>

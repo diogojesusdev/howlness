@@ -2,6 +2,7 @@
 /** The change, read top to bottom: what the AI makes of it, what its author says, then every file. */
 import { desk } from '../../review/desk.svelte';
 import { VERDICTS } from '../../review/model';
+import { fileTextQuote, selectionQuotes, type PickedLine } from '../../review/selectionQuote';
 import Button from '../../ui/Button.svelte';
 import Icon from '../Icon.svelte';
 import Markdown from '../Markdown.svelte';
@@ -19,6 +20,83 @@ const elsewhere = $derived(desk.files ? desk.findings.filter((finding) => !desk.
 /** Before an AI review the author's words are the way in; after one its summary is. A long text waits for a click. */
 let toggled = $state<Record<string, boolean>>({});
 const described = $derived(toggled[desk.review?.id ?? ''] ?? (!run && body.length < 2500));
+
+/** Where "Quote selection" floats over text selected in the files; null when there is none. */
+let quoteAt = $state<{ x: number; y: number } | null>(null);
+
+const fileOf = (node: Node): HTMLElement | null => {
+  const element = node instanceof Element ? node : node.parentElement;
+  return element?.closest('.rv-box') ? null : element?.closest<HTMLElement>('[data-file]') ?? null;
+};
+
+/**
+ * The selection, when it starts or ends in one of the files: a drag past the edge of the code ends on whatever is
+ * beside it, and what it highlighted there still counts.
+ */
+function selected(box: HTMLElement): Range | null {
+  const picked = window.getSelection();
+  if (!picked || picked.isCollapsed || picked.rangeCount === 0 || picked.toString().trim().length < 2) return null;
+  const range = picked.getRangeAt(0);
+  return [range.startContainer, range.endContainer].some((node) => box.contains(node) && fileOf(node)) ? range : null;
+}
+
+/** The lines of code the selection touches, each cut to the part of it that is selected. */
+function pickedLines(box: HTMLElement, range: Range): PickedLine[] {
+  return [...box.querySelectorAll<HTMLElement>('.rv-lines > .rv-line')].filter((row) => range.intersectsNode(row)).map((row) => {
+    const part = document.createRange();
+    part.selectNodeContents(row.querySelector('.rv-text')!);
+    if (part.compareBoundaryPoints(Range.START_TO_START, range) < 0) part.setStart(range.startContainer, range.startOffset);
+    if (part.compareBoundaryPoints(Range.END_TO_END, range) > 0) part.setEnd(range.endContainer, range.endOffset);
+    return {
+      path: fileOf(row)!.dataset.file!,
+      kind: row.classList.contains('add') ? 'add' : row.classList.contains('del') ? 'del' : 'ctx',
+      oldLine: Number(row.querySelector('.rv-num')?.textContent) || null,
+      newLine: Number(row.dataset.line) || null,
+      text: part.toString(),
+    };
+  });
+}
+
+function quoteSelection(): void {
+  const range = scroller && selected(scroller);
+  if (!scroller || !range) return;
+  const sha = desk.review?.headSha;
+  const code = selectionQuotes(pickedLines(scroller, range), sha);
+  const file = fileOf(range.startContainer) ?? fileOf(range.endContainer);
+  desk.quoteSelection(code.length ? code : [fileTextQuote(file!.dataset.file!, window.getSelection()!.toString(), sha)]);
+  window.getSelection()?.removeAllRanges();
+  quoteAt = null;
+}
+
+$effect(() => {
+  const box = scroller;
+  if (!box) return;
+  const update = () => {
+    const range = selected(box);
+    const rect = range?.getBoundingClientRect();
+    const bounds = box.getBoundingClientRect();
+    quoteAt = !rect || rect.bottom < bounds.top || rect.top > bounds.bottom ? null : {
+      x: Math.max(80, Math.min(window.innerWidth - 80, rect.left + rect.width / 2)),
+      y: Math.max(bounds.top + 34, rect.top - 6),
+    };
+  };
+  const dismiss = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !quoteAt) return;
+    event.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    quoteAt = null;
+  };
+  document.addEventListener('selectionchange', update);
+  document.addEventListener('keydown', dismiss);
+  box.addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  return () => {
+    document.removeEventListener('selectionchange', update);
+    document.removeEventListener('keydown', dismiss);
+    box.removeEventListener('scroll', update);
+    window.removeEventListener('resize', update);
+  };
+});
 
 /** The file under the header is the one the list marks. */
 function follow(): void {
@@ -67,3 +145,8 @@ function follow(): void {
     <div class="rv-empty"><p>Could not load the changes: {desk.diffError}</p><Button size="sm" onclick={() => { desk.diffError = null; void desk.loadDiff(); }}>Try again</Button></div>
   {:else}<p class="rv-empty"><Spinner size={13} /> Loading the changes…</p>{/if}
 </div>
+{#if quoteAt}
+  <Button class="rv-quote-selection" size="sm" icon="quote" style={`left:${quoteAt.x}px; top:${quoteAt.y}px`}
+    title="Quote the selected text in the review's chat"
+    onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quoteSelection}>Quote selection</Button>
+{/if}

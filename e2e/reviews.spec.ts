@@ -288,3 +288,109 @@ test('the discussion opens beside the diff, and is the same session in the Works
   await pull.locator('.hz-pull-head').click();
   await expect(page.locator('[data-file="src/a.ts"]')).toBeVisible();
 });
+
+test('text selected in the files is quoted into the review chat', async ({ page }) => {
+  test.setTimeout(150_000);
+  const number = 100 + (Date.now() % 9000);
+  const review = await api<{ id: string; scopeId: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  const repo = await prepareRepo(review.scopeId);
+  const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.name=e2e', '-c', 'user.email=e2e@example.com', ...args], { encoding: 'utf8' }).trim();
+  git('commit', '-q', '--allow-empty', '-m', 'Head of the pull request');
+  if (!git('remote')) git('remote', 'add', 'origin', repo);
+  fs.writeFileSync(headFile, git('rev-parse', 'HEAD'));
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openReview(page, review.id);
+  const diff = page.getByRole('region', { name: 'Changes', exact: true });
+  const quoteButton = page.getByRole('button', { name: 'Quote selection' });
+  // Drags over the code, from the start of line 1 to the end of line 2, as a reader does.
+  const select = async () => {
+    const from = (await diff.locator('.rv-line[data-line="1"] .rv-text').boundingBox())!;
+    const to = (await diff.locator('.rv-line[data-line="2"]:not(.del) .rv-text').boundingBox())!;
+    await page.mouse.move(from.x + 1, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width - 1, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  const chatTab = panel(page).getByRole('tab', { name: /Chat/ });
+
+  // Before there is a conversation, with the panel closed: it opens on Chat, the quote waiting for the first question.
+  await panel(page).getByRole('button', { name: 'Collapse the review panel' }).click();
+  await select();
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/selected.png` });
+  await quoteButton.click();
+  await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).locator('.rv-quote')).toContainText('src/a.ts:1-2 @ ');
+  await expect(panel(page).getByRole('textbox', { name: 'Ask about this pull request' })).toBeFocused();
+  await expect(quoteButton).toHaveCount(0);
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/asking.png` });
+
+  // With a conversation open, from another tab: the quote lands in its message box.
+  await panel(page).getByRole('button', { name: 'Remove this quote' }).click();
+  await panel(page).getByRole('textbox', { name: 'Ask about this pull request' }).fill('What could this break?');
+  await panel(page).getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(panel(page).getByRole('textbox', { name: /Message/ })).toBeVisible({ timeout: 40_000 });
+  await panel(page).getByRole('tab', { name: /Findings/ }).click();
+  await select();
+  await quoteButton.click();
+  await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+  await expect(panel(page).locator('.hl-quotes')).toContainText('src/a.ts:1-2');
+  await expect(panel(page).getByRole('textbox', { name: /Message/ })).toBeFocused();
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/chatting.png` });
+
+  // Escape clears the selection and its button.
+  await select();
+  await expect(quoteButton).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(quoteButton).toHaveCount(0);
+});
+
+test('a listed pull request shows its files, and keeps them only beside one of the same Jira issue', async ({ page }) => {
+  fs.writeFileSync(headFile, OLD);
+  const base = 40000 + Date.now() % 10000;
+  const add = (number: number) => api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  const [first, second, other] = [await add(base), await add(base + 1), await add(base + 2)];
+  await page.route(/\/api\/reviews$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    const response = await route.fetch();
+    const list = await response.json() as Review[];
+    for (const item of list) if (item.id === first.id || item.id === second.id) item.jiraKeys = ['ABC-7'];
+    return route.fulfill({ response, json: list });
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openReview(page, first.id);
+  const files = (number: number) => page.getByRole('region', { name: `Changed files of acme/widgets #${number}` });
+  await expect(files(base)).toBeVisible();
+
+  await page.locator(`[data-review="${second.id}"] .rv-row-main`).click();
+  await expect(files(base + 1)).toBeVisible();
+  await expect(files(base)).toBeVisible();
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/same-issue.png` });
+
+  // A file of the other one goes back to it.
+  await files(base).getByRole('button', { name: /a\.ts/ }).click();
+  await expect(page.locator(`[data-review="${first.id}"] .rv-row-main`)).toHaveAttribute('aria-current', 'true');
+
+  await page.locator(`[data-review="${other.id}"] .rv-row-main`).click();
+  await expect(files(base + 2)).toBeVisible();
+  await expect(files(base)).toHaveCount(0);
+  await expect(files(base + 1)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Comment on line 2', exact: true }).hover();
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/line-number.png` });
+});
+
+test('the agent selector lists names, and says what an agent does only on hover', async ({ page }) => {
+  fs.writeFileSync(headFile, OLD);
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${50000 + Date.now() % 10000}` });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openReview(page, review.id);
+  await page.getByRole('button', { name: 'AI review options' }).click();
+  await page.getByRole('button', { name: /^Agent:/ }).click();
+  const options = page.getByRole('listbox', { name: 'Agent' }).getByRole('option');
+  await expect(options.first()).toBeVisible();
+  await expect(page.locator('.hl-select-option-hint')).toHaveCount(0);
+  const described = page.locator('.hl-select-option[data-tip]').first();
+  await described.hover();
+  await expect(page.getByRole('tooltip')).toContainText((await described.getAttribute('data-tip'))!.split('\n')[1]!.slice(0, 40));
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/agents.png` });
+});

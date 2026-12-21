@@ -32,7 +32,7 @@ const thinking = $derived.by(() => {
   const wanted = resolveThinking({ explicit: picked.thinking, session: last?.thinking, settings, backend: store.backend });
   return levels.includes(wanted) ? wanted : levels.includes('high') ? 'high' : levels[0]!;
 });
-const agents = $derived(store.presets.filter((preset) => !preset.disabled && !preset.hidden).map((preset) => ({ value: preset.id, label: preset.name, hint: preset.description ?? '' })));
+const agents = $derived(store.presets.filter((preset) => !preset.disabled && !preset.hidden).map((preset) => ({ value: preset.id, label: preset.name, tip: preset.description ?? '', keywords: preset.description ?? '' })));
 const agent = $derived([picked.presetId, last?.presetId, 'code-reviewer'].find((id) => id && agents.some((item) => item.value === id)) ?? agents[0]?.value ?? 'code-reviewer');
 const context = $derived(picked.contextTier ?? last?.contextTier ?? resolveContext({ settings, backend: store.backend }).contextTier ?? 'default');
 const affected = $derived(desk.affected.count);

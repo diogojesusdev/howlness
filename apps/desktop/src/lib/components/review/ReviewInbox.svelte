@@ -19,6 +19,7 @@ import MenuItem from '../../ui/MenuItem.svelte';
 import Select from '../../ui/Select.svelte';
 import Icon from '../Icon.svelte';
 import Spinner from '../Spinner.svelte';
+import ReviewFiles from './ReviewFiles.svelte';
 
 let { onCollapse }: { onCollapse: () => void } = $props();
 
@@ -154,6 +155,8 @@ function menuFor(event: MouseEvent, id: string): void {
 {#snippet row(review: Review)}
   {@const current = review.id === desk.review?.id}
   {@const status = reviewStatus(review, current ? store.drafts : [])}
+  {@const listed = desk.listed.includes(review.id)}
+  <div class="rv-pull" class:listed class:on={current}>
   <div class="rv-row" class:on={current} data-review={review.id}>
     <button type="button" class="rv-row-main" aria-current={current ? 'true' : undefined} data-tip={`${review.title}\n${review.repo} #${review.number}`} onclick={() => desk.open(review.id)}>
       <span class="rv-row-title">{plainTitle(review.title)}</span>
@@ -168,6 +171,8 @@ function menuFor(event: MouseEvent, id: string): void {
         </Menu>
       {/if}
     </span>
+  </div>
+  {#if listed}<ReviewFiles {review} />{/if}
   </div>
 {/snippet}
 
