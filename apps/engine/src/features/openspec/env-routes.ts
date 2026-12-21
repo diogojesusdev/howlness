@@ -147,7 +147,6 @@ export function registerEnvRoutes(server: ApiServer, deps: {
         }
         throw error;
       });
-    if (input.kind === 'find') return start(K8S_ENV_STAGE, null);
     const { manifest } = await readManifest(envFolder);
     if (!manifest) throw new HttpError(409, 'There is no environment description (env.json) yet: run the Local env or K8s env stage first.');
     const named = (name: unknown) => String(name ?? '').toLowerCase();
@@ -221,7 +220,7 @@ export function registerEnvRoutes(server: ApiServer, deps: {
       if (files.archived) throw new HttpError(409, 'The change is archived.');
       const dir = deps.runner.envFolder(scope.id, files.name);
       const input = jsonBody<LocalEnvActionInput>(body);
-      if (input.action === 'check') throw new HttpError(409, 'Use Read on a confirmed cluster link or Find deployment to discover it again.');
+      if (input.action === 'check') throw new HttpError(409, 'Use Read on a confirmed cluster link to read it again, or start the K8s env stage from the Apply menu to find the deployment again.');
       const result = await deps.envs.act(`${scope.id}/${files.name}`, dir, checkoutsOf(repos), input);
       return { ok: true, restart: result.restart, status: await status(scope.id, files.name) };
     })

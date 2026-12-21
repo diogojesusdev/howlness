@@ -9,7 +9,7 @@ import type { EnvGroup } from './repoGroups';
  * links that match no repo ("Other services"), hints and the env.json problems.
  * Linking two services is the graph's own flow (drag a Link dot onto another
  * lane's target dot, then confirm in the popover at the source dot), not a form
- * here. The controls (Start all, Find deployment, Read cluster) live in the
+ * here. The controls (Start all, Read cluster) live in the
  * Code header.
  */
 let { env, other, showOther = false, featureEnv = null, mode = null, shortNames = new Map<string, string>() }: { env: ChangeEnv; other: EnvGroup; showOther?: boolean; featureEnv?: StageAction | null; mode?: 'local' | 'feature' | null; shortNames?: ReadonlyMap<string, string> } = $props();
@@ -33,7 +33,7 @@ const otherCount = $derived(!mode ? other.services.length + other.links.length
       <EnvLines {env} group={other} {featureEnv} named {mode} {shortNames} />
     {/if}
     {#if featureEnv && !remote.length && mode !== 'local'}
-      <p class="ws-faint small os-env-hint">No feature deployment recorded yet: <strong>Find deployment</strong>, in the Code header, looks for it in the cluster (it only reads).</p>
+      <p class="ws-faint small os-env-hint">No feature deployment recorded yet: drag one repo's K8s link onto another's to draft its K8s runbook, or start the K8s env stage from the Apply menu.</p>
     {/if}
     {#if status.manifest && !status.services.length && mode !== 'feature'}
       <p class="ws-faint small os-env-hint">env.json lists no services.</p>

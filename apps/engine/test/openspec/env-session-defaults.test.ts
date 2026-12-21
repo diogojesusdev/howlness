@@ -109,6 +109,11 @@ describe('linking sessions use the Settings defaults', () => {
     });
   }
 
+  it('find: the removed discovery session cannot start', async () => {
+    await expect(post({ kind: 'find' })).rejects.toThrow('Unknown kind');
+    expect(created).toHaveLength(0);
+  });
+
   for (const [fromRemote, toRemote] of [[false, false], [false, true], [true, true]] as const) {
     const cluster = fromRemote || toRemote;
     it(`link-services (${fromRemote ? 'cluster' : 'local'} to ${toRemote ? 'cluster' : 'local'}): saved stage choices do not reach the session, and the pair runs as ${cluster ? 'K8s env' : 'Local env'}`, async () => {
@@ -148,15 +153,9 @@ describe('linking sessions use the Settings defaults', () => {
     state.setShipped('K8s env', false);
     await expect(post({ kind: 'link-services', from: 'web', to: 'api' })).rejects.toThrow('The K8s env stage is off: turn it on in Settings → OpenSpec → Optional stages.');
     expect(created).toHaveLength(0);
-    // Discovery and refresh are K8s env jobs too: the same refusal names the same stage.
-    await expect(post({ kind: 'find' })).rejects.toThrow('The K8s env stage is off: turn it on in Settings → OpenSpec → Optional stages.');
+    // Refreshing cluster settings is a K8s env job too: the same refusal names the same stage.
     await expect(post({ kind: 'refresh' })).rejects.toThrow('The K8s env stage is off: turn it on in Settings → OpenSpec → Optional stages.');
     expect(created).toHaveLength(0);
-  });
-
-  it('deployment discovery still uses the stage settings', async () => {
-    await post({ kind: 'find' });
-    expect(created[0]).toMatchObject({ model: 'scope/model', thinking: 'low', contextLimit: 45_000 });
   });
 
   it('refreshing cluster settings still uses the stage settings', async () => {

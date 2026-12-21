@@ -9,8 +9,8 @@ import type { CustomStage } from '@howlness/protocol';
  *
  * Generalised from the legacy tool: no PBI number (the deployment is found by the
  * change's branch or id, or the user names it), no team kubeconfig or
- * knowledge skill. The discovery and setup buttons run this stage with one
- * job each (see `remote-env.ts`).
+ * knowledge skill. The link and refresh jobs run this stage with one job
+ * each (see `remote-env.ts`).
  */
 
 export const K8S_ENV_STAGE = 'K8s env';

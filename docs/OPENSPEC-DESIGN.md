@@ -1031,9 +1031,11 @@ behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out a
   of the env folder (never env.json, secrets, logs), names `localhost:<B's port>`. Bounded (4000 files, 200 kB each, build
   folders skipped) and cached 30 s. They show as `auto` links (a "detected" chip, a tooltip saying where) with no buttons,
   and never when env.json already declares the pair.
-- **K8s env setup** (`remote-env.ts`, `POST …/changes/:change/env/session`): Find deployment and Link services
-  use an agent to discover the setting, exact kubectl context, namespace, ConfigMap/key, consuming deployment and
-  two endpoint values. Cluster setup only reads. Local file setup and toggles work as before, including a local
+- **K8s env setup** (`remote-env.ts`, `POST …/changes/:change/env/session`): Link services uses an agent to
+  discover the setting, exact kubectl context, namespace, ConfigMap/key, consuming deployment and two endpoint
+  values, and refresh reads the recorded ConfigMap links again. A deployment is found by starting the K8s env
+  stage from the Apply step's menu, or by drafting a repo's K8s runbook (its runbook sparkle, or the graph's link
+  drop between two lanes). Cluster setup only reads. Local file setup and toggles work as before, including a local
   service pointing at a remote one.
 - **Approved cluster links** (`cluster-links.ts`, `POST …/changes/:change/env/cluster-link`): review the exact
   target and both values in the Progress panel, then approve once. A legacy link with no context can use an expressly
@@ -1052,9 +1054,10 @@ behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out a
 - **Next steps:** tagged sessions and the Workspace Master are told to offer "Local env" once runnable code exists and before
   any commit, push or pull request.
 - **UI:** the section has the legacy tool's two tabs, **Local** and **K8s env** (a dot per tab, a spinner while a K8s env
-  session works), the Find deployment / Read cluster / Link services buttons, target review and one-click Link/Unlink, and
-  stays visible when only the K8s env stage is on. Not ported: grouping services by repo, copy buttons and VS Code
-  / folder shortcuts (howlness has its own Source control and Artifacts surfaces).
+  session works), the Read cluster action in the Code header, links made by dragging one lane's Link half onto another's
+  in the graph, target review and one-click Link/Unlink, and stays visible when only the K8s env stage is on. Not ported:
+  grouping services by repo, copy buttons and VS Code / folder shortcuts (howlness has its own Source control and
+  Artifacts surfaces).
 
 ### 4.15 Final check against the legacy tool (as built)
 

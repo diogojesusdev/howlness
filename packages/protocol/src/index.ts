@@ -1143,12 +1143,11 @@ export interface WorkspaceRunInput {
 /**
  * `POST …/changes/:change/env/session`: starts a K8s env or Local env session for one
  * clear job (the click is the confirmation of exactly that change).
- * - `find`: find the change's feature-branch deployment and describe it (K8s env);
  * - `refresh`: read cluster settings for discovery (K8s env);
  * - `link-services`: discover a cluster setting (K8s env), or set up the local file so `from` can call `to` (Local env).
  */
 export interface LocalEnvSessionInput {
-  kind: 'find' | 'refresh' | 'link-services';
+  kind: 'refresh' | 'link-services';
   link?: number;
   from?: string;
   to?: string;

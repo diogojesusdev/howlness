@@ -177,16 +177,13 @@ const clusterLinks = $derived((envStatus?.links ?? []).filter((link) => link.typ
 const readable = $derived(clusterLinks.filter((link) => link.cluster?.approval && !link.cluster.blocked));
 const featureWorking = $derived(!!featureEnv?.running);
 const startAllShown = $derived(!!repos && !locked && !!envStatus?.canStartAll && mode !== 'feature');
-/** The Code actions the header shows: the rare cluster and link jobs, only in the feature environment. Each is its own
+/** The Code actions the header shows: the rare cluster jobs, only in the feature environment. Each is its own
  *  icon button in the header row, its tip naming what it does — no menu hides them behind a ⋯. */
 type CodeAction = { key: string; tip: string; icon: IconName; disabled: boolean; run: () => void };
 const codeActions = $derived.by((): CodeAction[] => {
   // In the graph both environments are on show, so the cluster jobs are offered whenever they apply, not by a mode.
   if (!repos || locked || (!embedded && mode !== 'feature')) return [];
   const out: CodeAction[] = [];
-  if (featureEnv) {
-    out.push({ key: 'find', tip: 'Find deployment', icon: 'search', disabled: !!env.busy || featureWorking, run: () => void env.session('find', { kind: 'find' }) });
-  }
   if (clusterLinks.length > 0) {
     out.push({ key: 'read', tip: "Read the cluster's ConfigMap values", icon: 'rotate-cw', disabled: !!env.busy || featureWorking || readable.length === 0, run: () => void env.actCluster(readable, 'read') });
   }
@@ -429,7 +426,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           </Menu>
         </Popover>
       {/if}
-      <!-- The rare cluster and link jobs are buttons of their own, not entries behind a ⋯: each names what it does in its tip. -->
+      <!-- The rare cluster jobs are buttons of their own, not entries behind a ⋯: each names what it does in its tip. -->
       {#each codeActions as action (action.key)}
         <IconButton immediate quiet icon={action.icon} label={action.tip} disabled={action.disabled} onclick={action.run} />
       {/each}
