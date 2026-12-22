@@ -19,6 +19,7 @@ import { needsByChange } from '../openspec/needs';
 import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
 import { sessionArtifactList, workspaceArtifactCount } from '../sessionArtifacts';
 import { store } from '../store.svelte';
+import { view } from '../view.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
@@ -88,7 +89,11 @@ function remember(): void {
   writePanelState(scopeId, { open, tab: picked });
 }
 
+/** Calm view folds the panel away without forgetting that it was open. */
+const shown = $derived(open && !view.calm);
+
 function setOpen(next: boolean): void {
+  view.calm = false;
   open = next;
   remember();
 }
@@ -173,16 +178,16 @@ function seenNow(artifact: RepoArtifact): void {
 {/snippet}
 {#snippet body(tabId: string)}
   {#if tabId === 'graph'}
-    <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
+    <ChangeGraphColumn {scopeId} visible={shown && active === 'graph'} />
   {:else if tabId === 'openspec'}
     <ChangeProgressColumn {scopeId} />
   {:else}
-    <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={open && active === 'artifacts'} onSeen={seenNow} />
+    <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={shown && active === 'artifacts'} onSeen={seenNow} />
   {/if}
 {/snippet}
 
 {#if active}
-  <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
+  <TabDockPanel id="right-panel" active={active} onPick={pick} open={shown} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
       ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview', badge: needsBadge }] : []),
       { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },

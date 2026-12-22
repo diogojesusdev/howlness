@@ -4,6 +4,7 @@ import Card from '../ui/Card.svelte';
 import { readSize, writeSize } from '../layout';
 import CollapseToggle from '../ui/CollapseToggle.svelte';
 import { store } from '../store.svelte';
+import { view } from '../view.svelte';
 import { nextAttended, type WindowActivity } from '../sessionsSeen';
 import { untrack } from 'svelte';
 import Icon from './Icon.svelte';
@@ -67,18 +68,18 @@ $effect(() => {
 </script>
 
 <div class="hl-view">
-  <section class="hz-layout" class:rail-collapsed={collapsed} style={`height:100%;--rail-width:${railWidth}px`} aria-label="Workspace">
+  <section class="hz-layout" class:rail-collapsed={collapsed || view.calm} style={`height:100%;--rail-width:${railWidth}px`} aria-label="Workspace">
     <div class="ws-rail hz-rail">
-      {#if collapsed}
+      {#if collapsed || view.calm}
         <div class="hz-strip">
           <CollapseToggle variant="strip" side="left" collapsed label="repos and folders panel" title="Workspaces"
-            onToggle={(next) => setCollapsed(next)} />
+            onToggle={(next) => { view.calm = false; setCollapsed(next); }} />
         </div>
       {:else}
         <ScopeRail onCollapse={() => setCollapsed(true)} />
       {/if}
     </div>
-    {#if collapsed}
+    {#if collapsed || view.calm}
       <div class="ws-divider" aria-hidden="true"></div>
     {:else}
       <ResizeHandle value={railWidth} min={200} max={560} label="Resize the repos and folders panel"

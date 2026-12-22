@@ -1,4 +1,6 @@
 <script lang="ts">
+import Switch from '../ui/Switch.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
 import Input from '../ui/Input.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
@@ -1155,7 +1157,7 @@ async function archive() {
 async function remove() {
   menu = false;
   if (!session || lead) return;
-  if (!window.confirm(`Delete ${session.title}? This cannot be undone.`)) return;
+  if (!(await confirmAction({ title: `Delete “${session.title}”?`, body: 'Its conversation is removed for good; a worktree on disk stays.', action: 'Delete session', tone: 'danger' }))) return;
   actionBusy = 'delete';
   try {
     await store.deleteSession(session.id);
@@ -1615,12 +1617,12 @@ const kindLabel = $derived(session && !lead && !stage
           {#if reviewOf && store.reviewChat?.sessionId === session.id}
             <IconButton bare size="sm" icon="external-link" label="Open this session in the Workspace tab" onclick={() => store.openReviewSession(session.scopeId, session.id)} />
           {:else if reviewOf}
-            <Button class="hl-opt" size="sm" variant="ghost" title={`Open ${reviewOf.repo}#${reviewOf.number} in PR Reviews: its diff, comments and findings`} onclick={() => store.openReview(reviewOf!.id)}>
+            <Button class="hl-opt" size="sm" quiet title={`Open ${reviewOf.repo}#${reviewOf.number} in PR Reviews: its diff, comments and findings`} onclick={() => store.openReview(reviewOf!.id)}>
               <Icon name="git-pull-request" size={12} />{reviewOf.repo.split('/').pop()} #{reviewOf.number}
             </Button>
           {/if}
           {#if continuedFrom}
-            <Button class="hl-opt" size="sm" variant="ghost" title={`Open ${continuedFrom.title}, the session this one continues`} onclick={() => void store.selectSession(continuedFrom.id)}>
+            <Button class="hl-opt" size="sm" quiet title={`Open ${continuedFrom.title}, the session this one continues`} onclick={() => void store.selectSession(continuedFrom.id)}>
               <Icon name="handoff" size={12} />Continued from {continuedFrom.title}
             </Button>
           {/if}
@@ -2212,9 +2214,7 @@ const kindLabel = $derived(session && !lead && !stage
 
 {#snippet metricsBar()}
   <div class="hl-meta">
-    <button type="button" class="hl-toggle" role="switch" aria-checked={density === 'full'} title={densityHelp()} onclick={() => (density = density === 'full' ? 'focus' : 'full')}>
-      <span>verbose</span><span class="hl-toggle-track" aria-hidden="true"><i></i></span>
-    </button>
+    <Switch checked={density === 'full'} label="Verbose" text="Verbose" title={densityHelp()} onchange={(next) => (density = next ? 'full' : 'focus')} />
     {#if quota}
       <div class={`hl-meta-quota ${quota.tone}`} title={quota.title}>
         <span>Quota {quota.percent}% left</span><span class="hl-ctx"><i style={`width:${quota.percent}%`}></i></span>
@@ -2396,13 +2396,6 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-meta-quota.warn .hl-ctx i { background: var(--warn); }
   .hl-meta-quota.danger { color: var(--error); }
   .hl-meta-quota.danger .hl-ctx i { background: var(--error); }
-  .hl-toggle { justify-self: end; display: inline-flex; align-items: center; gap: 7px; padding: 1px 2px; font: inherit; text-transform: none; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
-  .hl-toggle:hover { color: var(--text); }
-  .hl-toggle-track { position: relative; width: 26px; height: 14px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--text-bright) 6%, transparent); transition: background .14s, border-color .14s; }
-  .hl-toggle-track i { position: absolute; top: 1px; left: 1px; width: 10px; height: 10px; background: var(--muted); transition: transform .14s, background .14s; }
-  .hl-toggle[aria-checked='true'] { color: var(--accent); }
-  .hl-toggle[aria-checked='true'] .hl-toggle-track { background: color-mix(in srgb, var(--primary) 35%, transparent); border-color: var(--primary); }
-  .hl-toggle[aria-checked='true'] .hl-toggle-track i { transform: translateX(12px); background: var(--primary); }
   .hl-draft-note { padding: 8px 4px; }
   /* The queue sits right above the composer: it is the next thing the agent will do. One shrinkable column, and
      items that may shrink: the head's hint is nowrap, so its min-content must not size the queue (or the composer). */

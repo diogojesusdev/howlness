@@ -1,14 +1,14 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import { hookAction, hookRunMode, hookTrigger, type HookRunRecord } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { fmtContext, fmtCredits } from '../format';
 import { formatHookPrompt, hookOutcome, hookResponse } from '../hookRunDetails';
 import Chip from '../ui/Chip.svelte';
-import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
-import Spinner from './Spinner.svelte';
 
 let { runId, onClose }: { runId: string; onClose: () => void } = $props();
 
@@ -69,19 +69,11 @@ function openHook(): void {
 }
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape') onClose(); }} />
-
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-  <div class="hl-modal hr-dialog" role="dialog" aria-modal="true" aria-label="Agentic hook run">
-    <header class="hl-modal-head">
-      <span class="hr-title"><Icon name="zap" size={14} /> {run?.name ?? 'Agentic hook run'}</span>
-      <IconButton icon="x" label="Close" onclick={onClose} />
-    </header>
-    <div class="hl-modal-body hr-body">
+<Dialog viewer title={run?.name ?? 'Agentic hook run'} label="Agentic hook run" icon="zap" width={720} class="hr-dialog" bodyClass="hr-body" onclose={onClose}>
       {#if error}
         <p class="banner banner-error small" role="alert">Could not load the hook run: {error}</p>
       {:else if !run}
-        <div class="small hr-help hr-loading"><Spinner size={11} /> Reading the run…</div>
+        <Loading what="the run" />
       {:else}
         <section class="hr-outcome hr-section">
           <h4>Outcome</h4>
@@ -174,20 +166,14 @@ function openHook(): void {
           </details>
         {/if}
       {/if}
-    </div>
-    {#if run}
-      <footer class="hr-foot">
-        <Button size="sm" icon="pencil" onclick={openHook}>Open the hook</Button>
-      </footer>
-    {/if}
-  </div>
-</div>
+  {#snippet footer()}
+    {#if run}<Button icon="pencil" onclick={openHook}>Open the hook</Button>{/if}
+    <Button onclick={onClose}>Close</Button>
+  {/snippet}
+</Dialog>
 
 <style>
-  .hr-dialog { width: min(720px, 100%); min-width: 0; height: var(--modal-viewer-h); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
-  .hr-body { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; }
-  .hr-dialog :global(.hl-modal-head) { display: flex; justify-content: space-between; align-items: center; align-self: stretch; gap: 8px; }
-  .hr-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  :global(.hr-body) { grid-template-columns: minmax(0, 1fr); min-width: 0; overflow-wrap: anywhere; }
   .hr-outcome { display: grid; gap: 6px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); }
   .hr-outcome h4 { margin: 0; }
   .hr-status { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -211,8 +197,6 @@ function openHook(): void {
   .hr-answer :global(pre) { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
   .hr-answer :global(code) { white-space: inherit; overflow-wrap: anywhere; }
   .hr-answer :global(table) { display: block; max-width: 100%; overflow-wrap: anywhere; }
-  .hr-loading { display: inline-flex; align-items: center; gap: 6px; }
-  .hr-foot { display: flex; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--border); }
   @media (max-width: 420px) {
     .hr-meta { grid-template-columns: minmax(0, 1fr); }
   }

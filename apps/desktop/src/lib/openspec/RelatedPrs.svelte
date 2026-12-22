@@ -224,7 +224,7 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
             <span class="os-rpr-ref" title={`${item.host}/${item.repo}#${item.number}`}>{shortRef(item)}</span>
             <span class="os-rpr-open-title" title={item.title}>{item.title}</span>
             {#if item.draft}<span class="ws-faint small">draft</span>{/if}
-            <Button variant="ghost" size="sm" icon="plus" class="os-rpr-cand-track" busy={busy === `add:${relatedKey(item)}`} disabled={!!busy}
+            <Button quiet size="sm" icon="plus" class="os-rpr-cand-track" busy={busy === `add:${relatedKey(item)}`} disabled={!!busy}
               title={`Track ${item.repo}#${item.number}`} onclick={() => void track(item)}>Track</Button>
           </div>
           <div class="os-rpr-chips">
@@ -261,7 +261,7 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
           {#each openRows.slice(0, 30) as row (row.pr.number)}
             {@const author = authorLabel(row.pr)}
             <li>
-              <Button variant="ghost" size="sm" class="os-rpr-open-row" disabled={!!busy} title={`${row.pr.title}${author ? `\nOpened by ${author.name} (@${author.login})` : ''}`} onclick={() => void track({ host: picked!.host, repo: picked!.repo, number: row.pr.number })}>
+              <Button quiet size="sm" class="os-rpr-open-row" disabled={!!busy} title={`${row.pr.title}${author ? `\nOpened by ${author.name} (@${author.login})` : ''}`} onclick={() => void track({ host: picked!.host, repo: picked!.repo, number: row.pr.number })}>
                 <span class="os-rpr-num">#{row.pr.number}</span>
                 <span class="os-rpr-open-title">{row.pr.title}</span>
                 {#if author}<span class="os-rpr-open-author">{author.name}</span>{/if}

@@ -24,7 +24,7 @@ const pending = $derived(store.stageDraft);
       {/if}
     </span>
     {#if pending.followUp}
-      <Button size="sm" variant="ghost" pressed={pending.full}
+      <Button size="sm" quiet pressed={pending.full}
         title={pending.full ? 'Sending the whole prompt again (the one below)' : 'Send the whole prompt again instead of a follow-up: the one below changes to it'}
         onclick={() => store.setStageDraftFull(!pending.full)}>{pending.full ? 'Full prompt' : 'Follow-up'}</Button>
     {/if}

@@ -485,7 +485,7 @@ async function dismiss() {
 
     {#if single}
       <div class="hl-ask-actions">
-        <Button class={`ws-btn-amber ${busy === 'answer' ? 'is-busy' : ''}`} disabled={busy !== null || !hasAnswer || draft.uploading || !!leak} onclick={submit}>
+        <Button variant="primary" class={busy === 'answer' ? 'is-busy' : ''} disabled={busy !== null || !hasAnswer || draft.uploading || !!leak} onclick={submit}>
           {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
           {busy === 'answer' ? 'Sending…' : 'Send answer'}
         </Button>
@@ -506,12 +506,12 @@ async function dismiss() {
           </Button>
         {/if}
         {#if step < total - 1}
-          <Button class={`ws-btn-amber ${busy === 'answer' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading || !!leak} title="Next question; this answer is kept and can still change" onclick={() => void go(step + 1)}>
+          <Button variant="primary" class={busy === 'answer' ? 'is-busy' : ''} disabled={busy !== null || draft.uploading || !!leak} title="Next question; this answer is kept and can still change" onclick={() => void go(step + 1)}>
             {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="arrow-right" size={13} />{/if}
             Next
           </Button>
         {:else}
-          <Button class={`ws-btn-amber ${busy === 'answer' ? 'is-busy' : ''}`} disabled={busy !== null || draft.uploading || !!leak}
+          <Button variant="primary" class={busy === 'answer' ? 'is-busy' : ''} disabled={busy !== null || draft.uploading || !!leak}
             title={answeredCount === total ? 'Send every answer to the agent' : `Send the answers; the ${total - answeredCount} unanswered question${total - answeredCount === 1 ? '' : 's'} reach the agent as left blank`}
             onclick={submit}>
             {#if busy === 'answer'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}

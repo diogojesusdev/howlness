@@ -1,4 +1,8 @@
 <script lang="ts">
+import { confirmDiscard } from '../ui/confirm.svelte';
+import { fromAction } from 'svelte/attachments';
+import Loading from '../ui/Loading.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import type { LocalEnvStatus, LocalEnvService, RunState } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -8,7 +12,6 @@ import Input from '../ui/Input.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Markdown from './Markdown.svelte';
 import Icon from './Icon.svelte';
-import Spinner from './Spinner.svelte';
 import TextOverlay from '../openspec/TextOverlay.svelte';
 import { store } from '../store.svelte';
 import { fileFind } from '../fileFind.svelte';
@@ -91,20 +94,14 @@ function edit(next: boolean): void {
   if (runbook) draft = runbook.text;
 }
 
-function cancelEdit(): void {
-  if (dirty && !window.confirm('Discard your unsaved edits to the runbook?')) return;
+async function cancelEdit(): Promise<void> {
+  if (dirty && !(await confirmDiscard('your edits to the runbook'))) return;
   edit(false);
 }
 
-function close(): void {
-  if (dirty && !window.confirm('Close without saving your edits to the runbook?')) return;
+async function close(): Promise<void> {
+  if (dirty && !(await confirmDiscard('your edits to the runbook'))) return;
   onClose();
-}
-
-function onKey(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return;
-  if (log) log = null;
-  else close();
 }
 
 async function save(): Promise<boolean> {
@@ -199,19 +196,13 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
     : status === 'stopped' ? 'info' : '');
 </script>
 
-<svelte:window onkeydown={onKey} />
-
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-  <div class="hl-modal os-dialog os-artifact-overlay rd-dialog" role="dialog" aria-modal="true" aria-label={`Run ${label}`} use:fileFind={{ key: scopeId, content: '.rd-runbook' }}>
-    <header class="hl-modal-head">
-      <Icon name="play" size={14} />
-      <h2>Run <span class="os-id">{label}</span></h2>
-      {#if env?.manifest}<Chip tone={env.services.some((service) => service.status === 'running') ? 'ok' : ''}>{env.services.length} service{env.services.length === 1 ? '' : 's'}</Chip>{/if}
-      <IconButton icon="x" label="Close" onclick={close} />
-    </header>
-    <div class="hl-modal-body">
+<Dialog title="Run" subtitle={label} label={`Run ${label}`} icon="play" class="os-artifact-overlay rd-dialog" onclose={() => void close()}
+  {@attach fromAction(fileFind, () => ({ key: scopeId, content: '.rd-runbook' }))}>
+  {#snippet head()}
+    {#if env?.manifest}<Chip tone={env.services.some((service) => service.status === 'running') ? 'ok' : ''}>{env.services.length} service{env.services.length === 1 ? '' : 's'}</Chip>{/if}
+  {/snippet}
       {#if loading && !env}
-        <p class="ws-faint small"><Spinner size={11} /> Reading the environment…</p>
+        <Loading what="the environment" />
       {:else if loadError}
         <div class="os-banner err" role="alert">{loadError}</div>
       {:else}
@@ -251,9 +242,9 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
                     {#if service.port}<span class="rd-svc-port">:{service.port}</span>{/if}
                     <Chip tone={tone(service.status)} title={service.detail}>{service.status}</Chip>
                     <span class="grow"></span>
-                    {#if service.url && !service.remote}<a class="rd-svc-url" href={service.url} target="_blank" rel="noreferrer">{service.url.replace(/^https?:\/\//i, '')} <Icon name="arrow-up-right" size={10} /></a>{/if}
+                    {#if service.url && !service.remote}<a class="rd-svc-url" href={service.url} target="_blank" rel="noreferrer">{service.url.replace(/^https?:\/\//i, '')} <Icon name="external-link" size={10} /></a>{/if}
                     {#if service.log}
-                      <IconButton size="sm" icon="file-text" label={`Read the ${service.name} log`} onclick={() => void openLog(service)} />
+                      <IconButton size="sm" icon="log" label={`Read the ${service.name} log`} onclick={() => void openLog(service)} />
                     {/if}
                   </div>
                   {#if service.startCommand}<div class="rd-svc-cmd"><span class="ws-faint small">start</span><code>{service.startCommand}</code></div>{/if}
@@ -272,7 +263,7 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
             {#if !editing}
               <Button size="sm" icon="pencil" onclick={() => edit(true)} disabled={!runbook} title="Edit the runbook before running">Edit</Button>
             {:else}
-              <Button size="sm" icon="x" onclick={cancelEdit} disabled={!!busy}>Cancel edit</Button>
+              <Button size="sm" onclick={() => void cancelEdit()} disabled={!!busy}>Cancel edit</Button>
               <Button size="sm" icon="save" busy={busy === 'save'} disabled={!!busy || !dirty} onclick={() => void save()}>Save</Button>
             {/if}
           </div>
@@ -297,32 +288,23 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
             </Button>
           </div>
         </section>
-        <div class="os-dialog-foot rd-foot">
-          {#if env?.manifest && env.services.length > 0 && !env.services.some((service) => service.status === 'running' || service.status === 'starting')}
-            <span class="ws-faint small">Every service is stopped.</span>
-          {/if}
-          <span class="grow"></span>
-          <Button onclick={close}>Cancel</Button>
-          {#if running}
-            <Button variant="danger" icon="square" busy={busy === 'stop'} disabled={!!busy} onclick={() => void stopNow()}>Stop</Button>
-          {:else}
-            <Button variant="primary" icon="play" busy={busy === 'run'} disabled={!!busy || loading} onclick={() => void runNow()} title={env?.manifest ? 'Save the runbook and start the services env.json describes' : 'Start the agent session that works this project out'}>
-              Run
-            </Button>
-          {/if}
-        </div>
       {/if}
-    </div>
-  </div>
-</div>
+  {#snippet footer()}
+    <span class="grow ws-faint small">{#if env?.manifest && env.services.length > 0 && !env.services.some((service) => service.status === 'running' || service.status === 'starting')}Every service is stopped.{/if}</span>
+    <Button onclick={() => void close()}>Cancel</Button>
+    {#if running}
+      <Button variant="danger" quiet icon="square" busy={busy === 'stop'} disabled={!!busy} onclick={() => void stopNow()}>Stop</Button>
+    {:else}
+      <Button variant="primary" icon="play" busy={busy === 'run'} disabled={!!busy || loading || !!loadError} onclick={() => void runNow()} title={env?.manifest ? 'Save the runbook and start the services env.json describes' : 'Start the agent session that works this project out'}>Run</Button>
+    {/if}
+  {/snippet}
+</Dialog>
 
 {#if log}
   <TextOverlay title={log.title} text={log.text} markdown={false} loading={log.loading} error={log.error} onClose={() => (log = null)} />
 {/if}
 
 <style>
-  .rd-dialog { width: min(1120px, 92vw); }
-  .rd-foot { gap: 8px; }
   .rd-services { display: flex; flex-direction: column; gap: 4px; }
   .rd-svc-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .rd-svc-head .ws-row-label, .rd-runbook-head .ws-row-label, .rd-again > .ws-row-label { width: auto; white-space: nowrap; }

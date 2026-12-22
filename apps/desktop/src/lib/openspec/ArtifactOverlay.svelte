@@ -1,8 +1,11 @@
 <script lang="ts">
+import { confirmDiscard } from '../ui/confirm.svelte';
+import { fromAction } from 'svelte/attachments';
+import EmptyState from '../ui/EmptyState.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import Button from '../ui/Button.svelte';
 import type { ChangeDetail } from '@howlness/protocol';
 import Icon from '../components/Icon.svelte';
-import IconButton from '../ui/IconButton.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
 import DeltaDiff from './DeltaDiff.svelte';
 import { reviewedFiles, reviewTitle } from './reviewed.svelte';
@@ -34,30 +37,24 @@ const mark = $derived(reviewedFiles.mark(scopeId, detail, artifact));
 let unsaved = $state<Record<string, boolean>>({});
 const anyUnsaved = $derived(Object.values(unsaved).some(Boolean));
 
-function close() {
-  if (anyUnsaved && !window.confirm('Close without saving your edits?')) return;
+async function close() {
+  if (anyUnsaved && !(await confirmDiscard())) return;
   onClose();
 }
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
-
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-  <div class="hl-modal os-dialog os-artifact-overlay" role="dialog" aria-modal="true" aria-label={`${heading} of ${detail.name}`} use:fileFind={{ key: `${detail.id}:${artifact}`, content: '.hl-modal-body' }}>
-    <header class="hl-modal-head">
-      <Icon name="file-text" size={14} />
-      <h2>{heading} <span class="os-id">{detail.name}</span></h2>
+<Dialog title={heading} subtitle={detail.name} label={`${heading} of ${detail.name}`} icon="file-text" class="os-artifact-overlay" onclose={() => void close()}
+  {@attach fromAction(fileFind, () => ({ key: `${detail.id}:${artifact}`, content: '.hl-modal-body' }))}>
+  {#snippet head()}
       {#if docs.length}
         <Button class="os-review-toggle" data-review={mark} pressed={mark === 'reviewed'} title={reviewTitle[mark]} onclick={() => reviewedFiles.toggle(scopeId, detail, artifact)}>
-          <Icon name={mark === 'reviewed' ? 'circle-check' : mark === 'changed' ? 'rotate-cw' : 'eye'} size={12} />
+          <Icon name={mark === 'reviewed' ? 'circle-check' : mark === 'changed' ? 'circle-alert' : 'eye'} size={12} />
           {mark === 'reviewed' ? 'Reviewed' : mark === 'changed' ? 'Changed since review' : 'Mark reviewed'}
         </Button>
       {/if}
-      <IconButton icon="x" label="Close" onclick={close} />
-    </header>
-    <div class="hl-modal-body">
+  {/snippet}
       {#if docs.length === 0}
-        <p class="ws-faint small">Not written yet{info ? `: the schema expects ${info.generates}` : ''}.</p>
+        <EmptyState line>Not written yet{info ? `: the schema expects ${info.generates}` : ''}.</EmptyState>
       {/if}
       {#each docs as doc (doc.path)}
         {#if isDelta(doc.path)}
@@ -66,6 +63,4 @@ function close() {
           <ArtifactDoc {doc} {scopeId} onConflict={onReload} onDirty={(dirty) => (unsaved[doc.path] = dirty)} />
         {/if}
       {/each}
-    </div>
-  </div>
-</div>
+</Dialog>

@@ -51,7 +51,7 @@
     {#if failure}<span class="update-warning">{failure}</span>{/if}
     <span class="update-actions">
       <Button variant="primary" size="sm" busy={applying} onclick={apply}>{confirming ? 'Restart anyway' : 'Restart & apply'}</Button>
-      <Button variant="ghost" size="sm" disabled={applying} onclick={later}>Later</Button>
+      <Button quiet size="sm" disabled={applying} onclick={later}>Later</Button>
     </span>
   </div>
 {/if}

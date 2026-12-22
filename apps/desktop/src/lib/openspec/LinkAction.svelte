@@ -97,7 +97,7 @@ function regenerate(): void {
     </dl>
     <div class="actions">
       {#if undo && link.canUnlink && link.unlinkValue !== null}
-        <Button variant="primary" size="sm" busy={pending} disabled={pending || disabled} onclick={unlink}>Unlink</Button>
+        <Button size="sm" busy={pending} disabled={pending || disabled} onclick={unlink}>Unlink</Button>
       {/if}
       <Button size="sm" icon="sparkles" disabled={disabled} onclick={regenerate}
         title="Opens a new session with a prompt to record this link in env.json: you edit it before it is sent">Regenerate with AI</Button>

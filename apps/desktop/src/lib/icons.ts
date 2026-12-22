@@ -15,6 +15,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   Ban,
+  Bell,
   Blocks,
   Bot,
   Brain,
@@ -63,6 +64,7 @@ import {
   Info,
   Laptop,
   KeyRound,
+  Keyboard,
   Layers,
   Link2,
   ListChecks,
@@ -93,6 +95,7 @@ import {
   Quote,
   RotateCw,
   Save,
+  ScrollText,
   ScanSearch,
   Search,
   Send,
@@ -127,6 +130,7 @@ import {
 import GithubMark from './components/GithubMark.svelte';
 import CopilotMark from './components/CopilotMark.svelte';
 import JiraMark from './components/JiraMark.svelte';
+import VscodeMark from './components/VscodeMark.svelte';
 
 export const ICONS = {
   activity: Activity,
@@ -140,6 +144,8 @@ export const ICONS = {
   'arrow-up': ArrowUp,
   'arrow-up-right': ArrowUpRight,
   ban: Ban,
+  /** What waits for the user (the top bar's Needs you). */
+  bell: Bell,
   blocks: Blocks,
   bot: Bot,
   check: Check,
@@ -201,6 +207,7 @@ export const ICONS = {
   /** This computer: the Local environment. */
   laptop: Laptop,
   'key-round': KeyRound,
+  keyboard: Keyboard,
   layers: Layers,
   'link-2': Link2,
   /** Breaking a link a row has (the setting goes back to its unlinked value). */
@@ -219,7 +226,7 @@ export const ICONS = {
   more: MoreHorizontal,
   orbit: Orbit,
   'open-explorer': FolderOpen,
-  'open-vscode': Code,
+  'open-vscode': VscodeMark,
   'panel-left-close': PanelLeftClose,
   'panel-left-open': PanelLeftOpen,
   'panel-right-close': PanelRightClose,
@@ -232,6 +239,8 @@ export const ICONS = {
   /** Start every service of a list at once (two play triangles). */
   'play-all': FastForward,
   lock: Lock,
+  /** What a running thing printed. */
+  log: ScrollText,
   plug: Plug,
   plus: Plus,
   power: Power,

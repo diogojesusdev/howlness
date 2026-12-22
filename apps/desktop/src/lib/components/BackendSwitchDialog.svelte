@@ -1,14 +1,14 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import type { BackendId, ModelInfo, SessionSummary } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
 import Field from '../ui/Field.svelte';
-import IconButton from '../ui/IconButton.svelte';
 import Select from '../ui/Select.svelte';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import { fmtContext } from '../format';
 import { BACKEND_LABELS, defaultSwitchModel, modelRef } from '../handoff';
-import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 
 /**
@@ -70,23 +70,14 @@ async function submit() {
 }
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape' && open && !busy) onClose(); }} />
-
 {#if open}
-  <div class="hl-modal-backdrop" role="presentation"
-    onclick={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
-    <div class="hl-modal bs-dialog" role="dialog" aria-modal="true" aria-label={`Switch this session to ${BACKEND_LABELS[target]}`}>
-      <header class="hl-modal-head">
-        <span><Icon name="handoff" size={14} /> Switch this session to {BACKEND_LABELS[target]}</span>
-        <IconButton icon="x" label="Cancel" disabled={busy} onclick={onClose} />
-      </header>
-      <div class="hl-modal-body bs-body">
+  <Dialog title={`Switch this session to ${BACKEND_LABELS[target]}`} icon="handoff" width={480} locked={busy} closeLabel="Cancel" onclose={onClose}>
         <p class="bs-note">
           “<strong>{session.title}</strong>” keeps its chat, plan, artifacts and totals, and its next turn runs
           on {BACKEND_LABELS[target]}. The new backend is told what was said so far.
         </p>
         {#if !catalog}
-          <div class="bs-loading"><Spinner size={12} /> Checking which models {BACKEND_LABELS[target]} allows…</div>
+          <Loading what={`the models ${BACKEND_LABELS[target]} allows`} />
         {:else if !catalog.length}
           <p class="bs-note" role="status">
             {target === 'copilot'
@@ -100,25 +91,18 @@ async function submit() {
           </Field>
         {/if}
         {#if error}<p class="bs-error" role="alert">{error}</p>{/if}
-        <div class="bs-foot">
-          {#if busy}<span class="bs-busy"><Spinner size={11} /> Moving the session…</span>{/if}
-          <Button onclick={onClose} disabled={busy}>Cancel</Button>
-          <Button variant="primary" icon="handoff" busy={busy} disabled={!catalog?.length || !model} onclick={() => void submit()}>
-            Switch
-          </Button>
-        </div>
-      </div>
-    </div>
-  </div>
+    {#snippet footer()}
+      {#if busy}<span class="bs-busy"><Spinner size={11} /> Moving the session…</span>{/if}
+      <Button onclick={onClose} disabled={busy}>Cancel</Button>
+      <Button variant="primary" icon="handoff" {busy} disabled={!catalog?.length || !model} onclick={() => void submit()}>Switch</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .bs-dialog { width: min(480px, 92vw); }
-  .bs-body { display: grid; gap: 10px; }
   .bs-note { margin: 0; color: var(--muted); line-height: 1.45; }
   .bs-note strong { color: var(--text); font-weight: 600; }
-  .bs-loading, .bs-busy { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .bs-busy { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
   .bs-busy { margin-right: auto; }
   .bs-error { margin: 0; color: var(--error); }
-  .bs-foot { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 2px; }
 </style>

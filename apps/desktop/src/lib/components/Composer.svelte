@@ -223,7 +223,7 @@ function stored(name: string) {
             {stopping ? 'Stopping…' : 'Stop'}
           </Button>
         {/if}
-        <Button variant="send" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+        <Button variant="primary" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
           {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
           {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
         </Button>

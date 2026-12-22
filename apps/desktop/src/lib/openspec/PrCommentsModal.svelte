@@ -1,15 +1,14 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import EmptyState from '../ui/EmptyState.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import type { PrCodeWindow, PrCommentItem } from '@howlness/protocol';
 import Chip from '../ui/Chip.svelte';
-import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import PrCommentCode from '../components/PrCommentCode.svelte';
 import { openExternal } from '../shell';
 import { HANDLED_LABELS, sortComments, userLabel } from '../sourceControl';
-import { modalFocus } from '../ui/modalFocus';
 
 /**
  * Every review comment of one pull request, grouped as open, handled and resolved. Read-only: replies stay in Source control.
@@ -53,9 +52,6 @@ const jump = (key: string) => document.getElementById(`pcm-${key}`)?.scrollIntoV
 const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ?? '?'}${item.line ? `:${item.line}` : ''}` : 'Conversation');
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '');
 
-let dialog = $state<HTMLElement | null>(null);
-onMount(() => modalFocus(() => dialog));
-
 /** Folded comments show one line (author and the start of the comment), so the rest of the list fits on screen. */
 let folded = $state<Record<string, boolean>>({});
 const listed = $derived(groups.flatMap((group) => group.list));
@@ -67,14 +63,8 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
 
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape') onClose(); }} />
-
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-  <div class="hl-modal pcm" role="dialog" aria-modal="true" tabindex="-1" bind:this={dialog} aria-label={triage ? `Triage the comments of ${label}` : `Review comments of ${label}`}>
-    <header class="hl-modal-head">
-      <span><Icon name={triage ? 'scan-search' : 'message-square'} size={14} /> {triage ? 'Triage comments' : 'Review comments'} · {label}</span>
-      <IconButton icon="x" label="Close" onclick={onClose} />
-    </header>
+<Dialog viewer title={triage ? 'Triage comments' : 'Review comments'} subtitle={label} label={triage ? `Triage the comments of ${label}` : `Review comments of ${label}`} icon={triage ? 'scan-search' : 'message-square'} width={760} bodyClass="pcm-body" locked={!!triage?.busy} onclose={onClose}>
+  {#snippet bar()}
     {#if triage}
       <div class="pcm-bar">
         <span class="ws-faint small">Pick the comments a read-only agent should triage.</span>
@@ -94,9 +84,9 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
         <button type="button" class="pcm-link" onclick={() => foldAll(!allFolded)}>{allFolded ? 'Expand all' : 'Collapse all'}</button>
       </div>
     {/if}
-    <div class="hl-modal-body pcm-body">
+  {/snippet}
       {#if items.length === 0 || (triage && groups.every((group) => group.list.length === 0))}
-        <p class="ws-faint small">{items.length === 0 ? 'No comments.' : 'Nothing is waiting: every comment is resolved.'}</p>
+        <EmptyState line>{items.length === 0 ? 'No comments.' : 'Nothing is waiting: every comment is resolved.'}</EmptyState>
       {/if}
       {#each groups as group (group.key)}
         {#if group.list.length}
@@ -127,7 +117,7 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
                   {#if item.outdated}<Chip>outdated</Chip>{/if}
                   {#if item.handledBy && !item.resolved}<Chip tone="ok">{HANDLED_LABELS[item.handledBy]}</Chip>{/if}
                   <span class="grow"></span>
-                  {#if item.url}<button type="button" class="pcm-link" onclick={() => void openExternal(item.url!)}>GitHub</button>{/if}
+                  {#if item.url}<IconButton bare icon="github" label="Open this comment on GitHub" onclick={() => void openExternal(item.url!)} />{/if}
                 </div>
                 {#if isFolded}
                   <button type="button" class="pcm-peek" title="Show the whole comment" onclick={() => toggleFold(item.id)}>
@@ -155,34 +145,32 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
           </section>
         {/if}
       {/each}
-    </div>
+  {#snippet footer()}
     {#if triage}
-      <footer class="pcm-foot">
         <span class="small"><b>{selected.length}</b> of {selectable.size} comments selected{#if resolvedCount} <span class="ws-faint">· {resolvedCount} resolved not listed</span>{/if}</span>
         <span class="grow"></span>
-        <Button size="md" disabled={triage.busy} onclick={onClose}>Cancel</Button>
+        <Button disabled={triage.busy} onclick={onClose}>Cancel</Button>
         <Button variant="primary" icon="scan-search" busy={triage.busy} disabled={selected.length === 0} title="Start a read-only session that triages the picked comments with the pr-comment-triage skill" onclick={() => triage.onRun(selected)}>
           Triage {selected.length || ''} {selected.length === 1 ? 'comment' : 'comments'}
         </Button>
-      </footer>
+    {:else}
+      <Button onclick={onClose}>Close</Button>
     {/if}
-  </div>
-</div>
+  {/snippet}
+</Dialog>
 
 <style>
-  .pcm { width: min(760px, 94vw); height: var(--modal-viewer-h); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
-  .pcm-body { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1 1 0; min-height: 0; }
+  :global(.pcm-body) { display: flex; flex-direction: column; }
   .pcm-h { margin: 0 0 6px; font-size: 12.5px; display: flex; align-items: baseline; gap: 6px; }
   .pcm-sticky { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; padding: 6px 0; background: var(--bg); border-bottom: 1px solid var(--border); align-items: center; }
   .pcm-all, .pcm-pick, .pcm-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   .pcm-count { font-size: 11.5px; color: var(--faint); }
   .pcm-count.on { color: var(--primary); }
   .pcm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
-  .pcm-jump { background: none; border: 1px solid var(--border); border-radius: 10px; padding: 1px 8px; font-size: 11.5px; color: inherit; cursor: pointer; }
+  .pcm-jump { background: none; border: 1px solid var(--border); padding: 1px 8px; font-size: 11.5px; color: inherit; cursor: pointer; }
   .pcm-jump:hover { border-color: var(--primary); }
-  .pcm-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--bg); }
   .pcm-picked { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, transparent); }
-  .pcm-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+  .pcm-item { border: 1px solid var(--border); padding: 8px 10px; margin-bottom: 8px; }
   .pcm-item.dim { opacity: 0.75; }
   .pcm-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; margin-bottom: 6px; }
   .pcm-meta code { overflow-wrap: anywhere; }

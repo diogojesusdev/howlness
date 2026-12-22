@@ -1,4 +1,7 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
@@ -8,7 +11,6 @@ import { untrack } from 'svelte';
 import { fmtTime } from '../format';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import Spinner from './Spinner.svelte';
 import { store } from '../store.svelte';
 import { addMemory, clearMemory, deleteMemory, fetchMemory, onMemoryChanged, updateMemory } from '../openspec/parity';
 import { filterNotes } from '../memoryFind';
@@ -39,8 +41,6 @@ let priority = $state<MemoryPriority>('normal');
 let busy = $state(false);
 let editing = $state<string | null>(null);
 let draft = $state('');
-let confirmClear = $state(false);
-let confirmEl = $state<HTMLElement | null>(null);
 /** What the find field holds, and the page it filters: Ctrl+F opens it only while this page is on screen. */
 let query = $state('');
 let pageRoot = $state<HTMLElement>();
@@ -97,14 +97,16 @@ async function act(run: () => Promise<AgentMemoryState>): Promise<boolean> {
 }
 
 async function clearAll(): Promise<void> {
+  if (!memory) return;
+  const count = memory.memories.length;
+  if (!(await confirmAction({
+    title: 'Delete all memory?',
+    body: `${count === 1 ? 'The one note' : `All ${count} notes`} of ${scope?.label ?? 'this workspace'} are deleted. Agents will no longer be shown them. This cannot be undone.`,
+    action: count === 1 ? 'Delete the note' : `Delete all ${count} notes`,
+    tone: 'danger',
+  }))) return;
   await act(() => clearMemory(scopeId));
-  confirmClear = false;
 }
-
-// Cancel has focus when the confirmation opens, so Enter never deletes by accident.
-$effect(() => {
-  if (confirmClear) confirmEl?.querySelector<HTMLElement>('[data-cancel]')?.focus();
-});
 
 async function add(): Promise<void> {
   if (await act(() => addMemory(scopeId, text, priority))) text = '';
@@ -138,9 +140,9 @@ async function saveEdit(note: AgentMemory): Promise<void> {
         <MemoryFind bind:query shown={found.length} total={sorted.length} root={pageRoot} label="Find in this memory" placeholder="Find a note" />
       {/if}
       {#if memory}
-        <Chip tone={full ? 'warn' : ''} title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}><Icon name="sparkles" size={11} />{memory.memories.length}/{memory.max}</Chip>
+        <Chip tone={full ? 'warn' : ''} title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}><Icon name="memory" size={11} />{memory.memories.length}/{memory.max}</Chip>
         {#if memory.memories.length > 0}
-          <Button size="sm" variant="danger" icon="trash" disabled={busy} title="Delete every note of this memory" onclick={() => (confirmClear = true)}>Clear all</Button>
+          <Button variant="danger" quiet size="sm" icon="trash" disabled={busy} title="Delete every note of this memory" onclick={() => void clearAll()}>Delete all</Button>
         {/if}
         {#if memory.memories.length > 1}
           <label class="os-mem-sort small">Sort
@@ -154,7 +156,7 @@ async function saveEdit(note: AgentMemory): Promise<void> {
   <div class="mem-body">
     {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
     {#if !memory}
-      <p class="ws-faint small mem-loading"><Spinner size={12} /> opening the memory…</p>
+      <Loading what="the memory" />
     {:else if found.length}
       <ul class="os-mem-list mem-list" aria-label="Memories">
         {#each found as note (note.id)}
@@ -181,7 +183,7 @@ async function saveEdit(note: AgentMemory): Promise<void> {
         {/each}
       </ul>
     {:else if sorted.length}
-      <p class="ws-faint small">No note matches “{query.trim()}”.</p>
+      <EmptyState line>No note matches “{query.trim()}”.</EmptyState>
     {:else}
       <p class="ws-faint small">Nothing yet. A session saves notes as you work with it, or add one below.</p>
     {/if}
@@ -199,33 +201,7 @@ async function saveEdit(note: AgentMemory): Promise<void> {
   </div>
 </div>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape' && confirmClear) confirmClear = false; }} />
-
-{#if confirmClear && memory}
-  <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) confirmClear = false; }}>
-    <div class="hl-modal mem-confirm" role="alertdialog" aria-modal="true" aria-label="Clear all memory" bind:this={confirmEl}>
-      <header class="hl-modal-head">
-        <span><Icon name="trash" size={14} /> Clear all memory?</span>
-        <IconButton icon="x" label="Cancel" onclick={() => (confirmClear = false)} />
-      </header>
-      <div class="hl-modal-body">
-        <p class="mem-confirm-text">
-          This deletes <strong>{memory.memories.length} {memory.memories.length === 1 ? 'note' : 'notes'}</strong> of
-          <strong>{scope?.label ?? 'this repo or folder'}</strong>. Agents will no longer be shown them. This cannot be undone.
-        </p>
-        <div class="mem-confirm-foot">
-          <Button data-cancel onclick={() => (confirmClear = false)}>Cancel</Button>
-          <Button variant="danger" icon="trash" busy={busy} disabled={busy} onclick={() => void clearAll()}>Delete {memory.memories.length === 1 ? 'the note' : `all ${memory.memories.length} notes`}</Button>
-        </div>
-      </div>
-    </div>
-  </div>
-{/if}
-
 <style>
-  .mem-confirm { width: min(440px, 92vw); }
-  .mem-confirm-text { margin: 0; font-size: 12.5px; line-height: 1.5; }
-  .mem-confirm-foot { display: flex; justify-content: flex-end; gap: 8px; }
   .mem-page { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
   .mem-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between;
     padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
@@ -237,5 +213,4 @@ async function saveEdit(note: AgentMemory): Promise<void> {
   .mem-body { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
   .mem-list { gap: 8px; }
   .mem-add { padding-top: 6px; border-top: 1px solid var(--border); }
-  .mem-loading { display: flex; align-items: center; gap: 8px; }
 </style>

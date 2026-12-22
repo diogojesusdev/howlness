@@ -6,6 +6,13 @@ import Icon from './Icon.svelte';
 import type { BackendId } from '@howlness/protocol';
 import { settingsHealth, settingsHealthTip, worstSeverity } from '../settingsHealth';
 import { feedback } from '../feedback.svelte';
+import { overlays } from '../shortcuts.svelte';
+import { help } from '../help.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
+import CommandPalette from './CommandPalette.svelte';
+import NeedsYou from './NeedsYou.svelte';
+import ShortcutsDialog from './ShortcutsDialog.svelte';
 import { releases } from '../releases.svelte';
 import FeedbackDialog from './FeedbackDialog.svelte';
 import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
@@ -18,9 +25,10 @@ const runtimeDetail = (id: BackendId) => (id === 'copilot'
   ? 'the GitHub Copilot CLI'
   : `the PI agent loop (${id === 'deepseek' ? 'DeepSeek' : 'OpenRouter'})`);
 const runtimeTitle = $derived(`New sessions run on ${runtimeDetail(backend)}`);
+const keyBackend = $derived(backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter');
 const issues = $derived(settingsHealth(store.app, store.hosts));
 const settingsSeverity = $derived(worstSeverity(issues));
-const settingsTip = $derived(issues.length ? settingsHealthTip(issues) : 'Settings');
+const settingsTip = $derived(issues.length ? settingsHealthTip(issues) : 'Models, skills, servers, permissions and this app');
 $effect(() => {
   void store.loadHosts();
   const refresh = () => void store.loadHosts();
@@ -33,20 +41,10 @@ $effect(() => {
 });
 const keyReady = $derived(backend === 'deepseek' ? !!store.app?.deepseek : !!store.app?.openrouter);
 const keyProblem = $derived(backend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
-const keyBackend = $derived(backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter');
 const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
-const copilotWarning = $derived.by(() => {
-  if (!copilot || !copilot.installed) return 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.';
-  if (!copilot.signedIn) return 'The GitHub Copilot CLI is not signed in. Finish the setup in Settings.';
-  return '';
-});
-
-function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
-  // The Settings button opens the page on its first tab; a button elsewhere can ask for another (store.openSettingsTab).
-  if (tab === 'settings') store.settingsSection = 'setup';
-  store.tab = tab;
-}
-
+const copilotWarning = $derived(!copilot?.installed
+  ? 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.'
+  : copilot.signedIn ? '' : 'The GitHub Copilot CLI is not signed in. Finish the setup in Settings.');
 </script>
 
 <header class="hl-top">
@@ -55,67 +53,55 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
       <span class="hl-logo" aria-hidden="true">◇</span>
       <span class="hl-brand-name">
         <span>howlness</span>
-        <span class="hl-conn hl-runtime" title={runtimeTitle}>
+        <span class="hl-conn hl-runtime" data-tip={runtimeTitle}>
           <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
         </span>
       </span>
-      {#if store.app}
-        <span class="hl-brand-meta">
-          <span class="hl-version" title="howlness version">{#if releases.version}v{releases.version}{/if}</span>
-          <button type="button" class="hl-release-link" onclick={() => void releases.openNotes()}>Release notes</button>
-        </span>
-      {/if}
     </div>
     <nav class="hl-tabs" aria-label="Sections">
-      <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => go('workspace')}>
-        <Icon name="panels-top-left" size={15} />
-        Workspace
-        {#if store.waitingCount > 0}<span class="ws-tab-badge warn" title="Questions or approvals for you">{store.waitingCount}</span>{/if}
+      <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => (store.tab = 'workspace')}>
+        <Icon name="panels-top-left" size={15} />Workspace
       </Tab>
-      <Tab variant="top" selected={store.tab === 'reviews'} onclick={() => go('reviews')} title="Pull request reviews">
-        <Icon name="git-pull-request" size={15} />
-        PR Reviews (BETA)
+      <Tab variant="top" selected={store.tab === 'reviews'} onclick={() => (store.tab = 'reviews')} title="Pull request reviews (beta)">
+        <Icon name="git-pull-request" size={15} />PR reviews
       </Tab>
     </nav>
     <div class="hl-top-right">
       {#if backend === 'copilot'}
         {#if !copilotReady}
-          <button type="button" class="ws-chip warn" title={copilotWarning} onclick={() => go('settings')}>
-            <Icon name="terminal" size={12} />Copilot CLI not ready
-          </button>
+          <Button size="sm" class="hl-top-warn" icon="triangle-alert" title={copilotWarning} onclick={() => store.openSettingsTab('models')}>Copilot CLI not ready</Button>
         {/if}
       {:else if store.app && !keyReady && !store.app.mock}
-        <button type="button" class="ws-chip warn" title={keyProblem?.text ?? `Add a ${keyBackend} key in Settings`} onclick={() => go('settings')}>
-          <Icon name="key-round" size={12} />{keyProblem ? `key is not ${keyBackend}'s` : 'no API key'}
-        </button>
-      {/if}
-      {#if store.app?.mock}
-        <span class="ws-chip" title="The engine runs the deterministic mock provider; no API calls are made">
-          <Icon name="flask" size={12} />mock provider
-        </span>
-      {/if}
-      {#if !store.connected && !store.loading}
-        <span class="ws-chip warn hl-engine-warn" role="status" title="The engine is not reachable. howlness keeps trying to reconnect.">
-          <Icon name="triangle-alert" size={12} />Engine offline
-        </span>
-      {/if}
-      {#if store.runningCount > 0}
-        <span class="hl-conn" title="Sessions running"><span class="hl-dot run"></span>{store.runningCount} running</span>
-      {/if}
-      {#if store.hosts?.available.gh}
-        <Button quiet onclick={() => feedback.show()} title="Open an issue in howlness's GitHub repository: something that broke, or a feature you would like">
-          <Icon name="megaphone" size={15} />Provide feedback
+        <Button size="sm" class="hl-top-warn" icon="triangle-alert" title={keyProblem?.text ?? `Add a ${keyBackend} key in Settings`} onclick={() => store.openSettingsTab('models')}>
+          {keyProblem ? `Key is not ${keyBackend}'s` : 'No API key'}
         </Button>
       {/if}
-      <Button quiet class={` ${store.tab === 'configure' ? 'on' : ''}`} onclick={() => go('configure')} title="Manage capabilities: skills, personas, MCP servers and agentic hooks">
-        <Icon name="wrench" size={15} />Capabilities
-      </Button>
-      <Button quiet class={` ${store.tab === 'settings' ? 'on' : ''}`} onclick={() => go('settings')} title={settingsTip} immediate>
-        <Icon name="settings" size={15} />Settings
-        {#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
+      {#if store.app?.mock}
+        <span class="hl-conn" data-tip="The engine runs the deterministic mock provider; no API calls are made"><Icon name="flask" size={12} />Mock provider</span>
+      {/if}
+      {#if !store.connected && !store.loading}
+        <span class="hl-conn hl-engine-warn" role="status" data-tip="The engine is not reachable. howlness keeps trying to reconnect."><Icon name="triangle-alert" size={12} />Engine offline</span>
+      {/if}
+      {#if store.runningCount > 0}
+        <span class="hl-conn" data-tip="Sessions working now"><span class="hl-dot run"></span>{store.runningCount} running</span>
+      {/if}
+      <Button quiet icon="search" onclick={() => (overlays.search = true)} title="Sessions, workspaces, settings and actions">Search <kbd class="hl-key">Ctrl K</kbd></Button>
+      <NeedsYou />
+      <MenuButton icon="circle-help" label="Help">
+        <MenuItem onclick={() => (overlays.shortcuts = true)}><Icon name="keyboard" size={13} />Keyboard shortcuts<span class="grow"></span><kbd class="hl-key">?</kbd></MenuItem>
+        <MenuItem onclick={() => help.showAll()} title="The short explanations you closed come back on their pages"><Icon name="info" size={13} />Show the introductions again</MenuItem>
+        <MenuItem onclick={() => void releases.openNotes()}><Icon name="file-text" size={13} />Release notes{#if releases.version}<span class="grow"></span><span class="hl-version">v{releases.version}</span>{/if}</MenuItem>
+        {#if store.hosts?.available.gh}
+          <MenuItem onclick={() => feedback.show()} title="Opens an issue in howlness's GitHub repository"><Icon name="megaphone" size={13} />Provide feedback…</MenuItem>
+        {/if}
+      </MenuButton>
+      <Button quiet icon="settings" class={store.tab === 'settings' ? 'on' : ''} onclick={() => (issues.length ? store.openSettingsTab('models') : (store.tab = 'settings'))} title={settingsTip} immediate>
+        Settings{#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
       </Button>
     </div>
   </div>
 </header>
 <FeedbackDialog />
 {#if releases.open}<ReleaseNotesDialog />{/if}
+{#if overlays.search}<CommandPalette />{/if}
+{#if overlays.shortcuts}<ShortcutsDialog />{/if}

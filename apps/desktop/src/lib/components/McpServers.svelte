@@ -1,4 +1,10 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import SearchField from '../ui/SearchField.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
+import Switch from '../ui/Switch.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
 import Input from '../ui/Input.svelte';
 import Field from '../ui/Field.svelte';
 import Textarea from '../ui/Textarea.svelte';
@@ -17,7 +23,6 @@ import ImportReview from './ImportReview.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotImport from './CopilotImport.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import ResourceFilter from './ResourceFilter.svelte';
 import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import { activeTab, matches } from '../resourceFilter';
@@ -143,7 +148,7 @@ async function setAll(list: Row[], disabled: boolean): Promise<number | null> {
 }
 
 async function toggleCli(row: CopilotCliResource): Promise<void> {
-  if (!row.enabled && !window.confirm(`Enable ${row.name} in the Copilot CLI? It starts the program its entry names.`)) return;
+  if (!row.enabled && !(await confirmAction({ title: `Turn on ${row.name} in the Copilot CLI?`, body: 'It starts the program its entry names.', action: 'Turn on', icon: 'plug' }))) return;
   cliWorking = row.name;
   try {
     await store.toggleCopilotCli('mcp', [row.name], !row.enabled);
@@ -337,7 +342,7 @@ async function trust(server: McpServerInfo): Promise<void> {
 
 async function remove(): Promise<void> {
   if (!editing) return;
-  if (!window.confirm(`Delete the MCP server "${editing.name}"?`)) return;
+  if (!(await confirmAction({ title: `Delete the MCP server “${editing.name}”?`, body: 'Its entry is removed. This cannot be undone.', action: 'Delete server', tone: 'danger' }))) return;
   busy = true;
   try {
     await api.del(`/api/mcp/${encodeURIComponent(editing.name)}?cwd=${encodeURIComponent(cwd)}`);
@@ -424,7 +429,7 @@ async function runImport(): Promise<void> {
 
 async function removeServer(server: McpServerInfo): Promise<void> {
   const where = server.origin === 'copilot' ? 'the Copilot file (the CLI loses it too)' : server.origin === 'project' ? 'the current session workspace' : 'your library';
-  if (!window.confirm(`Delete the MCP server "${server.name}" from ${where}? This cannot be undone.`)) return;
+  if (!(await confirmAction({ title: `Delete the MCP server “${server.name}”?`, body: `It is removed from ${where}. This cannot be undone.`, action: 'Delete server', tone: 'danger' }))) return;
   try {
     await api.del(`/api/mcp/${encodeURIComponent(server.name)}?cwd=${encodeURIComponent(cwd)}`);
     store.toast('info', 'MCP server deleted');
@@ -507,11 +512,11 @@ async function removeServer(server: McpServerInfo): Promise<void> {
       <Field label="Description">
         <Input bind:value={description} placeholder="What this server offers" />
       </Field>
-      <label class="mcp-check"><input type="checkbox" bind:checked={enabled} /> Enabled</label>
+      <Switch class="mcp-check" bind:checked={enabled} label="Server on" text="On" />
     </div>
 
     <div class="mcp-editor-actions">
-      <Button variant="send" class={` ${busy ? 'is-busy' : ''}`} disabled={busy || testing} onclick={save}>
+      <Button variant="primary" class={` ${busy ? 'is-busy' : ''}`} disabled={busy || testing} onclick={save}>
         {#if busy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
         {editing ? 'Save changes' : 'Add server'}
       </Button>
@@ -530,7 +535,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
             <Icon name="redo" size={12} /> Restore my edit
           </Button>
         {/if}
-        <Button variant="danger" size="md" disabled={busy || testing} onclick={remove}>
+        <Button variant="danger" quiet disabled={busy || testing} onclick={remove}>
           <Icon name="trash" size={12} /> Delete
         </Button>
       {/if}
@@ -557,17 +562,14 @@ async function removeServer(server: McpServerInfo): Promise<void> {
 
 <Card as="section" class="mcp" aria-label="MCP servers" icon="plug" title="MCP servers">
   {#snippet actions()}
-    <Chip variant="count">{filtering ? `${shown}/${total}` : total}</Chip>
-    <ResourceFilter bind:value={query} noun="MCP servers" />
+    <SearchField bind:value={query} noun="MCP servers" {shown} {total} />
     <span class="grow"></span>
-    {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
-    <IconButton icon="rotate-cw" label="Read the MCP servers again" disabled={busy || testing} onclick={() => onChanged()} />
-    <Button disabled={busy || testing} pressed={importOpen} onclick={startImport}>
-      <Icon name="arrow-down" size={12} /> Import JSON
-    </Button>
-    <Button variant="primary" disabled={busy || testing} onclick={startNew}>
-      <Icon name="plus" size={13} /> Add
-    </Button>
+    <IconButton quiet icon="rotate-cw" label="Refresh the MCP servers" disabled={busy || testing} onclick={() => onChanged()} />
+    <MenuButton size="md" variant="primary" icon="plus" text="Add" label="Add an MCP server" disabled={busy || testing}>
+      <MenuItem onclick={startNew}><Icon name="plug" size={13} />New server</MenuItem>
+      <MenuItem onclick={startImport}><Icon name="file-code" size={13} />Import JSON…</MenuItem>
+      {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
+    </MenuButton>
   {/snippet}
   <p class="ws-faint small mcp-blurb" title="Tools from local (stdio) or remote (HTTP) Model Context Protocol servers, in the same mcpServers format as GitHub Copilot. Tools appear as mcp__server__tool and go through the approval gate; changes apply to new sessions.">
     Tools from local (stdio) or remote (HTTP) MCP servers, in the <code>mcpServers</code> format of GitHub Copilot. They go through the approval gate; changes apply to new sessions.
@@ -606,23 +608,20 @@ async function removeServer(server: McpServerInfo): Promise<void> {
             {#if server.onRequest}<span class="ri-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
           {/snippet}
           {#snippet actions()}
-            <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }} />
-            {#if server.preset}
-              {@const preset = store.mcpPresets.find((entry) => entry.id === server.preset)}
-              {#if preset}
-                <IconButton icon="arrow-down" label={`Reinstall ${preset.name}`} disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} busy={installingPreset === preset.id} onclick={() => installPreset(preset)} />
-              {/if}
-            {/if}
             {#if server.origin !== 'user' && !server.trusted}
-              <Button size="sm" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>
-                <Icon name="shield-check" size={12} /> Trust
-              </Button>
+              <Button size="sm" icon="shield-check" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>Trust</Button>
             {:else}
-              <Button size="sm" title={server.enabled ? 'Disable' : 'Enable'} pressed={server.enabled} onclick={() => toggle(server)}>
-                <Icon name={server.enabled ? 'check' : 'circle-slash'} size={12} /> {server.enabled ? 'On' : 'Off'}
-              </Button>
+              <Switch checked={server.enabled} label={server.name} title={server.enabled ? 'On: sessions can use it' : 'Off: it is not started'} onchange={() => toggle(server)} />
             {/if}
-            <IconButton icon="trash" label={`Delete ${server.name}`} onclick={() => removeServer(server)} />
+            <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }}>
+              {#if server.preset}
+                {@const preset = store.mcpPresets.find((entry) => entry.id === server.preset)}
+                {#if preset}
+                  <MenuItem title={preset.unavailable ?? undefined} disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}><Icon name="undo" size={13} />Reset to the preset</MenuItem>
+                {/if}
+              {/if}
+              <MenuItem danger onclick={() => removeServer(server)}><Icon name="trash" size={13} />Delete…</MenuItem>
+            </ResourceActions>
           {/snippet}
         </ResourceItem>
         {#if editing?.name === server.name}<div class="rs-span">{@render editor()}</div>{/if}
@@ -631,10 +630,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
         <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!row.enabled}>
           {#snippet badges()}{#if !row.enabled}<span class="ri-badge warn">off</span>{/if}{#if row.definedOff}<span class="ri-badge" title={row.definedOff}>{row.enabled ? 'howlness sessions only' : 'ships off'}</span>{/if}{/snippet}
           {#snippet actions()}
-            {#if cliWorking === row.name}<Spinner size={12} />{/if}
-            <Button size="sm" disabled={cliWorking !== null} pressed={row.enabled} title={row.enabled ? 'Disable in Copilot' : 'Enable in Copilot'} onclick={() => toggleCli(row)}>
-              <Icon name={row.enabled ? 'check' : 'circle-slash'} size={12} /> {row.enabled ? 'On' : 'Off'}
-            </Button>
+            <Switch checked={row.enabled} label={row.name} busy={cliWorking === row.name} disabled={cliWorking !== null} title={row.enabled ? 'On in Copilot' : 'Off in Copilot'} onchange={() => toggleCli(row)} />
           {/snippet}
         </ResourceItem>
       {/if}
@@ -643,31 +639,31 @@ async function removeServer(server: McpServerInfo): Promise<void> {
       {#each visiblePresets as preset (preset.id)}
         <ResourceItem name={preset.name} desc={preset.unavailable ?? preset.description} title={`Attached only to sessions whose preset or OpenSpec stage lists ${preset.id}${preset.disabledTools.length ? `. Disabled tools: ${preset.disabledTools.join(', ')}` : ''}`}>
           {#snippet badges()}
-            <span class="ri-badge">{preset.version}</span>
-            {#if preset.installed}<span class="ri-badge">installed</span>{:else}<span class="ri-badge">not installed</span>{/if}
+            {#if preset.unavailable}<span class="ri-badge warn">needs setup</span>{/if}
           {/snippet}
           {#snippet actions()}
-            <Button size="sm" disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>
-              {#if installingPreset === preset.id}<Spinner size={12} />{:else}<Icon name="arrow-down" size={12} />{/if}
-              Install
-            </Button>
+            {#if preset.id === 'jira' && preset.unavailable && !store.app?.settings.jiraBaseUrl}
+              <Button size="sm" icon="settings" onclick={() => store.openSettingsTab('jira')}>Set the Jira address</Button>
+            {:else}
+              <Button size="sm" icon="plus" busy={installingPreset === preset.id} disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} title={`Adds ${preset.name} ${preset.version} to your servers`} onclick={() => installPreset(preset)}>Add</Button>
+            {/if}
           {/snippet}
         </ResourceItem>
       {/each}
     {/if}
   </div>
-  {#if filtering && activeRows.length === 0 && (activeId !== 'howlness' || visiblePresets.length === 0)}<p class="ws-faint small">Nothing here matches &ldquo;{query.trim()}&rdquo;.</p>{/if}
+  {#if filtering && activeRows.length === 0 && (activeId !== 'howlness' || visiblePresets.length === 0)}<EmptyState line>Nothing here matches &ldquo;{query.trim()}&rdquo;.</EmptyState>{/if}
   {#if total === 0}
-    <p class="ws-faint small">No MCP servers here yet. Add one, import a GitHub <code>mcpServers</code> block, or drop a <code>.mcp.json</code> in the folder.</p>
+    <EmptyState icon="plug" title="No MCP servers yet">Add one, import a GitHub <code>mcpServers</code> block, or drop a <code>.mcp.json</code> in the folder.</EmptyState>
   {:else if filtering && shown === 0}
-    <p class="ws-faint small">No MCP server matches &ldquo;{query.trim()}&rdquo;.</p>
+    <EmptyState line>No MCP server matches &ldquo;{query.trim()}&rdquo;.</EmptyState>
   {/if}
 
   {#if creating}{@render editor()}{/if}
 
   {#if importOpen}
     <div class="mcp-editor">
-      <header class="mcp-editor-head"><span><Icon name="arrow-down" size={13} /> Import MCP JSON</span></header>
+      <header class="mcp-editor-head"><span><Icon name="file-code" size={13} /> Import MCP JSON</span></header>
       <Field>
 {#snippet caption()}Paste one or more GitHub <code>mcpServers</code> blocks, a bare server map, or one server with a <code>name</code>{/snippet}
         <Textarea bind:value={importJson} rows={8} spellcheck="false" onchange={checkImport} placeholder={`{
@@ -699,8 +695,8 @@ async function removeServer(server: McpServerInfo): Promise<void> {
           <input type="checkbox" bind:checked={importOverwrite} onchange={checkImport} /> Replace servers that already exist
         </label>
         <Button disabled={importing || importDocuments().length === 0} onclick={checkImport}>Check</Button>
-        <Button variant="send" class={` ${importing ? 'is-busy' : ''}`} disabled={importing || importDocuments().length === 0} onclick={runImport}>
-          {#if importing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={13} />{/if}
+        <Button variant="primary" class={` ${importing ? 'is-busy' : ''}`} disabled={importing || importDocuments().length === 0} onclick={runImport}>
+          {#if importing}<Spinner size={13} />{:else}<Icon name="download" size={13} />{/if}
           Import
         </Button>
         <Button disabled={importing} onclick={() => (importOpen = false)}>Cancel</Button>
@@ -721,6 +717,6 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   .mcp-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
   .mcp-grid { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
   .mcp-grid :global(.hl-field) { flex: 1; min-width: 200px; }
-  .mcp-check { display: inline-flex; gap: 6px; align-items: center; align-self: center; font-size: 12px; }
+  .mcp-grid :global(.mcp-check) { align-self: center; }
   .mcp-editor-actions { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; }
 </style>

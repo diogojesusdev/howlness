@@ -174,9 +174,9 @@ function clear(): void {
     <span class="bulk-spacer"></span>
     {#if installed}
       <Button onclick={clear}>Upload more</Button>
-      <Button variant="send" onclick={onCancel}>Done</Button>
+      <Button variant="primary" onclick={onCancel}>Done</Button>
     {:else}
-      <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || reading || ready === 0} onclick={install}>
+      <Button variant="primary" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || reading || ready === 0} onclick={install}>
         {#if installing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={13} />{/if}
         Install {ready || ''} {noun}{ready === 1 ? '' : 's'}
       </Button>

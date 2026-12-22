@@ -180,7 +180,7 @@ async function runSelected() {
         {#if plan.effect?.type === 'capability'}
           {@const place = CAPABILITY_SECTION[plan.effect.target]}
           <div class="hl-next-more">
-            <Button variant="ghost" size="sm" onclick={() => store.openCustomize(place)}>Open in Capabilities</Button>
+            <Button quiet size="sm" onclick={() => store.openSettingsTab(place)}>Open in Capabilities</Button>
           </div>
         {/if}
       {/snippet}
@@ -190,7 +190,7 @@ async function runSelected() {
     {#if picked.length > 0}
       <div class="hl-next-run">
         <Button variant="primary" size="sm" icon="play" {busy} onclick={runSelected}>Run selected ({picked.length})</Button>
-        <Button variant="ghost" size="sm" disabled={busy} onclick={() => (selected = new Set())}>Clear</Button>
+        <Button quiet size="sm" disabled={busy} onclick={() => (selected = new Set())}>Clear</Button>
       </div>
     {/if}
   {/snippet}

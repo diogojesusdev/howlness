@@ -108,19 +108,19 @@ const storeTip = $derived(versions ? [
         <span>Run <code>{cliCommand}</code>?</span>
         <span class="os-version-actions">
           <Button onclick={() => void vc.updateCli()}>Update CLI</Button>
-          <Button variant="ghost" onclick={() => (vc.confirm = null)}>Cancel</Button>
+          <Button quiet onclick={() => (vc.confirm = null)}>Cancel</Button>
         </span>
       {:else if vc.confirm === 'store'}
         <span>Rewrites this folder's OpenSpec skill files with v{vc.choice}.</span>
         <span class="os-version-actions">
           <Button variant="primary" onclick={() => void vc.updateStore()}>Rewrite skills</Button>
-          <Button variant="ghost" onclick={() => (vc.confirm = null)}>Cancel</Button>
+          <Button quiet onclick={() => (vc.confirm = null)}>Cancel</Button>
         </span>
       {:else}
         <span>Updates the OpenSpec CLI, then rewrites this folder's OpenSpec skill files with v{bothTarget ?? latest}.</span>
         <span class="os-version-actions">
           <Button variant="primary" onclick={() => void vc.updateBoth()}>Update both</Button>
-          <Button variant="ghost" onclick={() => (vc.confirm = null)}>Cancel</Button>
+          <Button quiet onclick={() => (vc.confirm = null)}>Cancel</Button>
         </span>
       {/if}
     </div>

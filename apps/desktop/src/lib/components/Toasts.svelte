@@ -1,4 +1,6 @@
 <script lang="ts">
+import IconButton from '../ui/IconButton.svelte';
+import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 </script>
@@ -10,9 +12,10 @@ import Icon from './Icon.svelte';
         <Icon name={toast.level === 'error' ? 'circle-alert' : toast.level === 'warn' ? 'triangle-alert' : 'info'} size={14} />
       </span>
       <span class="hl-toast-text">{toast.text}</span>
-      <button type="button" class="hl-toast-x" aria-label="Dismiss this message" title="Dismiss" onclick={() => (store.toasts = store.toasts.filter((t) => t.id !== toast.id))}>
-        <Icon name="x" size={13} />
-      </button>
+      {#if toast.action}
+        <Button size="sm" class="hl-toast-act" onclick={() => { const act = toast.action!; store.dropToast(toast.id); act.run(); }}>{toast.action.label}</Button>
+      {/if}
+      <IconButton quiet icon="x" label="Dismiss this message" onclick={() => store.dropToast(toast.id)} />
     </div>
   {/each}
 </div>
@@ -22,16 +25,16 @@ import Icon from './Icon.svelte';
     position: fixed;
     right: 14px;
     bottom: 14px;
-    z-index: 200;
+    z-index: var(--layer-toast);
     display: grid;
     gap: 6px;
     max-width: 420px;
   }
   .hl-toast {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 9px;
-    padding: 10px 11px;
+    padding: 6px 6px 6px 11px;
     background: var(--surface-panel);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
@@ -43,6 +46,4 @@ import Icon from './Icon.svelte';
   .hl-toast.error .hl-toast-mark { color: var(--error); }
   .hl-toast.warn .hl-toast-mark { color: var(--warn); }
   .hl-toast-text { flex: 1; overflow-wrap: anywhere; }
-  .hl-toast-x { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -2px -3px 0 0; background: none; border: 0; color: var(--muted); cursor: pointer; border-radius: 0; }
-  .hl-toast-x:hover { color: var(--text); background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
 </style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
+import Segmented from '../ui/Segmented.svelte';
 /**
  * The "CLI tools" tab of Customize: kubectl, aws, gh and git as things sessions can run in their shell, with the
  * mode the user allows for each (off, read-only, read/write), what is installed and signed in on this machine, which
@@ -16,7 +18,6 @@ import { everyAccount, installCliTool, toggleAccount } from '../cliTools';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
-import Spinner from './Spinner.svelte';
 
 let tools = $state<CliToolStatus[]>([]);
 let loaded = $state(false);
@@ -41,7 +42,7 @@ $effect(() => {
 const MODES: Array<{ id: CliToolMode; label: string; hint: string }> = [
   { id: 'disabled', label: 'Off', hint: 'Sessions cannot run it. A command is refused with a message telling the agent to ask you.' },
   { id: 'read-only', label: 'Read-only', hint: 'Only commands that read run (get, describe, list, view, logs, status). Anything that changes something, and anything that prints secret values, is refused.' },
-  { id: 'read-write', label: 'Read/write', hint: 'Any command, still behind the usual approvals (Ask, Safe or Allow all) of the session.' },
+  { id: 'read-write', label: 'Read/write', hint: 'Any command, still behind the permissions of the session.' },
 ];
 
 async function load(): Promise<void> {
@@ -134,7 +135,7 @@ onMount(() => void load());
   <ResourceTabs tabs={[{ id: 'howlness', label: 'Howlness', count: tools.length }]} active="howlness" label="CLI tool source" onpick={() => undefined} />
 
   {#if !loaded}
-    <div class="ws-faint small"><Spinner size={12} /> Looking for the tools on this machine…</div>
+    <Loading what="the tools on this machine" />
   {:else if failed}
     <Card variant="empty">Could not read the CLI tools: {failed}</Card>
   {/if}
@@ -157,12 +158,8 @@ onMount(() => void load());
       <div class="cli-body">
         <span class="ws-faint small">{tool.description}</span>
 
-        <div class="cli-modes" role="radiogroup" aria-label={`${tool.name} access for sessions`}>
-          {#each MODES as item (item.id)}
-            <Button size="sm" variant={tool.mode === item.id ? "primary" : "default"} pressed={tool.mode === item.id} role="radio" aria-checked={tool.mode === item.id} title={item.hint}
-              onclick={() => void setMode(tool, item.id)}>{item.label}{#if tool.defaultMode === item.id}<span class="cli-default"> · default</span>{/if}</Button>
-          {/each}
-        </div>
+        <Segmented size="sm" label={`${tool.name} access for sessions`} value={tool.mode} onchange={(mode) => void setMode(tool, mode)}
+          options={MODES.map((item) => ({ value: item.id, label: item.label, title: `${item.hint}${tool.defaultMode === item.id ? ' This is the default.' : ''}` }))} />
         <span class="ws-faint small" data-testid="cli-mode-hint">{modeHint(tool)}</span>
 
         {#if tool.installed && tool.identities.length > 0 && tool.identityNoun}
@@ -203,7 +200,7 @@ onMount(() => void load());
 
         {#if !tool.installed}
           <div class="cli-install">
-            <Button size="sm" variant="primary" icon="arrow-down" busy={job?.state === 'running'} disabled={!tool.install.available || job?.state === 'running'}
+            <Button size="sm" variant="primary" icon="download" busy={job?.state === 'running'} disabled={!tool.install.available || job?.state === 'running'}
               title={tool.install.available ? `Install with ${tool.install.manager}` : 'No package manager howlness can use was found'}
               onclick={() => void install(tool)}>
               Install{tool.install.manager ? ` with ${tool.install.manager}` : ''}
@@ -230,8 +227,6 @@ onMount(() => void load());
   .cli-cards :global(.cli-focus) { border-color: var(--primary); }
   .cli-blurb { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cli-body { display: grid; gap: 4px; }
-  .cli-modes { display: flex; gap: 4px; flex-wrap: wrap; }
-  .cli-default { opacity: .6; }
   .cli-accounts { display: grid; gap: 4px; }
   .cli-accounts-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   .cli-accounts-all { display: flex; gap: 4px; }

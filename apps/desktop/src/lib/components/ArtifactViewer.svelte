@@ -1,4 +1,5 @@
 <script lang="ts">
+import { confirmAction, confirmDiscard } from '../ui/confirm.svelte';
 import Button from '../ui/Button.svelte';
 import type { ArtifactContent, RepoArtifact } from '@howlness/protocol';
 import { api } from '../api';
@@ -227,8 +228,8 @@ function startEditing(): void {
   editing = true;
 }
 
-function cancelEditing(): void {
-  if (dirty && !window.confirm('Discard your unsaved edits?')) return;
+async function cancelEditing(): Promise<void> {
+  if (dirty && !(await confirmDiscard())) return;
   stopEditing();
 }
 
@@ -296,9 +297,13 @@ function quote(): void {
 }
 
 async function remove(): Promise<void> {
-  if (dirty && !window.confirm('Discard your unsaved edits?')) return;
   const where = artifact.sessionId && !artifact.orphan ? ' Sessions that link to it will see that it was deleted.' : '';
-  if (!window.confirm(`Delete “${artifact.title}”? It is removed from howlness and cannot be brought back.${where}`)) return;
+  if (!(await confirmAction({
+    title: `Delete “${artifact.title}”?`,
+    body: `It is removed from howlness and cannot be brought back${dirty ? ', with the edits you have not saved' : ''}.${where}`,
+    action: 'Delete artifact',
+    tone: 'danger',
+  }))) return;
   removing = true;
   try {
     await store.deleteArtifact(scopeId, artifact.id);

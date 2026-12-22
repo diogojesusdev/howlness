@@ -1,0 +1,79 @@
+/* The looks of the kit's own controls (lib/ui): dialogs, switches, segmented choices, search boxes, empty and waiting
+   states. Tokens only. A screen never restyles these; it places them. */
+
+/* ---------- Dialog ---------- */
+.hl-modal-backdrop { position: fixed; inset: 0; background: color-mix(in srgb, var(--black) 60%, transparent); z-index: var(--layer-dialog); display: grid; place-items: center; padding: 30px; }
+.hl-modal-backdrop:has(> [role="alertdialog"]) { z-index: var(--layer-confirm); }
+.hl-modal { width: min(880px, 100%); max-height: min(720px, 90vh); overflow: auto; background: var(--bg); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop); }
+.hl-modal:focus { outline: none; }
+.hl-modal-head { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); z-index: var(--layer-raised); }
+.hl-modal-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--type-section); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-dialog-sub { margin-left: 8px; color: var(--muted); font-size: var(--type-hint); font-weight: 400; }
+.hl-modal-body { padding: 14px; display: grid; gap: 14px; }
+.hl-dialog { display: flex; flex-direction: column; overflow: hidden; }
+.hl-dialog > .hl-modal-head { flex: none; position: static; }
+.hl-dialog > .hl-modal-body, .hl-dialog-form > .hl-modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; align-content: start; }
+.hl-dialog-form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.hl-dialog-viewer { height: var(--modal-viewer-h); max-height: var(--modal-viewer-h); }
+.hl-modal-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+/* What a dialog says beside its buttons (a count, a price, an error) takes the left of the footer. */
+.hl-modal-foot > .grow { flex: 1; min-width: 0; }
+
+/* ---------- Switch ---------- */
+.hl-switch { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-sm); padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--type-control); cursor: pointer; text-align: left; }
+.hl-switch-track { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; width: 30px; height: 16px; padding: 2px; border: 1px solid var(--border-strong); background: var(--surface-input); transition: background .14s, border-color .14s; }
+.hl-switch-knob { display: grid; place-items: center; width: 10px; height: 10px; background: var(--muted); transition: transform .14s, background .14s; }
+.hl-switch[aria-checked="true"] .hl-switch-track { background: color-mix(in srgb, var(--primary) 34%, transparent); border-color: var(--primary); }
+.hl-switch[aria-checked="true"] .hl-switch-knob { transform: translateX(14px); background: var(--primary); }
+.hl-switch[aria-busy="true"] .hl-switch-knob { background: transparent; }
+.hl-switch:hover:not(:disabled) .hl-switch-track { border-color: var(--text-warm); }
+.hl-switch:disabled { cursor: default; }
+.hl-switch:disabled:not([aria-busy]) { opacity: .5; }
+.hl-switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ---------- Segmented ---------- */
+.hl-seg { display: inline-flex; flex: none; box-sizing: border-box; height: var(--ctl-md); border: 1px solid var(--border-strong); }
+.hl-seg-sm { height: var(--ctl-sm); }
+.hl-seg:focus { outline: none; }
+.hl-seg > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 0 11px; border: 0; background: transparent; color: var(--muted); font-family: var(--sans); font-size: var(--type-control); line-height: 1; white-space: nowrap; cursor: pointer; transition: background .14s, color .14s; }
+.hl-seg-sm > button { padding: 0 9px; font-size: var(--type-hint); }
+.hl-seg > button + button { border-left: 1px solid var(--border); }
+.hl-seg > button:hover:not(:disabled):not(.on) { color: var(--text); background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
+.hl-seg > button.on { color: var(--text-bright); background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.hl-seg > button:disabled { cursor: default; opacity: .5; }
+.hl-seg > button.on:disabled { opacity: .75; }
+.hl-seg > button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.hl-seg-count { color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* ---------- SearchField ---------- */
+.hl-search { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; height: var(--ctl-md); padding: 0 4px 0 9px; border: 1px solid var(--border); background: var(--surface-input); color: var(--muted); }
+.hl-search:focus-within { border-color: var(--primary); }
+.hl-search input[type="text"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font-family: var(--sans); font-size: var(--type-control); outline: none; box-shadow: none; }
+.hl-search input[type="text"]:focus { background: transparent; box-shadow: none; }
+.hl-search-count { flex: none; color: var(--faint); font-size: var(--type-hint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- EmptyState, Loading ---------- */
+.hl-none-line { margin: 0; padding: 4px 0; color: var(--faint); font-size: var(--type-hint); line-height: 1.45; }
+.hl-none-block { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: 0; padding: 28px 20px; color: var(--muted); font-size: var(--type-control); line-height: 1.5; text-align: center; }
+.hl-none-block > .hl-ico { color: var(--faint); }
+.hl-none-block strong { color: var(--text); font-weight: 600; }
+.hl-none-block p { margin: 0; max-width: 52ch; }
+.hl-none-action { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.hl-loading { display: flex; align-items: center; gap: 7px; margin: 0; padding: 4px 0; color: var(--faint); font-size: var(--type-hint); }
+.hl-loading-center { justify-content: center; align-self: center; justify-self: center; padding: 28px 20px; }
+
+/* ---------- Choice (one big answer in a dialog) ---------- */
+.hl-choices { display: grid; gap: 8px; }
+.hl-choice { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 11px 12px; border: 1px solid var(--border); background: color-mix(in srgb, var(--text-bright) 4%, transparent); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .14s, background .14s; }
+.hl-choice:hover:not(:disabled), .hl-choice:focus-visible { border-color: var(--primary); background: color-mix(in srgb, var(--text-bright) 8%, transparent); outline: none; }
+.hl-choice:disabled { opacity: .5; cursor: default; }
+.hl-choice-icon { flex: none; display: inline-flex; padding-top: 1px; color: var(--muted); }
+.hl-choice-text { display: grid; gap: 3px; min-width: 0; }
+.hl-choice-text strong { font-size: var(--type-control); font-weight: 600; }
+.hl-choice-text small { color: var(--muted); font-size: var(--type-hint); line-height: 1.45; }
+.hl-choice.danger .hl-choice-icon { color: var(--error-bright); }
+.hl-choice.danger:hover:not(:disabled), .hl-choice.danger:focus-visible { border-color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
+
+/* ---------- MenuButton ---------- */
+.hl-key { padding: 0 4px; border: 1px solid var(--border-strong); color: var(--faint); font: var(--type-micro)/1.4 var(--mono); }
+.hl-menubtn { position: relative; display: inline-flex; flex: none; }

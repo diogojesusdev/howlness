@@ -7,6 +7,7 @@ import { contextTiers, fmtContext, shortModel } from '../format';
 import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type PickerTab } from '../pickerTabs';
 import { floating } from '../ui/floating';
 import { isPendingConfig, pendingApplyAria, pendingApplyCount, pendingApplyTitle } from '../pendingConfig';
+import { APPROVAL_MODES, approvalMode } from '../permissions';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import ResourceActions from './ResourceActions.svelte';
@@ -166,13 +167,8 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
  * global one from Settings, so the picker shows that one rather than guessing.
  * Read-only review sessions and the My Notes guard stay enforced either way.
  */
-const approvalModes = [
-  { mode: 'all' as const, label: 'Allow all', icon: 'shield-alert' as const, hint: 'Runs every tool without asking. Deny patterns and secret paths still apply.' },
-  { mode: 'safe' as const, label: 'Allow reads', icon: 'shield-check' as const, hint: 'File reads and searches run freely; writes and shell commands ask first.' },
-  { mode: 'ask' as const, label: 'Always ask', icon: 'message-circle-question' as const, hint: 'Every tool call asks before it runs.' },
-];
 const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'safe');
-const approvalsLabel = $derived(approvalModes.find((item) => item.mode === approvals) ?? approvalModes[0]);
+const approvalsLabel = $derived(approvalMode(approvals));
 
 /** The current value of each picker, for its tooltip: the composer's buttons do not show it until they are opened. */
 const current = $derived<Record<string, string>>({
@@ -232,7 +228,7 @@ async function chooseModel(item: ModelInfo) {
                 onclick={() => apply('preset', 'presetId', item.id)}>
                 <span>{item.name}</span>
               </button>
-              <ResourceActions resource={{ kind: 'agent', name: item.id, cwd: store.cwd ?? '', scopeId: store.scopeId }} folder={item.origin !== 'builtin'} />
+              <ResourceActions inline resource={{ kind: 'agent', name: item.id, cwd: store.cwd ?? '', scopeId: store.scopeId }} folder={item.origin !== 'builtin'} />
             </div>
           {/each}
           {#if presetCounts[presetTabs.current] === 0}
@@ -240,7 +236,7 @@ async function chooseModel(item: ModelInfo) {
           {:else if presetItems.length === 0}
             <div class="hl-picker-item"><small>No personas match.</small></div>
           {/if}
-          <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openCustomize('agents'); }}>
+          <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openSettingsTab('agents'); }}>
             <span><Icon name="settings" size={12} /> Manage skills & agents</span>
           </button>
         </div>
@@ -378,13 +374,13 @@ async function chooseModel(item: ModelInfo) {
               <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.includes(skill.name)} tabindex="-1" aria-hidden="true" />
               <span>{skill.name}</span>
             </button>
-            <ResourceActions resource={{ kind: 'skill', name: skill.name, cwd: store.cwd ?? '', scopeId: store.scopeId }} />
+            <ResourceActions inline resource={{ kind: 'skill', name: skill.name, cwd: store.cwd ?? '', scopeId: store.scopeId }} />
           </div>
         {/each}
         {#if skillsNote}
           <div class="hl-picker-item"><small>{skillsNote}</small></div>
         {/if}
-        <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openCustomize('skills'); }}>
+        <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openSettingsTab('skills'); }}>
           <span><Icon name="settings" size={12} /> Manage skills & agents</span>
         </button>
       </div>
@@ -400,10 +396,10 @@ async function chooseModel(item: ModelInfo) {
     </button>
     {#if open === 'approvals'}
       <div class="hl-picker-pop hl-picker-pop-end" role="menu" use:floating>
-        {#each approvalModes as item (item.mode)}
-          <button type="button" class="hl-picker-item" class:on={item.mode === approvals} role="menuitem"
+        {#each APPROVAL_MODES as item (item.value)}
+          <button type="button" class="hl-picker-item" class:on={item.value === approvals} role="menuitem"
             title={item.hint}
-            onclick={() => apply('approvals', 'approvals', item.mode)}>
+            onclick={() => apply('approvals', 'approvals', item.value)}>
             <span><Icon name={item.icon} size={12} /> {item.label}</span>
             <small>{item.hint}</small>
           </button>

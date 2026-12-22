@@ -1,4 +1,6 @@
 <script lang="ts">
+import Segmented from '../ui/Segmented.svelte';
+import { confirmDiscard } from '../ui/confirm.svelte';
 import Input from '../ui/Input.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
@@ -284,7 +286,7 @@ async function revealDir(entry: Entry): Promise<void> {
 }
 
 async function open(path: string, keepView = false) {
-  if (dirty && !keepView && !window.confirm('Discard your unsaved changes?')) return;
+  if (dirty && !keepView && !(await confirmDiscard('your edits to this file'))) return;
   opening = path;
   try {
     const data = await api.get<{ content: string; truncated: boolean; binary: boolean; etag?: string }>(`/api/scopes/${scopeId}/file?path=${encodeURIComponent(path)}`);
@@ -313,7 +315,7 @@ function markOf(row: Row): Mark | undefined {
 
 /** A file that is gone from the working tree: there is nothing to read, so the pane shows what was removed. */
 async function openDeleted(path: string): Promise<void> {
-  if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  if (dirty && !(await confirmDiscard('your edits to this file'))) return;
   selected = path;
   deletedOpen = true;
   picked = null;
@@ -488,12 +490,10 @@ $effect(() => {
             <span class="hl-changes-count">{changeList.length}</span>
           </button>
           {#if changesOpen}
-            <div class="hl-diffmode" role="group" aria-label="What the changes are compared with">
-              <button type="button" class="dm-head" aria-pressed={diffMode === 'head'} onclick={() => setDiffMode('head')}
-                title="Working tree against the last commit (HEAD)">Uncommitted</button>
-              <button type="button" class="dm-base" aria-pressed={diffMode === 'base'} onclick={() => setDiffMode('base')}
-                disabled={!branch.base} title={branch.base ? `Working tree against the merge-base with ${branch.base}: everything this branch changed` : 'This folder has no default branch to compare with'}>vs base</button>
-            </div>
+            <Segmented size="sm" class="hl-diffmode" label="What the changes are compared with" value={diffMode} onchange={setDiffMode} options={[
+              { value: 'head', label: 'Uncommitted', title: 'Working tree against the last commit (HEAD)' },
+              { value: 'base', label: 'vs base', disabled: !branch.base, title: branch.base ? `Working tree against the merge-base with ${branch.base}: everything this branch changed` : 'This folder has no default branch to compare with' },
+            ]} />
             <p class={`hl-compare c-${mode}`}>{mode === 'base' ? 'Everything on this branch' : 'Not committed yet'} · vs <code>{comparing}</code></p>
             <div class="hl-changes-list">
               {#each changeList as change (change.path)}
@@ -648,12 +648,7 @@ $effect(() => {
   .hl-change-status.s-A { color: var(--ok); }
   .hl-change-status.s-D { color: var(--error); }
   .hl-change-name.k-D { text-decoration: line-through; color: var(--error); }
-  .hl-diffmode { display: flex; margin: 0 6px 4px; }
-  .hl-diffmode button { flex: 1; padding: 3px 8px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: 600 11px var(--mono); cursor: pointer; }
-  .hl-diffmode button + button { border-left: 0; }
-  .hl-diffmode button:disabled { opacity: .45; cursor: default; }
-  .hl-diffmode .dm-head[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: var(--bg); }
-  .hl-diffmode .dm-base[aria-pressed='true'] { background: var(--lead-master); border-color: var(--lead-master); color: #14110d; }
+  .hl-changes :global(.hl-diffmode) { margin: 0 6px 4px; }
   .hl-compare { margin: 0 0 6px; padding: 2px 8px; border-left: 3px solid var(--muted); color: var(--muted); font: 10.5px var(--mono); }
   .hl-compare code { color: var(--text); }
   .hl-compare.c-head { border-left-color: var(--primary); }

@@ -1,4 +1,6 @@
 import { setClearedAt } from './clearedView.svelte';
+import type { SettingsPageId, WorkspaceSettingsId } from './settingsNav';
+import { confirmAction } from './ui/confirm.svelte';
 import { picksFromSession } from './picks';
 import { sessionCreateBody, type SessionCreatePayload } from './sessionCreate';
 import { withBack, type SessionBack } from './sessionBack';
@@ -117,7 +119,11 @@ export interface Toast {
   id: number;
   level: 'info' | 'warn' | 'error';
   text: string;
+  /** One button in the message: Undo, for something that was done at once because it can be taken back. */
+  action?: ToastAction;
 }
+
+export interface ToastAction { label: string; run: () => void }
 
 /** Everything the chat view shows for one session, kept so returning to it is instant. */
 interface ChatSnapshot {
@@ -148,38 +154,36 @@ class Store {
   stateRetrying = $state(false);
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
-  tab = $state<'workspace' | 'reviews' | 'configure' | 'settings'>('workspace');
-  /** A Customize tab to show when the page opens (a link or card pointing at it); the page clears it once shown. */
-  configureTarget = $state<SettingsSection | null>(null);
-  /** Opens Customize on one of its tabs. */
-  openCustomize(section: SettingsSection): void {
-    this.configureTarget = section;
-    this.tab = 'configure';
-  }
-  /** The tab the app Settings page opens on; a button elsewhere can open it on OpenSpec (the Optional stages). */
-  settingsSection = $state<'setup' | 'general' | 'openspec' | 'you'>('setup');
-  /** Opens the app Settings page on one of its tabs. */
-  openSettingsTab(section: 'setup' | 'general' | 'openspec' | 'you'): void {
+  tab = $state<'workspace' | 'reviews' | 'settings'>('workspace');
+  /** The section the app's Settings page shows. */
+  settingsSection = $state<SettingsPageId>('models');
+  /** Opens the app's Settings page on one of its sections. */
+  openSettingsTab(section: SettingsPageId): void {
+    if (this.settingsFocus && this.settingsFocus.section !== section) this.settingsFocus = null;
     this.settingsSection = section;
     this.tab = 'settings';
   }
+  /** Opens the settings of the workspace on screen on one of their sections. */
+  openWorkspaceSettings(section: WorkspaceSettingsId): void {
+    this.tab = 'workspace';
+    this.scopeSettingsSub = section;
+    this.scopeView = 'settings';
+  }
   /**
-   * A `howlness:settings` link asking a Capabilities list to show one entry: the list applies it (its filter) and
+   * A `howlness:settings` link asking a settings list to show one entry: the list applies it (its filter) and
    * clears it. `nonce` makes two links to the same entry both count.
    */
   settingsFocus = $state<{ section: SettingsSection; name: string | null; level: 'app' | 'workspace' } | null>(null);
-  /** Opens the app-wide Customize page, or this workspace's Capabilities tab, on a section and optionally one entry. */
+  /** Opens the app's settings, or this workspace's, on a list and optionally one entry of it. */
   openSettings(level: 'app' | 'workspace', section: SettingsSection, name: string | null): void {
     const scope = this.scopeId ? this.scope(this.scopeId) : null;
     if (level === 'workspace' && scope && !scope.internal) {
       this.settingsFocus = { section, name, level };
-      this.tab = 'workspace';
-      this.scopeSettingsSub = 'capabilities';
-      this.scopeView = 'settings';
+      this.openWorkspaceSettings(section);
       return;
     }
     this.settingsFocus = { section, name, level: 'app' };
-    this.openCustomize(section);
+    this.openSettingsTab(section);
   }
   scopeView = $state<Tab>('sessions');
   /**
@@ -196,7 +200,14 @@ class Store {
     this.scopeView = view;
   }
   /** The Workspace settings tab's subtab; a folder without OpenSpec only has the last two (`ScopePage` picks those). */
-  scopeSettingsSub = $state<'stages' | 'capabilities' | 'secrets'>('stages');
+  /** Ctrl+1 to Ctrl+5: the workspace's labelled views, in the order their tabs show. */
+  pickMainView(index: number): void {
+    const id = (['sessions', 'source', 'artifacts', 'repoArtifacts', 'terminal'] as const)[index];
+    if (!id || !this.scopeId || (id === 'terminal' && !this.terminalAvailable)) return;
+    this.tab = 'workspace';
+    this.pickScopeView(id);
+  }
+  scopeSettingsSub = $state<WorkspaceSettingsId>('stages');
   /** A file a message linked to: the Artifacts tab opens it, then clears this. */
   pendingFile = $state<{ path: string; from: number | null; to: number | null } | null>(null);
   scopeId = $state<string | null>(null);
@@ -2404,7 +2415,13 @@ class Store {
     if (archived) this.dropFocus(id);
     if (archived && this.sessionId === id) await this.#returnAfter([id]);
     // The legacy tool's rule: archiving a worktree session offers to remove its worktree, with the same safety check.
-    if (worktree && window.confirm('Remove its worktree from disk too? Only when nothing is uncommitted and every commit is on the remote; the branch and the chat stay.')) {
+    if (worktree && await confirmAction({
+      title: 'Remove its worktree from disk too?',
+      body: 'It goes only when nothing is uncommitted and every commit is on the remote. The branch and the chat stay.',
+      action: 'Remove worktree',
+      cancel: 'Keep it',
+      icon: 'worktree',
+    })) {
       await this.removeWorktree(id);
     }
   }
@@ -3025,12 +3042,15 @@ class Store {
 
   // ---------- toasts ----------
 
-  toast(level: Toast['level'], text: string): void {
+  toast(level: Toast['level'], text: string, action?: ToastAction): void {
     const id = ++this.#toastId;
-    this.toasts = [...this.toasts, { id, level, text }];
-    setTimeout(() => {
-      this.toasts = this.toasts.filter((toast) => toast.id !== id);
-    }, level === 'error' ? 9000 : 4500);
+    this.toasts = [...this.toasts, { id, level, text, action }];
+    // A message that can still be acted on stays long enough to read it and decide.
+    setTimeout(() => this.dropToast(id), level === 'error' || action ? 9000 : 4500);
+  }
+
+  dropToast(id: number): void {
+    this.toasts = this.toasts.filter((toast) => toast.id !== id);
   }
 }
 

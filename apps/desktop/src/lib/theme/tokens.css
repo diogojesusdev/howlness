@@ -39,10 +39,12 @@
   --primary-2: #c08a3e;
   --primary-text: #edd9b7;       /* text on an amber wash */
   --on-primary: #211909;         /* dark text on a solid amber or warn fill */
+  --primary-hover: #e8cfa4;      /* the filled main button under the pointer */
   --accent: #e0b865;
   --ok: #8a9a5b;
   --warn: #c9962e;
   --error: #b5533c;
+  --error-hover: #c65f45;        /* the filled destructive button under the pointer */
   --error-text: #f2d6d6;         /* text on an error wash */
   --error-bright: #e0846c;       /* error marks that must stand out on the panel */
   --info: #6f8fa0;
@@ -91,9 +93,18 @@
   --sans: var(--field);
   --field: "Inter Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --chat: "Source Sans 3 Variable", var(--field);
+  /* Text sizes. Every font-size in the app is one of these, so a setting (Settings > Setup > Text size) scales them all
+     and the same kind of words is the same size on every screen. */
+  --type-scale: 1;
+  --type-page: calc(18px * var(--type-scale));     /* the title of a page */
+  --type-section: calc(15px * var(--type-scale));  /* section, card and dialog titles */
+  --type-control: calc(13px * var(--type-scale));  /* names, buttons, fields, rows: the default */
+  --type-hint: calc(12px * var(--type-scale));     /* explanations, facts and labels beside something */
+  --type-code: calc(12px * var(--type-scale));     /* code, paths, branches and commands, in --mono */
+  --type-micro: calc(11px * var(--type-scale));    /* counters in a badge and the labels of a dense drawing, nothing to read */
   /* Conversation text sizes: what the user types and reads back, and what the agent writes. */
-  --chat-prompt-size: 15px;
-  --chat-agent-size: 15.5px;
+  --chat-prompt-size: calc(15px * var(--type-scale));
+  --chat-agent-size: calc(15.5px * var(--type-scale));
   /* Readable measure of prose in the session history only: 76ch of the agent's chat face (Source Sans 3 at 15.5px). A
      wider pane centers the text column in it; tables, code, diagrams, images and rich blocks may still use the full
      width. The question block takes the same measure and centres too; its own markdown stays left-aligned. Notes,
@@ -102,14 +113,21 @@
   color-scheme: dark;
 
   /* Shared control heights: sm = badges, chips, tiny and icon buttons; md = ordinary buttons and fields. */
-  --ctl-sm: 24px;
-  --ctl-md: 30px;
+  --ctl-sm: calc(24px * var(--type-scale));
+  --ctl-md: calc(30px * var(--type-scale));
   /* The desktop window has no OS title bar: the app's TopBar is the title bar, and the OS-drawn caption buttons share
      its height (electron/logic.ts TITLEBAR_HEIGHT; a test keeps the two in step). */
   --titlebar-h: 32px;
   /* Document viewers and editors open at about 80% of the window height; the backdrop's 30px padding caps it on a
      very short window so the frame is never clipped. Small dialogs stay content-sized. */
   --modal-viewer-h: min(80vh, calc(100vh - 60px));
+  /* Stacking order, lowest first. */
+  --layer-raised: 1;
+  --layer-dialog: 950;
+  --layer-popover: 1000;  /* popovers and menus: also above the dialog they were opened from */
+  --layer-confirm: 1050;  /* a question about any of those */
+  --layer-toast: 1100;
+  --layer-tip: 1200;
   /* Floating popups lifted to the body (the top bar's pickers): above the page and its panels, below the modals. */
   --layer-popup: 900;
 }

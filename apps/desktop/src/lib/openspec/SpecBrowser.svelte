@@ -1,4 +1,5 @@
 <script lang="ts">
+import Segmented from '../ui/Segmented.svelte';
 import Chip from '../ui/Chip.svelte';
 import type { SpecDetail } from '@howlness/protocol';
 import Markdown from '../components/Markdown.svelte';
@@ -18,10 +19,7 @@ let mode = $state<'requirements' | 'file'>('requirements');
       <h3>{spec.id}</h3>
       <Chip>{spec.requirements} requirement{spec.requirements === 1 ? '' : 's'}</Chip>
     </div>
-    <div class="ws-seg" role="group" aria-label="Spec view">
-      <button type="button" aria-pressed={mode === 'requirements'} onclick={() => (mode = 'requirements')}>Requirements</button>
-      <button type="button" aria-pressed={mode === 'file'} onclick={() => (mode = 'file')}>File</button>
-    </div>
+    <Segmented size="sm" label="Spec view" value={mode} onchange={(next) => (mode = next)} options={[{ value: 'requirements', label: 'Requirements' }, { value: 'file', label: 'File' }]} />
   </header>
   {#if mode === 'requirements'}
     {#if spec.items.length === 0}

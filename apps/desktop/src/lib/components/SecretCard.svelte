@@ -109,7 +109,7 @@ async function dismiss() {
       Stored on this computer in this workspace’s secrets. The agent only learns the name and can use it as <code>$NAME</code>; the value never enters the chat.
     </div>
     <div class="hl-ask-actions">
-      <Button variant="primary" class={`ws-btn-amber ${busy === 'save' ? 'is-busy' : ''}`} disabled={busy !== null || !ready}
+      <Button variant="primary" class={busy === 'save' ? 'is-busy' : ''} disabled={busy !== null || !ready}
         title="Store the typed values in this workspace's secrets; the agent only hears the names" onclick={submit}>
         {#if busy === 'save'}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}
         {busy === 'save' ? 'Saving…' : 'Save secrets'}

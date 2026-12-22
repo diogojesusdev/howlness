@@ -1,7 +1,12 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import SearchField from '../ui/SearchField.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
+import Switch from '../ui/Switch.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
 import Input from '../ui/Input.svelte';
 import Textarea from '../ui/Textarea.svelte';
-import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
@@ -15,7 +20,6 @@ import Icon from './Icon.svelte';
 import ResourceActions from './ResourceActions.svelte';
 import Spinner from './Spinner.svelte';
 import CopilotImport from './CopilotImport.svelte';
-import ResourceFilter from './ResourceFilter.svelte';
 import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -217,7 +221,7 @@ async function switchVersion(action: 'revert' | 'restore'): Promise<void> {
 async function remove(): Promise<void> {
   if (!editing) return;
   if (editing.origin === 'builtin' || editing.cli) return;
-  if (!window.confirm(`Delete "${editing.name}" from ${editing.origin === 'project' ? 'the current session workspace' : 'your library'}?`)) return;
+  if (!(await confirmAction({ title: `Delete “${editing.name}”?`, body: `It is removed from ${editing.origin === 'project' ? 'the current session workspace' : 'your library'}. This cannot be undone.`, action: kind === 'skill' ? 'Delete skill' : 'Delete persona', tone: 'danger' }))) return;
   saving = true;
   try {
     await api.del(`${base}/${encodeURIComponent(editing.id)}?cwd=${encodeURIComponent(cwd)}`);
@@ -259,7 +263,7 @@ const isEdited = (item: LibraryItem | null): boolean => !!item && (item.edit?.ed
 
 async function removeItem(item: LibraryItem): Promise<void> {
   const where = item.origin === 'project' ? 'the current session workspace' : item.origin === 'copilot' ? 'the Copilot folder (the CLI loses it too)' : 'your library';
-  if (!window.confirm(`Delete "${item.name}" from ${where}? This cannot be undone.`)) return;
+  if (!(await confirmAction({ title: `Delete “${item.name}”?`, body: `It is removed from ${where}. This cannot be undone.`, action: kind === 'skill' ? 'Delete skill' : 'Delete persona', tone: 'danger' }))) return;
   working = item.id;
   try {
     await api.del(`${base}/${encodeURIComponent(item.id)}?cwd=${encodeURIComponent(cwd)}`);
@@ -294,7 +298,7 @@ async function install(overwrite = false): Promise<void> {
     await onChanged();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (!overwrite && /already exists/i.test(message) && window.confirm(`${message}\n\nReplace it?`)) {
+    if (!overwrite && /already exists/i.test(message) && await confirmAction({ title: 'Replace what is there?', body: message, action: 'Replace', icon: 'download' })) {
       await install(true);
       return;
     }
@@ -327,7 +331,7 @@ async function install(overwrite = false): Promise<void> {
     {/if}
     <div class="library-editor-actions">
       {#if !readOnly}
-        <Button variant="send" class={` ${saving ? 'is-busy' : ''}`} disabled={saving} onclick={save}>
+        <Button variant="primary" class={` ${saving ? 'is-busy' : ''}`} disabled={saving} onclick={save}>
           {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
           Save
         </Button>
@@ -344,7 +348,8 @@ async function install(overwrite = false): Promise<void> {
         </Button>
       {/if}
       {#if editing.id && editing.origin !== 'builtin' && !editing.overridesBuiltin && !editing.cli}
-        <Button variant="danger" size="md" disabled={saving} onclick={remove}>
+        <span class="grow"></span>
+        <Button variant="danger" quiet disabled={saving} onclick={remove}>
           <Icon name="trash" size={12} /> Delete
         </Button>
       {/if}
@@ -360,21 +365,16 @@ async function install(overwrite = false): Promise<void> {
 
 <Card as="section" class="library" aria-label={title}>
   <header class="ws-group-head library-head">
-    <span class="ws-group-name"><Icon name={kind === 'skill' ? 'sparkles' : 'bot'} size={14} /> {title}</span>
-    <Chip variant="count">{filtering ? `${visible.length}/${items.length}` : items.length}</Chip>
-    <ResourceFilter bind:value={query} noun={`${noun}s`} />
+    <span class="ws-group-name"><Icon name={kind === 'skill' ? 'blocks' : 'bot'} size={14} /> {title}</span>
+    <SearchField bind:value={query} noun={`${noun}s`} shown={visible.length} total={items.length} />
     <span class="grow"></span>
-    {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} noun={noun} onChanged={() => onChanged()} />{/if}
-    <IconButton icon="rotate-cw" label={`Read the ${noun}s again`} disabled={installing || saving} onclick={() => onChanged()} />
-    <Button disabled={installing || saving} pressed={installOpen} onclick={() => (installOpen = !installOpen)} title={`A GitHub link to a ${kind === 'skill' ? 'SKILL.md file or a skill folder' : '.agent.md file (a persona)'}. Only github.com is accepted.`}>
-      <Icon name="arrow-down" size={12} /> Install
-    </Button>
-    <Button disabled={installing || saving} pressed={uploading} onclick={() => (uploading = !uploading)}>
-      <Icon name="upload" size={12} /> Upload
-    </Button>
-    <Button variant="primary" disabled={installing || saving} onclick={startNew}>
-      <Icon name="plus" size={13} /> New
-    </Button>
+    <IconButton quiet icon="rotate-cw" label={`Refresh the ${noun}s`} disabled={installing || saving} onclick={() => onChanged()} />
+    <MenuButton size="md" variant="primary" icon="plus" text="Add" label={`Add a ${noun}`} disabled={saving} busy={installing}>
+      <MenuItem onclick={startNew}><Icon name="file-code" size={13} />Write a new {noun}</MenuItem>
+      <MenuItem onclick={() => (uploading = true)}><Icon name="upload" size={13} />Upload files…</MenuItem>
+      <MenuItem onclick={() => (installOpen = true)} title={`A link to a ${kind === 'skill' ? 'SKILL.md file or a skill folder' : '.agent.md file'} on github.com`}><Icon name="github" size={13} />Install from GitHub…</MenuItem>
+      {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} {noun} onChanged={() => onChanged()} />{/if}
+    </MenuButton>
   </header>
   <p class="ws-faint small library-blurb" title={blurb}>{blurb}</p>
 
@@ -386,10 +386,11 @@ async function install(overwrite = false): Promise<void> {
     <div class="library-install">
       <Input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${noun} from GitHub`} />
       <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace', disabled: !projectCwd && !cwd }]} value={target} onchange={(next) => { target = next as typeof target; }} ariaLabel="Install into" />
-      <Button variant="send" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
-        {#if installing}<Spinner size={12} />{:else}<Icon name="arrow-down" size={13} />{/if}
+      <Button variant="primary" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
+        {#if installing}<Spinner size={12} />{:else}<Icon name="download" size={13} />{/if}
         {installing ? 'Installing…' : 'Install'}
       </Button>
+      <Button disabled={installing} onclick={() => (installOpen = false)}>Cancel</Button>
     </div>
   {/if}
 
@@ -419,30 +420,31 @@ async function install(overwrite = false): Promise<void> {
             {#if item.source && item.source !== dominantSource}<span class="ri-badge">{item.source}</span>{/if}
           {/snippet}
           {#snippet actions()}
-            {#if loading === item.id || working === item.id}<Spinner size={12} />{/if}
-            {#if !item.cli}<ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null} />{/if}
+            {#if loading === item.id}<Spinner size={12} />{/if}
             {#if item.origin !== 'builtin' || item.optIn}
-              <Button size="sm" disabled={working === item.id} title={item.disabled ? 'Switch on' : 'Switch off without deleting'} pressed={!item.disabled} onclick={() => toggleItem(item)}>
-                <Icon name={item.disabled ? 'circle-slash' : 'check'} size={12} /> {item.disabled ? 'Off' : 'On'}
-              </Button>
+              <Switch checked={!item.disabled} label={item.name} busy={working === item.id} title={item.disabled ? 'Off: sessions are not offered it' : 'On: sessions can use it'} onchange={() => toggleItem(item)} />
+            {:else}
+              <span class="ws-faint small" data-tip="Part of howlness: always on, cannot be removed"><Icon name="lock" size={11} /></span>
             {/if}
- {#if item.origin !== 'builtin' && !item.overridesBuiltin && !item.cli}
-              <IconButton icon="trash" label={`Delete ${item.name}`} disabled={working === item.id} onclick={() => removeItem(item)} />
-            {:else if !item.optIn}
-              <span class="ws-faint small" title="Howlness's own: always on, cannot be removed"><Icon name="lock" size={11} /></span>
+            {#if !item.cli}
+              <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null}>
+                {#if item.origin !== 'builtin' && !item.overridesBuiltin}
+                  <MenuItem danger disabled={working === item.id} onclick={() => removeItem(item)}><Icon name="trash" size={13} />Delete…</MenuItem>
+                {/if}
+              </ResourceActions>
             {/if}
           {/snippet}
         </ResourceItem>
         {#if editing?.id === item.id}<div class="rs-span">{@render editor()}</div>{/if}
       {/each}
     </div>
-    {#if filtering && group.items.length === 0}<p class="ws-faint small">Nothing here matches “{query.trim()}”.</p>{/if}
+    {#if filtering && group.items.length === 0}<EmptyState line>Nothing here matches “{query.trim()}”.</EmptyState>{/if}
   {/if}
 
   {#if items.length === 0}
-    <p class="ws-faint small">Nothing here yet. Install one from a GitHub link above.</p>
+    <EmptyState icon={kind === 'skill' ? 'blocks' : 'bot'} title={`No ${noun}s yet`}>Write one, upload a file, or install one from GitHub with Add.</EmptyState>
   {:else if filtering && visible.length === 0}
-    <p class="ws-faint small">No {noun} matches “{query.trim()}”.</p>
+    <EmptyState line>No {noun} matches “{query.trim()}”.</EmptyState>
   {/if}
 </Card>
 

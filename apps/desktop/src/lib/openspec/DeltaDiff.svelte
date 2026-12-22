@@ -1,4 +1,5 @@
 <script lang="ts">
+import Segmented from '../ui/Segmented.svelte';
 import type { DeltaChange, DeltaKind, DeltaSpec } from '@howlness/protocol';
 import { api } from '../api';
 import Spinner from '../components/Spinner.svelte';
@@ -71,10 +72,10 @@ function shown(item: DeltaChange, rows: DiffRow[]): ShownRow[] {
         {#if data.hasMain}<span class="ws-faint small">{data.unchanged} unchanged</span>{/if}
         <span class="grow"></span>
         {#if count('modified') > 0}
-          <div class="ws-seg" role="group" aria-label="Unchanged lines">
-            <button type="button" aria-pressed={!full} title="Only the lines that changed, with two lines around them" onclick={() => (full = false)}>Changes</button>
-            <button type="button" aria-pressed={full} title="The whole requirement" onclick={() => (full = true)}>Full text</button>
-          </div>
+          <Segmented size="sm" label="Unchanged lines" value={full ? 'full' : 'changes'} onchange={(next) => (full = next === 'full')} options={[
+            { value: 'changes', label: 'Changes', title: 'Only the lines that changed, with two lines around them' },
+            { value: 'full', label: 'Full text', title: 'The whole requirement' },
+          ]} />
         {/if}
       </div>
     </header>

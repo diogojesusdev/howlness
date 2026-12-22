@@ -49,9 +49,9 @@ async function store() {
 <div class="ws-secret-warn" role="alert">
   <span><Icon name="key-round" size={12} /> This looks like a secret. Keep it out of the chat: store it and the agent will use it by name.</span>
   <Input value={name} spellcheck="false" aria-label="Secret name" oninput={(event) => (typed = event.currentTarget.value)} />
-  <Button variant="send" disabled={busy || !name.trim()} onclick={() => void store()}>
+  <Button variant="primary" disabled={busy || !name.trim()} onclick={() => void store()}>
     {busy ? 'Storing…' : 'Store as secret'}
   </Button>
-  <Button variant="ghost" onclick={onIgnore}>It's not a secret</Button>
+  <Button quiet onclick={onIgnore}>It's not a secret</Button>
   {#if error}<div class="banner banner-error">{error}</div>{/if}
 </div>

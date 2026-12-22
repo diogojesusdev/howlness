@@ -1,4 +1,7 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import type { ChangeReviewDoc, ChangeReviewText, ChatPayload, CheckState, ReviewCodeState } from '@howlness/protocol';
 import { api } from '../api';
 import { checkAnswerQuote, checkSelectionQuote, checkWholeQuote } from '../checkQuote';
@@ -11,7 +14,6 @@ import { fetchChangeReviews, fetchReviewText } from './envApi';
 import { E2E_FILE, groupReviews, orderReviews, provenance, reviewSession, shortSha, stepReview, type Provenance, type ReviewEntry, type ReviewGroup } from './reviewFiles';
 import Icon from '../components/Icon.svelte';
 import Markdown from '../components/Markdown.svelte';
-import Spinner from '../components/Spinner.svelte';
 
 /**
  * What a finished check produced, read beside the change instead of opening its session: a reporting check's Markdown
@@ -242,13 +244,12 @@ function onKeydown(event: KeyboardEvent): void {
     step(event.key === '[' ? -1 : 1);
     return;
   }
-  if (event.key !== 'Escape') return;
-  if (selection) {
+  // Escape drops the selection first; with none, the dialog takes the key and closes.
+  if (event.key === 'Escape' && selection) {
+    event.preventDefault();
     selection = '';
     window.getSelection()?.removeAllRanges();
-    return;
   }
-  onClose();
 }
 </script>
 
@@ -282,16 +283,12 @@ function onKeydown(event: KeyboardEvent): void {
   </div>
 {/snippet}
 
-<svelte:window onkeydown={onKeydown} onfocus={refreshInBackground} />
+<svelte:window onkeydowncapture={onKeydown} onfocus={refreshInBackground} />
 <svelte:document onvisibilitychange={refreshInBackground} />
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="crr-scrim" onclick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-  <div class="crr-panel" role="dialog" aria-modal="true" aria-label={`What ${check.name} produced`}>
-    <header class="crr-head">
-      <Icon name="file-text" size={13} />
-      <h3>{check.name}</h3>
+<Dialog viewer title={check.name} label={`What ${check.name} produced`} icon="file-text" width={980} class="crr-panel" bodyClass="crr-modal-body" closeLabel="Close the result" onclose={onClose}>
+  {#snippet head()}
+    <div class="crr-head">
       {#if picked && current}
         <span class="crr-meta" title={`${picked.name} · ${current.whenFull}`}>
           <strong>{current.title}</strong>{#if current.subtitle}<span class="ws-faint">&nbsp;·&nbsp;{current.subtitle}</span>{/if}{#if current.when}<span class="ws-faint">&nbsp;·&nbsp;{current.when}</span>{/if}
@@ -306,9 +303,8 @@ function onKeydown(event: KeyboardEvent): void {
       {:else}
         <span class="ws-faint small">its session's answer: this check wrote no file</span>
       {/if}
-      <span class="grow"></span>
-      <IconButton quiet icon="x" label="Close the result" onclick={onClose} />
-    </header>
+    </div>
+  {/snippet}
     {#if prov.length}
       <!-- Which code this review describes: the commit (and what was uncommitted on it), against where the repo is now. -->
       <div class="crr-prov" role="note" aria-label="The code this review was written on">
@@ -353,7 +349,7 @@ function onKeydown(event: KeyboardEvent): void {
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="crr-body" bind:this={body} onmouseup={readSelection} aria-label={`${check.name} result`}>
         {#if loading}
-          <p class="ws-faint small"><Spinner size={11} />Reading…</p>
+          <Loading what="the result" />
         {:else if failure}
           <p class="banner banner-error">{failure}</p>
         {:else if picked}
@@ -361,28 +357,25 @@ function onKeydown(event: KeyboardEvent): void {
         {:else if answer}
           <pre class="crr-answer">{answer}</pre>
         {:else}
-          <p class="ws-faint small">Nothing to show: this run wrote no file and its session left no answer.</p>
+          <EmptyState line>Nothing to show: this run wrote no file and its session left no answer.</EmptyState>
         {/if}
       </div>
     </div>
-    <footer class="crr-foot">
+  {#snippet footer()}
+      <span class="grow ws-faint small">{#if picked}Quotes are readable text: the review folder is outside the workspace, so they carry the lines themselves.{/if}</span>
       {#if selection}
-        <Button size="sm" icon="quote" title="Quote the selected lines into the next message" onclick={quoteSelection}>Quote selection</Button>
+        <Button icon="quote" title="Quote the selected lines into the next message" onclick={quoteSelection}>Quote selection</Button>
       {/if}
-      <Button size="sm" icon="quote" disabled={loading || (!text && !answer)}
+      <Button icon="quote" disabled={loading || (!text && !answer)}
         title={picked ? 'Quote the whole file into the next message' : "Quote the check's answer into the next message"}
         onclick={quoteWhole}>{picked ? 'Quote the whole file' : 'Quote the answer'}</Button>
-      <span class="grow"></span>
-      {#if picked}<span class="ws-faint small">Quotes are readable text: the review folder is outside the workspace, so they carry the lines themselves.</span>{/if}
-    </footer>
-  </div>
-</div>
+  {/snippet}
+</Dialog>
 
 <style>
-  .crr-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(12, 10, 9, .62); display: flex; align-items: center; justify-content: center; padding: 24px; }
-  .crr-panel { display: flex; flex-direction: column; gap: 8px; width: min(980px, 100%); height: var(--modal-viewer-h); max-height: 100%; padding: 10px 12px 12px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: var(--shadow-pop); }
-  .crr-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
-  .crr-head h3 { margin: 0; font-size: 13px; font-weight: 700; flex: none; }
+  :global(.crr-panel .hl-modal-head h2) { flex: none; }
+  :global(.crr-panel .crr-modal-body) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+  .crr-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
   .crr-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); padding-left: 10px; border-left: 1px solid var(--border-strong); }
   .crr-prov { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; flex: none; padding: 4px 8px; border-left: 2px solid var(--border-strong); font-size: .95em; color: var(--text); }
   .crr-prov-item { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
@@ -413,7 +406,4 @@ function onKeydown(event: KeyboardEvent): void {
   .crr-body { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface-panel); user-select: text; }
   .crr-body:focus-visible { outline: 1px solid var(--info); outline-offset: 1px; }
   .crr-answer { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
-  .crr-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
-  .crr-foot .grow { flex: 1; }
-  .crr-head .grow { flex: 1; }
 </style>

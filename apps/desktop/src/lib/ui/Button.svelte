@@ -1,8 +1,11 @@
 <script lang="ts">
 /**
- * A text button, optionally with a leading icon. One place for the app's button looks:
- * `default` (outlined), `primary` (amber outline, for "Add" / "New"), `ghost` (quiet), `danger` (destructive).
- * Icon-only actions use `IconButton`, never this with an empty label.
+ * A text button, optionally with a leading icon. Three strengths and one warning, the same everywhere:
+ * `primary` (filled amber) is the one thing this surface is for: at most one in view per card, dialog or page head;
+ * `default` (outlined) is every other action; `quiet` (no outline at rest) is for chrome and secondary ways out;
+ * `danger` (filled red) is the button that does the irreversible thing, inside a confirmation. The button that only
+ * leads there, at rest on a page, is `danger` + `quiet`: red words, no fill.
+ * Icon-only actions use `IconButton`, never this with an empty label. A choice between options is `Segmented`.
  */
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
@@ -28,8 +31,8 @@ let {
   children,
   ...rest
 }: {
-  variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'send' | 'save';
-  /** `sm` is the compact toolbar size, `md` the normal one. Primary / ghost / send / save have one size. */
+  variant?: 'default' | 'primary' | 'danger';
+  /** `sm` is the compact toolbar size (24px), `md` (default) the normal one (30px). */
   size?: 'sm' | 'md';
   icon?: IconName;
   /** Swaps the icon for a spinner and disables the button. */
@@ -56,14 +59,7 @@ let {
   [key: string]: unknown;
 } = $props();
 
-const sizeClass = $derived(size === 'sm' ? 'ws-btn-tiny' : size === 'md' ? 'ws-btn-small' : '');
-const base = $derived(
-  variant === 'primary' ? 'ws-btn-new'
-  : variant === 'ghost' ? 'ws-btn-ghost'
-  : variant === 'send' ? 'ws-btn-send'
-  : variant === 'save' ? 'ws-btn-save'
-  : variant === 'danger' ? `${sizeClass} ws-btn-danger`
-  : size === 'sm' ? 'ws-btn-tiny' : 'ws-btn-small');
+const base = $derived(`${size === 'sm' ? 'ws-btn-tiny' : 'ws-btn-small'}${variant === 'default' ? '' : ` ws-btn-${variant}`}`);
 const px = $derived(size === 'sm' ? 12 : 13);
 const quietClass = $derived(quiet ? 'ws-btn-quiet' : '');
 /** The tip is the app's own (`data-tip`); it is applied here so no Button grows a native one. */

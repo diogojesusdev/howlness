@@ -77,12 +77,12 @@ const decisions = [
     {#if approval.reason}<div class="hl-ask-context">{approval.reason}</div>{/if}
     <div class="hl-approval-actions">
       {#each decisions as item (item.id)}
-        <Button class={` ${item.id === 'allow_once' ? 'ws-btn-amber' : ''} ${busy === item.id ? 'is-busy' : ''}`} disabled={busy !== null} title={item.hint} onclick={() => decide(item.id)}>
+        <Button variant={item.id === 'allow_once' ? 'primary' : 'default'} class={busy === item.id ? 'is-busy' : ''} disabled={busy !== null} title={item.hint} onclick={() => decide(item.id)}>
           {#if busy === item.id}<Spinner size={11} />{:else}<Icon name={item.icon} size={13} />{/if}
           {item.label}
         </Button>
       {/each}
-      <Button variant="danger" size="md" class={` ${busy === 'deny' ? 'is-busy' : ''}`} disabled={busy !== null} title="Block this call; the agent gets the reason and tries another way" onclick={() => decide('deny')}>
+      <Button variant="danger" quiet class={`${busy === 'deny' ? 'is-busy' : ''}`} disabled={busy !== null} title="Block this call; the agent gets the reason and tries another way" onclick={() => decide('deny')}>
         {#if busy === 'deny'}<Spinner size={11} />{:else}<Icon name="ban" size={13} />{/if}
         Deny
       </Button>

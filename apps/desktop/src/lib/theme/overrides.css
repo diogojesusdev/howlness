@@ -115,8 +115,7 @@ body { overflow: hidden; }
    One icon size and weight everywhere; a glyph never stretches a flex row, and inside a control it takes the muted
    tone of its label so the text stays the loudest thing. */
 .hl-ico { flex: none; display: inline-block; vertical-align: -2px; }
-.ws-btn-small .hl-ico, .ws-btn-tiny .hl-ico, .ws-btn-new .hl-ico, .ws-btn-send .hl-ico, .ws-btn-amber .hl-ico,
-.ws-btn-danger .hl-ico, .ws-menu-item .hl-ico, .hl-tab .hl-ico, .ws-tab .hl-ico, .hl-picker-btn .hl-ico,
+.ws-btn-small .hl-ico, .ws-btn-tiny .hl-ico, .ws-menu-item .hl-ico, .hl-tab .hl-ico, .ws-tab .hl-ico, .hl-picker-btn .hl-ico,
 .hl-chip .hl-ico, .ws-chip .hl-ico, .ws-tag .hl-ico { opacity: .9; }
 .hl-tab .hl-ico, .ws-tab .hl-ico, .ws-menu-item.danger .hl-ico { opacity: .85; }
 /* Icon-only controls keep a square target while their glyph stays centred */
@@ -347,12 +346,7 @@ body { overflow: hidden; }
 .hl-empty-card h2 { color: var(--text); }
 .hl-empty-card .hl-keys { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
 
-/* ---------- modal ---------- */
-.hl-modal-backdrop { position: fixed; inset: 0; background: color-mix(in srgb, var(--black) 60%, transparent); z-index: 100; display: grid; place-items: center; padding: 30px; }
-.hl-modal { width: min(880px, 100%); max-height: min(720px, 90vh); overflow: auto; background: var(--bg); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop); }
-.hl-modal-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); z-index: 1; }
-.hl-modal-head h2 { flex: 1; }
-.hl-modal-body { padding: 14px; display: grid; gap: 14px; }
+/* Dialogs: theme/kit.css */
 .hl-field { display: grid; gap: 4px; }
 .hl-field > span { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .hl-field input, .hl-field select, .hl-field textarea {
@@ -437,19 +431,24 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-checks-row .ws-run-bubble:hover:not(:disabled) { background: color-mix(in srgb, var(--stage, var(--stage-custom)) 14%, transparent); border-color: color-mix(in srgb, var(--stage, var(--stage-custom)) 80%, transparent); }
 .ws-checks-row .ws-run-bubble[aria-pressed="true"]:not(:disabled) { background: color-mix(in srgb, var(--primary) 20%, transparent); border-color: transparent; box-shadow: inset 2px 0 0 var(--primary); }
 .ws-check-item.is-queued .ws-run-bubble { border-style: solid; }
-/* Icon-only scope tabs: no box, an amber underline marks the open one, the name shows on hover and focus. */
+/* Workspace views: icon and name, no box, an amber underline marks the open one. A pane too narrow for the names keeps
+   the icons, whose names then show on hover and focus (`data-label`). */
 .hz-tabs { overflow: visible; align-items: stretch; }
 .hz-tabs .hz-tab { position: relative; padding: 5px 10px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); }
 .hz-tabs .hz-tab:hover, .hz-tabs .hz-tab:focus-visible { color: var(--text); background: transparent; }
 .hz-tabs .hz-tab.active { background: transparent; color: var(--accent); border-bottom-color: var(--primary); }
-.hz-tabs .hz-tab .ws-tab-badge { position: absolute; top: -2px; right: -2px; margin: 0; min-width: 14px; padding: 0 3px; font-size: 10px; line-height: 13px; background: var(--surface-solid); }
-/* The Source control tab's warnings are small marks tucked under the branch icon, beside each other: not a second row of tab-sized icons. */
-.hz-tabs .hz-tab .scm-warning { align-self: flex-end; margin: 0 0 -2px -4px; }
-.hz-tabs-more { margin-left: auto; display: inline-flex; align-items: stretch; gap: 2px; }
-.hz-tabs-more .hz-more { position: relative; }
-.hz-more-dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
-.hz-settings-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.hz-settings-version { display: inline-flex; align-items: center; gap: 8px; }
+.hz-tabs .hz-tab .ws-tab-badge { margin: 0; min-width: 14px; padding: 0 4px; font-size: var(--type-micro); line-height: 14px; }
+.hz-tabs-more { position: relative; display: inline-flex; align-items: center; }
+.hz-tabs-more .hz-more { border-color: transparent; background: transparent; color: var(--muted); font-size: inherit; }
+.hz-tabs-more .hz-more:hover { color: var(--text); }
+.hz-more-dot { position: absolute; top: 5px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+@container (max-width: 620px) {
+  .hz-tabs .hz-tab-name { display: none; }
+  .hz-tabs .hz-tab { padding: 5px 9px; }
+}
+@container (min-width: 621px) {
+  .hz-tabs .hz-tab[data-label]:is(:hover, :focus-visible)::after { content: none; }
+}
 .hz-git { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
 
 /* ---------- rich chat widgets (howl-code, howl-tasks, howl-details, howl-diff, howl-tabs) ---------- */

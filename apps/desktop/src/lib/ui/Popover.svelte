@@ -46,7 +46,8 @@ function outside(event: MouseEvent) {
 }
 
 function key(event: KeyboardEvent) {
-  if (open && event.key === 'Escape') {
+  // A confirmation asked from this panel sits on top of it, and Escape answers that first.
+  if (open && event.key === 'Escape' && !document.querySelector('[data-hl-dialog][role="alertdialog"]')) {
     open = false;
     wrap?.querySelector<HTMLElement>('button, a')?.focus();
   }
@@ -66,5 +67,5 @@ function key(event: KeyboardEvent) {
 
 <style>
   .ws-pop-wrap { position: relative; display: inline-flex; align-items: center; }
-  .ws-pop { position: fixed; z-index: 1000; min-width: 200px; max-width: min(460px, calc(100vw - 16px)); overflow-y: auto; padding: 8px; border: 1px solid var(--border-strong); background: var(--surface-raised); box-shadow: var(--shadow-pop); }
+  .ws-pop { position: fixed; z-index: var(--layer-popover); min-width: 200px; max-width: min(460px, calc(100vw - 16px)); overflow-y: auto; padding: 8px; border: 1px solid var(--border-strong); background: var(--surface-raised); box-shadow: var(--shadow-pop); }
 </style>

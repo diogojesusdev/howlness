@@ -172,14 +172,11 @@ button.os-cost-name:hover { text-decoration: underline; }
 .os-sess.dim { opacity: .6; }
 
 /* dialogs and settings */
-.os-dialog { width: min(820px, 100%); }
-.os-dialog-narrow { width: min(560px, 100%); }
 .os-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .os-field-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .os-textarea { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); resize: vertical; }
 .os-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; align-items: end; }
 .os-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-.os-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .os-link.small { font-size: 11.5px; font-weight: 400; }
 .os-settings { display: flex; flex-direction: column; gap: 14px; }
 .os-set-block { display: flex; flex-direction: column; gap: 8px; }
@@ -220,7 +217,7 @@ button.os-cost-name:hover { text-decoration: underline; }
 /* The overlay is one bounded frame: its head stays put and its body, never the modal, is the scroller. Like every
    document viewer it opens at the shared document height so a long file gets the room. */
 .hl-modal.os-artifact-overlay { width: min(1320px, 94vw); height: var(--modal-viewer-h); max-height: none; display: flex; flex-direction: column; overflow: hidden; }
-.os-artifact-overlay > .hl-modal-head { flex: none; position: static; flex-wrap: wrap; }
+.os-artifact-overlay > .hl-modal-head { flex: none; flex-wrap: wrap; }
 .os-artifact-overlay > .hl-modal-body { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .os-artifact-overlay .os-md-surface, .os-artifact-overlay .os-md-prose { min-height: min(520px, 64vh); }
 /* The artifact viewer's Markdown editor fills the frame (only its body scrolls); the single-document overlay already

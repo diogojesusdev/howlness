@@ -1,4 +1,5 @@
 <script lang="ts">
+import Segmented from '../ui/Segmented.svelte';
 import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
 import { untrack } from 'svelte';
@@ -147,10 +148,7 @@ async function save(force = false) {
   <header class="os-doc-head">
     <code class="os-doc-path" title={doc.path}>{doc.path}</code>
     {#if children}
-      <div class="ws-seg" role="group" aria-label="View">
-        <button type="button" aria-pressed={view === 'diff'} onclick={() => (view = 'diff')}>Diff</button>
-        <button type="button" aria-pressed={view === 'doc'} onclick={() => (view = 'doc')}>Editor</button>
-      </div>
+      <Segmented size="sm" label="View" value={view} onchange={(next) => (view = next)} options={[{ value: 'diff', label: 'Diff' }, { value: 'doc', label: 'Editor' }]} />
     {/if}
     <span class="grow"></span>
     {@render actions?.()}

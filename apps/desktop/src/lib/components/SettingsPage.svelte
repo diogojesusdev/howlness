@@ -1,4 +1,10 @@
 <script lang="ts">
+import SearchField from '../ui/SearchField.svelte';
+import Segmented from '../ui/Segmented.svelte';
+import { APP_SETTINGS, isResourceSection } from '../settingsNav';
+import SettingsLayout from './SettingsLayout.svelte';
+import ResourceSettings from './ResourceSettings.svelte';
+import { APPROVAL_MODES, approvalMode } from '../permissions';
 import Textarea from '../ui/Textarea.svelte';
 import Field from '../ui/Field.svelte';
 import Input from '../ui/Input.svelte';
@@ -6,7 +12,6 @@ import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
-import Tab from '../ui/Tab.svelte';
 import { untrack } from 'svelte';
 import { api } from '../api';
 import { desktop } from '../boot';
@@ -25,21 +30,11 @@ import OpenSpecSettingsTab from '../openspec/OpenSpecSettingsTab.svelte';
 import { contextChoiceOptions, contextSelectFields, contextSelectValue } from '../openspec/stageContext';
 import { backendDefaults, backendRunbookGenerator, updateBackendDefaults, updateBackendRunbookGenerator, type BackendId, type ContextTier, type ModelInfo } from '@howlness/protocol';
 import { settingsTargetBackend } from '../settingsTarget';
-import { settingsHealth, settingsHealthFor, settingsHealthTip, type SettingsIssue, type SettingsSeverity, type SettingsSubTab } from '../settingsHealth';
 import SearchSelect from './SearchSelect.svelte';
 import { allowedSummary, tickAllowed } from '../allowedModels';
 import Spinner from './Spinner.svelte';
 
-/** Setup (Agentic Backend, GitHub hosts, Jira) opens first so a new install sees what it needs to connect. */
-// A button elsewhere can open the page on another tab: the K8s env gate opens Settings on OpenSpec (Optional stages).
-let section = $state<'setup' | 'general' | 'openspec' | 'you'>(store.settingsSection);
-type SetupTab = 'backend' | 'github' | 'jira';
-let setupTab = $state<SetupTab>('backend');
-const setupTabs: Array<{ id: SetupTab; label: string }> = [
-  { id: 'backend', label: 'Agentic Backend' },
-  { id: 'github', label: 'GitHub' },
-  { id: 'jira', label: 'Jira' },
-];
+const section = $derived(store.settingsSection);
 let key = $state('');
 let keyBusy = $state(false);
 let deepseekKey = $state('');
@@ -78,10 +73,6 @@ const copilotSummary = $derived.by(() => {
 });
 /** The backend the Agentic Backend card's controls point at: clicking a radio saves it at once. */
 const targetBackend = $derived<BackendId>(settingsTargetBackend({ saved: backend, copilotOnly: store.copilotOnly }));
-const healthIssues = $derived(settingsHealth(store.app, store.hosts));
-const healthFor = (section: 'setup' | 'general' | 'openspec' | 'you', subTab?: SettingsSubTab) => settingsHealthFor(healthIssues, { section, ...(subTab ? { subTab } : {}) });
-const healthTip = (issues: SettingsIssue[]) => settingsHealthTip(issues);
-const healthIcon = (severity: SettingsSeverity): 'triangle-alert' | 'circle-alert' => (severity === 'error' ? 'triangle-alert' : 'circle-alert');
 const backendLabel = (id: string) => backendOptions.find((option) => option.id === id)?.label ?? id;
 /** Why a backend's allowed-model list is empty: it has no catalogue until its own key (or Copilot sign-in) is there. */
 function catalogueEmptyText(backend: BackendId): string {
@@ -175,11 +166,11 @@ function toggleAllowed(backend: BackendId, reference: string, box: HTMLInputElem
   allowedQueue = allowedQueue.then(async () => {
     const current = settings?.allowedModels?.[backend] ?? [];
     const tick = tickAllowed(current, catalogueRefs, reference);
-    // An empty list means every model allowed, so the last tick has to stay: Allow all is how a backend opens again.
+    // An empty list means every model allowed, so the last tick has to stay: Allow every model is how a backend opens again.
     // Nothing was stored, so the box the click emptied is put back by hand.
     if (tick.refused) {
       if (box) box.checked = true;
-      store.toast('warn', 'Keep at least one model allowed here. Use Allow all to let every model of this backend through again.');
+      store.toast('warn', 'Keep at least one model allowed here. Use Allow every model to let every model of this backend through again.');
       return;
     }
     await saveAllowed(backend, tick.next);
@@ -231,11 +222,6 @@ const runbookModelOptions = $derived([
 ]);
 /** The context size the generator starts on; "Last used" is only offered while the default context is last used too. */
 const runbookContextOptions = $derived(contextOptions(targetRunbook.context ?? {}, runbookModel, runbookContext === '' ? 'Last used' : null, runbookContext));
-const modes = [
-  { id: 'safe', label: 'Safe', note: 'Reads and edits run; shell and unknown tools ask', icon: 'shield-check' as const },
-  { id: 'ask', label: 'Ask', note: 'Every tool asks first', icon: 'message-circle-question' as const },
-  { id: 'all', label: 'Allow all', note: 'Nothing asks except the deny list', icon: 'shield-alert' as const },
-];
 const ALL_BACKEND_OPTIONS = [
   { id: 'openrouter' as const, label: 'OpenRouter', icon: 'key-round' as const, note: 'PI SDK, billed by OpenRouter in USD.' },
   { id: 'deepseek' as const, label: 'DeepSeek', icon: 'key-round' as const, note: 'PI SDK, billed directly by DeepSeek in USD.' },
@@ -367,66 +353,18 @@ async function chooseBackend(id: BackendId): Promise<void> {
   }
 }
 
-const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns: [], alwaysAllow: [] });
+const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, denyPatterns: [], alwaysAllow: [] });
 </script>
 
-<div class="hl-scroll settings-page">
-  <header class="hl-row settings-head">
-    <h2>Settings</h2>
-    <span class="hl-row hl-settings-meta">
-      {#if saving || keyBusy}
-        <span class="hl-saving" role="status"><Spinner size={11} /> saving…</span>
-      {/if}
-      <span class="ws-faint small">{releases.version || store.app?.version} · node {store.app?.node} · {store.app?.dataDir}</span>
-    </span>
-  </header>
-
-  <div class="hl-row settings-tabs" role="tablist" aria-label="Settings sections">
-    <Tab variant="top" selected={section === 'setup'} role="tab" aria-selected={section === 'setup'} onclick={() => (section = 'setup')}
-      title={healthFor('setup') ? healthTip(healthFor('setup')!.issues) : undefined} immediate>
-      <Icon name="bot" size={14} /> Setup
-      {#if healthFor('setup')}<span class={`settings-health-mark ${healthFor('setup')!.severity}`} aria-hidden="true"><Icon name={healthIcon(healthFor('setup')!.severity)} size={12} /></span>{/if}
-    </Tab>
-    <Tab variant="top" selected={section === 'general'} role="tab" aria-selected={section === 'general'} onclick={() => (section = 'general')}>
-      <Icon name="sliders" size={14} /> General
-    </Tab>
-    <Tab variant="top" selected={section === 'openspec'} role="tab" aria-selected={section === 'openspec'} onclick={() => (section = 'openspec')}>
-      <Icon name="workflow" size={14} /> OpenSpec
-    </Tab>
-    <Tab variant="top" selected={section === 'you'} role="tab" aria-selected={section === 'you'} onclick={() => (section = 'you')}>
-      <Icon name="sparkles" size={14} /> You
-    </Tab>
-  </div>
-
-  {#if section === 'setup'}
-  <div class="subtabs settings-subtabs" role="tablist" aria-label="Setup sections">
-    {#each setupTabs as tab (tab.id)}
-      {@const mark = healthFor('setup', tab.id)}
-      <Tab variant="sub" role="tab" selected={setupTab === tab.id} aria-selected={setupTab === tab.id} onclick={() => (setupTab = tab.id)}
-        title={mark ? healthTip(mark.issues) : undefined} immediate>
-        {tab.label}
-        {#if mark}<span class={`settings-health-mark ${mark.severity}`} aria-hidden="true"><Icon name={healthIcon(mark.severity)} size={11} /></span>{/if}
-      </Tab>
-    {/each}
-  </div>
-  {#if setupTab === 'backend'}
-  <Card as="section" aria-label="Agentic Backend">
-    {#snippet actions()}
-<Chip variant="count">{store.copilotOnly ? 'copilot-only install' : backend === 'copilot' ? 'copilot cli' : backend === 'deepseek' ? 'deepseek' : 'openrouter'}</Chip>
-{/snippet}
+<SettingsLayout level="app" groups={APP_SETTINGS} {section} onpick={(id) => store.openSettingsTab(id)} saving={!!saving || keyBusy || deepseekKeyBusy}>
+<div class="settings-page">
+  {#if section === 'models'}
+  <Card as="section" aria-label="Models" icon="cpu" title="Models">
     {#if !store.copilotOnly}
-    <div class="hl-row" role="radiogroup" aria-label="Agentic Backend">
-      {#each backendOptions as option (option.id)}
-        <Button class={` ${backend === option.id ? 'on' : ''}`} role="radio" aria-checked={backend === option.id} title={option.note}
-          disabled={busyBackend !== null} onclick={() => void chooseBackend(option.id)}>
-          {#if busyBackend === option.id}<Spinner size={13} />{:else}<Icon name={option.icon} size={13} />{/if}
-          {option.label}
-        </Button>
-      {/each}
-    </div>
+    <Segmented label="Backend" value={backend} disabled={busyBackend !== null} onchange={(id) => void chooseBackend(id)}
+      options={backendOptions.map((option) => ({ value: option.id, label: option.label, icon: option.icon, title: option.note }))} />
     <small class="ws-faint">
-      Backend: {backendLabel(backend)}{#if busyBackend} · switching to {backendLabel(busyBackend)}…{:else} · up to date{/if}.
-      New sessions use this backend; a session already open keeps its own and can be moved from its menu.
+      {#if busyBackend}Switching to {backendLabel(busyBackend)}…{/if} New sessions use this backend; a session already open keeps its own and can be moved from its menu.
     </small>
     {:else}
       <small class="ws-faint">This install runs sessions on the GitHub Copilot CLI only. To add OpenRouter or DeepSeek (PI), run <code>npx howlness --full</code>.</small>
@@ -436,7 +374,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <Field label="OpenRouter API key">
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" aria-label="OpenRouter API key" /></span>
-          <Button variant="send" class={` ${keyBusy ? 'is-busy' : ''}`} disabled={keyBusy || !key.trim()} onclick={saveKey}>
+          <Button variant="primary" class={` ${keyBusy ? 'is-busy' : ''}`} disabled={keyBusy || !key.trim()} onclick={saveKey}>
             {#if keyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
             {keyBusy ? 'Saving…' : 'Save key'}
           </Button>
@@ -464,7 +402,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <Field label="DeepSeek API key">
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={deepseekKey} placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key" /></span>
-          <Button variant="send" class={` ${deepseekKeyBusy ? 'is-busy' : ''}`} disabled={deepseekKeyBusy || !deepseekKey.trim()} onclick={saveDeepseekKey}>
+          <Button variant="primary" class={` ${deepseekKeyBusy ? 'is-busy' : ''}`} disabled={deepseekKeyBusy || !deepseekKey.trim()} onclick={saveDeepseekKey}>
             {#if deepseekKeyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
             {deepseekKeyBusy ? 'Saving…' : 'Save key'}
           </Button>
@@ -538,8 +476,8 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         <span class="sub-title"><Icon name="list-checks" size={13} />Allowed models</span>
         {#if catalogue.length}<span class="small ws-faint" aria-live="polite">{allowedCount}</span>{/if}
         <div class="allowed-actions">
-          {#if catalogue.length}<Input type="search" bind:value={allowedFilter} placeholder="Filter models…" aria-label="Filter the model list" style="width:180px" />{/if}
-          {#if !allowedIsAll}<Button size="sm" title="Allow every model of this backend again" onclick={() => void saveAllowed(targetBackend, [])}>Allow all</Button>{/if}
+          {#if catalogue.length}<SearchField bind:value={allowedFilter} noun="models" style="width:180px" />{/if}
+          {#if !allowedIsAll}<Button title="Allow every model of this backend again" onclick={() => void saveAllowed(targetBackend, [])}>Allow every model</Button>{/if}
         </div>
       </div>
       <small class="ws-faint">A session may only start or switch to a model ticked here; an empty list allows every model of {backendLabel(targetBackend)}.</small>
@@ -551,14 +489,14 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
               onchange={(event) => void toggleAllowed(targetBackend, row.ref, event.currentTarget)} />
             <span class="allowed-name">{row.model.name}</span>
             {#if allowedIsAll || !allowedValues.includes(row.ref) || allowedValues.length > 1}
-              <Button variant="ghost" size="sm" class="allowed-only" title={`Allow only ${row.model.name}`}
+              <Button quiet size="sm" class="allowed-only" title={`Allow only ${row.model.name}`}
                 onclick={(event) => { event.preventDefault(); void onlyAllowed(targetBackend, row.ref); }}>Only this</Button>
             {/if}
             <small class="allowed-meta ws-faint">{row.ref}{row.model.contextWindow ? ` · ${fmtContext(row.model.contextWindow)}` : ''}</small>
           </label>
         {:else}
           <span class="ws-faint small">{catalogueLoading[targetBackend]
-            ? 'Reading the model list…'
+            ? 'Loading the models…'
             : allowedFilter.trim() ? `No model matches "${allowedFilter.trim()}".` : catalogueEmptyText(targetBackend)}</span>
         {/each}
       </div>
@@ -576,7 +514,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
             options={modelOptions}
             value={targetDefaults.model ?? ''}
             placeholder="Last used model"
-            searchPlaceholder="Filter models…"
+            searchPlaceholder="Search models"
             ariaLabel="Model new sessions start on"
             onchange={(next) => patch({ defaults: updateBackendDefaults(settings, targetBackend, { model: next || null }) }, 'defaultModel')} />
         </div>
@@ -602,7 +540,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
             options={runbookModelOptions}
             value={runbookModel}
             placeholder="Last used model"
-            searchPlaceholder="Filter models…"
+            searchPlaceholder="Search models"
             ariaLabel="Model of the runbook generator"
             onchange={(next) => patch({ runbookGenerators: updateBackendRunbookGenerator(settings, targetBackend, { model: next || null }) }, 'runbookGenerator')} />
         </div>
@@ -615,13 +553,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       </div>
     </section>
 
-    <section class="backend-sub" aria-label="OpenSpec stages">
-      <div class="sub-head"><span class="sub-title"><Icon name="workflow" size={13} />OpenSpec stages</span></div>
-      <GlobalStageSettings backend={targetBackend} models={targetModels} />
-    </section>
   </Card>
-  {:else if setupTab === 'github'}
-  <Card as="section" aria-label="GitHub hosts">
+  {:else if section === 'github'}
+  <Card as="section" aria-label="GitHub hosts" icon="github" title="GitHub">
     <div class="hl-row setup-status-row">
       <span class="sub-title"><Icon name="terminal" size={13} />GitHub CLI</span>
       <span class="grow"></span>
@@ -649,8 +583,8 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       </div>
     </section>
   </Card>
-  {:else}
-  <Card as="section" aria-label="Jira defaults">
+  {:else if section === 'jira'}
+  <Card as="section" aria-label="Jira defaults" icon="ticket" title="Jira">
     <Field label="Jira address (makes issue keys in answers clickable)">
       <Input placeholder="https://jira.example.com" value={settings?.jiraBaseUrl ?? ''} onchange={(event) => {
           const raw = event.currentTarget.value.trim().replace(/\/+$/, '');
@@ -658,44 +592,16 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
         }} />
     </Field>
   </Card>
-  {/if}
-
+  {:else if isResourceSection(section)}
+    <ResourceSettings {section} />
   {:else if section === 'you'}
   <Lazy load={screens.userMemory} props={{}} />
 
-  {:else if section === 'openspec'}
-  <OpenSpecSettingsTab />
-
-  {:else}
-  {#if viewPreference}
-    <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
-      <div class="hl-row" role="radiogroup" aria-label="Open howlness in">
-        <Button class={` ${viewPreference === 'desktop' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'desktop'} disabled={saving === 'view'} onclick={() => void chooseView('desktop')}>
-          <Icon name="panels-top-left" size={13} />Desktop
-        </Button>
-        <Button class={` ${viewPreference === 'browser' ? 'on' : ''}`} role="radio" aria-checked={viewPreference === 'browser'} disabled={saving === 'view'} onclick={() => void chooseView('browser')}>
-          <Icon name="globe" size={13} />Browser
-        </Button>
-      </div>
-      <small class="ws-faint">Switches now and is remembered next time. The engine keeps running in the background.</small>
-      <div class="hl-row">
-        <Button icon="globe" title="Open this howlness in your browser" onclick={() => void openBrowser()}>Open in browser</Button>
-      </div>
-    </Card>
-  {/if}
-
-  <Card as="section" aria-label="Approvals" icon="shield-check" title="Tool permissions">
-    {#snippet actions()}
-<Chip variant="count">{policy.mode}</Chip>
-{/snippet}
-    <div class="hl-row" role="radiogroup" aria-label="Approval mode">
-      {#each modes as mode (mode.id)}
-        <Button class={` ${policy.mode === mode.id ? 'on' : ''} ${saving === 'mode' ? 'is-busy' : ''}`} role="radio" aria-checked={policy.mode === mode.id} title={mode.note} onclick={() => patch({ approvalPolicy: { ...policy, mode: mode.id } }, 'mode')}>
-          {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name={mode.icon} size={13} />{/if}
-          {mode.label}
-        </Button>
-      {/each}
-    </div>
+  {:else if section === 'permissions'}
+  <Card as="section" aria-label="Permissions" icon="shield-check" title="Permissions">
+    <Segmented label="Permissions" value={policy.mode} disabled={saving === 'mode'} onchange={(mode) => void patch({ approvalPolicy: { ...policy, mode } }, 'mode')}
+      options={APPROVAL_MODES.map((mode) => ({ value: mode.value, label: mode.label, icon: mode.icon, title: mode.hint }))} />
+    <small class="ws-faint">{approvalMode(policy.mode).hint} A session can change this for itself.</small>
     <Field label="Always denied (one pattern per line, * wildcard; matches from the start of a word, start with * to match inside one)">
       <Textarea value={(policy.denyPatterns ?? []).join('\n')} onchange={(event) => patch({ approvalPolicy: { ...policy, denyPatterns: event.currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean) } }, 'deny')} />
     </Field>
@@ -703,6 +609,22 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
       <Input value={(policy.alwaysAllow ?? []).join(', ')} onchange={(event) => patch({ approvalPolicy: { ...policy, alwaysAllow: event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean) } }, 'allow')} />
     </Field>
   </Card>
+  {:else if section === 'openspec'}
+  <Card as="section" aria-label="OpenSpec stages" icon="workflow" title="Models per stage">
+    <GlobalStageSettings backend={targetBackend} models={targetModels} />
+  </Card>
+  <OpenSpecSettingsTab />
+  {:else if section === 'app'}
+  {#if viewPreference}
+    <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
+      <Segmented label="Open howlness in" value={viewPreference} disabled={saving === 'view'} onchange={(view) => void chooseView(view)}
+        options={[{ value: 'desktop', label: 'Desktop window', icon: 'panels-top-left' }, { value: 'browser', label: 'Browser', icon: 'globe' }]} />
+      <small class="ws-faint">Switches now and is remembered next time. The engine keeps running in the background.</small>
+      <div class="hl-row">
+        <Button icon="globe" title="Open this howlness in your browser" onclick={() => void openBrowser()}>Open in browser</Button>
+      </div>
+    </Card>
+  {/if}
 
   <Card as="section" aria-label="About" icon="info" title="About">
     <div class="hl-chips">
@@ -733,13 +655,14 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   </Card>
   {/if}
 </div>
+</SettingsLayout>
 
 <style>
   /* The Agentic Backend card's subsections: one heading row each, set off by a rule above, so the card reads as
      sections under the selected subtab instead of a stack of boxes inside a box. */
   .backend-sub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
   .sub-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .sub-title { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--text); }
+  .sub-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--type-control); font-weight: 600; color: var(--text); }
   .sub-title :global(svg) { color: var(--muted); }
   .allowed-actions { display: flex; gap: 6px; align-items: center; margin-left: auto; }
   .allowed-list { display: grid; max-height: 240px; overflow: auto; }
@@ -759,13 +682,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   /* A compact page. The rows start at the top: this is a `display: grid` that fills the scroll area, and with the
      default `align-content` its rows stretched with the window height, so one 14px gap turned into 100px of dead space
      between the header, the tab strip and each card. Everything below is what is left of the space. */
-  .settings-page { display: grid; align-content: start; gap: 6px; padding: 8px 10px 16px; max-width: 980px; margin: 0 auto; }
-  .settings-head { align-items: baseline; justify-content: space-between; gap: 10px; }
-  .settings-head h2 { font-size: 13px; }
-  .settings-tabs { gap: 2px; }
-  .settings-page :global(.settings-tabs .hl-tab) { padding: 3px 10px; font-size: 12px; }
-  .settings-subtabs { margin: 0; }
-  .settings-subtabs :global(.subtab) { padding: 4px 10px; font-size: .86em; border-bottom-width: 2px; }
+  .settings-page { display: grid; align-content: start; gap: 12px; min-width: 0; }
   /* These two have always applied to every `section` card in the app (a bare `:global`), not only to this page's; they
      stay as they were so the other screens that render one keep the spacing they have now. */
   :global(section.ws-group) { padding: 10px; }
@@ -776,8 +693,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe', denyPatterns
   .settings-page :global(section.ws-group .hl-field) { gap: 3px; }
   .settings-page :global(section.ws-group small.ws-faint) { line-height: 1.35; }
   :global(.ws-btn-small.on) { border-color: var(--primary); color: var(--accent); background: var(--surface-highlight); }
-  .hl-settings-meta { justify-content: flex-end; gap: 10px; }
-  .hl-saving { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--warn); text-transform: uppercase; letter-spacing: .05em; }
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }
   .copilot-status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .copilot-error { display: flex; align-items: flex-start; gap: 6px; color: var(--error); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }

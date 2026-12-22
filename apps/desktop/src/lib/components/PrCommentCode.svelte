@@ -60,7 +60,7 @@ async function toggleAround() {
     {/each}
   </div>
   {#if canExpand}
-    <Button variant="ghost" size="sm" disabled={around?.busy} onclick={() => void toggleAround()}>
+    <Button quiet size="sm" disabled={around?.busy} onclick={() => void toggleAround()}>
       {around?.busy ? 'Loading…' : around?.open && !around.error ? 'Hide surrounding code' : 'Show surrounding code'}
     </Button>
     {#if around?.error}<span class="pr-error" role="alert">{around.error}</span>{/if}

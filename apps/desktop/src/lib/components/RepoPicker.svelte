@@ -1,4 +1,5 @@
 <script lang="ts" module>
+import Segmented from '../ui/Segmented.svelte';
 /** Numbers the ids of the forms on screen, so two open pickers never share one. */
 let pickers = 0;
 </script>
@@ -99,12 +100,6 @@ function choose(next: 'folder' | 'repo') {
 }
 
 /** The segment is a radio group: the arrow keys move between its two options. */
-function kindKeydown(event: KeyboardEvent) {
-  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-  event.preventDefault();
-  choose(kind === 'folder' ? 'repo' : 'folder');
-}
-
 // Ask the engine for repos while the repo input is live; a short pause after each keystroke, and only the newest answer counts.
 $effect(() => {
   if (kind !== 'repo' || !listOpen) {
@@ -227,14 +222,8 @@ async function add(pickedFolder?: string) {
   {/snippet}
   {#if !repoOnly}
     <div class="hz-add-head">
-      <div class="ws-seg hz-add-kinds" role="radiogroup" aria-label="What to pick" tabindex={-1} onkeydown={kindKeydown}>
-        <button type="button" role="radio" aria-checked={kind === 'folder'} title={folderHint} onclick={() => choose('folder')}>
-          <Icon name="folder" size={11} />Folder
-        </button>
-        <button type="button" role="radio" aria-checked={kind === 'repo'} title={repoHint} onclick={() => choose('repo')}>
-          <Icon name="git-branch" size={11} />Repo
-        </button>
-      </div>
+      <Segmented size="sm" class="hz-add-kinds" label="What to pick" value={kind} onchange={choose}
+        options={[{ value: 'folder', label: 'Folder', icon: 'folder', title: folderHint }, { value: 'repo', label: 'Repo', icon: 'git-branch', title: repoHint }]} />
       <span class="grow"></span>
       {@render cancel()}
     </div>

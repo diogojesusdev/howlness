@@ -90,7 +90,7 @@ function pick(artifact: RepoArtifact): void {
 {#if selected}
   <div class="sa-bar">
     {#if list.length > 1}
-      <Button size="sm" variant="ghost" icon="arrow-left" title="Back to the list of this session's artifacts" onclick={() => (selectedId = null)}>All artifacts</Button>
+      <Button size="sm" quiet icon="arrow-left" title="Back to the list of this session's artifacts" onclick={() => (selectedId = null)}>All artifacts</Button>
       <span class="sa-pos" title="Which one of this session's artifacts is open">{list.findIndex((item) => item.id === selected.id) + 1} of {list.length}</span>
     {:else}
       <span class="sa-pos">The only artifact of this session</span>
@@ -103,7 +103,7 @@ function pick(artifact: RepoArtifact): void {
   <div class="sa-empty">
     {#if workspaceArtifacts > 0}
       <p>This session published nothing. The workspace has {workspaceArtifacts} artifact{workspaceArtifacts === 1 ? '' : 's'}.</p>
-      <Button size="sm" variant="ghost" icon="artifact" title="Open every artifact of this workspace" onclick={() => (store.scopeView = 'repoArtifacts')}>Open the workspace's Artifacts</Button>
+      <Button size="sm" quiet icon="artifact" title="Open every artifact of this workspace" onclick={() => (store.scopeView = 'repoArtifacts')}>Open the workspace's Artifacts</Button>
     {:else}
       <p>Nothing published yet. What the agent makes for you to look at — a mockup, a report, a plan — shows up here, ready to read and quote into the chat.</p>
     {/if}

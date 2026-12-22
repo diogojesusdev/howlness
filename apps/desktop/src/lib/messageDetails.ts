@@ -1,5 +1,6 @@
-import type { ApprovalMode, RequestSettings, RequestUsage, TimelineItem } from '@howlness/protocol';
+import type { RequestSettings, RequestUsage, TimelineItem } from '@howlness/protocol';
 import { fmtContext, fmtCredits, fmtDuration, fmtTokens, fmtUsd, shortModel } from './format';
+import { APPROVAL_LABELS } from './permissions';
 
 /** One line of a reply's "what this ran with and cost" panel. */
 export interface DetailRow {
@@ -12,13 +13,6 @@ export type ReplyItem = Extract<TimelineItem, { kind: 'assistant' }>;
 
 /** What a field says when the engine or the backend never reported it. */
 export const NOT_REPORTED = 'not reported';
-
-/** The words the pickers use for the tool-approval mode, so the panel says the same thing. */
-export const APPROVAL_LABELS: Record<ApprovalMode, string> = {
-  all: 'Allow all',
-  safe: 'Allow reads',
-  ask: 'Always ask',
-};
 
 /** PI's token cap, or the Copilot tier, in the words the context picker uses. */
 export function contextText(settings: Pick<RequestSettings, 'contextLimit' | 'contextTier'>): string {

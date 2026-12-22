@@ -73,7 +73,7 @@ async function start(which: Kind): Promise<void> {
       {#if store.backend === 'copilot'}
         <Field label="Context"><Select options={[{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long, if the model has it' }]} value={context} ariaLabel="Context" onchange={(value) => (picked.contextTier = value as ReviewConfiguration['contextTier'])} /></Field>
       {/if}
-      <div class="rv-form-foot"><span class="rv-quiet">Runs on {store.backend === 'copilot' ? 'GitHub Copilot' : store.backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter'}. It never writes to GitHub.</span><Button variant="send" type="submit" busy={!!desk.busy.start}>Start review</Button></div>
+      <div class="rv-form-foot"><span class="rv-quiet">Runs on {store.backend === 'copilot' ? 'GitHub Copilot' : store.backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter'}. It never writes to GitHub.</span><Button variant="primary" type="submit" busy={!!desk.busy.start}>Start review</Button></div>
     </form>
   </Popover>
 </span>

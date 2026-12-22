@@ -1,7 +1,7 @@
 /**
- * The workspace tabs that live behind the "more" button: which of them are shown and whether the button carries a dot.
- * Pure, so the rules are unit-tested: the active tab is always visible, even while the group is collapsed, and a
- * hidden tab that has something to say (a badge, an update) lights the button's dot.
+ * The workspace views that live in the tab row's More menu: which of them shows as a tab too, and whether More carries
+ * a dot. Pure, so the rules are unit-tested: the open one always shows, and one in the menu that has something to say
+ * (a badge, an update) lights the dot.
  */
 export interface OverflowTab {
   id: string;
@@ -18,28 +18,8 @@ export interface OverflowView<T extends OverflowTab> {
 
 const hasBadge = (tab: OverflowTab) => tab.badge === true || (typeof tab.badge === 'number' && tab.badge > 0);
 
-export function overflowView<T extends OverflowTab>(tabs: T[], active: string, expanded: boolean): OverflowView<T> {
-  const visible = expanded ? tabs : tabs.filter((tab) => tab.id === active);
-  const hidden = tabs.filter((tab) => !visible.includes(tab));
+export function overflowView<T extends OverflowTab>(tabs: T[], active: string): OverflowView<T> {
+  const visible = tabs.filter((tab) => tab.id === active);
+  const hidden = tabs.filter((tab) => tab.id !== active);
   return { visible, hidden, dot: hidden.some(hasBadge) };
-}
-
-const KEY = 'howlness.workspaceTabsExpanded';
-
-/** Whether the user left the extra tabs expanded; collapsed unless they said otherwise. */
-export function readTabsExpanded(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): boolean {
-  try {
-    return storage?.getItem(KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function writeTabsExpanded(expanded: boolean, storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage): void {
-  try {
-    if (expanded) storage?.setItem(KEY, '1');
-    else storage?.removeItem(KEY);
-  } catch {
-    // Storage is blocked: the choice only lasts until the window closes.
-  }
 }

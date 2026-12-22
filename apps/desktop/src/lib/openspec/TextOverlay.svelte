@@ -1,11 +1,12 @@
 <script lang="ts">
+import Segmented from '../ui/Segmented.svelte';
+import { confirmDiscard } from '../ui/confirm.svelte';
+import { fromAction } from 'svelte/attachments';
+import Loading from '../ui/Loading.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import type { Snippet } from 'svelte';
-import Icon from '../components/Icon.svelte';
-import IconButton from '../ui/IconButton.svelte';
-import Tab from '../ui/Tab.svelte';
 import Markdown from '../components/Markdown.svelte';
 import ArtifactDoc from './ArtifactDoc.svelte';
-import Spinner from '../components/Spinner.svelte';
 import { fileFind } from '../fileFind.svelte';
 import type { EnvManifestDoc } from './codeState.svelte';
 
@@ -34,8 +35,8 @@ let view = $state<View>('runbook');
 let unsavedRunbook = $state(false);
 let unsavedEnv = $state(false);
 
-function close() {
-  if ((unsavedRunbook || unsavedEnv) && !window.confirm('Close without saving your edits?')) return;
+async function close() {
+  if ((unsavedRunbook || unsavedEnv) && !(await confirmDiscard())) return;
   onClose();
 }
 
@@ -65,26 +66,17 @@ function onWheel(event: WheelEvent): void {
 }
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape') close(); }} />
-
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget) close(); }}>
-  <div class="hl-modal os-dialog os-artifact-overlay os-doc-overlay" role="dialog" aria-modal="true" aria-label={title} use:fileFind={{ key: title, content: '.hl-modal-body' }} onwheel={onWheel}>
-    <header class="hl-modal-head">
-      <Icon name="file-text" size={14} />
-      <h2>{title}{#if subtitle} <span class="os-id">{subtitle}{#if edit && view === 'env'} · env.json{/if}</span>{/if}</h2>
-      {#if edit}
-        <!-- The runbook and the env.json it describes are one folder: one modal, a quiet switch between the two files. -->
-        <span class="ws-seg os-doc-switch" role="group" aria-label="File shown">
-          <Tab variant="panel" selected={view === 'runbook'} aria-pressed={view === 'runbook'} onclick={() => show('runbook')}>Runbook</Tab>
-          <Tab variant="panel" selected={view === 'env'} aria-pressed={view === 'env'} onclick={() => show('env')}>env.json</Tab>
-        </span>
-      {/if}
-      {@render actions?.()}
-      <IconButton icon="x" label="Close" onclick={close} />
-    </header>
-    <div class="hl-modal-body">
+<Dialog {title} subtitle={subtitle ? `${subtitle}${edit && view === 'env' ? ' · env.json' : ''}` : undefined} icon="file-text" class="os-artifact-overlay os-doc-overlay" onwheel={onWheel} onclose={() => void close()}
+  {@attach fromAction(fileFind, () => ({ key: title, content: '.hl-modal-body' }))}>
+  {#snippet head()}
+    {#if edit}
+      <!-- The runbook and the env.json it describes are one folder: one dialog, a quiet switch between the two files. -->
+      <Segmented size="sm" label="File shown" options={[{ value: 'runbook', label: 'Runbook' }, { value: 'env', label: 'env.json' }]} value={view} onchange={show} />
+    {/if}
+    {@render actions?.()}
+  {/snippet}
       {#if loading}
-        <div class="os-doc-pane"><p class="ws-faint small"><Spinner size={11} /> Reading…</p></div>
+        <div class="os-doc-pane"><Loading what="the file" /></div>
       {:else if error}
         <div class="os-doc-pane"><div class="os-banner err" role="alert">{error}</div></div>
       {:else if edit}
@@ -94,7 +86,7 @@ function onWheel(event: WheelEvent): void {
         </div>
         <div class="os-doc-pane" style:display={view === 'env' ? null : 'none'}>
           {#if manifest?.loading || (!manifest && view === 'env')}
-            <p class="ws-faint small"><Spinner size={11} /> Reading env.json…</p>
+            <Loading what="env.json" />
           {:else if manifest?.error}
             <div class="os-banner err" role="alert">{manifest.error}</div>
           {:else if manifest}
@@ -106,11 +98,5 @@ function onWheel(event: WheelEvent): void {
       {:else}
         <div class="os-doc-pane"><pre class="os-log-text">{text}</pre></div>
       {/if}
-    </div>
-  </div>
-</div>
+</Dialog>
 
-<style>
-  /* The switch sits beside the subtitle in the header: no extra row, and the file's name is what the two labels say. */
-  .os-doc-switch { flex: none; }
-</style>

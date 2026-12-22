@@ -23,17 +23,15 @@
 
 /* Buttons are sized to sit next to the text fields (a ~30px target you can hit without aiming), and every one of them
    carries an icon where a picture reads faster than a word. */
-.ws-btn-small, .ws-btn-tiny, .ws-btn-new, .ws-btn-ghost, .ws-btn-save {
+.ws-btn-small, .ws-btn-tiny {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 12px; min-height: 30px;
   font-size: 12.5px; font-family: inherit; color: var(--text); white-space: nowrap;
   background: transparent; border: 1px solid var(--border-strong); border-radius: 0; cursor: pointer; text-decoration: none;
   transition: background .14s, border-color .14s, color .14s;
 }
-.ws-btn-small:hover, .ws-btn-tiny:hover, .ws-btn-ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 8%, transparent); border-color: color-mix(in srgb, var(--neutral) 50%, transparent); color: var(--text); }
-.ws-btn-small:active:not(:disabled), .ws-btn-tiny:active:not(:disabled), .ws-btn-new:active:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 12%, transparent); }
+.ws-btn-small:hover, .ws-btn-tiny:hover { background: color-mix(in srgb, var(--text-bright) 8%, transparent); border-color: color-mix(in srgb, var(--neutral) 50%, transparent); color: var(--text); }
+.ws-btn-small:active:not(:disabled), .ws-btn-tiny:active:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 12%, transparent); }
 .ws-btn-tiny { padding: 3px 10px; min-height: 26px; gap: 5px; font-size: 12px; color: var(--muted); }
-.ws-btn-new { padding: 5px 12px; color: var(--primary-text); border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
-.ws-btn-new.on, .ws-btn-new:hover { background: color-mix(in srgb, var(--primary) 15%, transparent); }
 /* an icon with no label still gets a square, comfortable target */
 .ws-btn-icon { padding: 0; width: 30px; min-width: 30px; height: 30px; }
 /* Quiet: the same button with no outline at rest (top bar, sidebar, header actions); hover and focus bring the box back. */
@@ -51,18 +49,18 @@
    The caller decides when it is revealed (a message's actions show on its hover). */
 .ws-btn-tiny.ws-btn-icon.ws-btn-bare { width: auto; min-width: 0; height: auto; min-height: 0; padding: 3px 5px; background: transparent; border-color: transparent; color: var(--faint); }
 .ws-btn-tiny.ws-btn-icon.ws-btn-bare:hover:not(:disabled), .ws-btn-tiny.ws-btn-icon.ws-btn-bare:focus-visible { color: var(--accent); border-color: var(--border-strong); background: var(--surface-highlight); }
-.ws-btn-save, .ws-btn-send { color: var(--surface-panel); background: var(--primary); border: 1px solid var(--primary); font-weight: 600; }
-.ws-btn-send { padding: 8px 18px; min-height: 36px; gap: 7px; border-radius: 0; font-size: 13.5px; cursor: pointer; font-family: inherit; white-space: nowrap; transition: background .14s, border-color .14s; }
-.ws-btn-send:hover:not(:disabled) { background: #e8cfa4; border-color: #e8cfa4; }
-.ws-btn-send:disabled, .ws-btn-amber:disabled, .ws-btn-ghost:disabled, .ws-btn-small:disabled, .ws-btn-tiny:disabled, .ws-btn-new:disabled { opacity: .45; cursor: not-allowed; }
+/* The main action: filled, one per surface. */
+.ws-btn-primary { color: var(--on-primary); background: var(--primary); border-color: var(--primary); font-weight: 600; }
+.ws-btn-primary:hover:not(:disabled), .ws-btn-primary:active:not(:disabled) { color: var(--on-primary); background: var(--primary-hover); border-color: var(--primary-hover); }
+/* The irreversible one, inside a confirmation; with quiet, the words that lead to that confirmation. */
+.ws-btn-danger { color: var(--text-bright); background: var(--error); border-color: var(--error); font-weight: 600; }
+.ws-btn-danger:hover:not(:disabled), .ws-btn-danger:active:not(:disabled) { color: var(--text-bright); background: var(--error-hover); border-color: var(--error-hover); }
+.ws-btn-danger.ws-btn-quiet { color: var(--error-bright); background: transparent; border-color: transparent; font-weight: 400; }
+.ws-btn-danger.ws-btn-quiet:hover:not(:disabled) { color: var(--error-text); background: color-mix(in srgb, var(--error) 22%, transparent); }
+.ws-btn-danger.ws-btn-quiet:focus-visible { border-color: var(--error); }
+.ws-btn-small:disabled, .ws-btn-tiny:disabled { opacity: .45; cursor: not-allowed; }
 /* While a button waits on the engine it keeps its size and label; the wait shows as a turning ring instead of a dead control */
-.ws-btn-small.is-busy:disabled, .ws-btn-tiny.is-busy:disabled, .ws-btn-send.is-busy:disabled, .ws-btn-amber.is-busy:disabled,
-.ws-btn-new.is-busy:disabled, .ws-btn-danger.is-busy:disabled { opacity: 1; cursor: progress; }
-.ws-btn-amber { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; min-height: 34px; border-radius: 0; font-size: 13px; font-weight: 600; color: #161309; background: var(--warn); border: 0; cursor: pointer; font-family: inherit; transition: background .14s; }
-.ws-btn-amber:hover:not(:disabled) { background: #dda63a; }
-.ws-btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 16px; min-height: 34px; border-radius: 0; font-size: 13px; font-weight: 600; color: var(--text-bright); background: var(--error); border: 0; cursor: pointer; font-family: inherit; transition: background .14s; }
-.ws-btn-danger:hover:not(:disabled) { background: #c65f45; }
-.ws-btn-danger:disabled { opacity: .5; cursor: not-allowed; }
+.ws-btn-small.is-busy:disabled, .ws-btn-tiny.is-busy:disabled { opacity: 1; cursor: progress; }
 .ws-link { background: none; border: 0; color: var(--primary-text); cursor: pointer; font-size: 12px; padding: 0; font-family: inherit; }
 .ws-link:hover { text-decoration: underline; }
 .ws-block-label { font-size: 11px; letter-spacing: .06em; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
@@ -292,7 +290,6 @@ details[open] > summary .ws-qa-q, details[open] > summary .ws-qa-answer { white-
 .ws-check-item { display: inline-flex; align-items: center; gap: 4px; }
 .ws-check-move { display: inline-flex; gap: 2px; }
 .ws-check-cancel { display: inline-flex; align-items: center; gap: 4px; }
-.ws-check-cancel .ws-btn-tiny, .ws-check-cancel .ws-btn-danger { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; }
 .ws-check-cancel-btn { padding: 0 6px; }
 .ws-check-cancel-btn:hover:not(:disabled) { color: #ff8a80; border-color: #ff8a80; }
 .ws-check-move .ws-btn-tiny { padding: 0 5px; font-size: 9px; }
@@ -431,7 +428,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-delete-all { color: var(--muted); }
 .ws-delete-all:hover { color: #e08a77; }
 .ws-delete-all-confirm { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text); }
-.ws-delete-all-confirm .ws-btn-danger { padding: 2px 10px; font-size: 12px; }
 .ws-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .ws-stage-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .ws-stage-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 8px; border: 1px solid var(--border-strong); border-radius: 0; background: #2a2521; color: inherit; font: inherit; cursor: pointer; text-align: left; }
@@ -546,7 +542,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-menu-item:hover:not(:disabled) > .hl-ico, .ws-menu-item.danger > .hl-ico { color: inherit; }
 .ws-menu-item .grow { margin-left: auto; }
 /* A menu lifted out of a scrolling list (`Menu lift`): `floating` places it with fixed coordinates, above everything. */
-.ws-menu.ws-menu-lifted { right: auto; margin-top: 0; z-index: 1000; max-width: calc(100vw - 16px); overflow-y: auto; }
+.ws-menu.ws-menu-lifted { right: auto; margin-top: 0; z-index: var(--layer-popover); max-width: calc(100vw - 16px); overflow-y: auto; }
 .ws-menu-item:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
 .ws-menu-item:disabled { opacity: .4; cursor: default; }
 .ws-menu-item.danger { color: var(--error); }
@@ -565,7 +561,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-stage-tag.ws-lead-tag { color: var(--lead-workspace-master-text); border-color: color-mix(in srgb, var(--lead-workspace-master) 65%, transparent); background: color-mix(in srgb, var(--lead-workspace-master) 14%, transparent); }
 .ws-stage-tag.ws-lead-tag.master { color: var(--lead-master-text); border-color: color-mix(in srgb, var(--lead-master) 65%, transparent); background: color-mix(in srgb, var(--lead-master) 14%, transparent); }
 .ws-clear-confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 6px; border: 1px solid var(--error); background: #181113; }
-.ws-clear-confirm .ws-btn-danger { padding: 2px 10px; font-size: 12px; }
 
 /* chat */
 .ws-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; padding: 2px 6px; gap: 4px; }
@@ -952,10 +947,6 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-doc-body { flex: 1; display: flex; flex-direction: column; min-height: 0; transition: opacity .2s; }
 .ws-doc-body.dim { opacity: .5; }
 /* The summary as a document, and the pictures Markdown can draw: saved images and Mermaid diagrams */
-.ws-seg { display: inline-flex; }
-.ws-seg button { padding: 2px 10px; border: 1px solid var(--border-strong); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.ws-seg button + button { border-left: 0; }
-.ws-seg button[aria-pressed="true"] { color: var(--bg); background: var(--primary); border-color: var(--primary); font-weight: 600; }
 .ws-doc-rendered { display: block; overflow-y: auto; padding: 4px 16px 28px; }
 .md-doc { max-width: 940px; font-size: 14px; line-height: 1.55; }
 .md-doc .md-h3 { font-size: 24px; margin: 4px 0 14px; padding-bottom: 6px; border-bottom: 1px solid var(--border-strong); }
@@ -1033,15 +1024,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .ws-tree-badge.stale { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); font-family: inherit; font-weight: 600; }
 .ws-tree-badge.failed { color: var(--diff-del); border-color: color-mix(in srgb, var(--error) 55%, transparent); background: color-mix(in srgb, var(--error) 10%, transparent); }
 .ws-tree-spin { margin-left: auto; }
-.ws-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 0; overflow: hidden; }
-.ws-seg button { padding: 2px 9px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.ws-seg button + button { border-left: 1px solid var(--border-strong); }
-.ws-seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--primary) 20%, transparent); color: var(--text); }
 /* Segmented control that fills a narrow rail without clipping its longer option */
-.ws-seg-fill { display: flex; width: 100%; }
-.ws-seg-fill button { flex: 1 1 0; min-width: 0; padding: 3px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-seg-fill button:first-child { flex: 0 0 auto; }
-.ws-seg-fill button + button { flex: 1 1 auto; }
 
 /* Markdown editor */
 .ws-md-editor { flex: 1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
@@ -1109,7 +1092,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 /* GitHub section: the PBI's worktrees with one-click commit, push and pull */
 .ws-git-message { width: 100%; box-sizing: border-box; resize: vertical; padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 0; background: var(--surface-panel); color: var(--text); font: inherit; font-size: 12.5px; }
 .ws-git-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.ws-git-actions .ws-btn-send, .ws-git-actions .ws-btn-small { padding: 3px 9px; font-size: 12px; }
+.ws-git-actions .ws-btn-small { padding: 3px 9px; font-size: 12px; }
 .ws-git-notice { font-size: 12px; color: var(--ok); }
 @media (max-width: 1100px) { .ws-files-pane { min-height: 75dvh; } .ws-files-pane.with-tree { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); } .ws-tree { max-height: 30dvh; border-right: 0; border-bottom: 1px solid var(--border); } }
 
@@ -1384,9 +1367,6 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
 /* The kind segment, with the ✕ at the far end: the form's own line (without a segment the ✕ sits beside the field). */
 .hz-add-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .hz-add-head .hz-add-kinds { flex: none; }
-.hz-add .hz-add-kinds button { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; font-size: 11px; }
-.hz-add .hz-add-kinds button[aria-checked="true"] { color: var(--text); background: color-mix(in srgb, var(--primary) 20%, transparent); }
-.hz-add .hz-add-kinds button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent); }
 /* The field and its action share a line while the field still has room to type in (150px); under that the field takes
    its own line and the actions fold under it, right-aligned. */
 .hz-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }

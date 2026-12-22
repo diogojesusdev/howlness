@@ -1,4 +1,5 @@
 <script lang="ts">
+import { confirmAction } from '../ui/confirm.svelte';
 import type { UncommittedFile } from '@howlness/protocol';
 import { api } from '../api';
 import { highlightDiff, MARK_WORD, parsePatch } from '../fileDiff';
@@ -43,10 +44,7 @@ let diffs = $state<Record<string, Loaded>>({});
 let failed = $state<Record<string, string>>({});
 let folded = $state(false);
 let showAll = $state<Record<string, boolean>>({});
-/** The discard confirmation on screen: one file, or the whole checkout. Nothing goes until its danger button is pressed. */
-let confirm = $state<{ kind: 'file'; file: UncommittedFile } | { kind: 'all' } | null>(null);
 let discarding = $state(false);
-let confirmEl = $state<HTMLElement | null>(null);
 
 const base = $derived(`/api/scopes/${encodeURIComponent(scopeId)}/git`);
 const key = $derived(`${scopeId}|${checkout}`);
@@ -122,18 +120,16 @@ const split = (path: string) => {
 };
 const anyOpen = $derived((files ?? []).some((file) => open[file.path]));
 
-/** Cancel has focus when the confirmation opens, so Enter never discards by accident. */
-$effect(() => {
-  if (confirm) confirmEl?.querySelector<HTMLElement>('[data-cancel]')?.focus();
-});
-
-async function discard(): Promise<void> {
-  const target = confirm;
-  if (!target || discarding) return;
+/** Throws away one file's changes, or the whole checkout's: asks first, because nothing brings them back. */
+async function discard(file: UncommittedFile | null): Promise<void> {
+  if (discarding || !files) return;
+  const where = name || 'this checkout';
+  if (!(await confirmAction(file
+    ? { title: 'Discard the changes in this file?', body: `The uncommitted changes in ${file.path} are lost for good.`, action: 'Discard changes', icon: 'undo', tone: 'danger' }
+    : { title: 'Discard all uncommitted changes?', body: `${files.length} ${files.length === 1 ? 'file' : 'files'} in ${where} (+${totals.added} −${totals.removed}). They are lost for good.`, action: 'Discard all', icon: 'undo', tone: 'danger' }))) return;
   discarding = true;
   try {
-    await api.post(`${base}/discard`, target.kind === 'file' ? { checkout, path: target.file.path } : { checkout });
-    confirm = null;
+    await api.post(`${base}/discard`, file ? { checkout, path: file.path } : { checkout });
     open = {};
     diffs = {};
     failed = {};
@@ -168,7 +164,7 @@ async function openInFiles(path: string) {
       {#if !folded}
         <button type="button" class="ucs-link" onclick={() => setAll(!anyOpen)}>{anyOpen ? 'Collapse all' : 'Expand all'}</button>
         <!-- Destructive and set apart from the fold link, quiet at rest: it asks before anything is lost. -->
-        <Button size="sm" variant="ghost" quiet icon="undo" title="Throw away every uncommitted change of this checkout" onclick={() => (confirm = { kind: 'all' })}>Discard all</Button>
+        <Button size="sm" quiet icon="undo" title="Throw away every uncommitted change of this checkout" busy={discarding} onclick={() => void discard(null)}>Discard all</Button>
       {/if}
     </header>
     {#if !folded}
@@ -190,7 +186,7 @@ async function openInFiles(path: string) {
             <IconButton icon="files" size="sm" label={file.status === 'D' ? 'This file is deleted' : 'Open this file in the Files tab'}
               disabled={file.status === 'D'} onclick={() => void openInFiles(file.path)} />
             <IconButton icon="undo" size="sm" label={`Discard changes in ${file.path}`}
-              title="Throw away the uncommitted changes of this file" onclick={() => (confirm = { kind: 'file', file })} />
+              title="Throw away the uncommitted changes of this file" disabled={discarding} onclick={() => void discard(file)} />
             </div>
             {#if open[file.path]}
               {@const loaded = diffs[file.path]}
@@ -225,38 +221,6 @@ async function openInFiles(path: string) {
       </ul>
     {/if}
   </section>
-{/if}
-
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape' && confirm && !discarding) confirm = null; }} />
-
-{#if confirm}
-  <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !discarding) confirm = null; }}>
-    <div class="hl-modal ucs-confirm" role="alertdialog" aria-modal="true" tabindex="-1" bind:this={confirmEl}
-      aria-label={confirm.kind === 'file' ? 'Discard the changes in this file' : 'Discard all uncommitted changes'}>
-      <header class="hl-modal-head">
-        <span><Icon name="undo" size={14} /> {confirm.kind === 'file' ? 'Discard the changes in this file?' : 'Discard all uncommitted changes?'}</span>
-        <IconButton icon="x" label="Cancel" disabled={discarding} onclick={() => (confirm = null)} />
-      </header>
-      <div class="hl-modal-body">
-        {#if confirm.kind === 'file'}
-          <p class="ucs-confirm-text small">
-            Discard the uncommitted changes in <code>{confirm.file.path}</code>? They are lost for good.
-          </p>
-        {:else if files}
-          <p class="ucs-confirm-text small">
-            Discard the uncommitted changes in <strong>{name || 'this checkout'}</strong>: {files.length} {files.length === 1 ? 'file' : 'files'}
-            (<span class="ucs-plus">+{totals.added}</span> <span class="ucs-minus">−{totals.removed}</span>). They are lost for good.
-          </p>
-        {/if}
-        <div class="ucs-confirm-foot">
-          <Button data-cancel disabled={discarding} onclick={() => (confirm = null)}>Cancel</Button>
-          <Button variant="danger" icon="undo" busy={discarding} disabled={discarding} onclick={() => void discard()}>
-            {confirm.kind === 'file' ? 'Discard changes' : 'Discard all'}
-          </Button>
-        </div>
-      </div>
-    </div>
-  </div>
 {/if}
 
 <style>
@@ -298,8 +262,4 @@ async function openInFiles(path: string) {
   .ucs-line.hl-diff-del .ucs-sign { color: var(--error); }
   .ucs-line.hl-diff-add, .ucs-line.hl-diff-del { color: var(--text); }
   .ucs-text { white-space: pre; }
-  .ucs-confirm { width: min(480px, 92vw); }
-  .ucs-confirm-text { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
-  .ucs-confirm-text code { font: inherit; font-family: var(--mono); color: var(--accent); }
-  .ucs-confirm-foot { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

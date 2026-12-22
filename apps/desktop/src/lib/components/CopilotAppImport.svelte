@@ -1,12 +1,13 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
+import EmptyState from '../ui/EmptyState.svelte';
+import Dialog from '../ui/Dialog.svelte';
 import Button from '../ui/Button.svelte';
-import IconButton from '../ui/IconButton.svelte';
 import { onMount } from 'svelte';
 import type { CopilotAppFolder, CopilotAppImportResult, CopilotAppSessions, CopilotAppStatus } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
-import Spinner from './Spinner.svelte';
 
 /**
  * "Import from Copilot": offered only when the GitHub Copilot desktop app is on this machine. This component draws the
@@ -85,35 +86,27 @@ async function run(): Promise<void> {
 
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape' && open) close(); }} />
-
 {#if open}
-  <!-- This modal is rendered inside the rail's Workspaces header, whose own click collapses the panel. Every click in the
-       modal must stop here, or picking a folder collapses the rail and unmounts the modal with it. -->
-  <div class="hl-modal-backdrop" role="presentation" onclick={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) close(); }}>
-    <div class="hl-modal cai-dialog" role="dialog" aria-modal="true" aria-label="Import sessions from Copilot">
-      <header class="hl-modal-head">
-        <span><Icon name="arrow-down" size={14} /> Import from Copilot</span>
-        <IconButton icon="x" size="md" label="Close" disabled={importing} onclick={close} class="cai-close" />
-      </header>
-      <div class="hl-modal-body">
+  <!-- Rendered inside the rail's Workspaces header, whose own click collapses the panel: Dialog stops every click made in
+       it, or picking a folder would collapse the rail and unmount the dialog with it. -->
+  <Dialog title="Import from Copilot" label="Import sessions from Copilot" icon="copilot" width={620} locked={importing} onclose={close}>
         <p class="ws-faint small">Pick the folders to copy. Every session in a picked folder is copied into howlness and continues on its own; the Copilot app keeps the originals unchanged.</p>
         {#if loading}
-          <p class="ws-faint small"><Spinner size={11} /> Reading the Copilot app…</p>
+          <Loading what="the Copilot app's sessions" />
         {:else if folders.length === 0 && !error}
-          <p class="ws-faint small">No sessions found in the Copilot app.</p>
+          <EmptyState line>No sessions found in the Copilot app.</EmptyState>
         {/if}
         {#if error}<div class="banner banner-error small">{error}</div>{/if}
         <div class="cai-list">
           {#each folders as folder (folder.path)}
             {@const free = selectable(folder).length}
-            <label class="cai-folder" class:done={free === 0} title={folder.path}>
+            <label class="cai-folder" class:done={free === 0} data-tip={folder.path}>
               <input type="checkbox" checked={!!picked[folder.path] && free > 0} disabled={free === 0 || importing}
                 onchange={(event) => toggleFolder(folder, event.currentTarget.checked)} />
               <Icon name="folder" size={13} />
               <strong>{folder.label}</strong>
               <span class="ws-faint small cai-path">{folder.path}</span>
-              {#if !folder.exists}<span class="cai-tag" title="This folder is not on disk any more">missing</span>{/if}
+              {#if !folder.exists}<span class="cai-tag" data-tip="This folder is not on disk any more">missing</span>{/if}
               <span class="ws-faint small cai-count">{free === 0 ? 'already imported' : `${free} session${free === 1 ? '' : 's'}`}</span>
             </label>
           {/each}
@@ -123,27 +116,22 @@ async function run(): Promise<void> {
             {#each failures as failure}<div>{failure.title}: {failure.message}</div>{/each}
           </div>
         {/if}
-        <div class="cai-foot">
-          <Button variant="send" class={` ${importing ? 'is-busy' : ''}`} disabled={importing || chosen.length === 0} onclick={() => void run()}>
-            {#if importing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={14} />{/if}
-            {importing ? 'Importing…' : chosenFolders.length > 0 ? `Import ${chosenFolders.length} folder${chosenFolders.length === 1 ? '' : 's'} (${chosen.length} sessions)` : 'Import'}
-          </Button>
-        </div>
-      </div>
-    </div>
-  </div>
+    {#snippet footer()}
+      <Button disabled={importing} onclick={close}>Cancel</Button>
+      <Button variant="primary" icon="download" busy={importing} disabled={importing || chosen.length === 0} onclick={() => void run()}>
+        {importing ? 'Importing…' : chosenFolders.length > 0 ? `Import ${chosenFolders.length} folder${chosenFolders.length === 1 ? '' : 's'} (${chosen.length} sessions)` : 'Import'}
+      </Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
-  .cai-dialog { width: min(620px, 94vw); }
-  :global(.cai-close) { margin-left: auto; flex: none; }
-  .cai-list { max-height: 52vh; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
-  .cai-folder { display: flex; align-items: center; gap: 7px; padding: 7px 10px; min-width: 0; cursor: pointer; border: 1px solid var(--border); border-radius: 8px; }
+  .cai-list { display: flex; flex-direction: column; gap: 6px; }
+  .cai-folder { display: flex; align-items: center; gap: 7px; padding: 7px 10px; min-width: 0; cursor: pointer; border: 1px solid var(--border); }
   .cai-folder:hover:not(.done) { border-color: var(--primary); }
   .cai-folder.done { opacity: .55; cursor: default; }
   .cai-folder strong { white-space: nowrap; }
   .cai-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .cai-count { white-space: nowrap; }
-  .cai-tag { font-size: 10.5px; color: var(--warn); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; }
-  .cai-foot { display: flex; justify-content: flex-end; gap: 8px; }
+  .cai-tag { font-size: 10.5px; color: var(--warn); border: 1px solid currentColor; padding: 0 4px; }
 </style>

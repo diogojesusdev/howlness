@@ -7,7 +7,6 @@
  */
 export const screens = {
   reviews: () => import('./components/ReviewsPage.svelte'),
-  configure: () => import('./components/ConfigurePage.svelte'),
   settings: () => import('./components/SettingsPage.svelte'),
   source: () => import('./components/SourceControl.svelte'),
   retro: () => import('./openspec/OpenSpecRetro.svelte'),
@@ -17,7 +16,7 @@ export const screens = {
   notes: () => import('./components/Notes.svelte'),
   memory: () => import('./components/Memory.svelte'),
   userMemory: () => import('./components/UserMemory.svelte'),
-  capabilities: () => import('./components/ScopeCapabilities.svelte'),
+  workspaceSettings: () => import('./components/WorkspaceSettings.svelte'),
   artifacts: () => import('./components/Artifacts.svelte'),
 };
 

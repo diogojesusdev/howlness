@@ -1,4 +1,7 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
+import Switch from '../ui/Switch.svelte';
 import type { GlossaryEntry, UserMemoryLimits, UserMemoryState, UserNote, UserNoteKind } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
@@ -17,7 +20,6 @@ import {
 import { filterGlossary, filterNotes } from '../memoryFind';
 import Icon from './Icon.svelte';
 import MemoryFind from './MemoryFind.svelte';
-import Spinner from './Spinner.svelte';
 
 /**
  * Settings > You: what every agent knows about the user, in every folder. The glossary is a table of terms the user
@@ -39,7 +41,6 @@ const NEW_MS = 3 * 24 * 3600 * 1000;
 let memory = $state<UserMemoryState | null>(null);
 let error = $state<string | null>(null);
 let busy = $state(false);
-let confirmClear = $state(false);
 /** What the find field holds, and the page it filters: Ctrl+F opens it only while this tab is on screen. */
 let query = $state('');
 let pageRoot = $state<HTMLElement>();
@@ -171,8 +172,8 @@ async function commitLimit(key: keyof UserMemoryLimits): Promise<void> {
 const resetLimits = () => saveSetting(Object.fromEntries(Object.keys(memory?.defaults ?? {}).map((key) => [key, null])));
 
 async function clearAll(): Promise<void> {
+  if (!(await confirmAction({ title: 'Delete everything remembered about you?', body: 'Every note and glossary term is removed for good. Sessions stop seeing them at their next start.', action: 'Delete all', tone: 'danger' }))) return;
   await act(() => clearUserMemory());
-  confirmClear = false;
 }
 </script>
 
@@ -182,7 +183,7 @@ async function clearAll(): Promise<void> {
       <MemoryFind bind:query shown={foundNotes.length + foundTerms.length} total={total} root={pageRoot} label="Find a note or a glossary term" placeholder="Find a note or a glossary term" />
     </div>
   {/if}
-  <Card as="section" aria-label="What agents know about you" icon="sparkles" title="What agents know about you">
+  <Card as="section" aria-label="What agents know about you" icon="memory" title="What agents know about you">
     {#snippet actions()}
       {#if memory}
         <Chip tone={budget >= 90 ? 'warn' : ''} title="Characters of notes and glossary the next session is shown, of the most it may be shown">
@@ -190,12 +191,7 @@ async function clearAll(): Promise<void> {
         </Chip>
       {/if}
       {#if total > 0}
-        {#if confirmClear}
-          <Button size="sm" onclick={() => (confirmClear = false)}>Keep</Button>
-          <Button size="sm" variant="danger" icon="trash" disabled={busy} onclick={() => void clearAll()}>Delete all {total}</Button>
-        {:else}
-          <Button size="sm" variant="danger" icon="trash" disabled={busy} title="Delete every note and glossary term" onclick={() => (confirmClear = true)}>Clear all</Button>
-        {/if}
+        <Button size="sm" variant="danger" quiet icon="trash" disabled={busy} title="Delete every note and glossary term" onclick={() => void clearAll()}>Delete all</Button>
       {/if}
     {/snippet}
     <p class="ws-faint small you-intro">
@@ -205,13 +201,12 @@ async function clearAll(): Promise<void> {
     </p>
     {#if error}<div class="you-error small" role="alert">{error}</div>{/if}
     {#if !memory}
-      <p class="ws-faint small you-loading"><Spinner size={12} /> opening your memory…</p>
+      <Loading what="your memory" />
     {:else}
-      <label class="you-switch small">
-        <input type="checkbox" checked={memory.agentWrites} disabled={busy} onchange={(event) => void saveSetting({ agentWrites: event.currentTarget.checked })} />
-        Let agents add and rewrite entries
-        <span class="ws-faint">{memory.agentWrites ? 'They save what you tell them, as you work.' : 'Off: they only read it. You can still edit everything here.'}</span>
-      </label>
+      <div class="you-switch">
+        <Switch checked={memory.agentWrites} label="Let agents add and rewrite entries" text="Let agents add and rewrite entries" disabled={busy} onchange={(next) => void saveSetting({ agentWrites: next })} />
+        <span class="ws-faint small">{memory.agentWrites ? 'They save what you tell them, as you work.' : 'Off: they only read it. You can still edit everything here.'}</span>
+      </div>
     {/if}
   </Card>
 

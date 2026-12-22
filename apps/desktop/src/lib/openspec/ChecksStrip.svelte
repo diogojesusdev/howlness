@@ -1,4 +1,5 @@
 <script lang="ts">
+import { confirmAction } from '../ui/confirm.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Icon from '../components/Icon.svelte';
@@ -32,8 +33,8 @@ let report = $state<ChecksReport | null>(null);
 let error = $state<string | null>(null);
 let ticked = $state<Record<string, boolean>>({});
 let running = $state(false);
-/** The check being cancelled: asked first, then deleting its sessions. */
-let cancel = $state<{ name: string; busy: boolean } | null>(null);
+/** The check being cancelled, while its session is deleted. */
+let cancelling = $state<string | null>(null);
 /** The check whose result the reader shows, by name: what it wrote (a review file) or its session's answer. */
 let reading = $state<string | null>(null);
 const readingCheck = $derived(report?.checks.find((check) => check.name === reading) ?? null);
@@ -78,7 +79,6 @@ const due = (check: CheckState) => check.enabled && !check.running && (check.run
 $effect(() => {
   void changeId;
   ticked = {};
-  cancel = null;
 });
 
 const picked = $derived(report ? report.checks.filter((check) => ticked[check.name] && check.enabled && !check.running).map((check) => check.name) : []);
@@ -129,15 +129,16 @@ function toggle(check: CheckState) {
 }
 
 async function cancelCheck(check: CheckState) {
-  if (!check.running) return;
-  cancel = { name: check.name, busy: true };
+  const running = check.running;
+  if (!running || !(await confirmAction({ title: `Cancel ${check.name}?`, body: 'It stops now and its session is deleted.', action: 'Cancel the check', cancel: 'Keep running', icon: 'square', tone: 'danger' }))) return;
+  cancelling = check.name;
   try {
-    await store.deleteSessions([check.running.sessionId]);
+    await store.deleteSessions([running.sessionId]);
     await load(detail.id);
   } catch (failure) {
     store.toast('error', `Could not cancel ${check.name}: ${failure instanceof Error ? failure.message : String(failure)}`);
   } finally {
-    cancel = null;
+    cancelling = null;
   }
 }
 
@@ -220,20 +221,9 @@ async function run() {
                 onclick={() => (reading = check.name)} />
             {/if}
             {#if check.running}
-              {#if cancel?.name === check.name}
-                <span class="ws-check-cancel" role="group" aria-label={`Cancel ${check.name}`}>
-                  {#if cancel.busy}
-                    <span class="ws-faint small">Deleting…</span>
-                  {:else}
-                    <Button variant="danger" size="sm" title={`Stops ${check.name} and deletes its session`} onclick={() => void cancelCheck(check)}>Cancel and delete</Button>
-                    <Button size="sm" onclick={() => (cancel = null)}>Keep</Button>
-                  {/if}
-                </span>
-              {:else}
-                <IconButton quiet icon="x" size="sm" class="ws-check-cancel-btn"
-                  label={`Cancel ${check.name}`} title={`Cancel ${check.name}: stop it and delete its session`}
-                  onclick={() => (cancel = { name: check.name, busy: false })} />
-              {/if}
+              <IconButton quiet icon="square" size="sm" class="ws-check-cancel-btn" busy={cancelling === check.name}
+                label={`Cancel ${check.name}`} title={`Cancel ${check.name}: stop it and delete its session`}
+                onclick={() => void cancelCheck(check)} />
             {/if}
             {#if report.checks.length > 1}
               <span class="ws-check-move" role="group" aria-label={`Order of ${check.name}`}>

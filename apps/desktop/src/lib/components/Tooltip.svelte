@@ -57,7 +57,14 @@ function tipOf(start: EventTarget | null): HTMLElement | null {
 
 /** The label a tip on `el` would show: the `title` it has not had lifted yet, or its own `data-tip` / `data-label`. */
 function labelOf(el: HTMLElement): string {
-  return el.getAttribute('title') || el.dataset.tip || el.dataset.label || '';
+  return el.getAttribute('title') || el.dataset.tip || tabTip(el);
+}
+
+/** A workspace view tab: its name where only its icon fits, else what it is for. */
+function tabTip(el: HTMLElement): string {
+  if (!el.dataset.label) return '';
+  const name = el.querySelector<HTMLElement>('.hz-tab-name');
+  return name && name.offsetWidth > 0 ? el.getAttribute('aria-description') ?? '' : el.dataset.label;
 }
 
 /** The element a tip is on, and every ancestor of it that carries the same label: a re-render can put it back on any. */
@@ -199,7 +206,7 @@ function place(el: HTMLElement): void {
 function adopt(el: HTMLElement): void {
   current = el;
   const title = el.getAttribute('title');
-  words = title || el.dataset.tip || el.dataset.label || '';
+  words = title || el.dataset.tip || tabTip(el);
   if (title) {
     reportLift(el, title);
     lifted = { el, title };
@@ -290,7 +297,7 @@ onMount(() => {
 
 <style>
   :global(.hl-tooltip) {
-    position: fixed; z-index: 1000; max-width: min(340px, calc(100vw - 16px)); padding: 3px 8px;
+    position: fixed; z-index: var(--layer-tip); max-width: min(340px, calc(100vw - 16px)); padding: 3px 8px;
     font-size: 11.5px; line-height: 1.4; color: var(--text); white-space: pre-line; overflow-wrap: anywhere;
     background: var(--surface-solid); border: 1px solid var(--border-strong); box-shadow: var(--shadow);
     pointer-events: none;

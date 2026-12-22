@@ -1,4 +1,5 @@
 <script lang="ts">
+import { confirmAction } from '../ui/confirm.svelte';
 import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ResourceKind } from '@howlness/protocol';
@@ -37,7 +38,7 @@ let {
 let busy = $state(false);
 
 async function setAll(disabled: boolean): Promise<void> {
-  if (!disabled && confirmEnable && !window.confirm(confirmEnable)) return;
+  if (!disabled && confirmEnable && !(await confirmAction({ title: `Switch on every ${label} item?`, body: confirmEnable, action: 'Switch all on', icon: 'power' }))) return;
   busy = true;
   try {
     const n = onSetAll ? await onSetAll(disabled) : (await store.toggleResources({ kind, all: true, origin, disabled }))?.changed.length ?? null;
@@ -51,8 +52,6 @@ async function setAll(disabled: boolean): Promise<void> {
 </script>
 
 <div class="group-bar">
-  <span class="group-name">{label}</span>
-  <Chip variant="count">{total}</Chip>
   {#if off > 0}<Chip tone="warn" title="Switched off, still listed">{off} off</Chip>{/if}
   {#if note}<span class="ws-faint small group-note" title={note}>{note}</span>{/if}
   {#if locked}
@@ -60,10 +59,10 @@ async function setAll(disabled: boolean): Promise<void> {
   {:else if total > 0 && !filtered}
     <span class="group-actions">
       <Button size="sm" disabled={busy || off === 0} onclick={() => setAll(false)} title={`Switch every ${label} item on`}>
-        {#if busy}<Spinner size={11} />{:else}<Icon name="check" size={11} />{/if} Enable all
+        {#if busy}<Spinner size={11} />{:else}<Icon name="power" size={11} />{/if} Switch all on
       </Button>
       <Button size="sm" disabled={busy || off === total} onclick={() => setAll(true)} title={`Switch every ${label} item off`}>
-        {#if busy}<Spinner size={11} />{:else}<Icon name="circle-slash" size={11} />{/if} Disable all
+        {#if busy}<Spinner size={11} />{:else}<Icon name="circle-slash" size={11} />{/if} Switch all off
       </Button>
     </span>
   {/if}
@@ -71,7 +70,6 @@ async function setAll(disabled: boolean): Promise<void> {
 
 <style>
   .group-bar { display: flex; gap: 6px; align-items: center; min-width: 0; }
-  .group-name { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--accent); white-space: nowrap; }
   .group-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .group-lock { margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
   .group-actions { margin-left: auto; display: inline-flex; gap: 6px; }

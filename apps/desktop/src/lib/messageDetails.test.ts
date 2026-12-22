@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
-import { APPROVAL_LABELS, contextText, detailRows, NOT_REPORTED } from './messageDetails';
+import { APPROVAL_LABELS } from './permissions';
+import { contextText, detailRows, NOT_REPORTED } from './messageDetails';
 
 /** A reply whose request settings and usage the panel describes. */
 type Reply = Extract<TimelineItem, { kind: 'assistant' }>;

@@ -25,16 +25,16 @@ import RunDialog from './RunDialog.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import Spinner from './Spinner.svelte';
 import Lazy from './Lazy.svelte';
-import WorkspaceSecrets from './WorkspaceSecrets.svelte';
 import BranchPicker from './BranchPicker.svelte';
 import ChangePicker from './ChangePicker.svelte';
 import { newChange } from '../openspec/newChange.svelte';
-import WorkspaceStageSettings from '../openspec/WorkspaceStageSettings.svelte';
 import { screens } from '../screens';
 import { changeGitPath, scopeGitPath, sourceChangeId, sourceColumns, sourceWarnings } from '../sourceControl';
 import { changeJiraLink } from '../openspec/changeLinks';
 import { terminals } from '../terminals.svelte';
-import { overflowView, readTabsExpanded, writeTabsExpanded, type OverflowTab } from '../tabOverflow';
+import { overflowView, type OverflowTab } from '../tabOverflow';
+import MenuButton from '../ui/MenuButton.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
 import { scopeRepoWeb } from '../scopeRepo';
 import type { IconName } from '../icons';
 
@@ -346,19 +346,11 @@ $effect(() => {
   if ((tab === 'capabilities' || tab === 'settings') && scope?.internal) store.scopeView = 'sessions';
   // Capabilities moved into Workspace settings; the old tab name (a canvas link, a saved view) lands there.
   if (tab === 'capabilities' && scope && !scope.internal) {
-    store.scopeSettingsSub = 'capabilities';
+    store.scopeSettingsSub = 'skills';
     store.scopeView = 'settings';
   }
 });
 /** How many capabilities this workspace switched for itself: the Capabilities tab's badge. */
-/** The subtab Workspace settings shows: a workspace without OpenSpec has only Capabilities. */
-/**
- * The settings section on screen. A folder without OpenSpec has no stages section, so it never lands on one; Secrets is
- * a section of every workspace, OpenSpec root or not.
- */
-const settingsSub = $derived(
-  scope?.openspec ? store.scopeSettingsSub : store.scopeSettingsSub === 'secrets' ? 'secrets' : 'capabilities',
-);
 const capabilityBadge = $derived(scope ? store.app?.capabilityOverrides?.[scope.id] ?? 0 : 0);
 
 // An OpenSpec update (the folder's skills are older than the CLI) is shown as a badge on the Workspace settings tab, where the
@@ -373,13 +365,9 @@ $effect(() => {
   return () => { live = false; };
 });
 
-// The tabs on the right sit behind a "more" button; the open/closed choice is remembered.
-let tabsExpanded = $state(readTabsExpanded());
-function setTabsExpanded(next: boolean) {
-  tabsExpanded = next;
-  writeTabsExpanded(next);
-}
+type View = typeof store.scopeView;
 interface ExtraTab extends OverflowTab {
+  id: View;
   label: string;
   icon: IconName;
   description?: string;
@@ -389,9 +377,9 @@ const count = (n: number, title: string): ExtraTab['badges'] => (n > 0 ? [{ text
 const extraTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [];
   const add = (tab: Omit<ExtraTab, 'badge'>) => list.push({ ...tab, badge: tab.badges.length > 0 });
+  if (scope?.openspec) add({ id: 'validate', label: 'Validate', icon: 'list-checks', description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] });
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
-  add({ id: 'notes', label: 'My Notes', icon: 'square-pen', badges: [] });
-  if (store.terminalAvailable) add({ id: 'terminal', label: 'Terminal', icon: 'terminal', description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') });
+  add({ id: 'notes', label: 'My notes', description: 'Your own notes; sessions only see what you quote', icon: 'square-pen', badges: [] });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
   if (!scope?.internal) {
     add({
@@ -405,7 +393,17 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   }
   return list;
 });
-const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
+const tabsView = $derived(overflowView(extraTabs, tab));
+/** The labelled views, in the order Ctrl+1 to Ctrl+5 pick them (`store.pickMainView`). */
+const mainTabs = $derived<ExtraTab[]>([
+  { id: 'sessions', label: 'Sessions', icon: 'messages', badges: count(needing.length, 'Questions for you').map((badge) => ({ ...badge, tone: 'warn' })) },
+  { id: 'source', label: 'Source control', icon: 'git-branch', description: warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined, badges: [] },
+  scope?.openspec
+    ? { id: 'artifacts', label: 'Change files', icon: 'files', description: 'The open change and what the branch changed, marked against its base', badges: [] }
+    : { id: 'artifacts', label: 'Files', icon: 'files', description: 'Browse and edit the files', badges: [] },
+  { id: 'repoArtifacts', label: 'Artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
+  ...(store.terminalAvailable ? [{ id: 'terminal' as const, label: 'Terminal', icon: 'terminal' as const, description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') }] : []),
+]);
 </script>
 
 <div class="hz-main">
@@ -495,49 +493,35 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     </span>
   </div>
 
-  <!-- Icon-only tabs: the name is the accessible name and shows on hover and focus (data-label). The tabs on the right sit behind an
-       expandable "more" button; the active one always stays visible. -->
+  <!-- The views people use all day are named; the rest are in More, where the one that is open shows as a tab too. A pane
+       too narrow for the names shows the icons, whose names are on hover and focus (data-label). -->
   <nav class="ws-tabs hz-tabs" aria-label="Scope views">
-    <Tab class="hz-tab" selected={tab === 'sessions'} aria-label="Sessions" data-label="Sessions" onclick={() => store.pickScopeView('sessions')}>
-      <Icon name="messages" size={15} />
-      {#if needing.length > 0}<span class="ws-tab-badge warn" title="Questions for you">{needing.length}</span>{/if}
-    </Tab>
-    <Tab class="hz-tab" selected={tab === 'source'} aria-label="Source control" data-label="Source control" aria-description={warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined} onclick={() => store.pickScopeView('source')}>
-      <Icon name="git-branch" size={15} />
-      {#each warnings as warning (warning.icon)}
-        <span class="scm-warning" class:ci={warning.tone === 'err'} data-tip={warning.label} aria-hidden="true">
-          <Icon name={warning.icon} size={11} />
-        </span>
-      {/each}
-    </Tab>
-    <Tab class="hz-tab" selected={tab === 'artifacts'} aria-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} data-label={scope?.openspec ? 'OpenSpec artifacts' : 'Files'} aria-description={scope?.openspec ? 'The open change and what the branch changed, marked against its base' : 'Browse and edit the files'} onclick={() => store.pickScopeView('artifacts')}>
-      <Icon name="files" size={15} />
-    </Tab>
-    <Tab class="hz-tab" selected={tab === 'repoArtifacts'} aria-label="Artifacts" data-label="Artifacts" aria-description="Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo" onclick={() => store.pickScopeView('repoArtifacts')}>
-      <Icon name="artifact" size={15} />
-      {#if artifactCount > 0}<span class="ws-tab-badge" title="Artifacts">{artifactCount}</span>{/if}
-    </Tab>
-    {#if scope?.openspec}
-      <!-- Validate belongs to an OpenSpec workspace and is a fixed tab, right of the workspace Artifacts, not one of the
-           extra tabs behind the more button: it is a workspace tool, not a view only sometimes worth opening. -->
-      <Tab class="hz-tab" selected={tab === 'validate'} aria-label="OpenSpec Validate" data-label="OpenSpec Validate" aria-description="Runs openspec validate and openspec doctor for this workspace" onclick={() => store.pickScopeView('validate')}>
-        <Icon name="list-checks" size={15} />
-      </Tab>
-    {/if}
-    <span class="hz-tabs-more">
-      {#each tabsView.visible as extra (extra.id)}
-        <Tab class="hz-tab" selected={tab === extra.id} aria-label={extra.label} data-label={extra.label} aria-description={extra.description} onclick={() => store.pickScopeView(extra.id as typeof store.scopeView)}>
-          <Icon name={extra.icon} size={15} />
-          {#each extra.badges as badge (badge.title)}
-            <span class={`ws-tab-badge ${badge.tone}`.trim()} title={badge.title}>{badge.text}</span>
+    {#each mainTabs as item, index (item.id)}
+      <Tab class="hz-tab" selected={tab === item.id} aria-label={item.label} data-label={item.label} aria-description={item.description} aria-keyshortcuts={`Control+${index + 1}`} onclick={() => store.pickScopeView(item.id)}>
+        <Icon name={item.icon} size={15} /><span class="hz-tab-name">{item.label}</span>
+        {#if item.id === 'source'}
+          {#each warnings as warning (warning.icon)}
+            <span class="scm-warning" class:ci={warning.tone === 'err'} data-tip={warning.label} aria-hidden="true"><Icon name={warning.icon} size={11} /></span>
           {/each}
-        </Tab>
-      {/each}
-      <IconButton quiet class="hz-more" icon={tabsExpanded ? 'chevron-right' : 'more'} expanded={tabsExpanded}
-        label={tabsExpanded ? 'Hide the extra tabs' : tabsView.dot ? 'More tabs (something needs a look)' : 'More tabs'}
-        onclick={() => setTabsExpanded(!tabsExpanded)}>
-        {#if tabsView.dot}<span class="hz-more-dot" aria-hidden="true"></span>{/if}
-      </IconButton>
+        {/if}
+        {#each item.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} data-tip={badge.title}>{badge.text}</span>{/each}
+      </Tab>
+    {/each}
+    {#each tabsView.visible as extra (extra.id)}
+      <Tab class="hz-tab" selected aria-label={extra.label} data-label={extra.label} aria-description={extra.description}>
+        <Icon name={extra.icon} size={15} /><span class="hz-tab-name">{extra.label}</span>
+      </Tab>
+    {/each}
+    <span class="hz-tabs-more">
+      <MenuButton text="More" class="hz-more" label={tabsView.dot ? 'More views (something needs a look)' : 'More views'}>
+        {#each extraTabs as extra (extra.id)}
+          <MenuItem title={extra.description} aria-current={tab === extra.id ? 'page' : undefined} onclick={() => store.pickScopeView(extra.id)}>
+            <Icon name={extra.icon} size={14} />{extra.label}<span class="grow"></span>
+            {#each extra.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} aria-label={badge.title}>{badge.text}</span>{/each}
+          </MenuItem>
+        {/each}
+      </MenuButton>
+      {#if tabsView.dot}<span class="hz-more-dot" aria-hidden="true"></span>{/if}
     </span>
   </nav>
 
@@ -585,33 +569,7 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
     {:else if tab === 'memory'}
       <Lazy load={screens.memory} props={{ scopeId: scope?.id ?? '' }} />
     {:else if tab === 'settings' && !scope?.internal}
-      <div class="hz-settings">
-        {#if scope}
-          <div class="hz-settings-top">
-            <div class="ws-seg hz-settings-nav" role="group" aria-label="Workspace settings sections">
-              <!-- Stages belong to an OpenSpec root; Capabilities and Secrets every workspace has. -->
-              {#if scope.openspec}
-                <button type="button" aria-pressed={settingsSub === 'stages'} onclick={() => (store.scopeSettingsSub = 'stages')}>OpenSpec stages</button>
-              {/if}
-              <button type="button" aria-pressed={settingsSub === 'capabilities'} onclick={() => (store.scopeSettingsSub = 'capabilities')}>Capabilities{#if capabilityBadge > 0} <span class="ws-tab-badge">{capabilityBadge}</span>{/if}</button>
-              <button type="button" aria-pressed={settingsSub === 'secrets'} onclick={() => (store.scopeSettingsSub = 'secrets')}>Secrets</button>
-            </div>
-            {#if scope.openspec}
-              <span class="hz-settings-version">
-                <span class="ws-faint small">OpenSpec version</span>
-                <StoreVersion scopeId={scope.id} align="right" onavailable={(available) => (updateAvailable = available)} />
-              </span>
-            {/if}
-          </div>
-        {/if}
-        {#if scope?.openspec && settingsSub === 'stages'}
-          <div class="hz-settings-body"><WorkspaceStageSettings scopeId={scope.id} /></div>
-        {:else if settingsSub === 'secrets'}
-          <div class="hz-settings-body"><WorkspaceSecrets scopeId={scope?.id ?? ''} /></div>
-        {:else}
-          <Lazy load={screens.capabilities} props={{ scopeId: scope?.id ?? '' }} />
-        {/if}
-      </div>
+      <Lazy load={screens.workspaceSettings} props={{ scopeId: scope?.id ?? '', onavailable: (available: boolean) => (updateAvailable = available) }} />
     {:else}
       <Lazy load={screens.artifacts} props={{ scopeId: scope?.id ?? '', isOpenspec: !!scope?.openspec, change: scope?.openspec ? (current?.id ?? progressView.pick(scope.id)) : null,
         onOpenChange: (id: string) => { if (scope) progressView.choose(scope.id, id); store.scopeView = 'sessions'; } }} />
@@ -648,9 +606,6 @@ const tabsView = $derived(overflowView(extraTabs, tab, tabsExpanded));
   :global(.hz-branch) { max-width: 100%; min-width: 0; }
   .hz-main { height: 100%; }
   /* Workspace settings: a subtab row over the active section. */
-  .hz-settings { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
-  .hz-settings-nav { align-self: flex-start; margin: 12px 16px 0; }
-  .hz-settings-body { padding: 12px 16px; overflow: auto; min-height: 0; }
   .ws-panes { min-height: 0; }
   /* A workspace with no session to open: the app's empty-pane card in the middle of the pane. The pane's one row
      takes the height the chat would, so the card sits in the middle and never at the top. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+import Switch from '../ui/Switch.svelte';
 import type { CustomStage, OpenSpecConfigPatch, OpenSpecConfigPayload, OpenSpecStep, StageInfo, ShippedStageInfo } from '@howlness/protocol';
 import { tick } from 'svelte';
 import Button from '../ui/Button.svelte';
@@ -252,7 +253,7 @@ async function removeCustom(stage: CustomStage): Promise<void> {
                     {#if edited}
                       <Button size="sm" icon="undo" disabled={saving !== null} onclick={() => void resetTemplate(stage)}>Reset to default</Button>
                     {/if}
-                    <Button variant="save" size="sm" disabled={saving !== null || !draft.trim() || draft === (config.templates[stage.name] ?? stage.template)} onclick={() => void saveTemplate(stage)}>
+                    <Button variant="primary" size="sm" disabled={saving !== null || !draft.trim() || draft === (config.templates[stage.name] ?? stage.template)} onclick={() => void saveTemplate(stage)}>
                       {#if saving === `tpl:${stage.name}`}<Spinner size={11} />{:else}<Icon name="save" size={11} />{/if}Save
                     </Button>
                   </div>
@@ -274,13 +275,12 @@ async function removeCustom(stage: CustomStage): Promise<void> {
         </div>
         <p class="ws-faint small">Stages that ship with howlness. They apply to every OpenSpec workspace; turn off any you don't use.</p>
         {#each config.shipped as item (item.name)}
-          <label class="sc-opt-row" data-tip={item.description}>
-            <input type="checkbox" checked={item.enabled} disabled={saving !== null || item.replaced}
-              aria-label={`${item.name} stage`} onchange={(event) => void toggleShipped(item, event.currentTarget.checked)} />
+          <div class="sc-opt-row">
+            <Switch checked={item.enabled} busy={saving === item.name} disabled={saving !== null || item.replaced} label={`${item.name} stage`} title={item.description} onchange={(next) => void toggleShipped(item, next)} />
             <span class="sc-opt-name"><Icon name={stageIconName(item.name) ?? FALLBACK_STAGE_ICON} size={12} /> {item.name}</span>
             {#if item.needs}<span class="ws-faint small">needs {item.needs}</span>{/if}
             {#if item.replaced}<span class="ws-faint small">a custom stage runs instead</span>{/if}
-          </label>
+          </div>
           <p class="ws-faint small sc-opt-desc">{item.description}</p>
         {/each}
       </section>
@@ -319,7 +319,7 @@ async function removeCustom(stage: CustomStage): Promise<void> {
           <span class="sc-field-label">Icon</span>
           <Input aria-label="Stage icon" bind:value={custom.icon} maxlength={8} placeholder="an emoji (optional)" />
           <span class="sc-field-label">Kind</span>
-          <label class="small sc-check"><input type="checkbox" aria-label="Code check" bind:checked={custom.check} /> Code check (Checks strip, goes out of date)</label>
+          <Switch class="sc-check" bind:checked={custom.check} label="Code check" text="Runs in the Checks strip and goes out of date" />
           <span class="sc-field-label">Model tier</span>
           <Select options={[{ value: 'normal', label: 'normal' }, { value: 'strong', label: 'strong' }]} value={custom.tier} onchange={(next) => { custom!.tier = next as 'strong' | 'normal'; }} ariaLabel="Stage tier" />
           <span class="sc-field-label">Preset</span>
@@ -336,7 +336,7 @@ async function removeCustom(stage: CustomStage): Promise<void> {
             <span class="ws-faint small">Saved for every OpenSpec workspace</span>
             <span class="grow"></span>
             <Button disabled={saving !== null} onclick={() => (custom = null)}>Cancel</Button>
-            <Button variant="save" type="submit" disabled={saving !== null || !custom.name.trim() || !custom.task.trim()}>
+            <Button variant="primary" type="submit" disabled={saving !== null || !custom.name.trim() || !custom.task.trim()}>
               {#if saving === 'custom'}<Spinner size={11} />{:else}<Icon name="save" size={11} />{/if}Save stage
             </Button>
           </div>

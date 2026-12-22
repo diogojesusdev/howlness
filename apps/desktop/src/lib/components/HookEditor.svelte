@@ -1,4 +1,6 @@
 <script lang="ts">
+import Switch from '../ui/Switch.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
 import {
   HOOK_ACTIONS,
   HOOK_FILTERS,
@@ -206,7 +208,7 @@ async function switchVersion(action: 'revert' | 'restore'): Promise<void> {
 }
 
 async function remove(): Promise<void> {
-  if (!hook || !window.confirm(`Delete the hook "${hook.name}"? Its file is removed from ${store.hooksDir}.`)) return;
+  if (!hook || !(await confirmAction({ title: `Delete “${hook.name}”?`, body: `Its file is removed from ${store.hooksDir}. This cannot be undone.`, action: 'Delete hook', tone: 'danger' }))) return;
   await store.deleteHook(hook.id);
   onClose();
 }
@@ -258,7 +260,7 @@ async function discuss(): Promise<void> {
       <Textarea bind:value={raw} autosize minRows={14} maxRows={40} spellcheck="false" class="hk-raw" />
     </Field>
     <div class="hk-foot">
-      <Button variant="send" icon="save" busy={busy} onclick={() => void saveRaw()}>Save file</Button>
+      <Button variant="primary" icon="save" busy={busy} onclick={() => void saveRaw()}>Save file</Button>
       <Button onclick={() => (raw = null)}>Back to the form</Button>
     </div>
   {:else}
@@ -439,8 +441,8 @@ async function discuss(): Promise<void> {
         <Select ariaLabel="Scope" value={draft.scope.mode}
           options={[{ value: 'all', label: 'Every workspace' }, { value: 'include', label: 'Only these repos and folders' }, { value: 'exclude', label: 'Every workspace except these' }]}
           onchange={(next) => (draft.scope.mode = next as HookDefinition['scope']['mode'])} />
-        <label class="hk-check"><input type="checkbox" checked={draft.scope.noWorkspace ?? draft.scope.mode !== 'include'}
-          onchange={(event) => (draft.scope.noWorkspace = event.currentTarget.checked)} /> Sessions with no workspace too</label>
+        <Switch checked={draft.scope.noWorkspace ?? draft.scope.mode !== 'include'} label="Sessions with no workspace too" text="Sessions with no workspace too"
+          onchange={(next) => (draft.scope.noWorkspace = next)} />
       </div>
       {#if draft.scope.mode !== 'all'}
         <div class="hk-chips">
@@ -503,8 +505,8 @@ async function discuss(): Promise<void> {
       </div>
     {/if}
     <div class="hk-foot">
-      <Button variant="send" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
-      <label class="hk-check"><input type="checkbox" bind:checked={draft.enabled} /> On</label>
+      <Button variant="primary" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
+      <Switch bind:checked={draft.enabled} label="Hook on" text="On" />
       {#if hook?.edit?.edited}
         <Button icon="undo" disabled={busy} title="Back to the hook howlness ships. Restore my edit brings yours back until you save again." onclick={() => void switchVersion('revert')}>Revert to original</Button>
       {/if}
@@ -513,7 +515,7 @@ async function discuss(): Promise<void> {
       {/if}
       <Button icon="play" busy={trying} disabled={trying || errors.length > 0} title="Run it once on sample values; nothing it decides is applied" onclick={() => void tryIt()}>Try it</Button>
       <span class="grow"></span>
-      {#if hook && !shipped}<Button variant="danger" size="md" icon="trash" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
+      {#if hook && !shipped}<Button variant="danger" quiet icon="trash" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
       <Button disabled={busy} onclick={onClose}>Cancel</Button>
     </div>
   {/if}

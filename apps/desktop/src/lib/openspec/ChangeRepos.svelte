@@ -732,7 +732,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {#if tooMany}<p class="os-repo-unavailable small" role="status">A change can have at most {MAX_CHANGE_REPOS} repos.</p>{/if}
       <div class="os-suggest-actions">
         <Button immediate type="submit" size="sm" variant="primary" disabled={!!busy || !pickedCandidates.length || tooMany} busy={busy === 'add-detected'}>Add selected repos</Button>
-        <Button immediate size="sm" variant="ghost" disabled={!!busy} onclick={dismissSuggestions} title="Hide these suggestions for this change">Not now</Button>
+        <Button immediate size="sm" quiet disabled={!!busy} onclick={dismissSuggestions} title="Hide these suggestions for this change">Not now</Button>
       </div>
     </Card>
   {/if}

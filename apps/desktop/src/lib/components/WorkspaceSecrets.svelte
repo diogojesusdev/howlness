@@ -18,8 +18,7 @@ let { scopeId }: { scopeId: string } = $props();
       or a link. Reveal a value only when you want to read it, and edit one by putting the same name in the fields again.
     </p>
     <p class="ws-faint small">
-      Every session of this workspace can use these. Deleting a secret asks nothing and cannot be undone: to bring one back,
-      enter it again.
+      Every session of this workspace can use these. A deleted secret cannot be brought back: you enter it again.
     </p>
     <SecretsList {scopeId} />
   </Card>

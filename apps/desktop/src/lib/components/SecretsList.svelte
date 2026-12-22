@@ -1,4 +1,6 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Input from '../ui/Input.svelte';
@@ -87,6 +89,12 @@ async function edit(secret: ScopedSecret) {
 }
 
 async function remove(secret: ScopedSecret) {
+  if (!(await confirmAction({
+    title: `Delete ${secret.name}?`,
+    body: `${secret.shared ? 'Every workspace' : 'This workspace'} loses it, and its value cannot be brought back: you would have to enter it again.`,
+    action: 'Delete secret',
+    tone: 'danger',
+  }))) return;
   error = null;
   try {
     await deleteSecret(secret.name, scopeId);
@@ -106,17 +114,17 @@ async function remove(secret: ScopedSecret) {
           <span class="ws-secret-value" class:shown={shown[secret.name] !== undefined} title={shown[secret.name] ?? undefined}>{shown[secret.name] ?? '••••••••'}</span>
           <IconButton icon="eye" label={shown[secret.name] !== undefined ? `Hide the value of ${secret.name}` : `Show the value of ${secret.name}`} pressed={shown[secret.name] !== undefined} onclick={() => void reveal(secret)} />
           <IconButton icon="pencil" label={`Edit ${secret.name}`} onclick={() => void edit(secret)} />
-          <IconButton icon="x" label={`Delete ${secret.name}`} onclick={() => void remove(secret)} />
+          <IconButton icon="trash" label={`Delete ${secret.name}`} onclick={() => void remove(secret)} />
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="ws-faint small">No secrets yet.</p>
+    <EmptyState line>No secrets yet.</EmptyState>
   {/if}
   <form class="ws-secrets-fields" onsubmit={submit} autocomplete="off">
     <Input bind:value={name} placeholder="NAME (e.g. TOKEN)" spellcheck="false" autocomplete="off" aria-label="Secret name" />
     <Input type={editing ? 'text' : 'password'} bind:value={value} placeholder="Value (hidden)" autocomplete="new-password" aria-label="Secret value" />
-    <Button variant="send" type="submit" disabled={busy || !name.trim() || !value}>{busy ? 'Saving…' : editing ? 'Update' : 'Save'}</Button>
+    <Button variant="primary" type="submit" {busy} disabled={busy || !name.trim() || !value}>{busy ? 'Saving…' : editing ? 'Update' : 'Save'}</Button>
   </form>
   {#if saved}
     <div class="ws-faint small">Saved. The agent can now use <code>{`$${saved}`}</code>. Saving the same name again replaces its value.</div>

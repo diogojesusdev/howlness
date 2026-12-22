@@ -8,18 +8,37 @@ import Button from './lib/ui/Button.svelte';
   import EngineLoading from './lib/components/EngineLoading.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import RefHover from './lib/components/RefHover.svelte';
+  import ConfirmHost from './lib/ui/ConfirmHost.svelte';
   import Toasts from './lib/components/Toasts.svelte';
   import Tooltip from './lib/components/Tooltip.svelte';
   import ResourceViewer from './lib/components/ResourceViewer.svelte';
   import NewChangeHost from './lib/openspec/NewChangeHost.svelte';
   import { store } from './lib/store.svelte';
   import { screens } from './lib/screens';
+  import { globalAction, overlays } from './lib/shortcuts.svelte';
+  import { view } from './lib/view.svelte';
+
+  view.apply();
+  function shortcut(event: KeyboardEvent): void {
+    if (event.defaultPrevented) return;
+    const target = event.target as HTMLElement | null;
+    const action = globalAction(event, { typing: !!target?.closest?.('input, textarea, select, [contenteditable="true"], .cm-editor'), shell: !!target?.closest?.('.xterm') });
+    // A dialog keeps the keyboard to itself; only the search box may close itself with its own keys.
+    if (!action || (document.querySelector('[data-hl-dialog]') && !(action.do === 'search' && overlays.search))) return;
+    event.preventDefault();
+    if (action.do === 'search') overlays.search = !overlays.search;
+    else if (action.do === 'shortcuts') overlays.shortcuts = true;
+    else if (action.do === 'calm') view.toggleCalm();
+    else if (action.do === 'view') store.pickMainView(action.index);
+  }
 
   let visitedReviews = $state(false);
   $effect(() => {
     if (store.tab === 'reviews') visitedReviews = true;
   });
 </script>
+
+<svelte:window onkeydown={shortcut} />
 
 <div class="hl-app">
   <!-- One header cell for the grid: the bar and its status chips stack inside it. -->
@@ -68,9 +87,7 @@ import Button from './lib/ui/Button.svelte';
           <Lazy load={screens.reviews} props={{}} />
         </div>
       {/if}
-      {#if store.tab === 'configure'}
-        <Lazy load={screens.configure} props={{}} />
-      {:else if store.tab === 'settings'}
+      {#if store.tab === 'settings'}
         <Lazy load={screens.settings} props={{}} />
       {/if}
     {/if}
@@ -79,6 +96,7 @@ import Button from './lib/ui/Button.svelte';
   <ResourceViewer />
   <!-- The New-change flow's Jira dialog lives here, so the header button and the rail's + menu both use the one copy. -->
   <NewChangeHost />
+  <ConfirmHost />
   <Toasts />
   <Tooltip />
 </div>

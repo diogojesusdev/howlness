@@ -1,4 +1,5 @@
 <script lang="ts">
+import Dialog from '../ui/Dialog.svelte';
 import type { JiraRefInfo } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -99,9 +100,7 @@ async function submit(): Promise<void> {
 }
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape' && !confirming) onClose(); }} />
-
-<div class="hl-modal-backdrop" role="presentation" onclick={(event) => { if (event.target === event.currentTarget && !confirming) onClose(); }}>
+<Dialog title="New change from Jira" icon="ticket" width={620} locked={confirming} bodyClass="ncd-body" onclose={onClose} onsubmit={() => void submit()}>
   <div class="hl-modal os-dialog ncd" role="dialog" aria-modal="true" aria-label="New change from Jira">
     <header class="hl-modal-head">
       <Icon name="ticket" size={14} />
@@ -141,19 +140,15 @@ async function submit(): Promise<void> {
         {/if}
       </div>
 
-      <div class="ncd-actions">
-        <Button type="submit" variant="primary" busy={lookup.status === 'loading' || confirming} disabled={confirming}>
-          {#if ready}Create change{:else if lookup.status === 'error' && lookup.key === key}Try again{:else}Look up PBI{/if}
-        </Button>
-        <Button variant="ghost" disabled={confirming} onclick={onClose}>Cancel</Button>
-      </div>
-    </form>
-  </div>
-</div>
+  {#snippet footer()}
+    <Button disabled={confirming} onclick={onClose}>Cancel</Button>
+    <Button type="submit" variant="primary" busy={lookup.status === 'loading' || confirming} disabled={confirming}>
+      {#if ready}Create change{:else if lookup.status === 'error' && lookup.key === key}Try again{:else}Look up PBI{/if}
+    </Button>
+  {/snippet}
+</Dialog>
 
 <style>
-  .ncd { width: min(620px, 100%); }
-  .ncd-body { min-width: 0; }
   .ncd-intro { margin: 0; color: var(--muted); font-size: 0.75rem; line-height: 1.45; }
   .ncd-result { min-width: 0; }
   .ncd-loading, .ncd-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 0.6875rem; line-height: 1.45; }
@@ -166,5 +161,4 @@ async function submit(): Promise<void> {
   .ncd-ac { display: grid; gap: 4px; min-width: 0; }
   .ncd-ac h4 { margin: 0; color: var(--muted); font-family: var(--mono); font-size: 0.625rem; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
   .ncd-ac-text { margin: 0; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; line-height: 1.5; color: var(--text); }
-  .ncd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 </style>

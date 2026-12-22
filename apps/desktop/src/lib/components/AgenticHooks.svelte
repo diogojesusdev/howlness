@@ -1,4 +1,11 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
+import EmptyState from '../ui/EmptyState.svelte';
+import SearchField from '../ui/SearchField.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
+import Switch from '../ui/Switch.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
 import { onMount, tick } from 'svelte';
 import { hookAction, hookTrigger, type HookInfo, type HookOrigin } from '@howlness/protocol';
 import { store } from '../store.svelte';
@@ -11,11 +18,9 @@ import IconButton from '../ui/IconButton.svelte';
 import Select from '../ui/Select.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Icon from './Icon.svelte';
-import ResourceFilter from './ResourceFilter.svelte';
 import ResourceItem from './ResourceItem.svelte';
 import ResourceTabs from './ResourceTabs.svelte';
 import HookEditor from './HookEditor.svelte';
-import Spinner from './Spinner.svelte';
 
 let { focus = null, onFocusHandled }: { focus?: string | null; onFocusHandled: () => void } = $props();
 
@@ -120,7 +125,7 @@ async function runNow(hook: HookInfo): Promise<void> {
 }
 
 async function remove(hook: HookInfo): Promise<void> {
-  if (!window.confirm(`Delete the hook "${hook.name}"? Its file is removed.`)) return;
+  if (!(await confirmAction({ title: `Delete “${hook.name}”?`, body: 'Its file is removed. This cannot be undone.', action: 'Delete hook', tone: 'danger' }))) return;
   await store.deleteHook(hook.id);
   if (editing === hook.id) editing = null;
 }
@@ -182,12 +187,11 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
 {#snippet hookList()}
   <Card as="section" icon="zap" title="Hooks" aria-label="Agentic hooks">
     {#snippet actions()}
-      <Chip variant="count">{listed.length}</Chip>
       {#if offCount}<span class="ws-tab-badge warn" title={`${offCount} of your hooks switched off`}>{offCount} off</span>{/if}
-      <ResourceFilter bind:value={query} noun="hooks" />
+      <SearchField bind:value={query} noun="hooks" />
       <span class="grow"></span>
-      {#if store.hooksDir}<IconButton icon="open-explorer" label={`Show ${store.hooksDir} in the file explorer`} onclick={() => void store.openHooksFolder()} />{/if}
-      <IconButton icon="rotate-cw" label="Read the hook files again" onclick={() => void store.loadHooks()} />
+      {#if store.hooksDir}<IconButton quiet icon="open-explorer" label={`Show ${store.hooksDir} in the file explorer`} onclick={() => void store.openHooksFolder()} />{/if}
+      <IconButton quiet icon="rotate-cw" label="Refresh the hooks" onclick={() => void store.loadHooks()} />
       <Button variant="primary" icon="plus" onclick={startCreation}>New hook</Button>
     {/snippet}
     <p class="muted small hk-blurb">
@@ -199,14 +203,14 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       active={origin} label="Hook source" onpick={(id) => (origin = id as HookOrigin)} />
 
     {#if !store.hooksLoaded}
-      <div class="muted small hk-loading"><Spinner size={11} /> Reading your hooks…</div>
+      <Loading what="your hooks" />
     {:else if origin === 'builtin'}
       <p class="muted small hk-origin">
         Hooks are experimental and start <strong>off</strong>. Turn one on here or only for a workspace in Workspace settings → Capabilities.
         Open one to read or change it: an edited hook is marked <strong>edited</strong>, and <strong>Revert to original</strong> brings back the shipped one.
       </p>
       {#if shippedGroups.length === 0 && shippedOpenSpec.length === 0}
-        <p class="muted small">No shipped hook matches &ldquo;{query.trim()}&rdquo;.</p>
+        <EmptyState line>No shipped hook matches &ldquo;{query.trim()}&rdquo;.</EmptyState>
       {/if}
       {#each shippedGroups as group (group.id)}
         <div class="hk-group-head">
@@ -233,11 +237,9 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {/if}
     {:else}
       {#if yours.length === 0}
-        <Card variant="empty" icon="zap" title="No hooks of your own yet">
-          <p class="muted small">Choose <strong>New hook</strong> to brainstorm one or build it manually. To edit a shipped hook, open the <strong>Howlness</strong> tab.</p>
-        </Card>
+        <EmptyState icon="zap" title="No hooks of your own yet">Choose <strong>New hook</strong> to brainstorm one or build it manually. To edit a shipped hook, open the <strong>Howlness</strong> tab.</EmptyState>
       {:else if groups.length === 0}
-        <p class="muted small">No hook matches &ldquo;{query.trim()}&rdquo;.</p>
+        <EmptyState line>No hook matches &ldquo;{query.trim()}&rdquo;.</EmptyState>
       {:else}
         {#each groups as group (group.id)}
           <div class="hk-group-head">
@@ -279,13 +281,12 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {#if hook.origin !== 'builtin' && hook.triggers.some((spec) => spec.on === 'schedule')}
         <IconButton icon="play" label={`Run ${hook.name} now`} busy={running === hook.id} disabled={!!running || hook.errors.length > 0} onclick={(event: MouseEvent) => { event.stopPropagation(); void runNow(hook); }} />
       {/if}
-      <Button size="sm" pressed={hook.enabled} disabled={hook.errors.length > 0 && !hook.enabled}
-        title={hook.enabled ? 'Switch it off' : 'Switch it on'}
-        onclick={(event: MouseEvent) => { event.stopPropagation(); void store.setHookEnabled(hook.id, !hook.enabled, hook.origin ?? 'user'); }}>
-        <Icon name={hook.enabled ? 'check' : 'circle-slash'} size={12} /> {hook.enabled ? 'On' : 'Off'}
-      </Button>
+      <Switch checked={hook.enabled} label={hook.name || hook.id} disabled={hook.errors.length > 0 && !hook.enabled} title={hook.enabled ? 'On: it runs' : 'Off: it never runs'}
+        onchange={(next) => void store.setHookEnabled(hook.id, next, hook.origin ?? 'user')} />
       {#if !builtin}
-        <IconButton icon="trash" label={`Delete ${hook.name}`} onclick={(event: MouseEvent) => { event.stopPropagation(); void remove(hook); }} />
+        <MenuButton label={`More for ${hook.name}`}>
+          <MenuItem danger onclick={() => void remove(hook)}><Icon name="trash" size={13} />Delete…</MenuItem>
+        </MenuButton>
       {/if}
     {/snippet}
   </ResourceItem>
@@ -309,7 +310,6 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
   .hk-group-name { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
   .hk-section-head { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--info); }
   .hk-section-name { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
-  .hk-loading { display: inline-flex; align-items: center; gap: 6px; }
   .hk-origin { margin: 6px 0 0; }
   .hk-page :global(.hk-mode) { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
   .hk-page :global(.hk-tag) { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
