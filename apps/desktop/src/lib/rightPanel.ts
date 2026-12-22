@@ -8,7 +8,7 @@
  * so a workspace the user had collapsed does not come back open, while everything else starts from the defaults
  * (open, on the default tab).
  */
-export type PanelTab = 'openspec' | 'graph' | 'artifacts';
+export type PanelTab = 'openspec' | 'graph' | 'changes' | 'artifacts';
 
 /** Which tabs a workspace gives the panel. */
 export interface PanelLayout {
@@ -18,15 +18,15 @@ export interface PanelLayout {
 
 /**
  * The tabs to show, in order: OpenSpec Overview first (an OpenSpec workspace: the same change drawn as a branch per
- * code repo), then the session artifacts. The artifacts tab is always there: it is where a session's work shows up,
- * and a panel that appears only once something was published leaves the user without the one place that would explain
- * it.
+ * code repo), then All changes (every open change and what it waits for), then the session artifacts. The artifacts tab
+ * is always there: it is where a session's work shows up, and a panel that appears only once something was published
+ * leaves the user without the one place that would explain it.
  *
  * The old OpenSpec progress tab is gone: it is the Overview's Summary now. A tab saved as 'openspec' in the user's
  * state resolves to the default (`resolveTab` drops a pick the workspace no longer has).
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  return layout.openspec ? ['graph', 'artifacts'] : ['artifacts'];
+  return layout.openspec ? ['graph', 'changes', 'artifacts'] : ['artifacts'];
 }
 
 /** The tab shown when this workspace has none picked: OpenSpec Overview, else the first one there is. */
@@ -65,7 +65,7 @@ export const legacyPanelKey = (scopeId: string): string => `${LEGACY_PREFIX}${sc
 
 const OPEN: PanelState = { open: true, tab: null };
 
-const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'artifacts';
+const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'changes' || value === 'artifacts';
 
 /** A stored value, without trusting it: anything unreadable falls back to the defaults. */
 function parse(raw: string | null): PanelState | null {

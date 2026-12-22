@@ -173,6 +173,11 @@ the thing being read get emphasis.
 - **OpenSpec workspaces open on OpenSpec Overview, on its Summary.** The side panel's first tab is OpenSpec Overview: Summary says
   where the change is and what to do next, Graph draws every step of every repo (ADR-0032). The rules below about the drawing are
   the Graph's. The view and a tab the user explicitly picked stay selected for that workspace.
+- **All changes says what needs you across changes.** Beside OpenSpec Overview, the All changes tab lists every open
+  change once, grouped by who moves it next: Needs you (a question, a tool to allow, a failure), Working, Ready for the
+  next step, Waiting. A row is the change's title, then its name and the one reason it is in that group; clicking it shows
+  the change in OpenSpec Overview. The count of sessions waiting for the user is on this tab, since it is about all changes.
+  A question that arrives while the user reads this tab never switches the panel to another tab.
 - **An OpenSpec workspace picks its change in the top bar, beside its branch.** A chip next to the branch picker
   shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
   marked `archived`. Each row says which change it is without opening it: its name, its title (cut first when the row is

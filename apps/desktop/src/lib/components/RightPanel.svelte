@@ -2,7 +2,8 @@
 import Segmented from '../ui/Segmented.svelte';
 /**
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
- * same change drawn as a graph, the first tab and the default) and Session artifacts (a session that published
+ * same change drawn as a graph, the first tab and the default), All changes (every open change with what it waits for,
+ * carrying the count of sessions that wait for the user) and Session artifacts (a session that published
  * something) are the tabs of it, so one body shows at a time and a collapsed panel is one strip instead of one strip
  * per subject. The OpenSpec progress column used to be a third tab; the Overview took over from it and it is hidden
  * (`panelTabs` in `lib/rightPanel.ts`), its body still wired below for the day it is removed for good.
@@ -25,6 +26,7 @@ import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
 import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
+import ChangesBoard from '../openspec/ChangesBoard.svelte';
 import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 
@@ -157,6 +159,8 @@ $effect(() => {
   needing = new Set(changes);
   if (first || !openspec) return;
   if (!changes.some((change) => !before.has(change))) return;
+  // All changes already shows it, with the way to answer: leave the reader there.
+  if (open && active === 'changes') return;
   show('graph');
 });
 
@@ -192,6 +196,8 @@ function seenNow(artifact: RepoArtifact): void {
     {:else}
       <ChangeProgressColumn {scopeId} />
     {/if}
+  {:else if tabId === 'changes'}
+    <ChangesBoard {scopeId} visible={shown && active === 'changes'} onShowChange={() => pick('graph')} />
   {:else}
     <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={shown && active === 'artifacts'} onSeen={seenNow} />
   {/if}
@@ -200,7 +206,7 @@ function seenNow(artifact: RepoArtifact): void {
 {#if active}
   <TabDockPanel id="right-panel" active={active} onPick={pick} open={shown} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
-      ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview', badge: needsBadge }] : []),
+      ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview' }, { id: 'changes', title: 'All changes', badge: needsBadge }] : []),
       { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },
     ]}
     {edge} {body} />

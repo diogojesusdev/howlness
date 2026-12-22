@@ -21,8 +21,8 @@ beforeEach(() => {
 });
 
 describe('the tabs of the side panel', () => {
-  it('are OpenSpec Overview first and the session artifacts last, the artifacts always; the progress tab is hidden', () => {
-    expect(panelTabs({ openspec: true })).toEqual(['graph', 'artifacts']);
+  it('are OpenSpec Overview first, All changes beside it and the session artifacts last, the artifacts always; the progress tab is hidden', () => {
+    expect(panelTabs({ openspec: true })).toEqual(['graph', 'changes', 'artifacts']);
     expect(panelTabs({ openspec: false })).toEqual(['artifacts']);
   });
 
