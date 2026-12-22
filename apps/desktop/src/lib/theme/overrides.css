@@ -62,9 +62,10 @@ body { overflow: hidden; }
 /* The name with the backend new sessions run on under it. */
 .hl-brand-name { display: grid; justify-items: start; line-height: 1.1; }
 .hl-brand-runtime { display: flex; gap: 10px; white-space: nowrap; font-weight: 400; letter-spacing: normal; }
-.hl-brand-runtime .hl-runtime { gap: 4px; font: 10px/1.15 var(--mono); }
+.hl-brand-runtime .hl-runtime { gap: 4px; }
 .hl-brand-meta { display: grid; justify-items: start; line-height: 1.15; }
-.hl-brand .hl-version { font: 10px/1.15 var(--mono); min-height: 1.1em; color: var(--muted); letter-spacing: .02em; }
+.hl-brand .hl-version, .hl-brand .hl-runtime { font: 10px/1.15 var(--mono); }
+.hl-brand .hl-version { min-height: 1.1em; color: var(--muted); letter-spacing: .02em; }
 .hl-brand .hl-release-link { padding: 0; border: 0; background: transparent; cursor: pointer; font: 0.625rem/1.15 var(--mono); color: var(--muted); letter-spacing: .02em; text-transform: none; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
 .hl-brand .hl-release-link:hover { color: var(--accent); text-decoration-color: currentColor; }
 .hl-brand .hl-release-link:focus-visible { outline: 1px solid var(--border-strong); outline-offset: 2px; color: var(--accent); }
