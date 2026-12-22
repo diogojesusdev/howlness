@@ -410,8 +410,11 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
   await expect(panel).toBeVisible();
 
   // Next puts Apply's prompt in the draft; sending it starts Apply and selects the new session right here.
-  await panel.locator('.os-next-btn').click();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('Work on change harden-auth ("Harden authentication")');
+  // The panel has just been remounted: a click that lands while it is still reading is dropped, so it is pressed again.
+  await expect(async () => {
+    await panel.locator('.os-next-btn').click();
+    await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('Work on change harden-auth ("Harden authentication")', { timeout: 10_000 });
+  }).toPass({ timeout: 45_000 });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
   await expect(page.locator('.hz-sess.on .hz-sess-stage')).toHaveText('Apply');

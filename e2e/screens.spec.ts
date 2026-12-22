@@ -236,6 +236,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(changes).not.toContain('add-profile-photo');
   await page.getByRole('button', { name: /^Current OpenSpec change/ }).click();
   await page.getByRole('option', { name: /add-profile-photo/ }).click();
+  await views(page).getByRole('button', { name: 'Sessions' }).click();
   await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
   await expect(panel.locator('.os-archived-note')).toContainText('This change is archived');
   await sane(page, 'OpenSpec Overview · add-profile-photo (archived)');
