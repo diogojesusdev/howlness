@@ -553,17 +553,17 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
 
   const panel = openspecPanel(page);
   await showGraph(page);
-  const repos = panel.getByRole('region', { name: 'Repos' });
-  // The branch and the pull request chips are in the top bar and Source control, not here.
-  await expect(repos.locator('.os-repos-branch')).toHaveCount(0);
-  await expect(repos.getByRole('button', { name: 'Pull request #5, open' })).toHaveCount(0);
   // A picked folder is named by its folder: in the Overview its Code row heads the repo's lane.
   const row = panel.locator('.os-repo', { hasText: 'openspec-repos-app' });
+  await expect(row).toBeVisible();
+  // The branch and the pull request chips are in the top bar and Source control, not here.
+  await expect(panel.locator('.os-repos-branch')).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Pull request #5, open' })).toHaveCount(0);
   await expect(row.getByRole('button', { name: 'Open openspec-repos-app in VS Code' })).toBeDisabled();
   await expect(row.locator('.os-repo-state')).toHaveText('no worktree yet');
 
   const preparing = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/changes/harden-auth/repos/prepare'));
-  await repos.getByRole('button', { name: /Create worktree/ }).first().click();
+  await row.getByRole('button', { name: /Create worktree/ }).click();
   const prepared = await preparing;
   expect(prepared.ok()).toBe(true);
   const { repos: result } = await prepared.json() as PrepareReposResult;
@@ -574,7 +574,7 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   expect(git(dir, ['branch', '--show-current']).toString().trim()).toBe('feat/harden-auth');
   await expect(row.locator('.os-repo-state')).toHaveCount(0);
   await expect(row.getByRole('img', { name: /uncommitted/ })).toHaveCount(0);
-  await expect(repos.getByRole('button', { name: /Create worktree/ })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /Create worktree/ })).toHaveCount(0);
 
   await expect(row.getByRole('button', { name: 'Open openspec-repos-app in VS Code' })).toBeEnabled();
 
