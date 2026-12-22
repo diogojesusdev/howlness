@@ -62,7 +62,7 @@ body { overflow: hidden; }
 /* The name with the backend new sessions run on under it. */
 .hl-brand-name { display: grid; justify-items: start; line-height: 1.1; }
 .hl-brand-runtime { display: flex; gap: 10px; white-space: nowrap; font-weight: 400; letter-spacing: normal; }
-.hl-brand-runtime .hl-runtime { gap: 4px; font-size: 10px; line-height: 1.15; }
+.hl-brand-runtime .hl-runtime { gap: 4px; font: 10px/1.15 var(--mono); }
 .hl-brand-meta { display: grid; justify-items: start; line-height: 1.15; }
 .hl-brand .hl-version { font: 10px/1.15 var(--mono); min-height: 1.1em; color: var(--muted); letter-spacing: .02em; }
 .hl-brand .hl-release-link { padding: 0; border: 0; background: transparent; cursor: pointer; font: 0.625rem/1.15 var(--mono); color: var(--muted); letter-spacing: .02em; text-transform: none; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
