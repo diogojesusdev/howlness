@@ -1,7 +1,6 @@
 /**
- * How the whole window is drawn, kept on this machine: the text size, and calm view (the sidebar and the side panel
- * folded away while you read). Text size only scales the type tokens and the control heights tied to them
- * (`--type-scale` in `theme/tokens.css`), so every screen that uses the tokens follows.
+ * How the whole window is drawn, kept on this machine: the text size. It only scales the type tokens and the control
+ * heights tied to them (`--type-scale` in `theme/tokens.css`), so every screen that uses the tokens follows.
  */
 export type TextSize = 'compact' | 'normal' | 'large';
 export const TEXT_SIZES: ReadonlyArray<{ value: TextSize; label: string; scale: number }> = [
@@ -22,8 +21,6 @@ function stored(): TextSize {
 
 class ViewSettings {
   textSize = $state<TextSize>(stored());
-  /** Off again on every start: a window that opens without its sidebar would look broken. */
-  calm = $state(false);
 
   apply(): void {
     const scale = TEXT_SIZES.find((size) => size.value === this.textSize)!.scale;
@@ -38,9 +35,6 @@ class ViewSettings {
       // storage can be unavailable: the size still holds until the window closes
     }
     this.apply();
-  }
-  toggleCalm(): void {
-    this.calm = !this.calm;
   }
 }
 

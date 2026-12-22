@@ -118,7 +118,7 @@ async function health(scope: string): Promise<void> {
 
 {#if scopeId}
   <div class="os-tab-page">
-    <h3 class="os-tab-title">Validate</h3>
+    <h3 class="os-tab-title">OpenSpec validate</h3>
     <p class="ws-faint small os-tab-note">Runs <code>openspec validate</code> for the change picked for this workspace (active or archived), with the issues it found. Health runs <code>openspec doctor</code>.</p>
     <OpenSpecVersionPanel {scopeId} />
     <ValidationPanel

@@ -146,9 +146,13 @@ the thing being read get emphasis.
   the prompt settings button starts on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
   line on the right. No band is left between the toggles and the top of the message box. In a narrow composer the meta moves back
   above the buttons and the editor takes the full width before anything is clipped or wrapped.
-- **The composer says what the next prompt will get.** One button reads `model · effort · permissions` at every width (and the mode when
-  it is not normal) and opens one panel with every setting and its value. A new prompt setting is a row there, not another button.
-  A preset in that panel never makes the agent freer than "Allow reads".
+- **The composer says what the next prompt will get.** One button reads `persona · model · effort · context · mode · skills ·
+  permissions` and opens one panel with every setting and its value, in that same order. The Default persona, normal mode and
+  automatic skills say nothing; picked skills are a count (`2 skills`), with their names in the tooltip and the panel. In a
+  narrow composer the text takes a second line beside the stacked readout. A new prompt setting is a row in the panel, not
+  another button, and there are no presets that set several at once.
+- **Every prompt setting can change during a chat,** the persona too (ADR-0038). What cannot reach the running turn waits for
+  the next prompt and is marked as waiting.
 - **The session history keeps a readable measure on a wide pane.** In the session view only — replies, thinking, the
   user's own prompt bubbles and the question block (in the thread, or pinned above the composer) — content is capped at
   about 76 characters (`--prose-measure`) and centred in the pane. Other markdown surfaces (Notes, OpenSpec files,
@@ -177,9 +181,9 @@ the thing being read get emphasis.
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
 - **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's Workspace Master, else the most recently updated session the user can call their own, and only when nothing else is left a session a Workspace Master launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
-- **OpenSpec workspaces open on OpenSpec Overview, on its Summary.** The side panel's first tab is OpenSpec Overview: Summary says
-  where the change is and what to do next, Graph draws every step of every repo (ADR-0032). The rules below about the drawing are
-  the Graph's. The view and a tab the user explicitly picked stay selected for that workspace.
+- **OpenSpec workspaces open on OpenSpec Overview, and it is the change graph.** The side panel's first tab draws every step of
+  every repo, with the next steps above it (ADR-0037; its Summary view is deprecated and not shown). A tab the user explicitly
+  picked stays selected for that workspace.
 - **All changes says what needs you across changes.** Beside OpenSpec Overview, the All changes tab lists every open
   change once, grouped by who moves it next: Needs you (a question, a tool to allow, a failure), Working, Ready for the
   next step, Waiting. A row is the change's title, then its name and the one reason it is in that group; clicking it shows
@@ -285,7 +289,7 @@ the thing being read get emphasis.
 - **Both environments of a repo sit in its lane box, not behind a switch.** OpenSpec Overview shows a repo's Local env
   and K8s env rows at once (service dots and names, a runbook per environment); no environment switch hides one there.
   Starting or stopping a service asks in a small popover that names the service and shows the env.json command it runs:
-  the popover is the confirmation. The env-wide switch and Start all stay in the Summary, and adding a
+  the popover is the confirmation. There is no env-wide switch or Start all, and adding a
   repo or folder sits under the graph, not in its Code header.
 - **A control that needs something not set up yet stays out.** A service's Start, Stop and Reload wait for its
   environment's runbook (it is what defines the services) and for any draft of that runbook in flight: until then the
@@ -462,8 +466,8 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   owning section shows the mark (missing Jira URL is a warning; missing/invalid GitHub CLI,
   unusable backend or no usable model is an error), and the TopBar Settings button shows the worst with every issue in
   its tooltip. Healthy Settings show nothing.
-- **OpenSpec configuration is one app-wide list in Settings → OpenSpec.** Stage prompts, skills, custom stages and
-  optional-stage switches serve every OpenSpec workspace from the **Stages Configuration** card; there is no
+- **OpenSpec configuration is one app-wide list in Settings → OpenSpec.** Stage personas, models, efforts, context sizes,
+  prompts, skills, custom stages and optional-stage switches serve every OpenSpec workspace from the **Stages Configuration** card; there is no
   per-folder / library split. The workspace's OpenSpec artifacts tab keeps only files (no Validate / Settings / Memory
   tools): validation lives in the same Settings tab, and a workspace's memories stay in its own Memories tab.
 - **A tab's warnings tuck under its icon.** The workspace Source control tab's marks (uncommitted, unpushed, open
@@ -471,10 +475,12 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   tab's height or pushing its neighbours. The tab's description lists them all and each mark has its own tooltip.
 
 - **Places on the left, attention on the right.** The top bar has the pages on the left; on the right only what needs the user, Search,
-  help and Settings. Rare things wait in the ? menu or in Ctrl K (ADR-0033). Everything that waits for the user, in any workspace, is
+  help and Settings. Rare things wait in the ? menu or in search, Ctrl P (ADR-0033). Everything that waits for the user, in any workspace, is
   in Needs you.
 - **A view shows its name.** Workspace tabs are icon and word. What does not fit or is rarely used is under More, and the open view always
-  shows as a tab.
+  shows as a tab. OpenSpec validate is always in the row of an OpenSpec workspace, never under More.
+- **Artifacts say whose they are.** OpenSpec artifacts are the change's files, Workspace artifacts what every session published,
+  Session artifacts what the open session published.
 - **A shortcut is in the list.** `?` shows every one; add yours to `lib/shortcuts.ts`.
 - **Everyone can send feedback.** The top bar's `Provide feedback` button, between Settings and the ? menu so early users see it, always shows. Without `gh` (`/api/hosts` `available.gh`), or after `gh` failed, the dialog opens GitHub's filled-in new-issue page in the web browser and keeps the draft. Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
 - **The app version carries its release notes.** `Release notes` in the top bar's ? menu names the version on every build and opens a modal with the GitHub release notes of the version shown, rendered as Markdown, with a link to the release on GitHub. A source checkout shows the latest published release's version instead of the placeholder version in its own package.json (falling back to it when GitHub cannot be read); a published payload shows its own version.
@@ -588,6 +594,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 
 ## PR reviews
 
+- The list holds what the user added. It never suggests pull requests on its own.
 - One screen, read top to bottom: the AI's summary, then every file. What the AI found and what people said sit under
   the line they are about; the panel beside the diff lists them, and a click there moves the diff.
 - A finding is decided where it is read: Add to review, Edit, Ask AI, Dismiss. Once decided it folds to one line that

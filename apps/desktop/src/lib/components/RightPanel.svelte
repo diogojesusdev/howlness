@@ -1,12 +1,11 @@
 <script lang="ts">
-import Segmented from '../ui/Segmented.svelte';
 /**
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
  * same change drawn as a graph, the first tab and the default), All changes (every open change with what it waits for,
  * carrying the count of sessions that wait for the user) and Session artifacts (a session that published
  * something) are the tabs of it, so one body shows at a time and a collapsed panel is one strip instead of one strip
- * per subject. The OpenSpec progress column used to be a third tab; the Overview took over from it and it is hidden
- * (`panelTabs` in `lib/rightPanel.ts`), its body still wired below for the day it is removed for good.
+ * per subject. The OpenSpec progress column (`ChangeProgressColumn`, later the Overview's Summary) is deprecated in
+ * favour of the graph and no longer shown anywhere (ADR-0037).
  *
  * The panel exists only when there is something in it: no tab, no sidebar (the chat takes the width back). Both bodies
  * stay mounted (the inactive one is hidden), so switching tabs keeps the change overview and the artifact reader as
@@ -18,14 +17,12 @@ import type { RepoArtifact } from '@howlness/protocol';
 import { untrack } from 'svelte';
 import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
 import { needsByChange } from '../openspec/needs';
-import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab, type OverviewView } from '../rightPanel';
+import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
 import { sessionArtifactList, workspaceArtifactCount } from '../sessionArtifacts';
 import { store } from '../store.svelte';
-import { view } from '../view.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
-import ChangeProgressColumn from '../openspec/ChangeProgressColumn.svelte';
 import ChangesBoard from '../openspec/ChangesBoard.svelte';
 import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
@@ -43,7 +40,6 @@ $effect(() => {
 let panelScope: string | null = untrack(() => scopeId);
 let open = $state(untrack(() => readPanelState(scopeId).open));
 let picked = $state<PanelTab | null>(untrack(() => readPanelState(scopeId).tab));
-let overview = $state<OverviewView>(untrack(() => readPanelState(scopeId).overview ?? 'summary'));
 let seen = $state<Seen>(untrack(() => readSeen(scopeId)));
 /** An artifact of another session opened here (a link in the chat): listed on top of this session's own. */
 let pinnedId = $state<string | null>(null);
@@ -84,21 +80,16 @@ $effect(() => {
   const state = readPanelState(id);
   open = state.open;
   picked = state.tab;
-  overview = state.overview ?? 'summary';
   seen = readSeen(id);
   pinnedId = null;
   reveal = null;
 });
 
 function remember(): void {
-  writePanelState(scopeId, { open, tab: picked, overview });
+  writePanelState(scopeId, { open, tab: picked });
 }
 
-/** Calm view folds the panel away without forgetting that it was open. */
-const shown = $derived(open && !view.calm);
-
 function setOpen(next: boolean): void {
-  view.calm = false;
   open = next;
   remember();
 }
@@ -171,7 +162,7 @@ function seenNow(artifact: RepoArtifact): void {
 </script>
 
 {#snippet maximize()}
-  <IconButton quiet icon="maximize-2" label="Open the workspace's Artifacts tab (all of its artifacts)" onclick={() => (store.scopeView = 'repoArtifacts')} />
+  <IconButton quiet icon="maximize-2" label="Open the Workspace artifacts tab (everything this workspace's sessions published)" onclick={() => (store.scopeView = 'repoArtifacts')} />
 {/snippet}
 <!-- Collapsed, one strip says what the whole panel has for the user: what needs an answer, and what is new. -->
 {#snippet edge()}
@@ -185,26 +176,16 @@ function seenNow(artifact: RepoArtifact): void {
 {/snippet}
 {#snippet body(tabId: string)}
   {#if tabId === 'graph'}
-    <div class="rp-view">
-      <Segmented size="sm" label="How the change is shown" value={overview} onchange={(next) => { overview = next; remember(); }} options={[
-        { value: 'summary', label: 'Summary', icon: 'list-checks', title: 'Where the change is and what to do next' },
-        { value: 'graph', label: 'Graph', icon: 'git-branch', title: 'Every step of every repo, with its environments and links' },
-      ]} />
-    </div>
-    {#if overview === 'graph'}
-      <ChangeGraphColumn {scopeId} visible={shown && active === 'graph'} />
-    {:else}
-      <ChangeProgressColumn {scopeId} />
-    {/if}
+    <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
   {:else if tabId === 'changes'}
-    <ChangesBoard {scopeId} visible={shown && active === 'changes'} onShowChange={() => pick('graph')} />
+    <ChangesBoard {scopeId} visible={open && active === 'changes'} onShowChange={() => pick('graph')} />
   {:else}
-    <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={shown && active === 'artifacts'} onSeen={seenNow} />
+    <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={open && active === 'artifacts'} onSeen={seenNow} />
   {/if}
 {/snippet}
 
 {#if active}
-  <TabDockPanel id="right-panel" active={active} onPick={pick} open={shown} onToggle={setOpen} ariaLabel="Side panel"
+  <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
     tabs={[
       ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview' }, { id: 'changes', title: 'All changes', badge: needsBadge }] : []),
       { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },
@@ -213,7 +194,6 @@ function seenNow(artifact: RepoArtifact): void {
 {/if}
 
 <style>
-  .rp-view { display: flex; padding: 6px 8px 4px; }
   /* The strip is 34px wide: its signals stack under the vertical name. */
   .rp-edge { display: flex; flex-direction: column; align-items: center; gap: 5px; }
   .rp-count { font: var(--type-micro) var(--mono); color: var(--muted); border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; }

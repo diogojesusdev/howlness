@@ -83,7 +83,7 @@ async function answer(request: JsonRpcRequest, host: McpToolHost): Promise<JsonR
         protocolVersion: PROTOCOLS.includes(wanted) ? wanted : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: MCP_SERVER_NAME, version: VERSION },
-        instructions: 'Howlness tools: publish mockups, images, HTML prototypes, reports and plans to the repo\'s Artifacts tab instead of the repo; leads also start and message sessions and read OpenSpec changes.',
+        instructions: 'Howlness tools: publish mockups, images, HTML prototypes, reports and plans to the repo\'s Workspace artifacts tab instead of the repo; leads also start and message sessions and read OpenSpec changes.',
       });
     }
     case 'ping':

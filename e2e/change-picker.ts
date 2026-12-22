@@ -42,20 +42,17 @@ export async function showChangeGroups(page: Page): Promise<void> {
   await expect(changeGroups(page).first()).toBeVisible({ timeout: 30_000 });
 }
 
-/**
- * The Overview opens on its Summary (ADR-0032). What the specs check is mostly the change graph, one click away.
- */
+/** Waits for the change graph, which is all OpenSpec Overview shows (ADR-0037). */
 export async function showGraph(page: Page): Promise<void> {
-  const graph = openspecPanel(page).getByRole('radio', { name: 'Graph' });
-  await expect(graph).toBeVisible({ timeout: 30_000 });
-  if ((await graph.getAttribute('aria-checked')) !== 'true') await graph.click();
+  await expect(openspecPanel(page).getByRole('radio', { name: 'Summary' })).toHaveCount(0);
+  await expect(openspecPanel(page).locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
 }
 
 /**
  * Picks a change for the OpenSpec Overview column the way a person does: clicking its Change Master card. That click
  * opens the Change Master, expands that change's sessions and picks the change for the panel.
  */
-export async function pickChange(page: Page, name: string, view: 'graph' | 'summary' = 'graph'): Promise<void> {
+export async function pickChange(page: Page, name: string): Promise<void> {
   // The column only exists in the Sessions tab, and that is where the pick shows. OpenSpec workspaces open on OpenSpec
   // Overview, the side panel's one OpenSpec tab now that progress is hidden.
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
@@ -70,5 +67,5 @@ export async function pickChange(page: Page, name: string, view: 'graph' | 'summ
     await expect(openspecPanel(page).locator('.os-change-title'))
       .toHaveAttribute('data-tip', new RegExp(`changes/${literal(name)}(/|$)`), { timeout: 15_000 });
   }).toPass({ timeout: 45_000 });
-  if (view === 'graph') await showGraph(page);
+  await showGraph(page);
 }

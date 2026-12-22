@@ -938,7 +938,7 @@ for (const kind of ['markdown', 'text'] as const) {
     await startSession(page, `[call publish_artifact ${JSON.stringify({ title, content, filename: `readiness.${kind === 'markdown' ? 'md' : 'txt'}` })}]`);
     await waitForAssistant(page, 'mock provider');
     const views = page.getByRole('navigation', { name: 'Scope views' });
-    await views.getByRole('button', { name: /^Artifacts/ }).click();
+    await views.getByRole('button', { name: /^Workspace artifacts/ }).click();
     await page.getByRole('list', { name: 'Artifacts', exact: true }).getByRole('button', { name: title }).click();
     const reader = page.getByRole('region', { name: `Artifact ${title}`, exact: true });
     await expect(reader).toContainText('Unrelated footer must not be quoted.');
@@ -985,7 +985,7 @@ for (const kind of ['markdown', 'text'] as const) {
     expect(payload.quotes[0]).not.toContain('Unrelated footer');
     await waitForAssistant(page, 'mock provider');
 
-    await views.getByRole('button', { name: /^Artifacts/ }).click();
+    await views.getByRole('button', { name: /^Workspace artifacts/ }).click();
     await expect(quote).toHaveCount(0);
     await reader.getByRole('button', { name: /^Quote this artifact/ }).click();
     await views.getByRole('button', { name: 'Sessions', exact: true }).click();

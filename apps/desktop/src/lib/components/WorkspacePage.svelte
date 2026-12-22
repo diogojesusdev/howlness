@@ -68,18 +68,18 @@ $effect(() => {
 </script>
 
 <div class="hl-view">
-  <section class="hz-layout" class:rail-collapsed={collapsed || view.calm} style={`height:100%;--rail-width:${railWidth}px`} aria-label="Workspace">
+  <section class="hz-layout" class:rail-collapsed={collapsed} style={`height:100%;--rail-width:${railWidth}px`} aria-label="Workspace">
     <div class="ws-rail hz-rail">
-      {#if collapsed || view.calm}
+      {#if collapsed}
         <div class="hz-strip">
           <CollapseToggle variant="strip" side="left" collapsed label="repos and folders panel" title="Workspaces"
-            onToggle={(next) => { view.calm = false; setCollapsed(next); }} />
+            onToggle={setCollapsed} />
         </div>
       {:else}
         <ScopeRail onCollapse={() => setCollapsed(true)} />
       {/if}
     </div>
-    {#if collapsed || view.calm}
+    {#if collapsed}
       <div class="ws-divider" aria-hidden="true"></div>
     {:else}
       <ResizeHandle value={railWidth} min={200} max={560} label="Resize the repos and folders panel"

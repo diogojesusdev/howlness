@@ -1179,7 +1179,6 @@ async function main(): Promise<void> {
 
     // reviews
     .get('/api/reviews', () => reviews.list())
-    .get('/api/reviews/suggested', ({ url }) => hosts.reviewSuggestions(url.searchParams.get('fresh') === '1'))
     .post('/api/reviews', async ({ body }) => {
       const input = jsonBody<{ url?: string; host?: string; repo?: string; number?: number }>(body);
       return reviews.add(input);

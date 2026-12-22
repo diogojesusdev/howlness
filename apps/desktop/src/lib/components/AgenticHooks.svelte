@@ -186,7 +186,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
 {/snippet}
 
 {#snippet hookList()}
-  <Card as="section" icon="zap" title="Hooks" aria-label="Agentic hooks">
+  <Card as="section" icon="zap" title="Agentic hooks" aria-label="Agentic hooks">
     {#snippet actions()}
       {#if offCount}<span class="ws-tab-badge warn" title={`${offCount} of your hooks switched off`}>{offCount} off</span>{/if}
       <SearchField bind:value={query} noun="hooks" />

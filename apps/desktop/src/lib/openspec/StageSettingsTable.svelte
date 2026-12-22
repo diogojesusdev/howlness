@@ -12,9 +12,10 @@ import Spinner from '../components/Spinner.svelte';
  * The agent, model, effort and context of each OpenSpec stage. Global (`local` unset): what every OpenSpec workspace
  * starts on; every select holds a concrete value, pre-filled from the stage's own persona, its tier defaults and the
  * Defaults for new sessions, and picking another saves it for the stage. Workspace (`local` set): what this workspace
- * changes; a field left on "Global" keeps the value the global table holds.
+ * changes; a field left on "Global" keeps the value the global table holds. `single`: the pickers of one stage, each
+ * under its name, for a place that already says which stage it is.
  */
-let { stages, global, local, backend, models, busy = null, onchange }: {
+let { stages, global, local, backend, models, busy = null, single = false, onchange }: {
   stages: StageInfo[];
   global: OpenSpecStageSettings;
   local?: OpenSpecStageSettings;
@@ -24,6 +25,7 @@ let { stages, global, local, backend, models, busy = null, onchange }: {
   models: ModelInfo[];
   /** The stage whose save is running. */
   busy?: string | null;
+  single?: boolean;
   /** A stage's new choice, or null when it follows the global choice again (workspace table only). */
   onchange: (stage: string, choice: OpenSpecStageChoice | null) => void;
 } = $props();
@@ -134,19 +136,49 @@ function change(stage: string, field: 'presetId' | 'model' | 'thinking' | 'conte
 }
 </script>
 
+{#snippet persona(stage: StageInfo)}
+  {@const choice = own(stage.name)}
+  {@const shown = resolved(stage)}
+  <Select options={presetOptions(stage)} value={shownValue(choice, 'presetId', shown.presetId)} onchange={(next) => change(stage.name, 'presetId', next)} ariaLabel={`Persona for ${stage.name}`} />
+{/snippet}
+{#snippet model(stage: StageInfo)}
+  {@const choice = own(stage.name)}
+  {@const shown = resolved(stage)}
+  <Select options={modelOptions(stage)} value={shownValue(choice, 'model', shown.model)} onchange={(next) => change(stage.name, 'model', next)} ariaLabel={`Model for ${stage.name}`} />
+{/snippet}
+{#snippet effort(stage: StageInfo)}
+  {@const choice = own(stage.name)}
+  {@const shown = resolved(stage)}
+  <Select options={effortOptions(stage)} value={shownValue(choice, 'thinking', shown.thinking)} onchange={(next) => change(stage.name, 'thinking', next)} ariaLabel={`Effort for ${stage.name}`} />
+{/snippet}
+{#snippet context(stage: StageInfo)}
+  {@const choice = own(stage.name)}
+  {@const shown = resolved(stage)}
+  <Select options={contextOptions(stage)} value={contextOf(choice) || (workspace ? '' : shown.context)} onchange={(next) => change(stage.name, 'context', next)} ariaLabel={`Context for ${stage.name}`} />
+{/snippet}
+
+{#if single}
+  {#each stages as stage (stage.name)}
+    <div class="sst-single" role="group" aria-label={`What ${stage.name} starts with`}>
+      <div class="sst-field"><span class="sst-label">Persona</span>{@render persona(stage)}</div>
+      <div class="sst-field"><span class="sst-label">Model</span>{@render model(stage)}</div>
+      <div class="sst-field"><span class="sst-label">Effort</span>{@render effort(stage)}</div>
+      <div class="sst-field"><span class="sst-label">Context</span>{@render context(stage)}</div>
+    </div>
+  {/each}
+{:else}
 <div class="sst" role="table" aria-label={workspace ? 'Stage settings of this workspace' : 'Stage settings'}>
   <div class="sst-row sst-head" role="row">
     <span role="columnheader">Stage</span><span role="columnheader">Persona</span><span role="columnheader">Model</span><span role="columnheader">Effort</span><span role="columnheader">Context</span><span></span>
   </div>
   {#each stages as stage (stage.name)}
     {@const choice = own(stage.name)}
-    {@const shown = resolved(stage)}
     <div class="sst-row" role="row">
       <span class="sst-name" role="cell">{stage.name}{#if busy === stage.name} <Spinner size={10} />{/if}</span>
-      <span role="cell"><Select options={presetOptions(stage)} value={shownValue(choice, 'presetId', shown.presetId)} onchange={(next) => change(stage.name, 'presetId', next)} ariaLabel={`Persona for ${stage.name}`} /></span>
-      <span role="cell"><Select options={modelOptions(stage)} value={shownValue(choice, 'model', shown.model)} onchange={(next) => change(stage.name, 'model', next)} ariaLabel={`Model for ${stage.name}`} /></span>
-      <span role="cell"><Select options={effortOptions(stage)} value={shownValue(choice, 'thinking', shown.thinking)} onchange={(next) => change(stage.name, 'thinking', next)} ariaLabel={`Effort for ${stage.name}`} /></span>
-      <span role="cell"><Select options={contextOptions(stage)} value={contextOf(choice) || (workspace ? '' : shown.context)} onchange={(next) => change(stage.name, 'context', next)} ariaLabel={`Context for ${stage.name}`} /></span>
+      <span role="cell">{@render persona(stage)}</span>
+      <span role="cell">{@render model(stage)}</span>
+      <span role="cell">{@render effort(stage)}</span>
+      <span role="cell">{@render context(stage)}</span>
       <span role="cell">
         {#if workspace && Object.keys(choice).length}
           <Button size="sm" title="Follow the global setting again" onclick={() => onchange(stage.name, null)}><Icon name="undo" size={11} />Use global</Button>
@@ -155,10 +187,14 @@ function change(stage: string, field: 'presetId' | 'model' | 'thinking' | 'conte
     </div>
   {/each}
 </div>
+{/if}
 
 <style>
   .sst { display: grid; gap: 6px; min-width: 0; }
   .sst-row { display: grid; grid-template-columns: minmax(110px, 1.1fr) repeat(4, minmax(110px, 1fr)) 96px; gap: 8px; align-items: center; min-width: 0; }
   .sst-head { font-size: var(--type-hint); color: var(--text-faint, #888); }
   .sst-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sst-single { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px 8px; min-width: 0; }
+  .sst-field { display: grid; gap: 3px; min-width: 0; }
+  .sst-label { font-size: var(--type-hint); color: var(--muted); }
 </style>

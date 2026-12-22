@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
- * Opens a workspace view by its name. The rarely used ones (Retro, Validate, Memory, My notes, Settings) wait under More.
+ * Opens a workspace view by its name. The rarely used ones (Retro, Memory, My notes, Settings) wait under More.
  */
 export async function openView(page: Page, name: string): Promise<void> {
   const nav = page.getByRole('navigation', { name: 'Scope views' });

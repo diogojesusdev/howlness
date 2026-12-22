@@ -360,7 +360,7 @@ function openInTab(): void {
         {/if}
         <IconButton quiet action="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
         {#if compact}
-          <IconButton quiet icon="maximize-2" label="Open in the repo's Artifacts tab" onclick={openInTab} />
+          <IconButton quiet icon="maximize-2" label="Open in the Workspace artifacts tab" onclick={openInTab} />
         {/if}
         <IconButton quiet action="delete" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
       {/if}

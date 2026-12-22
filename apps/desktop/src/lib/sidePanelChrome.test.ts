@@ -5,7 +5,7 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf
 
 describe('the borderless right side panel chrome', () => {
   it('renders the panel maximize and collapse controls quiet', () => {
-    expect(read('./components/RightPanel.svelte')).toMatch(/<IconButton quiet icon="maximize-2" label="Open the workspace's Artifacts tab/);
+    expect(read('./components/RightPanel.svelte')).toMatch(/<IconButton quiet icon="maximize-2" label="Open the Workspace artifacts tab/);
     const dock = read('./ui/TabDockPanel.svelte');
     expect(dock).toMatch(/<CollapseToggle quiet side="right" collapsed=\{false\}/);
     const collapse = read('./ui/CollapseToggle.svelte');

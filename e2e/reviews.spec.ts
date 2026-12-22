@@ -108,11 +108,9 @@ test('switching sections keeps the workspace and review state without reloading 
   await expect(page.getByLabel('Review summary')).toHaveValue('Unsent review summary');
 });
 
-test('adds pull requests by link, from a repository, and from the ones that wait for the user', async ({ page }) => {
+test('adds pull requests by link and from a repository, and suggests none on its own', async ({ page }) => {
   await page.route('**/api/repos?*', (route) => route.fulfill({ json: { repos: [{ host: 'h.example', repo: 'acme/widgets' }], note: null } }));
   await page.route('**/api/review-pull-requests?*', (route) => route.fulfill({ json: [{ number: 5, title: 'Widgets', url: 'https://h.example/acme/widgets/pull/5', state: 'OPEN', draft: false }] }));
-  const waiting = 30000 + Date.now() % 10000;
-  await page.route('**/api/reviews/suggested*', (route) => route.fulfill({ json: { items: [{ host: 'h.example', repo: 'acme/widgets', number: waiting, title: 'Needs `your` eyes', url: `https://h.example/acme/widgets/pull/${waiting}`, author: 'author', draft: false, updatedAt: '', reason: 'requested' }], notes: [] } }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await sections(page).getByRole('button', { name: /PR reviews/ }).click();
   const form = page.getByRole('form', { name: 'Add a pull request' });
@@ -124,9 +122,7 @@ test('adds pull requests by link, from a repository, and from the ones that wait
   await form.getByRole('button', { name: 'Add', exact: true }).click();
   await shows(number);
   await open();
-  await form.getByRole('button', { name: 'Needs your eyes' }).click();
-  await shows(waiting);
-  await open();
+  await expect(form.getByRole('heading')).toHaveCount(0);
   await form.getByRole('button', { name: 'Browse a repository' }).click();
   await form.getByRole('button', { name: /^Repository/ }).click();
   await page.getByRole('option', { name: /acme\/widgets/ }).click();

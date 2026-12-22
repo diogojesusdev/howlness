@@ -82,7 +82,7 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
 {#each refusers as run (run.hookId)}
   <div class="hk-off" role="note">
     <span>“{run.name}” stopped this. To let it through, switch the hook off:</span>
-    <Button size="sm" icon="settings" title="Settings → Hooks: switch it off for every workspace"
+    <Button size="sm" icon="settings" title="Settings → Agentic hooks: switch it off for every workspace"
       onclick={() => store.openSettings('app', 'hooks', run.hookId)}>Everywhere</Button>
     <Button size="sm" icon="settings" title="Workspace settings → Hooks: switch it off here only"
       onclick={() => store.openSettings('workspace', 'hooks', run.hookId)}>In this workspace</Button>

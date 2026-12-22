@@ -124,7 +124,7 @@ $effect(() => {
     <div class="hl-empty">
       <Card variant="empty">
         <h2>Review a pull request</h2>
-        <p>Paste its link on the left, or pick one that waits for you. The AI reads it, you decide what is worth saying, and one click sends your review to GitHub.</p>
+        <p>Paste its link on the left, or pick one from a repository. The AI reads it, you decide what is worth saying, and one click sends your review to GitHub.</p>
       </Card>
     </div>
   {/if}

@@ -110,7 +110,7 @@ export function hookDenyText(deny: NonNullable<HookResult['deny']>): string {
   const links = ids.map((id, index) => {
     const name = deny.hooks[deny.hooks.length - ids.length + index] ?? id;
     const ref = encodeURIComponent(id);
-    return `"${name}": [Settings → Hooks](howlness:settings/app/hooks/${ref}) (everywhere) or [Workspace settings → Hooks](howlness:settings/workspace/hooks/${ref}) (this workspace only)`;
+    return `"${name}": [Settings → Agentic hooks](howlness:settings/app/hooks/${ref}) (everywhere) or [Workspace settings → Agentic hooks](howlness:settings/workspace/hooks/${ref}) (this workspace only)`;
   });
   return `${deny.reason}\n(An agentic hook stopped this. If the user wants it done anyway, they can switch the hook off: ${links.join('; ')}.)`;
 }

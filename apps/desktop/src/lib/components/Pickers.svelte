@@ -17,7 +17,7 @@ import ResourceActions from './ResourceActions.svelte';
 import Spinner from './Spinner.svelte';
 
 /**
- * The settings of a prompt behind one button that reads as the answer: "Mock Coder · high · Allow reads". It opens one
+ * The settings of a prompt behind one button that reads as the answer: "Mock Coder · high · 128k context · Allow reads". It opens one
  * panel with every setting and its value; a row opens its choices in the same panel. `answer` is the question card's.
  */
 let { answer = false }: { answer?: boolean } = $props();
@@ -189,37 +189,40 @@ async function chooseModel(item: ModelInfo) {
   await apply('model', 'model', `${item.provider}/${item.id}`);
 }
 
+const canPickPersona = $derived(store.presets.length > 0 && !preset?.hidden);
 type Row = { id: Exclude<Picker, null>; field: ConfigField; icon: IconName; label: string; value: string; about: string; off?: boolean };
-/** Every setting, in the order you would decide them: who and what answers, how hard, how freely. */
+/** Every setting, in the order you would decide them: who answers, on what, how hard, with how much, and how freely. */
 const rows = $derived<Row[]>([
+  // A hidden preset (the Workspace Master) is implicit to its session: nothing to choose, so no row.
+  ...(canPickPersona
+    ? [{ id: 'preset', field: 'preset', icon: 'bot', label: 'Persona', value: current.preset!, about: 'The system prompt and tools the agent works with; a change applies from your next prompt' } satisfies Row] : []),
   { id: 'model', field: 'model', icon: 'cpu', label: 'Model', value: current.model!, about: 'The model this session runs on' },
   { id: 'thinking', field: 'effort', icon: 'gauge', label: 'Effort', value: current.effort!, off: noEffort,
     about: noEffort ? 'This model has no reasoning effort to choose (Copilot picks it itself)' : 'How long the model reasons before it answers' },
-  { id: 'approvals', field: 'approvals', icon: approvalsLabel.icon, label: 'Permissions', value: approvalsLabel.label,
-    about: `${approvalsLabel.hint}${store.picks.approvals ? '' : ' (from Settings)'}` },
-  { id: 'mode', field: 'mode', icon: 'sliders', label: 'Mode', value: mode, about: 'How freely the agent works before asking you' },
-  // A hidden preset (the Workspace Master) is implicit to its session: nothing to choose, so no row.
-  ...(store.presets.length > 0 && !preset?.hidden
-    ? [{ id: 'preset', field: 'preset', icon: 'bot', label: 'Persona', value: current.preset!, about: 'The system prompt and tools the agent starts with' } satisfies Row] : []),
-  { id: 'skills', field: 'skills', icon: 'blocks', label: 'Skills', value: current.skills!, about: 'Skills forced for this session; auto lets the model choose' },
   { id: 'context', field: 'context', icon: 'layers', label: 'Context', value: contextLabel, off: saving === 'context',
     about: copilot ? 'Choices supported by the Copilot CLI' : 'Token limit before the chat is compacted' },
+  { id: 'mode', field: 'mode', icon: 'sliders', label: 'Mode', value: mode, about: 'How freely the agent works before asking you' },
+  { id: 'skills', field: 'skills', icon: 'blocks', label: 'Skills', value: current.skills!, about: 'Skills forced for this session; auto lets the model choose' },
+  { id: 'approvals', field: 'approvals', icon: approvalsLabel.icon, label: 'Permissions', value: approvalsLabel.label,
+    about: `${approvalsLabel.hint}${store.picks.approvals ? '' : ' (from Settings)'}` },
 ]);
 const openRow = $derived(rows.find((row) => row.id === open) ?? null);
-/** What the button says: the three that change what you get, and the mode when it is not the usual one. */
-const summary = $derived([current.model, current.effort, approvalsLabel.label, ...(mode === 'normal' ? [] : [mode])].join(' · '));
-
-/** A few settings at once. None of them makes the agent freer than "Allow reads". */
-const BUNDLES: Array<{ label: string; about: string; effort: string; approvals: 'safe' | 'ask' }> = [
-  { label: 'Quick question', about: 'Low effort · Allow reads · normal mode', effort: 'low', approvals: 'safe' },
-  { label: 'Careful change', about: 'High effort · Always ask · normal mode', effort: 'high', approvals: 'ask' },
-];
-const bundleOn = (item: (typeof BUNDLES)[number]) => mode === 'normal' && approvals === item.approvals && (noEffort || thinking === item.effort);
-async function applyBundle(item: (typeof BUNDLES)[number]): Promise<void> {
-  if (!noEffort && thinkingLevels.includes(item.effort)) await apply('thinking', 'thinking', item.effort);
-  if (mode !== 'normal') await apply('mode', 'mode', 'normal');
-  await apply('approvals', 'approvals', item.approvals);
-}
+/** The context size in numbers where they are known: the cap picked, or the model's own window when nothing caps it. */
+const contextWords = $derived(copilot ? `${contextLabel} context` : store.picks.contextLimit || model?.contextWindow ? `${fmtContext((store.picks.contextLimit ?? model?.contextWindow)!)} context` : contextLabel);
+const skillCount = $derived(store.picks.skills.length);
+/**
+ * What the button says, in the order of the panel. A setting left on its usual value (the Default persona, normal mode,
+ * automatic skills) says nothing; the skills are a count, and their names are in the tooltip.
+ */
+const summary = $derived([
+  ...(canPickPersona && preset && preset.id !== 'default' ? [{ id: 'preset', text: preset.name }] : []),
+  { id: 'model', text: current.model! },
+  { id: 'effort', text: current.effort! },
+  { id: 'context', text: contextWords },
+  ...(mode === 'normal' ? [] : [{ id: 'mode', text: mode }]),
+  ...(skillCount ? [{ id: 'skills', text: `${skillCount} skill${skillCount === 1 ? '' : 's'}` }] : []),
+  { id: 'approvals', text: approvalsLabel.label },
+]);
 
 async function toggle(next: Picker): Promise<void> {
   const from = open;
@@ -388,10 +391,10 @@ function keys(event: KeyboardEvent): void {
 
 <div class="hl-pickers">
   <button type="button" class="hl-set-btn" class:on={panel} class:pending={applyCount > 0 && !answer} bind:this={button} aria-haspopup="dialog" aria-expanded={panel}
-    aria-label={`Prompt settings: ${summary}`} data-tip={panel ? undefined : rows.map((row) => `${row.label}: ${row.value}`).join('\n')}
+    aria-label={`Prompt settings: ${summary.map((part) => part.text).join(' · ')}`} data-tip={panel ? undefined : rows.map((row) => `${row.label}: ${row.value}`).join('\n')}
     onclick={() => { if (panel) close(); else { panel = true; void tick().then(() => pop?.querySelector<HTMLElement>('.hl-picker-btn')?.focus()); } }}>
     {#if saving}<Spinner size={12} />{:else}<Icon name="sliders" size={13} />{/if}
-    <span class="hl-set-text"><span>{current.model}</span><span class="hl-set-rest">{' · '}{current.effort} · {approvalsLabel.label}{mode === 'normal' ? '' : ` · ${mode}`}</span></span>
+    <span class="hl-set-text">{#each summary as part, index (part.id)}<span class="hl-set-part" class:strong={part.id === 'model' || part.id === 'preset'}><span>{part.text}</span>{#if index < summary.length - 1}{' · '}{/if}</span>{/each}</span>
     <Icon name="chevron-down" size={12} />
   </button>
   {#if panel}
@@ -401,13 +404,8 @@ function keys(event: KeyboardEvent): void {
         <div class="hl-set-head"><IconButton bare icon="arrow-left" label="Back to every setting" onclick={() => void toggle(null)} /><strong>{openRow.label}</strong><small>{openRow.about}</small></div>
         {@render choices(open)}
       {:else}
-        <div class="hl-set-bundles" role="group" aria-label="Several settings at once">
-          {#each BUNDLES as item (item.label)}
-            <button type="button" class="hl-set-bundle" class:on={bundleOn(item)} aria-pressed={bundleOn(item)} disabled={!!saving} onclick={() => void applyBundle(item)}><span>{item.label}</span><small>{item.about}</small></button>
-          {/each}
-        </div>
         {#each rows as row (row.id)}
-          <button type="button" class="hl-picker-btn" class:pending={waits(row.field)} data-row={row.id} disabled={row.off} data-tip={pickTitle(row.field, row.about)} onclick={() => void toggle(row.id)}>
+          <button type="button" class="hl-picker-btn" class:pending={waits(row.field)} data-row={row.id} disabled={row.off} data-tip={waits(row.field) || row.off ? pickTitle(row.field, row.about) : undefined} onclick={() => void toggle(row.id)}>
             {#if saving === row.id}<Spinner size={13} />{:else}<Icon name={row.icon} size={13} />{/if}
             <span class="hl-picker-label">{row.label}</span>
             <span class="hl-picker-value">{row.value}</span>
@@ -434,18 +432,19 @@ function keys(event: KeyboardEvent): void {
   .hl-set-btn:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   .hl-set-btn.pending { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
   .hl-set-btn > :global(.hl-ico) { flex: none; }
-  .hl-set-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-set-text > :first-child { color: var(--text); }
-  .hl-set-rest { white-space: pre; }
+  .hl-set-text { display: flex; min-width: 0; overflow: hidden; white-space: pre; }
+  .hl-set-part { display: flex; flex: none; max-width: 100%; }
+  /* The two that can be long give way first, so the short ones after them (permissions above all) stay readable. */
+  .hl-set-part.strong { flex: 0 1 auto; min-width: 7ch; }
+  .hl-set-part.strong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  /* A narrow composer stacks its readout above the buttons, so the settings have a second line beside them to use. */
+  @container (max-width: 560px) {
+    .hl-set-text { flex-wrap: wrap; text-align: left; }
+  }
   .hl-set-pop { width: 340px; }
   .hl-set-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 6px; padding: 6px 10px 8px 6px; border-bottom: 1px solid var(--border); }
   .hl-set-head > strong { font-size: var(--type-control); color: var(--text-bright); }
   .hl-set-head > small { grid-column: 2; color: var(--muted); font-size: var(--type-hint); }
-  .hl-set-bundles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border); }
-  .hl-set-bundle { display: grid; align-content: start; gap: 2px; padding: 6px 8px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: var(--type-control) var(--sans); text-align: left; cursor: pointer; }
-  .hl-set-bundle:hover { border-color: var(--primary); }
-  .hl-set-bundle.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
-  .hl-set-bundle small { color: var(--muted); font-size: var(--type-hint); line-height: 1.35; }
   /* Three tabs share a narrow popover: one line, tighter type and padding than the page's tab strips. */
   .hl-picker-tabs { display: flex; flex-wrap: nowrap; gap: 0; margin: 0 0 5px; border-bottom: 1px solid var(--border); }
   .hl-picker-tabs :global(.subtab) { padding: 4px 5px; gap: 3px; font-size: var(--type-hint); border-bottom-width: 2px; }

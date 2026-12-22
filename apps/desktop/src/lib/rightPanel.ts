@@ -22,7 +22,7 @@ export interface PanelLayout {
  * is always there: it is where a session's work shows up, and a panel that appears only once something was published
  * leaves the user without the one place that would explain it.
  *
- * The old OpenSpec progress tab is gone: it is the Overview's Summary now. A tab saved as 'openspec' in the user's
+ * The old OpenSpec progress tab is gone: the graph took over from it (ADR-0037). A tab saved as 'openspec' in the user's
  * state resolves to the default (`resolveTab` drops a pick the workspace no longer has).
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
@@ -49,11 +49,7 @@ export interface PanelState {
   open: boolean;
   /** The tab the user picked, or null for the default. */
   tab: PanelTab | null;
-  /** How OpenSpec Overview draws the change here: the summary, until the user picks the graph (ADR-0032). */
-  overview?: OverviewView;
 }
-
-export type OverviewView = 'summary' | 'graph';
 
 const PREFIX = 'howlness.rightPanel.v3.';
 /** What the OpenSpec progress column alone used to keep: '1' collapsed, '0' open. */
@@ -73,8 +69,8 @@ function parse(raw: string | null): PanelState | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const { open, tab, overview } = parsed as { open?: unknown; tab?: unknown; overview?: unknown };
-    return { open: open !== false, tab: isTab(tab) ? tab : null, ...(overview === 'graph' ? { overview } : {}) };
+    const { open, tab } = parsed as { open?: unknown; tab?: unknown };
+    return { open: open !== false, tab: isTab(tab) ? tab : null };
   } catch {
     return null;
   }
@@ -115,7 +111,7 @@ export function readPanelState(scopeId: string): PanelState {
 /** Remembers the panel's open state and its tab together, for one repo or folder. */
 export function writePanelState(scopeId: string, state: PanelState): void {
   try {
-    localStorage.setItem(panelKey(scopeId), JSON.stringify({ open: state.open, tab: state.tab, ...(state.overview === 'graph' ? { overview: state.overview } : {}) }));
+    localStorage.setItem(panelKey(scopeId), JSON.stringify({ open: state.open, tab: state.tab }));
   } catch {
     // Storage can be unavailable (a locked profile): the panel still follows the user for this visit.
   }

@@ -166,6 +166,72 @@ describe('a setting picked while a turn runs', () => {
   }, 60_000);
 });
 
+describe('a persona picked during a chat', () => {
+  const settled = async (host: Awaited<ReturnType<typeof harness>>['host'], id: string) => {
+    for (let attempt = 0; attempt < 100 && host.summary(host.record(id)!).state !== 'idle'; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
+  it('reaches the CLI with the next prompt, once, as instructions that replace the earlier ones', async () => {
+    const { host, scope, prompts, release } = await harness();
+    const created = await host.create({ scope, title: 'persona', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    const id = created.record.id;
+    await host.message(id, 'One.');
+    release();
+    await settled(host, id);
+
+    expect((await host.configure(id, { presetId: 'code-reviewer' })).presetId).toBe('code-reviewer');
+    await host.message(id, 'Two.');
+    expect(prompts[1]).toContain('changed this session\'s persona to "Code reviewer"');
+    expect(prompts[1]).toContain('You are a senior code reviewer');
+    release();
+    await settled(host, id);
+    await host.message(id, 'Three.');
+    expect(prompts[2]).not.toContain('senior code reviewer');
+    await host.dispose();
+  }, 60_000);
+
+  it('still reaches the CLI when the app restarts before the next prompt', async () => {
+    const first = await harness();
+    const created = await first.host.create({ scope: first.scope, title: 'persona restart', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    const id = created.record.id;
+    await first.host.message(id, 'One.');
+    first.release();
+    await settled(first.host, id);
+    await first.host.configure(id, { presetId: 'code-reviewer' });
+    await first.host.dispose();
+
+    // The next start opens the session on the new persona at once: only the saved record knows the CLI never heard it.
+    const second = await harness();
+    await second.host.message(id, 'Two.');
+    expect(second.prompts[0]).toContain('changed this session\'s persona to "Code reviewer"');
+    await second.host.dispose();
+  }, 60_000);
+
+  it('waits for the next prompt when a turn is running, and says nothing when it is put back', async () => {
+    const { host, scope, prompts, release } = await harness();
+    const created = await host.create({ scope, title: 'persona back', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    const id = created.record.id;
+    await host.message(id, 'One.');
+    expect((await host.configure(id, { presetId: 'explorer' })).pendingConfig).toEqual(['preset']);
+    expect((await host.configure(id, { presetId: 'default' })).pendingConfig).toBeUndefined();
+    release();
+    await settled(host, id);
+    await host.message(id, 'Two.');
+    expect(prompts[1]).not.toContain('harness_instructions');
+    await host.dispose();
+  }, 60_000);
+
+  it('is simply the persona it starts with before the first prompt', async () => {
+    const { host, scope, prompts } = await harness();
+    const created = await host.create({ scope, title: 'persona first', cwd: dataDir, backend: 'copilot', presetId: 'default', wait: true });
+    await host.configure(created.record.id, { presetId: 'code-reviewer' });
+    await host.message(created.record.id, 'One.');
+    expect(prompts[0]).toContain('You are a senior code reviewer');
+    expect(prompts[0]).not.toContain('changed this session\'s persona');
+    await host.dispose();
+  }, 60_000);
+});
+
 describe('Apply now', () => {
   it('is the one setting change the thread keeps, marked as the deliberate stop it made', async () => {
     const { host, scope, appended, prompts } = await harness();

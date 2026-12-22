@@ -85,8 +85,6 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
 
   // Run only the custom check: what never ran starts ticked (the strip offers what is due), so the other due checks
   // (E2E Validation, and the merged Code Review/Code quality row) are dropped and the custom one is the only ticked one.
-  // Running from the Summary opens the new session right here.
-  await panel.getByRole('radio', { name: 'Summary' }).click();
   await expect(lint).toHaveAttribute('aria-pressed', 'true');
   const validation = checks.locator('.ws-run-bubble', { hasText: 'E2E Validation' });
   await expect(validation).toHaveAttribute('aria-pressed', 'true');

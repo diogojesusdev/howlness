@@ -1,6 +1,6 @@
 import type { IconName } from './icons';
 
-/** One thing the search (Ctrl K) can open or do. */
+/** One thing the search (Ctrl P) can open or do. */
 export interface PaletteItem {
   id: string;
   group: 'Do' | 'Sessions' | 'Workspaces' | 'Go to' | 'Settings';

@@ -78,7 +78,7 @@ function seenNow(artifact: RepoArtifact): void {
   <aside class="ra-side" aria-label="Artifacts of this repo">
     <header class="ra-head">
       <Icon name="artifact" size={14} />
-      <h3>Artifacts</h3>
+      <h3>Workspace artifacts</h3>
       <span class="ra-count" title={`${all.length} in this repo${unseen ? `, ${unseen} new` : ''}`}>{all.length}</span>
     </header>
     <div class="ra-filters">

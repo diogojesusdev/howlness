@@ -20,6 +20,8 @@ import './openspec.css';
 import { lastSeen, remember } from './lastSeen';
 
 /**
+ * Deprecated and not shown anywhere: OpenSpec Overview is the graph alone (ADR-0037, `ChangeGraphColumn`).
+ *
  * The legacy tool's "OpenSpec progress" view: the body of the side panel's second tab, on the right of the chat in an
  * OpenSpec folder's Sessions tab. Everything about the change at once, no tabs of its own: the change's files folded
  * in one row at the top, then the step rail with Next and the task bar, a Checks row, and a Code row (per repo: its

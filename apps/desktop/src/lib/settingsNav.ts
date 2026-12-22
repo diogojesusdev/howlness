@@ -25,7 +25,7 @@ export const RESOURCE_SECTIONS: SettingsNavItem<SettingsSection>[] = [
   { id: 'agents', label: 'Personas', icon: 'bot', hint: 'The specialist a session starts as' },
   { id: 'mcp', label: 'MCP servers', icon: 'plug', hint: 'Programs that add tools to a session' },
   { id: 'cli', label: 'CLI tools', icon: 'terminal', hint: 'Commands sessions may run, and how far each may go' },
-  { id: 'hooks', label: 'Hooks', icon: 'zap', hint: 'Prompts or commands that run at moments of a session' },
+  { id: 'hooks', label: 'Agentic hooks', icon: 'zap', hint: 'Prompts or commands that run at moments of a session' },
 ];
 
 export const APP_SETTINGS: SettingsNavGroup<SettingsPageId>[] = [

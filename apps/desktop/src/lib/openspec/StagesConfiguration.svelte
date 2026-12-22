@@ -2,7 +2,7 @@
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import Switch from '../ui/Switch.svelte';
-import type { CustomStage, OpenSpecConfigPatch, OpenSpecConfigPayload, OpenSpecStep, StageInfo, ShippedStageInfo } from '@howlness/protocol';
+import type { BackendId, CustomStage, ModelInfo, OpenSpecConfigPatch, OpenSpecConfigPayload, OpenSpecStep, StageInfo, ShippedStageInfo } from '@howlness/protocol';
 import { tick } from 'svelte';
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
@@ -15,15 +15,20 @@ import Spinner from '../components/Spinner.svelte';
 import Textarea from '../ui/Textarea.svelte';
 import { store } from '../store.svelte';
 import { fetchOpenSpecConfig, saveOpenSpecConfig } from './openspec.svelte';
+import StageSettingsTable from './StageSettingsTable.svelte';
+import { stageChoices } from './stageChoices.svelte';
 import { FALLBACK_STAGE_ICON, stageIconName } from './stageStyle';
 import './openspec.css';
 
 /**
- * Settings → OpenSpec → Stages Configuration: the prompt template and skill of
- * every stage, the optional stages that ship with howlness, and the user's own
- * stages. Everything here is app-wide: every OpenSpec workspace starts its
- * stage sessions with these choices.
+ * Settings → OpenSpec → Stages Configuration: the prompt template, skill,
+ * persona, model, effort and context of every stage, the optional stages that
+ * ship with howlness, and the user's own stages. Everything here is app-wide:
+ * every OpenSpec workspace starts its stage sessions with these choices. The
+ * persona, model, effort and context are the ones the table of every stage
+ * above shows (`stageChoices`).
  */
+let { backend, models }: { backend: BackendId; models: ModelInfo[] } = $props();
 
 const STEPS: OpenSpecStep[] = ['Propose', 'Apply', 'Archive'];
 
@@ -75,6 +80,7 @@ async function apply(patch: OpenSpecConfigPatch, key: string): Promise<boolean> 
   error = null;
   try {
     config = await saveOpenSpecConfig(patch);
+    if (patch.customStages || patch.shippedStages) void stageChoices.reload();
     return true;
   } catch (failure) {
     error = failure instanceof Error ? failure.message : String(failure);
@@ -96,6 +102,12 @@ $effect(() => {
   if (open && config && !config.stages.some((stage) => stage.name === open)) open = null;
   if (custom && config && custom.original && !config.customStages.some((stage) => stage.name === custom!.original)) custom = null;
 });
+
+/** The persona a stage starts as, when it is not the Default one. */
+function personaOf(stage: StageInfo): string {
+  const id = stageChoices.data?.stageSettings[stage.name]?.presetId ?? stage.presetId ?? 'default';
+  return id === 'default' ? '' : store.presets.find((preset) => preset.id === id)?.name ?? id;
+}
 
 function edit(stage: StageInfo): void {
   if (open === stage.name) {
@@ -200,8 +212,8 @@ async function removeCustom(stage: CustomStage): Promise<void> {
     {#if saving}<Spinner size={11} /><span class="ws-faint small" role="status">Saving…</span>{/if}
   {/snippet}
   <p class="ws-faint small">
-    The prompt and skill each stage starts with, for every OpenSpec workspace. Click a stage to edit its prompt; a stage
-    without an edit uses the default prompt that ships with howlness.
+    The persona, model, effort, context, prompt and skill each stage starts with, for every OpenSpec workspace. Click a
+    stage to change them; a stage without an edit uses the default prompt that ships with howlness.
   </p>
   {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
 
@@ -221,10 +233,13 @@ async function removeCustom(stage: CustomStage): Promise<void> {
                 {#if stage.custom}<Chip variant="count" title="A custom stage">custom</Chip>{/if}
                 {#if edited}<Chip variant="count" title="This stage uses an edited prompt">edited</Chip>{/if}
                 <span class="grow"></span>
-                <span class="ws-faint small sc-stage-meta">{stage.check ? 'check' : 'stage'}{stage.presetId ? ` · ${stage.presetId}` : ''}</span>
+                <span class="ws-faint small sc-stage-meta">{stage.check ? 'check' : 'stage'}{personaOf(stage) ? ` · ${personaOf(stage)}` : ''}</span>
               </button>
               {#if open === stage.name}
                 <div class="sc-editor">
+                  {#if stageChoices.data}
+                    <StageSettingsTable single stages={[stage]} global={stageChoices.data.stageSettings} {backend} {models} onchange={(name, choice) => void stageChoices.save(name, choice)} />
+                  {/if}
                   <Textarea rows={9} autosize maxRows={24} spellcheck="false" aria-label={`Prompt template for ${stage.name}`} bind:value={draft} bind:el={editor} class="os-textarea" />
                   <div class="sc-vars" role="group" aria-label="Insert a variable">
                     <span class="ws-faint small">Insert</span>

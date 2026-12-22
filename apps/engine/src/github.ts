@@ -1,4 +1,4 @@
-import type { DeployRun, DeployWorkflow, DiffFile, PrRefInfo, PullRequest, RepoSuggestion, ReviewPrDetails, ReviewSuggestion } from '@howlness/protocol';
+import type { DeployRun, DeployWorkflow, DiffFile, PrRefInfo, PullRequest, RepoSuggestion, ReviewPrDetails } from '@howlness/protocol';
 import { parseWorkflowDispatch } from './features/openspec/workflows.js';
 import { exec } from './exec.js';
 
@@ -785,18 +785,6 @@ export async function searchPullRequestsByKey({ host, key }: { host: string; key
     }
   }
   return hits.sort((a, b) => a.repo.localeCompare(b.repo) || a.number - b.number);
-}
-
-/** Open pull requests of the signed-in account on one host: the ones waiting for its review, or the ones it opened. */
-export async function searchMyPullRequests({ host, reason }: { host: string; reason: ReviewSuggestion['reason'] }): Promise<ReviewSuggestion[]> {
-  const payload = await ghJson<{ items?: Array<GhSearchIssue & { user?: { login?: string } | null; updated_at?: string }> }>([
-    'api', '-X', 'GET', 'search/issues', '-f', `q=is:pr is:open archived:false ${reason === 'requested' ? 'review-requested' : 'author'}:@me`,
-    '-f', 'sort=updated', '-f', 'per_page=30', ...hostnameArgs(host),
-  ], { host });
-  const extra = new Map((payload.items ?? []).map((item) => [item.html_url, item]));
-  return toJiraPrHits(host, payload).map((hit) => ({
-    ...hit, reason, author: extra.get(hit.url)?.user?.login ?? null, updatedAt: extra.get(hit.url)?.updated_at ?? null,
-  }));
 }
 
 /** The text of one file at a commit, read through the API so no checkout is needed. */

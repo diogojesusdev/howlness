@@ -1742,7 +1742,7 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
       name: 'read_session_artifacts',
       label: 'Read session artifacts',
       description:
-        'Read what another session published to the Artifacts tab of its repo or folder (any scope): without artifact_id its list, with it the text '
+        'Read what another session published to the Workspace artifacts tab of its repo or folder (any scope): without artifact_id its list, with it the text '
         + `of that artifact (${READ_ARTIFACT_DEFAULT} characters by default, at most ${READ_ARTIFACT_MAX}; offset reads further).`,
       promptSnippet: 'read_session_artifacts: list or read the artifacts (reports, plans, specs) another session published.',
       parameters: schema({

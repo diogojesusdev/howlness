@@ -614,7 +614,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
   <Card as="section" aria-label="OpenSpec stages" icon="workflow" title="Models per stage">
     <GlobalStageSettings backend={targetBackend} models={targetModels} />
   </Card>
-  <OpenSpecSettingsTab />
+  <OpenSpecSettingsTab backend={targetBackend} models={targetModels} />
   {:else if section === 'app'}
   <Card as="section" aria-label="Text size" icon="zoom-in" title="Text size">
     <Segmented label="Text size" value={view.textSize} onchange={(next) => view.setTextSize(next)} options={TEXT_SIZES.map(({ value, label }) => ({ value, label }))} />

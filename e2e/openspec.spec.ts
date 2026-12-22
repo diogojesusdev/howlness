@@ -41,9 +41,9 @@ async function openScope(page: Page, name: string): Promise<void> {
 }
 
 const views = (page: Page) => page.getByRole('navigation', { name: 'Scope views' });
-/** A plain folder's Files tab; an OpenSpec folder calls the same tab Change files. */
+/** A plain folder's Files tab; an OpenSpec folder calls the same tab OpenSpec artifacts. */
 const filesTab = (page: Page) => views(page).getByRole('button', { name: 'Files' });
-const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'Change files' });
+const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'OpenSpec artifacts' });
 
 /**
  * The Code row's suggestions: the repos proposal.md and REPOS.md name are read on their own and merged, and a repo
@@ -388,9 +388,9 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
 
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
-  await pickChange(page, 'harden-auth', 'summary');
+  await pickChange(page, 'harden-auth');
   await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7');
-  await expect(panel.locator('.os-stage.current')).toContainText('Apply');
+  await expect(panel.getByRole('button', { name: /^Apply:/ })).toBeVisible();
 
   // A file opens over the tab, and closing it leaves the user where they were.
   await panel.getByRole('button', { name: /\bArtifacts$/ }).click();
@@ -418,8 +418,8 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
   await expect(page.locator('.hz-sess.on .hz-sess-stage')).toHaveText('Apply');
-  // Apply is still the step the change is on.
-  await expect(panel.locator('.os-stage.current')).toContainText('Apply');
+  // The graph keeps drawing the change, with Apply on it.
+  await expect(panel.getByRole('button', { name: /^Apply:/ })).toBeVisible();
 });
 
 test('the Sessions tab drives a change: rail groups with Change Master cards, the Change Master from its card, and stale checks', async ({ page }) => {
@@ -552,7 +552,7 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   await pickRepoChange();
 
   const panel = openspecPanel(page);
-  await panel.getByRole('radio', { name: 'Summary' }).click();
+  await showGraph(page);
   const repos = panel.getByRole('region', { name: 'Repos' });
   // The branch and the pull request chips are in the top bar and Source control, not here.
   await expect(repos.locator('.os-repos-branch')).toHaveCount(0);
@@ -585,7 +585,6 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   await expect(openPr).toBeVisible();
   await expect(openPr).toBeEnabled();
   await panel.getByRole('button', { name: 'Close the step detail' }).click();
-  await panel.getByRole('radio', { name: 'Summary' }).click();
 
   fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const a = 2;\n');
   await page.reload();

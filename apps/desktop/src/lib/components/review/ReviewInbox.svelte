@@ -1,11 +1,9 @@
 <script lang="ts">
 import Loading from '../../ui/Loading.svelte';
-/** The pull requests being reviewed, and the ways to bring one in: a link, a Jira key, or one that waits for you. */
-import type { PullRequest, RepoSuggestion, RepoSuggestions, Review, ReviewJiraImport, ReviewSuggestion, ReviewSuggestions } from '@howlness/protocol';
-import { onMount } from 'svelte';
+/** The pull requests being reviewed, and the ways to bring one in: a link, a Jira key, or a repository. */
+import type { PullRequest, RepoSuggestion, RepoSuggestions, Review, ReviewJiraImport } from '@howlness/protocol';
 import { api } from '../../api';
 import { jiraUrl } from '../../chips';
-import { githubNames } from '../../githubNames.svelte';
 import { desk, errorText } from '../../review/desk.svelte';
 import { plainTitle, reviewStatus } from '../../review/model';
 import { groupReviewsByJira } from '../../reviewJira';
@@ -28,40 +26,20 @@ let text = $state('');
 let busy = $state(false);
 /** What the last add did, when there is more to say than the new row. */
 let note = $state<{ text: string; error?: boolean }[]>([]);
-let suggestions = $state<ReviewSuggestions | null>(null);
-let suggestError = $state<string | null>(null);
 let openMenu = $state<string | null>(null);
 let field = $state<HTMLInputElement | null>(null);
 
 const jiraBase = $derived(store.app?.settings.jiraBaseUrl ?? null);
 const groups = $derived(groupReviewsByJira(store.reviews));
-const listed = $derived(new Set(store.reviews.map((review) => `${review.host}/${review.repo}#${review.number}`.toLowerCase())));
-const waiting = $derived((suggestions?.items ?? []).filter((item) => !listed.has(`${item.host}/${item.repo}#${item.number}`.toLowerCase())));
-const requested = $derived(waiting.filter((item) => item.reason === 'requested'));
-const mine = $derived(waiting.filter((item) => item.reason === 'mine'));
 const adding = $derived(desk.adding);
 const showAdd = $derived(adding || store.reviews.length === 0);
 const isLink = $derived(/\/pull\/\d+/.test(text));
 const isJira = $derived(!isLink && /[A-Za-z][A-Za-z0-9]+-\d+/.test(text));
 
-onMount(() => { void suggest(false); });
-
-async function suggest(fresh: boolean): Promise<void> {
-  try {
-    suggestions = await api.get<ReviewSuggestions>(`/api/reviews/suggested${fresh ? '?fresh=1' : ''}`);
-    suggestError = null;
-  } catch (error) {
-    suggestError = errorText(error);
-  }
-}
-
 function toggleAdd(): void {
   desk.adding = !desk.adding;
   note = [];
-  if (desk.adding) {
-    void suggest(true);
-    setTimeout(() => field?.focus(), 0);
-  }
+  if (desk.adding) setTimeout(() => field?.focus(), 0);
 }
 
 /** One line for the outcome of a Jira search: found, added, already listed, nothing found. */
@@ -98,7 +76,7 @@ const add = () => run(async () => {
   } else note = [{ text: 'Paste a link to a pull request, or a Jira link or key.', error: true }];
 });
 
-const addSuggested = (item: { host: string; repo: string; number: number }) => run(async () => {
+const addPicked = (item: { host: string; repo: string; number: number }) => run(async () => {
   const review = await store.addReview({ host: item.host, repo: item.repo, number: item.number });
   desk.adding = false;
   desk.open(review.id);
@@ -177,13 +155,6 @@ function menuFor(event: MouseEvent, id: string): void {
   </div>
 {/snippet}
 
-{#snippet suggestion(item: ReviewSuggestion)}
-  <button type="button" class="rv-row-main rv-suggested" disabled={busy} data-tip={`Add ${item.repo} #${item.number}\n${item.title}`} onclick={() => void addSuggested(item)}>
-    <span class="rv-row-title">{plainTitle(item.title)}</span>
-    <span class="rv-row-sub"><span class="rv-cut">{item.repo.split('/').pop()} #{item.number}{item.reason === 'requested' && item.author ? ` · ${githubNames.label(item.host, item.author)}` : ''}</span>{#if item.draft}<span class="rv-state">Draft</span>{/if}</span>
-  </button>
-{/snippet}
-
 <div class="rv-pane-head">
   <h2><CollapseToggle variant="title" side="left" collapsed={false} label="reviews panel" title="PR Reviews" onToggle={onCollapse} /></h2>
   <span class="grow"></span>
@@ -209,16 +180,12 @@ function menuFor(event: MouseEvent, id: string): void {
         {:else if repo && pulls && !pulls.length}<p class="rv-note">No open pull requests.</p>
         {:else if repo && pulls}
           {#each pulls as item (item.number)}
-            <button type="button" class="rv-row-main rv-suggested" disabled={busy} onclick={() => void addSuggested({ host: repo!.host, repo: repo!.repo, number: item.number })}>
+            <button type="button" class="rv-row-main rv-pick" disabled={busy} onclick={() => void addPicked({ host: repo!.host, repo: repo!.repo, number: item.number })}>
               <span class="rv-row-title">{item.title}</span><span class="rv-row-sub"><span class="rv-cut">#{item.number}</span>{#if item.draft}<span class="rv-state">Draft</span>{/if}</span>
             </button>
           {/each}
         {/if}
       {/if}
-      {#if requested.length}<h3 class="rv-label">Waiting for your review</h3>{#each requested as item (item.url)}{@render suggestion(item)}{/each}{/if}
-      {#if mine.length}<h3 class="rv-label">Your pull requests</h3>{#each mine as item (item.url)}{@render suggestion(item)}{/each}{/if}
-      {#if !suggestions && !suggestError}<Loading what="pull requests that wait for you" />{/if}
-      {#each [...(suggestError ? [suggestError] : []), ...(suggestions?.notes ?? [])] as item (item)}<p class="rv-note">{item}</p>{/each}
     </form>
     {#if store.reviews.length}<h3 class="rv-label">In review</h3>{/if}
   {/if}

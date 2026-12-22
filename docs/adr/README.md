@@ -47,6 +47,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0024](0024-archived-changes-keep-a-change-master.md) | Archived changes keep a Change Master, even an empty one | Accepted | 2026-12-21 |
 | [0025](0025-merge-grill-into-normal.md) | Two session modes only; normal carries grill's adversarial instructions | Accepted | 2026-12-21 |
 | [0026](0026-plain-replies-collapsed-details.md) | Replies and questions are written in plain words, with technical details collapsed | Accepted | 2026-12-21 |
+| [0038](0038-persona-changes-mid-session.md) | A session's persona can change during the chat, from the next prompt | Accepted | 2026-12-22 |
 
 ### Security & secrets
 
@@ -67,11 +68,12 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0029](0029-one-kit-one-action-list.md) | Every control comes from the kit, every action from one list, and tests refuse the rest | Accepted | 2026-12-22 |
 | [0030](0030-sentence-case-and-one-type-scale.md) | Names and controls are sentence case in the reading face, on one type scale | Accepted | 2026-12-22 |
 | [0031](0031-one-settings-page-with-a-scope.md) | One Settings page; the scope at its top picks every workspace or this one | Accepted | 2026-12-22 |
-| [0032](0032-openspec-overview-opens-on-the-summary.md) | OpenSpec Overview opens on a summary; the change graph is one click away | Accepted | 2026-12-22 |
+| [0032](0032-openspec-overview-opens-on-the-summary.md) | OpenSpec Overview opens on a summary; the change graph is one click away | Superseded by ADR-0037 | 2026-12-22 |
 | [0033](0033-top-bar-places-left-attention-right.md) | The top bar has places on the left and attention on the right; rare things wait in the ? menu | Superseded by ADR-0035 | 2026-12-22 |
 | [0034](0034-all-changes-starts-steps-directly.md) | All changes starts next steps directly, one or several at once | Accepted | 2026-12-22 |
 | [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Superseded by ADR-0036 | 2026-12-22 |
 | [0036](0036-feedback-for-everyone.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
+| [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted | 2026-12-22 |
 
 ### Distribution & release
 

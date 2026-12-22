@@ -45,7 +45,7 @@ Facts to keep straight when you explain them:
 
 One Markdown file per hook in \`${dir}\` (the user's \`~/.howlness/customize/agentic-hooks\`), named
 \`<id>.hook.md\`: YAML frontmatter for the settings, the prompt as the body. The user manages them in
-**Settings → Hooks**; link them there with [Agentic hooks](howlness:settings/app/hooks) or one hook with
+**Settings → Agentic hooks**; link them there with [Agentic hooks](howlness:settings/app/hooks) or one hook with
 \`howlness:settings/app/hooks/<id>\`. A file with problems is listed with them and not run.
 
 ## Working with the user

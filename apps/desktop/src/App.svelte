@@ -29,7 +29,6 @@ import Button from './lib/ui/Button.svelte';
     event.preventDefault();
     if (action.do === 'search') overlays.search = !overlays.search;
     else if (action.do === 'shortcuts') overlays.shortcuts = true;
-    else if (action.do === 'calm') view.toggleCalm();
     else if (action.do === 'view') store.pickMainView(action.index);
   }
 

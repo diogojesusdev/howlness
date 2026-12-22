@@ -30,7 +30,7 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
     name: 'publish_artifact',
     label: 'Publish an artifact',
     description:
-      'Put something you made in the Artifacts tab and right-side panel of this repo/folder, where the user can open, quote, edit and delete it: '
+      'Put something you made in the Workspace artifacts tab and right-side panel of this repo/folder, where the user can open, quote, edit and delete it: '
       + 'an interactive HTML canvas (filename ending in .html, opened in the right-side bar with the pre-injected window.howlness SDK for '
       + 'two-way session & workspace interaction: howlness.sendPrompt(text, { mode }), howlness.sendState(data, prompt), howlness.getSession(), '
       + 'howlness.getHistory(), howlness.listSessions(), howlness.startSession({ prompt, title }), howlness.openSession(id), howlness.on(type, fn), '
@@ -45,7 +45,7 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
       + 'It is the user\'s surface, not a mailbox: publish only what they will read, open or interact with — never a note to '
       + 'yourself or to another session (a handover goes in the prompt or message_session you send, and lasting knowledge in '
       + 'the repo). The list is finite and only the user can clear it.',
-    promptSnippet: 'publish_artifact: put an interactive HTML canvas (with window.howlness bridge), mockup, image, report or plan in the right-side panel / Artifacts tab (not in the repo).',
+    promptSnippet: 'publish_artifact: put an interactive HTML canvas (with window.howlness bridge), mockup, image, report or plan in the right-side panel / Workspace artifacts tab (not in the repo).',
     properties: {
       title: { type: 'string', description: 'Short title shown in the tab, e.g. "Icon concepts".' },
       summary: { type: 'string', description: 'One line on what it is (optional).' },
@@ -72,7 +72,7 @@ export const ARTIFACT_TOOLS: ArtifactToolSpec[] = [
     name: 'read_artifacts',
     label: 'Read artifacts',
     description:
-      'Read the Artifacts tab of this repo/folder: without id the list (who made each, who changed it last, the user included), '
+      'Read the Workspace artifacts tab of this repo/folder: without id the list (who made each, who changed it last, the user included), '
       + `with an id the text of that artifact and its etag (${READ_ARTIFACT_DEFAULT} characters by default, at most `
       + `${READ_ARTIFACT_MAX}; offset reads further). Read an artifact before changing it: the user may have edited it. `
       + 'The list is the user\'s surface, not a mailbox: it is no place for a note to yourself or to another session.',

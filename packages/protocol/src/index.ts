@@ -3289,26 +3289,6 @@ export interface Review {
   chatSessionId?: string | null;
 }
 
-/** An open pull request of the signed-in account that PR Reviews offers to add. */
-export interface ReviewSuggestion {
-  host: string;
-  repo: string;
-  number: number;
-  title: string;
-  url: string;
-  draft: boolean;
-  author: string | null;
-  updatedAt: string | null;
-  /** `requested`: a review of the user is asked for. `mine`: the user opened it. */
-  reason: 'requested' | 'mine';
-}
-
-export interface ReviewSuggestions {
-  items: ReviewSuggestion[];
-  /** Per-host search failures; the other hosts are still included. */
-  notes: string[];
-}
-
 /** One file of the pull request at a commit, for the lines the diff leaves out. */
 export interface ReviewFile {
   path: string;

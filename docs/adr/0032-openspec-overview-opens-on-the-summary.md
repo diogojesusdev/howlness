@@ -1,6 +1,6 @@
 # ADR-0032: OpenSpec Overview opens on a summary; the change graph is one click away
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0037
 - **Date:** 2026-12-22
 - **Sources:** the user's request of 2026-12-21 (a UI audit showing "now" against "proposed") and their answer to it on the same day: "fix and apply ALL suggestions in your report without breaking features and without making the design worse, while also ensuring that in the future agents are more likely to not break these rules".
 

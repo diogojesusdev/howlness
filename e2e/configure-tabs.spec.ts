@@ -70,7 +70,7 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
   await page.goto('/');
-  await openSettings(page, 'Hooks');
+  await openSettings(page, 'Agentic hooks');
 
   const list = page.getByRole('region', { name: 'Agentic hooks', exact: true });
   const newHook = list.getByRole('button', { name: 'New hook' });
@@ -117,5 +117,5 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
   const started = page.waitForRequest((request) => request.method() === 'POST' && /\/api\/scopes\/[^/]+\/sessions$/.test(new URL(request.url()).pathname));
   await brainstorm.getByRole('button', { name: 'Brainstorm agentic hook' }).click();
   expect((await started).postDataJSON()).toMatchObject({ title: 'Agentic hook', prompt: expect.stringContaining('Before a final answer') });
-  await expect(page.getByRole('tab', { name: /^Hooks/ })).toBeHidden();
+  await expect(page.getByRole('tab', { name: /^Agentic hooks/ })).toBeHidden();
 });

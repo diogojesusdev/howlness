@@ -1,5 +1,5 @@
 <script lang="ts">
-/** Ctrl K: one box that opens any session, workspace, view or setting, and starts the common actions. */
+/** Ctrl P: one box that opens any session, workspace, view or setting, and starts the common actions. */
 import { tick } from 'svelte';
 import Dialog from '../ui/Dialog.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
@@ -12,7 +12,6 @@ import { isHookSession } from '../railSessions';
 import { APP_SETTINGS, workspaceSettings } from '../settingsNav';
 import { overlays } from '../overlays.svelte';
 import { store } from '../store.svelte';
-import { view } from '../view.svelte';
 
 let query = $state('');
 let active = $state(0);
@@ -25,7 +24,6 @@ const items = $derived.by((): PaletteItem[] => {
   const here = scope;
   if (here && !here.internal) out.push({ id: 'do:new', group: 'Do', label: 'New session', detail: here.label, icon: 'message-square-plus', words: 'start chat', run: () => { store.tab = 'workspace'; store.newSessionIn(here.id); } });
   if (here?.openspec) out.push({ id: 'do:change', group: 'Do', label: 'New change', detail: here.label, icon: 'plus', words: 'openspec start', run: () => { store.tab = 'workspace'; newChange.open(here.id); } });
-  out.push({ id: 'do:calm', group: 'Do', label: view.calm ? 'Leave calm view' : 'Calm view', detail: 'Ctrl \\', icon: 'panels-top-left', words: 'hide sidebar focus', run: () => view.toggleCalm() });
   out.push({ id: 'do:keys', group: 'Do', label: 'Keyboard shortcuts', detail: '?', icon: 'circle-help', words: 'help keys', run: () => { overlays.shortcuts = true; } });
   const sessions = (store.app?.sessions ?? []).filter((session) => !session.archivedAt && !isHookSession(session))
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -42,8 +40,9 @@ const items = $derived.by((): PaletteItem[] => {
   out.push({ id: 'g:reviews', group: 'Go to', label: 'PR reviews', icon: 'git-pull-request', words: 'pull requests', run: () => { store.tab = 'reviews'; } });
   if (here) {
     const views: Array<[Parameters<typeof store.pickScopeView>[0], string, PaletteItem['icon']]> = [
-      ['sessions', 'Sessions', 'messages'], ['source', 'Source control', 'git-branch'], ['artifacts', here.openspec ? 'Change files' : 'Files', 'files'],
-      ['repoArtifacts', 'Artifacts', 'artifact'], ...(store.terminalAvailable ? [['terminal', 'Terminal', 'terminal'] as const] : []) as never[],
+      ['sessions', 'Sessions', 'messages'], ['source', 'Source control', 'git-branch'], ['artifacts', here.openspec ? 'OpenSpec artifacts' : 'Files', 'files'],
+      ['repoArtifacts', 'Workspace artifacts', 'artifact'], ...(store.terminalAvailable ? [['terminal', 'Terminal', 'terminal'] as const] : []) as never[],
+      ...(here.openspec ? [['validate', 'OpenSpec validate', 'list-checks'] as const] : []) as never[],
       ['notes', 'My notes', 'square-pen'], ['memory', 'Memory: this workspace', 'memory'],
     ];
     for (const [id, label, icon] of views) out.push({ id: `v:${id}`, group: 'Go to', label, detail: here.label, icon, run: () => { store.tab = 'workspace'; store.pickScopeView(id); } });

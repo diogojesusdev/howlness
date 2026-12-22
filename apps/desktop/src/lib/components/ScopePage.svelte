@@ -377,7 +377,6 @@ const count = (n: number, title: string): ExtraTab['badges'] => (n > 0 ? [{ text
 const extraTabs = $derived.by((): ExtraTab[] => {
   const list: ExtraTab[] = [];
   const add = (tab: Omit<ExtraTab, 'badge'>) => list.push({ ...tab, badge: tab.badges.length > 0 });
-  if (scope?.openspec) add({ id: 'validate', label: 'Validate', icon: 'list-checks', description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] });
   if (scope?.openspec) add({ id: 'retro', label: 'Retro', icon: 'clock', description: 'Questions, decisions and corrections of the change', badges: [] });
   add({ id: 'notes', label: 'My notes', description: 'Your own notes; sessions only see what you quote', icon: 'square-pen', badges: [] });
   add({ id: 'memory', label: 'Memory', icon: 'memory', description: 'What every session of this folder is shown when it opens', badges: count(memoryCount, 'Notes in memory') });
@@ -399,10 +398,12 @@ const mainTabs = $derived<ExtraTab[]>([
   { id: 'sessions', label: 'Sessions', icon: 'messages', badges: count(needing.length, 'Questions for you').map((badge) => ({ ...badge, tone: 'warn' })) },
   { id: 'source', label: 'Source control', icon: 'git-branch', description: warnings.length ? warnings.map((warning) => warning.label).join(', ') : undefined, badges: [] },
   scope?.openspec
-    ? { id: 'artifacts', label: 'Change files', icon: 'files', description: 'The open change and what the branch changed, marked against its base', badges: [] }
+    ? { id: 'artifacts', label: 'OpenSpec artifacts', icon: 'files', description: 'The open change and what the branch changed, marked against its base', badges: [] }
     : { id: 'artifacts', label: 'Files', icon: 'files', description: 'Browse and edit the files', badges: [] },
-  { id: 'repoArtifacts', label: 'Artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
+  { id: 'repoArtifacts', label: 'Workspace artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
   ...(store.terminalAvailable ? [{ id: 'terminal' as const, label: 'Terminal', icon: 'terminal' as const, description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') }] : []),
+  // Last, so Ctrl+1 to Ctrl+5 keep their views in every workspace.
+  ...(scope?.openspec ? [{ id: 'validate' as const, label: 'OpenSpec validate', icon: 'list-checks' as const, description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] }] : []),
 ]);
 </script>
 
@@ -497,7 +498,7 @@ const mainTabs = $derived<ExtraTab[]>([
        too narrow for the names shows the icons, whose names are on hover and focus (data-label). -->
   <nav class="ws-tabs hz-tabs" aria-label="Scope views">
     {#each mainTabs as item, index (item.id)}
-      <Tab class="hz-tab" selected={tab === item.id} aria-label={item.label} data-label={item.label} aria-description={item.description} aria-keyshortcuts={`Control+${index + 1}`} onclick={() => store.pickScopeView(item.id)}>
+      <Tab class="hz-tab" selected={tab === item.id} aria-label={item.label} data-label={item.label} aria-description={item.description} aria-keyshortcuts={item.id === 'validate' ? undefined : `Control+${index + 1}`} onclick={() => store.pickScopeView(item.id)}>
         <Icon name={item.icon} size={15} /><span class="hz-tab-name">{item.label}</span>
         {#if item.id === 'source'}
           {#each warnings as warning (warning.icon)}

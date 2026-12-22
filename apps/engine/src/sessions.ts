@@ -62,7 +62,7 @@ import { COPILOT_ONLY, PI_UNAVAILABLE } from './edition.js';
 import { friendlyProviderError, providerFailure } from './provider-errors.js';
 import { paths, shortId, uuid } from './paths.js';
 import { headBranchSync, invalidateHeadBranch, repoStatus } from './git.js';
-import { ANSWER_RETRY, contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, type RepoContext } from './prompts.js';
+import { ANSWER_RETRY, contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, personaChangeNote, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
@@ -214,6 +214,8 @@ export interface SessionRecord {
   copilotSessionId?: string | null;
   /** The preset prompt was already injected into the first Copilot turn. */
   copilotGreeted?: boolean;
+  /** The persona the Copilot CLI last heard its instructions for: another one picked since is sent with the next prompt, also after a restart. */
+  copilotPersona?: string;
   /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
   copilotRecap?: boolean;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, or the app moved the session to this backend. */
@@ -379,6 +381,8 @@ interface LiveSession {
   session: AgentSession | null;
   /** Copilot CLI session (Copilot sessions). */
   copilot: CopilotSession | null;
+  /** The persona in force: the one this session was opened (or last switched) with. `record.presetId` is the one picked. */
+  presetId: string;
   runId: string | null;
   running: boolean;
   /** A run is being prepared (before `running` is set): a second start must queue, not race it. */
@@ -2178,7 +2182,12 @@ export class SessionHost {
     if (problem) throw fail(problem.text, 409);
   }
 
-  async #open(record: SessionRecord, preset: Preset, model: unknown): Promise<LiveSession> {
+  /**
+   * Opens a session. PI gets its persona's prompt and tools only while it is being built, so a persona picked during the
+   * chat opens it again on the same conversation: `into` is the open session that takes the new one over, keeping its
+   * identity, queue, answers to "Always allow" and what it has read from outside.
+   */
+  async #open(record: SessionRecord, preset: Preset, model: unknown, into?: LiveSession): Promise<LiveSession> {
     if (record.backend === 'copilot') return this.#openCopilot(record, preset, model as ModelInfo | null);
     // A session written by the full install cannot be reopened here: say why instead of failing to load PI.
     if (COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
@@ -2188,10 +2197,10 @@ export class SessionHost {
     // Read the policy on every tool call, not once here: the session's own mode, the global mode, the deny
     // list and "Always allow" can all change while the session stays open.
     const permissionPolicy = () => this.#policyFor(record);
-    const sessionAllowed = new Set<string>();
+    const sessionAllowed = into?.sessionAllowed ?? new Set<string>();
     // Injection containment: what this session has read from outside, and the hosts it has legitimately used.
-    const taint = newTaint();
-    for (const source of record.taintedBy ?? []) markTainted(taint, source);
+    const taint = into?.taint ?? newTaint();
+    if (!into) for (const source of record.taintedBy ?? []) markTainted(taint, source);
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
@@ -2302,11 +2311,12 @@ export class SessionHost {
     record.piFile = manager.getSessionFile() ?? record.piFile ?? null;
     this.#save();
 
-    const meta = this.#meta(record);
-    const live: LiveSession = {
+    const meta = into?.meta ?? this.#meta(record);
+    const opened: LiveSession = {
       record,
       session,
       copilot: null,
+      presetId: preset.id,
       runId: null,
       running: false,
       settleResolve: null,
@@ -2330,6 +2340,14 @@ export class SessionHost {
       canPlan: planAllowed,
       canSuggest: finishCheck,
     };
+    const live = into ?? opened;
+    if (into) {
+      into.unsubscribe();
+      // Its MCP servers are its own processes: they close with it, the new session starts its own.
+      await into.session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'reload' }).catch(() => undefined);
+      into.session?.dispose();
+      Object.assign(into, { session, presetId: opened.presetId, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined });
+    }
     liveRef.current = live;
 
     try {
@@ -2377,6 +2395,7 @@ export class SessionHost {
       record,
       session: null,
       copilot: session,
+      presetId: preset.id,
       runId: null,
       running: false,
       settleResolve: null,
@@ -3453,7 +3472,7 @@ export class SessionHost {
       }
       return {
         text: `${created ? 'Published' : 'Updated'} artifact "${artifact.title}" (id ${artifact.id}, ${artifact.kind}, ${artifact.filename}, etag ${artifact.etag}). `
-          + `The user sees it in the Artifacts tab of this repo; link it in your reply as [${artifact.title}](howlness:artifact/${artifact.id}). `
+          + `The user sees it in the Workspace artifacts tab of this repo; link it in your reply as [${artifact.title}](howlness:artifact/${artifact.id}). `
           + `${total} artifact${total === 1 ? '' : 's'} in this repo. To change it later, publish again with this id.`,
         artifact,
       };
@@ -3671,6 +3690,7 @@ export class SessionHost {
     await this.#applyPendingModel(live);
     // A pick recorded during an earlier turn (or one Apply now stopped) takes effect with this prompt.
     await this.#applyPendingConfig(live);
+    await this.#applyPersona(live);
     // The user's own message is in the thread before the hooks judge it, so their row lands under it.
     if (!retry && !live.silentPlanTurn && !inbox) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
     let sentText = live.silentPlanTurn
@@ -3743,6 +3763,10 @@ export class SessionHost {
           offMcp.length ? `- MCP servers: ${offMcp.join(', ')}. Their tools are refused here; do not call them.` : '',
         ].filter(Boolean).join('\n'));
       }
+      const persona = this.preset(record.presetId, record.cwd, record.scopeId);
+      // A CLI conversation started over (a recap) never heard the earlier persona: nothing to replace.
+      if (!record.copilotRecap && record.copilotPersona && record.copilotPersona !== persona.id) sections.unshift(personaChangeNote(persona.name));
+      record.copilotPersona = persona.id;
       if (record.copilotRecap) {
         const reason = record.copilotRecapReason ?? (record.copilotRewound ? 'rewound' : 'lost');
         prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason, readsTranscript: mcp }) + prompt;
@@ -4537,12 +4561,15 @@ export class SessionHost {
   /**
    * Puts settings picked during a running turn in force: the context size reaches the open
    * session, and the thread records each pick as applied now. Mode, skills and approvals are
-   * read when the prompt composes, so they need nothing here.
+   * read when the prompt composes, so they need nothing here. A persona cannot change under a
+   * running turn (an answer to its question gets here too): it stays waiting for the next prompt.
    */
   async #applyPendingConfig(live: LiveSession | undefined, reason?: 'apply-now'): Promise<void> {
     if (!live) return;
     const record = live.record;
-    const pending = record.pendingConfig ?? [];
+    const all = record.pendingConfig ?? [];
+    const waiting = live.running ? all.filter((change) => change.field === 'preset') : [];
+    const pending = all.filter((change) => !waiting.includes(change));
     if (pending.length === 0) return;
     if (pending.some((change) => change.field === 'context')) {
       const failure = await this.#applyContextNow(live);
@@ -4550,13 +4577,39 @@ export class SessionHost {
         this.#hub.publish({ type: 'notice', sessionId: record.id, level: 'warn', text: `The new context size could not be applied: ${failure}` });
       }
     }
-    record.pendingConfig = null;
-    record.pendingSince = null;
+    record.pendingConfig = waiting.length ? waiting : null;
+    if (!waiting.length) record.pendingSince = null;
     // Only a deliberate Apply now shows in the thread; at a prompt start the picks simply take effect.
     if (reason) this.#appendConfig(record.id, pending.map((change) => ({ ...change, applied: true })), reason);
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
+  }
+
+  /**
+   * Puts the picked persona in force before a prompt, when it is not the one the session is open with. PI is opened again
+   * on the same conversation with the new persona's prompt and tools; the Copilot CLI hears the new instructions with this
+   * prompt. When PI cannot open, the session stays on the persona it has and says so.
+   */
+  async #applyPersona(live: LiveSession): Promise<void> {
+    const record = live.record;
+    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    if (live.copilot) {
+      live.presetId = preset.id;
+      live.canPlan = canPlanWith(preset);
+      // Judged by what the CLI heard, not by the open session: a restart opens it on the new persona without telling it.
+      if (record.copilotPersona && record.copilotPersona !== preset.id) record.copilotGreeted = false;
+      return;
+    }
+    if (preset.id === live.presetId) return;
+    try {
+      await this.#open(record, preset, this.#models.find(record.model), live);
+    } catch (error) {
+      record.presetId = live.presetId;
+      this.#save();
+      this.#publishSummary(record);
+      this.#hub.publish({ type: 'notice', sessionId: record.id, level: 'warn', text: `The persona could not be changed to ${preset.name}: ${messageOf(error)}` });
+    }
   }
 
   /** Pushes the recorded context size onto the open session; the reason when it cannot. */
@@ -5370,7 +5423,8 @@ export class SessionHost {
     const denial = notesWriteDenial(toolName, args, paths.notes())
       ?? (ownTool ? null : await this.#scopeMcpDenial(live.record, request.toolCall.name ?? ''))
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
-      ?? presetToolDenial(this.preset(live.record.presetId, live.record.cwd, live.record.scopeId), toolName)
+      // The persona in force: one picked while this turn runs binds the next one.
+      ?? presetToolDenial(this.preset(live.presetId, live.record.cwd, live.record.scopeId), toolName)
       ?? cliToolDenial(toolName, args, this.#settings.get().cliTools, live.record.scopeId)
       // The CLI's `session/new` servers carry no tool filter: a disabled MCP tool is refused here.
       ?? disabledMcpToolDenial(
@@ -6114,8 +6168,12 @@ export class SessionHost {
       }
     }
     if (patch.presetId && patch.presetId !== record.presetId) {
-      const messages = this.#timeline.list(sessionId).filter((item) => item.kind === 'user').length;
-      if (messages > 0) throw fail('Start a new session to change the persona.', 409);
+      if (leadRole(record)) throw fail('A Workspace Master or Change Master keeps its own persona.', 409);
+      const wanted = this.preset(patch.presetId, record.cwd, record.scopeId);
+      if (wanted.id !== patch.presetId) throw fail(`Unknown persona: ${patch.presetId}`, 400);
+      // In force from the next prompt (#applyPersona): PI and the CLI both take a persona only between turns.
+      // A session greeted before the engine kept this heard the persona it has now.
+      if (record.copilotGreeted) record.copilotPersona ??= before.presetId;
       record.presetId = patch.presetId;
       recordChange({ field: 'preset', from: before.presetId, to: patch.presetId, applied: !running });
     }
@@ -6460,6 +6518,7 @@ export class SessionHost {
     record.piRecap = undefined;
     record.copilotSessionId = null;
     record.copilotGreeted = false;
+    record.copilotPersona = undefined;
     record.copilotRecap = undefined;
     record.copilotRecapReason = null;
     record.copilotRewound = false;
@@ -7222,7 +7281,7 @@ export class SessionHost {
       + `Last changed by ${describeEditor(artifact.lastEditor)}${artifact.lastEditor.by === 'user' ? ' (the user edited it: respect their changes)' : ''}.\n`;
     if (read.missing) return `${head}\nIts file is missing from the app data folder.`;
     if (!isTextKind(artifact.kind) || read.binary) {
-      return `${head}\nIt is ${artifact.kind === 'image' ? 'an image' : 'a binary file'} (${artifact.size} bytes); the user sees it in the Artifacts tab. It cannot be read as text here.`;
+      return `${head}\nIt is ${artifact.kind === 'image' ? 'an image' : 'a binary file'} (${artifact.size} bytes); the user sees it in the Workspace artifacts tab. It cannot be read as text here.`;
     }
     const slice = read.content.slice(offset, offset + maxChars);
     const end = offset + slice.length;

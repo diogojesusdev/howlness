@@ -74,7 +74,7 @@ export const PLAN_GUIDANCE = 'Give every session a goal, on your first turn: cal
   + 'and keep explanations out of them.';
 
 export const ARTIFACT_GUIDANCE = [
-  'Artifacts & Live HTML Canvases: this repo/folder has an Artifacts tab and a right-side session panel where the user opens, reads, edits, quotes and deletes what sessions publish '
+  'Artifacts & Live HTML Canvases: this repo/folder has a Workspace artifacts tab and a right-side session panel where the user opens, reads, edits, quotes and deletes what sessions publish '
   + 'with the publish_artifact tool. It is the place for deliverables the user looks at or interacts with rather than repo source: interactive HTML canvases (one self-contained .html file; '
   + 'opens automatically in the right-side panel with window.howlness injected for two-way session & workspace communication), visual concepts and design '
   + 'options (images, SVG), mockups, reports, plans, specs, analyses and reviews. Always prefer it for those over writing a file into the repo or a scratch '
@@ -239,6 +239,10 @@ export function harnessSections(options: HarnessOptions): string[] {
     ...(options.contributed ?? []),
   ].filter(Boolean);
 }
+
+/** Heads the instructions of a Copilot session whose persona the user changed: the earlier ones are still in its history. */
+export const personaChangeNote = (name: string): string =>
+  `The user changed this session's persona to "${name}". The instructions below replace the ones you were given before; the conversation so far still stands.`;
 
 /** The Copilot CLI takes no system prompt from us, so the sections travel as one tagged block ahead of a prompt. */
 export function harnessBlock(sections: string[]): string {
