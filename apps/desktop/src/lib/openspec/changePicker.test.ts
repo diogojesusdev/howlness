@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChangeSummary, CheckoutResult, SessionSummary } from '@howlness/protocol';
-import { filterChanges, pickChange, type ChangePickerApi } from './changePicker';
+import { changeStateText, changeSubtitle, filterChanges, pickChange, type ChangePickerApi } from './changePicker';
 
 const change = (id: string, over: Partial<ChangeSummary> = {}): ChangeSummary => ({
   id, name: id, title: id, archived: false, archivedOn: null, path: `openspec/changes/${id}`,
@@ -21,6 +21,16 @@ function api(over: Partial<ChangePickerApi> = {}) {
   const full: ChangePickerApi = { choose, branchOf, checkout, ...over };
   return { full, choose, branchOf, checkout };
 }
+
+describe('what a listed change says about itself', () => {
+  it('shows its title unless that only repeats the name, and where it stands', () => {
+    expect(changeSubtitle({ name: 'desk-104', title: 'Booking notes field' })).toBe('Booking notes field');
+    expect(changeSubtitle({ name: 'add-dark-mode', title: 'Add-dark-mode' })).toBe('');
+    expect(changeStateText({ archived: false, label: 'Applying', tasks: { done: 5, total: 9 } })).toBe('Applying 5/9');
+    expect(changeStateText({ archived: false, label: 'Ready to verify', tasks: { done: 6, total: 6 } })).toBe('Ready to verify');
+    expect(changeStateText({ archived: true, label: 'Archived', tasks: null })).toBe('archived');
+  });
+});
 
 describe('the change picker list', () => {
   const list = [

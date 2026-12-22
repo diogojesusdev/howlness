@@ -17,6 +17,19 @@ export function filterChanges(list: readonly ChangeSummary[], query = ''): Chang
   });
 }
 
+/** Where a listed change stands, in the few words that fit at the end of its row: its label, with its task count while they are open. */
+export function changeStateText(item: Pick<ChangeSummary, 'archived' | 'label' | 'tasks'>): string {
+  if (item.archived) return 'archived';
+  const open = !!item.tasks && item.tasks.total > 0 && item.tasks.done < item.tasks.total;
+  return open ? `${item.label} ${item.tasks!.done}/${item.tasks!.total}` : item.label;
+}
+
+/** The change's title when it says more than its name does (an untitled proposal repeats the name). */
+export function changeSubtitle(item: Pick<ChangeSummary, 'name' | 'title'>): string {
+  const title = item.title.trim();
+  return title.toLowerCase() === item.name.toLowerCase() ? '' : title;
+}
+
 /** What the picker talks to: the view's pick, the change's branch read and the checkout the branch picker runs. */
 export interface ChangePickerApi {
   /** Switches the OpenSpec view to the change. */

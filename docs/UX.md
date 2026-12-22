@@ -175,7 +175,8 @@ the thing being read get emphasis.
   the Graph's. The view and a tab the user explicitly picked stay selected for that workspace.
 - **An OpenSpec workspace picks its change in the top bar, beside its branch.** A chip next to the branch picker
   shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
-  marked `archived`. Picking an active change switches the view and, when its branch is not the checkout's current
+  marked `archived`. Each row says which change it is without opening it: its name, its title (cut first when the row is
+  short), a question mark when one of its sessions waits for the user, and where it stands. Picking an active change switches the view and, when its branch is not the checkout's current
   branch, attempts that checkout like the branch picker (a refused or missing branch opens the sort-it-out session).
   Picking an archived change switches the view only and never checks out a branch.
 - **Archiving keeps the change in view.** When the last open change of a workspace is archived, OpenSpec Overview and

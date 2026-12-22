@@ -17,7 +17,9 @@ import Spinner from './Spinner.svelte';
 import { floating } from '../ui/floating';
 import { fetchRepos } from '../openspec/openspec.svelte';
 import { progressView } from '../openspec/progress.svelte';
-import { filterChanges, pickChange, type ChangePickerApi } from '../openspec/changePicker';
+import { changeStateText, changeSubtitle, filterChanges, pickChange, type ChangePickerApi } from '../openspec/changePicker';
+import { needsByChange } from '../openspec/needs';
+import StateMark from './StateMark.svelte';
 
 let {
   scopeId,
@@ -56,6 +58,8 @@ const label = $derived.by(() => {
 });
 const all = $derived.by(() => [...(changes ?? []), ...archived]);
 const shown = $derived(filterChanges(all, query));
+/** The changes with a session that waits for the user: their row says so. */
+const needs = $derived(open ? needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex) : new Map<string, number>());
 const activeIndex = $derived(Math.min(active, Math.max(0, shown.length - 1)));
 
 function openList() {
@@ -188,7 +192,9 @@ $effect(() => {
             >
               <span class="hz-change-check" aria-hidden="true">{#if item.id === current}<Icon name="check" size={12} />{/if}</span>
               <span class="hz-change-name">{item.name}</span>
-              {#if item.archived}<span class="hz-change-hint">archived</span>{/if}
+              <span class="hz-change-title">{changeSubtitle(item)}</span>
+              {#if needs.has(item.name)}<StateMark state="needs" />{/if}
+              <span class="hz-change-hint">{changeStateText(item)}</span>
             </button>
           {/each}
           {#if shown.length === 0}
@@ -214,7 +220,7 @@ $effect(() => {
     z-index: var(--layer-popup);
     display: flex;
     flex-direction: column;
-    min-width: 280px;
+    min-width: min(440px, calc(100vw - 16px));
     max-width: min(560px, calc(100vw - 16px));
     background: var(--surface-panel);
     border: 1px solid var(--border-strong);
@@ -225,7 +231,7 @@ $effect(() => {
   .hz-change-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
   .hz-change-option {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 8px;
     width: 100%;
     padding: 6px 10px;
@@ -239,6 +245,8 @@ $effect(() => {
   .hz-change-option.active { background: color-mix(in srgb, var(--primary) 16%, transparent); }
   .hz-change-option.current .hz-change-name { color: var(--accent); }
   .hz-change-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
-  .hz-change-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* The name keeps its width up to half the row, the title gives way first: the id is what the branch and folder say. */
+  .hz-change-name { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hz-change-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--type-hint) var(--sans); }
   .hz-change-hint { flex: none; margin-left: auto; padding-left: 8px; color: var(--faint); font: var(--type-hint) var(--sans); }
 </style>
