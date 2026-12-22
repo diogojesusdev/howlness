@@ -4,13 +4,14 @@ import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
 import { leadRole } from '../orchestration';
 import { ChangeWatch, fetchChecks, fetchOverview, fetchRepos, onOpenSpecChanged } from './openspec.svelte';
-import { changeMasterAskList, changeMasterSuggestions, workspaceMasterSuggestions, type AskItem, type SuggestedPrompt } from './suggestedPrompts';
+import { changeMasterSuggestions, leadAskList, workspaceMasterSuggestions, type AskItem, type SuggestedPrompt } from './suggestedPrompts';
 
 /**
  * Deterministic suggested prompts (up to 5) for OpenSpec Change Master and Workspace Master sessions. In the default
- * `row` variant they sit above the composer; `card` stacks them inside a clean Change Master's empty card, under its
- * "Things you can ask it" heading, followed by the role's example asks (never for an archived change: it offers only its
- * read-only archived suggestions, ADR-0024). Clicking any entry sends its prompt straight into the session.
+ * `row` variant they sit above the composer; `card` stacks them inside a clean lead's empty card, under its "Things you
+ * can ask it" heading, followed by the role's example asks (never for an archived change: it offers only its read-only
+ * archived suggestions, ADR-0024). Outside an OpenSpec workspace a Workspace Master has no state to suggest from, so its
+ * card holds the examples alone. Clicking any entry sends its prompt straight into the session.
  */
 let {
   session,
@@ -28,11 +29,13 @@ let {
 const role = $derived(leadRole(session));
 const scopeId = $derived(session.scopeId);
 const change = $derived(role === 'change master' ? (session.openspec?.change ?? null) : null);
+const planning = $derived(!!store.scope(scopeId)?.openspec);
 
 const watch = new ChangeWatch();
 let checks = $state<ChecksReport | null>(null);
 let repos = $state<ChangeRepos | null>(null);
 let overview = $state<OpenSpecOverview | null>(null);
+let overviewFailed = $state(false);
 let sending = $state<string | null>(null);
 
 $effect(() => {
@@ -68,14 +71,17 @@ $effect(() => {
 });
 
 $effect(() => {
-  if (role !== 'workspace-master') return;
+  if (role !== 'workspace-master' || !planning) return;
   const s = scopeId;
   let cancelled = false;
   overview = null;
+  overviewFailed = false;
   const load = () => {
     void fetchOverview(s).then((data) => {
       if (!cancelled) overview = data;
-    }).catch(() => {});
+    }).catch(() => {
+      if (!cancelled) overviewFailed = true;
+    });
   };
   load();
   const stopEvents = onOpenSpecChanged(s, () => load());
@@ -117,7 +123,9 @@ const asks = $derived.by<AskItem[]>(() => {
   // An archived change offers only its read-only suggestions, never the stage-oriented example asks; while the detail
   // is loading, wait so no stage prompt flashes before the archived state is known.
   if (role === 'change master' && !watch.detail && !watch.error) return [];
-  return changeMasterAskList(items, archived ? [] : examples);
+  // Likewise the Workspace Master's state-driven rows go first, so wait for them instead of pushing the examples down.
+  if (role === 'workspace-master' && planning && !overview && !overviewFailed) return [];
+  return leadAskList(items, archived ? [] : examples);
 });
 
 async function pick(item: AskItem) {

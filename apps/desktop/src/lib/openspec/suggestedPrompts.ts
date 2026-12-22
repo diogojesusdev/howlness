@@ -13,7 +13,7 @@ export interface SuggestedPrompt {
   icon: IconName;
 }
 
-/** One clickable row of the empty Change Master card's "Things you can ask it" list. */
+/** One clickable row of the empty lead card's "Things you can ask it" list. */
 export interface AskItem {
   label: string;
   prompt: string;
@@ -23,7 +23,7 @@ export interface AskItem {
 }
 
 /** The state-driven suggestions first, then the role's example asks, every one a prompt to send on click. */
-export function changeMasterAskList(items: SuggestedPrompt[], examples: string[]): AskItem[] {
+export function leadAskList(items: SuggestedPrompt[], examples: string[]): AskItem[] {
   const asks: AskItem[] = [...items];
   const seen = new Set(asks.map((item) => item.prompt));
   for (const example of examples) {

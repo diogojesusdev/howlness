@@ -1187,8 +1187,8 @@ const lead = $derived(session ? leadRole(session) : null);
 const leadChange = $derived(session?.openspec?.change ?? '');
 /**
  * Examples of what to ask a clean Workspace Master or Change Master: the role's scope is explained above them in the
- * empty card. A Change Master's sit at the end of the same clickable ask list as its state-driven suggestions; a
- * Workspace Master's are text beside its SuggestedPrompts row above the composer, so the two do not repeat each other.
+ * empty card. They sit at the end of the same clickable ask list as the state-driven suggestions, and a click sends
+ * one as written, so each must make sense in any workspace and repeat none of those suggestions.
  */
 const leadExamples = $derived.by((): string[] => {
   if (lead === 'change master') {
@@ -1205,8 +1205,8 @@ const leadExamples = $derived.by((): string[] => {
     return [
       "What's going on in this workspace?",
       'Which changes need my attention?',
-      'Create a new OpenSpec change for exporting reports',
-      'Start a session to fix the failing tests in the billing repo',
+      'What changed in the specs recently?',
+      'Start a session to fix any failing tests in the code repos',
     ];
   }
   return [
@@ -1733,15 +1733,9 @@ const kindLabel = $derived(session && !lead && !stage
                 ? `Your Change Master owns ${leadChange ? `${leadChange} ` : 'this change '}end to end: its proposal, specs, tasks, stages and sessions. It tells you where the change stands and what comes next, and hands anything outside the change to the Workspace Master.`
                 : `Your Workspace Master looks after the whole workspace: it sees every ${scope?.openspec ? 'change and session' : 'session'}, tells you where the work stands,${scope?.openspec ? ' delegates each change to its Change Master,' : ''} and starts ${scope?.openspec ? 'new changes or sessions across its repos' : 'sessions in this folder'}.`}</p>
               <p class="hl-empty-try">Things you can ask it</p>
-              {#if lead === 'change master' && session}
+              {#if session}
                 <ul class="hl-empty-asks" aria-label="Things you can ask it">
                   <SuggestedPrompts {session} onSend={(text) => send(text, [])} variant="card" examples={leadExamples} />
-                </ul>
-              {:else}
-                <ul class="hl-empty-examples">
-                  {#each leadExamples as example (example)}
-                    <li>{example}</li>
-                  {/each}
                 </ul>
               {/if}
             </div>
@@ -2188,9 +2182,9 @@ const kindLabel = $derived(session && !lead && !stage
          only tell the reader to answer elsewhere is not drawn. -->
     {#if !pendingAsk}
       <!-- Suggested prompts are for a session with nothing in it (no history, or a view the user cleared): once the
-           conversation has started, the replies' own next steps lead on. A clean Change Master lists them in its empty
-           card's "Things you can ask it" list instead. -->
-      {#if !draft && session && scope?.openspec && store.chatLoad === 'ready' && visibleTimeline.length === 0 && !liveText && !(lead === 'change master' && !clearedAt)}
+           conversation has started, the replies' own next steps lead on. A clean lead lists them in its empty card's
+           "Things you can ask it" list instead. -->
+      {#if !draft && session && scope?.openspec && store.chatLoad === 'ready' && visibleTimeline.length === 0 && !liveText && !(lead && !clearedAt)}
         <SuggestedPrompts {session} onSend={(text) => send(text, [])} />
       {/if}
       {#if draft}<StageDraftMarker />{/if}
@@ -2517,10 +2511,6 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-empty-lead { display: grid; gap: 10px; min-width: 0; }
   .hl-empty-scope { margin: 0; line-height: 1.5; }
   .hl-empty-try { margin: 4px 0 0; font-family: var(--sans); font-size: var(--type-micro); color: var(--faint); }
-  .hl-empty-examples { display: grid; gap: 4px; min-width: 0; margin: 0 auto; padding: 0; list-style: none; text-align: left; font-size: var(--type-hint); line-height: 1.45; color: var(--text); }
-  .hl-empty-examples li { position: relative; padding-left: 14px; overflow-wrap: anywhere; }
-  .hl-empty-examples li::before { content: '“'; position: absolute; left: 0; color: var(--faint); }
-  .hl-empty-examples li::after { content: '”'; color: var(--faint); }
   /* A clean Change Master's ask list: one clickable row per suggestion and example, left-aligned in the centred card. */
   .hl-empty-asks { display: grid; gap: 4px; min-width: 0; width: 100%; margin: 0 auto; padding: 0; list-style: none; text-align: left; }
 </style>

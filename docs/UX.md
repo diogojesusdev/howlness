@@ -586,11 +586,10 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - A clean lead session (a Workspace Master or Change Master with no history) explains its job first, then lists
   what to ask it. The empty chat card says what the role looks after (the workspace and its sessions for a Workspace
   Master, one OpenSpec change end to end for a Change Master, and what goes to the other), then "Things you can ask it"
-  with 3-4 short example asks written in the user's voice. A Change Master lists its state-driven suggested actions
-  first in that same list, instead of in a strip above the composer, and every entry there is a clickable row that
-  sends its prompt (no example repeats a suggested action). A Workspace Master keeps the SuggestedPrompts strip above
-  the composer and its example asks as plain text (no example repeats one of those buttons). Ordinary sessions keep the
-  one-line start copy.
+  with 3-4 short example asks written in the user's voice. Both roles list their state-driven suggested actions first
+  in that same list, instead of in a strip above the composer, and every entry there is a clickable row that sends its
+  prompt. So no example repeats a suggested action, and none names a made-up feature or repo. Ordinary sessions keep
+  the one-line start copy.
 
 ## PR reviews
 

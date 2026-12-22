@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { ChangeDetail, ChangeSummary, ChecksReport, SessionSummary, StageAction } from '@howlness/protocol';
-import { changeMasterAskList, changeMasterSuggestions, MAX_SUGGESTIONS, workspaceMasterSuggestions } from './suggestedPrompts';
+import { changeMasterSuggestions, leadAskList, MAX_SUGGESTIONS, workspaceMasterSuggestions } from './suggestedPrompts';
 
 function makeAction(overrides: Partial<StageAction> & { name: string }): StageAction {
   return {
@@ -318,14 +318,14 @@ describe('changeMasterSuggestions', () => {
     // The card drops the example asks for an archived change, and waits for the detail before showing any.
     expect(card).toContain('const archived = $derived(role === \'change master\' && !!watch.detail?.archived);');
     expect(card).toMatch(/if \(role === 'change master' && !watch\.detail && !watch\.error\) return \[\];/);
-    expect(card).toContain('changeMasterAskList(items, archived ? [] : examples)');
+    expect(card).toContain('leadAskList(items, archived ? [] : examples)');
   });
 });
 
-describe('changeMasterAskList', () => {
+describe('leadAskList', () => {
   it('puts the state-driven suggestions first, then the example asks as quoted prompts', () => {
     const suggestions = changeMasterSuggestions({ detail: makeDetail(), sessions: [] });
-    const asks = changeMasterAskList(suggestions, ['Where does desk-201 stand?', "What's blocking Apply?"]);
+    const asks = leadAskList(suggestions, ['Where does desk-201 stand?', "What's blocking Apply?"]);
     expect(asks.slice(0, suggestions.length)).toEqual(suggestions);
     expect(asks.slice(suggestions.length)).toEqual([
       { label: 'Where does desk-201 stand?', prompt: 'Where does desk-201 stand?', quote: true },
@@ -335,7 +335,7 @@ describe('changeMasterAskList', () => {
 
   it('drops an example that repeats a suggestion prompt or is empty', () => {
     const suggestions = [{ label: 'Status update', prompt: 'Status update', icon: 'activity' as const }];
-    const asks = changeMasterAskList(suggestions, ['Status update', '  ', '  What is next?  ']);
+    const asks = leadAskList(suggestions, ['Status update', '  ', '  What is next?  ']);
     expect(asks.map((item) => item.prompt)).toEqual(['Status update', 'What is next?']);
   });
 });
