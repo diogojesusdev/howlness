@@ -13,14 +13,11 @@ import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
 const copilot = $derived(store.app?.copilot ?? null);
-/** The backend new sessions get; an open session may still run on the one it started on. */
-const sessionRuntime = $derived(store.activeSession?.backend ?? backend);
 const runtimeName = (id: string) => (id === 'copilot' ? 'Copilot' : 'PI');
 const runtimeDetail = (id: BackendId) => (id === 'copilot'
   ? 'the GitHub Copilot CLI'
   : `the PI agent loop (${id === 'deepseek' ? 'DeepSeek' : 'OpenRouter'})`);
 const runtimeTitle = $derived(`New sessions run on ${runtimeDetail(backend)}`);
-const sessionRuntimeTitle = $derived(`The open session keeps the backend it started on: ${runtimeDetail(sessionRuntime)}`);
 const issues = $derived(settingsHealth(store.app, store.hosts));
 const settingsSeverity = $derived(worstSeverity(issues));
 const settingsTip = $derived(issues.length ? settingsHealthTip(issues) : 'Settings');
@@ -58,15 +55,8 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
       <span class="hl-logo" aria-hidden="true">◇</span>
       <span class="hl-brand-name">
         <span>howlness</span>
-        <span class="hl-brand-runtime">
-          <span class="hl-conn hl-runtime" title={runtimeTitle}>
-            <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
-          </span>
-          {#if store.tab === 'workspace' && store.activeSession && sessionRuntime !== backend}
-            <span class="hl-conn hl-runtime" title={sessionRuntimeTitle}>
-              <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}{#if sessionRuntime !== 'copilot'}<span class="hl-runtime-gate">({sessionRuntime})</span>{/if}
-            </span>
-          {/if}
+        <span class="hl-conn hl-runtime" title={runtimeTitle}>
+          <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
         </span>
       </span>
       {#if store.app}
