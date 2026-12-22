@@ -4,7 +4,8 @@ import type { ChangeSummary, SessionSummary } from '@howlness/protocol';
  * The change card's stage ribbon: Propose → Apply → Sync → Archive, one segment each, derived from the change's real
  * stage state. Propose and Apply come from the change's step (the same rule as the step rail, `steps.ts`); Sync is
  * done once a Sync run of the change finished (the rule the graph uses, `syncFinished` in changeGraph.ts); Archive is
- * done only when the change itself is archived. A stage that decides the next step is `current` (amber), the ones
+ * done only when the change itself is archived. A change whose tasks are ticked but whose verify.md is still to be written
+ * stays on Apply, as the Next button says (Apply verifies it). A stage that decides the next step is `current` (amber), the ones
  * before it `done` (filled), and the ones after it `todo` (grey).
  */
 export const RIBBON_STAGES = ['Propose', 'Apply', 'Sync', 'Archive'] as const;
@@ -17,6 +18,9 @@ export interface RibbonSegment {
   state: RibbonState;
 }
 
+/** The engine's label (`summarize` in parse.ts) for every task ticked and verify.md missing: Apply still has to verify. */
+export const READY_TO_VERIFY = 'Ready to verify';
+
 /** A session that finished Sync: the same rule as the graph's `syncFinished`. */
 const syncFinished = (sessions: readonly SessionSummary[]): boolean => sessions.some((session) =>
   session.openspec?.stage === 'Sync' && session.state !== 'running' && session.state !== 'needs'
@@ -27,12 +31,13 @@ const syncFinished = (sessions: readonly SessionSummary[]): boolean => sessions.
  * change's summary already says whether it is archived and which step it stands on.
  */
 export function ribbonSegments(
-  change: Pick<ChangeSummary, 'stepIndex' | 'archived' | 'tasks'>,
+  change: Pick<ChangeSummary, 'stepIndex' | 'archived' | 'tasks'> & Partial<Pick<ChangeSummary, 'label'>>,
   sessions: readonly SessionSummary[] = [],
 ): RibbonSegment[] {
   if (change.archived) return RIBBON_STAGES.map((name) => ({ name, state: 'done' as const }));
   const synced = syncFinished(sessions);
-  const tasksDone = !!change.tasks && change.tasks.total > 0 && change.tasks.done >= change.tasks.total;
+  const tasksDone = !!change.tasks && change.tasks.total > 0 && change.tasks.done >= change.tasks.total
+    && change.label !== READY_TO_VERIFY;
   const proposeDone = change.stepIndex > 0;
   const applyDone = change.stepIndex > 1 || (proposeDone && (tasksDone || synced));
   const states: Record<RibbonStage, RibbonState> = {

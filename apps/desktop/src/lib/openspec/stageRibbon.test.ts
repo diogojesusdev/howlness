@@ -28,6 +28,14 @@ describe('stage ribbon', () => {
       .toEqual({ Propose: 'done', Apply: 'done', Sync: 'current', Archive: 'todo' });
   });
 
+  it('stays on Apply while every task is ticked but the change is not verified yet', () => {
+    const ticked = { stepIndex: 1, tasks: { done: 7, total: 7 } };
+    expect(states(ribbonSegments({ ...change(ticked), label: 'Ready to verify' })))
+      .toEqual({ Propose: 'done', Apply: 'current', Sync: 'todo', Archive: 'todo' });
+    expect(states(ribbonSegments({ ...change(ticked), label: 'Verifying' })))
+      .toEqual({ Propose: 'done', Apply: 'done', Sync: 'current', Archive: 'todo' });
+  });
+
   it('counts a finished Sync session and leaves Archive as the one stage left, but not a running one', () => {
     const done = change({ stepIndex: 1, tasks: { done: 7, total: 7 } });
     expect(states(ribbonSegments(done, [session('Sync', { state: 'error' })])))
