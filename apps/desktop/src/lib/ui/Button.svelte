@@ -1,4 +1,5 @@
 <script lang="ts">
+import { ACTIONS, type ActionName } from '../actions';
 /**
  * A text button, optionally with a leading icon. Three strengths and one warning, the same everywhere:
  * `primary` (filled amber) is the one thing this surface is for: at most one in view per card, dialog or page head;
@@ -15,7 +16,8 @@ import type { IconName } from '../icons';
 let {
   variant = 'default',
   size,
-  icon,
+  icon: ownIcon,
+  action,
   busy = false,
   disabled = false,
   pressed,
@@ -35,6 +37,8 @@ let {
   /** `sm` is the compact toolbar size (24px), `md` (default) the normal one (30px). */
   size?: 'sm' | 'md';
   icon?: IconName;
+  /** What it does, from `lib/actions.ts`: gives the icon. Prefer it to `icon`. */
+  action?: ActionName;
   /** Swaps the icon for a spinner and disables the button. */
   busy?: boolean;
   disabled?: boolean;
@@ -60,6 +64,7 @@ let {
 } = $props();
 
 const base = $derived(`${size === 'sm' ? 'ws-btn-tiny' : 'ws-btn-small'}${variant === 'default' ? '' : ` ws-btn-${variant}`}`);
+const icon = $derived(ownIcon ?? (action ? ACTIONS[action].icon : undefined));
 const px = $derived(size === 'sm' ? 12 : 13);
 const quietClass = $derived(quiet ? 'ws-btn-quiet' : '');
 /** The tip is the app's own (`data-tip`); it is applied here so no Button grows a native one. */

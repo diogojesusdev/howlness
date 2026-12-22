@@ -44,7 +44,7 @@ import { invalidateSkills, listSkills } from './skills.js';
 
 /**
  * What a session can lean on and whether it is on: the skills, MCP servers, agents and CLI tools the user switches in
- * Configure (app-wide) and, for anything a workspace overrides, in that workspace's Workspace settings → Capabilities. `scopeId` is the
+ * Configure (app-wide) and, for anything a workspace overrides, in that workspace's Workspace settings. `scopeId` is the
  * session's own scope, never its folder: a session works in a worktree, so only the scope can answer this.
  * Names, states and modes only: never an environment value, a header, a token or a path into a credential.
  */
@@ -194,7 +194,7 @@ const linkTo = (by: OffBy | SettingsLevel | undefined, kind: 'skill' | 'mcp' | '
 /** Why an entry is off and where to switch it, in one clause the agent can pass on to the user. */
 function whyOff(by: OffBy | undefined, kind: 'skill' | 'mcp', name: string): string {
   if (by === 'workspace') return `switched off in this workspace; switch it on: ${linkTo(by, kind, name)}`;
-  return `switched off app-wide in Capabilities; switch it on: ${linkTo(by, kind, name)}`;
+  return `switched off app-wide in Settings; switch it on: ${linkTo(by, kind, name)}`;
 }
 
 /** How a session moves between the identities it may use, per kind; said only when more than one is allowed. */
@@ -235,8 +235,8 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
   const on = snapshot.skills.length - off.length;
   const mcp = snapshot.mcp.map((server) => `${server.name} ${server.enabled ? 'on' : 'off'}`).join(', ');
   const where = snapshot.scopeId
-    ? 'the user can change them in the app-wide Capabilities or in this workspace\'s Workspace settings → Capabilities at any time'
-    : 'the user can change them in the app-wide Capabilities at any time';
+    ? 'the user can change them in Settings or in this workspace\'s settings at any time'
+    : 'the user can change them in Settings at any time';
   return [
     `Capabilities when this session started (call list_capabilities for the current state; ${where}):`,
     `- CLI tools in your shell: ${cli}. Off refuses the command, read-only refuses any command that changes something.`,
@@ -339,7 +339,7 @@ function card(change: CapabilityChange, reason: string, scopeId?: string): Capab
     step: {
       label: capabilityLabel(change),
       hint: `${describeCapabilityChange(change, level)}${capabilityLiveNow(change) ? '' : ' Applies to new sessions.'}`,
-      prompt: `Asked by the agent: ${reason} (Capabilities → ${section === 'cli' ? 'CLI tools' : section === 'skills' ? 'Skills' : 'MCP servers'}${scopeId ? ', this workspace' : ', app-wide'})`,
+      prompt: `Asked by the agent: ${reason} (Settings → ${section === 'cli' ? 'CLI tools' : section === 'skills' ? 'Skills' : 'MCP servers'}${scopeId ? ', this workspace' : ', app-wide'})`,
       action: { kind: 'capability', ...change, ...(scopeId ? { scope_id: scopeId } : {}) },
     },
   };

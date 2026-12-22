@@ -52,7 +52,7 @@ function pick(item: StepMenuItem) {
       <Menu class="os-step-pop">
         {#each items as item (item.label)}
           <MenuItem disabled={item.disabled} title={item.title} onclick={() => pick(item)}>
-            <span class="os-step-ico" aria-hidden="true">{#if item.iconName}<Icon name={item.iconName} size={12} />{:else}{item.icon ?? '▶'}{/if}</span>
+            <span class="os-step-ico" aria-hidden="true">{#if item.iconName}<Icon name={item.iconName} size={12} />{:else if item.icon}{item.icon}{:else}<Icon name="play" size={12} />{/if}</span>
             <span>{item.label}</span>
             {#if item.hint}<span class="grow ws-faint small os-step-hint">{item.hint}</span>{/if}
           </MenuItem>
@@ -67,7 +67,7 @@ function pick(item: StepMenuItem) {
   /* The lifted popup: `floating` sets its fixed position and caps its height here, so this is what scrolls. */
   .os-step-layer { position: fixed; z-index: 1000; min-width: 210px; max-width: min(340px, calc(100vw - 16px)); overflow-y: auto; }
   :global(.os-step-layer .os-step-pop) { position: static; right: auto; top: auto; min-width: 0; margin: 0; padding: 3px; }
-  :global(.os-step-pop .ws-menu-item) { padding: 6px 9px; font-size: 12.5px; gap: 7px; }
+  :global(.os-step-pop .ws-menu-item) { padding: 6px 9px; font-size: var(--type-hint); gap: 7px; }
   .os-step-ico { width: 16px; text-align: center; flex: none; }
   .os-step-hint { text-align: right; white-space: nowrap; }
 </style>

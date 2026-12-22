@@ -89,7 +89,7 @@ Design: [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).
 ## Requirements
 
 - **Windows 10/11 or macOS** (Linux works, less tested). Status and open items: [docs/CROSS-PLATFORM.md](docs/CROSS-PLATFORM.md).
-- **In the full edition, an OpenRouter or DeepSeek API key** (Settings → Setup → Agentic Backend), stored encrypted with
+- **In the full edition, an OpenRouter or DeepSeek API key** (Settings → Models), stored encrypted with
   the OS and never written to a config file. Pick the matching backend; sessions use its own models. The Copilot-only
   edition has neither backend and needs no such key.
 - Optional: the **GitHub Copilot CLI**, signed in with `copilot login`, for the Copilot backend

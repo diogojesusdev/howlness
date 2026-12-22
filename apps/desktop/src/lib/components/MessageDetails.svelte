@@ -54,8 +54,8 @@ function fitDetails(node: HTMLElement) {
   .hl-msg-details.from-bottom { top: auto; bottom: 22px; }
   .hl-msg-details dl { margin: 0; padding: 6px 0; }
   .hl-msg-details-row { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; padding: 2px 10px; }
-  .hl-msg-details-row dt { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); align-self: center; }
-  .hl-msg-details-row dd { margin: 0; font: 11.5px var(--mono); color: var(--text); overflow-wrap: anywhere; }
+  .hl-msg-details-row dt { font: var(--type-micro) var(--sans); color: var(--faint); align-self: center; }
+  .hl-msg-details-row dd { margin: 0; font: var(--type-hint) var(--sans); color: var(--text); overflow-wrap: anywhere; }
   /* The figures that sum up the request (cost, tokens, took) close the panel, after the settings they came from. */
   .hl-msg-details-row:nth-last-child(-n + 3) { border-top: 1px solid var(--border); padding-top: 4px; margin-top: 2px; }
 </style>

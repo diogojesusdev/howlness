@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
   /**
    * The hover card of reference chips (pull requests, Jira issues, OpenSpec tasks, workspace artifacts) and the look of the chips
    * themselves. One instance lives in the app shell and listens on the document, so every rendered message
@@ -291,12 +292,12 @@
       {:else}
         {#if card.data.refTitle}<p class="hl-refcard-text">{card.data.refTitle}</p>{/if}<p class="hl-refcard-note">Could not read this pull request: {pr.message}</p>
       {/if}
-      <button type="button" class="hl-refcard-open" onclick={open}><Icon name="external-link" size={11} />Open on GitHub</button>
+      <button type="button" class="hl-refcard-open" onclick={open}><Icon name="github" size={11} />Open on GitHub</button>
     {:else if card.kind === 'jira' && jira}
       <div class="hl-refcard-head"><Icon name="ticket" size={13} /><span class="hl-refcard-id">{jira.key}</span>{#if jira.status}<span class="hl-refcard-state">{jira.status}</span>{/if}</div>
       <p class="hl-refcard-text" class:ws-faint={!jira.title}>{jira.title ?? (!jiraLookup || jiraLookup.status === 'loading' ? 'Loading title…' : jiraLookup.status === 'error' ? `Could not read this issue from Jira: ${jiraLookup.message}` : 'No title for this issue.')}</p>
       {#if jira.url}
-        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="external-link" size={11} />Open in Jira</button>
+        <button type="button" class="hl-refcard-open" onclick={open}><Icon name="jira" size={11} />Open in Jira</button>
       {:else}
         <p class="hl-refcard-note">Add your Jira address in Settings to make this a link.</p>
       {/if}
@@ -310,7 +311,7 @@
       </div>
       <p class="hl-refcard-note">{fileTarget.path}</p>
       {#if !snippet}
-        <p class="hl-refcard-text ws-faint">Loading lines…</p>
+        <Loading what="the lines" />
       {:else if snippet.status === 'ok'}
         {@const view = withContext(snippet, CONTEXT_LINES + extra.above, CONTEXT_LINES + extra.below)}
         <div class="hl-refcard-code">
@@ -323,7 +324,7 @@
       {:else}
         <p class="hl-refcard-text ws-faint">{snippet.message}</p>
         {#if isOutsideFilePath(fileTarget.path)}
-          <IconButton icon="open-vscode" label="Open file in VS Code" onclick={open} />
+          <IconButton action="open-vscode" label="Open file in VS Code" onclick={open} />
         {/if}
       {/if}
     {:else if card.kind === 'task'}
@@ -337,7 +338,7 @@
       {#if !card.data.change}
         <p class="hl-refcard-text ws-faint">This task is not tied to a change.</p>
       {:else if !task || task.status === 'loading'}
-        <p class="hl-refcard-text ws-faint">Loading task…</p>
+        <Loading what="the task" />
       {:else if task.status === 'ok'}
         <div class="hl-refcard-text hl-refcard-md"><Markdown text={task.data.text} /></div>
         <p class="hl-refcard-note">{task.data.section ? `${task.data.section} · ` : ''}{task.data.path}:{task.data.line}</p>
@@ -353,7 +354,7 @@
   .hl-refcard {
     position: fixed; z-index: 1000; width: max-content; min-width: min(560px, calc(100vw - 16px)); max-width: min(920px, calc(100vw - 16px));
     padding: 9px 11px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: var(--shadow-pop);
-    display: grid; gap: 6px; font: 12.5px/1.45 var(--field);
+    display: grid; gap: 6px; font: var(--type-hint)/1.45 var(--field);
   }
   .hl-refcard.wide { width: min(920px, calc(100vw - 16px)); }
   /* The code is the only part that can be long: it scrolls inside the card, sized to the room the card opened with. */
@@ -361,10 +362,10 @@
   /* A session card is a few short lines: it stays narrow so it never covers the sentence it explains. */
   .hl-refcard.compact { min-width: min(280px, calc(100vw - 16px)); max-width: min(400px, calc(100vw - 16px)); }
   .hl-refcard-head { display: flex; align-items: center; gap: 6px; color: var(--accent); }
-  .hl-refcard-id { font: 600 12px var(--mono); }
-  .hl-refcard-title { min-width: 0; font: 600 12px var(--field); color: var(--text); overflow-wrap: anywhere; }
+  .hl-refcard-id { font: 600 var(--type-code) var(--mono); }
+  .hl-refcard-title { min-width: 0; font: 600 var(--type-hint) var(--field); color: var(--text); overflow-wrap: anywhere; }
   .hl-refcard-state.warn { color: var(--warn); }
-  .hl-refcard-state { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 11px var(--mono); color: var(--muted); }
+  .hl-refcard-state { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: var(--type-hint) var(--sans); color: var(--muted); }
   .hl-refcard-state.ok, .hl-refcard-facts .ok { color: var(--ok); }
   .hl-refcard-state.bad, .hl-refcard-facts .bad { color: var(--error); }
   .hl-refcard-state.merged { color: var(--lead-workspace-master-text); }
@@ -373,12 +374,12 @@
   .hl-refcard-summary { margin: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-refcard-md :global(.hl-prose > :first-child) { margin-top: 0; }
   .hl-refcard-md :global(.hl-prose > :last-child) { margin-bottom: 0; }
-  .hl-refcard-note { margin: 0; font: 11px var(--mono); color: var(--faint); overflow-wrap: anywhere; }
-  .hl-refcard-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 11px var(--mono); }
+  .hl-refcard-note { margin: 0; font: var(--type-hint) var(--sans); color: var(--faint); overflow-wrap: anywhere; }
+  .hl-refcard-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font: var(--type-hint) var(--sans); }
   .hl-refcard-facts span { display: inline-flex; align-items: center; gap: 4px; }
   .hl-refcard-open {
     justify-self: start; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px;
-    border: 1px solid var(--border); background: transparent; color: var(--accent); font: 11px var(--mono); cursor: pointer;
+    border: 1px solid var(--border); background: transparent; color: var(--accent); font: var(--type-code) var(--mono); cursor: pointer;
   }
   .hl-refcard-open:hover { background: var(--surface-hover); }
 

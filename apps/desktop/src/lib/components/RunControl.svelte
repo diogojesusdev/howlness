@@ -43,7 +43,7 @@ const phase = $derived(run?.state ?? 'stopped');
     </button>
   {:else if phase === 'running'}
     <span class="hz-run-state running" title="The project is running"><span class="hz-run-dot"></span>Running</span>
-    {#if run?.url}<a class="hz-run-url" href={run.url} target="_blank" rel="noreferrer">{run.url.replace(/^https?:\/\//i, '')} <Icon name="arrow-up-right" size={11} /></a>{/if}
+    {#if run?.url}<a class="hz-run-url" href={run.url} target="_blank" rel="noreferrer">{run.url.replace(/^https?:\/\//i, '')} <Icon name="external-link" size={11} /></a>{/if}
     {#if run?.sessionId}
       <Button size="sm" quiet onclick={() => onOpen(run.sessionId!)}>
         <Icon name="message-square" size={12} />Chat
@@ -66,10 +66,10 @@ const phase = $derived(run?.state ?? 'stopped');
     <IconButton quiet icon="x" label="Remove the temporary session" disabled={busy} onclick={stop} busy={busy} />
   {:else}
     {#if run?.sessionId}
-      <IconButton quiet size="sm" icon="message-square" label="Open the session that worked the project out" onclick={() => onOpen(run.sessionId!)} />
+      <IconButton quiet size="sm" action="open-session" label="Open the session that worked the project out" onclick={() => onOpen(run.sessionId!)} />
     {/if}
     <Button size="sm" quiet class="hz-play" onclick={onDialog} title="The runbook, the services and how it runs. The project starts from there">
-      <Icon name="play" size={12} />Runbook
+      <Icon name="file-text" size={12} />Runbook
     </Button>
   {/if}
 </span>

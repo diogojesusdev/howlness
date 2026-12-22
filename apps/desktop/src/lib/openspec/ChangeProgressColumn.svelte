@@ -1,8 +1,9 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 import type { OpenSpecOverview } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
-import Spinner from '../components/Spinner.svelte';
 import ArtifactOverlay from './ArtifactOverlay.svelte';
 import ChangeProgress from './ChangeProgress.svelte';
 import ChangeRepos from './ChangeRepos.svelte';
@@ -122,13 +123,13 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
           {#if overviewError && !overview}
             <div class="os-banner err" role="alert">{overviewError}</div>
           {:else if !overview}
-            <p class="ws-faint small"><Spinner size={11} /> Reading openspec/…</p>
+            <Loading what="the change" />
           {:else if overview.changes.length === 0 && overview.archived.length === 0}
-            <p class="ws-faint small">No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</p>
+            <EmptyState line>No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</EmptyState>
           {:else}
             <div class="os-progress-stack">
               {#if detail}
-                <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer">● needs you</span>{/if}
+                <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer"><Icon name="message-circle-question" size={11} />needs you</span>{/if}
                 </div>
               {/if}
               {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
@@ -166,7 +167,7 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                   <ChecksStrip {scopeId} {detail} />
                 {/if}
               {:else if selected && !watch.error}
-                <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
+                <Loading what="the change" />
               {/if}
             </div>
           {/if}

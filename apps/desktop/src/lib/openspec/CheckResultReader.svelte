@@ -278,7 +278,7 @@ function onKeydown(event: KeyboardEvent): void {
       {#if newest && entry.doc.stale}<span class="crr-dot" role="img" aria-label="out of date"></span>{/if}
     </button>
     {#if writer}
-      <IconButton quiet size="sm" icon="arrow-up-right" label={`Go to the session that wrote this ${group.title} review`} onclick={() => goToSession(writer.id)} />
+      <IconButton quiet size="sm" action="open-session" label={`Go to the session that wrote this ${group.title} review`} onclick={() => goToSession(writer.id)} />
     {/if}
   </div>
 {/snippet}
@@ -299,7 +299,7 @@ function onKeydown(event: KeyboardEvent): void {
         {:else if currentGroup}
           <Chip title={`A newer review of ${currentGroup.title} replaced this one`}>replaced</Chip>
         {/if}
-        <IconButton quiet size="sm" icon="copy" label={`Copy the file name (${picked.name})`} onclick={copyName} />
+        <IconButton quiet size="sm" action="copy" label={`Copy the file name (${picked.name})`} onclick={copyName} />
       {:else}
         <span class="ws-faint small">its session's answer: this check wrote no file</span>
       {/if}
@@ -364,7 +364,7 @@ function onKeydown(event: KeyboardEvent): void {
   {#snippet footer()}
       <span class="grow ws-faint small">{#if picked}Quotes are readable text: the review folder is outside the workspace, so they carry the lines themselves.{/if}</span>
       {#if selection}
-        <Button icon="quote" title="Quote the selected lines into the next message" onclick={quoteSelection}>Quote selection</Button>
+        <Button action="quote" title="Quote the selected lines into the next message" onclick={quoteSelection}>Quote selection</Button>
       {/if}
       <Button icon="quote" disabled={loading || (!text && !answer)}
         title={picked ? 'Quote the whole file into the next message' : "Quote the check's answer into the next message"}
@@ -376,7 +376,7 @@ function onKeydown(event: KeyboardEvent): void {
   :global(.crr-panel .hl-modal-head h2) { flex: none; }
   :global(.crr-panel .crr-modal-body) { display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
   .crr-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-  .crr-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text); padding-left: 10px; border-left: 1px solid var(--border-strong); }
+  .crr-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-hint); color: var(--text); padding-left: 10px; border-left: 1px solid var(--border-strong); }
   .crr-prov { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; flex: none; padding: 4px 8px; border-left: 2px solid var(--border-strong); font-size: .95em; color: var(--text); }
   .crr-prov-item { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
   .crr-prov code { font-family: var(--mono); font-size: .95em; color: var(--text-bright); }
@@ -399,11 +399,11 @@ function onKeydown(event: KeyboardEvent): void {
   .crr-row.old .crr-w { text-decoration: line-through; color: var(--faint); }
   .crr-row.old.on .crr-w { color: var(--muted); }
   .crr-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .9em; }
-  .crr-latest { flex: none; font-size: .8em; letter-spacing: .03em; color: var(--ok); }
+  .crr-latest { flex: none; font-size: .8em; color: var(--ok); }
   .crr-dot { flex: none; width: 6px; height: 6px; margin-left: auto; background: var(--warn); }
   .crr-more { justify-self: start; margin-left: 8px; padding: 2px 6px; border: 0; background: transparent; color: var(--faint); font: inherit; font-size: .9em; cursor: pointer; }
   .crr-more:hover { color: var(--text); }
   .crr-body { overflow: auto; flex: 1 1 auto; min-height: 0; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface-panel); user-select: text; }
   .crr-body:focus-visible { outline: 1px solid var(--info); outline-offset: 1px; }
-  .crr-answer { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+  .crr-answer { margin: 0; font: var(--type-code)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 </style>

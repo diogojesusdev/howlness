@@ -54,9 +54,9 @@ const on = $derived(pressed === true);
   /* Title and hint share the line; the hint gives way (and ends in an ellipsis) before the title does. */
   .ln-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
   .ln-row.on .ln-text { flex-wrap: wrap; gap: 0 8px; }
-  .ln-title { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; line-height: 1.4; }
+  .ln-title { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-hint); font-weight: 600; line-height: 1.4; }
   .ln-title:only-child { max-width: 100%; }
-  .ln-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+  .ln-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--type-micro); line-height: 1.4; }
   .ln-hint.running { color: var(--running); }
   .ln-hint.needs { color: var(--warn); }
   .ln-hint.error { color: var(--error); }
@@ -64,6 +64,6 @@ const on = $derived(pressed === true);
   .ln-row.on .ln-hint { flex: 1 1 100%; white-space: normal; }
   .ln-tag {
     flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--faint); font: 9.5px var(--mono);
+    color: var(--faint); font: var(--type-micro) var(--mono);
   }
 </style>

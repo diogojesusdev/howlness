@@ -1,4 +1,5 @@
 <script lang="ts">
+import { TEXT_SIZES, view } from '../view.svelte';
 import SearchField from '../ui/SearchField.svelte';
 import Segmented from '../ui/Segmented.svelte';
 import { APP_SETTINGS, isResourceSection } from '../settingsNav';
@@ -615,6 +616,10 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
   </Card>
   <OpenSpecSettingsTab />
   {:else if section === 'app'}
+  <Card as="section" aria-label="Text size" icon="zoom-in" title="Text size">
+    <Segmented label="Text size" value={view.textSize} onchange={(next) => view.setTextSize(next)} options={TEXT_SIZES.map(({ value, label }) => ({ value, label }))} />
+    <small class="ws-faint">Text, buttons and fields follow at once. Kept on this computer.</small>
+  </Card>
   {#if viewPreference}
     <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">
       <Segmented label="Open howlness in" value={viewPreference} disabled={saving === 'view'} onchange={(view) => void chooseView(view)}
@@ -695,6 +700,6 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
   :global(.ws-btn-small.on) { border-color: var(--primary); color: var(--accent); background: var(--surface-highlight); }
   .copilot-status { display: grid; gap: 5px; padding-top: 2px; }
   .copilot-status-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .copilot-error { display: flex; align-items: flex-start; gap: 6px; color: var(--error); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+  .copilot-error { display: flex; align-items: flex-start; gap: 6px; color: var(--error); font-size: var(--type-hint); line-height: 1.4; overflow-wrap: anywhere; }
   .copilot-error :global(svg) { flex: none; margin-top: 2px; }
 </style>

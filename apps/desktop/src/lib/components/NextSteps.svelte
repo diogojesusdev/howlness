@@ -180,7 +180,7 @@ async function runSelected() {
         {#if plan.effect?.type === 'capability'}
           {@const place = CAPABILITY_SECTION[plan.effect.target]}
           <div class="hl-next-more">
-            <Button quiet size="sm" onclick={() => store.openSettingsTab(place)}>Open in Capabilities</Button>
+            <Button quiet size="sm" onclick={() => store.openSettingsTab(place)}>Open in Settings</Button>
           </div>
         {/if}
       {/snippet}

@@ -243,7 +243,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
           <IconButton immediate quiet icon="external-link" href={service.url} target="_blank" rel="noreferrer" label={`Open ${service.url}`} />
         {/if}
         {#if service.log}
-          <IconButton immediate quiet icon="terminal" label="Show the end of its log" onclick={() => env.openLog(service)} />
+          <IconButton immediate quiet icon="log" label="Show the end of its log" onclick={() => env.openLog(service)} />
         {/if}
         {#if !service.remote && runs}
           {#if live}
@@ -256,7 +256,7 @@ function choose(row: Extract<LinkRow, { kind: 'choice' }>, target: LinkTarget): 
               label="Run its start command from env.json, in the background" />
           {/if}
           {#if service.stale}
-            <IconButton immediate quiet icon="rotate-cw" label={`Reload ${service.name}: stop it and start it again`} title={`${service.stale.reason}: stop it and start it again so it runs the current code`}
+            <IconButton immediate quiet action="refresh" label={`Reload ${service.name}: stop it and start it again`} title={`${service.stale.reason}: stop it and start it again so it runs the current code`}
               disabled={!!env.busy} busy={env.busy === `start:${service.name}`} onclick={() => void env.reload(service)} />
           {/if}
         {/if}

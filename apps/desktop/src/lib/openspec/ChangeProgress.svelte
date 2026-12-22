@@ -1,11 +1,11 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
 import type { ChangeDetail, OpenSpecStep, StageAction } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
-import Spinner from '../components/Spinner.svelte';
 import QuickArchive from './QuickArchive.svelte';
 
 import StepMenu, { type StepMenuItem } from './StepMenu.svelte';
@@ -105,7 +105,7 @@ function menuItems(step: OpenSpecStep): StepMenuItem[] {
     const ready = !!archive?.enabled && !archive.running;
     items.push({
       label: 'Quick archive',
-      icon: '⚡',
+      iconName: 'zap',
       hint: ready ? 'CLI, no agent' : archive?.running ? 'working' : archive?.waitText ?? 'not available yet',
       disabled: !ready,
       title: ready ? 'Archive with the OpenSpec CLI right now (openspec archive --json -y), without an agent session' : `Quick archive waits: ${archive?.waitText ?? 'not available yet'}`,
@@ -143,7 +143,7 @@ async function setOverride(on: boolean) {
   {#if watch.error}
     <div class="os-banner err" role="alert">{watch.error}</div>
   {:else}
-    <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
+    <Loading what="the change" />
   {/if}
 {:else}
   <div class="ws-stepper-wrap os-progress-block" class:compact>
@@ -155,7 +155,7 @@ async function setOverride(on: boolean) {
         {@const items = detail.archived ? [] : menuItems(step)}
         <li class={`ws-stage ws-rail-step os-stage ${state} ${busy ? `busy ${busy.state}` : ''}`} aria-current={state === 'current' ? 'step' : undefined}>
           <span class="ws-stage-num" aria-hidden="true">
-            {#if busy?.state === 'needs'}<span class="ws-ask-icon">?</span>{:else if busy}<span class="ws-spinner"></span>{:else if state === 'done'}✓{:else}{index + 1}{/if}
+            {#if busy?.state === 'needs'}<span class="ws-ask-icon">?</span>{:else if busy}<span class="ws-spinner"></span>{:else if state === 'done'}<Icon name="check" size={12} />{:else}{index + 1}{/if}
           </span>
           <span class="ws-rail-text">
             <strong class="ws-stage-name">{step}</strong>
@@ -164,7 +164,7 @@ async function setOverride(on: boolean) {
           {#if step === 'Propose' && onQa && qaCount > 0}
             <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
               aria-label={`Clarify questions and answers (${qaCount})`} title="Show the questions and answers recorded in Clarify"
-              onclick={onQa}><span aria-hidden="true">💬</span> Clarify · {qaCount}</button>
+              onclick={onQa}><Icon name="message-circle-question" size={12} /> Clarify · {qaCount}</button>
           {/if}
           {#if busy}
             <Button size="sm" class="ws-stage-open os-activity" onclick={() => openSession(busy.sessionId)} title={busy.state === 'needs' ? `${busy.stage ?? 'A session'} asks you something: open the question` : `Open the ${busy.stage ?? 'session'} working on this step`} aria-label={`${step}: ${busy.stage ?? 'session'} ${busy.state === 'needs' ? 'waiting for you' : 'working'}`}>
@@ -203,7 +203,7 @@ async function setOverride(on: boolean) {
       {/if}
       <QuickArchive {scopeId} {detail} bind:asking={quickArchive} />
     {:else}
-      <p class="ws-faint small os-archived-note"><span aria-hidden="true">✓</span> This change is archived</p>
+      <p class="ws-faint small os-archived-note"><Icon name="check" size={12} /> This change is archived</p>
     {/if}
     {#if after}{@render after(detail)}{/if}
   </div>

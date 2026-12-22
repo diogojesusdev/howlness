@@ -1,6 +1,6 @@
 /* PR Reviews (components/ReviewsPage.svelte and components/review/). Quiet at rest: hairlines and type do the work, and
    colour is kept for what waits for the user: a severity, the change itself, the one main action. */
-.rv { --rv-line: 20px; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-columns: clamp(180px, var(--rail), 34%) 1px minmax(0, 1fr); font-size: 13px; }
+.rv { --rv-line: 20px; height: 100%; min-height: 0; min-width: 0; display: grid; grid-template-columns: clamp(180px, var(--rail), 34%) 1px minmax(0, 1fr); font-size: var(--type-control); }
 .rv > .rv-rail { grid-column: 1; }
 .rv > .ws-divider { grid-column: 2; }
 .rv > :is(.rv-main, .hl-empty) { grid-column: 3; }
@@ -9,19 +9,19 @@
 /* A pull request's title is its author's words: shown as written, not in the app's heading capitals. */
 .rv .rv-title, .rv .rv-label { font-family: var(--sans); text-transform: none; letter-spacing: 0; }
 .rv-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rv-quiet, .rv-note { color: var(--muted); font-size: 12px; }
+.rv-quiet, .rv-note { color: var(--muted); font-size: var(--type-hint); }
 .rv-note { padding: 2px 10px; line-height: 1.45; overflow-wrap: anywhere; }
 .rv-note.err { color: var(--error-bright); }
-.rv-more { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.rv-more { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--type-hint); cursor: pointer; }
 .rv-more:hover { color: var(--text); }
-.rv-label { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 6px 10px 2px; color: var(--faint); font-weight: 600; font-size: 11.5px; }
+.rv-label { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 6px 10px 2px; color: var(--faint); font-weight: 600; font-size: var(--type-hint); }
 .rv :is(button, label, a):focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 /* ---- left: pull requests, the listed ones with their files ---- */
 .rv-rail { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .rv-rail-strip { flex-direction: row; }
 .rv-pane-head { flex: none; display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 10px; border-bottom: 1px solid var(--border); }
-.rv-pane-head h2 { font-size: 13px; min-width: 0; }
+.rv-pane-head h2 { font-size: var(--type-control); min-width: 0; }
 .rv-inbox { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 4px 0 8px; }
 .rv-row { position: relative; display: flex; }
 .rv-row-main { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 5px 10px; border: 0; border-left: 2px solid transparent; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -29,7 +29,7 @@
 .rv-row.on .rv-row-main { border-left-color: var(--primary); background: var(--surface-selected); }
 .rv-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-row.on .rv-row-title { color: var(--text-bright); font-weight: 600; }
-.rv-row-sub { display: flex; justify-content: space-between; gap: 8px; min-width: 0; color: var(--faint); font-size: 12px; }
+.rv-row-sub { display: flex; justify-content: space-between; gap: 8px; min-width: 0; color: var(--faint); font-size: var(--type-hint); }
 .rv-state { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .rv-state.warn { color: var(--warn); }
 .rv-state.err { color: var(--error-bright); }
@@ -58,15 +58,15 @@ button.rv-jira:hover { color: var(--text); }
 .rv-tick { flex: none; width: 13px; display: inline-flex; color: var(--ok); }
 .rv-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-dir { color: var(--faint); }
-.rv-dot { flex: none; min-width: 16px; text-align: center; font-size: 11.5px; font-weight: 700; }
+.rv-dot { flex: none; min-width: 16px; text-align: center; font-size: var(--type-hint); font-weight: 700; }
 
 /* ---- the pull request ---- */
 .rv-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; container: rv-main / inline-size; }
 .rv-head { flex: none; display: flex; align-items: center; gap: 16px; padding: 8px 12px 7px; border-bottom: 1px solid var(--border); }
 .rv-head-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .rv-title code { padding: 0 3px; border: 0; background: color-mix(in srgb, var(--text-bright) 9%, transparent); font: inherit; font-family: var(--mono); font-size: .92em; }
-.rv-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 15px; font-weight: 650; color: var(--text-bright); }
-.rv-facts { display: flex; align-items: center; gap: 12px; min-width: 0; height: 24px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.rv-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--type-section); font-weight: 650; color: var(--text-bright); }
+.rv-facts { display: flex; align-items: center; gap: 12px; min-width: 0; height: 24px; color: var(--muted); font-size: var(--type-hint); white-space: nowrap; }
 .rv-fact { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 .rv-fact.rv-branch { flex: 0 1 auto; display: block; }
 .rv-fact.link { cursor: pointer; }
@@ -96,7 +96,7 @@ button.rv-jira:hover { color: var(--text); }
 .rv-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .rv-choices { display: grid; }
 .rv-choices label { display: grid; grid-template-columns: 18px 1fr; gap: 1px 6px; padding: 6px 8px; border: 1px solid transparent; cursor: pointer; }
-.rv-choices label span { grid-column: 2; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.rv-choices label span { grid-column: 2; color: var(--muted); font-size: var(--type-hint); line-height: 1.4; }
 .rv-choices label:hover { background: var(--surface-hover); }
 .rv-choices label.on { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); }
 .rv-form .rv-note { padding: 0; }
@@ -108,7 +108,7 @@ button.rv-jira:hover { color: var(--text); }
 .rv-verdicts { display: flex; flex-wrap: wrap; gap: 2px 14px; }
 .rv-verdicts label { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; cursor: pointer; }
 .rv-verdicts label.off { opacity: .5; cursor: default; }
-.rv-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); font-size: 12px; line-height: 1.4; }
+.rv-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--warn); font-size: var(--type-hint); line-height: 1.4; }
 
 /* ---- the diff ---- */
 .rv-scroll { flex: 1 1 0; min-width: 0; overflow-y: auto; overflow-x: hidden; container: rv-diff / inline-size; }
@@ -128,19 +128,19 @@ p.rv-empty { display: flex; justify-content: center; }
 .rv-file-name:hover .rv-base { text-decoration: underline; }
 .rv-file-name .rv-path { flex: 0 1 auto; }
 .rv-file-name .rv-base { font-weight: 600; }
-.rv-stat { flex: none; font: 11.5px var(--mono); }
+.rv-stat { flex: none; font: var(--type-code) var(--mono); }
 .rv-stat .plus { color: var(--ok); }
 .rv-stat .minus { color: var(--error-bright); }
 .rv-file-tools { flex: none; display: inline-flex; opacity: 0; }
 .rv-file-head:hover .rv-file-tools, .rv-file-tools:focus-within { opacity: 1; }
-.rv-viewed { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; cursor: pointer; }
+.rv-viewed { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--type-hint); cursor: pointer; }
 .rv-viewed input { width: 14px; height: 14px; margin: 0; }
 .rv-viewed:hover { color: var(--text); }
 .rv-quote-selection { position: fixed; z-index: var(--layer-popup); transform: translate(-50%, -100%); white-space: nowrap; user-select: none; box-shadow: var(--shadow-pop); }
 .rv-quote-selection.rv-quote-selection { background: var(--surface); border-color: var(--primary); color: var(--primary); }
-.rv-lines { overflow-x: auto; background: var(--surface-sunken); font: 12.5px var(--mono); line-height: var(--rv-line); }
+.rv-lines { overflow-x: auto; background: var(--surface-sunken); font: var(--type-code) var(--mono); line-height: var(--rv-line); }
 .rv-line { display: grid; grid-template-columns: 46px 46px 16px minmax(max-content, 1fr); min-width: 100%; width: max-content; min-height: var(--rv-line); }
-.rv-num { padding: 0 6px 0 0; border: 0; text-align: right; color: var(--faint); background: color-mix(in srgb, var(--black) 18%, transparent); font: inherit; font-size: 11.5px; line-height: var(--rv-line); user-select: none; }
+.rv-num { padding: 0 6px 0 0; border: 0; text-align: right; color: var(--faint); background: color-mix(in srgb, var(--black) 18%, transparent); font: inherit; font-size: var(--type-hint); line-height: var(--rv-line); user-select: none; }
 .rv-num-add { position: relative; cursor: pointer; }
 .rv-num-add svg { position: absolute; left: 3px; top: calc((var(--rv-line) - 13px) / 2); }
 /* Over selected code the button names its lines, and grows leftwards over the old numbers to fit them. */
@@ -156,13 +156,13 @@ p.rv-empty { display: flex; justify-content: center; }
 .rv-line.marked .rv-num-add { box-shadow: inset -2px 0 0 var(--warn); }
 .rv-line.picked { background: color-mix(in srgb, var(--primary) 22%, transparent); }
 .rv-gap { position: sticky; left: 0; display: flex; align-items: center; gap: 2px; min-height: 26px; padding-left: 8px; color: var(--faint); background: color-mix(in srgb, var(--info) 7%, transparent); width: 100cqw; box-sizing: border-box; }
-.rv-gap-all { padding: 0 6px; border: 0; background: none; color: inherit; font: 12px var(--sans); cursor: pointer; }
+.rv-gap-all { padding: 0 6px; border: 0; background: none; color: inherit; font: var(--type-hint) var(--sans); cursor: pointer; }
 .rv-gap:hover .rv-gap-all { color: var(--text); }
 .rv-gap-label { min-width: 0; margin-left: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .8; }
 
 /* ---- cards under a line ---- */
 /* The code can scroll sideways; what is said about it stays in view and as wide as the pane. */
-.rv-slot { position: sticky; left: 0; width: 100cqw; box-sizing: border-box; padding: 6px 16px 8px 46px; font: 13px var(--sans); line-height: 1.5; background: var(--bg); }
+.rv-slot { position: sticky; left: 0; width: 100cqw; box-sizing: border-box; padding: 6px 16px 8px 46px; font: var(--type-control) var(--sans); line-height: 1.5; background: var(--bg); }
 .rv-off { display: grid; gap: 6px; padding: 8px 16px; background: var(--bg); }
 .rv-card { --tone: var(--border-strong); max-width: 860px; min-width: 0; border: 1px solid var(--border); border-left: 2px solid var(--tone); background: var(--surface-panel); color: var(--text); }
 .rv-card[data-card] { scroll-margin-top: 80px; }
@@ -175,7 +175,7 @@ p.rv-empty { display: flex; justify-content: center; }
 .rv-card.is-dismissed { --tone: var(--border); color: var(--muted); }
 .rv-card.is-draft { --tone: var(--primary); }
 .rv-dot { color: var(--tone); }
-.rv-sev { flex: none; color: var(--tone); font-weight: 700; font-size: 12px; text-transform: capitalize; }
+.rv-sev { flex: none; color: var(--tone); font-weight: 700; font-size: var(--type-hint); text-transform: capitalize; }
 .rv-card-head { display: flex; align-items: center; gap: 4px; min-height: 32px; padding-right: 6px; }
 .rv-card-title { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 0 0 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.rv-card-title { cursor: pointer; }
@@ -191,7 +191,7 @@ button.rv-card-title { cursor: pointer; }
 .rv-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
 .rv .rv-main-action, .rv .rv-start { color: var(--primary-text); border-color: color-mix(in srgb, var(--primary) 50%, transparent); }
 .rv-menu-wrap { position: relative; display: inline-flex; }
-.rv-code { overflow-x: auto; border: 1px solid var(--border); background: var(--surface-sunken); font: 12px var(--mono); line-height: 1.6; }
+.rv-code { overflow-x: auto; border: 1px solid var(--border); background: var(--surface-sunken); font: var(--type-code) var(--mono); line-height: 1.6; }
 .rv-code .rv-line { grid-template-columns: 40px 16px minmax(max-content, 1fr); min-height: 0; }
 .rv-code .rv-num { line-height: inherit; }
 .rv-related { display: grid; gap: 3px; min-width: 0; }
@@ -223,7 +223,7 @@ button.rv-card-title { cursor: pointer; }
 .rv-chat .hl-editor[data-empty="true"]::before { right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-ask { display: grid; gap: 8px; padding: 10px; }
 .rv-ask .rv-note { padding: 0; }
-.rv-quote { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 4px 0 4px 8px; border-left: 2px solid var(--border-strong); color: var(--muted); font-size: 12px; }
+.rv-quote { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 4px 0 4px 8px; border-left: 2px solid var(--border-strong); color: var(--muted); font-size: var(--type-hint); }
 .rv-quote > span { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* A narrow window: the header's actions go under the title, and the panel shares the height instead of the width. */

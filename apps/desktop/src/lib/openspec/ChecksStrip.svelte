@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { IconName } from '../icons';
 import { confirmAction } from '../ui/confirm.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
@@ -105,7 +106,7 @@ const applyRan = $derived(
   || (report?.checks.some((check) => !!check.running || check.run.kind !== 'never') ?? false),
 );
 
-const runBadge = (check: CheckState) => (check.run.kind === 'never' ? '○' : check.run.kind === 'stale' ? '↻' : '✓');
+const runBadge = (check: CheckState): IconName => (check.run.kind === 'never' ? 'circle-dashed' : check.run.kind === 'stale' ? 'circle-alert' : 'circle-check');
 /** The latest finished session of a check, for ↩. */
 const lastSession = (check: CheckState) => (check.run.kind !== 'never' ? check.run.sessionId : null);
 
@@ -200,10 +201,10 @@ async function run() {
               {:else}
                 <span class="ws-check-mark" aria-hidden="true">{on ? '☑' : '☐'}</span>
               {/if}
-              <Icon name={stageIconName(check.name) ?? FALLBACK_STAGE_ICON} size={11} stroke={2} /> {check.name}{#if !working && wait < 0}<span class="ws-run-badge">{runBadge(check)}</span>{/if}
+              <Icon name={stageIconName(check.name) ?? FALLBACK_STAGE_ICON} size={11} stroke={2} /> {check.name}{#if !working && wait < 0}<span class="ws-run-badge"><Icon name={runBadge(check)} size={11} /></span>{/if}
               {#if check.stages}
                 <!-- One check, two stages: how far into the pair this run is (quality first, then the review). -->
-                <span class="ws-check-steps" title={`${check.stages.map((stage, index) => `${index < (check.stagesDone ?? 0) ? '✓' : '·'} ${stage}`).join('\n')}\n\nOne operation: quality first, then the review, so the verdict reads the code the fixer left.`}>{check.stagesDone ?? 0}/{check.stages.length}</span>
+                <span class="ws-check-steps" title={`${check.stages.map((stage, index) => `${stage}: ${index < (check.stagesDone ?? 0) ? 'done' : 'to do'}`).join('\n')}\n\nOne operation: quality first, then the review, so the verdict reads the code the fixer left.`}>{check.stagesDone ?? 0}/{check.stages.length}</span>
               {/if}
             </button>
             {#if check.running}

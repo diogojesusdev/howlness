@@ -2,11 +2,11 @@
 
 .os-env { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .os-env-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.os-env-sub { font-size: 10.5px; font-weight: 600; color: var(--faint); text-transform: uppercase; letter-spacing: .03em; margin-top: 2px; }
+.os-env-sub { font-size: var(--type-micro); font-weight: 600; color: var(--faint); margin-top: 2px; }
 .os-env-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.os-env-svc, .os-env-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; min-height: 22px; color: var(--muted); min-width: 0; }
+.os-env-svc, .os-env-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--type-hint); min-height: 22px; color: var(--muted); min-width: 0; }
 .os-env-svc > .ws-btn-icon, .os-env-link > .ws-btn-tiny { flex: none; }
-.os-env-name { font-family: var(--mono); color: var(--text); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+.os-env-name { font-family: var(--sans); color: var(--text); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .os-env-link > .os-env-name { flex: 1 1 120px; }
 /* A link's name with where it points, in parentheses, right after it. */
 .os-env-linkname { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; flex: 1 1 120px; min-width: 0; }
@@ -14,45 +14,45 @@
 .os-env-quiet .os-env-linkname { flex: 1 1 auto; }
 .os-env-link > .ws-btn-tiny { margin-left: auto; }
 .os-env-link > .ws-btn-tiny.os-env-retry { margin-left: -2px; padding: 1px 3px; }
-.os-env-port { font: 11px var(--mono); color: var(--faint); }
-.os-env-state { font-size: 11.5px; white-space: nowrap; }
+.os-env-port { font: var(--type-code) var(--mono); color: var(--faint); }
+.os-env-state { font-size: var(--type-hint); white-space: nowrap; }
 .os-env-state.running { color: var(--ok); }
 .os-env-state.unhealthy, .os-env-state.starting { color: var(--warn); }
 .os-env-state.stopped, .os-env-state.unknown { color: var(--faint); }
 .os-env-state.warn { color: var(--warn); }
 /* One dependency, one row: the places it can point to, the chosen one lit. */
 .os-env-link > .os-env-targets { flex: none; padding: 1px; gap: 1px; }
-.os-env-targets .os-tab { flex: none; gap: 4px; padding: 0 6px; font: 11px var(--mono); }
+.os-env-targets .os-tab { flex: none; gap: 4px; padding: 0 6px; font: var(--type-hint) var(--sans); }
 .os-env-targets .os-tab:disabled { cursor: default; }
 .os-env-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--faint); }
 .os-env-dot.running { background: var(--ok); }
 .os-env-dot.unhealthy { background: var(--warn); }
 .os-env-dot.starting { background: var(--warn); animation: os-env-pulse 1.2s ease-in-out infinite; }
-.os-env-chip { font-size: 10px; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--faint); white-space: nowrap; }
+.os-env-chip { font-size: var(--type-micro); padding: 0 5px; border: 1px solid var(--border-strong); color: var(--faint); white-space: nowrap; }
 .os-env-chip.warn { color: var(--warn); border-color: var(--warn); }
 @keyframes os-env-pulse { 50% { opacity: .35; } }
 
 .os-prc-list { list-style: none; margin: 0; padding: 0 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
-.os-prc-item { display: flex; flex-direction: column; gap: 1px; font-size: 12px; border-left: 2px solid var(--border); padding-left: 6px; }
-.os-prc-where { font: 11px var(--mono); color: var(--faint); }
+.os-prc-item { display: flex; flex-direction: column; gap: 1px; font-size: var(--type-hint); border-left: 2px solid var(--border); padding-left: 6px; }
+.os-prc-where { font: var(--type-code) var(--mono); color: var(--faint); }
 .os-prc-body { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.os-log-text { font: 11.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.os-log-text { font: var(--type-code) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 
 /* Under a repo of the Code row: its services, links and pull-request line, indented under the repo's name. */
 .os-repo-env { gap: 0; }
-.os-repo .os-env-svc, .os-repo .os-env-link { min-height: 20px; font-size: 11.5px; }
-.os-env-kind { display: inline-flex; align-items: center; gap: 3px; font: 10.5px var(--mono); color: var(--faint); flex: none; }
+.os-repo .os-env-svc, .os-repo .os-env-link { min-height: 20px; font-size: var(--type-hint); }
+.os-env-kind { display: inline-flex; align-items: center; gap: 3px; font: var(--type-micro) var(--sans); color: var(--faint); flex: none; }
 .os-env-kind.feature { color: var(--info); }
 .os-env-hint { margin: 0; }
-.os-pr-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 20px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.os-pr-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 20px; font-size: var(--type-hint); color: var(--muted); min-width: 0; }
 /* The comment warnings carry their own weight (colour, icon, count): no box on chrome, and the hover brightens the
    words instead of an outline. Padding and the mono size stay, so the "Triage" button beside it never shifts. */
-.os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); padding: 0 5px; background: transparent; color: var(--warn); cursor: pointer; }
+.os-pr-count { display: inline-flex; align-items: center; gap: 3px; font: var(--type-code) var(--mono); padding: 0 5px; background: transparent; color: var(--warn); cursor: pointer; }
 .os-pr-count:hover { color: var(--accent); }
 /* A service that no longer runs what it started from: a word, not a chip — it marks drift, not a state. */
 .os-env-stale { color: var(--warn); }
-.os-pr-flag { display: inline-flex; align-items: center; gap: 3px; font: 11px var(--mono); white-space: nowrap; }
+.os-pr-flag { display: inline-flex; align-items: center; gap: 3px; font: var(--type-hint) var(--sans); white-space: nowrap; }
 .os-pr-flag.err { color: var(--error); }
 .os-pr-flag.warn { color: var(--warn); }
 .os-prs-error { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -66,8 +66,8 @@
 .os-repo .ws-btn-icon, .os-repo .hz-play, .os-repo .hz-stop { border-color: transparent; background: transparent; }
 .os-repo .ws-btn-icon:hover:not(:disabled) { background: color-mix(in srgb, var(--text-bright) 8%, transparent); border-color: transparent; }
 .os-env-targets { display: grid; gap: 2px; min-width: 160px; }
-.os-env-targets .os-tab { justify-content: flex-start; gap: 6px; padding: 3px 8px; font: 11.5px var(--mono); }
-.os-link-pick { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font: 11px var(--mono); color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+.os-env-targets .os-tab { justify-content: flex-start; gap: 6px; padding: 3px 8px; font: var(--type-hint) var(--sans); }
+.os-link-pick { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px; font: var(--type-hint) var(--sans); color: var(--muted); background: transparent; border: 0; cursor: pointer; }
 .os-link-pick:hover, .os-link-pick[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--neutral) 10%, transparent); }
 .os-link-pick:disabled { cursor: default; }
 /* The Code header keeps its actions together: beside the environment switch when they fit, on a second line pushed to
@@ -94,7 +94,7 @@
 .os-env-link .os-env-linkbtn { flex: none; }
 .os-env-link .os-env-linkbtn.on { color: var(--ok); }
 /* A link already listed with its controls in another open detail keeps its state word here, without a second control. */
-.os-env-linkstate { flex: none; padding: 2px 4px; font-size: 0.6875rem; line-height: 1.2; white-space: nowrap; color: var(--muted); }
+.os-env-linkstate { flex: none; padding: 2px 4px; font-size: var(--type-hint); line-height: 1.2; white-space: nowrap; color: var(--muted); }
 .os-env-linkstate.on { color: var(--ok); }
 .os-env-linkstate.unknown { color: var(--warn); }
 .os-cluster-result { flex: 1 0 100%; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }

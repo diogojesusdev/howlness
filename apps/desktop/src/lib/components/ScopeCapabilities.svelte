@@ -11,7 +11,7 @@ import Switch from '../ui/Switch.svelte';
  * The workspace's own Capabilities tab: every skill, agent, MCP server and CLI tool a session here can use, with what
  * the app-wide Capabilities say and what this workspace says. A row is switched here or left to the app-wide Capabilities, and the reset arrow next to
  * the controls drops the override again. Only the exception is written out: an overridden row carries an "Overrides global" chip
- * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in the app-wide Capabilities: one place
+ * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in Settings: one place
  * creates a resource, this page only decides what this workspace may use.
  */
 import type { CliToolMode, SettingsSection, CopilotCliResource, CopilotCliResources, ScopeCapabilityRow, ScopeCliCapabilityRow } from '@howlness/protocol';
@@ -222,8 +222,8 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     {/if}
     {#if caps && overrideCount > 0}
       <MenuButton label="Reset this workspace's changes" busy={!!resetting || store.scopeCapabilitiesBusy}>
-        <MenuItem disabled={overridesOf(section).length === 0} onclick={() => void resetSection(section)}><Icon name="undo" size={13} />Reset {noun} ({overridesOf(section).length})</MenuItem>
-        <MenuItem onclick={() => void store.resetScopeCapabilities(scopeId)}><Icon name="undo" size={13} />Reset everything changed here ({overrideCount})</MenuItem>
+        <MenuItem action="undo" disabled={overridesOf(section).length === 0} onclick={() => void resetSection(section)}>Reset {noun} ({overridesOf(section).length})</MenuItem>
+        <MenuItem action="undo" onclick={() => void store.resetScopeCapabilities(scopeId)}>Reset everything changed here ({overrideCount})</MenuItem>
       </MenuButton>
     {/if}
   {/snippet}
@@ -244,7 +244,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
               options={MODES.map((item) => ({ value: item.id, label: item.label, title: `${item.hint}${tool.defaultMode === item.id ? ' (the default)' : ''}. Applies to this workspace's sessions at their next command.` }))} />
             <span class="caps-slot">
               {#if tool.overrideMode}
-                <IconButton icon="undo" size="sm" label={`Follow the app-wide Capabilities again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
+                <IconButton action="undo" size="sm" label={`Follow the app-wide Capabilities again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
               {/if}
             </span>
           {/snippet}
@@ -252,7 +252,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
       {/each}
     </div>
     {#if filtering && shown === 0}<EmptyState line>{changedOnly && !query.trim() ? 'This workspace changes no CLI tool.' : `No CLI tool matches “${query.trim()}”.`}</EmptyState>{/if}
-    <p class="ws-faint small caps-foot" title="A mode is enforced on every command a session here runs, whatever its approvals. Installing a tool and the account it uses are app-wide: Capabilities → CLI tools.">A mode (• marks the default) is enforced on every command, whatever the approvals. Installing and accounts are app-wide: Capabilities → CLI tools.</p>
+    <p class="ws-faint small caps-foot" title="A mode is enforced on every command a session here runs, whatever its approvals. Installing a tool and the account it uses are app-wide: Settings → CLI tools.">A mode (• marks the default) is enforced on every command, whatever the approvals. Installing and accounts are app-wide: Settings → CLI tools.</p>
   {:else}
     <ResourceTabs {tabs} active={activeId} {filtering} label="Where these come from" onpick={(id) => (origin = id)} />
     {#if cliInventory?.error && (section === 'skills' || section === 'mcp')}
@@ -278,7 +278,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
                 title={!row.enabled ? 'Off in the Copilot CLI: switch it on for every workspace first' : on ? 'On: sessions here can use it' : section === 'mcp' ? 'Off: its tools are refused in this workspace' : 'Off: sessions here are told not to use it'}
                 onchange={(next) => void setCliRow(row.name, next ? null : 'off')} />
               <span class="caps-slot">
-                {#if here}<IconButton icon="undo" size="sm" label="Follow the Copilot CLI again (on)" onclick={() => void setCliRow(row.name, null)} />{/if}
+                {#if here}<IconButton action="undo" size="sm" label="Follow the Copilot CLI again (on)" onclick={() => void setCliRow(row.name, null)} />{/if}
               </span>
             {/snippet}
           </ResourceItem>
@@ -325,7 +325,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     {#snippet actions()}
       <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
         {#if row.kind === 'hook'}
-          <IconButton icon="pencil" size="sm" label="Open the hook in Capabilities" onclick={() => store.openSettings('app', 'hooks', row.id)} />
+          <IconButton action="edit" size="sm" label="Edit the hook in Settings" onclick={() => store.openSettings('app', 'hooks', row.id)} />
         {:else}
           <ResourceActions resource={{ kind: row.kind, name: row.id, cwd: scope?.path ?? '', scopeId }} folder={!(row.kind === 'agent' && row.origin === 'builtin')} />
         {/if}
@@ -335,7 +335,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
       </span>
       <span class="caps-slot">
         {#if row.override}
-          <IconButton icon="undo" size="sm" label={`Follow the app-wide Capabilities again (${row.inherited})`} onclick={() => void setRow(row, null)} />
+          <IconButton action="undo" size="sm" label={`Follow the app-wide Capabilities again (${row.inherited})`} onclick={() => void setRow(row, null)} />
         {/if}
       </span>
     {/snippet}

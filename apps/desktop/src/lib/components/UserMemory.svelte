@@ -1,4 +1,5 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
 import Switch from '../ui/Switch.svelte';
@@ -180,7 +181,7 @@ async function clearAll(): Promise<void> {
 <div class="you-page" bind:this={pageRoot}>
   {#if memory && total > 0}
     <div class="you-find">
-      <MemoryFind bind:query shown={foundNotes.length + foundTerms.length} total={total} root={pageRoot} label="Find a note or a glossary term" placeholder="Find a note or a glossary term" />
+      <MemoryFind bind:query shown={foundNotes.length + foundTerms.length} total={total} root={pageRoot} noun="notes and terms" />
     </div>
   {/if}
   <Card as="section" aria-label="What agents know about you" icon="memory" title="What agents know about you">
@@ -191,7 +192,7 @@ async function clearAll(): Promise<void> {
         </Chip>
       {/if}
       {#if total > 0}
-        <Button size="sm" variant="danger" quiet icon="trash" disabled={busy} title="Delete every note and glossary term" onclick={() => void clearAll()}>Delete all</Button>
+        <Button size="sm" variant="danger" quiet action="delete" disabled={busy} title="Delete every note and glossary term" onclick={() => void clearAll()}>Delete all</Button>
       {/if}
     {/snippet}
     <p class="ws-faint small you-intro">
@@ -248,15 +249,15 @@ async function clearAll(): Promise<void> {
                   <span class={`you-by ${entry.by}`}>{entry.by === 'user' ? 'You' : 'Agent'}</span>
                   <span class="ws-faint small">{fmtTime(entry.updatedAt)}</span>
                 </div>
-                <IconButton icon="trash" label={`Delete the term ${entry.term}`} disabled={busy} onclick={() => void act(() => deleteGlossaryEntry(entry.term))} />
+                <IconButton action="delete" label={`Delete the term ${entry.term}`} disabled={busy} onclick={() => void act(() => deleteGlossaryEntry(entry.term))} />
               {/if}
             </li>
           {/each}
         </ul>
       {:else if memory.glossary.length}
-        <p class="ws-faint small">No term matches “{query.trim()}”.</p>
+        <EmptyState line>No term matches “{query.trim()}”.</EmptyState>
       {:else}
-        <p class="ws-faint small">No terms yet. Agents add them when you explain a word, or add one below.</p>
+        <EmptyState line>No terms yet. Agents add them when you explain a word, or add one below.</EmptyState>
       {/if}
       <div class="you-add" role="group" aria-label="Add a glossary term">
         <div class="you-edit-line">
@@ -271,7 +272,7 @@ async function clearAll(): Promise<void> {
       </div>
     </Card>
 
-    <Card as="section" aria-label="Notes" icon="sparkles" title="Notes">
+    <Card as="section" aria-label="Notes" icon="memory" title="Notes">
       {#snippet actions()}
         {#if query.trim()}
           <Chip variant="count" title="Notes the find keeps">{foundNotes.length} of {memory!.notes.length}</Chip>
@@ -303,15 +304,15 @@ async function clearAll(): Promise<void> {
                   <span class={`you-by ${note.by}`}>{note.by === 'user' ? 'You' : 'Agent'}</span>
                   <span class="ws-faint small" title={note.id}>{fmtTime(note.updatedAt)}</span>
                 </div>
-                <IconButton icon="trash" label="Delete this note" disabled={busy} onclick={() => void act(() => deleteUserNote(note.id))} />
+                <IconButton action="delete" label="Delete this note" disabled={busy} onclick={() => void act(() => deleteUserNote(note.id))} />
               {/if}
             </li>
           {/each}
         </ul>
       {:else if memory.notes.length}
-        <p class="ws-faint small">No note matches “{query.trim()}”.</p>
+        <EmptyState line>No note matches “{query.trim()}”.</EmptyState>
       {:else}
-        <p class="ws-faint small">No notes yet. Agents save them as you work with them, or add one below.</p>
+        <EmptyState line>No notes yet. Agents save them as you work with them, or add one below.</EmptyState>
       {/if}
       <div class="you-add" role="group" aria-label="Add a note">
         <Textarea rows={2} maxlength={memory.limits.maxNoteText} aria-label="New note" placeholder="A short fact about you or how you like to work" bind:value={noteText} />
@@ -325,7 +326,7 @@ async function clearAll(): Promise<void> {
 
     <Card as="section" aria-label="Limits" icon="sliders" title="Limits">
       {#snippet actions()}
-        {#if customised}<Button size="sm" icon="undo" disabled={busy} title="Go back to the default limits" onclick={() => void resetLimits()}>Reset to defaults</Button>{/if}
+        {#if customised}<Button size="sm" action="undo" disabled={busy} title="Go back to the default limits" onclick={() => void resetLimits()}>Reset to defaults</Button>{/if}
       {/snippet}
       <p class="ws-faint small">
         One set of limits for every folder. Nothing is ever deleted to make room: when a list is full, agents are told to rewrite an entry and you can raise the limit.
@@ -351,7 +352,7 @@ async function clearAll(): Promise<void> {
   .you-page { display: grid; gap: 6px; }
   .you-find { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .you-intro { margin: 0; max-width: 80ch; }
-  .you-intro code { font: 11.5px var(--mono); color: var(--accent); }
+  .you-intro code { font: var(--type-code) var(--mono); color: var(--accent); }
   .you-error { padding: 5px 8px; border: 1px solid var(--error); border-radius: 6px; color: var(--error); }
   .you-loading { display: flex; align-items: center; gap: 8px; }
   .you-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -365,7 +366,7 @@ async function clearAll(): Promise<void> {
   .you-text strong { font-weight: 700; }
   .you-meaning { color: var(--muted); }
   .you-meta { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .you-by { font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .you-by { font: var(--type-micro) var(--sans); color: var(--muted); }
   .you-by.user { color: var(--accent); }
   .you-edit { grid-column: 1 / -1; display: grid; gap: 4px; }
   .you-edit-line { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr); gap: 6px; }

@@ -1,4 +1,6 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 import { onDestroy } from 'svelte';
 import type { DeployMode, DeployRun, DeployWorkflow, TargetRepo } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
@@ -207,12 +209,12 @@ async function start(): Promise<void> {
       <Menu>
         {#if mode !== 'push'}
           <MenuItem onclick={() => void choose('push')}>
-            <Icon name={deployOptionIcon('push', mode)} size={12} />
+            <Icon name={deployOptionIcon('push', mode)} size={14} />
             <span class="os-deploy-opt"><strong>Automatic</strong><small>Deploy on push, then re-link the K8s services.</small></span>
           </MenuItem>
         {/if}
         <MenuItem onclick={() => void choose('manual')}>
-          <Icon name={deployOptionIcon('manual', mode)} size={12} />
+          <Icon name={deployOptionIcon('manual', mode)} size={14} />
           <span class="os-deploy-opt"><strong>Configure</strong><small>Manual deploy: pick the workflow and inputs.</small></span>
         </MenuItem>
       </Menu>
@@ -224,11 +226,11 @@ async function start(): Promise<void> {
       {#if error && (workflows === null || workflows.length === 0)}
         <p class="os-banner err small" role="alert">{error}</p>
       {:else if workflows === null}
-        <p class="ws-faint small"><Spinner size={11} /> Reading the workflows…</p>
+        <Loading what="the workflows" />
       {:else if reason}
         <p class="ws-faint small">{reason}</p>
       {:else if workflows.length === 0}
-        <p class="ws-faint small">No workflow of this repo can be dispatched by hand: add <code>on: workflow_dispatch</code> to one.</p>
+        <EmptyState line>No workflow of this repo can be dispatched by hand: add <code>on: workflow_dispatch</code> to one.</EmptyState>
       {:else}
         <label class="os-deploy-row"><span>Workflow</span>
           <Select options={workflows.map((item) => ({ value: item.path, label: item.name, hint: item.path }))} value={chosen} onchange={(next) => selectWorkflow(String(next))} ariaLabel="Workflow to run" />
@@ -250,7 +252,7 @@ async function start(): Promise<void> {
         {#if run}
           <p class="os-deploy-status" class:ok={run.status === 'completed' && run.conclusion === 'success'} class:err={run.status === 'completed' && run.conclusion !== 'success'}>
             {#if run.status !== 'completed'}<Spinner size={10} />{/if}{deployRunText(run)}
-            {#if run.url}<Button immediate quiet size="sm" icon="external-link" title="Open the run on GitHub" onclick={() => void openExternal(run!.url)}>Open the run on GitHub</Button>{/if}
+            {#if run.url}<Button immediate quiet size="sm" action="open-github" title="Open the run on GitHub" onclick={() => void openExternal(run!.url)}>Open the run on GitHub</Button>{/if}
           </p>
         {/if}
         {#if error}<p class="os-banner err small" role="alert">{error}</p>{/if}
@@ -278,17 +280,17 @@ async function start(): Promise<void> {
   .os-deploy-what { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
   .os-deploy-what > span { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .os-deploy-what code { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-  .os-deploy-what code, .os-deploy-repo code { font-family: var(--mono); font-size: 0.65625rem; color: var(--muted); }
+  .os-deploy-what code, .os-deploy-repo code { font-family: var(--mono); font-size: var(--type-micro); color: var(--muted); }
   .os-deploy-opt { display: grid; gap: 1px; min-width: 0; }
   .os-deploy-opt strong { font-weight: 600; }
-  .os-deploy-opt small { font-size: 0.6875rem; line-height: 1.3; color: var(--muted); white-space: normal; }
+  .os-deploy-opt small { font-size: var(--type-hint); line-height: 1.3; color: var(--muted); white-space: normal; }
   .os-deploy-repo { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .os-deploy-repo code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .os-deploy-row { display: grid; gap: 2px; }
-  .os-deploy-row > span { font-size: 0.6875rem; color: var(--muted); }
+  .os-deploy-row > span { font-size: var(--type-hint); color: var(--muted); }
   .os-deploy-row > span em { font-style: normal; color: var(--warn); }
   .os-deploy-hint { line-height: 1.3; }
-  .os-deploy-status { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; }
+  .os-deploy-status { display: flex; align-items: center; gap: 6px; font-size: var(--type-hint); }
   .os-deploy-status.ok { color: var(--ok); }
   .os-deploy-status.err { color: var(--error); }
   .os-deploy-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

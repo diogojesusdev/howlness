@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
@@ -133,5 +134,5 @@ const storeTip = $derived(versions ? [
   {#if vc.error}<div class="os-banner err small" role="alert">{vc.error}</div>{/if}
   {#if vc.output}<pre class="os-version-out">{vc.output}</pre>{/if}
 {:else}
-  <p class="ws-faint small">Reading this folder's OpenSpec version…</p>
+  <Loading what="this folder's OpenSpec version" />
 {/if}

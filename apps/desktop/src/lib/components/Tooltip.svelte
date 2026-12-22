@@ -298,7 +298,7 @@ onMount(() => {
 <style>
   :global(.hl-tooltip) {
     position: fixed; z-index: var(--layer-tip); max-width: min(340px, calc(100vw - 16px)); padding: 3px 8px;
-    font-size: 11.5px; line-height: 1.4; color: var(--text); white-space: pre-line; overflow-wrap: anywhere;
+    font-size: var(--type-hint); line-height: 1.4; color: var(--text); white-space: pre-line; overflow-wrap: anywhere;
     background: var(--surface-solid); border: 1px solid var(--border-strong); box-shadow: var(--shadow);
     pointer-events: none;
   }

@@ -1,4 +1,5 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
 import type { OpenSpecDoctorReport, ValidationReport } from '@howlness/protocol';
 import Card from '../ui/Card.svelte';
 import Select from '../ui/Select.svelte';
@@ -147,7 +148,7 @@ async function health(scope: string): Promise<void> {
       {/if}
     </div>
     {#if workspaces.length === 0}
-      <p class="ws-faint small">No OpenSpec workspace yet. Add a folder that has an <code>openspec/</code> directory in Workspaces, then validate it here.</p>
+      <EmptyState line>No OpenSpec workspace yet. Add a folder that has an <code>openspec/</code> directory in Workspaces, then validate it here.</EmptyState>
     {:else}
       <p class="ws-faint small">Runs <code>openspec validate</code> for the workspace picked above. The report lists every change and spec it checked, with the issues it found.</p>
       <ValidationPanel
@@ -164,6 +165,6 @@ async function health(scope: string): Promise<void> {
 
 <style>
   .gv-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .gv-title { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: .78em; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text); }
+  .gv-title { display: inline-flex; align-items: center; gap: 6px; font-family: var(--sans); font-size: .78em; font-weight: 600; color: var(--text); }
   .gv-title :global(svg) { color: var(--muted); }
 </style>

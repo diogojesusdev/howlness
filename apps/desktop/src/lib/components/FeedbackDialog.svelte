@@ -94,9 +94,9 @@ function close(): void {
 {/if}
 
 <style>
-  .fb-intro { margin: 0; color: var(--muted); font-size: 0.75rem; line-height: 1.45; }
-  .fb-done { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ok); font-size: 0.75rem; }
-  .fb-link { margin: 0; overflow-wrap: anywhere; font-size: 0.75rem; }
+  .fb-intro { margin: 0; color: var(--muted); font-size: var(--type-hint); line-height: 1.45; }
+  .fb-done { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ok); font-size: var(--type-hint); }
+  .fb-link { margin: 0; overflow-wrap: anywhere; font-size: var(--type-hint); }
   .fb-link a { color: var(--info); }
-  .fb-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--error-text); font-size: 0.6875rem; line-height: 1.45; overflow-wrap: anywhere; }
+  .fb-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--error-text); font-size: var(--type-hint); line-height: 1.45; overflow-wrap: anywhere; }
 </style>

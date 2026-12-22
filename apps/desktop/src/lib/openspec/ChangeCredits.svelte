@@ -1,4 +1,5 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
 import type { ChangeDetail, OpenSpecStep } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import { fmtCredits, fmtUsd } from '../format';
@@ -20,7 +21,7 @@ const any = $derived((cost?.credits ?? 0) > 0 || (cost?.total ?? 0) > 0);
 
 <section class="cc" aria-label="Credits">
   {#if !any}
-    <p class="ws-faint small">Nothing spent yet: the sessions of this change have not used any credits.</p>
+    <EmptyState line>Nothing spent yet: the sessions of this change have not used any credits.</EmptyState>
   {:else}
     <div class="cc-total">
       {#if (cost?.credits ?? 0) > 0}<span title="AI credits spent by every session of this change"><strong>Copilot</strong> {fmtCredits(cost?.credits)}</span>{/if}
@@ -52,14 +53,14 @@ const any = $derived((cost?.credits ?? 0) > 0 || (cost?.total ?? 0) > 0);
 </section>
 
 <style>
-  .cc { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
-  .cc-total { display: flex; flex-wrap: wrap; gap: 4px 14px; font: 12px var(--mono); color: var(--text); }
+  .cc { display: grid; gap: 6px; min-width: 0; font-size: var(--type-hint); }
+  .cc-total { display: flex; flex-wrap: wrap; gap: 4px 14px; font: var(--type-code) var(--mono); color: var(--text); }
   .cc-total strong { color: var(--faint); font-weight: 600; margin-right: 4px; }
-  .cc-title { margin-top: 4px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+  .cc-title { margin-top: 4px; font-size: var(--type-micro); font-weight: 700; color: var(--faint); }
   .cc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
   .cc-list li { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 0; border-bottom: 1px solid var(--border); }
   .cc-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
   .cc-link { background: transparent; border: 0; padding: 0; font: inherit; color: var(--text); cursor: pointer; }
   .cc-link:hover { text-decoration: underline; }
-  .cc-stage { font-size: 11px; white-space: nowrap; }
+  .cc-stage { font-size: var(--type-hint); white-space: nowrap; }
 </style>

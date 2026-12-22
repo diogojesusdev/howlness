@@ -1,7 +1,9 @@
 <script lang="ts">
+import SearchField from '../ui/SearchField.svelte';
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 import Segmented from '../ui/Segmented.svelte';
 import { confirmDiscard } from '../ui/confirm.svelte';
-import Input from '../ui/Input.svelte';
 import Card from '../ui/Card.svelte';
 import Button from '../ui/Button.svelte';
 import type { GitFileChange } from '@howlness/protocol';
@@ -456,7 +458,7 @@ $effect(() => {
 {#snippet diffPane()}
   <p class={`hl-compare c-${mode}`}>{MARK_WORD[changeMarks.get(selected ?? '') ?? 'M']} · vs <code>{comparing}</code></p>
   {#if fileDiffError}<p class="hl-file-hint" role="alert">Could not load changes: {fileDiffError}</p>
-  {:else if fileDiffLoading}<p class="hl-file-hint" role="status">Loading changes…</p>{/if}
+  {:else if fileDiffLoading}<Loading what="the changes" />{/if}
   <FileDiff patch={shownPatch} {content} path={selected ?? ''} empty="The file is empty." />
 {/snippet}
 
@@ -472,15 +474,9 @@ $effect(() => {
             <Icon name="message-square-plus" size={11} />In prompt · {store.quotes.length}
           </button>
         {/if}
-        <IconButton icon="rotate-cw" label="Reload the file tree" disabled={loading} onclick={() => { void load(); void loadRelated(); }} busy={loading} />
+        <IconButton action="refresh" label="Reload the file tree" disabled={loading} onclick={() => { void load(); void loadRelated(); }} busy={loading} />
       </div>
-      <div class="hl-filter">
-        <Icon name="search" size={12} />
-        <Input bind:value={filter} placeholder="Filter files…" aria-label="Filter files by name or path" spellcheck="false" autocomplete="off" />
-        {#if searching}<Spinner size={11} />{:else if filter}
-          <IconButton icon="x" label="Clear the filter" onclick={() => (filter = '')} />
-        {/if}
-      </div>
+      <SearchField bind:value={filter} noun="files" label="Search files by name or path" busy={searching} />
       {#if isOpenspec && branch.base}<p class="hl-base" title="Marks compare the working tree with the merge-base of this branch and its default branch">vs <code>{branch.base}</code></p>{/if}
       {#if (changes.length > 0 || branch.files.length > 0) && !isOpenspec}
         <section class="hl-changes" aria-label="Changed files">
@@ -514,7 +510,7 @@ $effect(() => {
                   {/if}
                 </div>
               {:else}
-                <p class="hl-none">{mode === 'base' ? 'Nothing differs from the base.' : 'Nothing uncommitted.'}</p>
+                <EmptyState line>{mode === 'base' ? 'Nothing differs from the base.' : 'Nothing uncommitted.'}</EmptyState>
               {/each}
             </div>
           {/if}
@@ -557,7 +553,7 @@ $effect(() => {
             {/each}
           </div>
         {:else if !loading && !searching}
-          <p class="ws-faint small">{filter ? 'No files match that filter.' : 'Nothing to show.'}</p>
+          <EmptyState line>{filter ? 'No files match that filter.' : 'Nothing to show.'}</EmptyState>
         {/if}
       </div>
     </div>
@@ -572,7 +568,7 @@ $effect(() => {
             <span class="hl-tree-mark k-D">deleted</span></header>
           <p class={`hl-compare c-${mode}`}>Removed · vs <code>{comparing}</code></p>
           {#if fileDiffError}<p class="hl-file-hint" role="alert">Could not load changes: {fileDiffError}</p>
-          {:else if fileDiffLoading}<p class="hl-file-hint" role="status">Loading changes…</p>{/if}
+          {:else if fileDiffLoading}<Loading what="the changes" />{/if}
           <FileDiff patch={shownPatch} path={selected ?? ''} empty="The file is gone from the working tree." />
         </section>
       {:else if selected}
@@ -629,43 +625,43 @@ $effect(() => {
   .hl-changes { flex: none; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); background: var(--surface-input); }
   .hl-changes-head {
     display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 0; background: transparent; cursor: pointer;
-    color: var(--muted); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; text-align: left;
+    color: var(--muted); font: 600 var(--type-hint) var(--sans); text-align: left;
   }
   .hl-changes-head:hover { color: var(--text); }
-  .hl-changes-count { margin-left: auto; padding: 0 6px; border: 1px solid var(--border-strong); color: var(--muted); font-size: 10.5px; line-height: 16px; letter-spacing: 0; }
+  .hl-changes-count { margin-left: auto; padding: 0 6px; border: 1px solid var(--border-strong); color: var(--muted); font-size: var(--type-micro); line-height: 16px; letter-spacing: 0; }
   .hl-changes-list { display: flex; flex-direction: column; max-height: min(30vh, 240px); overflow-x: hidden; overflow-y: auto; padding: 0 0 3px; }
   .hl-change-row {
     display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0;
     padding: 3px 8px 3px 22px; border: 1px solid transparent; background: transparent; color: var(--text);
-    font: 12px var(--mono); text-align: left; cursor: pointer;
+    font: var(--type-code) var(--mono); text-align: left; cursor: pointer;
   }
   .hl-change-row:hover { background: var(--surface-hover); }
   .hl-change-row.on { border-color: var(--primary); background: var(--surface-highlight); }
   .hl-change-name { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-change-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; }
-  .hl-change-status { flex: none; text-align: right; font: 700 10.5px var(--mono); color: var(--muted); }
+  .hl-change-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--type-micro); }
+  .hl-change-status { flex: none; text-align: right; font: 700 var(--type-micro) var(--sans); color: var(--muted); }
   .hl-change-status.s-M { color: var(--warn); }
   .hl-change-status.s-A { color: var(--ok); }
   .hl-change-status.s-D { color: var(--error); }
   .hl-change-name.k-D { text-decoration: line-through; color: var(--error); }
   .hl-changes :global(.hl-diffmode) { margin: 0 6px 4px; }
-  .hl-compare { margin: 0 0 6px; padding: 2px 8px; border-left: 3px solid var(--muted); color: var(--muted); font: 10.5px var(--mono); }
+  .hl-compare { margin: 0 0 6px; padding: 2px 8px; border-left: 3px solid var(--muted); color: var(--muted); font: var(--type-micro) var(--sans); }
   .hl-compare code { color: var(--text); }
   .hl-compare.c-head { border-left-color: var(--primary); }
   .hl-compare.c-base { border-left-color: var(--lead-master); }
   .hl-changes > .hl-compare { margin: 0 6px 4px; }
-  .hl-none { margin: 0; padding: 4px 10px; color: var(--faint); font: 11px var(--mono); }
+  .hl-none { margin: 0; padding: 4px 10px; color: var(--faint); font: var(--type-hint) var(--sans); }
   .hl-deleted { display: flex; flex-direction: column; gap: 6px; height: 100%; min-height: 0; }
   .hl-deleted-head { display: flex; align-items: center; gap: 8px; }
-  .hl-deleted-path { font: 11.5px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-base { margin: 0; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-deleted-path { font: var(--type-code) var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-base { margin: 0; color: var(--faint); font: var(--type-micro) var(--sans); }
   .hl-tree-row[data-ft] :global(.hl-ft-icon) { color: var(--ft); }
   .hl-tree-row[data-ft] .hl-file-path { color: color-mix(in srgb, var(--ft) 38%, var(--text)); }
   .hl-tree-row.m-M .hl-file-path { color: var(--warn); }
   .hl-tree-row.m-A .hl-file-path { color: var(--ok); }
   .hl-tree-row.m-D .hl-file-path { color: var(--error); text-decoration: line-through; }
   .hl-tree-row.m-D { cursor: default; }
-  .hl-tree-mark { flex: none; text-align: right; font: 700 10.5px var(--mono); }
+  .hl-tree-mark { flex: none; text-align: right; font: 700 var(--type-micro) var(--mono); }
   .hl-tree-mark.k-M { color: var(--warn); }
   .hl-tree-mark.k-A { color: var(--ok); }
   .hl-tree-mark.k-D { color: var(--error); }
@@ -673,7 +669,7 @@ $effect(() => {
   .hl-file-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; min-width: 0; }
   .hl-file-actions { flex: none; flex-wrap: wrap; justify-content: flex-end; }
   .hl-add-picked { border-color: var(--primary); color: var(--primary); }
-  .hl-file-hint { margin: 4px 0 0; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-file-hint { margin: 4px 0 0; color: var(--faint); font: var(--type-micro) var(--sans); }
   /* A file in the editor: the pane stops scrolling and the text area is the one scroller. */
   .hl-artifacts :global(.hl-split-main:has(.os-doc > .ce)) { display: flex; flex-direction: column; overflow: hidden; }
   .hl-artifacts :global(.hl-split-main:has(.os-doc > .ce) > .os-doc) { flex: 1; min-height: 0; }
@@ -682,20 +678,17 @@ $effect(() => {
   .hl-artifacts :global(.hl-split-main:has(.hl-deleted)) { display: flex; flex-direction: column; overflow: hidden; }
   .hl-artifacts :global(.hl-split-main:has(.os-doc > .fd-wrap) > .os-doc) { flex: 1; min-height: 0; }
   .hl-file-dirty { color: var(--warn); }
-  .hl-filter { display: flex; align-items: center; gap: 5px; padding: 0 4px 0 8px; border: 1px solid var(--border); background: color-mix(in srgb, var(--black) 25%, transparent); color: var(--faint); }
-  .hl-filter :global(input) { flex: 1; min-width: 0; padding: 5px 0; border: 0; background: transparent; font: 12px var(--mono); color: var(--text); }
-  .hl-filter :global(input:focus) { outline: none; box-shadow: none; background: transparent; }
   .hl-tree { display: flex; flex-direction: column; gap: 1px; padding: 2px 0; }
   .hl-tree-row {
     display: flex; align-items: center; gap: 6px; width: 100%;
     padding: 4px 8px 4px calc(4px + var(--depth) * 13px);
     background: transparent; border: 1px solid transparent; color: var(--text);
-    font: 12.5px var(--mono); text-align: left; cursor: pointer;
+    font: var(--type-code) var(--mono); text-align: left; cursor: pointer;
   }
   .hl-tree-row:hover, .hl-item:hover > .hl-tree-row { background: var(--surface-hover); }
   .hl-tree-row.on { border-color: var(--primary); background: var(--surface-highlight); }
   .hl-tree-chevron { flex: none; width: 12px; height: 12px; color: var(--faint); }
   .hl-tree-row .hl-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-tree-dir { color: var(--faint); font-size: 10.5px; }
-  .hl-artifacts-loading { display: flex; align-items: center; gap: 9px; padding: 10px 4px; color: var(--muted); font: 12.5px var(--sans); }
+  .hl-tree-dir { color: var(--faint); font-size: var(--type-micro); }
+  .hl-artifacts-loading { display: flex; align-items: center; gap: 9px; padding: 10px 4px; color: var(--muted); font: var(--type-hint) var(--sans); }
 </style>

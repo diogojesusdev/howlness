@@ -142,8 +142,8 @@ async function copySource() {
         <span class="mdx-zoom" aria-live="off">{Math.round(view.scale * 100)}%</span>
         <IconButton icon="zoom-in" label="Zoom in" onclick={() => zoomBy(1.2)} />
         <IconButton icon="maximize-2" label="Fit to window" onclick={fit} />
-        <IconButton icon="copy" label="Copy Mermaid source" onclick={copySource} />
-        <IconButton class="mdx-close" icon="x" label="Close (Esc)" onclick={onClose} />
+        <IconButton action="copy" label="Copy Mermaid source" onclick={copySource} />
+        <IconButton class="mdx-close" action="close" label="Close (Esc)" onclick={onClose} />
       </div>
     </div>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -190,18 +190,16 @@ async function copySource() {
   }
 
   .mdx-title {
-    font-size: 11px;
+    font-size: var(--type-hint);
     font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--primary);
   }
 
-  .mdx-hint { font-size: 11px; color: var(--faint); }
+  .mdx-hint { font-size: var(--type-hint); color: var(--faint); }
 
   .mdx-tools { display: flex; align-items: center; gap: 3px; margin-left: auto; }
 
-  .mdx-zoom { min-width: 46px; text-align: center; font: 11px var(--mono); color: var(--muted); }
+  .mdx-zoom { min-width: 46px; text-align: center; font: var(--type-code) var(--mono); color: var(--muted); }
 
   .mdx-stage {
     position: relative;

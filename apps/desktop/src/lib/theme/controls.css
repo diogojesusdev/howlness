@@ -23,7 +23,7 @@
    and a one-line one beside it are the same height. */
 .ws-btn-stack { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; text-align: left; }
 .ws-btn-label { line-height: 1.15; }
-.ws-btn-note { font-size: .5625rem; line-height: 11px; color: var(--muted); opacity: .85; white-space: nowrap; }
+.ws-btn-note { font-size: var(--type-micro); line-height: 11px; color: var(--muted); opacity: .85; white-space: nowrap; }
 .btn:has(.ws-btn-note), .ws-btn-small:has(.ws-btn-note), .ws-btn-tiny:has(.ws-btn-note) { height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; }
 
 /* Pull request chip: readable at rest, clear on hover and keyboard focus */

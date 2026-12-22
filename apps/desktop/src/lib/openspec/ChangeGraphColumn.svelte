@@ -1,4 +1,7 @@
 <script lang="ts">
+import Icon from '../components/Icon.svelte';
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos as ChangeReposData, ChecksReport, LocalEnvStatus, OpenSpecOverview, OpenSpecStep, RelatedPrs as RelatedPrsData } from '@howlness/protocol';
 import { api } from '../api';
 import Spinner from '../components/Spinner.svelte';
@@ -680,14 +683,14 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   {#if overviewError && !overview}
     <div class="os-banner err cg-pad" role="alert">{overviewError}</div>
   {:else if !overview}
-    <p class="ws-faint small cg-pad"><Spinner size={11} /> Reading openspec/…</p>
+    <Loading what="the change" class="cg-pad" />
   {:else if !change}
-    <p class="ws-faint small cg-pad">No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</p>
+    <EmptyState line class="cg-pad">No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</EmptyState>
   {:else if !detail || !graph}
     {#if watch.error}
       <div class="os-banner err cg-pad" role="alert">{watch.error}</div>
     {:else}
-      <p class="ws-faint small cg-pad"><Spinner size={11} /> Reading the change…</p>
+      <Loading what="the change" class="cg-pad" />
     {/if}
   {:else}
     <div class="cg-top">
@@ -696,13 +699,13 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
           {#each headerLinks as link (link.icon)}
             <IconButton immediate quiet size="sm" class="cg-title-link" icon={link.icon} label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
           {/each}
-          <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer">● needs you</span>{/if}</div>
+          <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer"><Icon name="message-circle-question" size={11} />needs you</span>{/if}</div>
           {#if questions.length > 0}
             <!-- Clarify's questions and answers, at rest as OpenSpec progress had them on its Propose row: the chat gives
                  way to them (ScopePage's QuestionLog). The Propose step panel carries the same toggle. -->
             <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa cg-qa-top" aria-pressed={qaOpen}
               aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
-              onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> Clarify · {questions.length}</button>
+              onclick={() => progressView.toggleQa(scopeId, detail.id)}><Icon name="message-circle-question" size={12} /> Clarify · {questions.length}</button>
           {/if}
         </div>
         {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
@@ -715,7 +718,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
             {/each}
           </div>
         {/if}
-        {#if detail.archived}<p class="ws-faint small os-archived-note"><span aria-hidden="true">✓</span> This change is archived</p>{/if}
+        {#if detail.archived}<p class="ws-faint small os-archived-note"><Icon name="check" size={12} /> This change is archived</p>{/if}
       </div>
 
       <FilesRow {scopeId} {detail} onOpen={(id) => (artifact = id)} />
@@ -735,7 +738,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {#if option.stage || option.runsChecks || option.running}
                 <button type="button" class={`ws-next-btn os-next-btn cg-next-lead ${starting || option.running ? 'is-running' : ''}`} disabled={!!startingNext}
                   data-tip-immediate data-tip={option.running ? `${option.running.stage} is already running: opens its session` : option.reason || undefined} onclick={() => void runNext(option)}>
-                  {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<span aria-hidden="true">▶</span>{/if}
+                  {#if starting || option.running}<span class="ws-spinner" aria-hidden="true"></span>{:else}<Icon name="play" size={12} />{/if}
                   {#if option.scope === 'change'}<span class="ws-btn-stack"><span class="ws-btn-label">Next: {option.label}</span><span class="ws-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else}<span class="ws-btn-label">Next: {option.label}</span>{/if}
                 </button>
               {:else}
@@ -823,9 +826,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
         {#if z.id === 'trunk:Propose' && questions.length > 0}
           <button type="button" class="ws-action-bubble ws-qa-bubble ws-stage-qa" aria-pressed={qaOpen}
             aria-label={`Clarify questions and answers (${questions.length})`} data-tip-immediate data-tip="Show the questions and answers recorded in Clarify"
-            onclick={() => progressView.toggleQa(scopeId, detail.id)}><span aria-hidden="true">💬</span> Clarify · {questions.length}</button>
+            onclick={() => progressView.toggleQa(scopeId, detail.id)}><Icon name="message-circle-question" size={12} /> Clarify · {questions.length}</button>
         {/if}
-        <IconButton immediate quiet icon="x" label="Close the step detail" title="Close this detail (pick the step again to reopen it)" onclick={() => closeDetail(slot)} />
+        <IconButton immediate quiet action="close" label="Close the step detail" title="Close this detail (pick the step again to reopen it)" onclick={() => closeDetail(slot)} />
       </div>
       <div class="cg-zoom-body">
         {#if bodyText}<p class="cg-text">{bodyText}</p>{/if}
@@ -836,7 +839,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
               {#if entry.primary}
                 <button type="button" class={`ws-next-btn os-next-btn ${working ? 'is-running' : ''}`} disabled={!!busy}
                   data-tip-immediate data-tip={entry.tip ?? undefined} onclick={() => act(entry)}>
-                  {#if working}<Spinner size={11} />{:else}<span aria-hidden="true">▶</span>{/if}
+                  {#if working}<Spinner size={11} />{:else}<Icon name="play" size={12} />{/if}
                   {#if entry.scope === 'change'}<span class="ws-btn-stack"><span class="ws-btn-label">{entry.label}</span><span class="ws-btn-note" data-tip-immediate data-tip={WIDE_TIP}>all repos</span></span>{:else}<span class="ws-btn-label">{entry.label}</span>{/if}
                 </button>
               {:else}
@@ -916,7 +919,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 {/if}
 
 <style>
-  .cg-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 2px; font-size: 0.75rem; }
+  .cg-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 2px; font-size: var(--type-hint); }
   .cg-pad { padding: 0 10px; }
   /* The top of the tab (title, artifacts, Next suggestions) shares one inset and one rhythm. */
   .cg-top { display: grid; gap: 6px; min-width: 0; padding: 4px 10px 0; }
@@ -938,7 +941,7 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-next :global(.cg-next-alt.ws-btn-tiny),
   .cg-next :global(.cg-next-why .cg-next-help.ws-btn-tiny) {
     box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0;
-    font-size: 0.6875rem; line-height: 1.15; align-items: center;
+    font-size: var(--type-hint); line-height: 1.15; align-items: center;
   }
   .cg-next .cg-next-lead.ws-next-btn { padding: 0 8px; }
   .cg-next :global(.cg-next-alt.ws-btn-tiny) { padding: 0 6px; }
@@ -949,9 +952,9 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-next :global(.cg-next-why.warn .cg-next-help) { color: var(--warn); }
   .cg-next-reasons { flex-basis: 100%; display: grid; gap: 6px; min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--border); border-left: 2px solid var(--border-strong); background: var(--surface-panel); }
   .cg-next-reasons.warn { border-left-color: var(--warn); }
-  .cg-next-reasons-title { font-size: 0.6875rem; font-weight: 600; color: var(--muted); }
+  .cg-next-reasons-title { font-size: var(--type-hint); font-weight: 600; color: var(--muted); }
   .cg-next-reason-list { list-style: none; display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; }
-  .cg-next-reason-list li { min-width: 0; font-size: 0.6875rem; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+  .cg-next-reason-list li { min-width: 0; font-size: var(--type-hint); line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
   .cg-next-reason-list li + li { padding-top: 5px; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
   .cg-next-reason-list strong { margin-right: 4px; font-weight: 600; color: var(--text); }
   /* The step panel: the progress column's own parts in a frame whose amber top edge and pointer tie it to the picked item. */
@@ -979,27 +982,27 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   /* The Clarify toggle shares the close button's height in the detail head. */
   .cg-zoom-head :global(.ws-qa-bubble) { box-sizing: border-box; height: var(--ctl-sm); min-height: var(--ctl-sm); padding-block: 0; display: inline-flex; align-items: center; }
   .cg-zoom-body { display: grid; gap: 6px; min-width: 0; padding: 0 10px 10px; }
-  .cg-text { margin: 0; font-size: 0.6875rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+  .cg-text { margin: 0; font-size: var(--type-hint); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
   .cg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   /* One control height and one type size for every button of the row (the kit's md token): the primary lead, a
      two-line "all repos" one and a plain one-liner (Quick archive) line up, whatever their variant or label. */
   .cg-actions > button, .cg-actions > :global(button), .cg-actions > :global(a),
   .cg-wait-row > :global(button) {
     box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0;
-    font-size: 0.6875rem; line-height: 1.15; align-items: center; justify-content: center;
+    font-size: var(--type-hint); line-height: 1.15; align-items: center; justify-content: center;
   }
   .cg-actions .ws-next-btn { padding: 0 8px; }
   /* The confirm popover (drawn by ChangeGraph at the source dot): the pair's names, Start/Cancel. */
   .cg-link-form { display: grid; gap: 6px; outline: 0; }
-  .cg-link-pair { margin: 0; font-size: 0.75rem; font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+  .cg-link-pair { margin: 0; font-size: var(--type-hint); font-weight: 600; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
   /* Why the pair cannot start: the stage it needs is off, or a lane has no service in env.json yet (its runbook adds it). */
-  .cg-link-off, .cg-link-missing { margin: 0; font-size: 0.75rem; line-height: 1.35; color: var(--warn); overflow-wrap: anywhere; }
+  .cg-link-off, .cg-link-missing { margin: 0; font-size: var(--type-hint); line-height: 1.35; color: var(--warn); overflow-wrap: anywhere; }
   .cg-link-pop-actions { display: flex; align-items: center; gap: 6px; }
   /* One control height and one type size for Start and Cancel: the primary and the quiet button line up. */
-  .cg-link-pop-actions :global(button) { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: 0.75rem; align-items: center; justify-content: center; }
+  .cg-link-pop-actions :global(button) { box-sizing: border-box; height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; font-size: var(--type-hint); align-items: center; justify-content: center; }
   /* What the step offers but cannot run yet: the action stays visible and the sentence beside it says why. */
   .cg-waiting { list-style: none; display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; }
   .cg-wait-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-  .cg-wait-why { flex: 1 1 120px; min-width: 0; font-size: 0.6875rem; line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
-  .cg-files { margin: 0; padding: 0 0 0 14px; font-size: 0.6875rem; color: var(--muted); overflow-wrap: anywhere; }
+  .cg-wait-why { flex: 1 1 120px; min-width: 0; font-size: var(--type-hint); line-height: 1.4; color: var(--faint); overflow-wrap: anywhere; }
+  .cg-files { margin: 0; padding: 0 0 0 14px; font-size: var(--type-hint); color: var(--muted); overflow-wrap: anywhere; }
 </style>

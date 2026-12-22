@@ -26,7 +26,7 @@ $effect(() => {
     <span class="rv-quiet">{fmtDuration(Math.max(0, now - new Date(run.createdAt).getTime()))}</span>
     <span class="grow"></span>
     <Button size="sm" quiet icon="messages" onclick={() => { desk.chatId = null; desk.showTab('chat'); }}>Watch</Button>
-    <Button size="sm" quiet icon="square" busy={!!desk.busy[`run:${run.id}`]} onclick={() => void desk.runAction(run, 'stop')}>Stop</Button>
+    <Button size="sm" quiet action="stop" busy={!!desk.busy[`run:${run.id}`]} onclick={() => void desk.runAction(run, 'stop')}>Stop</Button>
   </div>
 {:else if broken}
   <div class="rv-strip bad" role="alert">

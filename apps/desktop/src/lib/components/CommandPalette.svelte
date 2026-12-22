@@ -37,7 +37,7 @@ const items = $derived.by((): PaletteItem[] => {
     });
   }
   for (const entry of store.app?.scopes ?? []) {
-    if (!entry.internal) out.push({ id: `w:${entry.id}`, group: 'Workspaces', label: entry.label, detail: entry.path ?? undefined, icon: entry.kind === 'repo' ? 'worktree' : 'folder', run: () => { store.tab = 'workspace'; void store.selectScope(entry.id); } });
+    if (!entry.internal) out.push({ id: `w:${entry.id}`, group: 'Workspaces', label: entry.label, detail: entry.path?.split(/[\\/]/).slice(-3, -1).join('/') || undefined, words: entry.path ?? undefined, icon: entry.kind === 'repo' ? 'worktree' : 'folder', run: () => { store.tab = 'workspace'; void store.selectScope(entry.id); } });
   }
   out.push({ id: 'g:reviews', group: 'Go to', label: 'PR reviews', icon: 'git-pull-request', words: 'pull requests', run: () => { store.tab = 'reviews'; } });
   if (here) {
@@ -97,7 +97,7 @@ function key(event: KeyboardEvent): void {
 </Dialog>
 
 <style>
-  .pal-list { display: grid; align-content: start; height: min(52vh, 460px); overflow-y: auto; }
+  .pal-list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; height: min(52vh, 460px); overflow-y: auto; }
   .pal-group { padding: 8px 8px 3px; color: var(--faint); font-size: var(--type-hint); }
   .pal-item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 30px; padding: 3px 8px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--type-control); text-align: left; cursor: pointer; }
   .pal-item > :global(.hl-ico) { flex: none; color: var(--muted); }

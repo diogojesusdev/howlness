@@ -35,12 +35,12 @@ export function friendlyProviderError(raw: string, key: string | null, provider:
   if (provider === 'deepseek') {
     if (key && !checkDeepSeekKey(key).ok) {
       return `DeepSeek refused the request (401): the API key in use starts with "${keyKind(key)}", which is not a DeepSeek key. `
-        + 'DeepSeek keys start with "sk-". Replace it in Settings → Setup → Agentic Backend.';
+        + 'DeepSeek keys start with "sk-". Replace it in Settings → Models.';
     }
     if (!key) {
-      return `DeepSeek refused the request (401): no API key is set. Add one in Settings → Setup → Agentic Backend. (${raw})`;
+      return `DeepSeek refused the request (401): no API key is set. Add one in Settings → Models. (${raw})`;
     }
-    return `DeepSeek rejected the API key (401). Check or replace it in Settings → Setup → Agentic Backend. (${raw})`;
+    return `DeepSeek rejected the API key (401). Check or replace it in Settings → Models. (${raw})`;
   }
   if (key && !key.startsWith('sk-or-')) {
     return `OpenRouter refused the request (401): the API key in use starts with "${keyKind(key)}", which is not an OpenRouter key. `

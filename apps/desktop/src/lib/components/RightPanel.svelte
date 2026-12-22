@@ -1,4 +1,5 @@
 <script lang="ts">
+import Segmented from '../ui/Segmented.svelte';
 /**
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
  * same change drawn as a graph, the first tab and the default) and Session artifacts (a session that published
@@ -16,7 +17,7 @@ import type { RepoArtifact } from '@howlness/protocol';
 import { untrack } from 'svelte';
 import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
 import { needsByChange } from '../openspec/needs';
-import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
+import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab, type OverviewView } from '../rightPanel';
 import { sessionArtifactList, workspaceArtifactCount } from '../sessionArtifacts';
 import { store } from '../store.svelte';
 import { view } from '../view.svelte';
@@ -40,6 +41,7 @@ $effect(() => {
 let panelScope: string | null = untrack(() => scopeId);
 let open = $state(untrack(() => readPanelState(scopeId).open));
 let picked = $state<PanelTab | null>(untrack(() => readPanelState(scopeId).tab));
+let overview = $state<OverviewView>(untrack(() => readPanelState(scopeId).overview ?? 'summary'));
 let seen = $state<Seen>(untrack(() => readSeen(scopeId)));
 /** An artifact of another session opened here (a link in the chat): listed on top of this session's own. */
 let pinnedId = $state<string | null>(null);
@@ -80,13 +82,14 @@ $effect(() => {
   const state = readPanelState(id);
   open = state.open;
   picked = state.tab;
+  overview = state.overview ?? 'summary';
   seen = readSeen(id);
   pinnedId = null;
   reveal = null;
 });
 
 function remember(): void {
-  writePanelState(scopeId, { open, tab: picked });
+  writePanelState(scopeId, { open, tab: picked, overview });
 }
 
 /** Calm view folds the panel away without forgetting that it was open. */
@@ -178,9 +181,17 @@ function seenNow(artifact: RepoArtifact): void {
 {/snippet}
 {#snippet body(tabId: string)}
   {#if tabId === 'graph'}
-    <ChangeGraphColumn {scopeId} visible={shown && active === 'graph'} />
-  {:else if tabId === 'openspec'}
-    <ChangeProgressColumn {scopeId} />
+    <div class="rp-view">
+      <Segmented size="sm" label="How the change is shown" value={overview} onchange={(next) => { overview = next; remember(); }} options={[
+        { value: 'summary', label: 'Summary', icon: 'list-checks', title: 'Where the change is and what to do next' },
+        { value: 'graph', label: 'Graph', icon: 'git-branch', title: 'Every step of every repo, with its environments and links' },
+      ]} />
+    </div>
+    {#if overview === 'graph'}
+      <ChangeGraphColumn {scopeId} visible={shown && active === 'graph'} />
+    {:else}
+      <ChangeProgressColumn {scopeId} />
+    {/if}
   {:else}
     <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={shown && active === 'artifacts'} onSeen={seenNow} />
   {/if}
@@ -196,8 +207,9 @@ function seenNow(artifact: RepoArtifact): void {
 {/if}
 
 <style>
+  .rp-view { display: flex; padding: 6px 8px 4px; }
   /* The strip is 34px wide: its signals stack under the vertical name. */
   .rp-edge { display: flex; flex-direction: column; align-items: center; gap: 5px; }
-  .rp-count { font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; }
+  .rp-count { font: var(--type-micro) var(--mono); color: var(--muted); border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; }
   .rp-dot { display: inline-block; width: 7px; height: 7px; background: var(--primary); flex: none; }
 </style>

@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import { untrack } from 'svelte';
 import Textarea from '../ui/Textarea.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -242,7 +243,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
         <Icon name="message-square" size={12} />Reply
       </Button>
       {#if item.url}
-        <IconButton icon="arrow-up-right" label="Open on GitHub" onclick={() => openExternal(item.url!)} />
+        <IconButton action="open-github" label="Open on GitHub" onclick={() => openExternal(item.url!)} />
       {/if}
     </div>
     {#if folded[item.id]}
@@ -267,7 +268,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
         <Textarea rows={3} bind:value={replyText} placeholder={`Reply to #${item.n} on GitHub…`} aria-label={`Reply to comment #${item.n}`} onkeydown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) reply(item); if (event.key === 'Escape') replyingTo = null; }} />
         <div class="hl-row">
           <Button disabled={!replyText.trim() || !!busy} onclick={() => reply(item)}>
-            {#if busy === `reply:${item.id}`}<Spinner size={11} />{:else}<Icon name="upload" size={13} />{/if}Send reply
+            {#if busy === `reply:${item.id}`}<Spinner size={11} />{:else}<Icon name="send" size={13} />{/if}Send reply
           </Button>
           <Button onclick={() => (replyingTo = null)}>Cancel</Button>
           <span class="ws-faint small">Posts to GitHub as you.</span>
@@ -286,14 +287,14 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     {#if visible.length}
       <Button size="sm" onclick={foldAll}>{allFolded ? 'Expand all' : 'Collapse all'}</Button>
     {/if}
-    <IconButton icon="rotate-cw" label="Refresh the review comments" disabled={loading} onclick={() => void load()} busy={loading} />
+    <IconButton action="refresh" label="Refresh the review comments" disabled={loading} onclick={() => void load()} busy={loading} />
   </div>
 
   {#if error}
     <div class="banner banner-error small">{data ? `Could not refresh: ${error}` : error}</div>
   {/if}
   {#if !data}
-    {#if !error}<p class="ws-faint small"><Spinner size={10} /> Reading the comments…</p>{/if}
+    {#if !error}<Loading what="the comments" />{/if}
   {:else}
     {#if open.length}
       <section class="hl-prc-ai" aria-label="AI assistance for review comments">
@@ -314,7 +315,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
             <span>Edit the instructions before sending. Does not start AI yet.</span>
           </div>
           <div class="hl-prc-action">
-            <Button disabled={!!busy} onclick={discuss} icon="message-square">Ask AI about comments</Button>
+            <Button disabled={!!busy} onclick={discuss} action="ask">Ask AI about comments</Button>
             <span>Prepares a question in the composer. You choose when to send.</span>
           </div>
         </div>
@@ -327,7 +328,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     {/if}
     {#if handled.length}
       <Button size="sm" onclick={() => (showHandled = !showHandled)} aria-expanded={showHandled}>
-        <Icon name={showHandled ? 'chevron-up' : 'chevron-down'} size={12} />{handled.length} handled
+        <Icon name={showHandled ? 'chevron-down' : 'chevron-right'} size={12} />{handled.length} handled
       </Button>
       {#if showHandled}
         <ul class="hl-prc-list">
@@ -337,7 +338,7 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
     {/if}
     {#if resolved.length}
       <Button size="sm" onclick={() => (showResolved = !showResolved)} aria-expanded={showResolved}>
-        <Icon name={showResolved ? 'chevron-up' : 'chevron-down'} size={12} />{resolved.length} resolved
+        <Icon name={showResolved ? 'chevron-down' : 'chevron-right'} size={12} />{resolved.length} resolved
       </Button>
       {#if showResolved}
         <ul class="hl-prc-list">
@@ -351,37 +352,37 @@ const where = (item: PrCommentItem) => (item.kind === 'thread' ? `${item.path ??
 <style>
   .hl-prc { display: grid; gap: 6px; min-width: 0; }
   .hl-prc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .hl-prc-top h3 { font-size: 13px; margin: 0; }
+  .hl-prc-top h3 { font-size: var(--type-control); margin: 0; }
   .hl-prc-ai { border: 1px solid var(--border); background: var(--surface); padding: 6px; display: grid; gap: 6px; }
   .hl-prc-ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .hl-prc-ai-head b { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--primary); }
+  .hl-prc-ai-head b { display: inline-flex; align-items: center; gap: 4px; font-size: var(--type-hint); color: var(--primary); }
   .hl-prc-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .hl-prc-action { display: grid; align-content: start; justify-items: start; gap: 3px; min-width: 0; }
-  .hl-prc-action > span { font-size: 11.5px; line-height: 1.35; color: var(--text); opacity: .85; }
+  .hl-prc-action > span { font-size: var(--type-hint); line-height: 1.35; color: var(--text); opacity: .85; }
   .hl-prc-scope { color: var(--text); opacity: .85; }
   @container (max-width: 460px) { .hl-prc-actions { grid-template-columns: 1fr; } }
   .hl-prc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .hl-prc-item { border: 1px solid var(--border-strong); padding: 4px 6px; display: grid; gap: 4px; background: var(--surface); min-width: 0; }
   .hl-prc-item.handled { opacity: .72; }
-  .hl-prc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+  .hl-prc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--type-hint); }
   .hl-prc-pick { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; cursor: pointer; }
   .hl-prc-head :global(.ws-btn-tiny) { min-height: 24px; }
   .hl-prc-note { color: var(--muted); }
-  .hl-prc-n { font: 11px var(--mono); color: var(--primary); }
+  .hl-prc-n { font: var(--type-code) var(--mono); color: var(--primary); }
   .hl-prc-author { font-weight: 600; }
-  .hl-prc-where { font: 11px var(--mono); color: var(--muted); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-prc-where { font: var(--type-code) var(--mono); color: var(--muted); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-prc-file { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, var(--ft) 38%, var(--text)); }
   .hl-prc-file :global(.hl-ico) { flex: none; color: var(--ft); }
-  .hl-prc-body, .hl-prc-reply { font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; min-width: 0; }
+  .hl-prc-body, .hl-prc-reply { font-size: var(--type-hint); line-height: 1.45; overflow-wrap: anywhere; min-width: 0; }
   .hl-prc-body :global(.hl-prose > :first-child), .hl-prc-reply :global(.hl-prose > :first-child) { margin-top: 0; }
   .hl-prc-body :global(.hl-prose > :last-child), .hl-prc-reply :global(.hl-prose > :last-child) { margin-bottom: 0; }
   .hl-prc-body :global(table) { display: block; max-width: 100%; overflow-x: auto; }
   .hl-prc-body :global(th) { color: var(--muted); }
-  .hl-prc-peek { min-width: 0; min-height: 24px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0 0 0 30px; text-align: left; cursor: pointer; font: 12px var(--sans); color: var(--muted); }
+  .hl-prc-peek { min-width: 0; min-height: 24px; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; padding: 0 0 0 30px; text-align: left; cursor: pointer; font: var(--type-hint) var(--sans); color: var(--muted); }
   .hl-prc-peek:hover { color: var(--text); }
   .hl-prc-peek:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
-  .hl-prc-thread > summary { cursor: pointer; font-size: 11.5px; color: var(--muted); }
+  .hl-prc-thread > summary { cursor: pointer; font-size: var(--type-hint); color: var(--muted); }
   .hl-prc-reply { padding: 4px 0 0 10px; border-left: 2px solid var(--border-strong); margin-top: 4px; }
   .hl-prc-replybox { display: grid; gap: 6px; }
-  .hl-prc-replybox :global(textarea) { resize: vertical; background: var(--surface-field); color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--sans); padding: 5px 7px; }
+  .hl-prc-replybox :global(textarea) { resize: vertical; background: var(--surface-field); color: var(--text); border: 1px solid var(--border-strong); font: var(--type-hint)/1.45 var(--sans); padding: 5px 7px; }
 </style>

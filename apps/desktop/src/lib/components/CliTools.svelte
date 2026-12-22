@@ -152,7 +152,7 @@ onMount(() => void load());
           <Chip tone="warn">not installed</Chip>
         {/if}
         <a class="cli-docs" href={tool.docs} target="_blank" rel="noreferrer" title={`${tool.name} documentation`}>Docs</a>
-        <IconButton icon="rotate-cw" label="Look for the tools again" size="sm" onclick={() => void load()} />
+        <IconButton action="refresh" label="Look for the tools again" size="sm" onclick={() => void load()} />
       {/snippet}
 
       <div class="cli-body">
@@ -200,13 +200,13 @@ onMount(() => void load());
 
         {#if !tool.installed}
           <div class="cli-install">
-            <Button size="sm" variant="primary" icon="download" busy={job?.state === 'running'} disabled={!tool.install.available || job?.state === 'running'}
+            <Button size="sm" variant="primary" action="download" busy={job?.state === 'running'} disabled={!tool.install.available || job?.state === 'running'}
               title={tool.install.available ? `Install with ${tool.install.manager}` : 'No package manager howlness can use was found'}
               onclick={() => void install(tool)}>
               Install{tool.install.manager ? ` with ${tool.install.manager}` : ''}
             </Button>
             <span class="ws-faint small">Or by hand: <code>{tool.install.manual}</code></span>
-            <IconButton icon="copy" label="Copy the install command" size="sm" onclick={() => void copyInstall(tool)} />
+            <IconButton action="copy" label="Copy the install command" size="sm" onclick={() => void copyInstall(tool)} />
           </div>
         {/if}
 
@@ -231,19 +231,19 @@ onMount(() => void load());
   .cli-accounts-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   .cli-accounts-all { display: flex; gap: 4px; }
   .cli-account-list { display: grid; gap: 2px; }
-  .cli-account { display: flex; gap: 8px; align-items: center; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-size: 12px; }
+  .cli-account { display: flex; gap: 8px; align-items: center; padding: 3px 6px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; font-size: var(--type-hint); }
   .cli-account:hover { background: var(--hover, color-mix(in srgb, var(--white) 4%, transparent)); }
   .cli-check { margin: 0; flex: none; accent-color: var(--primary); cursor: pointer; }
-  .cli-account-name { font: 12px var(--mono); }
+  .cli-account-name { font: var(--type-code) var(--mono); }
   .cli-account-end { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
   .cli-account :global(.cli-make-default) { visibility: hidden; }
   .cli-account:hover :global(.cli-make-default), .cli-account :global(.cli-make-default:focus-visible) { visibility: visible; }
-  .cli-account-active { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--ok); }
-  .cli-docs { font-size: 12px; color: var(--accent); }
-  .cli-path { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cli-account-active { font-size: var(--type-micro); color: var(--ok); }
+  .cli-docs { font-size: var(--type-hint); color: var(--accent); }
+  .cli-path { font: var(--type-code) var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cli-install { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .cli-log { margin: 0; padding: 6px 8px; max-height: 150px; overflow: auto; border: 1px solid var(--border); background: var(--panel); font: 11px/1.45 var(--mono); white-space: pre-wrap; }
+  .cli-log { margin: 0; padding: 6px 8px; max-height: 150px; overflow: auto; border: 1px solid var(--border); background: var(--panel); font: var(--type-code)/1.45 var(--mono); white-space: pre-wrap; }
   .cli-log.err { border-color: var(--warn); }
-  .cli-error { color: var(--warn); font-size: 12px; }
-  .cli-done { color: var(--ok); font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
+  .cli-error { color: var(--warn); font-size: var(--type-hint); }
+  .cli-done { color: var(--ok); font-size: var(--type-hint); display: inline-flex; gap: 4px; align-items: center; }
 </style>

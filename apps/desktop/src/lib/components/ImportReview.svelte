@@ -58,6 +58,6 @@ const counts = $derived({
   .review-row.warn { border-color: color-mix(in srgb, var(--primary) 60%, transparent); }
   .review-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
   .review-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
+  .origin-badge { font: var(--type-micro) var(--sans); color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
   .origin-badge.ok { color: var(--accent); border-color: var(--primary); }
 </style>

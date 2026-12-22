@@ -145,7 +145,7 @@ function open(event: MouseEvent) {
     max-width: 34ch; padding: 0 6px; margin: 0 1px;
     border: 1px solid color-mix(in srgb, var(--primary) 40%, var(--border-strong));
     background: color-mix(in srgb, var(--primary) 10%, transparent);
-    color: var(--text); font: 12px/1.45 var(--mono); border-radius: 4px;
+    color: var(--text); font: var(--type-code)/1.45 var(--mono); border-radius: 4px;
     white-space: nowrap; user-select: all; cursor: default;
   }
   .hl-pref[data-ref-kind="quote"] { max-width: 46ch; }
@@ -170,11 +170,11 @@ function open(event: MouseEvent) {
   .hl-pref-card {
     position: fixed; z-index: 90; width: 320px; max-width: calc(100vw - 16px); padding: 8px 10px;
     background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 45%, transparent);
-    font: 12px/1.45 var(--chat); color: var(--text); pointer-events: none;
+    font: var(--type-hint)/1.45 var(--chat); color: var(--text); pointer-events: none;
   }
   .hl-pref-card.is-quote { pointer-events: auto; width: 380px; }
   .hl-pref-quote { margin-top: 5px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; color: var(--text); border-left: 2px solid var(--primary); padding-left: 8px; }
-  .hl-pref-hint { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 11px; }
+  .hl-pref-hint { margin-left: auto; font-weight: 400; color: var(--muted); font-size: var(--type-hint); }
   .hl-pref-title { display: flex; gap: 6px; align-items: center; font-weight: 600; word-break: break-all; }
   .hl-pref-detail { color: var(--muted); margin-top: 3px; word-break: break-all; }
   .hl-pref-problem { color: var(--warn); margin-top: 3px; }

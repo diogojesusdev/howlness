@@ -87,12 +87,12 @@ async function run(service: LocalEnvService, what: 'start' | 'stop' | 'reload'):
   :global(.os-run-pop) { width: max-content; min-width: 260px; max-width: min(400px, calc(100vw - 16px)); }
   .os-run { display: grid; gap: 8px; min-width: 0; }
   /* The line that names where the services belong ("Local env · orders-api"): written as the names really are, never in capitals. */
-  .os-run-head { font-size: 0.65625rem; font-weight: 600; color: var(--faint); }
+  .os-run-head { font-size: var(--type-micro); font-weight: 600; color: var(--faint); }
   /* One service: its name and state, the command under it, and the action at the end of the row. */
   .os-run-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
   .os-run-what { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
-  .os-run-name { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 0.71875rem; }
+  .os-run-name { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--type-hint); }
   .os-run-name .os-env-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .os-run-cmd { font: 0.65625rem var(--mono); color: var(--faint); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+  .os-run-cmd { font: var(--type-micro) var(--mono); color: var(--faint); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
   .os-run-btns { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 </style>

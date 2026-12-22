@@ -64,7 +64,7 @@
 </div>
 
 <style>
-  .fs { overflow: auto; background: var(--surface-sunken); font: 12px/1.5 var(--mono); color: var(--text); max-height: 100%; }
+  .fs { overflow: auto; background: var(--surface-sunken); font: var(--type-code)/1.5 var(--mono); color: var(--text); max-height: 100%; }
   .fs-row { display: flex; min-width: max-content; }
   .fs-n { flex: none; width: 38px; padding: 0 8px 0 4px; text-align: right; color: var(--faint); user-select: none; background: color-mix(in srgb, var(--black) 18%, transparent); }
   .fs-t { white-space: pre; padding: 0 10px; tab-size: 2; }
@@ -74,6 +74,6 @@
   /* The card's way in and out of more context, and the count of what is left: one quiet line above or below the code. */
   .fs-widen { display: flex; align-items: center; width: 100%; padding: 2px 10px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; text-align: left; }
   .fs-widen:hover { color: var(--text); background: var(--surface-hover); }
-  .fs-widen, .fs-more { font: 11px var(--mono); }
+  .fs-widen, .fs-more { font: var(--type-hint) var(--sans); }
   .fs-more { padding: 2px 10px; color: var(--faint); border-top: 1px solid var(--border); }
 </style>

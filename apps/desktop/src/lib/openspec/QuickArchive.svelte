@@ -49,6 +49,6 @@ async function run() {
 {#if result && !result.ok}
   <div class="os-banner err small" role="alert">
     <span>{result.error}</span>
-    <IconButton icon="x" label="Dismiss" onclick={() => (result = null)} />
+    <IconButton action="close" label="Dismiss" onclick={() => (result = null)} />
   </div>
 {/if}

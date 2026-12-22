@@ -81,13 +81,13 @@ const icon = $derived(`panel-${side}-${collapsed ? 'open' : 'close'}` as const);
     border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer;
   }
   .hl-collapse-strip:hover { color: var(--text); background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
-  .hl-collapse-strip-label { writing-mode: vertical-rl; font: 600 12px var(--sans); letter-spacing: .02em; white-space: nowrap; }
+  .hl-collapse-strip-label { writing-mode: vertical-rl; font: 600 var(--type-hint) var(--sans); white-space: nowrap; }
   .hl-collapse-row {
     display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; flex: none;
     border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer;
   }
   .hl-collapse-row:hover { color: var(--text); background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
-  .hl-collapse-row-label { font: 600 12.5px var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .hl-collapse-row-label { font: 600 var(--type-hint) var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   @media (max-width: 900px) {
     .hl-collapse-strip { flex-direction: row; }
     .hl-collapse-strip-label { writing-mode: horizontal-tb; }

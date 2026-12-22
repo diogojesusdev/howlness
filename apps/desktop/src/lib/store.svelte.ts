@@ -2415,6 +2415,7 @@ class Store {
     if (archived) this.dropFocus(id);
     if (archived && this.sessionId === id) await this.#returnAfter([id]);
     // The legacy tool's rule: archiving a worktree session offers to remove its worktree, with the same safety check.
+    if (archived) this.toast('info', 'Session archived.', { label: 'Undo', run: () => void this.archiveSession(id, false).then(() => { const back = this.session(id); if (back) void this.openSession(back.scopeId, id); }) });
     if (worktree && await confirmAction({
       title: 'Remove its worktree from disk too?',
       body: 'It goes only when nothing is uncommitted and every commit is on the remote. The branch and the chat stay.',

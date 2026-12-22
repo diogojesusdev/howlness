@@ -150,9 +150,9 @@ test('every screen of the app renders without errors, overflow or placeholder te
   ] as const) {
     await setupTabs.getByRole('tab', { name: tab }).click();
     for (const group of groups) {
-      await expect(page.getByRole('region', { name: group }).first(), `Settings > Setup > ${tab} has ${group}`).toBeVisible();
+      await expect(page.getByRole('region', { name: group }).first(), `Settings > ${tab} has ${group}`).toBeVisible();
     }
-    await sane(page, `Settings > Setup > ${tab}`);
+    await sane(page, `Settings > ${tab}`);
   }
   await settingsTabs.getByRole('tab', { name: 'General' }).click();
   for (const group of ['Approvals', 'About'] as const) {

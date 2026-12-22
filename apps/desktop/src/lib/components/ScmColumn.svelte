@@ -1,7 +1,9 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import MenuItem from '../ui/MenuItem.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
-import Button from '../ui/Button.svelte';
 import type { PullRequest, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
 import { api } from '../api';
 import { openExternal } from '../shell';
@@ -10,7 +12,6 @@ import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import PrComments from './PrComments.svelte';
-import Spinner from './Spinner.svelte';
 import UncommittedChanges from './UncommittedChanges.svelte';
 
 /** One repo of the Source control tab: its branch, status, rewrite-the-PR-description button and pull request comments. */
@@ -93,10 +94,8 @@ async function rewrite() {
       <IconButton size="md" icon="open-explorer" label={`Open ${repo.path} in the file explorer`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
       <IconButton size="md" icon="open-vscode" label={`Open ${repo.path} in VS Code`} busy={opening === 'vscode'} disabled={opening !== null} onclick={() => openIn('vscode')} />
     {/if}
-    {#if pr || repo}
-      <Button onclick={() => { if (pr) openExternal(pr.url); }} disabled={!pr} title={pr ? 'Open the pull request on the host' : 'This branch has no pull request'}>
-        <Icon name="git-pull-request" size={13} />{pr ? `PR #${pr.number}` : 'no PR'}
-      </Button>
+    {#if pr}
+      <IconButton size="md" icon="github" label={`Open PR #${pr.number} on GitHub`} onclick={() => { if (pr) void openExternal(pr.url); }} />
     {/if}
     {#if pr?.conflict}
       <!-- In the header, not in a sub-tab: a conflict is what stops this PR from merging, and the user may never open
@@ -106,10 +105,9 @@ async function rewrite() {
       </Chip>
     {/if}
     {#if repo}
-      <Button class={busy ? 'is-busy' : ''} disabled={busy || !request?.enabled} onclick={rewrite} title={requestTitle}>
-        {#if busy}<Spinner size={11} />{:else if request?.enabled && request.warnings.length}<Icon name="triangle-alert" size={13} />{:else}<Icon name="pencil" size={13} />{/if}
-        <Icon name="sparkles" size={13} />Rewrite PR with AI
-      </Button>
+      <MenuButton label={`More for ${displayName}`} {busy}>
+        <MenuItem disabled={busy || !request?.enabled} title={requestTitle} onclick={() => void rewrite()}><Icon name="sparkles" size={14} />Rewrite PR with AI</MenuItem>
+      </MenuButton>
     {/if}
   </header>
   {#if pr}
@@ -137,7 +135,7 @@ async function rewrite() {
   {/if}
   <div class="scm-col-body">
     {#if !repo}
-      <p class="ws-faint small">{note ?? 'Nothing checked out for this repo yet.'}</p>
+      <EmptyState line>{note ?? 'Nothing checked out for this repo yet.'}</EmptyState>
     {:else}
       {#if tab === 'changes' || !showComments}
         {#if next}
@@ -179,7 +177,7 @@ async function rewrite() {
 
 <style>
   .scm-name { overflow: hidden; text-overflow: ellipsis; text-transform: none; }
-  .scm-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+  .scm-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px; border-bottom: 1px solid var(--border); font-size: var(--type-hint); }
   .scm-approval-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; }
   .scm-approval-count.approved { color: var(--text); }
   .scm-approval-count.approved :global(svg) { color: var(--ok); }

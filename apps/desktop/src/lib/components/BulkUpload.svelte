@@ -177,7 +177,7 @@ function clear(): void {
       <Button variant="primary" onclick={onCancel}>Done</Button>
     {:else}
       <Button variant="primary" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || reading || ready === 0} onclick={install}>
-        {#if installing}<Spinner size={13} />{:else}<Icon name="arrow-down" size={13} />{/if}
+        {#if installing}<Spinner size={13} />{:else}<Icon name="download" size={13} />{/if}
         Install {ready || ''} {noun}{ready === 1 ? '' : 's'}
       </Button>
       {#if items.length > 0}<Button disabled={installing} onclick={clear}>Clear</Button>{/if}
@@ -188,10 +188,10 @@ function clear(): void {
 
 <style>
   .bulk { display: grid; gap: 8px; border: 1px solid var(--border-strong); padding: 9px; margin-top: 6px; }
-  .bulk-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font: 12px var(--mono); }
+  .bulk-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font: var(--type-hint) var(--sans); }
   .drop { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 16px; border: 1px dashed var(--border-strong); color: var(--muted); }
   .drop.over { border-color: var(--primary); background: var(--surface-highlight); color: var(--text); }
   .bulk-actions { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
-  .bulk-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }
+  .bulk-check { display: inline-flex; gap: 6px; align-items: center; font-size: var(--type-hint); padding-bottom: 6px; }
   .bulk-spacer { flex: 1; }
 </style>

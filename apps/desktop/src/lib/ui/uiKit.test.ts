@@ -20,11 +20,24 @@ const RULES: { name: string; use: string; re: RegExp }[] = [
   { name: 'raw text input (use Input; checkbox/radio/file/range stay native)', use: 'Input', re: /<input\b(?![^>]*type="(?:checkbox|radio|file|range|hidden)")/g },
   { name: 'raw <textarea>', use: 'Textarea', re: /<textarea\b/g },
   { name: 'raw field label (hl-field / os-field)', use: 'Field', re: /<label\b[^>]*class="(?:hl-field|os-field)[ "]/g },
+  { name: "the browser's own question (confirm / alert / prompt)", use: 'confirmAction', re: /\bwindow\.(?:confirm|alert|prompt)\(|(?<![\w.])(?:confirm|alert|prompt)\(\s*[`'"]/g },
+  { name: 'hand-rolled dialog', use: 'Dialog or confirmAction', re: /\baria-modal=|class="[^"]*\bhl-(?:modal|overlay)[ "]/g },
+  { name: 'checkbox as an on/off setting (accept only in a list where several are picked)', use: 'Switch', re: /role="switch"/g },
+  { name: 'hand-rolled segmented choice', use: 'Segmented', re: /class="[^"]*\bws-seg\b/g },
+  { name: 'a symbol typed as text where an icon belongs', use: 'Icon', re: /[💬▶✓✔✕✖✗↻↺▾▸☰🗑⚙]/gu },
+  { name: 'search box', use: 'SearchField', re: /<Input\b(?:[^>]|=>)*(?:type="search"|placeholder="(?:Search|Filter|Find)\b)/g },
+  { name: 'typed "Loading…"', use: 'Loading', re: /<(?:p|div)\b[^>]*>\s*<Spinner[^>]*\/>\s*(?:Loading|Reading|Opening)\b/g },
   { name: 'hand-rolled panel collapse (hz-collapse / hz-strip-btn)', use: 'CollapseToggle', re: /hz-collapse|hz-strip-btn/g },
 ];
 
 /** Known leftovers, with why. Each entry may only go away, never grow . */
 const ALLOWED: Record<string, string[]> = {
+  // Full-window viewers of one picture or diagram, with no title row; FileFind only looks for the dialog that is open.
+  'components/DiagramViewer.svelte': ['hand-rolled dialog'],
+  'components/ImagePreview.svelte': ['hand-rolled dialog'],
+  'components/FileFind.svelte': ['hand-rolled dialog'],
+  // Takes a pasted URL as well as a search, and lists its answers under itself.
+  'components/RepoPicker.svelte': ['search box'],
   // The code editor is a low-level textarea overlay with its own styling and syntax colouring.
   'components/CodeEditor.svelte': ['raw <textarea>'],
   // Inline rename fields use a `use:focusOnMount` action, which a component cannot take.
@@ -47,7 +60,8 @@ describe('UI kit', () => {
     const files = [...svelteFiles(lib), path.resolve(lib, '..', 'App.svelte')];
     for (const file of files) {
       const rel = path.relative(lib, file).split(path.sep).join('/');
-      const text = readFileSync(file, 'utf8');
+      // Comments may name what the rules refuse.
+      const text = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
       for (const rule of RULES) {
         if (ALLOWED[rel]?.includes(rule.name)) continue;
         if (rule.re.test(text)) found.push(`${rel}: ${rule.name} -> use ${rule.use}`);

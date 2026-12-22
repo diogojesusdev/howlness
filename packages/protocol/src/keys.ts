@@ -48,7 +48,7 @@ export function openRouterKeyProblemText(foreign: ForeignKey | null): string {
   const tail = foreign
     ? `That looks like ${foreign.what}, not an OpenRouter key.`
     : 'That does not look like an OpenRouter key.';
-  return `${tail} OpenRouter keys start with "sk-or-". Replace it in Settings → Setup → Agentic Backend.`;
+  return `${tail} OpenRouter keys start with "sk-or-". Replace it in Settings → Models.`;
 }
 
 /** Checks the shape of an OpenRouter key; never echoes the key itself. */
@@ -67,7 +67,7 @@ export function deepSeekKeyProblemText(foreign: ForeignKey | null): string {
   const tail = foreign
     ? `That looks like ${foreign.what}, not a DeepSeek key.`
     : 'That does not look like a DeepSeek key.';
-  return `${tail} DeepSeek keys start with "sk-". Replace it in Settings → Setup → Agentic Backend.`;
+  return `${tail} DeepSeek keys start with "sk-". Replace it in Settings → Models.`;
 }
 
 /**

@@ -115,7 +115,7 @@ describe('the Workspaces rail change card (Design C)', () => {
 
   it('keeps every session tile a full row: state mark, pick/tick, actions, rename and drag markup stay', () => {
     expect(rail).toContain('{@render sessionMenu(session, archived ? \'archived\' : \'session\', archived || stage ? null : session.title || \'Untitled session\')}');
-    expect(rail).toContain('<IconButton bare icon="pencil" size="sm" label="Rename this session"');
+    expect(rail).toContain('<IconButton bare action="edit" size="sm" label="Rename this session"');
     expect(rail).toContain('class:hz-sess-renaming={tile && renamingSession === session.id && !archived && !stage}');
   });
 

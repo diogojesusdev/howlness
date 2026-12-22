@@ -1,5 +1,8 @@
 <script lang="ts">
-import Input from '../ui/Input.svelte';
+import { tick } from 'svelte';
+import type { IconName } from '../icons';
+import IconButton from '../ui/IconButton.svelte';
+import SearchField from '../ui/SearchField.svelte';
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import type { AssetOrigin, ConfigField, ModelInfo, SessionMode } from '@howlness/protocol';
@@ -13,12 +16,21 @@ import Icon from './Icon.svelte';
 import ResourceActions from './ResourceActions.svelte';
 import Spinner from './Spinner.svelte';
 
-let { compact = false, answer = false, inline = false }: { compact?: boolean; answer?: boolean; inline?: boolean } = $props();
+/**
+ * The settings of a prompt behind one button that reads as the answer: "Mock Coder · high · Allow reads". It opens one
+ * panel with every setting and its value; a row opens its choices in the same panel. `answer` is the question card's.
+ */
+let { answer = false }: { answer?: boolean } = $props();
 
 type Picker = 'preset' | 'model' | 'thinking' | 'context' | 'mode' | 'skills' | 'approvals' | null;
 /** Which source tab a picker shows, and which one the user last chose there. */
 type OriginTabs = { current: PickerTab; chosen: PickerTab | null };
+/** The panel is open. */
+let panel = $state(false);
+/** The setting whose choices the panel shows; null lists every setting. */
 let open = $state<Picker>(null);
+let pop = $state<HTMLElement | null>(null);
+let button = $state<HTMLButtonElement | null>(null);
 let search = $state('');
 /** The picker whose change is being saved on the session. */
 let saving = $state<Picker>(null);
@@ -50,10 +62,9 @@ function waits(field: ConfigField): boolean {
   return isPendingConfig(waiting, field);
 }
 
-/** A picker's tooltip: its own explanation, and what a waiting value means for this turn. */
+/** What a setting is, and what a waiting value means for this turn. */
 function pickTitle(field: ConfigField, base: string): string {
-  const now = current[field] ? `${base} (now: ${current[field]})` : base;
-  return waits(field) ? `${now} · applies from your next prompt, not to the turn that is running` : now;
+  return waits(field) ? `${base} · applies from your next prompt, not to the turn that is running` : base;
 }
 
 const model = $derived(store.pickerModels.find((item) => `${item.provider}/${item.id}` === store.picks.model) ?? null);
@@ -125,12 +136,6 @@ const thinkingLevels = $derived.by(() => {
   return ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 });
 
-function toggle(next: Picker) {
-  open = open === next ? null : next;
-  search = '';
-  if (open === 'preset') presetTabs.current = openTab(presetCounts, preset?.origin, presetTabs.chosen);
-  if (open === 'skills') skillTabs.current = openTab(skillCounts, pickedSkillOrigin, skillTabs.chosen);
-}
 
 function chooseTab(kind: 'preset' | 'skills', tab: PickerTab) {
   const tabs = kind === 'preset' ? presetTabs : skillTabs;
@@ -152,7 +157,7 @@ function tabKey(event: KeyboardEvent, kind: 'preset' | 'skills') {
 }
 
 async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | 'contextLimit' | 'contextTier' | 'mode' | 'skills' | 'approvals', value: string | string[] | number | null, keepOpen = false) {
-  if (!keepOpen) open = null;
+  if (!keepOpen && open) void toggle(null);
   saving = picker;
   try {
     // From the ask card a model change is a plain setting, never the mid-turn dialog.
@@ -170,7 +175,7 @@ async function apply(picker: Picker, kind: 'presetId' | 'model' | 'thinking' | '
 const approvals = $derived(store.picks.approvals ?? store.app?.settings.approvalPolicy?.mode ?? 'safe');
 const approvalsLabel = $derived(approvalMode(approvals));
 
-/** The current value of each picker, for its tooltip: the composer's buttons do not show it until they are opened. */
+/** The current value of each setting. */
 const current = $derived<Record<string, string>>({
   preset: preset?.name ?? 'Default',
   model: model ? shortModel(model.id) : (store.picks.model ?? 'default'),
@@ -183,17 +188,74 @@ const current = $derived<Record<string, string>>({
 async function chooseModel(item: ModelInfo) {
   await apply('model', 'model', `${item.provider}/${item.id}`);
 }
-</script>
 
-{#snippet pendingMark(field: ConfigField)}
-  {#if waits(field)}
-    <span class="hl-pending-mark" aria-label="applies from the next prompt"><Icon name="clock" size={9} /></span>
-  {/if}
-{/snippet}
+type Row = { id: Exclude<Picker, null>; field: ConfigField; icon: IconName; label: string; value: string; about: string; off?: boolean };
+/** Every setting, in the order you would decide them: who and what answers, how hard, how freely. */
+const rows = $derived<Row[]>([
+  { id: 'model', field: 'model', icon: 'cpu', label: 'Model', value: current.model!, about: 'The model this session runs on' },
+  { id: 'thinking', field: 'effort', icon: 'gauge', label: 'Effort', value: current.effort!, off: noEffort,
+    about: noEffort ? 'This model has no reasoning effort to choose (Copilot picks it itself)' : 'How long the model reasons before it answers' },
+  { id: 'approvals', field: 'approvals', icon: approvalsLabel.icon, label: 'Permissions', value: approvalsLabel.label,
+    about: `${approvalsLabel.hint}${store.picks.approvals ? '' : ' (from Settings)'}` },
+  { id: 'mode', field: 'mode', icon: 'sliders', label: 'Mode', value: mode, about: 'How freely the agent works before asking you' },
+  // A hidden preset (the Workspace Master) is implicit to its session: nothing to choose, so no row.
+  ...(store.presets.length > 0 && !preset?.hidden
+    ? [{ id: 'preset', field: 'preset', icon: 'bot', label: 'Persona', value: current.preset!, about: 'The system prompt and tools the agent starts with' } satisfies Row] : []),
+  { id: 'skills', field: 'skills', icon: 'blocks', label: 'Skills', value: current.skills!, about: 'Skills forced for this session; auto lets the model choose' },
+  { id: 'context', field: 'context', icon: 'layers', label: 'Context', value: contextLabel, off: saving === 'context',
+    about: copilot ? 'Choices supported by the Copilot CLI' : 'Token limit before the chat is compacted' },
+]);
+const openRow = $derived(rows.find((row) => row.id === open) ?? null);
+/** What the button says: the three that change what you get, and the mode when it is not the usual one. */
+const summary = $derived([current.model, current.effort, approvalsLabel.label, ...(mode === 'normal' ? [] : [mode])].join(' · '));
+
+/** A few settings at once. None of them makes the agent freer than "Allow reads". */
+const BUNDLES: Array<{ label: string; about: string; effort: string; approvals: 'safe' | 'ask' }> = [
+  { label: 'Quick question', about: 'Low effort · Allow reads · normal mode', effort: 'low', approvals: 'safe' },
+  { label: 'Careful change', about: 'High effort · Always ask · normal mode', effort: 'high', approvals: 'ask' },
+];
+const bundleOn = (item: (typeof BUNDLES)[number]) => mode === 'normal' && approvals === item.approvals && (noEffort || thinking === item.effort);
+async function applyBundle(item: (typeof BUNDLES)[number]): Promise<void> {
+  if (!noEffort && thinkingLevels.includes(item.effort)) await apply('thinking', 'thinking', item.effort);
+  if (mode !== 'normal') await apply('mode', 'mode', 'normal');
+  await apply('approvals', 'approvals', item.approvals);
+}
+
+async function toggle(next: Picker): Promise<void> {
+  const from = open;
+  open = next;
+  search = '';
+  if (open === 'preset') presetTabs.current = openTab(presetCounts, preset?.origin, presetTabs.chosen);
+  if (open === 'skills') skillTabs.current = openTab(skillCounts, pickedSkillOrigin, skillTabs.chosen);
+  await tick();
+  // The panel swaps its content: the focus goes to the search or the first choice, and back to the row it came from.
+  (next ? pop?.querySelector<HTMLElement>('input[type="text"], .hl-picker-item.on, button.hl-picker-item') : pop?.querySelector<HTMLElement>(`[data-row="${from}"]`))?.focus();
+}
+function close(refocus = false): void {
+  panel = false;
+  open = null;
+  if (refocus) button?.focus();
+}
+function keys(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    if (open) void toggle(null); else close(true);
+    return;
+  }
+  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+  if (!step || !pop) return;
+  const items = [...pop.querySelectorAll<HTMLElement>('button.hl-picker-btn:not(:disabled), button.hl-picker-item')];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  event.preventDefault();
+  items[(at + step + items.length) % items.length]?.focus();
+}
+</script>
 
 <svelte:window onclick={(event) => {
   const target = event.target as HTMLElement | null;
-  if (open && target && !target.closest('.hl-picker, .hl-picker-pop')) open = null;
+  // A choice that swaps the panel's content is already off the page when this runs: it was inside.
+  if (panel && target?.isConnected && !target.closest('.hl-pickers, .hl-picker-pop')) close();
 }} />
 
 {#snippet originTabs(kind: 'preset' | 'skills', counts: Record<PickerTab, number>, current: PickerTab)}
@@ -207,206 +269,155 @@ async function chooseModel(item: ModelInfo) {
   </div>
 {/snippet}
 
-<div class="hl-pickers" class:compact class:inline>
-  <!-- A hidden preset (the Workspace Master) is implicit to its session: nothing to choose, so no picker. -->
-  {#if store.presets.length > 0 && !preset?.hidden}
-    <div class="hl-picker">
-      <button type="button" class="hl-picker-btn" class:on={open === 'preset'} class:pending={waits('preset')} title={pickTitle('preset', 'Persona: the system prompt and tools the agent starts with')} onclick={() => toggle('preset')}>
-        {#if saving === 'preset'}<Spinner size={11} />{:else}<Icon name="bot" size={13} />{/if}
-        <span class="hl-picker-label">persona</span><span class="hl-picker-value">{preset?.name ?? 'Default'}</span>
-        {@render pendingMark('preset')}
-        <span class="hl-picker-caret"><Icon name="chevron-down" size={11} /></span>
+
+{#snippet choices(kind: Picker)}
+  {#if kind === 'model'}
+    <SearchField bind:value={search} noun="models" class="hl-picker-search" />
+    {#if store.picks.model && !store.pickerModels.some((item) => `${item.provider}/${item.id}` === store.picks.model)}
+      <div class="hl-picker-item"><small>This session runs on {shortModel(store.picks.model)}, which Settings › Models does not allow: it keeps running there, and this list only offers the allowed models.</small></div>
+    {/if}
+    {#each models as item (`${item.provider}/${item.id}`)}
+      <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
+        onclick={() => chooseModel(item)}>
+        <span>{item.name}</span>
+        <small>{item.id}{item.contextWindow ? ` · ${fmtContext(item.contextWindow)} ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
       </button>
-      {#if open === 'preset'}
-        <div class="hl-picker-pop" role="menu" use:floating>
-          <Input placeholder="Filter personas" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
-          {@render originTabs('preset', presetCounts, presetTabs.current)}
-          {#each presetItems as item (item.id)}
-            <div class="hl-picker-row">
-              <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
-                title={`${originLabel(item.origin)}${item.description ? ` · ${item.description}` : ''}`}
-                onclick={() => apply('preset', 'presetId', item.id)}>
-                <span>{item.name}</span>
-              </button>
-              <ResourceActions inline resource={{ kind: 'agent', name: item.id, cwd: store.cwd ?? '', scopeId: store.scopeId }} folder={item.origin !== 'builtin'} />
-            </div>
+    {/each}
+    {#if models.length === 0}<div class="hl-picker-item"><small>{keyProblem?.text ?? 'No models. Finish the backend setup in Settings, or allow a model in Settings › Models.'}</small></div>{/if}
+  {:else if kind === 'thinking'}
+    {#each thinkingLevels as level (level)}
+      <button type="button" class="hl-picker-item" class:on={level === thinking} role="menuitem"
+        onclick={() => apply('thinking', 'thinking', level)}>
+        <span>{level}</span>
+      </button>
+    {/each}
+  {:else if kind === 'approvals'}
+    {#each APPROVAL_MODES as item (item.value)}
+      <button type="button" class="hl-picker-item" class:on={item.value === approvals} role="menuitem"
+        title={item.hint}
+        onclick={() => apply('approvals', 'approvals', item.value)}>
+        <span><Icon name={item.icon} size={12} /> {item.label}</span>
+        <small>{item.hint}</small>
+      </button>
+    {/each}
+  {:else if kind === 'mode'}
+    {#each MODES as item (item.id)}
+      <button type="button" class="hl-picker-item" class:on={item.id === mode} role="menuitem" title={item.hint}
+        onclick={() => apply('mode', 'mode', item.id)}>
+        <span>{item.id}</span>
+        <small>{item.hint}</small>
+      </button>
+    {/each}
+  {:else if kind === 'preset'}
+    <SearchField bind:value={search} noun="personas" class="hl-picker-search" />
+    {@render originTabs('preset', presetCounts, presetTabs.current)}
+    {#each presetItems as item (item.id)}
+      <div class="hl-picker-row">
+        <button type="button" class="hl-picker-item" class:on={item.id === store.picks.presetId} role="menuitem"
+          title={`${originLabel(item.origin)}${item.description ? ` · ${item.description}` : ''}`}
+          onclick={() => apply('preset', 'presetId', item.id)}>
+          <span>{item.name}</span>
+        </button>
+        <ResourceActions inline resource={{ kind: 'agent', name: item.id, cwd: store.cwd ?? '', scopeId: store.scopeId }} folder={item.origin !== 'builtin'} />
+      </div>
+    {/each}
+    {#if presetCounts[presetTabs.current] === 0}
+      <div class="hl-picker-item"><small>{emptyTabLine('agents', presetTabs.current)}</small></div>
+    {:else if presetItems.length === 0}
+      <div class="hl-picker-item"><small>No personas match.</small></div>
+    {/if}
+    <button type="button" class="hl-picker-item hl-picker-manage" onclick={() => { close(); store.openSettingsTab('agents'); }}>
+      <span><Icon name="settings" size={12} /> Manage personas</span>
+    </button>
+  {:else if kind === 'skills'}
+    {#if store.skills.length > 8}
+      <SearchField bind:value={search} noun="skills" class="hl-picker-search" />
+    {/if}
+    <button type="button" class="hl-picker-item multi" title="PI picks the skill from its name and description." onclick={() => apply('skills', 'skills', [], true)}>
+      <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.length === 0} tabindex="-1" aria-hidden="true" />
+      <span>Automatic</span>
+    </button>
+    {@render originTabs('skills', skillCounts, skillTabs.current)}
+    {#each skills as skill (skill.path)}
+      <div class="hl-picker-row">
+        <button type="button" class="hl-picker-item multi" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
+          title={`${skill.source} · ${skill.description || skill.name}`}
+          onclick={() => {
+            const next = store.picks.skills.includes(skill.name)
+              ? store.picks.skills.filter((name: string) => name !== skill.name)
+              : [...store.picks.skills, skill.name];
+            void apply('skills', 'skills', next, true);
+          }}>
+          <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.includes(skill.name)} tabindex="-1" aria-hidden="true" />
+          <span>{skill.name}</span>
+        </button>
+        <ResourceActions inline resource={{ kind: 'skill', name: skill.name, cwd: store.cwd ?? '', scopeId: store.scopeId }} />
+      </div>
+    {/each}
+    {#if skillsNote}
+      <div class="hl-picker-item"><small>{skillsNote}</small></div>
+    {/if}
+    <button type="button" class="hl-picker-item hl-picker-manage" onclick={() => { close(); store.openSettingsTab('skills'); }}>
+      <span><Icon name="settings" size={12} /> Manage skills</span>
+    </button>
+  {:else if kind === 'context'}
+    {#if copilot}
+      {#each contextOptions as item (item.value)}
+        <button type="button" class="hl-picker-item" class:on={item.value === (store.picks.contextTier ?? 'default')} role="menuitem"
+          onclick={() => apply('context', 'contextTier', item.value)}>
+          <span>{item.name}</span>
+          <small>{item.value === 'long_context' ? 'Extended window; availability and pricing depend on the model.' : 'The model’s standard context window.'}</small>
+        </button>
+      {/each}
+      {#if contextOptions.length === 0}<div class="hl-picker-item"><small>This model or CLI version does not expose context-size choices.</small></div>{/if}
+    {:else}
+      {#if !model}<div class="hl-picker-item"><small>{store.pickerModels.length ? 'Select a model to choose a token limit.' : 'Waiting for the model catalog.'}</small></div>{/if}
+      <button type="button" class="hl-picker-item" class:on={store.picks.contextLimit === null} role="menuitem"
+        onclick={() => apply('context', 'contextLimit', null)}>
+        <span>Model maximum{model?.contextWindow ? ` · ${fmtContext(model.contextWindow)} tokens` : ''}</span>
+      </button>
+      {#each contextLimits as size (size)}
+        <button type="button" class="hl-picker-item" class:on={size === store.picks.contextLimit} role="menuitem"
+          onclick={() => apply('context', 'contextLimit', size)}>
+          <span>{fmtContext(size)} tokens</span>
+        </button>
+      {/each}
+    {/if}
+  {/if}
+{/snippet}
+
+<div class="hl-pickers">
+  <button type="button" class="hl-set-btn" class:on={panel} class:pending={applyCount > 0 && !answer} bind:this={button} aria-haspopup="dialog" aria-expanded={panel}
+    aria-label={`Prompt settings: ${summary}`} data-tip={panel ? undefined : rows.map((row) => `${row.label}: ${row.value}`).join('\n')}
+    onclick={() => { if (panel) close(); else { panel = true; void tick().then(() => pop?.querySelector<HTMLElement>('.hl-picker-btn')?.focus()); } }}>
+    {#if saving}<Spinner size={12} />{:else}<Icon name="sliders" size={13} />{/if}
+    <span class="hl-set-text"><span>{current.model}</span><span class="hl-set-rest"> · {current.effort} · {approvalsLabel.label}{mode === 'normal' ? '' : ` · ${mode}`}</span></span>
+    <Icon name="chevron-down" size={12} />
+  </button>
+  {#if panel}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <div class="hl-picker-pop hl-set-pop" role="dialog" tabindex="-1" aria-label={openRow ? openRow.label : 'Prompt settings'} bind:this={pop} use:floating={{ maxHeight: 420 }} onkeydown={keys}>
+      {#if openRow}
+        <div class="hl-set-head"><IconButton bare icon="arrow-left" label="Back to every setting" onclick={() => void toggle(null)} /><strong>{openRow.label}</strong><small>{openRow.about}</small></div>
+        {@render choices(open)}
+      {:else}
+        <div class="hl-set-bundles" role="group" aria-label="Several settings at once">
+          {#each BUNDLES as item (item.label)}
+            <button type="button" class="hl-set-bundle" class:on={bundleOn(item)} aria-pressed={bundleOn(item)} disabled={!!saving} onclick={() => void applyBundle(item)}><span>{item.label}</span><small>{item.about}</small></button>
           {/each}
-          {#if presetCounts[presetTabs.current] === 0}
-            <div class="hl-picker-item"><small>{emptyTabLine('agents', presetTabs.current)}</small></div>
-          {:else if presetItems.length === 0}
-            <div class="hl-picker-item"><small>No personas match.</small></div>
-          {/if}
-          <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openSettingsTab('agents'); }}>
-            <span><Icon name="settings" size={12} /> Manage skills & agents</span>
-          </button>
         </div>
+        {#each rows as row (row.id)}
+          <button type="button" class="hl-picker-btn" class:pending={waits(row.field)} data-row={row.id} disabled={row.off} data-tip={pickTitle(row.field, row.about)} onclick={() => void toggle(row.id)}>
+            {#if saving === row.id}<Spinner size={13} />{:else}<Icon name={row.icon} size={13} />{/if}
+            <span class="hl-picker-label">{row.label}</span>
+            <span class="hl-picker-value">{row.value}</span>
+            {#if waits(row.field)}<span class="hl-pending-mark" role="img" aria-label="applies from the next prompt"><Icon name="clock" size={11} /></span>{/if}
+            <Icon name="chevron-right" size={12} />
+          </button>
+        {/each}
       {/if}
     </div>
   {/if}
-
-  <div class="hl-picker hl-picker-model">
-    <button type="button" class="hl-picker-btn" class:on={open === 'model'} class:pending={waits('model')} title={pickTitle('model', 'Model: the one this session runs on')} onclick={() => toggle('model')}>
-      {#if saving === 'model'}<Spinner size={11} />{:else}<Icon name="cpu" size={13} />{/if}
-      <span class="hl-picker-label">model</span><span class="hl-picker-value">{model ? shortModel(model.id) : (store.picks.model ?? 'default')}</span>
-      {@render pendingMark('model')}
-      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
-    </button>
-    {#if open === 'model'}
-      <div class="hl-picker-pop" role="menu" use:floating>
-        <Input placeholder="Search models" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
-        {#if store.picks.model && !store.pickerModels.some((item) => `${item.provider}/${item.id}` === store.picks.model)}
-          <div class="hl-picker-item"><small>This session runs on {shortModel(store.picks.model)}, which Settings › Setup › Agentic Backend does not allow: it keeps running there, and this list only offers the allowed models.</small></div>
-        {/if}
-        {#each models as item (`${item.provider}/${item.id}`)}
-          <button type="button" class="hl-picker-item" class:on={`${item.provider}/${item.id}` === store.picks.model} role="menuitem"
-            onclick={() => chooseModel(item)}>
-            <span>{item.name}</span>
-            <small>{item.id}{item.contextWindow ? ` · ${fmtContext(item.contextWindow)} ctx` : ''}{item.pricing ? ` · $${item.pricing.input}/M in` : ''}{item.copilotUsage ? ` · ${item.copilotUsage}` : ''}</small>
-          </button>
-        {/each}
-        {#if models.length === 0}<div class="hl-picker-item"><small>{keyProblem?.text ?? 'No models. Finish the backend setup in Settings, or allow a model in Settings › Setup › Agentic Backend.'}</small></div>{/if}
-      </div>
-    {/if}
-  </div>
-
-  <div class="hl-picker hl-picker-effort">
-    <button type="button" class="hl-picker-btn" class:on={open === 'thinking'} class:pending={waits('effort')} disabled={noEffort} title={noEffort ? 'This model has no reasoning effort to choose (Copilot picks it itself)' : pickTitle('effort', 'Reasoning effort')} onclick={() => toggle('thinking')}>
-      {#if saving === 'thinking'}<Spinner size={11} />{:else}<Icon name="gauge" size={13} />{/if}
-      <span class="hl-picker-label">effort</span><span class="hl-picker-value">{noEffort ? 'auto' : thinking}</span>
-      {@render pendingMark('effort')}
-      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
-    </button>
-    {#if open === 'thinking'}
-      <div class="hl-picker-pop" role="menu" use:floating>
-        {#each thinkingLevels as level (level)}
-          <button type="button" class="hl-picker-item" class:on={level === thinking} role="menuitem"
-            onclick={() => apply('thinking', 'thinking', level)}>
-            <span>{level}</span>
-          </button>
-        {/each}
-      </div>
-    {/if}
-  </div>
-
-  <div class="hl-picker">
-    <button type="button" class="hl-picker-btn" class:on={open === 'context'} class:pending={waits('context')} title={pickTitle('context', copilot ? 'Context size: choices supported by Copilot CLI' : 'Context size: token limit before automatic compaction')}
-      disabled={saving === 'context'} onclick={() => toggle('context')}>
-      {#if saving === 'context'}<Spinner size={11} />{:else}<Icon name="layers" size={13} />{/if}
-      <span class="hl-picker-label">context</span><span class="hl-picker-value">{contextLabel}</span>
-      {@render pendingMark('context')}
-      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
-    </button>
-    {#if open === 'context'}
-      <div class="hl-picker-pop" role="menu" use:floating>
-        {#if copilot}
-          {#each contextOptions as item (item.value)}
-            <button type="button" class="hl-picker-item" class:on={item.value === (store.picks.contextTier ?? 'default')} role="menuitem"
-              onclick={() => apply('context', 'contextTier', item.value)}>
-              <span>{item.name}</span>
-              <small>{item.value === 'long_context' ? 'Extended window; availability and pricing depend on the model.' : 'The model’s standard context window.'}</small>
-            </button>
-          {/each}
-          {#if contextOptions.length === 0}<div class="hl-picker-item"><small>This model or CLI version does not expose context-size choices.</small></div>{/if}
-        {:else}
-          {#if !model}<div class="hl-picker-item"><small>{store.pickerModels.length ? 'Select a model to choose a token limit.' : 'Waiting for the model catalog.'}</small></div>{/if}
-          <button type="button" class="hl-picker-item" class:on={store.picks.contextLimit === null} role="menuitem"
-            onclick={() => apply('context', 'contextLimit', null)}>
-            <span>Model maximum{model?.contextWindow ? ` · ${fmtContext(model.contextWindow)} tokens` : ''}</span>
-          </button>
-          {#each contextLimits as size (size)}
-            <button type="button" class="hl-picker-item" class:on={size === store.picks.contextLimit} role="menuitem"
-              onclick={() => apply('context', 'contextLimit', size)}>
-              <span>{fmtContext(size)} tokens</span>
-            </button>
-          {/each}
-        {/if}
-      </div>
-    {/if}
-  </div>
-
-  <div class="hl-picker hl-picker-mode">
-    <button type="button" class="hl-picker-btn" class:on={open === 'mode'} class:pending={waits('mode')} title={pickTitle('mode', 'Mode: how freely the agent works before asking you')} onclick={() => toggle('mode')}>
-      {#if saving === 'mode'}<Spinner size={11} />{:else}<Icon name="sliders" size={13} />{/if}
-      <span class="hl-picker-label">mode</span><span class="hl-picker-value">{mode}</span>
-      {@render pendingMark('mode')}
-      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
-    </button>
-    {#if open === 'mode'}
-      <div class="hl-picker-pop" role="menu" use:floating>
-        {#each MODES as item (item.id)}
-          <button type="button" class="hl-picker-item" class:on={item.id === mode} role="menuitem" title={item.hint}
-            onclick={() => apply('mode', 'mode', item.id)}>
-            <span>{item.id}</span>
-            <small>{item.hint}</small>
-          </button>
-        {/each}
-      </div>
-    {/if}
-  </div>
-
-  <div class="hl-picker hl-picker-skills">
-    <button type="button" class="hl-picker-btn" class:on={open === 'skills'} class:pending={waits('skills')} title={pickTitle('skills', 'Skills forced for this session; automatic lets the model choose')} onclick={() => toggle('skills')}>
-      {#if saving === 'skills'}<Spinner size={11} />{:else}<Icon name="sparkles" size={13} />{/if}
-      <span class="hl-picker-label">skills</span><span class="hl-picker-value">{store.picks.skills.length ? store.picks.skills.join(', ') : 'auto'}</span>
-      {@render pendingMark('skills')}
-      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
-    </button>
-    {#if open === 'skills'}
-      <div class="hl-picker-pop" role="menu" use:floating>
-        {#if store.skills.length > 8}
-          <Input placeholder="Filter skills" value={search} oninput={(event) => (search = event.currentTarget.value)} class="hl-picker-search" />
-        {/if}
-        <button type="button" class="hl-picker-item multi" title="PI picks the skill from its name and description." onclick={() => apply('skills', 'skills', [], true)}>
-          <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.length === 0} tabindex="-1" aria-hidden="true" />
-          <span>Automatic</span>
-        </button>
-        {@render originTabs('skills', skillCounts, skillTabs.current)}
-        {#each skills as skill (skill.path)}
-          <div class="hl-picker-row">
-            <button type="button" class="hl-picker-item multi" class:on={store.picks.skills.includes(skill.name)} role="menuitem"
-              title={`${skill.source} · ${skill.description || skill.name}`}
-              onclick={() => {
-                const next = store.picks.skills.includes(skill.name)
-                  ? store.picks.skills.filter((name: string) => name !== skill.name)
-                  : [...store.picks.skills, skill.name];
-                void apply('skills', 'skills', next, true);
-              }}>
-              <input type="checkbox" class="hl-picker-check" checked={store.picks.skills.includes(skill.name)} tabindex="-1" aria-hidden="true" />
-              <span>{skill.name}</span>
-            </button>
-            <ResourceActions inline resource={{ kind: 'skill', name: skill.name, cwd: store.cwd ?? '', scopeId: store.scopeId }} />
-          </div>
-        {/each}
-        {#if skillsNote}
-          <div class="hl-picker-item"><small>{skillsNote}</small></div>
-        {/if}
-        <button type="button" class="hl-picker-item hl-picker-manage" title="Install from GitHub, edit, revert." onclick={() => { open = null; store.openSettingsTab('skills'); }}>
-          <span><Icon name="settings" size={12} /> Manage skills & agents</span>
-        </button>
-      </div>
-    {/if}
-  </div>
-
-  <div class="hl-picker hl-picker-end">
-    <button type="button" class="hl-picker-btn" class:on={open === 'approvals'} class:pending={waits('approvals')} title={pickTitle('approvals', `Tool permissions: ${approvalsLabel.hint}${store.picks.approvals ? '' : ' (the global setting from Settings)'}`)} onclick={() => toggle('approvals')}>
-      {#if saving === 'approvals'}<Spinner size={11} />{:else}<Icon name={approvalsLabel.icon} size={13} />{/if}
-      <span class="hl-picker-label">perm</span><span class="hl-picker-value">{approvalsLabel.label}</span>
-      {@render pendingMark('approvals')}
-      <Icon name="chevron-down" size={11} class="hl-picker-caret" />
-    </button>
-    {#if open === 'approvals'}
-      <div class="hl-picker-pop hl-picker-pop-end" role="menu" use:floating>
-        {#each APPROVAL_MODES as item (item.value)}
-          <button type="button" class="hl-picker-item" class:on={item.value === approvals} role="menuitem"
-            title={item.hint}
-            onclick={() => apply('approvals', 'approvals', item.value)}>
-            <span><Icon name={item.icon} size={12} /> {item.label}</span>
-            <small>{item.hint}</small>
-          </button>
-        {/each}
-      </div>
-    {/if}
-  </div>
 
   {#if canApplyNow}
     <!-- One pill for everything that waits: the count and the action, no words to grow with it. -->
@@ -418,43 +429,32 @@ async function chooseModel(item: ModelInfo) {
 </div>
 
 <style>
-  .hl-picker-btn.on { border-color: var(--primary); color: var(--text); }
-  .hl-picker-caret { display: inline-flex; align-items: center; color: var(--faint); margin-left: 1px; }
-  .hl-picker-btn:hover .hl-picker-caret { color: var(--muted); }
-  .hl-pickers.compact .hl-picker-btn { font-size: 11.5px; padding: 3px 8px; min-height: 34px; column-gap: 6px; max-width: min(200px, 100cqw); }
-  /* In the composer the pickers share the action row with attach, secrets and Send; they keep the two-line
-     look and wrap onto a further line when the panel is narrow. */
-  .hl-pickers.inline { min-width: 0; }
-  /* Pickers keep their natural width (never stretched to fill the row) and shrink or wrap only when the panel is narrow. */
-  .hl-pickers.inline .hl-picker { min-width: 0; flex: 0 1 auto; }
-  .hl-pickers.inline .hl-picker-btn { min-width: 80px; max-width: 136px; }
-  /* Space in the action row is tight; the two-line button already reads as a control without its caret. */
-  .hl-pickers.inline :global(.hl-picker-caret) { display: none; }
-  /* In the composer a picker has no outline: its icon, its name over the chosen value, and a fill on hover. As the
-     composer narrows the value goes first (it stays in the tooltip and the open menu), then the name. */
-  .hl-pickers.inline { gap: 0; }
-  .hl-pickers.inline.compact .hl-picker-btn { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "ico label" "ico value"; column-gap: 6px; min-height: 34px; min-width: 0; max-width: 128px; padding: 3px 7px; border-color: transparent; background: transparent; }
-  .hl-pickers.inline.compact .hl-picker-btn:hover, .hl-pickers.inline.compact .hl-picker-btn.on { background: color-mix(in srgb, var(--text-bright) 8%, transparent); border-color: transparent; }
-  .hl-pickers.inline.compact .hl-picker-btn.pending { border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
-  /* The values are the point of these buttons: only a really narrow composer drops them. */
-  @container (max-width: 700px) {
-    .hl-pickers.inline.compact .hl-picker-btn { grid-template-areas: "ico label"; grid-template-columns: auto auto; min-height: 28px; }
-    .hl-pickers.inline.compact .hl-picker-label { font-size: 11.5px; color: var(--muted); }
-    .hl-pickers.inline.compact .hl-picker-value { display: none; }
-  }
-  @container (max-width: 560px) {
-    .hl-pickers.inline.compact .hl-picker-label { display: none; }
-    .hl-pickers.inline.compact .hl-picker-btn { padding: 3px 8px; }
-  }
+  .hl-set-btn { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; min-height: var(--ctl-md); padding: 3px 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font: var(--type-hint) var(--sans); cursor: pointer; }
+  .hl-set-btn:hover, .hl-set-btn.on { background: color-mix(in srgb, var(--text-bright) 8%, transparent); color: var(--text); }
+  .hl-set-btn:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
+  .hl-set-btn.pending { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
+  .hl-set-btn > :global(.hl-ico) { flex: none; }
+  .hl-set-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-set-text > :first-child { color: var(--text); }
+  .hl-set-rest { white-space: pre; }
+  .hl-set-pop { width: 340px; }
+  .hl-set-head { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 6px; padding: 6px 10px 8px 6px; border-bottom: 1px solid var(--border); }
+  .hl-set-head > strong { font-size: var(--type-control); color: var(--text-bright); }
+  .hl-set-head > small { grid-column: 2; color: var(--muted); font-size: var(--type-hint); }
+  .hl-set-bundles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-bottom: 1px solid var(--border); }
+  .hl-set-bundle { display: grid; align-content: start; gap: 2px; padding: 6px 8px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); font: var(--type-control) var(--sans); text-align: left; cursor: pointer; }
+  .hl-set-bundle:hover { border-color: var(--primary); }
+  .hl-set-bundle.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+  .hl-set-bundle small { color: var(--muted); font-size: var(--type-hint); line-height: 1.35; }
   /* Three tabs share a narrow popover: one line, tighter type and padding than the page's tab strips. */
   .hl-picker-tabs { display: flex; flex-wrap: nowrap; gap: 0; margin: 0 0 5px; border-bottom: 1px solid var(--border); }
-  .hl-picker-tabs :global(.subtab) { padding: 4px 5px; gap: 3px; font-size: 11px; border-bottom-width: 2px; }
-  .hl-picker-tabs :global(.subtab-count) { min-width: 0; padding: 0 3px; font-size: 10px; }
+  .hl-picker-tabs :global(.subtab) { padding: 4px 5px; gap: 3px; font-size: var(--type-hint); border-bottom-width: 2px; }
+  .hl-picker-tabs :global(.subtab-count) { min-width: 0; padding: 0 3px; font-size: var(--type-micro); }
   .hl-picker-item.multi { display: flex; align-items: center; }
   .hl-picker-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
   .hl-picker-row > :global(.hl-picker-item) { flex: 1; min-width: 0; border-bottom: 0; }
   .hl-picker-row :global(.res-actions) { padding: 0 4px; align-items: center; }
   .hl-picker-check { pointer-events: none; margin: 0 8px 0 0; flex: none; accent-color: var(--primary); }
   .hl-picker-manage { border-top: 1px solid var(--border); margin-top: 3px; padding-top: 6px; }
-  .hl-picker-pop .hl-picker-item small { display: block; color: var(--muted); font-size: 10.5px; line-height: 1.4; margin-top: 1px; }
+  .hl-picker-pop .hl-picker-item small { display: block; color: var(--muted); font-size: var(--type-hint); line-height: 1.4; margin-top: 1px; }
 </style>

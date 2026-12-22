@@ -82,9 +82,9 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
 {#each refusers as run (run.hookId)}
   <div class="hk-off" role="note">
     <span>“{run.name}” stopped this. To let it through, switch the hook off:</span>
-    <Button size="sm" icon="settings" title="Capabilities → Agentic hooks: switch it off for every workspace"
+    <Button size="sm" icon="settings" title="Settings → Hooks: switch it off for every workspace"
       onclick={() => store.openSettings('app', 'hooks', run.hookId)}>Everywhere</Button>
-    <Button size="sm" icon="settings" title="Workspace settings → Capabilities → Agentic hooks: switch it off here only"
+    <Button size="sm" icon="settings" title="Workspace settings → Hooks: switch it off here only"
       onclick={() => store.openSettings('workspace', 'hooks', run.hookId)}>In this workspace</Button>
   </div>
 {/each}
@@ -93,9 +93,9 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
 <style>
   /* One tight line, drawn like the other quiet rows around it (a setting changed, a step group's head): no box, no
      vertical padding, so a turn that fires a hook per tool call does not double the height of its thread. */
-  .hk-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; margin-left: 14px; font-size: 11px; line-height: 15px; color: var(--faint); }
+  .hk-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; margin-left: 14px; font-size: var(--type-hint); line-height: 15px; color: var(--faint); }
   /* The same small tag a tool call carries for an MCP server (`MCP`), so a hook row reads as its own kind of line. */
-  .hk-row-tag { flex: none; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; padding: 0 4px; border-radius: 3px; background: var(--ws-bg-3, rgba(127, 127, 127, 0.18)); color: var(--muted); }
+  .hk-row-tag { flex: none; font-size: var(--type-micro); font-weight: 600; padding: 0 4px; border-radius: 3px; background: var(--ws-bg-3, rgba(127, 127, 127, 0.18)); color: var(--muted); }
   .hk-row-trigger { flex: none; }
   .hk-run { all: unset; cursor: pointer; display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; padding: 0 3px; border-radius: 3px; color: var(--muted); }
   .hk-run:hover { background: color-mix(in srgb, var(--text-bright) 6%, transparent); color: var(--text); }
@@ -105,15 +105,15 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
   .hk-run-name { color: var(--text); font-weight: 600; white-space: nowrap; }
   .hk-run-outcome { white-space: nowrap; }
   .hk-run.running { cursor: progress; }
-  .hk-run-time, .hk-row-total { font: 10px var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
+  .hk-run-time, .hk-row-total { font: var(--type-micro) var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }
   .hk-run-detail { min-width: 0; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tone-err .hk-run-outcome { color: var(--danger, #e06c6c); }
   /* A refusal is the one hook outcome that stops the agent, so it is drawn as a red band with a red chip, and flashes once
      when it appears, like an unread answer does in the rail. */
-  .hk-row.denied { padding: 4px 8px; margin: 2px 0 2px 14px; border-left: 3px solid var(--error); background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--text); font-size: 12px; line-height: 17px; animation: hk-denied-in 1.6s ease-out 1; }
+  .hk-row.denied { padding: 4px 8px; margin: 2px 0 2px 14px; border-left: 3px solid var(--error); background: color-mix(in srgb, var(--error) 16%, transparent); color: var(--text); font-size: var(--type-hint); line-height: 17px; animation: hk-denied-in 1.6s ease-out 1; }
   .hk-row.denied > :global(.hl-ico) { color: var(--error); }
   .hk-row.denied .hk-run.tone-err { align-items: center; max-width: 100%; }
-  .hk-row.denied .hk-run.tone-err .hk-run-outcome { padding: 0 6px; background: var(--error); color: #fff6ee; font: 700 10px/16px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  .hk-row.denied .hk-run.tone-err .hk-run-outcome { padding: 0 6px; background: var(--error); color: #fff6ee; font: 700 var(--type-micro)/16px var(--sans); }
   .hk-row.denied .hk-run.tone-err .hk-run-detail { max-width: none; white-space: normal; color: var(--text); }
   @keyframes hk-denied-in {
     0% { background: color-mix(in srgb, var(--error) 55%, transparent); box-shadow: 0 0 12px color-mix(in srgb, var(--error) 60%, transparent); }
@@ -123,5 +123,5 @@ const refusers = $derived(item.runs.filter((run, index, all) => run.state !== 'r
   .tone-warn .hk-run-outcome { color: var(--warn); }
   .tone-ok .hk-run-outcome { color: var(--ok); }
   .tone-info .hk-run-outcome { color: var(--info); }
-  .hk-off { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 4px 31px; font-size: 11.5px; color: var(--muted); }
+  .hk-off { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0 4px 31px; font-size: var(--type-hint); color: var(--muted); }
 </style>

@@ -18,7 +18,7 @@ const title = $derived(`OpenSpec root ${info.root} · ${changes}${info.storeId ?
 <span class="hz-os-badge" class:quiet {title}><Icon name="layers" {size} /><span class="hz-os-label">openspec</span></span>
 
 <style>
-  .hz-os-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: 10.5px/16px var(--mono); white-space: nowrap; }
+  .hz-os-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--info); font: var(--type-micro)/16px var(--sans); white-space: nowrap; }
   /* Borderless chrome (the workspace header): the tag keeps its colour, not a box. */
   .hz-os-badge.quiet { border-color: transparent; }
 </style>

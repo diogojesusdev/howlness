@@ -140,6 +140,6 @@ export function brainstormPrompt(input: { when: string; what: string; extra: str
     'Ask me what you need to know (one question at a time, with choices where you can), propose the trigger, filters, actions, '
       + 'scope and prompt, show me the hook file, and when I agree, write it to ~/.howlness/customize/agentic-hooks. '
       + 'Leave the hook off unless I explicitly ask to turn it on. '
-      + 'Then link me to it in Capabilities → Agentic hooks.',
+      + 'Then link me to it in Settings → Hooks.',
   ].join('\n');
 }

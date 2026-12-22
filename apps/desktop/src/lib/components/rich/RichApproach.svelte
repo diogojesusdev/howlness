@@ -42,6 +42,6 @@
   .approach-what, .approach-why, .approach-detail { margin: 0; overflow-wrap: anywhere; }
   .approach-what { color: var(--text); }
   .approach-why { color: var(--text); white-space: pre-wrap; }
-  .approach-label { color: var(--muted); font-family: var(--mono); }
+  .approach-label { color: var(--muted); font-family: var(--sans); }
   .approach-detail { color: var(--muted); white-space: pre-wrap; }
 </style>

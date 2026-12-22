@@ -1,4 +1,6 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 import Switch from '../ui/Switch.svelte';
 import type { CustomStage, OpenSpecConfigPatch, OpenSpecConfigPayload, OpenSpecStep, StageInfo, ShippedStageInfo } from '@howlness/protocol';
 import { tick } from 'svelte';
@@ -204,7 +206,7 @@ async function removeCustom(stage: CustomStage): Promise<void> {
   {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
 
   {#if loading && !config}
-    <p class="ws-faint small"><Spinner size={11} /> Loading the stages…</p>
+    <Loading what="the stages" />
   {:else if config}
     <div class="sc-groups">
       {#each groups as group (group.step)}
@@ -249,9 +251,9 @@ async function removeCustom(stage: CustomStage): Promise<void> {
                     </label>
                     <span class="grow"></span>
                     <input bind:this={picker} type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden onchange={(event) => void loadPromptFile(stage, event)} />
-                    <Button size="sm" icon="upload" disabled={saving !== null} title={`Load a prompt for ${stage.name} from a Markdown or text file`} onclick={() => picker?.click()}>Load from file…</Button>
+                    <Button size="sm" action="upload" disabled={saving !== null} title={`Load a prompt for ${stage.name} from a Markdown or text file`} onclick={() => picker?.click()}>Load from file…</Button>
                     {#if edited}
-                      <Button size="sm" icon="undo" disabled={saving !== null} onclick={() => void resetTemplate(stage)}>Reset to default</Button>
+                      <Button size="sm" action="undo" disabled={saving !== null} onclick={() => void resetTemplate(stage)}>Reset to default</Button>
                     {/if}
                     <Button variant="primary" size="sm" disabled={saving !== null || !draft.trim() || draft === (config.templates[stage.name] ?? stage.template)} onclick={() => void saveTemplate(stage)}>
                       {#if saving === `tpl:${stage.name}`}<Spinner size={11} />{:else}<Icon name="save" size={11} />{/if}Save
@@ -294,7 +296,7 @@ async function removeCustom(stage: CustomStage): Promise<void> {
       </div>
       <p class="ws-faint small">A custom stage starts a session for a change like a built-in one: the same skill matching, variables, follow-ups and gates. It applies to every OpenSpec workspace.</p>
       {#if customStages.length === 0}
-        <p class="ws-faint small">No custom stages yet.</p>
+        <EmptyState line>No custom stages yet.</EmptyState>
       {:else}
         <ul class="sc-custom-list">
           {#each customStages as stage (stage.name)}
@@ -304,7 +306,7 @@ async function removeCustom(stage: CustomStage): Promise<void> {
               <span class="ws-faint small">{stage.step}{stage.check ? ' · check' : ''}{stage.preset ? ` · ${stage.preset}` : ''}</span>
               <span class="grow"></span>
               <Button size="sm" aria-label={`Edit ${stage.name}`} disabled={saving !== null} onclick={() => editCustom(stage)}><Icon name="pencil" size={11} />Edit</Button>
-              <IconButton icon="trash" label={`Delete ${stage.name}`} disabled={saving !== null} onclick={() => void removeCustom(stage)} />
+              <IconButton action="delete" label={`Delete ${stage.name}`} disabled={saving !== null} onclick={() => void removeCustom(stage)} />
             </li>
           {/each}
         </ul>
@@ -351,14 +353,14 @@ async function removeCustom(stage: CustomStage): Promise<void> {
 <style>
   .sc-groups { display: flex; flex-direction: column; gap: 8px; }
   .sc-group { display: flex; flex-direction: column; gap: 2px; }
-  .sc-step { margin: 4px 0 2px; font-size: .78em; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+  .sc-step { margin: 4px 0 2px; font-size: .78em; font-weight: 600; color: var(--faint); }
   .sc-stage { border: 1px solid transparent; border-radius: var(--radius-sm, 4px); }
   .sc-stage.open { border-color: var(--border); background: var(--surface-field); }
   .sc-stage-head { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 3px 6px; border: 0; border-radius: inherit; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .sc-stage-head:hover { background: var(--surface-hover); }
   .sc-stage-head:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   .sc-stage-name { font-weight: 600; font-size: .95em; }
-  .sc-stage-meta { flex: none; font-family: var(--mono); font-size: .78em; white-space: nowrap; }
+  .sc-stage-meta { flex: none; font-family: var(--sans); font-size: .78em; white-space: nowrap; }
   .sc-editor { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 8px 24px; min-width: 0; }
   .sc-vars { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
   .sc-var { padding: 1px 5px; border: 1px solid var(--border); border-radius: 3px; background: transparent; color: var(--muted); font: .78em var(--mono); cursor: pointer; }
@@ -371,14 +373,12 @@ async function removeCustom(stage: CustomStage): Promise<void> {
   .sc-section-head { display: flex; align-items: center; gap: 8px; }
   .sc-section-head .sc-step { margin: 0; }
   .sc-opt-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 0; font-size: .95em; cursor: pointer; }
-  .sc-opt-row input { flex: none; margin: 0; accent-color: var(--primary); }
   .sc-opt-name { font-weight: 600; }
   .sc-opt-desc { margin: 0 0 3px 22px; line-height: 1.4; }
   .sc-custom-list { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
   .sc-custom-item { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid var(--border); }
   .sc-custom-form { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 8px; align-items: center; margin-top: 4px; padding: 8px; border: 1px solid var(--border-strong); }
   .sc-field-label { font-size: .82em; font-weight: 600; color: var(--muted); }
-  .sc-check { display: inline-flex; align-items: center; gap: 5px; }
   .sc-custom-form :global(.sc-span) { grid-column: 1 / -1; }
   .sc-custom-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   @media (max-width: 640px) {

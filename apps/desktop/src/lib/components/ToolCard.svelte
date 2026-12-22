@@ -103,7 +103,7 @@ const elapsedMs = $derived.by(() => {
               <div class="ws-block-label">Todo list</div>
               <ul class="hl-tool-steps">
                 {#each steps as step, index (index)}
-                  <li class={step.status}><span class="hl-tool-step-mark" aria-hidden="true">{step.status === 'completed' ? '✓' : step.status === 'in_progress' ? '▸' : '○'}</span>{step.content}</li>
+                  <li class={step.status}><span class="hl-tool-step-mark" aria-hidden="true"><Icon name={step.status === 'completed' ? 'circle-check' : step.status === 'in_progress' ? 'circle-dot' : 'circle-dashed'} size={12} /></span>{step.content}</li>
                 {/each}
               </ul>
             {:else}
@@ -151,13 +151,13 @@ const elapsedMs = $derived.by(() => {
   /* The go-to control sits in the row itself, small, so a call costs no extra line. */
   .hl-tool :global(.hl-tool-goto) { flex: none; width: 18px; height: 18px; min-width: 0; padding: 0; margin: -2px 0; }
   .hl-tool-name { display: inline-flex; align-items: center; gap: 5px; }
-  .hl-tool-mcp { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; padding: 0 4px; border-radius: 3px; background: var(--ws-bg-3, rgba(127, 127, 127, 0.18)); }
+  .hl-tool-mcp { font-size: var(--type-micro); font-weight: 600; padding: 0 4px; border-radius: 3px; background: var(--ws-bg-3, rgba(127, 127, 127, 0.18)); }
   .hl-tool-ok, .hl-tool-bad { display: inline-flex; align-items: center; }
-  .hl-tool-outcome { flex: none; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--faint); }
+  .hl-tool-outcome { flex: none; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-hint); color: var(--faint); }
   .hl-tool-outcome.bad { color: var(--error); }
   .hl-tool-error-label { color: var(--error); }
   .hl-tool-error { color: var(--error); border-color: var(--error); }
-  .hl-tool-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; font-size: 12px; }
+  .hl-tool-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; font-size: var(--type-hint); }
   .hl-tool-steps li { display: flex; gap: 6px; color: var(--muted); }
   .hl-tool-steps li.in_progress { color: var(--accent); }
   .hl-tool-steps li.completed { color: var(--faint); text-decoration: line-through; }

@@ -9,13 +9,13 @@ describe('Clarify bubble label', () => {
     expect((column.match(/Clarify · \{questions\.length\}/g) ?? []).length).toBe(2);
     expect((column.match(/aria-label=\{`Clarify questions and answers \(\$\{questions\.length\}\)`\}/g) ?? []).length).toBe(2);
     expect(column).toContain('class="ws-action-bubble ws-qa-bubble ws-stage-qa cg-qa-top" aria-pressed={qaOpen}');
-    expect(column).toContain('<span aria-hidden="true">💬</span> Clarify · {questions.length}</button>');
+    expect(column).toContain('<Icon name="message-circle-question" size={12} /> Clarify · {questions.length}</button>');
   });
 
   it('shows the Clarify label with its count in the OpenSpec progress column', () => {
     const progress = read('ChangeProgress.svelte');
     expect(progress).toContain('aria-label={`Clarify questions and answers (${qaCount})`}');
-    expect(progress).toContain('<span aria-hidden="true">💬</span> Clarify · {qaCount}</button>');
+    expect(progress).toContain('<Icon name="message-circle-question" size={12} /> Clarify · {qaCount}</button>');
     expect(progress).toContain('onclick={onQa}');
   });
 });

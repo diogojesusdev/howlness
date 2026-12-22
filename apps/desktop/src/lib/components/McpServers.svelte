@@ -564,10 +564,10 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   {#snippet actions()}
     <SearchField bind:value={query} noun="MCP servers" {shown} {total} />
     <span class="grow"></span>
-    <IconButton quiet icon="rotate-cw" label="Refresh the MCP servers" disabled={busy || testing} onclick={() => onChanged()} />
+    <IconButton quiet action="refresh" label="Refresh the MCP servers" disabled={busy || testing} onclick={() => onChanged()} />
     <MenuButton size="md" variant="primary" icon="plus" text="Add" label="Add an MCP server" disabled={busy || testing}>
-      <MenuItem onclick={startNew}><Icon name="plug" size={13} />New server</MenuItem>
-      <MenuItem onclick={startImport}><Icon name="file-code" size={13} />Import JSON…</MenuItem>
+      <MenuItem onclick={startNew}><Icon name="plug" size={14} />New server</MenuItem>
+      <MenuItem action="download" onclick={startImport}>Import JSON…</MenuItem>
       {#if copilotImport}<CopilotImport kind="mcp" noun="MCP server" onChanged={() => onChanged()} />{/if}
     </MenuButton>
   {/snippet}
@@ -617,10 +617,10 @@ async function removeServer(server: McpServerInfo): Promise<void> {
               {#if server.preset}
                 {@const preset = store.mcpPresets.find((entry) => entry.id === server.preset)}
                 {#if preset}
-                  <MenuItem title={preset.unavailable ?? undefined} disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}><Icon name="undo" size={13} />Reset to the preset</MenuItem>
+                  <MenuItem action="undo" title={preset.unavailable ?? undefined} disabled={Boolean(preset.unavailable) || Boolean(installingPreset)} onclick={() => installPreset(preset)}>Reset to the preset</MenuItem>
                 {/if}
               {/if}
-              <MenuItem danger onclick={() => removeServer(server)}><Icon name="trash" size={13} />Delete…</MenuItem>
+              <MenuItem action="delete" onclick={() => removeServer(server)}>Delete…</MenuItem>
             </ResourceActions>
           {/snippet}
         </ResourceItem>
@@ -680,7 +680,7 @@ async function removeServer(server: McpServerInfo): Promise<void> {
         <input bind:this={importFileInput} type="file" multiple hidden accept=".json,application/json" onchange={loadImportFiles} />
         {#each importFiles as file (file.name)}
           <span class="origin-badge">{file.name}
-            <button type="button" class="chip-x" aria-label={`Remove ${file.name}`} onclick={() => { importFiles = importFiles.filter((entry) => entry.name !== file.name); void checkImport(); }}>×</button>
+            <IconButton bare size="sm" icon="x" label={`Remove ${file.name}`} onclick={() => { importFiles = importFiles.filter((entry) => entry.name !== file.name); void checkImport(); }} />
           </span>
         {/each}
       </div>
@@ -709,12 +709,10 @@ async function removeServer(server: McpServerInfo): Promise<void> {
   :global(.mcp) { display: grid; gap: 5px; }
   .mcp-blurb { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   :global(.mcp .grow) { flex: 1; }
-  .import-check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; padding-bottom: 6px; }
-  .chip-x { all: unset; cursor: pointer; margin-left: 4px; color: var(--muted); }
-  .chip-x:hover { color: var(--text); }
-  .origin-badge { font: 9px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
+  .import-check { display: inline-flex; gap: 6px; align-items: center; font-size: var(--type-hint); padding-bottom: 6px; }
+  .origin-badge { font: var(--type-micro) var(--sans); color: var(--muted); border: 1px solid var(--border-strong); padding: 1px 5px; }
   .mcp-editor { display: grid; gap: 6px; border: 1px solid var(--border-strong); padding: 8px; }
-  .mcp-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
+  .mcp-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: var(--type-hint) var(--sans); }
   .mcp-grid { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
   .mcp-grid :global(.hl-field) { flex: 1; min-width: 200px; }
   .mcp-grid :global(.mcp-check) { align-self: center; }

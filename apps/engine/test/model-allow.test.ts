@@ -79,7 +79,7 @@ describe('the allowed-model whitelist', () => {
   });
 
   it('says in one line what was dropped, and nothing when nothing was', () => {
-    expect(coercionNote('openrouter', { ref: DS, coercedFrom: SONNET })).toBe(`model ${SONNET} is not allowed on openrouter, so ${DS} is used instead (Settings > Setup > Agentic Backend)`);
+    expect(coercionNote('openrouter', { ref: DS, coercedFrom: SONNET })).toBe(`model ${SONNET} is not allowed on openrouter, so ${DS} is used instead (Settings > Models)`);
     expect(coercionNote('copilot', { ref: 'copilot/auto', coercedFrom: null })).toBeNull();
   });
 
@@ -266,7 +266,7 @@ describe('a session never starts on a model the whitelist excludes', () => {
   it('refuses a model named for another session that the whitelist excludes, and lists the allowed ones', async () => {
     const r = await rig();
     r.settings.allowedModels = { copilot: ['copilot/other-model'] };
-    expect(() => r.host.validChoices({ model: 'copilot/fake-model' }, 'copilot')).toThrow(/Settings > Setup > Agentic Backend/);
+    expect(() => r.host.validChoices({ model: 'copilot/fake-model' }, 'copilot')).toThrow(/Settings > Models/);
     expect(r.host.validChoices({ model: 'copilot/other-model' }, 'copilot')).toEqual({ model: 'copilot/other-model' });
   });
 });

@@ -51,15 +51,15 @@ const KIND_ICON: Record<RepoArtifact['kind'], IconName> = { markdown: 'file-text
   .al { list-style: none; margin: 0; padding: 0; }
   .al-row {
     display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px; text-align: left; cursor: pointer;
-    background: none; border: 0; border-left: 2px solid transparent; color: var(--muted); font: 12px var(--sans);
+    background: none; border: 0; border-left: 2px solid transparent; color: var(--muted); font: var(--type-hint) var(--sans);
   }
   .al-row:hover { background: color-mix(in srgb, var(--text-bright) 4%, transparent); color: var(--text); }
   .al-row.active { background: color-mix(in srgb, var(--primary) 10%, transparent); border-left-color: var(--primary); color: var(--text); }
   .al-ico { display: inline-flex; flex: none; color: var(--primary); }
   .al-main { display: grid; min-width: 0; flex: 1; gap: 1px; }
   .al-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
-  .al-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--faint); }
-  .al-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; font: 10.5px var(--mono); color: var(--faint); }
+  .al-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-hint); color: var(--faint); }
+  .al-meta { display: inline-flex; align-items: center; gap: 6px; flex: none; font: var(--type-micro) var(--sans); color: var(--faint); }
   .al-tag { border: 1px solid var(--border-strong); padding: 0 4px; line-height: 14px; color: var(--muted); }
   .al-dot { display: inline-block; width: 7px; height: 7px; background: var(--primary); flex: none; }
 </style>

@@ -406,13 +406,13 @@ Decided with the user while building, and different from §9.1–§9.8:
   Previously saved copies of Secret guard remain user hooks.
 - **A refusal says where to switch the hook off.** The agent's copy of a hook's refusal (the tool result on PI and
   Copilot, a refused sub-agent, a refused OpenSpec step) ends with two links: `howlness:settings/app/hooks/<id>`
-  (Configure, everywhere) and `howlness:settings/workspace/hooks/<id>` (Workspace settings → Capabilities, this
+  (Configure, everywhere) and `howlness:settings/workspace/hooks/<id>` (Workspace settings, this
   workspace only), built by `hookDenyText()`. The chat's hook row shows the same two places as buttons under each hook
   that refused something (not for a dry run).
 - **Every value, always.** The hook model always gets every value of the trigger plus the session references in one
   values block, whether or not the prompt names them. `⟦hookvar:name⟧` (the editor's insert buttons) and `{{name}}` both
   fill in a value in place.
-- **Per-workspace switch.** Workspace settings → Capabilities has an **Agentic hooks** tab, like skills, agents and MCP
+- **Per-workspace switch.** Workspace settings has an **Agentic hooks** tab, like skills, agents and MCP
   servers: On/Off per hook, "overrides global" and a reset arrow (scope capability kind `hook`, keyed by origin).
   A workspace follows the app setting unless you save its own choice here.
 - **Configure → Hooks.** The card is called **Hooks**, with **Your library** and **Howlness** tabs. Rows show the

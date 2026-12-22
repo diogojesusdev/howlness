@@ -57,11 +57,11 @@ export function settingsHealth(app: SettingsHealthInput | null | undefined, host
   if (backend === 'openrouter') {
     const problem = app.openrouterKeyProblem?.text ?? null;
     if (problem) add({ id: 'backend-key', severity: 'error', section: 'setup', subTab: 'backend', text: `OpenRouter key: ${problem}` });
-    else if (!app.openrouter && !app.mock) add({ id: 'backend-key', severity: 'error', section: 'setup', subTab: 'backend', text: 'No OpenRouter API key: add one in Agentic Backend.' });
+    else if (!app.openrouter && !app.mock) add({ id: 'backend-key', severity: 'error', section: 'setup', subTab: 'backend', text: 'No OpenRouter API key: add one in Settings → Models.' });
   } else if (backend === 'deepseek') {
     const problem = app.deepseekKeyProblem?.text ?? null;
     if (problem) add({ id: 'backend-key', severity: 'error', section: 'setup', subTab: 'backend', text: `DeepSeek key: ${problem}` });
-    else if (!app.deepseek && !app.mock) add({ id: 'backend-key', severity: 'error', section: 'setup', subTab: 'backend', text: 'No DeepSeek API key: add one in Agentic Backend.' });
+    else if (!app.deepseek && !app.mock) add({ id: 'backend-key', severity: 'error', section: 'setup', subTab: 'backend', text: 'No DeepSeek API key: add one in Settings → Models.' });
   } else {
     const copilot = app.copilot;
     if (!copilot || !copilot.installed) add({ id: 'backend-copilot', severity: 'error', section: 'setup', subTab: 'backend', text: 'GitHub Copilot CLI is not installed.' });

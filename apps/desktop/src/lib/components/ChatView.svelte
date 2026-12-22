@@ -1608,14 +1608,14 @@ const kindLabel = $derived(session && !lead && !stage
         {:else}
           {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
-          <IconButton bare icon="pencil" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />
+          <IconButton bare action="edit" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />
         {/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
         <span class="grow"></span>
         <div class="hl-head-chips">
           {#if reviewOf && store.reviewChat?.sessionId === session.id}
-            <IconButton bare size="sm" icon="external-link" label="Open this session in the Workspace tab" onclick={() => store.openReviewSession(session.scopeId, session.id)} />
+            <IconButton bare size="sm" action="open-session" label="Open this session in the Workspace tab" onclick={() => store.openReviewSession(session.scopeId, session.id)} />
           {:else if reviewOf}
             <Button class="hl-opt" size="sm" quiet title={`Open ${reviewOf.repo}#${reviewOf.number} in PR Reviews: its diff, comments and findings`} onclick={() => store.openReview(reviewOf!.id)}>
               <Icon name="git-pull-request" size={12} />{reviewOf.repo.split('/').pop()} #{reviewOf.number}
@@ -1652,8 +1652,8 @@ const kindLabel = $derived(session && !lead && !stage
             {#if menu}
               <Menu>
                 {#if !lead && !stage}
-                  <MenuItem onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
-                    <Icon name="pencil" size={14} />Rename…
+                  <MenuItem action="edit" onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
+                    Rename…
                   </MenuItem>
                 {/if}
                 <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
@@ -1669,16 +1669,16 @@ const kindLabel = $derived(session && !lead && !stage
                   </MenuItem>
                 {/if}
                 {#if !lead}
-                  <MenuItem onclick={archive}>
-                    <Icon name="archive" size={14} />Archive
+                  <MenuItem action="archive" onclick={archive}>
+                    Archive
                   </MenuItem>
                 {/if}
                 <MenuItem title="Clear the view, or delete the history" onclick={() => { menu = false; clearOpen = true; }}>
                   <Icon name="eraser" size={14} />Clear…
                 </MenuItem>
                 {#if !lead}
-                  <MenuItem danger onclick={remove}>
-                    <Icon name="trash" size={14} />Delete…
+                  <MenuItem action="delete" onclick={remove}>
+                    Delete…
                   </MenuItem>
                 {/if}
               </Menu>
@@ -1809,11 +1809,11 @@ const kindLabel = $derived(session && !lead && !stage
                   <div class="hl-rewind-edit">
                     <Textarea bind:value={rewindText} autosize minRows={2} aria-label="Edit this prompt"
                       onkeydown={(event) => { if (event.key === 'Escape') store.cancelRewindEdit(); }} />
-                    <Pickers compact inline />
+                    <Pickers />
                     <div class="hl-rewind-bar">
                       <span class="ws-faint small">Sending rewinds the session to before this prompt.</span>
                       <Button size="sm" onclick={() => store.cancelRewindEdit()}>Cancel</Button>
-                      <Button size="sm" variant="primary" icon="rotate-cw" disabled={!rewindText.trim()} onclick={() => store.askRewind(item.id, rewindText, item.attachments ?? [], item.quotes ?? [])}>Rewind…</Button>
+                      <Button size="sm" variant="primary" action="undo" disabled={!rewindText.trim()} onclick={() => store.askRewind(item.id, rewindText, item.attachments ?? [], item.quotes ?? [])}>Rewind…</Button>
                     </div>
                   </div>
                 {:else}
@@ -1840,9 +1840,9 @@ const kindLabel = $derived(session && !lead && !stage
                   </div>
                 {/if}
               </div>
-              <IconButton bare icon="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(item.text, item.from ? 'agent' : 'you', item.id)} />
+              <IconButton bare action="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(item.text, item.from ? 'agent' : 'you', item.id)} />
               {#if !item.from && !cancelledId && canRewind}
-                <IconButton bare icon="pencil" label="Edit this prompt and rewind the session to it" class="hl-msg-quote" onclick={() => { rewindText = item.text; store.startRewindEdit(item.id); }} />
+                <IconButton bare action="edit" label="Edit this prompt and rewind the session to it" class="hl-msg-quote" onclick={() => { rewindText = item.text; store.startRewindEdit(item.id); }} />
               {/if}
             </div>
           {:else if item.kind === 'assistant'}
@@ -1850,7 +1850,7 @@ const kindLabel = $derived(session && !lead && !stage
             <!-- The same pair top and bottom: a long reply is far from its first line, and both ends are a place to
                  quote it or ask what it ran with. Both rows are the one control. -->
             {#snippet replyActions(row: 'top' | 'bottom')}
-              <IconButton bare icon="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(stripLeakedToolCalls(item.text), 'agent', item.id)} />
+              <IconButton bare action="quote" label="Quote in prompt" class="hl-msg-quote" onclick={() => quoteInPrompt(stripLeakedToolCalls(item.text), 'agent', item.id)} />
               <IconButton bare icon="info" label={detailsOpen ? 'Hide what this reply ran with and cost' : 'What this reply ran with, and what it cost'}
                 class="hl-msg-quote" expanded={detailsOpen}
                 onclick={() => { detailsId = detailsOpen ? null : item.id; detailsFrom = row; }} />
@@ -2122,7 +2122,7 @@ const kindLabel = $derived(session && !lead && !stage
                 }} class="hl-queue-edit" />
               <span class="hl-queue-actions">
                 <Button size="sm" title="Save the edit" onclick={() => void saveEdit(item)}>
-                  {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="check" size={12} />{/if} Save
+                  {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="save" size={12} />{/if} Save
                 </Button>
                 <Button size="sm" title="Cancel" aria-label="Cancel editing" onclick={() => (editingId = null)}><Icon name="x" size={12} /></Button>
               </span>
@@ -2151,7 +2151,7 @@ const kindLabel = $derived(session && !lead && !stage
                     {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="zap" size={12} />{/if} Send now
                   </Button>
                 {/if}
-                <IconButton icon="pencil" label="Edit this message" onclick={() => startEdit(item)} />
+                <IconButton action="edit" label="Edit this message" onclick={() => startEdit(item)} />
                 <IconButton icon="x" label="Remove from the queue" onclick={() => void removeQueued(item)} />
               </span>
             {/if}
@@ -2182,7 +2182,7 @@ const kindLabel = $derived(session && !lead && !stage
       <BackendSwitchDialog open={switchOpen} {session} onClose={() => (switchOpen = false)} />
     {/if}
     {#snippet composerControls()}
-      <Pickers compact inline />
+      <Pickers />
     {/snippet}
     <!-- A waiting question takes the composer's place: it is the one thing to reply to, so the prompt box that would
          only tell the reader to answer elsewhere is not drawn. -->
@@ -2249,8 +2249,8 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-sa-wait { display: flex; align-items: center; gap: 6px; margin: 2px 0 4px; color: var(--muted); }
   .hl-sa-wait :global(.hl-icon) { flex: none; }
 
-  .hl-metrics-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font: 12px var(--mono); }
-  .hl-metrics-facts dt { color: var(--faint); text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+  .hl-metrics-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font: var(--type-hint) var(--sans); }
+  .hl-metrics-facts dt { color: var(--faint); font-size: var(--type-hint); }
   .hl-metrics-facts dd { margin: 0; text-align: right; }
 
   /* A lead's header: an edge and tint in its colour, and a badge next to the title. The Workspace Master is purple, a Change Master teal. */
@@ -2264,7 +2264,7 @@ const kindLabel = $derived(session && !lead && !stage
   .ws-chat-head.hl-head-lead.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
   .hl-lead-badge {
     display: inline-flex; align-items: center; gap: 5px; flex: none;
-    padding: 2px 9px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    padding: 2px 9px; font-size: var(--type-hint); font-weight: 700;
     color: var(--bg); background: var(--lead); border: 1px solid var(--lead);
   }
   /* A Change Master's badge carries the change it drives as a second line under the role: two tight lines keep it inside
@@ -2281,7 +2281,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-return-context > span { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
   .hl-back-context > span { max-width: 26ch; }
   /* The kind of session is a quiet tag: its glyph and name in a colour, no filled block. */
-  .ws-key.hl-kind-tag { gap: 5px; padding: 0 2px; background: transparent; color: var(--accent); font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .09em; }
+  .ws-key.hl-kind-tag { gap: 5px; padding: 0 2px; background: transparent; color: var(--accent); font: 600 var(--type-hint) var(--sans); }
   .ws-key.hl-kind-tag.hl-worker-key { color: var(--info); background: transparent; }
   .ws-chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, auto); height: 100%; }
   .hl-find-item { display: contents; }
@@ -2329,12 +2329,12 @@ const kindLabel = $derived(session && !lead && !stage
   }
   @container chat-head (max-width: 460px) { .hl-head-chips > :global(.hl-branch) { display: none; } }
   /* The title gives way first: its own words are in its tooltip, while a chip that is cut off says nothing. */
-  .hl-session-title { font-size: 11.5px; letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-session-title { font-size: var(--type-hint); letter-spacing: -0.02em; flex: 0 3 auto; min-width: 6ch; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-stage-heading { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   /* Which run of the stage this is, when the stage alone does not say (a Runbook's env and repo). */
-  .hl-stage-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.9em var(--mono); letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .hl-stage-subject { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.9em var(--sans); letter-spacing: 0; text-transform: none; color: var(--muted); }
   :global(.hl-title-edit) { flex: none; }
-  .hl-title-emoji { flex: none; font-size: 14px; line-height: 1; }
+  .hl-title-emoji { flex: none; font-size: var(--type-section); line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
   .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }
   .hl-user-text { white-space: pre-wrap; }
@@ -2349,16 +2349,16 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-notice { display: grid; gap: 6px; }
   .hl-notice-more { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
   .hl-notice-work { border: 1px solid var(--border); background: color-mix(in srgb, var(--black) 14%, transparent); }
-  .hl-notice-work > summary { cursor: pointer; padding: 4px 8px; font: 11px var(--mono); color: var(--muted); }
+  .hl-notice-work > summary { cursor: pointer; padding: 4px 8px; font: var(--type-hint) var(--sans); color: var(--muted); }
   .hl-notice-work[open] > summary { border-bottom: 1px solid var(--border); }
   .hl-notice-work > :not(summary) { margin: 6px 8px; }
   .hl-notice-step { display: grid; gap: 2px; }
   .hl-notice-thought { color: var(--muted); font-style: italic; }
-  .hl-notice-label { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-style: normal; }
+  .hl-notice-label { font: var(--type-micro) var(--sans); color: var(--faint); font-style: normal; }
   .hl-fold-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .hl-fold-toggle { flex: none; display: inline-flex; padding: 1px; color: inherit; opacity: .75; background: transparent; border: 0; cursor: pointer; }
   .hl-fold-toggle:hover { opacity: 1; }
-  .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-fold-preview { flex: 1; min-width: 0; padding: 0; text-align: left; font: inherit; font-size: var(--type-hint); color: var(--muted); background: transparent; border: 0; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-fold-preview:hover { color: var(--text); }
   /* One shrinkable column and children that may shrink: with the implicit auto column the queue head's nowrap hint
      sized the track to its min-content (521px), pushing the composer's right edge under the side panel wherever the
@@ -2381,7 +2381,7 @@ const kindLabel = $derived(session && !lead && !stage
   /* The context line and the verbose toggle fill the composer's actions column, whose width the Composer caps at
      Stop+Queue when both are shown. The single minmax column lets the bar take the width it is given and the readout
      truncate instead of widening it. */
-  .hl-meta { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; max-width: 100%; justify-items: stretch; font: 10.5px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .hl-meta { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; max-width: 100%; justify-items: stretch; font: var(--type-micro) var(--sans); color: var(--faint); }
   .hl-meta :global(.ws-pop-wrap) { display: block; min-width: 0; }
   .hl-meta-ctx { width: 100%; padding: 2px 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; display: flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; overflow: hidden; line-height: 16px; }
   /* The bar takes what is left between the percentage and the token count: the row ends where the attach button starts. */
@@ -2400,7 +2400,7 @@ const kindLabel = $derived(session && !lead && !stage
   /* The queue sits right above the composer: it is the next thing the agent will do. One shrinkable column, and
      items that may shrink: the head's hint is nowrap, so its min-content must not size the queue (or the composer). */
   .hl-queue { border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-input); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
-  .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 5px 9px; border-bottom: 1px solid var(--border); font: 10.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .hl-queue-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 5px 9px; border-bottom: 1px solid var(--border); font: var(--type-micro) var(--sans); color: var(--muted); }
   .hl-queue-toggle { flex: none; display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; }
   .hl-queue-toggle:hover { color: var(--text); }
   .hl-queue-toggle:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
@@ -2441,11 +2441,11 @@ const kindLabel = $derived(session && !lead && !stage
   /* The words and, under them, the files the queued prompt carries: one column, so a row with a picture keeps its height. */
   .hl-queue-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .hl-queue-files { display: flex; flex-wrap: wrap; gap: 4px; }
-  .hl-queue-text { flex: 1; min-width: 0; font: 12.5px/1.45 var(--chat); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .hl-queue-text { flex: 1; min-width: 0; font: var(--type-hint)/1.45 var(--chat); color: var(--text); white-space: pre-wrap; overflow: hidden; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .hl-queue-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
   :global(.hl-queue-send) { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
   :global(.hl-queue-send:hover:not(:disabled)) { background: color-mix(in srgb, var(--primary) 12%, transparent); }
-  :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: var(--surface-field); color: var(--text); border: 1px solid var(--border-strong); font: 12.5px/1.45 var(--chat); padding: 5px 7px; }
+  :global(.hl-queue-edit) { flex: 1; min-width: 0; resize: vertical; background: var(--surface-field); color: var(--text); border: 1px solid var(--border-strong); font: var(--type-hint)/1.45 var(--chat); padding: 5px 7px; }
   .hl-rewind-edit { display: grid; gap: 6px; min-width: min(560px, 100%); }
   .hl-rewind-bar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   .hl-rewind-bar > span { margin-right: auto; }
@@ -2459,30 +2459,30 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-config-when { color: var(--faint); }
   .hl-config-list { display: flex; flex-direction: column; align-items: center; gap: 1px; padding-top: 2px; }
   .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: .92em; }
-  .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: 11px var(--mono); text-align: left; cursor: pointer; }
+  .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: var(--type-hint) var(--sans); text-align: left; cursor: pointer; }
   .hl-process-head:hover { color: var(--muted); }
   .hl-process-label { white-space: nowrap; }
   /* The folder the group's calls ran in: said once here instead of at the start of every row. */
   .hl-process-root {
     display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 5px;
-    color: var(--faint); border: 1px solid var(--border); font: 10px var(--mono);
+    color: var(--faint); border: 1px solid var(--border); font: var(--type-micro) var(--mono);
   }
-  .hl-process-lead { padding: 0 4px 0 24px; color: var(--faint); font: italic 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hl-process-lead { padding: 0 4px 0 24px; color: var(--faint); font: italic var(--type-hint) var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hl-process-mix { margin-left: auto; color: var(--faint); white-space: nowrap; }
   .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
-  .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: 10px var(--mono); text-transform: uppercase; letter-spacing: .1em; }
+  .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: var(--type-micro) var(--sans); }
   .hl-answer-label::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
   .hl-reads-body { display: grid; gap: 1px; padding: 2px 0 1px 14px; }
   .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
   .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }
-  .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 2px 4px; }
+  .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: var(--type-hint) var(--sans); padding: 2px 4px; }
   .hl-quote-chip { max-width: 100%; overflow: hidden; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .hl-quote-chip:hover :global(*) { border-color: var(--primary); }
   .hl-quote-btn {
     position: fixed; z-index: 60; transform: translate(-50%, -100%);
     display: inline-flex; align-items: center; gap: 6px;
     background: var(--surface-highlight); color: var(--accent); border: 1px solid var(--primary);
-    font: 11.5px var(--mono); padding: 5px 9px; cursor: pointer; box-shadow: var(--shadow-pop);
+    font: var(--type-code) var(--mono); padding: 5px 9px; cursor: pointer; box-shadow: var(--shadow-pop);
   }
   .hl-quote-btn:hover { background: #38301a; }
   .hl-has-actions { position: relative; }
@@ -2516,8 +2516,8 @@ const kindLabel = $derived(session && !lead && !stage
      ask it. The examples are left-aligned inside the centred card so they read as a short list. */
   .hl-empty-lead { display: grid; gap: 10px; min-width: 0; }
   .hl-empty-scope { margin: 0; line-height: 1.5; }
-  .hl-empty-try { margin: 4px 0 0; font-family: var(--mono); font-size: 0.625rem; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-  .hl-empty-examples { display: grid; gap: 4px; min-width: 0; margin: 0 auto; padding: 0; list-style: none; text-align: left; font-size: 0.75rem; line-height: 1.45; color: var(--text); }
+  .hl-empty-try { margin: 4px 0 0; font-family: var(--sans); font-size: var(--type-micro); color: var(--faint); }
+  .hl-empty-examples { display: grid; gap: 4px; min-width: 0; margin: 0 auto; padding: 0; list-style: none; text-align: left; font-size: var(--type-hint); line-height: 1.45; color: var(--text); }
   .hl-empty-examples li { position: relative; padding-left: 14px; overflow-wrap: anywhere; }
   .hl-empty-examples li::before { content: '“'; position: absolute; left: 0; color: var(--faint); }
   .hl-empty-examples li::after { content: '”'; color: var(--faint); }

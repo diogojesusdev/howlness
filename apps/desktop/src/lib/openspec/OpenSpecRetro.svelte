@@ -1,5 +1,5 @@
 <script lang="ts">
-import Spinner from '../components/Spinner.svelte';
+import Loading from '../ui/Loading.svelte';
 import ChangeLogView from './ChangeLogView.svelte';
 import { ChangeWatch } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -27,7 +27,7 @@ $effect(() => {
   {:else if watch.error}
     <div class="os-banner err" role="alert">{watch.error}</div>
   {:else if !watch.detail || watch.detail.id !== change}
-    <p class="ws-faint small"><Spinner size={11} /> Reading the change…</p>
+    <Loading what="the change" />
   {:else}
     <h3 class="os-tab-title">Retro · {watch.detail.name}</h3>
     <p class="ws-faint small os-tab-note">The questions the change's sessions asked, the decisions they recorded and the corrections made after the first implementation, each with Copy as Markdown.</p>

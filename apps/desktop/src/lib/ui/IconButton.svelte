@@ -1,4 +1,5 @@
 <script lang="ts">
+import { ACTIONS, type ActionName } from '../actions';
 /**
  * An icon-only action. `label` is REQUIRED: it becomes both the tooltip and the accessible name, so an icon
  * button can never ship without saying what it does. Use it for utility actions (open in Explorer / VS Code /
@@ -10,7 +11,8 @@ import Spinner from '../components/Spinner.svelte';
 import type { IconName } from '../icons';
 
 let {
-  icon,
+  icon: ownIcon,
+  action,
   label,
   title: tip,
   size = 'sm',
@@ -29,7 +31,10 @@ let {
   children,
   ...rest
 }: {
-  icon: IconName;
+  /** Required unless `action` names one. */
+  icon?: IconName;
+  /** What it does, from `lib/actions.ts`: gives the icon. Prefer it to `icon`. */
+  action?: ActionName;
   /** Tooltip and aria-label. Say what the action does: "Open in VS Code", not "VS Code". */
   label: string;
   /** `sm` is the compact toolbar size (26px), `md` the header size (30px). */
@@ -62,6 +67,7 @@ let {
 } = $props();
 
 const cls = $derived(`${size === 'md' ? 'ws-btn-small' : 'ws-btn-tiny'} ws-btn-icon ${active ? 'on' : ''} ${bare ? 'ws-btn-bare' : ''} ${quiet ? 'ws-btn-quiet' : ''} ${busy ? 'is-busy' : ''} ${extra}`.trim());
+const icon = $derived<IconName>(ownIcon ?? (action ? ACTIONS[action].icon : 'circle-help'));
 const px = $derived(size === 'md' ? 14 : 13);
 /** Applied as a spread, so a caller's own `data-tip-immediate` cannot end up on the element twice. */
 const immediateAttr = $derived(immediate ? { 'data-tip-immediate': '' } : {});

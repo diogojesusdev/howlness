@@ -368,11 +368,11 @@ async function install(overwrite = false): Promise<void> {
     <span class="ws-group-name"><Icon name={kind === 'skill' ? 'blocks' : 'bot'} size={14} /> {title}</span>
     <SearchField bind:value={query} noun={`${noun}s`} shown={visible.length} total={items.length} />
     <span class="grow"></span>
-    <IconButton quiet icon="rotate-cw" label={`Refresh the ${noun}s`} disabled={installing || saving} onclick={() => onChanged()} />
+    <IconButton quiet action="refresh" label={`Refresh the ${noun}s`} disabled={installing || saving} onclick={() => onChanged()} />
     <MenuButton size="md" variant="primary" icon="plus" text="Add" label={`Add a ${noun}`} disabled={saving} busy={installing}>
-      <MenuItem onclick={startNew}><Icon name="file-code" size={13} />Write a new {noun}</MenuItem>
-      <MenuItem onclick={() => (uploading = true)}><Icon name="upload" size={13} />Upload files…</MenuItem>
-      <MenuItem onclick={() => (installOpen = true)} title={`A link to a ${kind === 'skill' ? 'SKILL.md file or a skill folder' : '.agent.md file'} on github.com`}><Icon name="github" size={13} />Install from GitHub…</MenuItem>
+      <MenuItem onclick={startNew}><Icon name="file-code" size={14} />Write a new {noun}</MenuItem>
+      <MenuItem action="upload" onclick={() => (uploading = true)}>Upload files…</MenuItem>
+      <MenuItem icon="github" onclick={() => (installOpen = true)} title={`A link to a ${kind === 'skill' ? 'SKILL.md file or a skill folder' : '.agent.md file'} on github.com`}>Install from GitHub…</MenuItem>
       {#if copilotImport}<CopilotImport kind={kind === 'skill' ? 'skills' : 'agents'} {noun} onChanged={() => onChanged()} />{/if}
     </MenuButton>
   </header>
@@ -429,7 +429,7 @@ async function install(overwrite = false): Promise<void> {
             {#if !item.cli}
               <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null}>
                 {#if item.origin !== 'builtin' && !item.overridesBuiltin}
-                  <MenuItem danger disabled={working === item.id} onclick={() => removeItem(item)}><Icon name="trash" size={13} />Delete…</MenuItem>
+                  <MenuItem action="delete" disabled={working === item.id} onclick={() => removeItem(item)}>Delete…</MenuItem>
                 {/if}
               </ResourceActions>
             {/if}
@@ -456,7 +456,7 @@ async function install(overwrite = false): Promise<void> {
   .library-install { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
   .library-install :global(input) { flex: 1; min-width: 260px; }
   .library-editor { display: grid; gap: 6px; border: 1px solid var(--border-strong); padding: 8px; }
-  .library-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: 12px var(--mono); }
-  .library-editor :global(textarea) { min-height: 260px; font: 12px var(--mono); }
+  .library-editor-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font: var(--type-hint) var(--sans); }
+  .library-editor :global(textarea) { min-height: 260px; font: var(--type-code) var(--mono); }
   .library-editor-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 </style>

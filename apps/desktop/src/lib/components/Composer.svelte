@@ -213,7 +213,7 @@ function stored(name: string) {
     <div class="hl-composer-end">
       <div class="hl-composer-tools">
         <input bind:this={fileInput} type="file" hidden multiple onchange={(event) => { void upload(event.currentTarget.files); event.currentTarget.value = ''; }} />
-        <IconButton quiet class="hl-composer-tool" icon="paperclip" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
+        <IconButton quiet class="hl-composer-tool" action="attach" label="Attach images or documents" disabled={draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
         <SecretsButton disabled={sending} />
       </div>
       <div class="hl-composer-actions">
@@ -273,7 +273,7 @@ function stored(name: string) {
   /* Stop and Queue/Send share one footprint so the pair does not jump around: the minimum is what the widest
      normal label (Queue) needs, and only a busy label (Stopping…, Sending…) may grow it. They stay small: the width
      they leave is what lets the pickers show their chosen values. */
-  .hl-composer-end :global(.hl-composer-main) { box-sizing: border-box; flex: none; width: max-content; min-width: 68px; min-height: 30px; padding: 4px 9px; gap: 5px; font-size: 12px; justify-content: center; }
+  .hl-composer-end :global(.hl-composer-main) { box-sizing: border-box; flex: none; width: max-content; min-width: 68px; min-height: 30px; padding: 4px 9px; gap: 5px; font-size: var(--type-hint); justify-content: center; }
   /* Attach and secrets match the two-line picker buttons next to them (see .hl-picker-btn min-height). */
   .hl-composer-end :global(.hl-composer-tool), .hl-composer-end :global(.ws-secrets .ws-secrets-btn) {
     box-sizing: border-box; height: 34px; min-height: 34px; min-width: 28px; padding-inline: 6px;
@@ -282,7 +282,7 @@ function stored(name: string) {
   .hl-quote {
     display: flex; align-items: center; gap: 6px; max-width: 100%;
     border: 1px solid var(--border-strong); border-left: 2px solid var(--primary);
-    background: var(--surface-field); padding: 3px 7px; font: 11.5px var(--mono); color: var(--muted);
+    background: var(--surface-field); padding: 3px 7px; font: var(--type-code) var(--mono); color: var(--muted);
   }
   .hl-quote-go { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .hl-quote-go:hover { color: var(--accent); }

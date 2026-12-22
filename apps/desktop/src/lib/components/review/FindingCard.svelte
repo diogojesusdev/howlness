@@ -83,7 +83,7 @@ const openCode = () => desk.act('open-code', () => api.post(`/api/reviews/${desk
     {/if}
     {#if !open && standing !== 'open' && desk.current === key && others.length}<Button size="sm" quiet title="The next finding to check (N)" onclick={() => desk.stepFinding(1)}>Next<Icon name="arrow-down" size={12} /></Button>{/if}
     {#if standing === 'added' || standing === 'dismissed'}<Button size="sm" quiet {busy} onclick={undo}>Undo</Button>{/if}
-    <IconButton bare size="sm" icon={open ? 'chevron-up' : 'chevron-down'} label={open ? 'Fold this finding' : 'Unfold this finding'} expanded={open} onclick={toggle} />
+    <IconButton bare size="sm" icon={open ? 'chevron-down' : 'chevron-right'} label={open ? 'Fold this finding' : 'Unfold this finding'} expanded={open} onclick={toggle} />
   </div>
 
   {#if open}
@@ -115,7 +115,7 @@ const openCode = () => desk.act('open-code', () => api.post(`/api/reviews/${desk
         {#if posting}
           <div class="rv-actions" role="group" aria-label="Post this comment now">
             <span class="rv-quiet">Publishes this comment on GitHub now, as you.</span>
-            <Button size="sm" icon="send" {busy} onclick={async () => { if (await desk.postNow(finding)) posting = false; }}>Post now</Button>
+            <Button size="sm" action="post" {busy} onclick={async () => { if (await desk.postNow(finding)) posting = false; }}>Post now</Button>
             <Button size="sm" quiet onclick={() => (posting = false)}>Cancel</Button>
           </div>
         {:else}
@@ -123,16 +123,16 @@ const openCode = () => desk.act('open-code', () => api.post(`/api/reviews/${desk
             {#if standing === 'open'}
               <Button size="sm" class="rv-main-action" icon="message-square-plus" {busy} title="Adds this comment to your review. Nobody sees it until you submit." onclick={() => void desk.addFindings([finding])}>Add to review</Button>
             {/if}
-            {#if standing === 'open' || standing === 'added'}<Button size="sm" quiet icon="pencil" onclick={edit}>Edit</Button>{/if}
-            <Button size="sm" quiet icon="messages" title="Quotes this finding in the chat, for you to ask about" onclick={() => desk.askFinding(finding)}>Ask AI</Button>
+            {#if standing === 'open' || standing === 'added'}<Button size="sm" quiet action="edit" onclick={edit}>Edit</Button>{/if}
+            <Button size="sm" quiet action="ask" title="Quotes this finding in the chat, for you to ask about" onclick={() => desk.askFinding(finding)}>Ask AI</Button>
             {#if standing === 'open'}<Button size="sm" quiet icon="circle-slash" title="Not worth raising: the next AI review will not repeat it" onclick={() => void desk.setDismissed(finding, true)}>Dismiss</Button>{/if}
             <span class="rv-menu-wrap">
               <IconButton bare size="sm" icon="more" label="More for this finding" expanded={menu} onclick={(event: MouseEvent) => { event.stopPropagation(); menu = !menu; }} />
               {#if menu}
                 <Menu lift preferDown>
-                  {#if finding.line && standing !== 'posted' && standing !== 'dismissed'}<MenuItem onclick={() => pick(() => (posting = true))}><Icon name="send" size={13} />Post on GitHub now…</MenuItem>{/if}
-                  <MenuItem onclick={() => pick(openCode)}><Icon name="open-vscode" size={13} />Open in VS Code</MenuItem>
-                  <MenuItem onclick={() => pick(() => { const url = githubBlobUrl(desk.review!, desk.run?.headSha, finding.file, finding.startLine, finding.line); if (url) openExternal(url); })}><Icon name="github" size={13} />Open the code on GitHub</MenuItem>
+                  {#if finding.line && standing !== 'posted' && standing !== 'dismissed'}<MenuItem action="post" onclick={() => pick(() => (posting = true))}>Post on GitHub now…</MenuItem>{/if}
+                  <MenuItem action="open-vscode" onclick={() => pick(openCode)}>Open in VS Code</MenuItem>
+                  <MenuItem action="open-github" onclick={() => pick(() => { const url = githubBlobUrl(desk.review!, desk.run?.headSha, finding.file, finding.startLine, finding.line); if (url) openExternal(url); })}>Open the code on GitHub</MenuItem>
                 </Menu>
               {/if}
             </span>

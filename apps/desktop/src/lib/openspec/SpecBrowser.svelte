@@ -1,4 +1,5 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
 import Segmented from '../ui/Segmented.svelte';
 import Chip from '../ui/Chip.svelte';
 import type { SpecDetail } from '@howlness/protocol';
@@ -23,7 +24,7 @@ let mode = $state<'requirements' | 'file'>('requirements');
   </header>
   {#if mode === 'requirements'}
     {#if spec.items.length === 0}
-      <p class="ws-faint small">No <code>### Requirement:</code> headings in this spec.</p>
+      <EmptyState line>No <code>### Requirement:</code> headings in this spec.</EmptyState>
     {/if}
     {#each spec.items as item, index (`${index}:${item.name}`)}
       <details class="os-req" open={spec.items.length <= 6}>

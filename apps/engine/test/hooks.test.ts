@@ -226,8 +226,8 @@ describe('hook engine', () => {
     // The agent's copy says how the user can switch the hook off, everywhere or in this workspace only.
     const text = hookDenyText(result.deny!);
     expect(text).toContain('Guard: no shell here');
-    expect(text).toContain('[Capabilities → Agentic hooks](howlness:settings/app/hooks/guard)');
-    expect(text).toContain('[Workspace settings → Agentic hooks](howlness:settings/workspace/hooks/guard)');
+    expect(text).toContain('[Settings → Hooks](howlness:settings/app/hooks/guard)');
+    expect(text).toContain('[Workspace settings → Hooks](howlness:settings/workspace/hooks/guard)');
     expect(hookDenyText({ reason: 'a reminder', hooks: ['Guard'] })).toBe('a reminder');
     expect(h.recorded[0]![0]).toMatchObject({ name: 'Guard', outcome: 'denied' });
     expect((await engine.fire(toolEvent('read', { path: 'a.ts' }))).deny).toBeUndefined();

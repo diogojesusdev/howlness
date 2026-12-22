@@ -1,4 +1,5 @@
 <script lang="ts">
+import Icon from '../components/Icon.svelte';
 import { VersionCheck } from './versionCheck.svelte';
 import VersionChecker from './VersionChecker.svelte';
 import './extras.css';
@@ -54,7 +55,7 @@ $effect(() => {
     <button type="button" class="os-version-tag" class:warn={vc.versions.behind} aria-haspopup="dialog" aria-expanded={open}
       title={behindCli ? `The skills of this folder are older than your OpenSpec CLI (${cliVersion}): choose a version to update them to` : 'The OpenSpec version of this folder\'s skills'}
       onclick={() => (open = !open)}>
-      {label}{behindCli ? ` → ${cliVersion}` : ''} ▾
+      {label}{behindCli ? ` → ${cliVersion}` : ''} <Icon name="chevron-down" size={11} />
     </button>
     {#if open}
       <div class={`os-version-pop ${align}`} role="dialog" aria-label="OpenSpec versions">

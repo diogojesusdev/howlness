@@ -1,4 +1,7 @@
 <script lang="ts">
+import SearchField from '../ui/SearchField.svelte';
+import { confirmAction } from '../ui/confirm.svelte';
+import EmptyState from '../ui/EmptyState.svelte';
 import Input from '../ui/Input.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
@@ -383,7 +386,7 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
   const ids = selected.filter((id) => sessions.some((session) => session.id === id));
   if (ids.length === 0) return;
   const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
-  if (!window.confirm(`Delete ${count} from ${scope.label}?\n\nTheir chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`)) return;
+  if (!(await confirmAction({ title: `Delete ${count} from ${scope.label}?`, body: `Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete', tone: 'danger' }))) return;
   bulkBusy = scope.id;
   try {
     await store.deleteSessions(ids);
@@ -413,7 +416,7 @@ async function archiveSelected(scope: Scope, sessions: SessionSummary[]) {
 async function deleteArchived(scope: Scope, sessions: SessionSummary[], key = scope.id, where = scope.label) {
   if (sessions.length === 0) return;
   const count = `${sessions.length} archived session${sessions.length === 1 ? '' : 's'}`;
-  if (!window.confirm(`Delete all ${count} in ${where}?\n\nTheir chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`)) return;
+  if (!(await confirmAction({ title: `Delete all ${count} in ${where}?`, body: `Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete all', tone: 'danger' }))) return;
   bulkBusy = key;
   try {
     await store.deleteSessions(sessions.map((session) => session.id));
@@ -593,7 +596,7 @@ async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore
   menu = null;
   // The Workspace Master and the Change Masters are permanent: the menu does not offer these, and nothing else may do it either.
   if (kind !== 'restore' && leadRole(session)) return;
-  if (kind === 'delete' && !window.confirm(`Delete ${shownTitle(session.scopeId, session)}?`)) return;
+  if (kind === 'delete' && !(await confirmAction({ title: `Delete “${shownTitle(session.scopeId, session)}”?`, body: 'The chat is removed for good; its worktree stays on disk.', action: 'Delete session', tone: 'danger' }))) return;
   busyId = session.id;
   try {
     if (kind === 'archive') await store.archiveSession(session.id, true);
@@ -682,7 +685,7 @@ async function finishRename(id: string) {
 
 async function remove(id: string, label: string) {
   menu = null;
-  if (!window.confirm(`Remove ${label} from the Workspace? Its sessions and worktrees stay on disk.`)) return;
+  if (!(await confirmAction({ title: `Remove the workspace “${label}”?`, body: 'Its folder, sessions and worktrees stay on disk. Its artifacts and its own settings in howlness are deleted.', action: 'Remove workspace', tone: 'danger' }))) return;
   busyId = id;
   try {
     await store.removeScope(id);
@@ -843,16 +846,16 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           <MenuItem onclick={() => sessionAction(session, 'restore')}>
             <Icon name="archive-restore" size={14} />Restore
           </MenuItem>
-          <MenuItem onclick={() => copySessionId(session)}>
-            <Icon name="copy" size={14} />Copy session ID
+          <MenuItem action="copy" onclick={() => copySessionId(session)}>
+            Copy session ID
           </MenuItem>
           {@render unreadMenuItem(session)}
         {:else}
           <MenuItem onclick={() => openSession(session.scopeId, session)}>
             <Icon name="message-square" size={14} />Open
           </MenuItem>
-          <MenuItem onclick={() => copySessionId(session)}>
-            <Icon name="copy" size={14} />Copy session ID
+          <MenuItem action="copy" onclick={() => copySessionId(session)}>
+            Copy session ID
           </MenuItem>
           {@render unreadMenuItem(session)}
           {#if leadRole(session)}
@@ -861,19 +864,19 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             </MenuItem>
           {/if}
           {#if rename !== null && !session.openspec?.stage && !leadRole(session)}
-            <MenuItem onclick={() => startSessionRename(session, rename)}>
-              <Icon name="pencil" size={14} />Rename…
+            <MenuItem action="edit" onclick={() => startSessionRename(session, rename)}>
+              Rename…
             </MenuItem>
           {/if}
           {#if !leadRole(session)}
-            <MenuItem onclick={() => sessionAction(session, 'archive')}>
-              <Icon name="archive" size={14} />Archive
+            <MenuItem action="archive" onclick={() => sessionAction(session, 'archive')}>
+              Archive
             </MenuItem>
           {/if}
         {/if}
         {#if !leadRole(session)}
-          <MenuItem danger onclick={() => sessionAction(session, 'delete')}>
-            <Icon name="trash" size={14} />Delete…
+          <MenuItem action="delete" onclick={() => sessionAction(session, 'delete')}>
+            Delete…
           </MenuItem>
         {/if}
       </Menu>
@@ -1075,7 +1078,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       {/if}
       {#if !archived && !stage && !leadRole(session)}
         <span class="hz-sess-pencil">
-          <IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, session.title || 'Untitled session')} />
+          <IconButton bare action="edit" size="sm" label="Rename this session" onclick={() => startSessionRename(session, session.title || 'Untitled session')} />
         </span>
       {/if}
       {@render sessionMenu(session, archived ? 'archived' : 'session', archived || stage ? null : session.title || 'Untitled session')}
@@ -1197,7 +1200,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           <span class="hz-swap">
             {#if !archived && sessionUnread(session)}<span class="hz-new-tag" title="New answer you have not read">new</span>{/if}
             <div class="ws-card-actions">
-              {#if !stage && !leadRole(session)}<IconButton bare icon="pencil" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
+              {#if !stage && !leadRole(session)}<IconButton bare action="edit" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
               {@render sessionMenu(session, 'session', stage ? null : shown)}
             </div>
           </span>
@@ -1285,7 +1288,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           class="hz-head-btn" onclick={() => void newTopLevel()} />
         <IconButton quiet icon="folder-plus" label="Add workspace" class="hz-head-btn" onclick={() => (adding = true)} />
         {#if importer?.isInstalled()}
-          <IconButton quiet icon="copilot" label="Import Workspaces From Copilot" class="hz-head-btn" onclick={() => void importer?.show()} />
+          <IconButton quiet icon="copilot" label="Import workspaces from Copilot" class="hz-head-btn" onclick={() => void importer?.show()} />
         {/if}
         <CopilotAppImport bind:this={importer} />
         {#if onCollapse}
@@ -1295,10 +1298,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     </div>
 
     {#if workspaceCount > 3}
-      <div class="hz-search-wrap">
-        <Icon name="search" size={13} />
-        <Input type="search" value={query} placeholder="Search repos, folders and sessions" aria-label="Search repos, folders and sessions" oninput={(event) => (query = event.currentTarget.value)} onkeydown={(event) => { if (event.key === 'Escape') query = ''; }} class="hz-search" />
-      </div>
+      <SearchField bind:value={query} noun="workspaces and sessions" />
     {/if}
   </header>
 
@@ -1316,7 +1316,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       <Button size="sm" title="Ask the engine for your repos and folders again" onclick={() => void store.retryState()}>Retry</Button>
     </div>
   {:else if workspaceCount === 0 && !adding}
-    <p class="ws-faint small">Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a session that belongs to no workspace with <strong>+ New Session</strong>.</p>
+    <EmptyState line>Nothing added yet. Add a repo or a folder with <strong>Add</strong>, or start a session that belongs to no workspace with <strong>New session</strong>.</EmptyState>
   {/if}
 
   <ul class="hz-scope-list">
@@ -1437,7 +1437,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                     <Icon name="message-square-plus" size={14} />New session
                   </MenuItem>
                   <MenuItem onclick={() => { menu = null; newChange.open(scope.id); }}>
-                    <Icon name="plus" size={14} />New OpenSpec change
+                    <Icon name="plus" size={14} />New change
                   </MenuItem>
                 </Menu>
               {/if}
@@ -1460,17 +1460,17 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                 <MenuItem disabled={sessions.length + reviews.length === 0} onclick={() => startSelecting(scope.id)}>
                   <Icon name="list-checks" size={14} />Select sessions…
                 </MenuItem>
-                <MenuItem onclick={() => { menu = null; void store.openIn('folder'); }}>
-                  <Icon name="open-explorer" size={14} />Open in Explorer
+                <MenuItem action="open-explorer" onclick={() => { menu = null; void store.openIn('folder'); }}>
+                  Open in Explorer
                 </MenuItem>
-                <MenuItem onclick={() => { menu = null; void store.openIn('vscode'); }}>
-                  <Icon name="open-vscode" size={14} />Open in VS Code
+                <MenuItem action="open-vscode" onclick={() => { menu = null; void store.openIn('vscode'); }}>
+                  Open in VS Code
                 </MenuItem>
-                <MenuItem onclick={() => startRename(scope.id, scope.label)}>
-                  <Icon name="pencil" size={14} />Rename…
+                <MenuItem action="edit" onclick={() => startRename(scope.id, scope.label)}>
+                  Rename…
                 </MenuItem>
-                <MenuItem danger onclick={() => remove(scope.id, scope.label)}>
-                  <Icon name="trash" size={14} />Remove from tab…
+                <MenuItem action="remove" onclick={() => remove(scope.id, scope.label)}>
+                  Remove workspace…
                 </MenuItem>
               </Menu>
             {/if}
@@ -1699,7 +1699,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               {/if}
             {/if}
             {#if noWorkspace.live.length + noWorkspace.reviews.length === 0 && noWorkspace.archived.length === 0 && store.draft?.scopeId !== id}
-              <li class="ws-faint small hz-group-empty">No session. Start one with <strong>+ New Session</strong>.</li>
+              <li class="ws-faint small hz-group-empty">No session. Start one with <strong>New session</strong>.</li>
             {/if}
           </ul>
           <!-- The section's rows select like a workspace's, so it needs the same bar: selecting here without Delete
@@ -1763,7 +1763,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-scope-text .hz-scope-name { flex: 0 1 auto; }
   .hz-scope-text :global(.hz-os-badge) { padding: 0; border: 0; }
   .hz-scope-row:hover :global(.hz-os-label), .hz-scope-row:focus-within :global(.hz-os-label) { display: none; }
-  .hz-scope-cost { display: none; flex: none; color: var(--muted); font: 10.5px/16px var(--mono); white-space: nowrap; }
+  .hz-scope-cost { display: none; flex: none; color: var(--muted); font: var(--type-micro)/16px var(--mono); white-space: nowrap; }
   /* What it cost shows while the row is pointed at or focused: at rest the list is names, not figures. */
   .hz-scope-row:hover .hz-scope-cost, .hz-scope-row:focus-within .hz-scope-cost { display: inline; }
   /* The row's summary mark and sub-agent badge sit on one line: the marks are flex items, so an 8px state dot is a dot */
@@ -1808,11 +1808,11 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-group-banner { position: relative; min-width: 0; }
   /* The change's own controls sit inside the Change Master banner's second line (no separate head row). */
   .hz-change-meta { display: flex; align-items: center; gap: 3px; min-width: 0; }
-  .hz-change-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; min-height: 18px; padding: 0 2px 0 0; color: var(--muted); font: 600 10.5px/1.3 var(--mono); }
+  .hz-change-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; min-height: 18px; padding: 0 2px 0 0; color: var(--muted); font: 600 var(--type-micro)/1.3 var(--mono); }
   .hz-change-main .hz-group-label { flex: 0 1 auto; min-width: 0; }
   .hz-change-main .hz-arch-pill { margin-left: 1px; }
   .hz-change-main .hz-group-hint { flex: none; font-weight: 500; color: var(--muted); }
-  .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--mono); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
+  .hz-arch-pill { flex: none; display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--muted); font-family: var(--sans); font-size: .78em; font-weight: 500; line-height: 1.5; white-space: nowrap; }
   /* The change's stage ribbon: four equal tracks, done filled, the current one partly amber, the rest grey. */
   .hz-ribbon { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; padding: 6px 8px 6px calc(var(--slot) + 23px); }
   .hz-rib-seg { display: grid; gap: 3px; min-width: 0; }
@@ -1820,9 +1820,9 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-rib-fill { display: block; height: 100%; width: 0; background: var(--ok); }
   .hz-rib-seg.done .hz-rib-fill { width: 100%; }
   .hz-rib-seg.current .hz-rib-fill { width: 55%; background: var(--primary); }
-  .hz-rib-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .68em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .hz-rib-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--sans); font-size: .68em; font-weight: 600; color: var(--muted); }
   .hz-rib-seg.current .hz-rib-label { color: var(--primary); }
-  .hz-group-head, .hz-jira-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 10.5px/1.3 var(--mono); text-align: left; cursor: pointer; }
+  .hz-group-head, .hz-jira-head { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; padding: 3px 4px 2px 0; border: 0; background: transparent; color: var(--muted); font: 600 var(--type-micro)/1.3 var(--mono); text-align: left; cursor: pointer; }
   .hz-group-head { min-height: 26px; padding: 3px 4px 3px 4px; gap: 7px; font: 500 .92em/1.3 var(--sans); }
   .hz-group-head .hz-group-label { color: inherit; }
   .hz-group-head:hover, .hz-jira-link:hover { color: var(--text); }
@@ -1909,8 +1909,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-card:hover .hz-new-tag, .hz-card:focus-within .hz-new-tag, .hz-card.menu-open .hz-new-tag { visibility: hidden; }
   .hz-card .hz-sess-menu { align-self: center; }
   .hz-card .hz-sess-more { width: 22px; opacity: 1; }
-  .hz-card .ws-card-title { font-size: 11.5px; }
-  .hz-restore { flex: none; padding: 1px 8px; font-size: 11px; }
+  .hz-card .ws-card-title { font-size: var(--type-hint); }
+  .hz-restore { flex: none; padding: 1px 8px; font-size: var(--type-hint); }
   .hz-group-empty { padding: 2px 4px 4px calc(var(--slot, 0px) + 4px); list-style: none; }
 
   /* The sessions of a repo/folder: plain one-line rows under it */
@@ -1933,28 +1933,28 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-sess.unread .hz-sess-name { color: var(--text-unread); font-weight: 700; }
   .hz-card.unread:not(.selected) { box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); animation: hz-unread-in 1.6s ease-out 1; }
   .hz-card.unread .ws-card-title { color: var(--text-unread); font-weight: 700; }
-  .hz-new-tag { flex: none; padding: 0 5px; margin-right: 4px; background: var(--accent); color: #1b1710; font: 700 9.5px/15px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+  .hz-new-tag { flex: none; padding: 0 5px; margin-right: 4px; background: var(--accent); color: #1b1710; font: 700 var(--type-micro)/15px var(--sans); }
   @keyframes hz-unread-in {
     0% { background: color-mix(in srgb, var(--accent) 60%, transparent); }
     100% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
   }
   @media (prefers-reduced-motion: reduce) { .hz-sess.unread, .hz-card.unread { animation: none !important; } }
-  .hz-unread-badge { flex: none; padding: 0 5px; border: 1px solid var(--accent); color: var(--accent); font: 600 10px/15px var(--mono); text-transform: uppercase; letter-spacing: .04em; }
+  .hz-unread-badge { flex: none; padding: 0 5px; border: 1px solid var(--accent); color: var(--accent); font: 600 var(--type-micro)/15px var(--sans); }
   .hz-sess.on .hz-sess-name { color: var(--accent); }
   .hz-sess.dim .hz-sess-name { color: var(--muted); font-weight: 500; }
   .hz-sess-open { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 5px; padding: 3px 6px 3px var(--slot, 5px); border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   .hz-sess-body { flex: 1; min-width: 0; display: grid; }
   .hz-sess-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
-  .hz-sess-emoji { flex: none; font-size: 12px; line-height: 1.3; }
+  .hz-sess-emoji { flex: none; font-size: var(--type-hint); line-height: 1.3; }
   .hz-sess-glyph { display: inline-flex; color: var(--stage, var(--stage-custom)); }
   .hz-sess-state { flex: none; display: inline-flex; align-items: center; margin-right: 3px; }
-  .hz-sess-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; line-height: 1.3; }
+  .hz-sess-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-hint); font-weight: 500; line-height: 1.3; }
   /* The agent driving the session, one line under its name: quieter than the title */
-  .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.3; white-space: nowrap; overflow: hidden; }
+  .hz-sess-agent { display: flex; align-items: center; gap: 3px; min-width: 0; color: var(--muted); font-size: var(--type-micro); line-height: 1.3; white-space: nowrap; overflow: hidden; }
   .hz-sess-agent :global(.hl-ico) { flex: none; opacity: .85; }
   /* In the rail a stage is its glyph and caps name in the stage's own ink, never a chip box; an official OpenSpec stage's
      name is the bold one. */
-  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; color: var(--stage, var(--stage-custom)); background: transparent; font: 600 .78em/1.2 var(--sans); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hz-sess-stage { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; color: var(--stage, var(--stage-custom)); background: transparent; font: 600 .78em/1.2 var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hz-sess-stage.hz-stage-official { font-weight: 800; }
   .hz-sess-stage > :global(.hl-ico) { vertical-align: -1px; margin-right: 3px; color: var(--stage, var(--stage-custom)); }
   /* Which run of the stage it is, when the tag alone does not say (a Runbook's env and repo): quiet, and the part that
@@ -1967,11 +1967,11 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-sess-age { flex: 0 1 auto; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; line-height: 1.3; }
   /* A newer run of the same stage replaced it: still listed, struck through, quieter. */
   .hz-sess-stage.superseded, .hz-sess-age.superseded { text-decoration: line-through; opacity: .55; }
-  .hz-sess-count { flex: none; color: var(--muted); font: 9.5px var(--mono); line-height: 14px; }
+  .hz-sess-count { flex: none; color: var(--muted); font: var(--type-micro) var(--mono); line-height: 14px; }
   /* A session launched by an ordinary one sits one step in, on a short elbow from its launcher. */
   .hz-sess-nested { --slot: 41px; }
   .hz-sess-nested::before { content: ''; position: absolute; left: 32px; top: 0; bottom: 50%; width: 8px; border: solid var(--border-strong); border-width: 0 0 1px 1px; pointer-events: none; }
-  .hz-sess-time { flex: none; color: var(--faint); font: 10px var(--mono); white-space: nowrap; }
+  .hz-sess-time { flex: none; color: var(--faint); font: var(--type-micro) var(--mono); white-space: nowrap; }
   .hz-sess-rename { flex: 1; align-self: center; margin: 0 4px; }
   .hz-sess-menu { flex: none; display: flex; align-items: center; align-self: stretch; }
   /* The pencil and the ⋯ take no width until the row is hovered (or focused, or its menu is open): at rest the title has the
@@ -2016,10 +2016,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-sess.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
   .hz-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0 2px 3px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
-  .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: 11px; font-weight: 600; white-space: nowrap; }
-  .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: var(--type-hint); font-weight: 600; white-space: nowrap; }
+  .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: var(--type-hint); cursor: pointer; }
   .hz-bulk-link:hover, .hz-bulk-cancel:hover { color: var(--text); }
-  .hz-bulk-archive, .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: 11px; cursor: pointer; }
+  .hz-bulk-archive, .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: var(--type-hint); cursor: pointer; }
   .hz-bulk-archive { border-color: var(--border-strong); color: var(--text); }
   .hz-bulk-archive:hover:not(:disabled) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
   .hz-bulk-archive:disabled { opacity: .45; cursor: default; }

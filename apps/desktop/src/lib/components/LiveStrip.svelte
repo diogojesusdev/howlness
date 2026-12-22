@@ -34,7 +34,7 @@ let { steps, earlier, label, elapsedMs }: { steps: LiveStep[]; earlier: number; 
   /* No box: the 2px accent bar on the left says this is the turn running, and the rows sit on the chat with nothing
      drawn around them — only a hairline along the top that fades out to the right, the same idiom as the composer's. */
   /* One shrinkable column: the rows' text is nowrap and ellipsizes, so it must not size the strip past the chat pane. */
-  .hl-strip { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1px; padding: 4px 8px; border: 0; border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: 11px var(--mono); }
+  .hl-strip { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 1px; padding: 4px 8px; border: 0; border-left: 2px solid var(--primary); background: var(--bg-elev, transparent); font: var(--type-hint) var(--sans); }
   .hl-strip::before {
     content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; pointer-events: none;
     background: linear-gradient(to right, var(--border-strong), transparent 80%);
@@ -43,7 +43,7 @@ let { steps, earlier, label, elapsedMs }: { steps: LiveStep[]; earlier: number; 
   .hl-strip-row.thought .hl-strip-text { font-style: italic; }
   .hl-strip-row.failed { color: var(--danger, inherit); }
   .hl-strip-mark { display: inline-flex; width: 12px; justify-content: center; flex: none; color: var(--faint); }
-  .hl-strip-kind { flex: none; width: 52px; color: var(--faint); text-transform: uppercase; letter-spacing: .06em; font-size: 9.5px; }
+  .hl-strip-kind { flex: none; width: 52px; color: var(--faint); font-size: var(--type-micro); }
   .hl-strip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-strip-now { display: flex; align-items: center; gap: 7px; margin-top: 2px; color: var(--text); text-transform: none; }
   .hl-strip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

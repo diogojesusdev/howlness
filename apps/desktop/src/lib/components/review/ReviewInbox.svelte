@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../../ui/Loading.svelte';
 /** The pull requests being reviewed, and the ways to bring one in: a link, a Jira key, or one that waits for you. */
 import type { PullRequest, RepoSuggestion, RepoSuggestions, Review, ReviewJiraImport, ReviewSuggestion, ReviewSuggestions } from '@howlness/protocol';
 import { onMount } from 'svelte';
@@ -166,8 +167,8 @@ function menuFor(event: MouseEvent, id: string): void {
       <IconButton bare size="sm" icon="more" label={`More for ${review.repo} #${review.number}`} expanded={openMenu === review.id} busy={!!desk.busy[`remove:${review.id}`]} onclick={(event: MouseEvent) => menuFor(event, review.id)} />
       {#if openMenu === review.id}
         <Menu lift preferDown>
-          <MenuItem onclick={() => openExternal(review.url)}><Icon name="github" size={13} />Open on GitHub</MenuItem>
-          <MenuItem danger title="Takes it off this list with its AI reviews. Nothing changes on GitHub." onclick={() => void desk.remove(review)}><Icon name="trash" size={13} />Remove from the list</MenuItem>
+          <MenuItem action="open-github" onclick={() => openExternal(review.url)}>Open on GitHub</MenuItem>
+          <MenuItem action="remove" title="Takes it off this list with its AI reviews. Nothing changes on GitHub." onclick={() => void desk.remove(review)}>Remove from the list</MenuItem>
         </Menu>
       {/if}
     </span>
@@ -200,11 +201,11 @@ function menuFor(event: MouseEvent, id: string): void {
       {#each note as item, index (index)}<p class="rv-note" class:err={item.error} role={item.error ? 'alert' : 'status'}>{item.text}</p>{/each}
       <button type="button" class="rv-more" aria-expanded={browsing} onclick={() => (browsing = !browsing)}><Icon name={browsing ? 'chevron-down' : 'chevron-right'} size={12} />Browse a repository</button>
       {#if browsing}
-        <Select options={repoOptions} value={repo ? `${repo.host}/${repo.repo}` : ''} placeholder="Search repositories" searchPlaceholder="Search repositories…" ariaLabel="Repository"
+        <Select options={repoOptions} value={repo ? `${repo.host}/${repo.repo}` : ''} placeholder="Search repositories" searchPlaceholder="Search repositories" ariaLabel="Repository"
           emptyLabel={searching ? 'Searching…' : 'No repositories found'} onsearch={(value) => (repoQuery = value)}
           onchange={(value) => { repo = repos.find((item) => `${item.host}/${item.repo}` === value) ?? null; }} />
         {#if browseNote}<p class="rv-note" role="status">{browseNote}</p>{/if}
-        {#if repo && !pulls}<p class="rv-note"><Spinner size={11} /> Reading its pull requests…</p>
+        {#if repo && !pulls}<Loading what="its pull requests" />
         {:else if repo && pulls && !pulls.length}<p class="rv-note">No open pull requests.</p>
         {:else if repo && pulls}
           {#each pulls as item (item.number)}
@@ -216,7 +217,7 @@ function menuFor(event: MouseEvent, id: string): void {
       {/if}
       {#if requested.length}<h3 class="rv-label">Waiting for your review</h3>{#each requested as item (item.url)}{@render suggestion(item)}{/each}{/if}
       {#if mine.length}<h3 class="rv-label">Your pull requests</h3>{#each mine as item (item.url)}{@render suggestion(item)}{/each}{/if}
-      {#if !suggestions && !suggestError}<p class="rv-note"><Spinner size={11} /> Looking for pull requests that wait for you…</p>{/if}
+      {#if !suggestions && !suggestError}<Loading what="pull requests that wait for you" />{/if}
       {#each [...(suggestError ? [suggestError] : []), ...(suggestions?.notes ?? [])] as item (item)}<p class="rv-note">{item}</p>{/each}
     </form>
     {#if store.reviews.length}<h3 class="rv-label">In review</h3>{/if}

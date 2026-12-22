@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../../ui/Loading.svelte';
   import { untrack } from 'svelte';
 import Button from '../../ui/Button.svelte';
   import type { ChangeReport, ReportFlag, ReportRepo, ReportTone } from '@howlness/protocol';
@@ -90,7 +91,7 @@ import Button from '../../ui/Button.svelte';
   {#if failed && !report}
     <div class="rich-error">{failed}</div>
   {:else if !report}
-    <div class="st-note"><Spinner size={11} /> Reading the status…</div>
+    <Loading what="the status" />
   {:else}
     <div class="st-headline {report.headline.tone}">
       <Icon name={ICONS[report.headline.tone]} size={14} />
@@ -148,7 +149,7 @@ import Button from '../../ui/Button.svelte';
 </div>
 
 <style>
-  .rich-status { font-size: 12.5px; }
+  .rich-status { font-size: var(--type-hint); }
   .st-note { padding: 8px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
   .st-headline { display: flex; align-items: center; gap: 6px; padding: 8px; font-weight: 600; }
   .st-headline.bad, .st-flags li.bad { color: var(--error); }
@@ -158,8 +159,8 @@ import Button from '../../ui/Button.svelte';
   .st-tasks { display: flex; align-items: center; gap: 8px; padding: 0 8px 6px; }
   .st-bar { flex: 1; max-width: 220px; height: 5px; background: var(--border); }
   .st-bar-fill { height: 100%; background: var(--ok); }
-  .st-count { font: 11px var(--mono); color: var(--muted); }
-  .st-sections { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 8px 6px; font: 11px var(--mono); color: var(--muted); }
+  .st-count { font: var(--type-code) var(--mono); color: var(--muted); }
+  .st-sections { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 8px 6px; font: var(--type-hint) var(--sans); color: var(--muted); }
   .st-sections b { color: var(--text); font-weight: 600; }
   .st-flags { list-style: none; margin: 0; padding: 0 8px 6px; display: flex; flex-direction: column; gap: 3px; }
   .st-flags li { display: flex; align-items: flex-start; gap: 6px; }
@@ -170,9 +171,9 @@ import Button from '../../ui/Button.svelte';
   .st-repo.warn { border-left-color: var(--warn); }
   .st-repo.info { border-left-color: var(--muted); }
   .st-repo-head { display: flex; align-items: center; gap: 6px; padding-bottom: 4px; }
-  .st-repo-name { font: 600 12px var(--mono); }
-  .st-state { font: 11px var(--mono); color: var(--faint); }
+  .st-repo-name { font: 600 var(--type-code) var(--mono); }
+  .st-state { font: var(--type-hint) var(--sans); color: var(--faint); }
   .st-repo .st-flags { padding: 0; }
   .st-quiet { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 8px 8px; color: var(--ok); }
-  .st-quiet-repo { color: var(--muted); font: 11px var(--mono); }
+  .st-quiet-repo { color: var(--muted); font: var(--type-hint) var(--sans); }
 </style>

@@ -15,7 +15,7 @@ import Icon from './Icon.svelte';
       {#if toast.action}
         <Button size="sm" class="hl-toast-act" onclick={() => { const act = toast.action!; store.dropToast(toast.id); act.run(); }}>{toast.action.label}</Button>
       {/if}
-      <IconButton quiet icon="x" label="Dismiss this message" onclick={() => store.dropToast(toast.id)} />
+      <IconButton quiet action="close" label="Dismiss this message" onclick={() => store.dropToast(toast.id)} />
     </div>
   {/each}
 </div>
@@ -38,7 +38,7 @@ import Icon from './Icon.svelte';
     background: var(--surface-panel);
     border: 1px solid var(--border-strong);
     box-shadow: var(--shadow-pop);
-    font: 13px/1.45 var(--sans);
+    font: var(--type-control)/1.45 var(--sans);
   }
   .hl-toast.error { border-color: var(--error); }
   .hl-toast.warn { border-color: var(--warn); }

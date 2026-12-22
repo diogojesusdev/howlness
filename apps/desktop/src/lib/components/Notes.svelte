@@ -309,7 +309,7 @@ onDestroy(() => {
     {/if}
   </div>
   {#if quotePos && selection}
-    <Button class="notes-quote-selection" icon="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
+    <Button class="notes-quote-selection" action="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
       title="Quote only the selected text in the next message"
       onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote}>Quote selection</Button>
   {/if}
@@ -320,9 +320,9 @@ onDestroy(() => {
   .notes-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between;
     padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
   .notes-intro { min-width: 0; max-width: 76ch; }
-  .notes-intro h2 { margin: 0 0 3px; font-size: 15px; font-weight: 700; }
+  .notes-intro h2 { margin: 0 0 3px; font-size: var(--type-section); font-weight: 700; }
   .notes-intro p { margin: 0; }
-  .notes-intro code { font: 11.5px var(--mono); color: var(--accent); }
+  .notes-intro code { font: var(--type-code) var(--mono); color: var(--accent); }
   .notes-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .notes-status { color: var(--muted); }
   .notes-status.is-dirty { color: var(--warn); }

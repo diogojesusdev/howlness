@@ -4,9 +4,22 @@ The one set of controls the app is built from. **Use these instead of hand-rolli
 toggles and cards are how the UI drifted (different arrows, different click behaviour for the same job).
 Import from the kit: `import { Button, IconButton } from '../ui';` (or the file directly).
 
+**See them all, in every state:** start your worktree's dev server and open `http://127.0.0.1:<ui port>/kit.html`
+(`src/kit/Gallery.svelte`). Start a new screen there, by finding the control that already does the job.
+
 | Primitive | Use it for | Never hand-roll |
 |---|---|---|
 | `Button` | a text button, optional leading icon | `<button class="ws-btn-small/tiny/new">` |
+| `action="…"` | what a `Button`, `IconButton` or `MenuItem` does, from `lib/actions.ts`: it brings the icon, and red for a destructive menu row | picking `trash`, `rotate-cw`, `undo`… by hand |
+| `Dialog` | every window over the page: title left, one ✕, scrolling body, Cancel then the main action at the bottom right | `aria-modal`, `hl-modal`, an own backdrop or Escape handler |
+| `confirmAction` / `confirmDiscard` | asking before something that cannot be undone | `window.confirm`, a button that changes into “Sure?” |
+| `Switch` | on or off, taking effect at once | a checkbox, an On/Off button pair, a button named after a state |
+| `Segmented` | one of two to four short options, all visible (`ws-seg` is its class) | a row of buttons that light up |
+| `Choice` | the big answers of a dialog that asks “which of these?” | stacked buttons with an own layout |
+| `SearchField` | every box that narrows a list: “Search <noun>”, a count, Escape clears | `Input` with a “Filter…” or “Find…” placeholder |
+| `Loading` | waiting for something to be read: “Loading <what>…” | a `Spinner` with words of your own |
+| `EmptyState` | a list with nothing in it (`line`), or a page with nothing yet (icon, title, a sentence, one action) | a grey paragraph |
+| `MenuButton` | the ⋯ of a row, or a button with a caret that opens a `Menu` | an `IconButton` with its own open state and outside-click code |
 | `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label (`bare` for a boxless action that belongs to the row beside it) | `<button class="ws-btn-icon">`, `.icon-btn` |
 | `CollapseToggle` | collapsing / expanding any side panel, plus the strip that is left when collapsed | arrows, `«` `»`, chevrons for panels |
 | `SideDock` / `TabDockPanel` | the column beside the chat and the one panel in it, switching between views as tabs | a side `<aside>` with its own width, handle, tab row or strip |
@@ -21,10 +34,39 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `Select` | any dropdown; gets a filter input once it is long (wraps `components/SearchSelect.svelte`) | native `<select>` |
 
 ## Button
-Props: `variant` (`default` \| `primary` \| `ghost` \| `danger` \| `send` \| `save`), `size` (`sm` \| `md`, for default/danger), `icon`, `busy`, `disabled`, `pressed`, `quiet` (no outline at rest, for chrome), `title`, `type`, `onclick`; any other attribute (aria-*, data-*, style) is passed to the `<button>`.
+Props: `variant` (`default` \| `primary` \| `danger`), `size` (`sm` \| `md`), `action` (or `icon`), `busy`, `disabled`, `pressed`, `quiet` (no outline at rest, for chrome), `title`, `type`, `onclick`; any other attribute (aria-*, data-*, style) is passed to the `<button>`.
 ```svelte
 <Button variant="primary" icon="plus" onclick={add}>Add</Button>
+<Button quiet variant="danger" action="delete" onclick={ask}>Delete all</Button>
 ```
+Three strengths: `primary` (filled) is the one thing this card, dialog or page head is for, at most one in view; outlined is every
+other action; `quiet` is for headers and rows. `danger` is filled only inside the question that confirms it; the button that leads
+there is `danger` + `quiet`.
+
+## Actions
+`lib/actions.ts` holds each action once: its icon, the words that name it, and whether it destroys something. Say `action="delete"`,
+`action="refresh"`, `action="undo"`, `action="open-github"`. `lib/actions.test.ts` reads every button and fails when the words name one
+action and the icon shows another. A new kind of action gets a row there first.
+
+## Dialog, confirmAction
+`Dialog` props: `title`, `icon`, `subtitle`, `width`, `viewer` (fixed 80% frame for a document), `locked` (work under way), `onclose`,
+`onsubmit` (body and footer become one form), snippets `head`, `bar`, `footer`. It owns the backdrop, Escape and the focus.
+```svelte
+if (!(await confirmAction({ title: `Delete “${name}”?`, body: 'Its conversation is removed for good.', action: 'Delete session', tone: 'danger' }))) return;
+```
+Name the thing, say what is lost and what stays, repeat the verb on the button. What can be undone does not ask: do it, and offer
+`store.toast('info', 'Session archived.', { label: 'Undo', run })`.
+
+## Switch, Segmented, SearchField, Loading, EmptyState
+```svelte
+<Switch checked={skill.on} label={skill.name} onchange={(next) => save(next)} />
+<Segmented label="Text size" value={size} onchange={pick} options={[{ value: 'normal', label: 'Normal' }, { value: 'large', label: 'Large' }]} />
+<SearchField bind:value={query} noun="skills" shown={shown.length} total={all.length} />
+<Loading what="the changes" />
+<EmptyState line>No skill matches “{query}”.</EmptyState>
+```
+A `Switch` sits at the right end of its row. Checkboxes stay for picking several items to act on together. More than four options, or
+long ones, are a `Select`.
 
 ## IconButton
 Props: `icon`, **`label`** (required), `size` (`sm` 26px \| `md` 30px), `href`/`download` (renders a link), `disabled`, `busy` (spinner), `active`, `pressed`, `expanded`, `bare` (no box at rest, for an action revealed with its row), `quiet` (outline only on hover/focus, any size), `onclick`.
@@ -58,7 +100,7 @@ The panel's open state and its picked tab are remembered per workspace by `lib/r
 Inline expandable rows (a chevron beside a tree node or finding) are a different thing and keep their own chevron.
 
 ## Menu, Tab, Chip
-`Menu` wraps `MenuItem`s (`danger`, `disabled`, `title`, `onclick`). `Tab` only styles the tab; pass `role="tab"` / `aria-selected` yourself on a real tab set. `Chip` takes `tone` as a string, so a computed tone works: `<Chip tone={status.cls}>`. `quiet` drops the box for information that is not a badge (a branch, a cost in a header row): plain muted mono text, keeping its title and click handler. `Button` also takes `href` and then renders a link that looks like the button.
+`Menu` wraps `MenuItem`s (`danger`, `disabled`, `title`, `onclick`). `Tab` only styles the tab; pass `role="tab"` / `aria-selected` yourself on a real tab set. `Chip` takes `tone` as a string, so a computed tone works: `<Chip tone={status.cls}>`. `quiet` drops the box for information that is not a badge (a branch, a cost in a header row): plain muted text, keeping its title and click handler. `Button` also takes `href` and then renders a link that looks like the button.
 ```svelte
 <Menu>
   <MenuItem onclick={rename}>Rename</MenuItem>
@@ -69,7 +111,7 @@ Inline expandable rows (a chevron beside a tree node or finding) are a different
 ```
 
 ## Popover
-Props: `open` (bindable), `align` (`start` \| `end`), `maxHeight`, **`label`** (the panel's accessible name), `class`, snippet `trigger({ open, toggle })` that draws the button, children = the panel. It floats above the page (nothing clips it) and closes on a click outside or Escape. `Button` / `IconButton` also have a borderless look: `variant="ghost"` and `bare`.
+Props: `open` (bindable), `align` (`start` \| `end`), `maxHeight`, **`label`** (the panel's accessible name), `class`, snippet `trigger({ open, toggle })` that draws the button, children = the panel. It floats above the page (nothing clips it) and closes on a click outside or Escape. `Button` and `IconButton` also have a borderless look: `quiet`, and `bare` for an icon that belongs to its row.
 ```svelte
 <Popover label="Session details" align="end">
   {#snippet trigger({ open, toggle })}<IconButton icon="info" label="Details" expanded={open} onclick={toggle} />{/snippet}
@@ -94,9 +136,10 @@ second page with its own dock does not open or fold the first one; `sizeKey` rem
 Props: `variant` (`group` \| `empty`), `icon` + `title` (header), `as` (`div` \| `section` \| `form`), `title`, `actions` (snippet), children; other attributes (aria-label, style, onsubmit) go to the element.
 
 ## Adding a primitive
-Add it when the same control exists three or more times. Put it in `lib/ui/`, export it from `index.ts`, document it here, reuse
+Add it when the same control exists three or more times. Put it in `lib/ui/`, export it from `index.ts`, document it here, show it in `src/kit/Gallery.svelte`, reuse
 `Icon` and the existing theme classes (so it looks identical to what it replaces), and migrate the existing copies in the same change.
-`uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button, card or panel toggle outside `lib/ui`,
+`gallery.test.ts` fails when a control is in neither place. `uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button,
+card, dialog, segmented choice, search box, panel toggle, `window.confirm` or typed symbol (💬 ▶ ✓ ↻ ×) outside `lib/ui`,
 and on a side panel that grows its own `<aside>`, dock or `ResizeHandle` instead of living in the `SideDock`.
 
 ## Tokens
@@ -115,17 +158,20 @@ Write a colour as a token, `color: var(--muted)`. For a token at some opacity, w
 | Run state and diffs | `--running`, `--live`, `--env-up`, `--diff-add`, `--diff-add-text`, `--diff-del` | running sessions, live reviews, a started environment, added and removed lines |
 | Kinds | `--stage-env`, `--stage-pr`, `--subagent`, `--subagent-text`, `--quote-text`, `--lead-workspace-master(-text)`, `--lead-master(-text)` | things that keep their own hue everywhere they appear |
 | Washes | `--neutral`, `--black`, `--white` | only at an opacity (`--neutral` for hover and tab washes, `--black` for shadows and scrims), or white behind images |
+| Type | `--type-page` 18 · `--type-section` 15 · `--type-control` 13 · `--type-hint` 12 · `--type-code` 12 · `--type-micro` 11 | page title · card, section and dialog titles · names, buttons, fields and rows (the default) · explanations and facts beside something · code, paths, branches and commands in `--mono` · counters in a badge, nothing to read |
+| Faces | `--sans`, `--mono` | everything · only code, paths, branches, commands, ids and aligned numbers |
 | Sizes | `--ctl-sm` 24px, `--ctl-md` 30px, `--chat-prompt-size`, `--chat-agent-size` | control heights; conversation text |
+
+The type and control sizes follow the user's text size (`--type-scale`, Settings → App), so a px size in a style is a bug.
 
 `lib/theme/tokens.test.ts` counts the literal colours, px font sizes and numeric z-index values in every style file
 outside `tokens.css`, and fails when a file goes past its count in `tokens.baseline.json`. A new colour needs a new
 token (named for its purpose, not its hue) or an existing one. After you remove literals, lower the baseline with
 `$env:UPDATE_TOKEN_BASELINE='1'; npx vitest run --config vitest.config.ts src/lib/theme/tokens.test.ts` (from
-`apps/desktop`). That command can only lower counts. Type and layer tokens are planned next. Until they exist, those
-counts only stop growing.
+`apps/desktop`). That command can only lower counts. `typeRules.test.ts` refuses capitals and spaced letters.
 
 ## LineList, LineRow
-`LineList` props: `label` (the small caps line above), `ariaLabel`, `compact` (no label and no rule, for a list under a tool call), `class`, children = the rows, snippet `foot` (what the block needs under its rows, e.g. a run bar). `LineRow` props: `title`, `hint` (gives way to an ellipsis before the title does), `tag` (faint, at the end), `tone` (`running` | `needs` | `error`, colours the hint), `pressed` (set it and the row is a toggle: a picked row gets the amber frame and opens to its whole hint; leave it unset for a row that just opens something), `disabled`, `tip` (hover text, the app's tooltip), `onclick`, snippets `lead` (the mark) and `extra` (drawn under a picked row).
+`LineList` props: `label` (the small line above), `ariaLabel`, `compact` (no label and no rule, for a list under a tool call), `class`, children = the rows, snippet `foot` (what the block needs under its rows, e.g. a run bar). `LineRow` props: `title`, `hint` (gives way to an ellipsis before the title does), `tag` (faint, at the end), `tone` (`running` | `needs` | `error`, colours the hint), `pressed` (set it and the row is a toggle: a picked row gets the amber frame and opens to its whole hint; leave it unset for a row that just opens something), `disabled`, `tip` (hover text, the app's tooltip), `onclick`, snippets `lead` (the mark) and `extra` (drawn under a picked row).
 ```svelte
 <LineList label="Related sessions">
   <LineRow title={name} hint="Working · 3/5 todos" tone="running" tag="launched" onclick={open}>

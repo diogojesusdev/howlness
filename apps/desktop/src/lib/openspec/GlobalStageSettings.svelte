@@ -1,7 +1,7 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import type { BackendId, ModelInfo, OpenSpecGlobalStageSettings, OpenSpecStageChoice } from '@howlness/protocol';
 import { store } from '../store.svelte';
-import Spinner from '../components/Spinner.svelte';
 import StageSettingsTable from './StageSettingsTable.svelte';
 import { fetchGlobalStageSettings, saveGlobalStageSettings } from './openspec.svelte';
 
@@ -39,7 +39,7 @@ async function save(stage: string, choice: OpenSpecStageChoice | null) {
 {#if error}
   <p class="ws-faint small" role="alert">{error}</p>
 {:else if !data}
-  <p class="ws-faint small"><Spinner size={11} /> Loading…</p>
+  <Loading what="the settings" />
 {:else}
   <p class="ws-faint small">Chosen per stage for every OpenSpec workspace; a workspace can change them in Workspace settings. Each select shows what the stage starts on today: its own persona, its tier's model and effort, and the default context size.</p>
   <StageSettingsTable stages={data.stages} global={data.stageSettings} {backend} {models} {busy} onchange={(stage, choice) => void save(stage, choice)} />

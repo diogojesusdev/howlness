@@ -1,4 +1,6 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 import Button from '../ui/Button.svelte';
 import Card from '../ui/Card.svelte';
 import type { Snippet } from 'svelte';
@@ -567,7 +569,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
             {/if}
             <!-- Destructive, so it sits apart from the actions above (see .os-repo-remove). -->
             {#if !target.self && !repos?.single}
-              <IconButton immediate quiet class="os-repo-remove" icon="trash" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
+              <IconButton immediate quiet class="os-repo-remove" action="remove" label={`Remove ${nameOf(target)} from this change's repos`} size="sm" busy={busy === `remove:${target.name}`} onclick={() => void remove(target)} />
             {/if}
           </span>
         </div>
@@ -580,7 +582,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
 {#snippet focused(only: Extract<CodeFocus, { part: 'repo' }>)}
   {@const target = repos?.repos.find((item) => item.name === only.repo) ?? null}
   {#if !repos}
-    {#if error}<div class="os-banner err small" role="alert">Repos: {error}</div>{:else}<p class="ws-faint small"><Spinner size={11} /> Reading the repos…</p>{/if}
+    {#if error}<div class="os-banner err small" role="alert">Repos: {error}</div>{:else}<Loading what="the repos" />{/if}
   {:else if !target}
     <p class="ws-faint small">{only.repo} is not one of this change's repos any more.</p>
   {:else}
@@ -691,7 +693,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       <span>{repos.warning}</span>
     </div>
   {:else if repos && !repos.repos.some((target) => !target.self) && !repos.hasProposal}
-    <p class="ws-faint small">No code repo picked yet: Propose records the ones this change touches.</p>
+    <EmptyState line>No code repo picked yet: Propose records the ones this change touches.</EmptyState>
   {/if}
 {/snippet}
 
@@ -774,7 +776,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-candidate input { flex: none; margin-top: 3px; }
   .os-repo-candidate small { white-space: normal; overflow-wrap: anywhere; }
   .os-repos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
-  .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); font-size: 11px; }
+  .os-repo-warning { display: flex; align-items: flex-start; gap: 6px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--primary) 50%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); font-size: var(--type-hint); }
   .os-repo-warning span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
   .os-repo-candidates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; padding: 0; margin: 0 0 6px; border: 0; }
@@ -782,14 +784,14 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-candidate { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; color: var(--text); cursor: pointer; }
   .os-repo-candidate span, .os-repo-unavailable { min-width: 0; overflow-wrap: anywhere; }
   .os-repo-candidate small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-  .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
+  .os-repo-agent { margin-left: 6px; padding: 0 4px; font-size: var(--type-micro); border: 1px solid var(--border); color: var(--muted); }
   /* A repo's row carries the colour of its branch in the Change graph when the panel gives one (hues), so the two read
      as the same repo; the progress column, which has no graph, keeps the neutral spine. */
   .os-repo { display: grid; gap: 1px; min-width: 0; padding-left: 6px; border-left: 2px solid var(--repo-hue, color-mix(in srgb, var(--stage-env) 35%, transparent)); }
   /* The repo's own line: its name never truncates — it wraps on its own line when the head is narrow, and the state,
      Create worktree and the actions wrap beside or under it instead of squeezing it out. The head is a query container so a narrow
      row drops the Mark deployed button's words for its check icon. */
-  .os-repo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; font-size: 11px; container-type: inline-size; container-name: repo-head; }
+  .os-repo-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; font-size: var(--type-hint); container-type: inline-size; container-name: repo-head; }
   .os-repo-head .ws-env-repo-name { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
   .os-repo-head > :global(.ws-env-repo-actions) { margin-left: auto; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
   .os-repo-head :global(.os-repo-prepare) { flex: none; }
@@ -814,13 +816,13 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   /* Both environments of a repo, inside its Change graph lane box: two quiet 24px rows under its line. */
   .os-repo-envs { display: grid; gap: 2px; min-width: 0; margin-top: 2px; }
   .os-repo-envrow { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; }
-  .os-repo-envkind { display: inline-flex; align-items: center; gap: 4px; flex: none; width: 44px; font-size: 0.65625rem; font-weight: 600; color: var(--faint); white-space: nowrap; }
+  .os-repo-envkind { display: inline-flex; align-items: center; gap: 4px; flex: none; width: 44px; font-size: var(--type-micro); font-weight: 600; color: var(--faint); white-space: nowrap; }
   .os-repo-envrow[data-env='k8s'] .os-repo-envkind { color: var(--info); }
   .os-repo-envsvcs { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
-  .os-repo-envsvc { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; font-size: 0.6875rem; }
+  .os-repo-envsvc { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; font-size: var(--type-hint); }
   .os-repo-envsvc-name { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--text); }
-  .os-repo-envsvc .os-env-stale { flex: none; font-size: 0.625rem; }
-  .os-repo-envnone { flex: 1 1 auto; min-width: 0; font-size: 0.6875rem; color: var(--faint); }
+  .os-repo-envsvc .os-env-stale { flex: none; font-size: var(--type-micro); }
+  .os-repo-envnone { flex: 1 1 auto; min-width: 0; font-size: var(--type-hint); color: var(--faint); }
   .os-repo-envctl { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
   /* The add-repo row under the graph sits on its own line, its button at the left; the picker and suggestions stretch below it. */
   .os-repo-addrow { display: flex; align-items: center; min-width: 0; }
@@ -830,10 +832,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-state.err { color: var(--error); white-space: normal; }
   /* A two-option switch, not two loose labels: the track is outlined, the chosen side is filled and lit, the other is dim. */
   .os-envtabs { display: flex; flex-wrap: nowrap; min-width: 0; flex: none; margin-left: 6px; border: 1px solid var(--border-strong); }
-  .os-envtab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 1px 8px; font: inherit; font-size: 11.5px; font-weight: 500; color: var(--faint); background: transparent; border: 0; cursor: pointer; }
+  .os-envtab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 1px 8px; font: inherit; font-size: var(--type-hint); font-weight: 500; color: var(--faint); background: transparent; border: 0; cursor: pointer; }
   .os-envtab + .os-envtab { border-left: 1px solid var(--border-strong); }
   .os-envtab:hover { color: var(--text); }
   .os-envtab.on { font-weight: 700; color: var(--text-bright); background: color-mix(in srgb, var(--primary) 26%, transparent); }
   .os-envtab.feature.on { background: color-mix(in srgb, var(--stage-env) 24%, transparent); }
-  .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: 10px; text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--neutral) 15%, transparent); color: var(--muted); }
+  .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: var(--type-micro); text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--neutral) 15%, transparent); color: var(--muted); }
 </style>

@@ -177,9 +177,7 @@ async function pick(item: AskItem) {
   }
   .os-suggest-label {
     font-family: var(--mono);
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-size: var(--type-micro);
     color: var(--lead-text);
     opacity: 0.85;
     margin-right: 2px;
@@ -193,7 +191,7 @@ async function pick(item: AskItem) {
     gap: 4px;
     padding: 2px 8px;
     min-height: 24px;
-    font-size: 11px;
+    font-size: var(--type-hint);
   }
   .os-suggest :global(.os-suggest-btn:hover:not(:disabled)) {
     border-color: transparent;
@@ -210,7 +208,7 @@ async function pick(item: AskItem) {
     gap: 5px;
     padding: 3px 8px;
     min-height: 24px;
-    font-size: 0.75rem;
+    font-size: var(--type-hint);
     line-height: 1.45;
     white-space: normal;
     text-align: left;

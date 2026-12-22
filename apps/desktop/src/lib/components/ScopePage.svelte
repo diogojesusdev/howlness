@@ -427,7 +427,7 @@ const mainTabs = $derived<ExtraTab[]>([
           <span class="ws-faint small" title="The repo is being cloned into the app's own copy"><Spinner size={11} /> Cloning…</span>
         {:else if clone?.state === 'failed'}
           <span class="small hz-clone-err" title={clone.error}>Clone failed: {clone.error}</span>
-          <Button size="sm" icon="rotate-cw" quiet busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
+          <Button size="sm" action="refresh" quiet busy={retrying} disabled={retrying} onclick={() => void retryClone()}>Retry</Button>
         {:else if overview && overview.repos > 0}
           {#if overview.first && !overview.first.error}
             <BranchPicker scopeId={scope!.id} branch={overview.first.branch} onchanged={() => void loadGit(true)} onOpenSession={openSession} />
@@ -482,7 +482,7 @@ const mainTabs = $derived<ExtraTab[]>([
           <IconButton quiet size="md" icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
         {/if}
         <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
-        <IconButton quiet size="md" icon="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
+        <IconButton quiet size="md" action="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
         {#if jiraLink}
           <IconButton quiet size="md" icon={jiraLink.icon} label={jiraLink.label} title={jiraLink.title} onclick={() => openExternal(jiraLink.url)} />
         {/if}

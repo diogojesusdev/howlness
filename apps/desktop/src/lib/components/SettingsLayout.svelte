@@ -76,7 +76,7 @@ function key(event: KeyboardEvent): void {
 </div>
 
 <style>
-  .set { container-type: inline-size; display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; min-height: 0; }
+  .set { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; min-height: 0; }
   .set-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 10px; overflow-y: auto; border-right: 1px solid var(--border); }
   .set-title { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0 8px; font-size: var(--type-section); font-weight: 600; color: var(--text-bright); }
   .set-saving { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--type-hint); font-weight: 400; }
@@ -95,9 +95,6 @@ function key(event: KeyboardEvent): void {
   .set-own { min-width: 16px; padding: 0 5px; background: color-mix(in srgb, var(--info) 18%, transparent); color: var(--info); font-size: var(--type-micro); text-align: center; font-variant-numeric: tabular-nums; }
   .set-body { min-width: 0; min-height: 0; overflow: auto; }
   .set-page { box-sizing: border-box; display: grid; align-content: start; gap: 12px; width: 100%; max-width: 1080px; padding: 14px 18px 24px; }
-  @container (max-width: 760px) {
-    .set { display: block; }
-  }
   /* A narrow window: the sections become a wrapped row above the page. */
   @media (max-width: 860px) {
     .set { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

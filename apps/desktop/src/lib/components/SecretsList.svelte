@@ -113,8 +113,8 @@ async function remove(secret: ScopedSecret) {
           {#if secret.shared}<span class="ws-faint small" title="Saved before secrets belonged to a workspace: every workspace has it">all workspaces</span>{/if}
           <span class="ws-secret-value" class:shown={shown[secret.name] !== undefined} title={shown[secret.name] ?? undefined}>{shown[secret.name] ?? '••••••••'}</span>
           <IconButton icon="eye" label={shown[secret.name] !== undefined ? `Hide the value of ${secret.name}` : `Show the value of ${secret.name}`} pressed={shown[secret.name] !== undefined} onclick={() => void reveal(secret)} />
-          <IconButton icon="pencil" label={`Edit ${secret.name}`} onclick={() => void edit(secret)} />
-          <IconButton icon="trash" label={`Delete ${secret.name}`} onclick={() => void remove(secret)} />
+          <IconButton action="edit" label={`Edit ${secret.name}`} onclick={() => void edit(secret)} />
+          <IconButton action="delete" label={`Delete ${secret.name}`} onclick={() => void remove(secret)} />
         </li>
       {/each}
     </ul>

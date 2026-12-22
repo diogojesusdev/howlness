@@ -1,4 +1,7 @@
 <script lang="ts">
+import SearchField from '../ui/SearchField.svelte';
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 /**
  * The OpenSpec change the workspace shows, in its top bar next to the branch picker. Clicking it opens a list of the
  * workspace's active and archived changes with a free-text filter. Picking a change switches the OpenSpec view to it,
@@ -10,7 +13,6 @@ import type { ChangeSummary, CheckoutResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
-import Input from '../ui/Input.svelte';
 import Spinner from './Spinner.svelte';
 import { floating } from '../ui/floating';
 import { fetchRepos } from '../openspec/openspec.svelte';
@@ -155,24 +157,21 @@ $effect(() => {
 
   {#if open}
     <div class="hz-change-pop" bind:this={popEl} use:floating={{ maxHeight: 360 }}>
-      <Input
+      <SearchField
         bind:el={searchEl}
         bind:value={query}
         role="combobox"
         aria-expanded="true"
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-label="Filter OpenSpec changes"
-        placeholder="Search changes…"
-        autocomplete="off"
-        spellcheck="false"
+        noun="changes"
         class="hz-change-search"
         oninput={() => (active = 0)}
         onkeydown={onKeydown}
       />
       <div class="hz-change-list" id={listId} role="listbox" aria-label="OpenSpec changes">
         {#if changes === null}
-          <p class="hz-change-empty" role="status"><Spinner size={11} /> Loading changes…</p>
+          <Loading what="the changes" />
         {:else}
           {#each shown as item, index (item.id)}
             <button
@@ -193,7 +192,7 @@ $effect(() => {
             </button>
           {/each}
           {#if shown.length === 0}
-            <p class="hz-change-empty" role="status">{query.trim() ? 'No change matches.' : 'No changes.'}</p>
+            <EmptyState line>{query.trim() ? 'No change matches.' : 'No changes.'}</EmptyState>
           {/if}
         {/if}
       </div>
@@ -222,18 +221,7 @@ $effect(() => {
     box-shadow: var(--shadow-pop);
     overflow: hidden;
   }
-  :global(.hz-change-search) {
-    flex: none;
-    width: 100%;
-    padding: 8px 11px;
-    border: 0;
-    border-bottom: 1px solid var(--border-strong);
-    background: var(--surface-sunken);
-    color: var(--text);
-    font: 0.8125rem var(--sans);
-  }
-  :global(.hz-change-search:focus) { outline: none; }
-  :global(.hz-change-search::placeholder) { color: var(--faint); }
+  :global(.hz-change-search.hl-search) { border-width: 0 0 1px; }
   .hz-change-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
   .hz-change-option {
     display: flex;
@@ -244,7 +232,7 @@ $effect(() => {
     border: 0;
     background: transparent;
     color: var(--text);
-    font: 0.75rem var(--mono);
+    font: var(--type-code) var(--mono);
     text-align: left;
     cursor: pointer;
   }
@@ -252,6 +240,5 @@ $effect(() => {
   .hz-change-option.current .hz-change-name { color: var(--accent); }
   .hz-change-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
   .hz-change-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .hz-change-hint { flex: none; margin-left: auto; padding-left: 8px; color: var(--faint); font: 0.6875rem var(--mono); }
-  .hz-change-empty { margin: 0; padding: 8px 10px; color: var(--muted); font-size: 0.75rem; }
+  .hz-change-hint { flex: none; margin-left: auto; padding-left: 8px; color: var(--faint); font: var(--type-hint) var(--sans); }
 </style>

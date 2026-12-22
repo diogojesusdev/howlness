@@ -1,13 +1,12 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import Dialog from '../ui/Dialog.svelte';
 import type { JiraRefInfo } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
 import Field from '../ui/Field.svelte';
 import Icon from '../components/Icon.svelte';
-import IconButton from '../ui/IconButton.svelte';
 import Input from '../ui/Input.svelte';
-import Spinner from '../components/Spinner.svelte';
 import { api } from '../api';
 import { jiraKeyFromInput } from './changePick';
 
@@ -101,13 +100,6 @@ async function submit(): Promise<void> {
 </script>
 
 <Dialog title="New change from Jira" icon="ticket" width={620} locked={confirming} bodyClass="ncd-body" onclose={onClose} onsubmit={() => void submit()}>
-  <div class="hl-modal os-dialog ncd" role="dialog" aria-modal="true" aria-label="New change from Jira">
-    <header class="hl-modal-head">
-      <Icon name="ticket" size={14} />
-      <h2>New change from Jira</h2>
-      <IconButton icon="x" label="Close" disabled={confirming} onclick={onClose} />
-    </header>
-    <form class="hl-modal-body ncd-body" onsubmit={(event: SubmitEvent) => { event.preventDefault(); void submit(); }}>
       <p class="ncd-intro">Start an OpenSpec change from a Jira PBI. Enter its Jira ID or paste its link to read the PBI first.</p>
       <Field label="Jira ID or link" hint={`For example PROJ-7 or ${baseUrl.replace(/\/+$/, '')}/browse/PROJ-7`}>
         <Input bind:value={input} bind:el={inputEl} placeholder="PROJ-7 or https://…/browse/PROJ-7" disabled={confirming} autocomplete="off" spellcheck={false}
@@ -118,7 +110,7 @@ async function submit(): Promise<void> {
         {#if attempted && !key}
           <p class="ncd-error" role="alert">Enter a Jira ID such as PROJ-7, or paste the link to the issue.</p>
         {:else if lookup.status === 'loading'}
-          <p class="ncd-loading" role="status"><Spinner size={11} /> Reading {lookup.key} from Jira…</p>
+          <Loading what={`${lookup.key} from Jira`} />
         {:else if lookup.status === 'error' && lookup.key === key}
           <p class="ncd-error" role="alert"><Icon name="triangle-alert" size={13} /> <span>{lookup.message}</span></p>
         {:else if ready}
@@ -149,16 +141,15 @@ async function submit(): Promise<void> {
 </Dialog>
 
 <style>
-  .ncd-intro { margin: 0; color: var(--muted); font-size: 0.75rem; line-height: 1.45; }
+  .ncd-intro { margin: 0; color: var(--muted); font-size: var(--type-hint); line-height: 1.45; }
   .ncd-result { min-width: 0; }
-  .ncd-loading, .ncd-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 0.6875rem; line-height: 1.45; }
-  .ncd-loading { align-items: center; color: var(--muted); }
+  .ncd-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--type-hint); line-height: 1.45; }
   .ncd-error { color: var(--error-text); overflow-wrap: anywhere; }
   .ncd-pbi { display: grid; gap: 8px; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); background: var(--surface-panel); }
   .ncd-pbi-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .ncd-key { display: inline-flex; align-items: center; gap: 5px; color: var(--info); font-family: var(--mono); font-size: 0.6875rem; font-weight: 600; }
-  .ncd-title { margin: 0; font-size: 0.875rem; line-height: 1.35; }
+  .ncd-key { display: inline-flex; align-items: center; gap: 5px; color: var(--info); font-family: var(--mono); font-size: var(--type-hint); font-weight: 600; }
+  .ncd-title { margin: 0; font-size: var(--type-section); line-height: 1.35; }
   .ncd-ac { display: grid; gap: 4px; min-width: 0; }
-  .ncd-ac h4 { margin: 0; color: var(--muted); font-family: var(--mono); font-size: 0.625rem; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
-  .ncd-ac-text { margin: 0; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; line-height: 1.5; color: var(--text); }
+  .ncd-ac h4 { margin: 0; color: var(--muted); font-family: var(--sans); font-size: var(--type-micro); font-weight: 500; }
+  .ncd-ac-text { margin: 0; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--type-hint); line-height: 1.5; color: var(--text); }
 </style>

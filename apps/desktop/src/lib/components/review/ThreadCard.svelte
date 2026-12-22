@@ -53,7 +53,7 @@ function toggle(): void { desk.local.open[key] = !open; }
     </button>
     {#if thread.addressed}<Chip tone={STATUSES[thread.addressed.status].tone} quiet title={thread.addressed.evidence || (thread.addressed.manual ? 'Marked by you' : '')}>{STATUSES[thread.addressed.status].label}</Chip>
     {:else if thread.outdated}<Chip quiet title="Later commits changed the code under this comment">Outdated</Chip>{/if}
-    <IconButton bare size="sm" icon={open ? 'chevron-up' : 'chevron-down'} label={open ? 'Fold this conversation' : 'Unfold this conversation'} expanded={open} onclick={toggle} />
+    <IconButton bare size="sm" icon={open ? 'chevron-down' : 'chevron-right'} label={open ? 'Fold this conversation' : 'Unfold this conversation'} expanded={open} onclick={toggle} />
   </div>
   {#if open}
     <div class="rv-card-body">
@@ -64,22 +64,22 @@ function toggle(): void { desk.local.open[key] = !open; }
       {#each desk.repliesTo(thread) as draft (draft.id)}<DraftCard {draft} reply />{/each}
       {#if replying}
         <CommentBox label="Reply" placeholder="Reply…" submit="Add to review" {busy} bind:value={text.value} onsubmit={() => void reply(false)} oncancel={() => (replying = false)}>
-          {#snippet more()}<Button size="sm" quiet icon="send" disabled={!text.value.trim() || busy} title="Publishes this reply on GitHub now, as you" onclick={() => void reply(true)}>Post now</Button>{/snippet}
+          {#snippet more()}<Button size="sm" quiet action="post" disabled={!text.value.trim() || busy} title="Publishes this reply on GitHub now, as you" onclick={() => void reply(true)}>Post now</Button>{/snippet}
         </CommentBox>
       {:else}
         <div class="rv-actions">
           <Button size="sm" quiet icon="message-square" onclick={() => (replying = true)}>Reply</Button>
-          <Button size="sm" quiet icon="messages" title="Quotes this conversation in the chat, for you to ask about" onclick={() => desk.askThread(thread)}>Ask AI</Button>
+          <Button size="sm" quiet action="ask" title="Quotes this conversation in the chat, for you to ask about" onclick={() => desk.askThread(thread)}>Ask AI</Button>
           <span class="rv-menu-wrap">
             <IconButton bare size="sm" icon="more" label="More for this conversation" expanded={menu} {busy} onclick={(event: MouseEvent) => { event.stopPropagation(); menu = !menu; }} />
             {#if menu}
               <Menu lift preferDown>
-                <MenuItem disabled={!!desk.checking} onclick={() => pick(() => void desk.checkAddressed([thread]))}><Icon name="scan-search" size={13} />Let AI check if it was addressed</MenuItem>
+                <MenuItem disabled={!!desk.checking} onclick={() => pick(() => void desk.checkAddressed([thread]))}><Icon name="scan-search" size={14} />Let AI check if it was addressed</MenuItem>
                 {#each Object.entries(STATUSES) as [status, info] (status)}
                   {#if thread.addressed?.status !== status}<MenuItem onclick={() => pick(() => void desk.mark(thread, status as AddressedStatus))}>Mark as {info.label.toLowerCase()}</MenuItem>{/if}
                 {/each}
                 {#if thread.addressed}<MenuItem onclick={() => pick(() => void desk.mark(thread, null))}>Clear the mark</MenuItem>{/if}
-                {#if thread.url}<MenuItem onclick={() => pick(() => openExternal(thread.url!))}><Icon name="github" size={13} />Open on GitHub</MenuItem>{/if}
+                {#if thread.url}<MenuItem action="open-github" onclick={() => pick(() => openExternal(thread.url!))}>Open on GitHub</MenuItem>{/if}
               </Menu>
             {/if}
           </span>

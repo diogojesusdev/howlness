@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import type { PullRequest, RelatedPr, RelatedPrCandidates, RelatedPrReason, RelatedPrState, RelatedPrs } from '@howlness/protocol';
 import { store } from '../store.svelte';
 import Icon from '../components/Icon.svelte';
@@ -204,7 +205,7 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
     <span class="ws-row-label os-code-label">Related PRs{#if loading && !prs.length} <Spinner size={9} />{/if}</span>
     <span class="grow"></span>
     {#if prs.length && actions.refresh}
-      <IconButton quiet icon="rotate-cw" size="sm" label="Read these pull requests again" busy={loading} onclick={() => void refresh()} />
+      <IconButton quiet action="refresh" size="sm" label="Read these pull requests again" busy={loading} onclick={() => void refresh()} />
     {/if}
     {#if actions.add}
       <IconButton quiet icon="plus" size="sm" label="Track a pull request this change depends on" expanded={step !== 'closed'} disabled={!!busy}
@@ -253,7 +254,7 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
         <IconButton quiet size="sm" icon="x" label="Done: close the panel" onclick={close} />
       </div>
       {#if openPrs === null && !openError}
-        <p class="ws-faint small"><Spinner size={10} /> Reading its open pull requests…</p>
+        <Loading what="its open pull requests" />
       {:else if openError}
         <p class="ws-faint small" role="status" title={openError}>Could not list its open pull requests ({openError}). Type the number instead.</p>
       {:else if openRows.length}
@@ -335,12 +336,12 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   .os-rpr { display: grid; gap: 3px; min-width: 0; padding-left: 6px; border-left: 2px solid color-mix(in srgb, var(--stage-env) 35%, transparent); }
   .os-rpr[data-state='merged'] { border-left-color: var(--ok); }
   .os-rpr[data-state='closed'] { border-left-color: var(--error); }
-  .os-rpr-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+  .os-rpr-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--type-hint); }
   .os-rpr-link { display: flex; align-items: baseline; gap: 6px; flex: 1 1 auto; min-width: 0; color: var(--text); text-decoration: none; }
   .os-rpr-link:hover .os-rpr-ref { text-decoration: underline; }
   .os-rpr-ref { flex: none; font-weight: 600; }
   .os-rpr-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-  .os-rpr-agent { flex: none; padding: 0 4px; font-size: 10px; border: 1px solid var(--border); color: var(--muted); }
+  .os-rpr-agent { flex: none; padding: 0 4px; font-size: var(--type-micro); border: 1px solid var(--border); color: var(--muted); }
   .os-rpr-head :global(.os-rpr-remove) { flex: none; }
   .os-rpr-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; padding-left: 18px; }
   .os-rpr-chips :global(.hl-chip) { display: inline-flex; align-items: center; gap: 3px; }
@@ -360,7 +361,7 @@ const rowTitle = (pr: RelatedPrState) => `${pr.host}/${pr.repo}#${pr.number}${pr
   .os-rpr-suggest { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; padding: 4px 6px; border: 1px solid var(--border); }
   .os-rpr-suggest-head { display: inline-flex; align-items: center; gap: 4px; }
   .os-rpr-cand { display: grid; gap: 3px; min-width: 0; }
-  .os-rpr-cand-main { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; }
+  .os-rpr-cand-main { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--type-hint); }
   .os-rpr-cand-main :global(.os-rpr-cand-track) { flex: none; margin-left: auto; }
   .os-rpr-cand .os-rpr-chips { padding-left: 0; }
   .os-rpr-open :global(.hl-chip) { flex: none; margin-left: auto; }

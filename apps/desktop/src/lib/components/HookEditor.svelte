@@ -252,7 +252,7 @@ async function discuss(): Promise<void> {
     {#if !hook}<span class="grow"></span>{/if}
     {#if hook}<Button size="sm" icon="file-code" pressed={raw !== null} onclick={() => (raw === null ? void openRaw() : (raw = null))}>Edit file</Button>{/if}
     <Button size="sm" icon="message-square-plus" title="Start a session with no workspace to work this hook out with the agent" onclick={() => void discuss()}>Discuss in a session</Button>
-    <IconButton icon="x" label="Close the editor" onclick={onClose} />
+    <IconButton action="close" label="Close the editor" onclick={onClose} />
   </header>
 
   {#if raw !== null}
@@ -260,7 +260,7 @@ async function discuss(): Promise<void> {
       <Textarea bind:value={raw} autosize minRows={14} maxRows={40} spellcheck="false" class="hk-raw" />
     </Field>
     <div class="hk-foot">
-      <Button variant="primary" icon="save" busy={busy} onclick={() => void saveRaw()}>Save file</Button>
+      <Button variant="primary" action="save" busy={busy} onclick={() => void saveRaw()}>Save file</Button>
       <Button onclick={() => (raw = null)}>Back to the form</Button>
     </div>
   {:else}
@@ -508,14 +508,14 @@ async function discuss(): Promise<void> {
       <Button variant="primary" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
       <Switch bind:checked={draft.enabled} label="Hook on" text="On" />
       {#if hook?.edit?.edited}
-        <Button icon="undo" disabled={busy} title="Back to the hook howlness ships. Restore my edit brings yours back until you save again." onclick={() => void switchVersion('revert')}>Revert to original</Button>
+        <Button action="undo" disabled={busy} title="Back to the hook howlness ships. Restore my edit brings yours back until you save again." onclick={() => void switchVersion('revert')}>Revert to original</Button>
       {/if}
       {#if hook?.edit?.canRestore}
         <Button icon="redo" disabled={busy} title="Put back the edit Revert to original replaced." onclick={() => void switchVersion('restore')}>Restore my edit</Button>
       {/if}
       <Button icon="play" busy={trying} disabled={trying || errors.length > 0} title="Run it once on sample values; nothing it decides is applied" onclick={() => void tryIt()}>Try it</Button>
       <span class="grow"></span>
-      {#if hook && !shipped}<Button variant="danger" quiet icon="trash" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
+      {#if hook && !shipped}<Button variant="danger" quiet action="delete" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
       <Button disabled={busy} onclick={onClose}>Cancel</Button>
     </div>
   {/if}
@@ -528,20 +528,20 @@ async function discuss(): Promise<void> {
 <style>
   .hk-editor { display: grid; gap: 12px; padding: 10px 12px 12px; border: 1px solid var(--primary); background: var(--panel); }
   .hk-editor-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .hk-editor-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; white-space: nowrap; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
-  .hk-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10.5px; }
+  .hk-editor-title { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: var(--type-control); white-space: nowrap; flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; }
+  .hk-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--type-micro); }
   .hk-section { display: grid; gap: 8px; }
   .hk-fields { display: grid; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
   .hk-mode-note { margin: 0; }
   .hk-mode-note strong { color: var(--text); font-weight: 600; }
   .hk-cost { color: var(--primary); }
   .hk-sentence { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--text); }
-  .hk-hints { margin: 0; padding-left: 18px; font-size: 12px; color: var(--warn); }
+  .hk-hints { margin: 0; padding-left: 18px; font-size: var(--type-hint); color: var(--warn); }
   .hk-hints li.err { color: var(--error); }
   .hk-tried { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border: 1px dashed var(--border-strong); }
-  .hk-h { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 12px; font-weight: 600; }
+  .hk-h { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: var(--type-hint); font-weight: 600; }
   .hk-h-note { font-weight: 400; }
-  .hk-step { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--border-strong); font-size: 10px; color: var(--text); flex: none; }
+  .hk-step { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--border-strong); font-size: var(--type-micro); color: var(--text); flex: none; }
   .hk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 8px 10px; align-items: start; }
   .hk-trigger { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--border); background: var(--bg); }
   .hk-trigger-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -550,13 +550,12 @@ async function discuss(): Promise<void> {
   .hk-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .hk-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .hk-vars { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
-  .hk-var { all: unset; cursor: pointer; font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--border); padding: 0 5px; line-height: 17px; }
+  .hk-var { all: unset; cursor: pointer; font: var(--type-micro) var(--mono); color: var(--muted); border: 1px solid var(--border); padding: 0 5px; line-height: 17px; }
   .hk-var:hover, .hk-var:focus-visible { color: var(--text); border-color: var(--primary); }
   .hk-var:focus-visible { outline: 1px solid var(--primary); }
-  .hk-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); }
-  .hk-more summary { cursor: pointer; font-size: 12px; color: var(--muted); padding: 2px 0; }
+  .hk-more summary { cursor: pointer; font-size: var(--type-hint); color: var(--muted); padding: 2px 0; }
   .hk-more summary:hover { color: var(--text); }
   .hk-more[open] summary { margin-bottom: 8px; }
   .hk-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .hk-editor :global(.hk-raw) { font: 12px var(--mono); }
+  .hk-editor :global(.hk-raw) { font: var(--type-code) var(--mono); }
 </style>

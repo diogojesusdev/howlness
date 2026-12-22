@@ -180,20 +180,20 @@ function openHook(): void {
   .hr-status :global(.hr-outcome-chip) { display: inline-flex; align-items: center; gap: 4px; }
   .hr-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
   .hr-wide { grid-column: 1 / -1; }
-  .hr-meta dd { margin: 0; font-size: 13px; }
+  .hr-meta dd { margin: 0; font-size: var(--type-control); }
   .hr-help { color: var(--muted); }
   .hr-meta .hr-help { margin-top: 2px; }
   .hr-usage { display: flex; flex-wrap: wrap; gap: 2px 14px; }
-  .hr-outcome-text { min-width: 0; font-size: 13px; line-height: 1.5; }
+  .hr-outcome-text { min-width: 0; font-size: var(--type-control); line-height: 1.5; }
   .hr-outcome-text.hr-collapsed { max-height: 9em; overflow: hidden; }
-  .hr-detail { margin: 0; font-size: 13px; white-space: pre-wrap; }
-  .hr-actions { margin: 0; padding-left: 18px; font-size: 13px; }
-  .hr-section h4, .hr-section summary, .hr-meta dt { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  .hr-detail { margin: 0; font-size: var(--type-control); white-space: pre-wrap; }
+  .hr-actions { margin: 0; padding-left: 18px; font-size: var(--type-control); }
+  .hr-section h4, .hr-section summary, .hr-meta dt { margin: 0 0 4px; font-size: var(--type-hint); color: var(--muted); font-weight: 600; }
   .hr-section summary { cursor: pointer; min-height: 24px; padding-block: 4px; margin-bottom: 0; }
   .hr-section summary:hover, .hr-section summary:focus-visible { color: var(--text); }
   .hr-section[open] > summary { margin-bottom: 4px; }
-  .hr-pre { margin: 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); font: 11.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
-  .hr-answer { min-width: 0; font-size: 12.5px; }
+  .hr-pre { margin: 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); font: var(--type-code) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
+  .hr-answer { min-width: 0; font-size: var(--type-hint); }
   .hr-answer :global(pre) { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
   .hr-answer :global(code) { white-space: inherit; overflow-wrap: anywhere; }
   .hr-answer :global(table) { display: block; max-width: 100%; overflow-wrap: anywhere; }

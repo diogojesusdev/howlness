@@ -143,8 +143,8 @@ const blob = $derived(desk.review ? githubBlobUrl(desk.review, desk.review.headS
       <span class="rv-stat"><span class="plus">+{file.added}</span> <span class="minus">−{file.removed}</span></span>
     </button>
     <span class="rv-file-tools">
-      <IconButton bare size="sm" icon="open-vscode" label="Open this file in VS Code, in a separate copy of the pull request" onclick={openCode} />
-      {#if blob}<IconButton bare size="sm" icon="github" label="Open this file on GitHub" onclick={() => openExternal(blob!)} />{/if}
+      <IconButton bare size="sm" action="open-vscode" label="Open this file in VS Code, in a separate copy of the pull request" onclick={openCode} />
+      {#if blob}<IconButton bare size="sm" action="open-github" label="Open this file on GitHub" onclick={() => openExternal(blob!)} />{/if}
     </span>
     <label class="rv-viewed"><input type="checkbox" checked={viewed} onchange={(event) => desk.setViewed(file, event.currentTarget.checked)} />Viewed</label>
   </header>
@@ -193,7 +193,7 @@ const blob = $derived(desk.review ? githubBlobUrl(desk.review, desk.review.headS
                     {#if outside}<span class="rv-quiet">Outside the diff: GitHub shows it in the review text</span>{/if}</span></div>
                   <div class="rv-card-body">
                     <CommentBox label="New comment" submit="Add to review" busy={!!desk.busy.line} bind:value={line.body} onsubmit={() => void desk.addLineComment()} oncancel={() => (desk.line = null)}>
-                      {#snippet more()}<Button size="sm" quiet icon="messages" title="Quotes these lines in the chat, for you to ask about" onclick={askLines}>Ask AI</Button>{/snippet}
+                      {#snippet more()}<Button size="sm" quiet action="ask" title="Quotes these lines in the chat, for you to ask about" onclick={askLines}>Ask AI</Button>{/snippet}
                     </CommentBox>
                   </div>
                 </div>

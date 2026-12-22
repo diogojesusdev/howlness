@@ -1,4 +1,7 @@
 <script lang="ts">
+import SearchField from '../ui/SearchField.svelte';
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 /**
  * The branch of a workspace's own checkout, always shown in full. Clicking it opens a list with a free-text filter;
  * picking a branch switches the checkout to it. When git refuses (uncommitted changes, a branch held by another
@@ -8,7 +11,6 @@ import type { BranchOption, CheckoutResult } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
 import Icon from './Icon.svelte';
-import Input from '../ui/Input.svelte';
 import Spinner from './Spinner.svelte';
 import { floating } from '../ui/floating';
 
@@ -139,17 +141,14 @@ $effect(() => {
 
   {#if open}
     <div class="hz-branch-pop" bind:this={popEl} use:floating={{ maxHeight: 360 }}>
-      <Input
+      <SearchField
         bind:el={searchEl}
         bind:value={query}
         role="combobox"
         aria-expanded="true"
         aria-controls={listId}
         aria-autocomplete="list"
-        aria-label="Filter branches"
-        placeholder="Search branches…"
-        autocomplete="off"
-        spellcheck="false"
+        noun="branches"
         class="hz-branch-search"
         oninput={() => (active = 0)}
         onkeydown={onKeydown}
@@ -158,7 +157,7 @@ $effect(() => {
         {#if loadError}
           <p class="hz-branch-empty" role="alert">{loadError}</p>
         {:else if branches === null}
-          <p class="hz-branch-empty" role="status"><Spinner size={11} /> Loading branches…</p>
+          <Loading what="the branches" />
         {:else}
           {#each shown as item, index (item.name)}
             <button
@@ -180,7 +179,7 @@ $effect(() => {
             </button>
           {/each}
           {#if shown.length === 0}
-            <p class="hz-branch-empty" role="status">{query.trim() ? 'No branch matches.' : 'No branches.'}</p>
+            <EmptyState line>{query.trim() ? 'No branch matches.' : 'No branches.'}</EmptyState>
           {/if}
         {/if}
       </div>
@@ -209,18 +208,7 @@ $effect(() => {
     box-shadow: var(--shadow-pop);
     overflow: hidden;
   }
-  :global(.hz-branch-search) {
-    flex: none;
-    width: 100%;
-    padding: 8px 11px;
-    border: 0;
-    border-bottom: 1px solid var(--border-strong);
-    background: var(--surface-sunken);
-    color: var(--text);
-    font: 13.5px var(--sans);
-  }
-  :global(.hz-branch-search:focus) { outline: none; }
-  :global(.hz-branch-search::placeholder) { color: var(--faint); }
+  :global(.hz-branch-search.hl-search) { border-width: 0 0 1px; }
   .hz-branch-list { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 2px 0; }
   .hz-branch-option {
     display: flex;
@@ -231,7 +219,7 @@ $effect(() => {
     border: 0;
     background: transparent;
     color: var(--text);
-    font: 12.5px var(--mono);
+    font: var(--type-code) var(--mono);
     text-align: left;
     cursor: pointer;
   }
@@ -239,6 +227,6 @@ $effect(() => {
   .hz-branch-option.current .hz-branch-name { color: var(--accent); }
   .hz-branch-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
   .hz-branch-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .hz-branch-hint { flex: none; margin-left: auto; padding-left: 8px; color: var(--faint); font: 10.5px var(--mono); }
-  .hz-branch-empty { margin: 0; padding: 8px 10px; color: var(--muted); font-size: 12px; }
+  .hz-branch-hint { flex: none; margin-left: auto; padding-left: 8px; color: var(--faint); font: var(--type-micro) var(--sans); }
+  .hz-branch-empty { margin: 0; padding: 8px 10px; color: var(--muted); font-size: var(--type-hint); }
 </style>

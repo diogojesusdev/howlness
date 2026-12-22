@@ -254,8 +254,8 @@ function profileLabel(id: string): string {
         {@render newButtons('sm')}
         <span class="hl-term-sep" aria-hidden="true"></span>
         <IconButton icon="eraser" label="Clear the screen" disabled={!activeView} onclick={() => { activeView?.clear(); activeView?.focus(); }} />
-        <IconButton icon="rotate-cw" label="Restart the shell" disabled={!active} onclick={() => active && void restart(active)} />
-        <IconButton icon="trash" label="Kill the terminal" disabled={!active} onclick={() => active && void close(active)} />
+        <IconButton action="refresh" label="Restart the shell" disabled={!active} onclick={() => active && void restart(active)} />
+        <IconButton action="delete" label="Kill the terminal" disabled={!active} onclick={() => active && void close(active)} />
       </div>
       <div class="hl-term-host" bind:this={host}></div>
     </section>
@@ -285,9 +285,9 @@ function profileLabel(id: string): string {
               {#if view?.unread && item.id !== activeId}<span class="hl-term-dot" title="New output"></span>{/if}
               {#if exited}<span class="hl-term-exit" title="The shell exited">exited</span>{/if}
               <span class="hl-term-actions">
-                {#if exited}<IconButton icon="rotate-cw" label={`Restart ${item.title}`} onclick={(event) => { event.stopPropagation(); void restart(item); }} />{/if}
-                <IconButton icon="pencil" label={`Rename ${item.title} (F2)`} onclick={(event) => { event.stopPropagation(); void startRename(item); }} />
-                <IconButton icon="trash" label={`Kill ${item.title} (Delete)`} onclick={(event) => { event.stopPropagation(); void close(item); }} />
+                {#if exited}<IconButton action="refresh" label={`Restart ${item.title}`} onclick={(event) => { event.stopPropagation(); void restart(item); }} />{/if}
+                <IconButton action="edit" label={`Rename ${item.title} (F2)`} onclick={(event) => { event.stopPropagation(); void startRename(item); }} />
+                <IconButton action="delete" label={`Kill ${item.title} (Delete)`} onclick={(event) => { event.stopPropagation(); void close(item); }} />
               </span>
             {/if}
           </div>
@@ -300,7 +300,7 @@ function profileLabel(id: string): string {
 <style>
   .hl-term { display: flex; height: 100%; min-height: 0; min-width: 0; background: var(--bg); }
   .hl-term-empty { flex: 1; display: grid; place-items: center; padding: 24px; }
-  .hl-term-empty kbd { font-family: var(--mono); font-size: 11px; padding: 0 4px; border: 1px solid var(--border-strong); background: var(--surface); }
+  .hl-term-empty kbd { font-family: var(--mono); font-size: var(--type-hint); padding: 0 4px; border: 1px solid var(--border-strong); background: var(--surface); }
   .hl-term-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .hl-term-bar { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-bottom: 1px solid var(--border); min-height: 34px; }
   .hl-term-name { flex: 0 1 auto; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
@@ -322,7 +322,7 @@ function profileLabel(id: string): string {
   .hl-term-row.on { background: var(--surface); color: var(--text); border-left-color: var(--primary); }
   .hl-term-row.exited .hl-term-title { color: var(--faint); }
   .hl-term-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hl-term-exit { font-size: 11px; color: var(--faint); }
+  .hl-term-exit { font-size: var(--type-hint); color: var(--faint); }
   .hl-term-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); flex: 0 0 auto; }
   .hl-term-actions { display: none; gap: 2px; }
   .hl-term-row:hover .hl-term-actions, .hl-term-row.on .hl-term-actions, .hl-term-row:focus-within .hl-term-actions { display: inline-flex; }

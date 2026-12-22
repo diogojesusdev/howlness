@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../../ui/Loading.svelte';
 import Button from '../../ui/Button.svelte';
   import { parseFileRange, type RichBlock } from '../../rich';
   import { readSnippet, type Snippet } from '../../fileSnippet';
@@ -8,7 +9,6 @@ import Button from '../../ui/Button.svelte';
   import FileSnippet from '../FileSnippet.svelte';
   import Icon from '../Icon.svelte';
   import Markdown from '../Markdown.svelte';
-  import Spinner from '../Spinner.svelte';
   import { fileFind } from '../../fileFind.svelte';
   import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
@@ -51,14 +51,14 @@ import Button from '../../ui/Button.svelte';
   {#if block.meta.why}<div class="rich-why">{block.meta.why}</div>{/if}
   {#if fromFile}
     {#if !snippet}
-      <div class="rich-why"><Spinner size={11} /> Reading the lines…</div>
+      <Loading what="the lines" />
     {:else if snippet.status === 'error'}
       <div class="rich-error">{snippet.message}</div>
     {:else}
       <div class="rich-snip" class:folded><FileSnippet {snippet} limit={folded ? FOLD_AT : null} /></div>
       {#if snippet.lines.length > FOLD_AT}
         <button type="button" class="rich-fold" onclick={() => (expanded = !expanded)}>
-          <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={12} />{expanded ? 'Show fewer lines' : `Show all ${snippet.lines.length} lines`}
+          <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={12} />{expanded ? 'Show fewer lines' : `Show all ${snippet.lines.length} lines`}
         </button>
       {/if}
     {/if}
@@ -71,6 +71,6 @@ import Button from '../../ui/Button.svelte';
   :global(.rich-load) { margin-left: auto; }
   .rich-head-ico { color: var(--faint); }
   .rich-snip { max-height: 480px; overflow: auto; }
-  .rich-fold { display: flex; align-items: center; gap: 5px; width: 100%; padding: 3px 10px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--muted); font: 11px var(--mono); cursor: pointer; }
+  .rich-fold { display: flex; align-items: center; gap: 5px; width: 100%; padding: 3px 10px; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--muted); font: var(--type-hint) var(--sans); cursor: pointer; }
   .rich-fold:hover { color: var(--text); }
 </style>

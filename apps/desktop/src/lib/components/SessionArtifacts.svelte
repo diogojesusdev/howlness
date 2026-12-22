@@ -134,21 +134,21 @@ function pick(artifact: RepoArtifact): void {
 
 <style>
   .sa-bar { display: flex; align-items: center; gap: 8px; flex: none; padding: 3px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
-  .sa-pos { font: 10.5px var(--mono); color: var(--faint); }
-  .sa-empty { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; justify-items: start; min-width: 0; overflow-x: hidden; padding: 14px 12px; font: 12px var(--sans); color: var(--muted); }
+  .sa-pos { font: var(--type-micro) var(--mono); color: var(--faint); }
+  .sa-empty { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; justify-items: start; min-width: 0; overflow-x: hidden; padding: 14px 12px; font: var(--type-hint) var(--sans); color: var(--muted); }
   .sa-empty p { margin: 0; line-height: 1.5; }
   /* The button's label wraps inside a narrow panel instead of running past its edge. */
   .sa-empty :global(button) { max-width: 100%; height: auto; white-space: normal; text-align: left; }
   .sa-index { list-style: none; margin: 0; padding: 8px; display: grid; gap: 6px; align-content: start; flex: 1; min-height: 0; overflow-y: auto; }
-  .sa-card { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer; font: 12px var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); }
+  .sa-card { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 10px; text-align: left; cursor: pointer; font: var(--type-hint) var(--sans); color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); }
   .sa-card:hover { border-color: var(--primary); color: var(--text); }
   .sa-card.was-open { border-left-color: var(--primary); }
   .sa-card-ico { flex: none; display: inline-flex; margin-top: 1px; color: var(--primary); }
   .sa-card-main { display: grid; gap: 3px; min-width: 0; flex: 1; }
-  .sa-card-title { color: var(--text); font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sa-card-sum { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
-  .sa-card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font: 10.5px var(--mono); color: var(--faint); }
-  .sa-new, .sa-last { flex: none; font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .05em; padding: 0 5px; line-height: 15px; }
+  .sa-card-title { color: var(--text); font-weight: 600; font-size: var(--type-control); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sa-card-sum { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--muted); font-size: var(--type-hint); line-height: 1.4; }
+  .sa-card-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font: var(--type-micro) var(--sans); color: var(--faint); }
+  .sa-new, .sa-last { flex: none; font: var(--type-micro) var(--sans); padding: 0 5px; line-height: 15px; }
   .sa-new { background: var(--primary); color: var(--surface-panel); font-weight: 700; }
   .sa-last { border: 1px solid var(--border-strong); color: var(--muted); }
 </style>

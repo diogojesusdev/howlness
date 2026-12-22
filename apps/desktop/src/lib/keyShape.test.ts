@@ -51,7 +51,7 @@ describe('checkOpenRouterKey', () => {
 
   it('says where to replace it, in the one sentence every surface uses', () => {
     expect(openRouterKeyProblemText({ what: 'a GitHub token', prefix: 'ghp_' })).toBe(
-      'That looks like a GitHub token, not an OpenRouter key. OpenRouter keys start with "sk-or-". Replace it in Settings → Setup → Agentic Backend.',
+      'That looks like a GitHub token, not an OpenRouter key. OpenRouter keys start with "sk-or-". Replace it in Settings → Models.',
     );
     const shape = checkOpenRouterKey('sk-ant-api03-abcdef');
     if (!shape.ok) expect(shape.reason).toBe(openRouterKeyProblemText(shape.foreign));
@@ -90,7 +90,7 @@ describe('checkDeepSeekKey', () => {
 
   it('says where to replace it, in the one sentence every surface uses', () => {
     expect(deepSeekKeyProblemText({ what: 'an OpenRouter key', prefix: 'sk-or-' })).toBe(
-      'That looks like an OpenRouter key, not a DeepSeek key. DeepSeek keys start with "sk-". Replace it in Settings → Setup → Agentic Backend.',
+      'That looks like an OpenRouter key, not a DeepSeek key. DeepSeek keys start with "sk-". Replace it in Settings → Models.',
     );
     const shape = checkDeepSeekKey('sk-or-v1-abcdef0123456789');
     if (!shape.ok) expect(shape.reason).toBe(deepSeekKeyProblemText(shape.foreign));

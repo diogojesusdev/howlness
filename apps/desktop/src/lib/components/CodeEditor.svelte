@@ -102,7 +102,7 @@ function onKeydown(event: KeyboardEvent): void {
 <style>
   .ce {
     display: flex; min-height: 0; flex: 1; border: 1px solid var(--border); background: var(--surface-sunken);
-    font: 12.5px/1.55 var(--mono);
+    font: var(--type-code)/1.55 var(--mono);
   }
   .ce:focus-within { border-color: var(--primary); }
   .ce-gutter {

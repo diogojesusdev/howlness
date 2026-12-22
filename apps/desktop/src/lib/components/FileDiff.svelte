@@ -57,7 +57,7 @@ const markers = $derived.by(() => {
 
 <style>
   .fd-wrap { display: flex; flex: 1; min-height: 0; min-width: 0; }
-  .fd { flex: 1; min-height: 0; min-width: 0; overflow: auto; border: 1px solid var(--border); background: var(--surface-sunken); font: 12.5px/1.55 var(--mono); }
+  .fd { flex: 1; min-height: 0; min-width: 0; overflow: auto; border: 1px solid var(--border); background: var(--surface-sunken); font: var(--type-code)/1.55 var(--mono); }
   .fd-overview { position: relative; flex: none; width: 12px; background: var(--surface); border: 1px solid var(--border); border-left: 0; }
   .fd-overview span { position: absolute; width: 4px; min-height: 3px; }
   .fd-marker-add { right: 1px; background: var(--ok); }
@@ -75,6 +75,6 @@ const markers = $derived.by(() => {
   .fd-hunk { color: var(--info); background: color-mix(in srgb, var(--info) 10%, transparent); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
   .fd-hunk .fd-text { color: var(--info); }
   .fd-note { padding: 4px 10px; color: var(--faint); }
-  .fd-empty { margin: 0; padding: 12px; color: var(--faint); font: 12px var(--mono); }
-  .fd-warning { margin: 0; padding: 6px 10px; color: var(--warn); font: 12px var(--mono); }
+  .fd-empty { margin: 0; padding: 12px; color: var(--faint); font: var(--type-hint) var(--sans); }
+  .fd-warning { margin: 0; padding: 6px 10px; color: var(--warn); font: var(--type-hint) var(--sans); }
 </style>

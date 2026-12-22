@@ -133,7 +133,7 @@ export class ClusterLinks {
   }
 
   #blocked(scope: string): string | null {
-    return cliToolMode(this.#settings(), 'kubectl', scope) === 'read-write' ? null : 'Set kubectl to read/write in this workspace’s Capabilities.';
+    return cliToolMode(this.#settings(), 'kubectl', scope) === 'read-write' ? null : 'Set kubectl to read/write in this workspace’s settings.';
   }
 
   async #access(scope: string, context?: string): Promise<string[]> {

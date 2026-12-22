@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../../ui/Loading.svelte';
 /** The change, read top to bottom: what the AI makes of it, what its author says, then every file. */
 import { desk } from '../../review/desk.svelte';
 import { VERDICTS } from '../../review/model';
@@ -6,7 +7,6 @@ import { commentRanges, fileTextQuote, selectionQuotes, type PickedLine } from '
 import Button from '../../ui/Button.svelte';
 import Icon from '../Icon.svelte';
 import Markdown from '../Markdown.svelte';
-import Spinner from '../Spinner.svelte';
 import FileView from './FileView.svelte';
 import FindingCard from './FindingCard.svelte';
 
@@ -147,10 +147,10 @@ function follow(): void {
     {#each desk.files as file (file.path)}<FileView {file} selection={ranges.get(file.path) ?? null} />{:else}<p class="rv-empty">This pull request changes no files.</p>{/each}
   {:else if desk.diffError}
     <div class="rv-empty"><p>Could not load the changes: {desk.diffError}</p><Button size="sm" onclick={() => { desk.diffError = null; void desk.loadDiff(); }}>Try again</Button></div>
-  {:else}<p class="rv-empty"><Spinner size={13} /> Loading the changes…</p>{/if}
+  {:else}<Loading what="the changes" />{/if}
 </div>
 {#if quoteAt}
-  <Button class="rv-quote-selection" size="sm" icon="quote" style={`left:${quoteAt.x}px; top:${quoteAt.y}px`}
+  <Button class="rv-quote-selection" size="sm" action="quote" style={`left:${quoteAt.x}px; top:${quoteAt.y}px`}
     title="Quote the selected text in the review's chat"
     onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quoteSelection}>Quote selection</Button>
 {/if}

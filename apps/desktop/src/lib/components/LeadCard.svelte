@@ -268,7 +268,7 @@ const activate = (item: SessionSummary) => {
   /* Unread: the same loud accent fill, wide bar and bright bold name as an unread session row in the rail. */
   .os-lead-card.ws-lead.unread:not(.selected) { box-shadow: inset 5px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); animation: os-lead-unread-in 1.6s ease-out 1; }
   .os-lead-card.ws-lead.unread :global(.ws-lead-name) { color: var(--text-unread); font-weight: 700; opacity: 1; }
-  .os-lead-new { flex: none; padding: 0 5px; background: var(--accent); color: var(--on-primary); font-family: var(--mono); font-size: .7em; font-weight: 700; line-height: 1.6; text-transform: uppercase; letter-spacing: .06em; }
+  .os-lead-new { flex: none; padding: 0 5px; background: var(--accent); color: var(--on-primary); font-family: var(--sans); font-size: .7em; font-weight: 700; line-height: 1.6; }
   @keyframes os-lead-unread-in {
     0% { background: color-mix(in srgb, var(--accent) 60%, transparent); }
     100% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -320,7 +320,7 @@ const activate = (item: SessionSummary) => {
   .ws-launched-row > .ws-launched-tick { position: absolute; left: calc(var(--slot, 8px) + 3px); top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; width: 12px; pointer-events: none; }
   .ws-launched.lead-workspace-master .ws-launched-row > .ws-launched-pick { left: calc(var(--slot, 8px) + 3px); top: 0; bottom: 0; height: auto; }
   /* In the rail a launched stage is a boxless caps name in the stage's own ink, the official OpenSpec stages bolder. */
-  .ws-launched-row .ws-launched-stage { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--stage, var(--stage-custom)); font-family: var(--sans); font-size: .78em; font-weight: 600; letter-spacing: .02em; line-height: 1.2; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-launched-row .ws-launched-stage { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--stage, var(--stage-custom)); font-family: var(--sans); font-size: .78em; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ws-launched-row .ws-launched-stage.hz-stage-official { font-weight: 800; }
   .ws-launched-age { flex: 0 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .92em; }
   .ws-launched-stage.superseded, .ws-launched-age.superseded { text-decoration: line-through; opacity: .55; }

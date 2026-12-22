@@ -1,4 +1,5 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
 import Segmented from '../ui/Segmented.svelte';
 import type { DeltaChange, DeltaKind, DeltaSpec } from '@howlness/protocol';
 import { api } from '../api';
@@ -80,7 +81,7 @@ function shown(item: DeltaChange, rows: DiffRow[]): ShownRow[] {
       </div>
     </header>
     {#if !data.parsed}
-      <p class="ws-faint small">No ADDED, MODIFIED, REMOVED or RENAMED Requirements sections found in this file. Use Edit to read it as written.</p>
+      <EmptyState line>No ADDED, MODIFIED, REMOVED or RENAMED Requirements sections found in this file. Use Edit to read it as written.</EmptyState>
     {/if}
     {#each data.changes as item, index (`${item.kind}|${item.name}|${index}`)}
       {@const rows = rowsOf(item)}

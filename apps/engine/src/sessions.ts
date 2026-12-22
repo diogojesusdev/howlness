@@ -1912,7 +1912,7 @@ export class SessionHost {
     // global pick only when its model belongs to this backend (the helper holds that rule).
     const ownDefaults = backendDefaults(settingsNow, backend);
     const wanted = input.model ?? ownDefaults.model ?? settingsNow.lastUsed?.[backend]?.model ?? preset.model ?? null;
-    // Never the model the user excluded (Settings > Setup > Agentic Backend), whichever way it arrived: a pick, the Settings
+    // Never the model the user excluded (Settings > Models), whichever way it arrived: a pick, the Settings
     // default, the one last used on this backend or a stage's own. Coercing to the first allowed model keeps the work
     // moving where a hard error would only block it, and the log says what was dropped.
     const offered = await this.#catalogueOf(backend);
@@ -1935,10 +1935,10 @@ export class SessionHost {
       throw fail(
         backend === 'copilot'
           ? (narrowed
-            ? 'None of the models allowed for Copilot is installed. Check the Agentic Backend tab in Settings.'
+            ? 'None of the models allowed for Copilot is installed. Check Settings → Models.'
             : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
           : (narrowed
-            ? `None of the models allowed for ${name} is in the catalogue. Check the Agentic Backend tab in Settings.`
+            ? `None of the models allowed for ${name} is in the catalogue. Check Settings → Models.`
             : `No model is available. Add ${backend === 'openrouter' ? 'an OpenRouter' : 'a DeepSeek'} key in Settings.`),
         409,
       );
@@ -2872,10 +2872,10 @@ export class SessionHost {
       throw fail(
         backend === 'copilot'
           ? (narrowed
-            ? 'None of the models allowed for Copilot is installed. Check the Agentic Backend tab in Settings.'
+            ? 'None of the models allowed for Copilot is installed. Check Settings → Models.'
             : 'No Copilot model is available. Check the Copilot CLI sign-in in Settings.')
           : (narrowed
-            ? `None of the models allowed for ${name} is in the catalogue. Check the Agentic Backend tab in Settings.`
+            ? `None of the models allowed for ${name} is in the catalogue. Check Settings → Models.`
             : `No model is available. Add ${backend === 'openrouter' ? 'an OpenRouter' : 'a DeepSeek'} key in Settings.`),
         409,
       );
@@ -3738,7 +3738,7 @@ export class SessionHost {
       const offMcp = scopeCopilotOff('mcp', record.scopeId);
       if (offSkills.length || offMcp.length) {
         // The CLI's switches are app-wide: what this workspace turned off is named here (skills) and refused (MCP tools).
-        sections.push(['The user switched these off in this workspace (Workspace settings → Capabilities):',
+        sections.push(['The user switched these off in this workspace (Workspace settings):',
           offSkills.length ? `- Skills: ${offSkills.join(', ')}. Do not load or follow them here, even if they are listed.` : '',
           offMcp.length ? `- MCP servers: ${offMcp.join(', ')}. Their tools are refused here; do not call them.` : '',
         ].filter(Boolean).join('\n'));
@@ -5335,7 +5335,7 @@ export class SessionHost {
 
   /** ACP asks before every gated tool call: our policy decides, the card asks the user. */
   /**
-   * A Copilot CLI MCP server this workspace switched off (Workspace settings → Capabilities). The CLI's own switch is
+   * A Copilot CLI MCP server this workspace switched off (Workspace settings). The CLI's own switch is
    * app-wide and one CLI process serves every workspace, so the server still runs; its tools are refused here instead.
    */
   async #scopeMcpDenial(record: SessionRecord, tool: string): Promise<string | null> {
@@ -5345,7 +5345,7 @@ export class SessionHost {
     const listed = await listCopilotCli(this.#copilot, record.cwd).catch(() => null);
     const server = mcpServerOfTool(tool, listed?.mcp.length ? listed.mcp.map((row) => row.name) : off);
     if (!server || !off.some((name) => name.toLowerCase() === server.toLowerCase())) return null;
-    return `The ${server} MCP server is switched off in this workspace (Workspace settings → Capabilities): its tools are refused here. `
+    return `The ${server} MCP server is switched off in this workspace (Workspace settings): its tools are refused here. `
       + `Do not retry it; tell the user if the task needs it, and link them to the switch: [${server} in this workspace](${settingsHref('workspace', 'mcp', server)}).`;
   }
 
@@ -7133,7 +7133,7 @@ export class SessionHost {
         out.model = model;
       }
       if (!allowsModel(this.#settings.get(), backend, out.model)) {
-        throw new Error(`"${out.model}" is not one of the models allowed for ${BACKEND_NAMES[backend]} (Settings > Setup > Agentic Backend); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
+        throw new Error(`"${out.model}" is not one of the models allowed for ${BACKEND_NAMES[backend]} (Settings > Models); allowed: ${this.#modelRefs(backend).join(', ') || 'none'}`);
       }
     }
     const effort = input.effort?.trim();

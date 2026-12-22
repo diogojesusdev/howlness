@@ -36,7 +36,7 @@ function runLabel(item: ReviewRun): string {
   {#if runs.length > 1}
     <div class="rv-run">
       <Select options={runs.map((item) => ({ value: item.id, label: runLabel(item) }))} value={run?.id ?? ''} ariaLabel="AI review" onchange={(id) => { desk.local.runId = id; desk.current = null; }} />
-      {#if run && run.state !== 'running' && run.state !== 'queued'}<IconButton bare size="sm" icon="trash" label="Delete this AI review and its findings" busy={!!desk.busy[`run:${run.id}`]} onclick={() => void desk.runAction(run, 'discard')} />{/if}
+      {#if run && run.state !== 'running' && run.state !== 'queued'}<IconButton bare size="sm" action="delete" label="Delete this AI review and its findings" busy={!!desk.busy[`run:${run.id}`]} onclick={() => void desk.runAction(run, 'discard')} />{/if}
     </div>
   {/if}
   {#if !run}

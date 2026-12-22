@@ -3,7 +3,6 @@ import MenuItem from '../ui/MenuItem.svelte';
 import type { BulkInstallResult, CopilotImportKind } from '@howlness/protocol';
 import { api } from '../api';
 import { store } from '../store.svelte';
-import Icon from './Icon.svelte';
 
 let { kind, noun, onChanged }: { kind: CopilotImportKind; noun: string; onChanged?: () => void | Promise<void> } = $props();
 
@@ -34,7 +33,7 @@ async function run(): Promise<void> {
 </script>
 
 {#if res?.found && count > 0}
-  <MenuItem disabled={importing} title={`Copy all ${count} from ${res.home} into your library. Existing names are kept.`} onclick={run}>
-    <Icon name="download" size={13} />Import from Copilot ({count})
+  <MenuItem action="download" disabled={importing} title={`Copy all ${count} from ${res.home} into your library. Existing names are kept.`} onclick={run}>
+    Import from Copilot ({count})
   </MenuItem>
 {/if}

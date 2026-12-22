@@ -46,5 +46,5 @@ async function copy() {
   :global(.qa-modal) .ws-qa-list { max-height: none; overflow: visible; }
   /* Long answers get the whole width here, wrapped, not cut to one line as in the progress column. */
   :global(.qa-modal) .ws-qa-q, :global(.qa-modal) .ws-qa-answer { white-space: pre-wrap; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-  .ws-qa-list > li { padding: 8px 2px; font-size: 14px; }
+  .ws-qa-list > li { padding: 8px 2px; font-size: var(--type-control); }
 </style>

@@ -77,25 +77,25 @@ $effect(() => {
   .hl-refmenu {
     position: fixed; z-index: 80; width: min(370px, calc(100vw - 16px)); max-height: 320px; display: flex; flex-direction: column;
     background: var(--panel, #1c1814); border: 1px solid var(--border-strong); box-shadow: 0 10px 28px color-mix(in srgb, var(--black) 50%, transparent);
-    font: 12.5px/1.4 var(--chat); color: var(--text);
+    font: var(--type-hint)/1.4 var(--chat); color: var(--text);
   }
   .hl-refmenu.quiet { width: min(340px, calc(100vw - 16px)); }
-  .hl-refmenu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; color: var(--muted); border-bottom: 1px solid var(--border); font-size: 11.5px; }
+  .hl-refmenu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; color: var(--muted); border-bottom: 1px solid var(--border); font-size: var(--type-hint); }
   .hl-refmenu-x { display: inline-flex; border: 0; background: transparent; color: var(--muted); padding: 2px; cursor: pointer; }
   .hl-refmenu-x:hover { color: var(--text); }
   .hl-refmenu-list { overflow-y: auto; padding: 3px 0; }
-  .hl-refmenu-group { display: flex; align-items: center; gap: 5px; padding: 6px 8px 2px; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .hl-refmenu-group { display: flex; align-items: center; gap: 5px; padding: 6px 8px 2px; font-size: var(--type-micro); color: var(--muted); }
   .hl-refmenu-row { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 8px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
   .hl-refmenu-row :global(svg) { flex: none; color: var(--primary); }
   .hl-refmenu-row.on { background: color-mix(in srgb, var(--primary) 20%, transparent); }
   .hl-refmenu-label { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-refmenu-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; text-align: right; }
+  .hl-refmenu-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--type-hint); text-align: right; }
   .hl-refmenu-empty { padding: 8px; color: var(--muted); }
-  .hl-refmenu-foot { padding: 4px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; }
+  .hl-refmenu-foot { padding: 4px 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--type-hint); }
   .hl-refmenu-tip { opacity: 0.8; }
   .hl-refmenu-key {
     flex: none; display: inline-block; padding: 0 4px; border: 1px solid var(--border-strong); border-bottom-width: 2px;
-    font: 600 10px/1.4 var(--mono, monospace); color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent);
+    font: 600 var(--type-micro)/1.4 var(--mono, monospace); color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent);
   }
   .hl-refmenu-row .hl-refmenu-key { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 55%, transparent); }
 </style>

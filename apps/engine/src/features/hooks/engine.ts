@@ -110,7 +110,7 @@ export function hookDenyText(deny: NonNullable<HookResult['deny']>): string {
   const links = ids.map((id, index) => {
     const name = deny.hooks[deny.hooks.length - ids.length + index] ?? id;
     const ref = encodeURIComponent(id);
-    return `"${name}": [Capabilities → Agentic hooks](howlness:settings/app/hooks/${ref}) (everywhere) or [Workspace settings → Agentic hooks](howlness:settings/workspace/hooks/${ref}) (this workspace only)`;
+    return `"${name}": [Settings → Hooks](howlness:settings/app/hooks/${ref}) (everywhere) or [Workspace settings → Hooks](howlness:settings/workspace/hooks/${ref}) (this workspace only)`;
   });
   return `${deny.reason}\n(An agentic hook stopped this. If the user wants it done anyway, they can switch the hook off: ${links.join('; ')}.)`;
 }
@@ -854,7 +854,7 @@ function isInstant(hook: HookInfo): boolean {
   return mode === 'inline' || mode === 'self-check' || mode === 'self-check-wait';
 }
 
-/** On for this workspace: its override in Workspace settings → Capabilities, else its own switch. */
+/** On for this workspace: its override in Workspace settings, else its own switch. */
 export function hookOn(hook: HookInfo, scopeId: string | null | undefined): boolean {
   const override = scopeId ? scopeOverrideValue('hook', hook.origin ?? 'user', hook.id, scopeId) : undefined;
   if (override === 'on') return true;

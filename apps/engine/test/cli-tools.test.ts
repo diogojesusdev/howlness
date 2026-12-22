@@ -296,8 +296,8 @@ describe('modes', () => {
     const settings = { kubectl: { mode: 'disabled' as const } };
     expect(denial('kubectl get pods', settings)).toContain('disabled');
     // It names both places a session's mode can come from, because Configure is no longer the only one.
-    expect(denial('kubectl get pods', settings)).toContain('Capabilities → CLI tools');
-    expect(denial('kubectl get pods', settings)).toContain('Workspace settings → Capabilities');
+    expect(denial('kubectl get pods', settings)).toContain('Settings → CLI tools');
+    expect(denial('kubectl get pods', settings)).toContain('Workspace settings');
   });
 
   it('lets read-write through, for changes and secrets alike (the approval gate decides)', () => {

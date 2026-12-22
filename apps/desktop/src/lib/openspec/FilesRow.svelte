@@ -58,7 +58,7 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
       </Button>
       <span class="os-files-reviewed" class:done={reviewedCount === chips.length} class:changed={changedCount > 0}
         title={`${reviewedCount} of ${chips.length} files reviewed${changedCount ? `, ${changedCount} changed since you reviewed them` : ''}`}>
-        ✓ {reviewedCount}/{chips.length}{#if changedCount} · ↻ {changedCount}{/if}
+        <Icon name="check" size={11} /> {reviewedCount}/{chips.length}{#if changedCount} · <Icon name="circle-alert" size={11} /> {changedCount} changed{/if}
       </span>
     </div>
     {#if expanded}
@@ -68,7 +68,7 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
           <span class="os-file-chip" data-review={mark}>
             <button type="button" class="os-file-tick" aria-pressed={mark === 'reviewed'} title={reviewTitle[mark]}
               aria-label={`${chip.label} reviewed`}
-              onclick={() => reviewedFiles.toggle(scopeId, detail, chip.id)}>{mark === 'reviewed' ? '✓' : mark === 'changed' ? '↻' : ''}</button>
+              onclick={() => reviewedFiles.toggle(scopeId, detail, chip.id)}>{#if mark === 'reviewed'}<Icon name="check" size={11} />{:else if mark === 'changed'}<Icon name="circle-alert" size={11} />{/if}</button>
             <button type="button" class="ws-action-bubble ws-file-bubble" class:stale={chip.stale} title={chip.title} onclick={() => onOpen(chip.id)}>
               <Icon name={chip.dir ? 'chevron-right' : 'file-text'} size={11} /> {chip.label}{#if chip.stale}<span class="os-chip-note"> out of date</span>{/if}
             </button>
@@ -82,12 +82,12 @@ const changedCount = $derived([...marks.values()].filter((mark) => mark === 'cha
 <style>
   .os-files { padding-left: 0; }
   .os-files-head { display: flex; align-items: center; }
-  .os-files-reviewed { margin-left: 6px; font: 11px var(--mono); color: var(--faint); }
+  .os-files-reviewed { margin-left: 6px; font: var(--type-hint) var(--sans); color: var(--faint); }
   .os-files-reviewed.done { color: var(--ok); }
   .os-files-reviewed.changed { color: var(--warn); }
   .os-file-chip { display: inline-flex; align-items: stretch; }
   .os-file-chip .ws-file-bubble { border-top-left-radius: 0; border-bottom-left-radius: 0; }
-  .os-file-tick { width: 20px; padding: 0; display: inline-grid; place-items: center; font: 11px var(--mono); line-height: 1;
+  .os-file-tick { width: 20px; padding: 0; display: inline-grid; place-items: center; font: var(--type-hint) var(--sans); line-height: 1;
     background: transparent; color: var(--faint); border: 1px solid var(--border-strong); border-right: 0; cursor: pointer; }
   .os-file-tick:hover { color: var(--text); border-color: var(--primary); }
   .os-file-chip[data-review='reviewed'] .os-file-tick { color: var(--ok); border-color: var(--ok); background: rgba(120, 170, 100, 0.12); }

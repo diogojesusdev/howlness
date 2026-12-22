@@ -20,7 +20,7 @@ const lost = $derived(pending ? `${pending.messages} message${pending.messages =
         <p class="rw-note rw-faint">Files the agent already changed are not reverted.</p>
     {#snippet footer()}
       <Button onclick={() => store.cancelRewind()}>Keep the session as it is</Button>
-      <Button variant="danger" icon="undo" onclick={() => void store.confirmRewind()}>Rewind and send</Button>
+      <Button variant="danger" action="undo" onclick={() => void store.confirmRewind()}>Rewind and send</Button>
     {/snippet}
   </Dialog>
 {/if}

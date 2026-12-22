@@ -17,7 +17,7 @@ describe('the borderless workspace header bar', () => {
   it('makes the header buttons quiet so they keep their colours without an outline at rest', () => {
     const page = read('./components/ScopePage.svelte');
     expect(page).toMatch(/<Button size="sm" icon="plus" quiet class="hz-new-change"/);
-    expect(page).toMatch(/<Button size="sm" icon="rotate-cw" quiet busy=\{retrying\}/);
+    expect(page).toMatch(/<Button size="sm" action="refresh" quiet busy=\{retrying\}/);
     const run = read('./components/RunControl.svelte');
     expect(run).toMatch(/<Button size="sm" quiet class="hz-play"/);
     expect(run).toMatch(/<Button size="sm" quiet class=\{`hz-stop /);

@@ -1,4 +1,5 @@
 <script lang="ts">
+import HowItWorks from './HowItWorks.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
@@ -127,22 +128,16 @@ async function saveEdit(note: AgentMemory): Promise<void> {
 <div class="mem-page" bind:this={pageRoot}>
   <header class="mem-head">
     <div class="mem-intro">
-      <h2>Memory</h2>
-      <p class="ws-faint small">
-        What the agents remember of <strong>{scope?.label ?? 'this repo or folder'}</strong>. Every session is shown these notes when it starts, and
-        keeps them with <code>memory_save</code>, <code>memory_update</code>, <code>memory_delete</code> and <code>memory_list</code>.
-        It is a small cache: when it is full the oldest note of the lowest priority goes, and a note never pushes out one of a higher priority.
-        An agent cannot delete a note while a lower-priority note exists; you can delete any of them.
-      </p>
+      <h2>Memory: this workspace</h2>
     </div>
     <div class="mem-tools">
       {#if memory && memory.memories.length > 0}
-        <MemoryFind bind:query shown={found.length} total={sorted.length} root={pageRoot} label="Find in this memory" placeholder="Find a note" />
+        <MemoryFind bind:query shown={found.length} total={sorted.length} root={pageRoot} noun="notes" />
       {/if}
       {#if memory}
         <Chip tone={full ? 'warn' : ''} title={full ? 'Full: new notes replace the oldest low-priority ones' : 'Room left for more notes'}><Icon name="memory" size={11} />{memory.memories.length}/{memory.max}</Chip>
         {#if memory.memories.length > 0}
-          <Button variant="danger" quiet size="sm" icon="trash" disabled={busy} title="Delete every note of this memory" onclick={() => void clearAll()}>Delete all</Button>
+          <Button variant="danger" quiet size="sm" action="delete" disabled={busy} title="Delete every note of this memory" onclick={() => void clearAll()}>Delete all</Button>
         {/if}
         {#if memory.memories.length > 1}
           <label class="os-mem-sort small">Sort
@@ -154,6 +149,10 @@ async function saveEdit(note: AgentMemory): Promise<void> {
   </header>
 
   <div class="mem-body">
+    <HowItWorks id="memory">
+      Sessions of <strong>{scope?.label ?? 'this repo or folder'}</strong> are shown these notes when they start, and add, change and remove them as they work.
+      The list is small: when it is full, the oldest note of the lowest priority makes room for a new one. You can delete any note.
+    </HowItWorks>
     {#if error}<div class="os-banner err small" role="alert">{error}</div>{/if}
     {#if !memory}
       <Loading what="the memory" />
@@ -178,14 +177,14 @@ async function saveEdit(note: AgentMemory): Promise<void> {
                 <span title={note.id}>updated {fmtTime(note.updatedAt)}</span>
               </div>
             </div>
-            <IconButton icon="trash" label="Delete this memory" disabled={busy} onclick={() => void act(() => deleteMemory(scopeId, note.id))} />
+            <IconButton action="delete" label="Delete this memory" disabled={busy} onclick={() => void act(() => deleteMemory(scopeId, note.id))} />
           </li>
         {/each}
       </ul>
     {:else if sorted.length}
       <EmptyState line>No note matches “{query.trim()}”.</EmptyState>
     {:else}
-      <p class="ws-faint small">Nothing yet. A session saves notes as you work with it, or add one below.</p>
+      <EmptyState line>Nothing yet. A session saves notes as you work with it, or add one below.</EmptyState>
     {/if}
 
     {#if memory}
@@ -206,9 +205,9 @@ async function saveEdit(note: AgentMemory): Promise<void> {
   .mem-head { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-start; justify-content: space-between;
     padding: 12px 16px 10px; border-bottom: 1px solid var(--border); }
   .mem-intro { min-width: 0; max-width: 76ch; }
-  .mem-intro h2 { margin: 0 0 3px; font-size: 15px; font-weight: 700; }
+  .mem-intro h2 { margin: 0 0 3px; font-size: var(--type-section); font-weight: 700; }
   .mem-intro p { margin: 0; }
-  .mem-intro code { font: 11.5px var(--mono); color: var(--accent); }
+  .mem-intro code { font: var(--type-code) var(--mono); color: var(--accent); }
   .mem-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .mem-body { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; }
   .mem-list { gap: 8px; }

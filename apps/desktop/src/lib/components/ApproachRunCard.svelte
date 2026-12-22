@@ -68,7 +68,7 @@
     {#if elapsed > 0}<span class="arc-elapsed" class:live={running} data-tip={running ? 'Working for' : 'Took'}>{fmtDuration(elapsed)}</span>{/if}
     <span class="arc-grow"></span>
     {#if running}
-      <Button size="sm" icon="square" title="Stop this approach run and its sub-agents" busy={stopping} onclick={() => void stop()}>Stop</Button>
+      <Button size="sm" action="stop" title="Stop this approach run and its sub-agents" busy={stopping} onclick={() => void stop()}>Stop</Button>
     {/if}
   </div>
   {#if item.reason}<p class="arc-reason">{item.reason}</p>{/if}
@@ -237,7 +237,7 @@
   .arc-reason { margin: 0; color: var(--muted); }
   .arc-note { margin: 0; color: var(--muted); }
   .arc-error { margin: 0; color: var(--error); }
-  .arc-k { color: var(--muted); font-family: var(--mono); }
+  .arc-k { color: var(--muted); font-family: var(--sans); }
   .arc-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
   .arc-person { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; padding: 2px 0; color: var(--muted); }
   .arc-person.running { color: var(--text); }
@@ -258,24 +258,24 @@
   .arc-eval-dur { flex: none; color: var(--faint); font-family: var(--mono); }
   .arc-eval-out { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); }
   .arc-run-summary { margin: 0 0 0 16px; color: var(--muted); font-size: .95em; overflow-wrap: anywhere; }
-  .arc-kept { margin: 0 0 0 16px; color: var(--faint); font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
+  .arc-kept { margin: 0 0 0 16px; color: var(--faint); font-family: var(--sans); font-size: .88em; overflow-wrap: anywhere; }
   .arc-kept-k { color: var(--muted); }
-  .arc-base { color: var(--faint); font-family: var(--mono); }
+  .arc-base { color: var(--faint); font-family: var(--sans); }
   .arc-result { display: grid; gap: 4px; padding-top: 4px; border-top: 1px dashed var(--border); }
   .arc-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
   .arc-text { margin: 0; color: var(--text); }
   .arc-report { margin: 4px 0 0; color: var(--text); white-space: pre-wrap; }
   .arc-details { min-width: 0; }
-  .arc-details > summary { cursor: pointer; color: var(--muted); font-family: var(--mono); }
+  .arc-details > summary { cursor: pointer; color: var(--muted); font-family: var(--sans); }
   .arc-details > summary:hover { color: var(--text); }
   .arc-proposal { display: grid; gap: 2px; min-width: 0; }
   .arc-proposal-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
-  .arc-label { flex: none; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--accent); font-family: var(--mono); }
+  .arc-label { flex: none; padding: 0 5px; border: 1px solid var(--border-strong); color: var(--accent); font-family: var(--sans); }
   .arc-proposal-summary { min-width: 0; color: var(--text); }
   .arc-votes { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; color: var(--muted); }
   .arc-findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
   .arc-finding { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
-  .arc-aspect { color: var(--muted); font-family: var(--mono); }
+  .arc-aspect { color: var(--muted); font-family: var(--sans); }
   .arc-location { color: var(--accent); font-family: var(--mono); }
   .arc-problem { min-width: 0; color: var(--text); }
   .arc-fix { min-width: 0; color: var(--muted); }

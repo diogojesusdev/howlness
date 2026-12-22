@@ -117,7 +117,7 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
                   {#if item.outdated}<Chip>outdated</Chip>{/if}
                   {#if item.handledBy && !item.resolved}<Chip tone="ok">{HANDLED_LABELS[item.handledBy]}</Chip>{/if}
                   <span class="grow"></span>
-                  {#if item.url}<IconButton bare icon="github" label="Open this comment on GitHub" onclick={() => void openExternal(item.url!)} />{/if}
+                  {#if item.url}<IconButton bare action="open-github" label="Open this comment on GitHub" onclick={() => void openExternal(item.url!)} />{/if}
                 </div>
                 {#if isFolded}
                   <button type="button" class="pcm-peek" title="Show the whole comment" onclick={() => toggleFold(item.id)}>
@@ -161,30 +161,30 @@ const peek = (body: string) => body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\
 
 <style>
   :global(.pcm-body) { display: flex; flex-direction: column; }
-  .pcm-h { margin: 0 0 6px; font-size: 12.5px; display: flex; align-items: baseline; gap: 6px; }
+  .pcm-h { margin: 0 0 6px; font-size: var(--type-hint); display: flex; align-items: baseline; gap: 6px; }
   .pcm-sticky { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; padding: 6px 0; background: var(--bg); border-bottom: 1px solid var(--border); align-items: center; }
   .pcm-all, .pcm-pick, .pcm-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-  .pcm-count { font-size: 11.5px; color: var(--faint); }
+  .pcm-count { font-size: var(--type-hint); color: var(--faint); }
   .pcm-count.on { color: var(--primary); }
   .pcm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
-  .pcm-jump { background: none; border: 1px solid var(--border); padding: 1px 8px; font-size: 11.5px; color: inherit; cursor: pointer; }
+  .pcm-jump { background: none; border: 1px solid var(--border); padding: 1px 8px; font-size: var(--type-hint); color: inherit; cursor: pointer; }
   .pcm-jump:hover { border-color: var(--primary); }
   .pcm-picked { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, transparent); }
   .pcm-item { border: 1px solid var(--border); padding: 8px 10px; margin-bottom: 8px; }
   .pcm-item.dim { opacity: 0.75; }
-  .pcm-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; margin-bottom: 6px; }
+  .pcm-meta { display: flex; align-items: center; gap: 6px; font-size: var(--type-hint); margin-bottom: 6px; }
   .pcm-meta code { overflow-wrap: anywhere; }
-  .pcm-link { background: none; border: 0; color: var(--primary); cursor: pointer; font-size: 11.5px; }
-  .pcm-who { font-size: 11.5px; font-weight: 600; margin-bottom: 2px; }
-  .pcm-msg { font-size: 12.5px; }
+  .pcm-link { background: none; border: 0; color: var(--primary); cursor: pointer; font-size: var(--type-hint); }
+  .pcm-who { font-size: var(--type-hint); font-weight: 600; margin-bottom: 2px; }
+  .pcm-msg { font-size: var(--type-hint); }
   .pcm-reply { margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--border); }
   .pcm-link:disabled { opacity: 0.6; cursor: default; }
   .pcm-folded .pcm-meta { margin-bottom: 2px; }
   .pcm-peek {
     display: flex; align-items: baseline; gap: 6px; width: 100%; min-width: 0; padding: 0 0 0 2px;
-    border: 0; background: none; color: inherit; font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+    border: 0; background: none; color: inherit; font: inherit; font-size: var(--type-hint); text-align: left; cursor: pointer;
   }
-  .pcm-peek b { flex: none; font-size: 11.5px; }
+  .pcm-peek b { flex: none; font-size: var(--type-hint); }
   .pcm-peek-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .pcm-peek:hover .pcm-peek-text { color: var(--text); }
   .pcm-peek:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }

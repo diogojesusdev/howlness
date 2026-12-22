@@ -57,27 +57,25 @@ let { status = 'Starting the engine…', pane = false }: { status?: string; pane
     animation-direction: reverse;
   }
   .hl-loading-glyph {
-    font-size: 2.25rem;
+    font-size: var(--type-page);
     line-height: 1;
     color: var(--accent);
     animation: hl-loader-pulse 1.6s ease-in-out infinite;
   }
   .hl-loading-name {
-    font: 600 0.875rem var(--sans);
-    letter-spacing: 0.32em;
+    font: 600 var(--type-control) var(--sans);
     padding-left: 0.32em;
-    text-transform: uppercase;
     color: var(--text-bright);
   }
   .hl-loading-status {
-    font: 0.875rem var(--sans);
+    font: var(--type-control) var(--sans);
     color: var(--muted);
   }
   .hl-loading.pane { animation: hl-loader-in 0.2s ease-out 0.15s both; }
   .pane .hl-loading-mark { width: 56px; height: 56px; }
   .pane .hl-loading-ring.slow { inset: 7px; }
-  .pane .hl-loading-glyph { font-size: 1.25rem; }
-  .hl-loading.pane .hl-loading-status { margin-top: -4px; font-size: 0.75rem; }
+  .pane .hl-loading-glyph { font-size: var(--type-page); }
+  .hl-loading.pane .hl-loading-status { margin-top: -4px; font-size: var(--type-hint); }
   @keyframes hl-loader-in { from { opacity: 0; } }
   @keyframes hl-loader-spin { to { transform: rotate(360deg); } }
   @keyframes hl-loader-pulse {

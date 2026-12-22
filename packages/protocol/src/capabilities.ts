@@ -31,7 +31,7 @@ export type SettingsLevel = 'app' | 'workspace';
 
 /**
  * The link that takes the user to a setting: `howlness:settings/app/mcp/kubernetes` opens Configure on that tab with
- * the item searched for; `howlness:settings/workspace/mcp/kubernetes` opens this workspace's Capabilities the same way.
+ * the item searched for; `howlness:settings/workspace/mcp/kubernetes` opens this workspace's settings the same way.
  * The name is optional (the tab alone), and is escaped so a name with spaces or slashes still parses.
  */
 export function settingsHref(level: SettingsLevel, section: SettingsSection, name?: string): string {

@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import { confirmAction, confirmDiscard } from '../ui/confirm.svelte';
 import Button from '../ui/Button.svelte';
 import type { ArtifactContent, RepoArtifact } from '@howlness/protocol';
@@ -345,23 +346,23 @@ function openInTab(): void {
       {:else}
         {#if artifact.kind === 'html' && detail && !detail.binary}
           {#if !source}
-            <IconButton quiet icon="rotate-cw" label="Reload this HTML canvas" onclick={() => (frameReloadNonce += 1)} />
+            <IconButton quiet action="refresh" label="Reload this HTML canvas" onclick={() => (frameReloadNonce += 1)} />
           {/if}
           <IconButton quiet icon={source ? 'eye' : 'code'} label={source ? 'Show the canvas' : 'Show the HTML source'} pressed={source} active={source} onclick={() => (source = !source)} />
         {/if}
         {#if canEdit(detail) && detail?.artifact.id === artifact.id}
-          <IconButton quiet icon="pencil" label="Edit the text" onclick={startEditing} />
+          <IconButton quiet action="edit" label="Edit the text" onclick={startEditing} />
         {/if}
         <IconButton quiet icon="quote" label={selection ? 'Quote the selected text in the next message' : 'Quote this artifact in the next message (its text as it is when you send)'}
           onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote} />
         {#if isText}
           <IconButton quiet icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy the text'} disabled={!detail?.content} onclick={copy} />
         {/if}
-        <IconButton quiet icon="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
+        <IconButton quiet action="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename} label={`Download ${artifact.filename}`} />
         {#if compact}
           <IconButton quiet icon="maximize-2" label="Open in the repo's Artifacts tab" onclick={openInTab} />
         {/if}
-        <IconButton quiet icon="trash" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
+        <IconButton quiet action="delete" label="Delete this artifact" disabled={removing} onclick={remove} busy={removing} />
       {/if}
     </div>
   </div>
@@ -385,7 +386,7 @@ function openInTab(): void {
       {/if}
       <CodeEditor bind:value={draft} label={`Edit ${artifact.title}`} autofocus onsave={() => void save()} oncancel={cancelEditing} />
     {:else if loading}
-      <div class="av-note"><Spinner size={12} /> Opening…</div>
+      <Loading what="the artifact" />
     {:else if failed}
       <div class="av-note err" role="alert">{failed}</div>
     {:else if detail}
@@ -399,7 +400,7 @@ function openInTab(): void {
       {:else if detail.binary}
         <div class="av-note">
           <span class="grow">{artifact.filename} · {Math.max(1, Math.round(artifact.size / 1024))} KB. It cannot be shown here.</span>
-          <Button size="sm" icon="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename}>Download</Button>
+          <Button size="sm" action="download" href={store.artifactDownloadUrl(scopeId, artifact.id)} download={artifact.filename}>Download</Button>
         </div>
       {:else}
         {#if detail.truncated}<div class="av-note warn">It is large: only the start is shown.</div>{/if}
@@ -414,7 +415,7 @@ function openInTab(): void {
     {/if}
   </div>
   {#if quotePos && selection && !editing}
-    <Button class="av-quote-selection" icon="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
+    <Button class="av-quote-selection" action="quote" style={`left:${quotePos.x}px; top:${quotePos.y}px`}
       title="Quote only the selected text in the next message"
       onmousedown={(event: MouseEvent) => event.preventDefault()} onclick={quote}>Quote selection</Button>
   {/if}
@@ -425,10 +426,10 @@ function openInTab(): void {
   .av-head { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-bottom: 1px solid var(--border); }
   .av-ico { display: inline-flex; flex: none; padding-top: 2px; color: var(--primary); }
   .av-title { min-width: 0; flex: 1; display: grid; gap: 1px; }
-  .av-title h4 { margin: 0; font: 600 13px var(--sans); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .av-sub { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 10.5px var(--mono); color: var(--faint); }
+  .av-title h4 { margin: 0; font: 600 var(--type-control) var(--sans); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .av-sub { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-micro) var(--sans); color: var(--faint); }
   .av-badge { border: 1px solid var(--warn); color: var(--warn); padding: 0 4px; line-height: 14px; }
-  .av-summary { margin: 0; padding: 5px 10px; border-bottom: 1px solid var(--border); font: 12px/1.45 var(--sans); color: var(--muted); }
+  .av-summary { margin: 0; padding: 5px 10px; border-bottom: 1px solid var(--border); font: var(--type-hint)/1.45 var(--sans); color: var(--muted); }
   .av-actions { display: inline-flex; gap: 4px; flex: none; align-items: center; }
   .av-actions :global(a) { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: inherit; }
   .av-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
@@ -437,12 +438,12 @@ function openInTab(): void {
   .av-frame { flex: 1; width: 100%; min-height: 320px; border: 0; background: var(--white); }
   .av-img { display: block; max-width: 100%; height: auto; margin: 12px auto; object-fit: contain; }
   .av-dirty { color: var(--warn); }
-  .av-edit-state { font: 10.5px var(--mono); color: var(--faint); white-space: nowrap; }
+  .av-edit-state { font: var(--type-micro) var(--sans); color: var(--faint); white-space: nowrap; }
   .av-edit-state.warn { color: var(--warn); }
   .av-md { min-width: 0; }
-  .av-text { margin: 0; font: 12px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .av-text { margin: 0; font: var(--type-code)/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
   .av :global(.av-quote-selection) { position: fixed; z-index: 30; transform: translate(-50%, -100%); background: var(--surface); border-color: var(--primary); color: var(--primary); box-shadow: var(--shadow-pop); white-space: nowrap; }
-  .av-note { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); font: 12px/1.45 var(--sans); color: var(--muted); }
+  .av-note { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; padding: 6px 8px; border: 1px solid var(--border); font: var(--type-hint)/1.45 var(--sans); color: var(--muted); }
   .av-body.frame .av-note { margin: 8px; }
   .av-note .grow { flex: 1; }
   .av-note :global(a) { display: inline-flex; gap: 4px; align-items: center; text-decoration: none; color: inherit; }

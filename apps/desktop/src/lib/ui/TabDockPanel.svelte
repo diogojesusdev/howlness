@@ -152,10 +152,10 @@ function keydown(event: KeyboardEvent): void {
      full name is the tab’s tooltip). The tighter gaps keep all three names whole in the default 400px panel. */
   .tp-head > * { flex: none; }
   .tp-tabs { flex: 0 1 auto; display: flex; gap: 1px; min-width: 0; padding: 1px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--black) 18%, transparent); }
-  .tp-tabs :global(.os-tab) { flex: 0 1 auto; min-width: 0; gap: 3px; padding: 2px 4px; font-size: 11px; }
+  .tp-tabs :global(.os-tab) { flex: 0 1 auto; min-width: 0; gap: 3px; padding: 2px 4px; font-size: var(--type-hint); }
   .tp-tabs :global(.os-tab[aria-selected="true"]) { flex-shrink: 0; }
   .tp-tab-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tp-title { margin: 0; min-width: 0; font: 600 12.5px var(--sans); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tp-title { margin: 0; min-width: 0; font: 600 var(--type-hint) var(--sans); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tp-grow { flex: 1; }
   .tp-body { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
   .tp-pane { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: auto; }

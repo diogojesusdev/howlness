@@ -28,4 +28,5 @@ export { default as Segmented } from './Segmented.svelte';
 export { default as SearchField } from './SearchField.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
 export { default as Loading } from './Loading.svelte';
+export { default as ConfirmHost } from './ConfirmHost.svelte';
 export { confirmAction, confirmDiscard } from './confirm.svelte';

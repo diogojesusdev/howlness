@@ -94,17 +94,17 @@ const decisions = [
   /* An answered request is history, not a decision: one quiet line under the call, opened on demand. */
   .hl-approval-done-wrap { display: grid; gap: 2px; min-width: 0; }
   .hl-approval-done { display: inline-flex; align-items: center; gap: 5px; justify-self: start; max-width: 100%; padding: 1px 6px 1px 5px;
-    border: 1px solid var(--border); background: transparent; color: var(--muted); font: 10.5px var(--mono); line-height: 15px; cursor: pointer; }
+    border: 1px solid var(--border); background: transparent; color: var(--muted); font: var(--type-micro) var(--mono); line-height: 15px; cursor: pointer; }
   .hl-approval-done:hover { color: var(--text); border-color: var(--border-strong); }
   .hl-approval-done:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
   .hl-approval-done > :global(.hl-ico) { color: var(--ok); flex: none; }
   .hl-approval-done.denied > :global(.hl-ico) { color: var(--error); }
   .hl-approval-done.denied .hl-approval-done-answer { color: var(--error); }
   .hl-approval-done-answer { flex: none; }
-  .hl-approval-done-tool { flex: none; padding: 0 4px; border: 1px solid var(--border); color: var(--faint); text-transform: uppercase; font-size: 9.5px; letter-spacing: .04em; }
+  .hl-approval-done-tool { flex: none; padding: 0 4px; border: 1px solid var(--border); color: var(--faint); font-size: var(--type-micro); }
   .hl-approval-done-more { flex: none; color: var(--faint); }
-  .hl-approval-done-body { display: grid; gap: 3px; margin-left: 7px; padding: 2px 8px 3px; border-left: 2px solid var(--border); color: var(--muted); font-size: 11px; min-width: 0; }
+  .hl-approval-done-body { display: grid; gap: 3px; margin-left: 7px; padding: 2px 8px 3px; border-left: 2px solid var(--border); color: var(--muted); font-size: var(--type-hint); min-width: 0; }
   .hl-approval-done-line { overflow-wrap: anywhere; }
-  .hl-approval-done-cmd { max-height: 4.6em; overflow: auto; padding: 3px 6px; background: var(--surface-sunken); border: 1px solid var(--border); font: 10.5px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hl-approval-done-cmd { max-height: 4.6em; overflow: auto; padding: 3px 6px; background: var(--surface-sunken); border: 1px solid var(--border); font: var(--type-micro) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 

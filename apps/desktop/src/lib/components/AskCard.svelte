@@ -95,7 +95,6 @@ let dragOver = $state(false);
 let showQuestion = $state(false);
 let card = $state<HTMLElement | undefined>();
 /** The config pickers are folded away while a question is open: they are one click off, not a second card of controls. */
-let settingsOpen = $state(false);
 let fileInput = $state<HTMLInputElement | undefined>();
 let busy = $state<'answer' | 'decide' | 'dismiss' | null>(null);
 /** The choice being reworded inline, and the box it is typed in. */
@@ -341,7 +340,7 @@ async function dismiss() {
       <button type="button" class="hl-ask-tag hl-ask-disclosure" aria-expanded={showQuestion}
         onclick={() => (showQuestion = !showQuestion)}>
         {@render tagText()}
-        <span class="hl-ask-disclosure-label">{showQuestion ? 'Hide question' : 'Show question'}<span class="hl-ask-fold-icon"><Icon name={showQuestion ? 'chevron-down' : 'chevron-up'} size={14} /></span></span>
+        <span class="hl-ask-disclosure-label">{showQuestion ? 'Hide question' : 'Show question'}<span class="hl-ask-fold-icon"><Icon name={showQuestion ? 'chevron-down' : 'chevron-right'} size={14} /></span></span>
       </button>
     {:else}
       <div class="hl-ask-tag">{@render tagText()}</div>
@@ -355,7 +354,7 @@ async function dismiss() {
         <span class="hl-ask-fold-preview">{preview}</span>
         {#if hasAnswer}<span class="ws-faint">· draft kept</span>{/if}
       {/if}
-      <span class="hl-ask-fold-icon"><Icon name={collapsed ? 'chevron-up' : 'chevron-down'} size={14} /></span>
+      <span class="hl-ask-fold-icon"><Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={14} /></span>
     </button>
   {/if}
   {#if settled}
@@ -464,7 +463,6 @@ async function dismiss() {
     {/if}
     {#if draft.uploadNote}<div class="hl-ask-note">{draft.uploadNote}</div>{/if}
 
-    {#if settingsOpen}<div class="hl-ask-pickers"><Pickers compact answer /></div>{/if}
 
     <div class="hl-ask-row">
       <div class="hl-ask-editor ws-setup-input" class:is-busy={busy !== null}>
@@ -473,9 +471,9 @@ async function dismiss() {
       </div>
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
-      <IconButton quiet icon="paperclip" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
+      <IconButton quiet action="attach" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
       <SecretsButton disabled={busy !== null} />
-      <IconButton quiet icon="sliders" label={settingsOpen ? 'Hide the agent settings' : 'Agent settings: model, effort, mode…'} pressed={settingsOpen} onclick={() => (settingsOpen = !settingsOpen)} />
+      <Pickers answer />
     </div>
     {#if leak}
       {#key leak.value}
@@ -539,10 +537,9 @@ async function dismiss() {
   .hl-ask-choice-mark { color: var(--faint); }
   .hl-ask-choice.on .hl-ask-choice-mark { color: var(--warn); }
   .hl-ask-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-  .hl-ask-pickers { display: flex; min-width: 0; }
   .hl-ask.drag { border-color: var(--primary); }
-  .hl-ask-note { font: 11px var(--mono); color: var(--warn); }
-  .hl-ask-hint { font: 11px var(--mono); color: var(--muted); }
+  .hl-ask-note { font: var(--type-hint) var(--sans); color: var(--warn); }
+  .hl-ask-hint { font: var(--type-hint) var(--sans); color: var(--muted); }
   .hl-ask-results { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .hl-ask-results li { display: flex; flex-direction: column; gap: 2px; }
   .hl-ask-results-q { font-weight: 600; }

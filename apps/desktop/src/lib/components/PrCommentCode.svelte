@@ -68,7 +68,7 @@ async function toggleAround() {
 {/if}
 
 <style>
-  .pr-code { min-width: 0; max-height: 340px; overflow: auto; border: 1px solid var(--border); font-size: 11px; line-height: 1.5; }
+  .pr-code { min-width: 0; max-height: 340px; overflow: auto; border: 1px solid var(--border); font-size: var(--type-hint); line-height: 1.5; }
   .pr-line { display: flex; width: max-content; min-width: 100%; white-space: pre; }
   .pr-target { box-shadow: inset 2px 0 0 var(--primary); }
   .pr-ln { flex: none; width: 4ch; padding: 0 4px; text-align: right; color: var(--muted); user-select: none; }
@@ -76,5 +76,5 @@ async function toggleAround() {
   .pr-line.hl-diff-add .pr-sign { color: var(--ok); }
   .pr-line.hl-diff-del .pr-sign { color: color-mix(in srgb, var(--error) 65%, var(--text)); }
   .pr-text { padding: 0 6px; }
-  .pr-error { font-size: 11.5px; color: var(--error); }
+  .pr-error { font-size: var(--type-hint); color: var(--error); }
 </style>

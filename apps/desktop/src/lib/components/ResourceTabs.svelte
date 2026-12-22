@@ -34,7 +34,7 @@ let {
 
 <style>
   .rt { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border-strong); }
-  .rt :global(.subtab) { padding: 4px 9px; font-size: 12px; gap: 5px; border-bottom-width: 2px; }
-  .rt :global(.subtab-count) { font-size: 10.5px; min-width: 0; padding: 0 5px; }
+  .rt :global(.subtab) { padding: 4px 9px; font-size: var(--type-hint); gap: 5px; border-bottom-width: 2px; }
+  .rt :global(.subtab-count) { font-size: var(--type-micro); min-width: 0; padding: 0 5px; }
   .rt :global(.rt-none) { opacity: .4; }
 </style>

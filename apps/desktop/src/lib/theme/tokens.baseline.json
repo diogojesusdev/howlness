@@ -1,329 +1,117 @@
 {
-  "lib/components/AgenticHooks.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/ApprovalCard.svelte": {
-    "fontSize": 4
-  },
-  "lib/components/ArtifactList.svelte": {
-    "fontSize": 3
-  },
   "lib/components/ArtifactViewer.svelte": {
-    "fontSize": 6,
     "zIndex": 1
-  },
-  "lib/components/Artifacts.svelte": {
-    "colour": 1,
-    "fontSize": 16
-  },
-  "lib/components/AskCard.svelte": {
-    "fontSize": 2
   },
   "lib/components/BranchPicker.svelte": {
-    "fontSize": 4,
     "zIndex": 1
-  },
-  "lib/components/BulkUpload.svelte": {
-    "fontSize": 2
   },
   "lib/components/ChatView.svelte": {
     "colour": 2,
-    "fontSize": 19,
     "zIndex": 3
   },
-  "lib/components/ClearSessionDialog.svelte": {
-    "fontSize": 3
-  },
-  "lib/components/CliTools.svelte": {
-    "fontSize": 8
-  },
   "lib/components/CodeEditor.svelte": {
-    "colour": 1,
-    "fontSize": 1
-  },
-  "lib/components/Composer.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/ConfigurePage.svelte": {
-    "fontSize": 2
+    "colour": 1
   },
   "lib/components/ContactMark.svelte": {
     "colour": 4
   },
-  "lib/components/CopilotAppImport.svelte": {
-    "fontSize": 1
-  },
   "lib/components/DiagramViewer.svelte": {
     "colour": 1,
-    "fontSize": 3,
     "zIndex": 1
-  },
-  "lib/components/FileDiff.svelte": {
-    "fontSize": 3
   },
   "lib/components/FileFind.svelte": {
     "zIndex": 1
   },
-  "lib/components/FileSnippet.svelte": {
-    "fontSize": 2
-  },
   "lib/components/FindBar.svelte": {
     "zIndex": 1
   },
-  "lib/components/GroupBar.svelte": {
-    "fontSize": 1
-  },
-  "lib/components/HookEditor.svelte": {
-    "fontSize": 9
-  },
   "lib/components/HookRow.svelte": {
     "colour": 3,
-    "fontSize": 6
-  },
-  "lib/components/HookRunDialog.svelte": {
-    "fontSize": 7
+    "fontSize": 1
   },
   "lib/components/ImportReview.svelte": {
-    "colour": 1,
-    "fontSize": 1
-  },
-  "lib/components/LaunchedSessions.svelte": {
-    "fontSize": 1
+    "colour": 1
   },
   "lib/components/LeadCard.svelte": {
     "zIndex": 1
   },
-  "lib/components/Library.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/LiveStrip.svelte": {
-    "fontSize": 2
-  },
   "lib/components/Markdown.svelte": {
-    "fontSize": 3
-  },
-  "lib/components/McpServers.svelte": {
-    "fontSize": 4
-  },
-  "lib/components/Memory.svelte": {
-    "fontSize": 3
+    "fontSize": 1
   },
   "lib/components/MessageDetails.svelte": {
-    "fontSize": 2,
     "zIndex": 1
-  },
-  "lib/components/ModelSwitchDialog.svelte": {
-    "colour": 1,
-    "fontSize": 3
-  },
-  "lib/components/Notes.svelte": {
-    "fontSize": 2
   },
   "lib/components/OpenSpecTag.svelte": {
     "fontSize": 1
-  },
-  "lib/components/Pickers.svelte": {
-    "fontSize": 5
   },
   "lib/components/PlanPanel.svelte": {
     "colour": 1,
     "fontSize": 7
   },
-  "lib/components/PrCommentCode.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/PrComments.svelte": {
-    "fontSize": 10
-  },
   "lib/components/PromptChip.svelte": {
     "colour": 1,
-    "fontSize": 3,
     "zIndex": 1
-  },
-  "lib/components/PromptEditor.svelte": {
-    "fontSize": 1
   },
   "lib/components/RefHover.svelte": {
     "colour": 1,
-    "fontSize": 7,
     "zIndex": 1
   },
   "lib/components/RefMenu.svelte": {
     "colour": 1,
-    "fontSize": 6,
     "zIndex": 1
   },
-  "lib/components/RepoArtifacts.svelte": {
-    "fontSize": 3
-  },
-  "lib/components/ResourceFilter.svelte": {
-    "fontSize": 1
-  },
   "lib/components/ResourceItem.svelte": {
-    "colour": 1,
-    "fontSize": 4
-  },
-  "lib/components/ResourceTabs.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/RewindDialog.svelte": {
-    "fontSize": 1
-  },
-  "lib/components/RightPanel.svelte": {
-    "fontSize": 1
-  },
-  "lib/components/RunDialog.svelte": {
-    "fontSize": 5
-  },
-  "lib/components/ScmColumn.svelte": {
-    "fontSize": 1
-  },
-  "lib/components/ScopeCapabilities.svelte": {
-    "fontSize": 6
+    "colour": 1
   },
   "lib/components/ScopeRail.svelte": {
     "colour": 1,
-    "fontSize": 16,
+    "fontSize": 3,
     "zIndex": 5
   },
   "lib/components/SearchSelect.svelte": {
-    "fontSize": 7,
-    "zIndex": 1
-  },
-  "lib/components/SessionArtifacts.svelte": {
-    "fontSize": 7
-  },
-  "lib/components/SettingsPage.svelte": {
-    "fontSize": 5
-  },
-  "lib/components/StageDraftMarker.svelte": {
-    "fontSize": 4
-  },
-  "lib/components/TerminalPanel.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/Thinking.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/Toasts.svelte": {
-    "fontSize": 1,
     "zIndex": 1
   },
   "lib/components/ToolCard.svelte": {
-    "colour": 1,
-    "fontSize": 3
-  },
-  "lib/components/Tooltip.svelte": {
-    "fontSize": 1,
-    "zIndex": 1
-  },
-  "lib/components/UncommittedChanges.svelte": {
-    "fontSize": 7
-  },
-  "lib/components/UpdateBanner.svelte": {
-    "fontSize": 1
+    "colour": 1
   },
   "lib/components/UsageChip.svelte": {
-    "fontSize": 7,
-    "zIndex": 1
-  },
-  "lib/components/UserMemory.svelte": {
-    "fontSize": 2
-  },
-  "lib/components/rich/RichCode.svelte": {
-    "fontSize": 1
-  },
-  "lib/components/rich/RichStatus.svelte": {
-    "fontSize": 6
-  },
-  "lib/openspec/ChangeCredits.svelte": {
-    "fontSize": 4
-  },
-  "lib/openspec/ChangeRepos.svelte": {
-    "fontSize": 5
-  },
-  "lib/openspec/CheckResultReader.svelte": {
-    "colour": 1,
-    "fontSize": 3,
     "zIndex": 1
   },
   "lib/openspec/FilesRow.svelte": {
-    "colour": 1,
-    "fontSize": 2
+    "colour": 1
   },
   "lib/openspec/PrCommentsModal.svelte": {
-    "fontSize": 9,
     "zIndex": 1
-  },
-  "lib/openspec/QuestionLog.svelte": {
-    "fontSize": 1
-  },
-  "lib/openspec/RelatedPrs.svelte": {
-    "fontSize": 3
   },
   "lib/openspec/StageSettingsTable.svelte": {
-    "colour": 1,
-    "fontSize": 1
+    "colour": 1
   },
   "lib/openspec/StepMenu.svelte": {
-    "fontSize": 1,
     "zIndex": 1
   },
-  "lib/openspec/SuggestedPrompts.svelte": {
-    "fontSize": 2
-  },
   "lib/openspec/extras.css": {
-    "fontSize": 15,
     "zIndex": 1
   },
   "lib/openspec/openspec.css": {
-    "fontSize": 58,
     "zIndex": 1
-  },
-  "lib/openspec/parity-env.css": {
-    "fontSize": 16
-  },
-  "lib/openspec/parity.css": {
-    "fontSize": 9
   },
   "lib/theme/base.css": {
     "colour": 8,
-    "fontSize": 131,
     "zIndex": 6
   },
   "lib/theme/controls.css": {
     "colour": 4
   },
-  "lib/theme/header-sessions.css": {
-    "fontSize": 4
-  },
   "lib/theme/overrides.css": {
     "colour": 18,
-    "fontSize": 59,
-    "zIndex": 4
+    "zIndex": 1
   },
   "lib/theme/reviews.css": {
-    "fontSize": 20,
     "zIndex": 1
   },
   "lib/theme/workspace.css": {
-    "colour": 78,
-    "fontSize": 269,
-    "zIndex": 16
-  },
-  "lib/ui/CollapseToggle.svelte": {
-    "fontSize": 2
-  },
-  "lib/ui/LineList.svelte": {
-    "fontSize": 1
-  },
-  "lib/ui/LineRow.svelte": {
-    "fontSize": 3
-  },
-  "lib/ui/Popover.svelte": {
-    "zIndex": 1
-  },
-  "lib/ui/TabDockPanel.svelte": {
-    "fontSize": 2
+    "colour": 73,
+    "fontSize": 2,
+    "zIndex": 15
   }
 }

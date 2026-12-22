@@ -296,7 +296,7 @@ $effect(() => {
     border: 1px solid var(--border-strong);
     background: var(--surface-panel);
     color: var(--text);
-    font: 13.5px var(--sans);
+    font: var(--type-control) var(--sans);
     text-align: left;
     cursor: pointer;
     transition: border-color .14s, background .14s;
@@ -329,7 +329,7 @@ $effect(() => {
     border-bottom: 1px solid var(--border-strong);
     background: var(--surface-sunken);
     color: var(--text);
-    font: 13.5px var(--sans);
+    font: var(--type-control) var(--sans);
   }
   :global(.hl-select-search:focus) { outline: none; }
   :global(.hl-select-search::placeholder) { color: var(--faint); }
@@ -344,7 +344,7 @@ $effect(() => {
     border: 0;
     background: transparent;
     color: var(--text);
-    font: 13px var(--sans);
+    font: var(--type-control) var(--sans);
     text-align: left;
     cursor: pointer;
   }
@@ -353,25 +353,25 @@ $effect(() => {
   .hl-select-check { flex: none; width: 13px; display: inline-flex; align-items: center; color: var(--primary); }
   /* Names wrap (two lines at most) instead of truncating, so similar model names stay distinguishable. */
   .hl-select-option-label { flex: 1; min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.3; }
-  .hl-select-option-hint { flex: none; margin-left: auto; padding-left: 8px; text-align: right; white-space: nowrap; color: var(--faint); font: 10.5px var(--mono); }
+  .hl-select-option-hint { flex: none; margin-left: auto; padding-left: 8px; text-align: right; white-space: nowrap; color: var(--faint); font: var(--type-micro) var(--sans); }
   /* Long hint: label on the first line, wrapped muted hint on its own line below it. */
   .hl-select-option.stacked { flex-wrap: wrap; row-gap: 2px; }
   .hl-select-option.stacked .hl-select-option-hint {
     flex: 0 0 100%;
     box-sizing: border-box;
     padding-left: 21px;
-    font: 11.5px var(--sans);
+    font: var(--type-hint) var(--sans);
     line-height: 1.35;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .hl-select-empty { margin: 0; padding: 8px 9px; color: var(--muted); font-size: 12px; }
+  .hl-select-empty { margin: 0; padding: 8px 9px; color: var(--muted); font-size: var(--type-hint); }
   .hl-select-count {
     flex: none;
     padding: 3px 9px;
     border-top: 1px solid var(--border);
     color: var(--faint);
-    font: 10px var(--mono);
+    font: var(--type-micro) var(--mono);
     text-align: right;
   }
 </style>

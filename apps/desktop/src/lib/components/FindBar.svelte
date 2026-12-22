@@ -44,7 +44,7 @@ function onkeydown(event: KeyboardEvent) {
   </span>
   <IconButton icon="chevron-up" label="Previous match (Shift+Enter)" disabled={total === 0} onclick={() => onstep(-1)} />
   <IconButton icon="chevron-down" label="Next match (Enter)" disabled={total === 0} onclick={() => onstep(1)} />
-  <IconButton icon="x" label="Close find (Esc)" onclick={onclose} />
+  <IconButton action="close" label="Close find (Esc)" onclick={onclose} />
 </div>
 
 <style>

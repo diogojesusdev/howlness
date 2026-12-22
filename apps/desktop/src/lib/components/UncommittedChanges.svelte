@@ -1,4 +1,5 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
 import type { UncommittedFile } from '@howlness/protocol';
 import { api } from '../api';
@@ -8,7 +9,6 @@ import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
 import Icon from './Icon.svelte';
 import IconButton from '../ui/IconButton.svelte';
-import Spinner from './Spinner.svelte';
 
 /**
  * The uncommitted files of one checkout, each opening into its diff against HEAD. Lists refresh on their own
@@ -164,7 +164,7 @@ async function openInFiles(path: string) {
       {#if !folded}
         <button type="button" class="ucs-link" onclick={() => setAll(!anyOpen)}>{anyOpen ? 'Collapse all' : 'Expand all'}</button>
         <!-- Destructive and set apart from the fold link, quiet at rest: it asks before anything is lost. -->
-        <Button size="sm" quiet icon="undo" title="Throw away every uncommitted change of this checkout" busy={discarding} onclick={() => void discard(null)}>Discard all</Button>
+        <Button size="sm" quiet action="discard" title="Throw away every uncommitted change of this checkout" busy={discarding} onclick={() => void discard(null)}>Discard all</Button>
       {/if}
     </header>
     {#if !folded}
@@ -185,7 +185,7 @@ async function openInFiles(path: string) {
             </button>
             <IconButton icon="files" size="sm" label={file.status === 'D' ? 'This file is deleted' : 'Open this file in the Files tab'}
               disabled={file.status === 'D'} onclick={() => void openInFiles(file.path)} />
-            <IconButton icon="undo" size="sm" label={`Discard changes in ${file.path}`}
+            <IconButton action="discard" size="sm" label={`Discard changes in ${file.path}`}
               title="Throw away the uncommitted changes of this file" disabled={discarding} onclick={() => void discard(file)} />
             </div>
             {#if open[file.path]}
@@ -193,7 +193,7 @@ async function openInFiles(path: string) {
               {#if failed[file.path] && !loaded}
                 <p class="ucs-note ucs-err">{failed[file.path]}</p>
               {:else if !loaded}
-                <p class="ucs-note"><Spinner size={11} /> Reading the diff…</p>
+                <Loading what="the diff" />
               {:else if file.added === null || /^Binary files /m.test(loaded.patch)}
                 <p class="ucs-note">Binary file: no text diff to show.</p>
               {:else if !loaded.patch.trim()}
@@ -226,20 +226,20 @@ async function openInFiles(path: string) {
 <style>
   .ucs { border: 1px solid var(--border); background: var(--surface, transparent); min-width: 0; }
   .ucs-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
-  .ucs-title { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 0; text-align: left; }
+  .ucs-title { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; font-size: var(--type-hint); cursor: pointer; padding: 2px 0; text-align: left; }
   .ucs-count { color: var(--muted); }
   .ucs-plus { color: var(--ok); }
   .ucs-minus { color: color-mix(in srgb, var(--error) 65%, var(--text)); margin-left: 4px; }
   .ucs-faint { color: var(--faint); }
-  .ucs-link { background: none; border: 0; color: var(--muted); font: inherit; font-size: 11.5px; cursor: pointer; text-decoration: underline; padding: 0; }
+  .ucs-link { background: none; border: 0; color: var(--muted); font: inherit; font-size: var(--type-hint); cursor: pointer; text-decoration: underline; padding: 0; }
   .ucs-link:hover { color: var(--text); }
   .ucs-more { display: block; margin: 4px 8px; }
   .ucs-list { list-style: none; margin: 0; padding: 0; }
   .ucs-item + .ucs-item { border-top: 1px solid var(--border); }
   .ucs-line-head { display: flex; align-items: center; padding-right: 6px; }
-  .ucs-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; width: 100%; background: none; border: 0; color: var(--text); font: inherit; font-size: 12px; padding: 4px 8px; cursor: pointer; text-align: left; }
+  .ucs-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; width: 100%; background: none; border: 0; color: var(--text); font: inherit; font-size: var(--type-hint); padding: 4px 8px; cursor: pointer; text-align: left; }
   .ucs-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-  .ucs-mark { flex: none; width: 16px; text-align: center; font-size: 10.5px; font-weight: 600; border: 1px solid currentColor; line-height: 14px; }
+  .ucs-mark { flex: none; width: 16px; text-align: center; font-size: var(--type-micro); font-weight: 600; border: 1px solid currentColor; line-height: 14px; }
   .ucs-mark-M { color: var(--warn); }
   .ucs-mark-A { color: var(--ok); }
   .ucs-mark-D { color: color-mix(in srgb, var(--error) 65%, var(--text)); }
@@ -251,10 +251,10 @@ async function openInFiles(path: string) {
   .ucs-item[data-status='A'] .ucs-path { color: var(--ok); }
   .ucs-item[data-status='D'] .ucs-path { color: color-mix(in srgb, var(--error) 65%, var(--text)); text-decoration: line-through; }
   .ucs-item:is([data-status='M'], [data-status='A'], [data-status='D']) :is(.ucs-name, .ucs-dir) { color: inherit; }
-  .ucs-nums { flex: none; font-size: 11.5px; }
-  .ucs-note { margin: 0; padding: 6px 10px 8px 30px; color: var(--muted); font-size: 11.5px; }
+  .ucs-nums { flex: none; font-size: var(--type-hint); }
+  .ucs-note { margin: 0; padding: 6px 10px 8px 30px; color: var(--muted); font-size: var(--type-hint); }
   .ucs-err { color: var(--error); }
-  .ucs-diff { max-height: 420px; overflow: auto; font-size: 11px; border-top: 1px solid var(--border); }
+  .ucs-diff { max-height: 420px; overflow: auto; font-size: var(--type-hint); border-top: 1px solid var(--border); }
   .ucs-line { display: flex; width: max-content; min-width: 100%; padding: 0 6px 0 0; }
   .ucs-ln { flex: none; width: 4ch; padding: 0 4px; text-align: right; color: var(--faint); user-select: none; }
   .ucs-sign { flex: none; width: 2ch; text-align: center; color: var(--faint); user-select: none; }

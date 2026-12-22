@@ -60,8 +60,8 @@ const openCode = () => desk.act('open-code', () => api.post(`/api/reviews/${revi
       {:else if desk.pollError}<span class="rv-fact bad" data-tip={desk.pollError}>Could not read its state from GitHub</span>{/if}
       <span class="rv-head-tools">
         {#each jira as link (link.key)}<IconButton bare size="sm" icon="jira" label={link.label} onclick={() => void openExternal(link.url)} />{/each}
-        <IconButton bare size="sm" icon="open-vscode" label="Open the pull request in VS Code, in a separate copy" disabled={!!desk.busy['open-code']} onclick={openCode} />
-        <IconButton bare size="sm" icon="rotate-cw" label="Reload from GitHub" busy={reloading} onclick={() => void reload()} />
+        <IconButton bare size="sm" action="open-vscode" label="Open the pull request in VS Code, in a separate copy" disabled={!!desk.busy['open-code']} onclick={openCode} />
+        <IconButton bare size="sm" action="refresh" label="Reload from GitHub" busy={reloading} onclick={() => void reload()} />
       </span>
     </div>
   </div>

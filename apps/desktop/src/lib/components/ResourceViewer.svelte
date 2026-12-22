@@ -38,7 +38,7 @@ const noun = $derived(target?.kind === 'mcp' ? 'MCP server' : target?.kind === '
   <Dialog viewer title={`${noun}: ${target.name}`} label={`${noun} ${target.name}`} icon="file-text" bodyClass="res-body" data-testid="resource-viewer"
     onclose={closeResourceView} {@attach fromAction(fileFind, () => ({ key: target.name, content: '.res-body' }))}>
     {#snippet head()}
-      {#if loaded?.dir}<IconButton quiet icon="open-explorer" label="Show its folder in the file explorer" onclick={() => void openResourceFolder(target)} />{/if}
+      {#if loaded?.dir}<IconButton quiet action="open-explorer" label="Show its folder in the file explorer" onclick={() => void openResourceFolder(target)} />{/if}
     {/snippet}
         {#if failure}
           <p class="ws-faint small">{failure}</p>

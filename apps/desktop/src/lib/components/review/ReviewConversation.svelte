@@ -1,4 +1,5 @@
 <script lang="ts">
+import SearchField from '../../ui/SearchField.svelte';
 /** What people said on GitHub: comments on lines (a click shows them in the code), then on the pull request as a whole. */
 import type { ReviewThread } from '@howlness/protocol';
 import { fmtTime } from '../../format';
@@ -8,7 +9,6 @@ import { openExternal } from '../../shell';
 import { store } from '../../store.svelte';
 import Button from '../../ui/Button.svelte';
 import IconButton from '../../ui/IconButton.svelte';
-import Input from '../../ui/Input.svelte';
 import Icon from '../Icon.svelte';
 import Markdown from '../Markdown.svelte';
 import Spinner from '../Spinner.svelte';
@@ -27,7 +27,7 @@ const words2 = { addressed: 'Addressed', 'not-addressed': 'Not addressed' } as c
 </script>
 
 <div class="rv-list">
-  {#if (desk.threads?.length ?? 0) + general.length > 6 || filter}<div class="rv-run"><Input type="search" bind:value={filter} placeholder="Filter by person, file or text" aria-label="Filter comments" /></div>{/if}
+  {#if (desk.threads?.length ?? 0) + general.length > 6 || filter}<div class="rv-run"><SearchField bind:value={filter} noun="comments" /></div>{/if}
   {#if own.length}
     <h3 class="rv-label">Yours, not submitted</h3>
     {#each own as draft (draft.id)}
@@ -53,7 +53,7 @@ const words2 = { addressed: 'Addressed', 'not-addressed': 'Not addressed' } as c
   {#if general.length}
     <h3 class="rv-label">On the pull request</h3>
     {#each general as item, index (index)}
-      <div class="rv-said"><div class="rv-post-head"><strong>{desk.person(item.author)}</strong><span class="rv-quiet">{fmtTime(item.createdAt)}</span><span class="grow"></span>{#if item.url}<IconButton bare size="sm" icon="github" label="Open this comment on GitHub" onclick={() => openExternal(item.url)} />{/if}</div><Markdown text={item.body} github /></div>
+      <div class="rv-said"><div class="rv-post-head"><strong>{desk.person(item.author)}</strong><span class="rv-quiet">{fmtTime(item.createdAt)}</span><span class="grow"></span>{#if item.url}<IconButton bare size="sm" action="open-github" label="Open this comment on GitHub" onclick={() => openExternal(item.url)} />{/if}</div><Markdown text={item.body} github /></div>
     {/each}
   {/if}
   {#if submissions.length}

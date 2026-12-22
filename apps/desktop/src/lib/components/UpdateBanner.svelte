@@ -66,7 +66,7 @@
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     color: var(--text);
-    font-size: 13px;
+    font-size: var(--type-control);
   }
   .update-title { font-weight: 600; }
   .update-warning { color: var(--warn); }

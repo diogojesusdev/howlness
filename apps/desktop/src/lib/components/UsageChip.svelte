@@ -1,4 +1,6 @@
 <script lang="ts">
+import EmptyState from '../ui/EmptyState.svelte';
+import Loading from '../ui/Loading.svelte';
 /**
  * What the open session used besides its own tools, as one compact chip in the session header: an icon and the number
  * of skills, CLI tools and MCP servers together. Its popover lists each section that has something, with when and how
@@ -15,7 +17,6 @@ import Menu from '../ui/Menu.svelte';
 import { entryRows, skillRows, summaryUsageTotal } from '../usageRows';
 import { resourceOrigin, usageDestination, type UsageDestination, type UsageKind } from '../resourceOrigin';
 import Icon from './Icon.svelte';
-import Spinner from './Spinner.svelte';
 
 let { session }: { session: SessionSummary } = $props();
 
@@ -126,13 +127,13 @@ $effect(() => {
 {#if total > 0}
   <span class="ws-head-menu hl-usage-wrap" bind:this={wrap}>
     <Button quiet size="sm" title={`Skills, CLI tools and MCP servers this session used (${total})`} aria-expanded={open} onclick={toggle}>
-      <Icon name="sparkles" size={12} /><span class="hl-usage-count">{total}</span>
+      <Icon name="blocks" size={12} /><span class="hl-usage-count">{total}</span>
     </Button>
     {#if open}
       <div class="hl-usage-layer" role="presentation" tabindex="-1" bind:this={layer} use:floating={{ align: 'end', maxHeight: 420 }}>
       <Menu class="hl-usage-pop" role="dialog" aria-label="What this session used">
         {#if busy}
-          <div class="hl-usage-empty"><Spinner size={11} /> Loading…</div>
+          <Loading what="the usage" />
         {:else}
           {#if skills.length}
             <div class="hl-usage-head">Skills</div>
@@ -202,7 +203,7 @@ $effect(() => {
             {/each}
           {/if}
           {#if !skills.length && !clis.length && !mcps.length}
-            <div class="hl-usage-empty">Nothing recorded yet.</div>
+            <EmptyState line>Nothing recorded yet.</EmptyState>
           {/if}
         {/if}
       </Menu>
@@ -218,19 +219,19 @@ $effect(() => {
   .hl-usage-layer { position: fixed; z-index: 1000; min-width: 280px; max-width: min(460px, calc(100vw - 16px)); overflow-y: auto; }
   .hl-usage-layer:focus { outline: none; }
   .hl-usage-layer :global(.hl-usage-pop) { position: static; width: auto; min-width: 0; max-width: none; margin: 0; padding: 4px 0; }
-  .hl-usage-count { font: 11.5px var(--mono); }
-  .hl-usage-head { padding: 6px 10px 2px; color: var(--faint); font: 600 10px var(--mono); text-transform: uppercase; letter-spacing: .06em; }
-  .hl-usage-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box; padding: 4px 10px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; line-height: 1.25; text-align: left; }
+  .hl-usage-count { font: var(--type-code) var(--mono); }
+  .hl-usage-head { padding: 6px 10px 2px; color: var(--faint); font: 600 var(--type-micro) var(--sans); }
+  .hl-usage-row { display: flex; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box; padding: 4px 10px; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--type-hint); line-height: 1.25; text-align: left; }
   .hl-usage-link { cursor: pointer; transition: background .12s; }
   .hl-usage-link:hover { background: color-mix(in srgb, var(--text-bright) 8%, transparent); }
   .hl-usage-link:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   .hl-usage-main { display: grid; gap: 1px; min-width: 0; flex: 1; }
   .hl-usage-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-usage-origin { padding-left: 10px; color: var(--faint); font: .82em var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-usage-tag { flex: none; color: var(--muted); font: 10.5px var(--mono); }
+  .hl-usage-origin { padding-left: 10px; color: var(--faint); font: .82em var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-usage-tag { flex: none; color: var(--muted); font: var(--type-micro) var(--sans); }
   .hl-usage-outcome { color: var(--ok); }
   .hl-usage-outcome.bad, .hl-usage-row.refused .hl-usage-name { color: var(--error); }
-  .hl-usage-n { flex: none; color: var(--muted); font: 11px var(--mono); }
-  .hl-usage-time { flex: none; min-width: 52px; text-align: right; color: var(--faint); font: 11px var(--mono); }
-  .hl-usage-empty { display: flex; align-items: center; gap: 6px; padding: 6px 10px; color: var(--muted); font-size: 12px; }
+  .hl-usage-n { flex: none; color: var(--muted); font: var(--type-code) var(--mono); }
+  .hl-usage-time { flex: none; min-width: 52px; text-align: right; color: var(--faint); font: var(--type-code) var(--mono); }
+  .hl-usage-empty { display: flex; align-items: center; gap: 6px; padding: 6px 10px; color: var(--muted); font-size: var(--type-hint); }
 </style>

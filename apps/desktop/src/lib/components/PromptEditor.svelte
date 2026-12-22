@@ -639,6 +639,6 @@ $effect(() => {
   .hl-editor :global(.hl-pref-host) { display: inline; }
   .hl-editor :global(.hl-spot) {
     display: inline-block; padding: 0 6px; margin: 0 1px; border: 1px dashed var(--border-strong); border-radius: 4px;
-    color: var(--muted); font: 12px/1.45 var(--mono); user-select: none;
+    color: var(--muted); font: var(--type-code)/1.45 var(--mono); user-select: none;
   }
 </style>

@@ -261,10 +261,10 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
             {:else if runbook?.at}<span class="ws-faint small">written {new Date(runbook.at).toLocaleString()}</span>{/if}
             <span class="grow"></span>
             {#if !editing}
-              <Button size="sm" icon="pencil" onclick={() => edit(true)} disabled={!runbook} title="Edit the runbook before running">Edit</Button>
+              <Button size="sm" action="edit" onclick={() => edit(true)} disabled={!runbook} title="Edit the runbook before running">Edit</Button>
             {:else}
               <Button size="sm" onclick={() => void cancelEdit()} disabled={!!busy}>Cancel edit</Button>
-              <Button size="sm" icon="save" busy={busy === 'save'} disabled={!!busy || !dirty} onclick={() => void save()}>Save</Button>
+              <Button size="sm" action="save" busy={busy === 'save'} disabled={!!busy || !dirty} onclick={() => void save()}>Save</Button>
             {/if}
           </div>
           {#if runbook}
@@ -293,7 +293,7 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
     <span class="grow ws-faint small">{#if env?.manifest && env.services.length > 0 && !env.services.some((service) => service.status === 'running' || service.status === 'starting')}Every service is stopped.{/if}</span>
     <Button onclick={() => void close()}>Cancel</Button>
     {#if running}
-      <Button variant="danger" quiet icon="square" busy={busy === 'stop'} disabled={!!busy} onclick={() => void stopNow()}>Stop</Button>
+      <Button variant="danger" quiet action="stop" busy={busy === 'stop'} disabled={!!busy} onclick={() => void stopNow()}>Stop</Button>
     {:else}
       <Button variant="primary" icon="play" busy={busy === 'run'} disabled={!!busy || loading || !!loadError} onclick={() => void runNow()} title={env?.manifest ? 'Save the runbook and start the services env.json describes' : 'Start the agent session that works this project out'}>Run</Button>
     {/if}
@@ -308,20 +308,20 @@ const tone = (status: LocalEnvService['status']) => (status === 'running' ? 'ok'
   .rd-services { display: flex; flex-direction: column; gap: 4px; }
   .rd-svc-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .rd-svc-head .ws-row-label, .rd-runbook-head .ws-row-label, .rd-again > .ws-row-label { width: auto; white-space: nowrap; }
-  .rd-svc-head .ws-faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; }
+  .rd-svc-head .ws-faint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--type-hint); }
   .rd-svc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .rd-svc { padding: 5px 8px; border: 1px solid var(--border); }
   .rd-svc-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .rd-svc-name { font-weight: 600; }
-  .rd-svc-port { font: 600 12px var(--mono); color: var(--info); }
-  .rd-svc-url { font-size: 11.5px; color: var(--primary); text-decoration: none; }
+  .rd-svc-port { font: 600 var(--type-code) var(--mono); color: var(--info); }
+  .rd-svc-url { font-size: var(--type-hint); color: var(--primary); text-decoration: none; }
   .rd-svc-url:hover { text-decoration: underline; }
   .rd-svc-cmd { display: flex; align-items: baseline; gap: 7px; margin-top: 2px; min-width: 0; }
-  .rd-svc-cmd code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+  .rd-svc-cmd code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-hint); color: var(--muted); }
   .rd-runbook { display: flex; flex-direction: column; gap: 5px; min-height: 0; }
   .rd-runbook-head { display: flex; align-items: center; gap: 8px; }
   .rd-runbook-view { max-height: min(52vh, 520px); overflow: auto; padding: 10px 12px; border: 1px solid var(--border); }
-  :global(.rd-runbook-edit) { font-family: var(--mono); font-size: 12px; }
+  :global(.rd-runbook-edit) { font-family: var(--mono); font-size: var(--type-hint); }
   .rd-again { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); }
   .rd-again-row { display: flex; align-items: center; gap: 8px; }
   .rd-again-row :global(input) { flex: 1; }

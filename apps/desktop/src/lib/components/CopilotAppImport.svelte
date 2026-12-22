@@ -133,5 +133,5 @@ async function run(): Promise<void> {
   .cai-folder strong { white-space: nowrap; }
   .cai-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .cai-count { white-space: nowrap; }
-  .cai-tag { font-size: 10.5px; color: var(--warn); border: 1px solid currentColor; padding: 0 4px; }
+  .cai-tag { font-size: var(--type-micro); color: var(--warn); border: 1px solid currentColor; padding: 0 4px; }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+import HowItWorks from './HowItWorks.svelte';
 import Loading from '../ui/Loading.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import SearchField from '../ui/SearchField.svelte';
@@ -191,13 +192,13 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <SearchField bind:value={query} noun="hooks" />
       <span class="grow"></span>
       {#if store.hooksDir}<IconButton quiet icon="open-explorer" label={`Show ${store.hooksDir} in the file explorer`} onclick={() => void store.openHooksFolder()} />{/if}
-      <IconButton quiet icon="rotate-cw" label="Refresh the hooks" onclick={() => void store.loadHooks()} />
+      <IconButton quiet action="refresh" label="Refresh the hooks" onclick={() => void store.loadHooks()} />
       <Button variant="primary" icon="plus" onclick={startCreation}>New hook</Button>
     {/snippet}
-    <p class="muted small hk-blurb">
+    <HowItWorks id="hooks">
       Prompts or commands that run at moments of a session and may allow, deny, rewrite, send back or act. A hook that
       fails or times out is skipped, never blocking the session. Kept as files in <code>{store.hooksDir || '~/.howlness/customize/agentic-hooks'}</code>.
-    </p>
+    </HowItWorks>
 
     <ResourceTabs tabs={[{ id: 'builtin', label: 'Howlness', count: shipped.length }, { id: 'user', label: 'Your library', count: yours.length }]}
       active={origin} label="Hook source" onpick={(id) => (origin = id as HookOrigin)} />
@@ -206,7 +207,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       <Loading what="your hooks" />
     {:else if origin === 'builtin'}
       <p class="muted small hk-origin">
-        Hooks are experimental and start <strong>off</strong>. Turn one on here or only for a workspace in Workspace settings → Capabilities.
+        Hooks are experimental and start <strong>off</strong>. Turn one on here or only for one workspace: pick the workspace at the top of Settings.
         Open one to read or change it: an edited hook is marked <strong>edited</strong>, and <strong>Revert to original</strong> brings back the shipped one.
       </p>
       {#if shippedGroups.length === 0 && shippedOpenSpec.length === 0}
@@ -285,7 +286,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
         onchange={(next) => void store.setHookEnabled(hook.id, next, hook.origin ?? 'user')} />
       {#if !builtin}
         <MenuButton label={`More for ${hook.name}`}>
-          <MenuItem danger onclick={() => void remove(hook)}><Icon name="trash" size={13} />Delete…</MenuItem>
+          <MenuItem action="delete" onclick={() => void remove(hook)}>Delete…</MenuItem>
         </MenuButton>
       {/if}
     {/snippet}
@@ -307,9 +308,9 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
   .hk-start-picks :global(.hl-select) { min-width: 150px; }
   .hk-group-head { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 4px; }
   .hk-group-head:first-of-type { margin-top: 4px; }
-  .hk-group-name { font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .hk-group-name { font-weight: 600; font-size: var(--type-hint); color: var(--muted); }
   .hk-section-head { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--info); }
-  .hk-section-name { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+  .hk-section-name { font-weight: 700; font-size: var(--type-control); }
   .hk-origin { margin: 6px 0 0; }
   .hk-page :global(.hk-mode) { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 45%, transparent); }
   .hk-page :global(.hk-tag) { color: var(--info); border-color: color-mix(in srgb, var(--info) 45%, transparent); }

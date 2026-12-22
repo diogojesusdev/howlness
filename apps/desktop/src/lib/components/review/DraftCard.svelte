@@ -28,8 +28,8 @@ const box = {
     {:else}
       <Markdown text={draft.body} github />
       <div class="rv-actions">
-        <Button size="sm" quiet icon="pencil" onclick={() => (text = draft.body)}>Edit</Button>
-        <Button size="sm" quiet icon="trash" busy={!!desk.busy[key]} onclick={() => void desk.removeDraft(draft)}>Remove</Button>
+        <Button size="sm" quiet action="edit" onclick={() => (text = draft.body)}>Edit</Button>
+        <Button size="sm" quiet action="remove" busy={!!desk.busy[key]} onclick={() => void desk.removeDraft(draft)}>Remove</Button>
       </div>
     {/if}
   </div>

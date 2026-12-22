@@ -17,7 +17,7 @@ const words = (n: number) => `${n} queued message${n === 1 ? '' : 's'}`;
 {/if}
 
 <style>
-  .hz-queued { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-size: .625rem; line-height: 14px; white-space: nowrap; }
+  .hz-queued { flex: none; display: inline-flex; align-items: center; gap: 2px; color: var(--muted); font-size: var(--type-micro); line-height: 14px; white-space: nowrap; }
   .hz-queued :global(.hl-ico) { opacity: .85; }
   .hz-queued-count { font-family: var(--mono); font-weight: 600; }
 </style>

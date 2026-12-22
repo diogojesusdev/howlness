@@ -159,6 +159,6 @@ function change(stage: string, field: 'presetId' | 'model' | 'thinking' | 'conte
 <style>
   .sst { display: grid; gap: 6px; min-width: 0; }
   .sst-row { display: grid; grid-template-columns: minmax(110px, 1.1fr) repeat(4, minmax(110px, 1fr)) 96px; gap: 8px; align-items: center; min-width: 0; }
-  .sst-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-faint, #888); }
+  .sst-head { font-size: var(--type-hint); color: var(--text-faint, #888); }
   .sst-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

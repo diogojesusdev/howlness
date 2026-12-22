@@ -1,5 +1,5 @@
 /**
- * The allowed-model editor's rules (Settings > Setup > Agentic Backend), kept out of the page so they can be tested: an empty list means every
+ * The allowed-model editor's rules (Settings > Models), kept out of the page so they can be tested: an empty list means every
  * model of the backend is allowed, and the ticks always say what they do. The engine enforces the list (`model-allow.ts`);
  * this is only what the editor stores.
  */

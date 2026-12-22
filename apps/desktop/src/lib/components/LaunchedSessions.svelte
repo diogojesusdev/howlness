@@ -81,7 +81,7 @@ $effect(() => {
           {:else}
             {#each plan.todos as todo (todo.id)}
               <li class={`hl-launched-todo ${todo.status}`}>
-                <span class="hl-launched-todo-mark" aria-hidden="true">{todo.status === 'completed' ? '✓' : todo.status === 'in_progress' ? '▸' : '○'}</span>
+                <span class="hl-launched-todo-mark" aria-hidden="true"><Icon name={todo.status === 'completed' ? 'circle-check' : todo.status === 'in_progress' ? 'circle-dot' : 'circle-dashed'} size={12} /></span>
                 <span class="hl-launched-todo-text">{todo.content}</span>
               </li>
             {/each}
@@ -98,7 +98,7 @@ $effect(() => {
   .hl-launched-fold:hover { color: var(--text); }
   .hl-launched-line > .hl-launched-row { flex: 1 1 auto; min-width: 0; }
   .hl-launched-todos { list-style: none; margin: 1px 0 3px 22px; padding: 0 0 0 8px; border-left: 1px solid var(--border); display: grid; gap: 1px; }
-  .hl-launched-todo { display: flex; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--muted); }
+  .hl-launched-todo { display: flex; gap: 6px; font-size: var(--type-hint); line-height: 16px; color: var(--muted); }
   .hl-launched-todo.in_progress { color: var(--accent); }
   .hl-launched-todo.completed { color: var(--faint); }
   .hl-launched-todo.completed .hl-launched-todo-text { text-decoration: line-through; }

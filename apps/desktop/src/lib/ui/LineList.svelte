@@ -27,6 +27,6 @@ let { label = '', ariaLabel = '', compact = false, class: extra = '', children, 
 <style>
   .ln { display: grid; gap: 2px; padding: 2px 0 0 7px; border-left: 2px solid var(--border-strong); }
   .ln.compact { padding: 0; border-left: 0; }
-  .ln-label { font: 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+  .ln-label { font: var(--type-micro) var(--sans); color: var(--faint); }
   .ln-list { display: grid; gap: 1px; }
 </style>
