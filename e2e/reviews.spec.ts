@@ -398,3 +398,32 @@ test('the agent selector lists names, and says what an agent does only on hover'
   await expect(page.getByRole('tooltip')).toContainText((await described.getAttribute('data-tip'))!.split('\n')[1]!.slice(0, 40));
   await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/agents.png` });
 });
+
+test('selecting code over several lines comments on all of them from the line number', async ({ page }) => {
+  fs.writeFileSync(headFile, OLD);
+  const number = 10000 + Date.now() % 10000;
+  const review = await api<{ id: string }>('POST', '/api/reviews', { url: `https://h.example/acme/widgets/pull/${number}` });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await openReview(page, review.id);
+  await expect(page.locator('[data-thread="950"]')).toBeVisible();
+  const file = page.locator('[data-file="src/a.ts"]');
+  const first = (await file.locator('.rv-line[data-line="1"] .rv-text').boundingBox())!;
+  const last = (await file.locator('.rv-line[data-line="2"] .rv-text').boundingBox())!;
+  await page.mouse.move(first.x + 2, first.y + first.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(last.x + 60, last.y + last.height / 2, { steps: 8 });
+  await page.mouse.up();
+
+  const button = file.getByRole('button', { name: 'Comment on lines 1–2', exact: true });
+  await expect(button).toBeVisible();
+  await button.hover();
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/range.png` });
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect(button).toBeVisible();
+  await page.screenshot({ path: `${process.env.SHOTS ?? test.info().outputDir}/range-narrow.png` });
+  await button.click();
+  await expect(file.getByText('Comment on lines 1–2')).toBeVisible();
+  await file.getByLabel('New comment').fill('About both lines');
+  await file.getByRole('button', { name: 'Add to review' }).click();
+  await expect.poll(() => api<unknown[]>('GET', `/api/reviews/${review.id}/drafts`)).toMatchObject([{ line: 2, startLine: 1 }]);
+});

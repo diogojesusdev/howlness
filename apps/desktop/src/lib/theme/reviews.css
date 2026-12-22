@@ -143,6 +143,9 @@ p.rv-empty { display: flex; justify-content: center; }
 .rv-num { padding: 0 6px 0 0; border: 0; text-align: right; color: var(--faint); background: color-mix(in srgb, var(--black) 18%, transparent); font: inherit; font-size: 11.5px; line-height: var(--rv-line); user-select: none; }
 .rv-num-add { position: relative; cursor: pointer; }
 .rv-num-add svg { position: absolute; left: 3px; top: calc((var(--rv-line) - 13px) / 2); }
+/* Over selected code the button names its lines, and grows leftwards over the old numbers to fit them. */
+.rv-num-range { position: absolute; right: 0; top: 0; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 3px; white-space: nowrap; color: var(--bg); background: var(--primary); font-weight: 700; }
+.rv-num-add .rv-num-range svg { position: static; }
 .rv-line:hover .rv-num-add { color: var(--bg); background: var(--primary); font-weight: 700; }
 .rv-sign { text-align: center; color: var(--faint); user-select: none; }
 .rv-text { white-space: pre; padding-right: 14px; color: var(--text); tab-size: 4; }

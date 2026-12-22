@@ -2,7 +2,7 @@
 /** The change, read top to bottom: what the AI makes of it, what its author says, then every file. */
 import { desk } from '../../review/desk.svelte';
 import { VERDICTS } from '../../review/model';
-import { fileTextQuote, selectionQuotes, type PickedLine } from '../../review/selectionQuote';
+import { commentRanges, fileTextQuote, selectionQuotes, type PickedLine } from '../../review/selectionQuote';
 import Button from '../../ui/Button.svelte';
 import Icon from '../Icon.svelte';
 import Markdown from '../Markdown.svelte';
@@ -23,6 +23,9 @@ const described = $derived(toggled[desk.review?.id ?? ''] ?? (!run && body.lengt
 
 /** Where "Quote selection" floats over text selected in the files; null when there is none. */
 let quoteAt = $state<{ x: number; y: number } | null>(null);
+
+/** The lines of each file that selected code covers: its line numbers offer a comment on all of them. */
+let ranges = $state.raw(new Map<string, [number, number]>());
 
 const fileOf = (node: Node): HTMLElement | null => {
   const element = node instanceof Element ? node : node.parentElement;
@@ -73,6 +76,7 @@ $effect(() => {
   if (!box) return;
   const update = () => {
     const range = selected(box);
+    ranges = range ? commentRanges(pickedLines(box, range)) : new Map();
     const rect = range?.getBoundingClientRect();
     const bounds = box.getBoundingClientRect();
     quoteAt = !rect || rect.bottom < bounds.top || rect.top > bounds.bottom ? null : {
@@ -140,7 +144,7 @@ function follow(): void {
     </div>
   {/if}
   {#if desk.files}
-    {#each desk.files as file (file.path)}<FileView {file} />{:else}<p class="rv-empty">This pull request changes no files.</p>{/each}
+    {#each desk.files as file (file.path)}<FileView {file} selection={ranges.get(file.path) ?? null} />{:else}<p class="rv-empty">This pull request changes no files.</p>{/each}
   {:else if desk.diffError}
     <div class="rv-empty"><p>Could not load the changes: {desk.diffError}</p><Button size="sm" onclick={() => { desk.diffError = null; void desk.loadDiff(); }}>Try again</Button></div>
   {:else}<p class="rv-empty"><Spinner size={13} /> Loading the changes…</p>{/if}

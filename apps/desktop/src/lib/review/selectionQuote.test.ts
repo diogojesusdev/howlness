@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileTextQuote, selectionQuotes, type PickedLine } from './selectionQuote';
+import { commentRanges, fileTextQuote, selectionQuotes, type PickedLine } from './selectionQuote';
 
 const line = (newLine: number | null, text: string, over: Partial<PickedLine> = {}): PickedLine => ({
   path: 'src/a.ts', kind: 'ctx', oldLine: newLine, newLine, text, ...over,
@@ -26,5 +26,17 @@ describe('selectionQuotes', () => {
     expect(selectionQuotes([line(1, 'a'), line(2, 'b', { path: 'src/b.ts' })])).toHaveLength(2);
     expect(selectionQuotes([line(1, 'x'.repeat(5000))])[0]).toHaveLength(4001);
     expect(fileTextQuote('src/a.ts', ' why? ')).toBe('src/a.ts\n\nwhy?');
+  });
+});
+
+describe('commentRanges', () => {
+  it('spans the new lines of a selection, without removed ones or an untouched end', () => {
+    const lines = [line(null, 'gone', { kind: 'del', oldLine: 4 }), line(5, 'a'), line(6, 'b'), line(7, '')];
+    expect(commentRanges(lines)).toEqual(new Map([['src/a.ts', [5, 6]]]));
+  });
+
+  it('offers nothing for one line or only removed lines', () => {
+    expect(commentRanges([line(5, 'a')]).size).toBe(0);
+    expect(commentRanges([line(null, 'x', { kind: 'del' }), line(null, 'y', { kind: 'del' })]).size).toBe(0);
   });
 });

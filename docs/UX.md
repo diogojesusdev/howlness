@@ -389,6 +389,8 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   name: it is the option's tip (`tip` on a `Select` option), still matched by the filter.
 - **A diff's line number shows that it takes a comment.** On the line under the pointer the number turns into a filled
   button with a comment-and-plus mark, and its tip says to click or drag over several lines.
+- **Selected code takes one comment on all its lines.** With text selected over several lines of a file, the button
+  shows the range (`117–120`), stays on the last of them without the pointer, and comments on the whole range.
 - **A quote takes the reader back to where it came from.** Clicking a quote chip (inline in a prompt, under a prompt, or
   in the composer's quotes row) scrolls the thread to the quoted message, centred, and flashes it; a file or artifact
   quote opens that tab instead. A chip whose source message id is stale or missing falls back to matching the quote's

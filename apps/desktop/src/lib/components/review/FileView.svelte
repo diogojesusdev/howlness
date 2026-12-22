@@ -19,7 +19,8 @@ import DraftCard from './DraftCard.svelte';
 import FindingCard from './FindingCard.svelte';
 import ThreadCard from './ThreadCard.svelte';
 
-let { file }: { file: DiffFile } = $props();
+/** `selection`: the lines of this file under the user's text selection, when they are more than one. */
+let { file, selection = null }: { file: DiffFile; selection?: LineRange | null } = $props();
 
 let near = $state(false);
 /** The lines the user unfolded around the hunks. */
@@ -88,10 +89,29 @@ function release(): void {
   const from = Math.min(anchor, hover ?? anchor);
   const to = Math.max(anchor, hover ?? anchor);
   anchor = null;
+  pick(from, to);
+}
+
+/** Opens the comment box on these lines. */
+function pick(from: number, to: number): void {
   const same = line && line.line === to && (line.startLine ?? line.line) === from;
   // Words already typed move to the newly picked lines; picking the same ones again closes an empty box.
   if (same && !line.body.trim()) desk.line = null;
   else desk.line = { path: file.path, line: to, startLine: from < to ? from : null, body: desk.line?.path === file.path ? desk.line.body : '' };
+}
+
+/** A press on a line number: inside selected code it comments on the selection, else it starts a drag. */
+function press(event: PointerEvent, number: number): void {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  if (selection && number >= selection[0] && number <= selection[1]) {
+    const [from, to] = selection;
+    window.getSelection()?.removeAllRanges();
+    if (!(line && line.line === to && line.startLine === from)) pick(from, to);
+    return;
+  }
+  anchor = number;
+  hover = number;
 }
 
 function askLines(): void {
@@ -151,6 +171,7 @@ const blob = $derived(desk.review ? githubBlobUrl(desk.review, desk.review.headS
             <div class="rv-gap"><span class="rv-quiet">{row.text}</span></div>
           {:else}
             {@const number = row.newLine}
+            {@const ranged = selection && number !== undefined && number === (over !== null && over >= selection[0] && over <= selection[1] ? over : selection[1]) ? selection : null}
             <!-- The line numbers are the handle of a comment: click one, or drag over several. -->
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class={`rv-line ${row.kind}`} data-line={number} class:marked={number !== undefined && marked.has(number)}
@@ -159,7 +180,7 @@ const blob = $derived(desk.review ? githubBlobUrl(desk.review, desk.review.headS
               onpointerleave={() => (over = null)}>
               <span class="rv-num">{row.oldLine ?? ''}</span>
               {#if number !== undefined}
-                <button type="button" class="rv-num rv-num-add" tabindex="-1" aria-label={`Comment on line ${number}`} data-tip="Add a comment: click, or drag over several lines" onpointerdown={(event) => { if (event.button === 0) { event.preventDefault(); anchor = number; hover = number; } }}>{#if over === number}<Icon name="message-square-plus" size={13} />{/if}{number}</button>
+                <button type="button" class="rv-num rv-num-add" class:ranged={!!ranged} tabindex="-1" aria-label={ranged ? `Comment on lines ${ranged[0]}–${ranged[1]}` : `Comment on line ${number}`} data-tip={ranged ? `Add a comment on lines ${ranged[0]}–${ranged[1]}` : 'Add a comment: click, or drag over several lines'} onpointerdown={(event) => press(event, number)}>{#if ranged}<span class="rv-num-range"><Icon name="message-square-plus" size={13} />{ranged[0]}–{ranged[1]}</span>{:else}{#if over === number}<Icon name="message-square-plus" size={13} />{/if}{number}{/if}</button>
               {:else}<span class="rv-num"></span>{/if}
               <span class="rv-sign">{row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}</span>
               <span class="rv-text">{@html html[index] ?? ''}</span>
