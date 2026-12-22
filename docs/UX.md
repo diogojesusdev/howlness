@@ -476,7 +476,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **A view shows its name.** Workspace tabs are icon and word. What does not fit or is rarely used is under More, and the open view always
   shows as a tab.
 - **A shortcut is in the list.** `?` shows every one; add yours to `lib/shortcuts.ts`.
-- **Feedback is offered only where it can work.** `Provide feedback…` in the top bar's ? menu shows only when `gh` is installed (`/api/hosts` `available.gh`). Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
+- **Feedback is offered only where it can work.** The top bar's `Provide feedback` button, between Settings and the ? menu so early users see it, shows only when `gh` is installed (`/api/hosts` `available.gh`). Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
 - **The app version carries its release notes.** `Release notes` in the top bar's ? menu names the version on every build and opens a modal with the GitHub release notes of the version shown, rendered as Markdown, with a link to the release on GitHub. A source checkout shows the latest published release's version instead of the placeholder version in its own package.json (falling back to it when GitHub cannot be read); a published payload shows its own version.
 
 ## 5. Big, honest click targets

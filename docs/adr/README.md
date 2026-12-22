@@ -68,8 +68,9 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0030](0030-sentence-case-and-one-type-scale.md) | Names and controls are sentence case in the reading face, on one type scale | Accepted | 2026-12-22 |
 | [0031](0031-one-settings-page-with-a-scope.md) | One Settings page; the scope at its top picks every workspace or this one | Accepted | 2026-12-22 |
 | [0032](0032-openspec-overview-opens-on-the-summary.md) | OpenSpec Overview opens on a summary; the change graph is one click away | Accepted | 2026-12-22 |
-| [0033](0033-top-bar-places-left-attention-right.md) | The top bar has places on the left and attention on the right; rare things wait in the ? menu | Accepted | 2026-12-22 |
+| [0033](0033-top-bar-places-left-attention-right.md) | The top bar has places on the left and attention on the right; rare things wait in the ? menu | Superseded by ADR-0035 | 2026-12-22 |
 | [0034](0034-all-changes-starts-steps-directly.md) | All changes starts next steps directly, one or several at once | Accepted | 2026-12-22 |
+| [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
 
 ### Distribution & release
 

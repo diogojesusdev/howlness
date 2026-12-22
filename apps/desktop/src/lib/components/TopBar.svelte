@@ -87,17 +87,17 @@ const copilotWarning = $derived(!copilot?.installed
       {/if}
       <Button quiet icon="search" onclick={() => (overlays.search = true)} title="Sessions, workspaces, settings and actions"><span class="hl-top-word">Search</span> <kbd class="hl-key">Ctrl K</kbd></Button>
       <NeedsYou />
+      <Button quiet icon="settings" class={store.tab === 'settings' ? 'on' : ''} onclick={() => (issues.length ? store.openSettingsTab('models') : (store.tab = 'settings'))} title={settingsTip} immediate>
+        <span class="hl-top-word">Settings</span>{#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
+      </Button>
+      {#if store.hosts?.available.gh}
+        <Button quiet icon="megaphone" onclick={() => feedback.show()} title="Opens an issue in howlness's GitHub repository"><span class="hl-top-word">Provide feedback</span></Button>
+      {/if}
       <MenuButton icon="circle-help" label="Help">
         <MenuItem onclick={() => (overlays.shortcuts = true)}><Icon name="keyboard" size={14} />Keyboard shortcuts<span class="grow"></span><kbd class="hl-key">?</kbd></MenuItem>
         <MenuItem onclick={() => help.showAll()} title="The short explanations you closed come back on their pages"><Icon name="info" size={14} />Show the introductions again</MenuItem>
         <MenuItem onclick={() => void releases.openNotes()}><Icon name="file-text" size={14} />Release notes{#if releases.version}<span class="grow"></span><span class="hl-version">v{releases.version}</span>{/if}</MenuItem>
-        {#if store.hosts?.available.gh}
-          <MenuItem onclick={() => feedback.show()} title="Opens an issue in howlness's GitHub repository"><Icon name="megaphone" size={14} />Provide feedback…</MenuItem>
-        {/if}
       </MenuButton>
-      <Button quiet icon="settings" class={store.tab === 'settings' ? 'on' : ''} onclick={() => (issues.length ? store.openSettingsTab('models') : (store.tab = 'settings'))} title={settingsTip} immediate>
-        <span class="hl-top-word">Settings</span>{#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
-      </Button>
     </div>
   </div>
 </header>
