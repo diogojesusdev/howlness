@@ -6,7 +6,7 @@ import Icon from './Icon.svelte';
 import type { BackendId } from '@howlness/protocol';
 import { settingsHealth, settingsHealthTip, worstSeverity } from '../settingsHealth';
 import { feedback } from '../feedback.svelte';
-import { overlays } from '../shortcuts.svelte';
+import { overlays } from '../overlays.svelte';
 import { help } from '../help.svelte';
 import MenuButton from '../ui/MenuButton.svelte';
 import MenuItem from '../ui/MenuItem.svelte';

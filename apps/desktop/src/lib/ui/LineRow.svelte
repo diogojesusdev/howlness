@@ -64,6 +64,6 @@ const on = $derived(pressed === true);
   .ln-row.on .ln-hint { flex: 1 1 100%; white-space: normal; }
   .ln-tag {
     flex: none; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--faint); font: var(--type-micro) var(--mono);
+    color: var(--faint); font: var(--type-micro) var(--sans);
   }
 </style>

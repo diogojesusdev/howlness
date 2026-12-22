@@ -39,6 +39,3 @@ export function globalAction(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'met
   if (event.key === '?' && !mod && !event.altKey && !at.typing && !at.shell) return { do: 'shortcuts' };
   return null;
 }
-
-/** Which of the app's own overlays is open. */
-export const overlays = $state({ search: false, shortcuts: false });

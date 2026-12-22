@@ -376,7 +376,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={key} placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" aria-label="OpenRouter API key" /></span>
           <Button variant="primary" class={` ${keyBusy ? 'is-busy' : ''}`} disabled={keyBusy || !key.trim()} onclick={saveKey}>
-            {#if keyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
+            {#if keyBusy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
             {keyBusy ? 'Saving…' : 'Save key'}
           </Button>
         </div>
@@ -404,7 +404,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
         <div class="hl-row" style="flex-wrap:nowrap">
           <span style="flex:1;min-width:0"><Input type="password" bind:value={deepseekKey} placeholder="sk-…" autocomplete="off" spellcheck="false" aria-label="DeepSeek API key" /></span>
           <Button variant="primary" class={` ${deepseekKeyBusy ? 'is-busy' : ''}`} disabled={deepseekKeyBusy || !deepseekKey.trim()} onclick={saveDeepseekKey}>
-            {#if deepseekKeyBusy}<Spinner size={13} />{:else}<Icon name="check" size={14} />{/if}
+            {#if deepseekKeyBusy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
             {deepseekKeyBusy ? 'Saving…' : 'Save key'}
           </Button>
         </div>
@@ -533,7 +533,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
 
     <section class="backend-sub" aria-label="Runbook generator">
       <div class="sub-head"><span class="sub-title"><Icon name="file-text" size={13} />Runbook generator</span></div>
-      <p class="ws-faint small">A workspace's Run and an OpenSpec change's "Regenerate with AI" use this model, effort and context size; the Local env and K8s env stages follow OpenSpec stages below. Each select starts on the Defaults for new sessions value above.</p>
+      <p class="ws-faint small">A workspace's Run and an OpenSpec change's "Regenerate with AI" use this model, effort and context size; the Local env and K8s env stages follow Settings → OpenSpec. Each select starts on the Defaults for new sessions value above.</p>
       <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div class="hl-field" style="min-width:280px">
           <span>Model</span>

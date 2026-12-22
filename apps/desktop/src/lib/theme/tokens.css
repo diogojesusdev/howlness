@@ -102,6 +102,7 @@
   --type-hint: calc(12px * var(--type-scale));     /* explanations, facts and labels beside something */
   --type-code: calc(12px * var(--type-scale));     /* code, paths, branches and commands, in --mono */
   --type-micro: calc(11px * var(--type-scale));    /* counters in a badge and the labels of a dense drawing, nothing to read */
+  --type-figure: 10px;                            /* step names inside a drawing laid out in px (the change graph): it cannot scale */
   /* Conversation text sizes: what the user types and reads back, and what the agent writes. */
   --chat-prompt-size: calc(15px * var(--type-scale));
   --chat-agent-size: calc(15.5px * var(--type-scale));

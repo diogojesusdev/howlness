@@ -606,7 +606,7 @@ const tipOf = nodeTip;
   .cg-lane-head :global(.os-repo-state) { flex: 0 0 auto; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cg-lane-head :global(.os-repo-head) { width: 100%; }
   .cg-related-name { color: var(--muted); font-weight: 400; }
-  .cg-track { position: absolute; box-sizing: border-box; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: var(--type-micro); line-height: 13px; text-align: left; white-space: normal; cursor: pointer; }
+  .cg-track { position: absolute; box-sizing: border-box; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: var(--faint); font: inherit; font-size: var(--type-figure); line-height: 13px; text-align: left; white-space: normal; cursor: pointer; }
   .cg-track:hover { color: var(--text); }
   /* The line between two linked branches is picked along its own straight segment: a transparent strip as long as the
      line, rotated with it; the lane heads, pills and step buttons sit above it, so their clicks always win. */
@@ -618,11 +618,11 @@ const tipOf = nodeTip;
   .cg-step.above { height: 43px; padding: 13px 0 0; }
   /* Update Specs is the trunk's slightly bigger step: a larger dot (in the SVG) and a larger, semibold label. */
   .cg-step.above.big { height: 49px; }
-  .cg-step.big .cg-label { font-size: var(--type-hint); font-weight: 600; line-height: 14px; }
+  .cg-step.big .cg-label { font-size: calc(var(--type-figure) + 1px); font-weight: 600; line-height: 14px; }
   /* The Link column's pill: Local | K8s side by side in one bordered box, each 44×18 inside its 1px border, its fill
      carrying its state (linked green, not linked muted, unknown/unreadable amber). */
   .cg-link-pill { position: absolute; box-sizing: border-box; display: flex; border: 1px solid var(--border-strong); border-radius: 5px; overflow: hidden; background: var(--surface); }
-  .cg-link-half { box-sizing: border-box; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; font: inherit; font-size: var(--type-micro); font-weight: 600; line-height: 1; cursor: grab; }
+  .cg-link-half { box-sizing: border-box; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; font: inherit; font-size: var(--type-figure); font-weight: 600; line-height: 1; cursor: grab; }
   .cg-link-half + .cg-link-half { border-left: 1px solid var(--border-strong); }
   .cg-link-half.done { background: var(--ok); color: var(--on-primary); }
   .cg-link-half.todo { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); }
@@ -641,7 +641,7 @@ const tipOf = nodeTip;
   .cg-link-half.dim:hover, .cg-link-half.dim:focus-visible { opacity: 1; }
   .cg-step:focus-visible { outline: 1px solid var(--primary); outline-offset: -1px; }
   /* A label may reach a little into its neighbours' room (their names are shorter) before it is cut. */
-  .cg-label { max-width: calc(100% + 8px); text-align: center; font-size: var(--type-micro); line-height: 12px; padding: 0 1px; }
+  .cg-label { max-width: calc(100% + 8px); text-align: center; font-size: var(--type-figure); line-height: 12px; padding: 0 1px; }
   /* The first and last dot of the trunk sit at the edges: their labels start (end) at the dot instead of centring. */
   .cg-step.start { align-items: flex-start; }
   .cg-step.end { align-items: flex-end; }
@@ -666,7 +666,7 @@ const tipOf = nodeTip;
   .cg-lane-detail { position: absolute; box-sizing: border-box; padding: 2px 2px 6px 10px; background: transparent; }
   /* The confirm popover of a link: a quiet box under the source dot, the pair's names, the optional hint and Start/Cancel. */
   .cg-link-pop { position: absolute; box-sizing: border-box; display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border-strong); border-left: 2px solid var(--primary); background: var(--surface-raised); box-shadow: var(--shadow-pop); }
-  .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: var(--type-micro); font-weight: 700; line-height: 11px; white-space: nowrap; }
+  .cg-badge { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); pointer-events: none; font-size: var(--type-figure); font-weight: 700; line-height: 11px; white-space: nowrap; }
   .cg-badge.warn { color: var(--warn); }
   .cg-badge.error { color: var(--error-bright); }
   .cg-badge.accent { color: var(--accent); }

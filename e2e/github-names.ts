@@ -26,7 +26,7 @@ export async function checkGitHubNames(page: Page, reviewId: string): Promise<vo
     thread.replies[0].authorName = 'Alice Example (alice@example.com)';
     await route.fulfill({ response, json: data });
   });
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR reviews/ }).click();
   await page.locator(`[data-review="${reviewId}"] .rv-row-main`).click();
   const facts = page.getByRole('group', { name: 'Pull request facts' });
   await expect(facts).toContainText('Alice');

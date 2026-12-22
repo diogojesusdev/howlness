@@ -414,24 +414,23 @@ async function install(overwrite = false): Promise<void> {
       {#each group.items as item (`${item.cli ? 'cli' : item.origin}:${item.id}`)}
         <ResourceItem name={item.name} desc={item.description || 'No description'} title={item.path ?? 'Embedded in howlness'} off={item.disabled} selected={editing?.id === item.id} onopen={() => open(item)}>
           {#snippet badges()}
-            {#if item.disabled}<span class="ri-badge warn">off</span>{/if}
             {#if isEdited(item)}<span class="ri-badge edited" title="Changed from its original. Open it to revert.">edited</span>{/if}
             {#if item.edit?.upstreamUpdated}<span class="ri-badge warn" title="The plugin updated this file; your edit was kept">plugin updated</span>{/if}
             {#if item.source && item.source !== dominantSource}<span class="ri-badge">{item.source}</span>{/if}
           {/snippet}
           {#snippet actions()}
             {#if loading === item.id}<Spinner size={12} />{/if}
-            {#if item.origin !== 'builtin' || item.optIn}
-              <Switch checked={!item.disabled} label={item.name} busy={working === item.id} title={item.disabled ? 'Off: sessions are not offered it' : 'On: sessions can use it'} onchange={() => toggleItem(item)} />
-            {:else}
-              <span class="ws-faint small" data-tip="Part of howlness: always on, cannot be removed"><Icon name="lock" size={11} /></span>
-            {/if}
             {#if !item.cli}
               <ResourceActions resource={{ kind: resourceKind, name: item.id, cwd }} folder={item.path !== null}>
                 {#if item.origin !== 'builtin' && !item.overridesBuiltin}
                   <MenuItem action="delete" disabled={working === item.id} onclick={() => removeItem(item)}>Delete…</MenuItem>
                 {/if}
               </ResourceActions>
+            {/if}
+            {#if item.origin !== 'builtin' || item.optIn}
+              <Switch checked={!item.disabled} label={item.name} busy={working === item.id} title={item.disabled ? 'Off: sessions are not offered it' : 'On: sessions can use it'} onchange={() => toggleItem(item)} />
+            {:else}
+              <span class="ws-faint small" data-tip="Part of howlness: always on, cannot be removed"><Icon name="lock" size={11} /></span>
             {/if}
           {/snippet}
         </ResourceItem>

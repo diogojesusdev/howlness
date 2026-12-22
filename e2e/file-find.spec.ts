@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { expandWorkspaceTabs } from './tabs';
 import { newSessionFromRail } from './rail-new';
 
 const token = process.env.E2E_TOKEN ?? 'e2e-token';
@@ -13,7 +12,6 @@ const count = (page: Page) => page.locator('.file-find .hl-find-count');
 const problems = new WeakMap<Page, string[]>();
 
 test.beforeEach(async ({ page }) => {
-  await expandWorkspaceTabs(page);
   const errors: string[] = [];
   problems.set(page, errors);
   page.on('pageerror', (error) => errors.push(error.message));
@@ -114,7 +112,6 @@ test('Files searches the open document, preserves edits, and resets for another 
   await expect(count(page)).toHaveText('1 of 2');
   await page.keyboard.press('Escape');
 
-  page.once('dialog', (dialog) => dialog.accept());
   await page.locator('[data-path="source.ts"] .hl-tree-row').click();
   const code = page.getByRole('textbox', { name: 'Edit source.ts', exact: true });
   await expect(code).toHaveValue('const first = "needle";\nconst second = "NEEDLE";\n');
@@ -273,7 +270,7 @@ test('notes search is local and does not save the document', async ({ page }) =>
     await route.fulfill({ json: { content: document, updatedAt: null } });
   });
   await mountViewer(page, '/src/lib/components/Notes.svelte', { scopeId: 'find-notes' });
-  const notes = page.locator('#find-fixture').getByRole('textbox', { name: 'My Notes', exact: true });
+  const notes = page.locator('#find-fixture').getByRole('textbox', { name: 'My notes', exact: true });
   await notes.click();
   const original = await notes.innerHTML();
   await page.keyboard.press('Control+f');

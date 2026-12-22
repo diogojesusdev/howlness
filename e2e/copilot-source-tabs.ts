@@ -35,10 +35,10 @@ export async function mockCopilotSources(page: Page): Promise<void> {
  * "Import from Copilot" (it reads those resources in place).
  */
 export async function checkCopilotSourceTabs(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
+  await openSettings(page, 'Skills');
   for (const [section, tablist, filter, empty, kind] of [
-    ['Skills', 'Skills source', 'Filter skills', 'No skill matches', 'skill'],
-    ['MCP servers', 'MCP server source', 'Filter MCP servers', 'No MCP server matches', 'server'],
+    ['Skills', 'Skills source', 'Search skills', 'No skill matches', 'skill'],
+    ['MCP servers', 'MCP server source', 'Search MCP servers', 'No MCP server matches', 'server'],
   ] as const) {
     await page.getByRole('tab', { name: new RegExp(`^${section}`) }).click();
     const tabs = page.getByRole('tablist', { name: tablist });
@@ -67,14 +67,14 @@ export async function checkCopilotSourceTabs(page: Page): Promise<void> {
     await filterBox.fill('');
 
     if (kind === 'skill') {
-      // Switched off from the group bar, the row offers Off (and Off is not on Howlness's own, which cannot be switched).
-      await page.getByRole('button', { name: 'Disable all', exact: true }).click();
+      // Switched off from the group bar, the row's switch says so (Howlness's own has none, which cannot be switched).
+      await page.getByRole('button', { name: 'Switch all off', exact: true }).click();
       await expect(plugin).toHaveAttribute('aria-selected', 'true');
-      await expect(page.getByRole('button', { name: 'Off', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
       await tabs.getByRole('tab', { name: 'Howlness 1', exact: true }).click();
       await expect(page.getByText('shipped-skill', { exact: true })).toBeVisible();
       await expect(page.getByText('plugin-skill', { exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Off', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('switch')).toHaveCount(0);
       await plugin.click();
     }
     await expect(page.getByRole('button', { name: /Import from Copilot/ })).toHaveCount(0);

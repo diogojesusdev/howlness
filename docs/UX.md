@@ -9,7 +9,7 @@ When you get a UI correction from the user that is not covered here, add it as a
 ## 1. Fit in before standing out
 
 - **The + on a workspace row offers what can start there.** On an OpenSpec workspace the rail row's `+` opens a menu
-  with "New session" and "New OpenSpec change"; the change runs the same flow as the header's "New change…" (with a
+  with "New session" and "New change"; the change runs the same flow as the header's "New change…" (with a
   Jira site set, the dialog picks the PBI first; without one the workspace's Workspace Master opens with the prompt to
   edit), on whichever workspace the `+` belongs to. On any other workspace the `+` starts a new session directly. The
   button says it opens a menu (`aria-haspopup`, `aria-expanded`); Esc or a click elsewhere closes it.
@@ -18,13 +18,16 @@ When you get a UI correction from the user that is not covered here, add it as a
   tab in the `SideDock`, not a new column; a new popup is a `Menu` or `Popover`; a new list row looks like the rail's
   rows. A second way of doing the same job is a bug, even if it looks good on its own.
 - **Same thing, same name, same icon, everywhere.** If Source control calls it the Code repo, so does OpenSpec. Reuse
-  the semantic icon from `lib/icons.ts` for the same action across screens. The app-wide page and the workspace tab
-  are both called Capabilities; distinguish them by context, not by a second name.
+  the semantic icon from `lib/icons.ts` for the same action across screens. What a button does comes from
+  `lib/actions.ts` (`action="delete"`), which brings its icon: ↻ is again, ↶ is back to how it was, the bin deletes for good,
+  ✕ only closes, clears or cancels, ✦ marks where AI writes. Look at `/kit.html` of your dev server before drawing a control.
 - **A fact about a pull request is shown wherever that pull request is.** A merge conflict (or a failing check, or a
   change request) is not only in the panel the user happened to open: the OpenSpec column's PR line, the Related PRs
   row and the Source control column each say it, with the same word ("Conflicts"). The most blocking one leads the next
   action: a conflict outranks a failing check, which can only be judged again once the merge is clean.
-- **Use the theme tokens** in `app.css` (`--text`, `--muted`, `--faint`, `--surface*`, `--border*`, `--radius*`,
+- **Words:** names, titles and buttons are sentence case in the reading face; only the wordmark is in capitals. The code font is
+  for code, paths, branches, commands, ids and aligned numbers. Sizes are the `--type-*` tokens, never px (ADR-0030).
+- **Use the theme tokens** in `lib/theme/tokens.css` (`--text`, `--muted`, `--faint`, `--surface*`, `--border*`, `--radius*`,
   `--ok`/`--warn`/`--error`/`--info`, `--accent`). No raw hex colours, no new shades.
 
 ## 2. Quiet at rest
@@ -39,6 +42,12 @@ the thing being read get emphasis.
   fill, and keyboard focus brings the box (and focus ring) back. The right-hand side panel is the same quiet chrome:
   its maximize, panel-collapse and OpenSpec Overview header icon buttons and the artifact reader's action row are
   borderless at rest and show the box only on hover or keyboard focus.
+- **On or off is a `Switch` at the right end of its row.** It says the state itself, so no "off" badge goes beside it. Picking several
+  items to act on together is a checkbox; one of a few options is a `Segmented`.
+- **One filled button per surface.** `primary` is the one thing this card, dialog or page head is for. Everything else is outlined, or
+  quiet in headers and rows. In a dialog Cancel comes first and the main action last, at the bottom right.
+- **Explain once, then step aside.** What a page is for is a `HowItWorks` note of two or three sentences the reader can close, not a
+  permanent paragraph. The ? menu brings the notes back.
 - **One emphasis at a time.** A row carries at most one coloured chip; header information (branch, cost, model) is a
   `quiet` `Chip`, plain muted text, not a badge.
 - **Still means idle, motion means working.** Animate only something that is live (a running session's mark, a
@@ -127,9 +136,12 @@ the thing being read get emphasis.
 - **The pinned question fits the pane at any zoom.** A waiting question above the composer never extends past the chat pane: when the pane is shorter than the card needs (high zoom, a short window), the composer area takes what is left under the session header, the card keeps readable minimums on its scrolling explanation and choices, and the card itself scrolls so the question, choices, answer box and actions all stay reachable. It never clips its bottom controls off the window.
 - **The composer's buttons share its picker row, and its readouts start at the top edge.** The verbose toggle and
   context meter sit to the right of the editor on its line, with only the composer's padding above them; below them
-  the prompt settings pickers start on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
+  the prompt settings button starts on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
   line on the right. No band is left between the toggles and the top border. In a narrow composer the meta moves back
   above the buttons and the editor takes the full width before anything is clipped or wrapped.
+- **The composer says what the next prompt will get.** One button reads `model · effort · permissions` at every width (and the mode when
+  it is not normal) and opens one panel with every setting and its value. A new prompt setting is a row there, not another button.
+  A preset in that panel never makes the agent freer than "Allow reads".
 - **The session history keeps a readable measure on a wide pane.** In the session view only — replies, thinking, the
   user's own prompt bubbles and the question block (in the thread, or pinned above the composer) — content is capped at
   about 76 characters (`--prose-measure`) and centred in the pane. Other markdown surfaces (Notes, OpenSpec files,
@@ -152,14 +164,15 @@ the thing being read get emphasis.
   (`--titlebar-h`), reserves the caption buttons' corner from `titlebar-area-*` so no control sits under them, and every
   tab, button, chip and link in it remains clickable (controls opt out of the drag region, the bar's background does
   not).
-- **Adapt to narrow, don't break.** Every surface must work in a narrow pane: hide optional values (picker labels,
+- **Adapt to narrow, don't break.** Every surface must work in a narrow pane: hide optional values (
   counts) before anything wraps or clips. Popovers and menus stay inside the window.
 - **Snug.** Cards size to their content; no empty gaps, no padding added to "balance" a layout. Only the part that can
   be long (an explanation, a diff) scrolls, never the whole card with its buttons.
 
 - **A workspace never opens on an endless spinner.** Opening a workspace (the app starting on the last one) opens the session the user last had open there; when that one is gone, the most relevant session on offer instead of nothing: one waiting on the user, else the workspace's Workspace Master, else the most recently updated session the user can call their own, and only when nothing else is left a session a Workspace Master launched (`restoreSession.ts`). A workspace with no session at all shows the empty-pane card ("No session yet", with where `+ New session` is) — the rail and header carry the way to start one, so the pane adds no button.
-- **OpenSpec workspaces open on OpenSpec Overview.** The side panel's first tab is OpenSpec Overview (the change
-  graph), left of OpenSpec progress; a tab the user explicitly picked stays selected for that workspace.
+- **OpenSpec workspaces open on OpenSpec Overview, on its Summary.** The side panel's first tab is OpenSpec Overview: Summary says
+  where the change is and what to do next, Graph draws every step of every repo (ADR-0032). The rules below about the drawing are
+  the Graph's. The view and a tab the user explicitly picked stay selected for that workspace.
 - **An OpenSpec workspace picks its change in the top bar, beside its branch.** A chip next to the branch picker
   shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
   marked `archived`. Picking an active change switches the view and, when its branch is not the checkout's current
@@ -247,7 +260,7 @@ the thing being read get emphasis.
 - **Both environments of a repo sit in its lane box, not behind a switch.** OpenSpec Overview shows a repo's Local env
   and K8s env rows at once (service dots and names, a runbook per environment); no environment switch hides one there.
   Starting or stopping a service asks in a small popover that names the service and shows the env.json command it runs:
-  the popover is the confirmation. The env-wide switch and Start all stay in the OpenSpec progress column, and adding a
+  the popover is the confirmation. The env-wide switch and Start all stay in the Summary, and adding a
   repo or folder sits under the graph, not in its Code header.
 - **A control that needs something not set up yet stays out.** A service's Start, Stop and Reload wait for its
   environment's runbook (it is what defines the services) and for any draft of that runbook in flight: until then the
@@ -413,10 +426,15 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   and an action that cannot run yet stays listed with the whole sentence saying why beside it. Keep a `⋯` menu for rare
   secondary actions or a place too narrow to hold them, never for a panel's main actions (or its only one), and never
   offer the same action both as a button and in the menu.
-- **Clicking a backend switches it at once.** In Agentic Backend, the radio saves immediately (the clicked button shows
+- **Undo beats a question, and one dialog asks the rest.** What can be undone (archiving a session) happens at once with Undo in its
+  toast. What cannot is asked with `confirmAction`: it names the thing, says what is lost and what stays, focuses Cancel and repeats
+  the verb on the red button. Never `window.confirm`.
+- **One Settings page, two scopes.** Settings has one list of sections; the switch at its top picks every workspace or the open one and
+  keeps the section (ADR-0031). A new setting goes in a section there, never on a page of its own.
+- **Clicking a backend switches it at once.** In Settings → Models, the choice saves immediately (the clicked button shows
   busy while saving) and its key field, model list, defaults and stage table follow that backend; there is no Apply.
 - **A settings tab that needs attention carries a warning/error mark; the Settings button carries the worst.** The
-  owning section tab and Setup sub-tab show the mark (missing Jira URL is a warning; missing/invalid GitHub CLI,
+  owning section shows the mark (missing Jira URL is a warning; missing/invalid GitHub CLI,
   unusable backend or no usable model is an error), and the TopBar Settings button shows the worst with every issue in
   its tooltip. Healthy Settings show nothing.
 - **OpenSpec configuration is one app-wide list in Settings → OpenSpec.** Stage prompts, skills, custom stages and
@@ -427,8 +445,14 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   comments…) are smaller than the tab's own icon, sit low right beside it and close together, never growing the
   tab's height or pushing its neighbours. The tab's description lists them all and each mark has its own tooltip.
 
-- **Feedback is offered only where it can work.** The TopBar's `Provide feedback` button (megaphone icon, quiet, left of Capabilities) shows only when `gh` is installed (`/api/hosts` `available.gh`). Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
-- **The app version carries its release notes.** A small `Release notes` text sits under the TopBar's version label on every build and opens a modal with the GitHub release notes of the version shown, rendered as Markdown, with a link to the release on GitHub. A source checkout shows the latest published release's version instead of the placeholder version in its own package.json (falling back to it when GitHub cannot be read); a published payload shows its own version.
+- **Places on the left, attention on the right.** The top bar has the pages on the left; on the right only what needs the user, Search,
+  help and Settings. Rare things wait in the ? menu or in Ctrl K (ADR-0033). Everything that waits for the user, in any workspace, is
+  in Needs you.
+- **A view shows its name.** Workspace tabs are icon and word. What does not fit or is rarely used is under More, and the open view always
+  shows as a tab.
+- **A shortcut is in the list.** `?` shows every one; add yours to `lib/shortcuts.ts`.
+- **Feedback is offered only where it can work.** `Provide feedback…` in the top bar's ? menu shows only when `gh` is installed (`/api/hosts` `available.gh`). Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
+- **The app version carries its release notes.** `Release notes` in the top bar's ? menu names the version on every build and opens a modal with the GitHub release notes of the version shown, rendered as Markdown, with a link to the release on GitHub. A source checkout shows the latest published release's version instead of the placeholder version in its own package.json (falling back to it when GitHub cannot be read); a published payload shows its own version.
 
 ## 5. Big, honest click targets
 
@@ -561,5 +585,6 @@ When unsure, open these and match them:
 | Reading code with remarks under its lines | `components/review/ReviewDiff.svelte`, `FileView.svelte` |
 | A one-line header with quiet info | The session chat header (`components/ChatView.svelte`) |
 | Controls on one row that adapt to width | `components/Composer.svelte` and `Pickers.svelte` |
-| A settings row with one control column | Capabilities (`components/ScopeCapabilities.svelte`) |
+| Any control, in every state | `/kit.html` of a dev server (`src/kit/Gallery.svelte`) |
+| A settings row with one control column | A workspace's Settings (`components/ScopeCapabilities.svelte`) |
 | A card waiting for the user | `components/AskCard.svelte`, `ApprovalCard.svelte` |

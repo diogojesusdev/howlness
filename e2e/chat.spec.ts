@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import type { ChatPayload, SessionPlan, TimelineItem } from '@howlness/protocol';
-import { expandWorkspaceTabs } from './tabs';
 import { newSessionFromRail } from './rail-new';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -15,7 +14,6 @@ function newSessionButton(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await expandWorkspaceTabs(page);
   // Point the SPA at the engine this run started, regardless of Vite env.
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
@@ -115,16 +113,15 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
-test('composer keeps the buttons on the picker line, with the meta beside the editor at the top edge', async ({ page }) => {
+test('composer keeps the buttons on the settings line, with the meta beside the editor at the top edge', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await openScope(page);
   await newSessionButton(page).click();
 
   const composer = page.getByRole('group', { name: 'Message composer' });
   // The meta (verbose + context) starts on the editor's top line, only the composer's padding above it; under it the
-  // pickers start on the left and the attach and send buttons end the same line.
-  await expect(page.locator('.hl-pickers-line')).toHaveCount(0);
-  await expect(composer.locator('.hl-composer-pickers .hl-pickers')).toHaveCount(1);
+  // settings button starts on the left and the attach and send buttons end the same line.
+  await expect(composer.getByRole('button', { name: /^Prompt settings/ })).toHaveCount(1);
   const composerBox = await composer.boundingBox();
   const attachBox = await composer.getByRole('button', { name: 'Attach images or documents' }).boundingBox();
   const sendBox = await composer.getByRole('button', { name: 'Send', exact: true }).boundingBox();
@@ -141,20 +138,18 @@ test('composer keeps the buttons on the picker line, with the meta beside the ed
   expect(Math.abs((attachBox!.y + attachBox!.height / 2) - (sendBox!.y + sendBox!.height / 2))).toBeLessThanOrEqual(8);
   expect(metaBox!.y + metaBox!.height).toBeLessThanOrEqual(sendBox!.y + 1);
 
-  const model = page.getByRole('button', { name: /^model\s/i });
-  await expect(model.locator('.hl-picker-value')).toBeVisible();
-  // Two lines per picker: the label stays visible above the value.
-  await expect(model.locator('.hl-picker-label')).toBeVisible();
-
-  await model.click();
+  // One button says what the next prompt gets; its panel names every setting with its value.
+  await expect(promptSettings(page)).toContainText(/·.*·/);
+  await openPicker(page, 'model');
   await expect(page.getByPlaceholder('Search models')).toBeVisible();
-  await model.click();
-  await page.getByRole('button', { name: /^skills\s/i }).click();
+  await page.getByRole('button', { name: 'Back to every setting' }).click();
+  await page.locator('.hl-picker-btn[data-row="skills"]').click();
   const menuBounds = await page.locator('.hl-picker-pop').boundingBox();
   expect(menuBounds).not.toBeNull();
   expect(menuBounds!.x).toBeGreaterThanOrEqual(0);
   expect(menuBounds!.x + menuBounds!.width).toBeLessThanOrEqual(1500);
-  await page.getByRole('button', { name: /^skills\s/i }).click();
+  await promptSettings(page).click();
+  await expect(page.locator('.hl-picker-pop')).toHaveCount(0);
 
   await expect(composer.getByText('Enter sends', { exact: false })).toHaveCount(0);
   await expect(composer.getByRole('button', { name: 'Attach images or documents' })).toBeVisible();
@@ -716,9 +711,6 @@ test('deletes selected sessions, and every archived one of a scope', async ({ pa
   });
   expect(archivedResponse.ok).toBe(true);
 
-  // Deleting asks for confirmation; every dialog in this test is accepted.
-  page.on('dialog', (dialog) => void dialog.accept());
-
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await page.locator('.hz-scope', { hasText: scopeName }).first().click();
   const scopeRow = page.locator('.hz-scope-row', { hasText: scopeName }).first();
@@ -1003,8 +995,8 @@ for (const kind of ['markdown', 'text'] as const) {
 
 test('writes My Notes in one editor that is also the rendered note', async ({ page }) => {
   await openScope(page);
-  await page.getByRole('button', { name: 'My Notes' }).click();
-  const editor = page.getByRole('textbox', { name: 'My Notes' });
+  await openView(page, 'My notes');
+  const editor = page.getByRole('textbox', { name: 'My notes' });
   await expect(editor).toBeVisible({ timeout: 20_000 });
 
   // Typed Markdown becomes formatting in the same surface, with no preview pane
@@ -1027,8 +1019,8 @@ test('writes My Notes in one editor that is also the rendered note', async ({ pa
 
   // The note comes back as the same rendered surface after a reload.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.getByRole('button', { name: 'My Notes' }).click();
-  const reopened = page.getByRole('textbox', { name: 'My Notes' });
+  await openView(page, 'My notes');
+  const reopened = page.getByRole('textbox', { name: 'My notes' });
   await expect(reopened.locator('h1')).toHaveText('Ideas');
   await expect(reopened).toContainText('A search over notes is the next feature.');
   await expect(page.locator('.notes-render')).toHaveCount(0);
@@ -1079,11 +1071,11 @@ async function liveModel(): Promise<{ model: string | null; pending: string | nu
 /** Picks a model in the composer's model picker, while a turn is running. The prompt
  *  marks in the rail also match a loose "model" name, so this targets the picker. */
 function modelPicker(page: Page) {
-  return page.locator('.hl-pickers .hl-picker-btn[title^="Model"]');
+  return promptSettings(page);
 }
 
 async function pickModelWhileRunning(page: Page, name: string): Promise<void> {
-  await modelPicker(page).click();
+  await openPicker(page, 'model');
   await page.locator('.hl-picker-item', { hasText: name }).first().click();
 }
 
@@ -1240,8 +1232,7 @@ test('quotes a message as one chip in the prompt and sends its text to the agent
 
 test('sets what sessions may do with each CLI tool', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
-  await page.getByRole('tab', { name: /CLI tools/ }).click();
+  await openSettings(page, 'CLI tools');
   const group = page.getByRole('radiogroup', { name: 'kubectl access for sessions' });
   await expect(group).toBeVisible({ timeout: 45_000 });
   // Read-only is the default for kubectl, aws and gh; git keeps read/write.
@@ -1250,8 +1241,7 @@ test('sets what sessions may do with each CLI tool', async ({ page }) => {
   await group.getByRole('radio', { name: 'Off' }).click();
   await expect(group.getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true');
   await page.reload();
-  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
-  await page.getByRole('tab', { name: /CLI tools/ }).click();
+  await openSettings(page, 'CLI tools');
   await expect(page.getByRole('radiogroup', { name: 'kubectl access for sessions' }).getByRole('radio', { name: 'Off' })).toHaveAttribute('aria-checked', 'true', { timeout: 45_000 });
   await page.getByRole('radiogroup', { name: 'kubectl access for sessions' }).getByRole('radio', { name: /Read-only/ }).click();
 });

@@ -11,9 +11,9 @@ export const DOT_HALO = 10.5 + 1.25 / 2;
 /** Propose's label starts at its dot and Archive's ends at it; the edge keeps room for a selected halo too. */
 export const PAD = 12;
 /** Propose (its label starting at the dot) and Review stand side by side with their whole names: never closer. */
-export const START_MIN = 44;
+export const START_MIN = 52;
 /** Sync and Archive (its label ending at the dot), likewise. */
-export const END_MIN = 38;
+export const END_MIN = 46;
 /** The elbow between where a branch leaves the trunk and its first dot. */
 export const ELBOW = 18;
 /** Below this two neighbouring labels ("Specs", "Commit") or their status badges would touch, and the drawing scrolls instead. */

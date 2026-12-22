@@ -144,7 +144,7 @@ async function walk(page: Page, scopeId: string, storeDir: string): Promise<void
   await expect(archived).toHaveCount(0);
 
   await expect(rows.getByRole('button', { name: 'Apply · harden-auth', exact: true })).toHaveCount(2);
-  const search = page.getByRole('searchbox', { name: 'Search repos, folders and sessions' });
+  const search = page.getByRole('textbox', { name: 'Search workspaces and sessions' });
   await expect(search).toBeVisible();
   await search.fill('Apply · harden-auth');
   await expect(rows).toHaveCount(2);

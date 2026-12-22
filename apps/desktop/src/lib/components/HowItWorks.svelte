@@ -26,5 +26,6 @@ const closed = $derived(help.closed.includes(id));
   .how { display: flex; align-items: flex-start; gap: 9px; padding: 7px 8px 7px 10px; background: color-mix(in srgb, var(--info) 8%, transparent); color: var(--muted); }
   .how > :global(.hl-ico) { flex: none; margin-top: 2px; color: var(--info); }
   .how p { flex: 1; min-width: 0; max-width: 90ch; margin: 0; font-size: var(--type-hint); line-height: 1.5; }
+  .how > :global(button) { margin-left: auto; }
   .how-again { justify-self: start; display: inline-flex; }
 </style>

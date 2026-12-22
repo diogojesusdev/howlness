@@ -97,6 +97,7 @@ function key(event: KeyboardEvent): void {
   .set-page { box-sizing: border-box; display: grid; align-content: start; gap: 12px; width: 100%; max-width: 1080px; padding: 14px 18px 24px; }
   /* A narrow window: the sections become a wrapped row above the page. */
   @media (max-width: 860px) {
+    .set-side :global(.set-scope) { max-width: 420px; }
     .set { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
     .set-side { padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--border); overflow: visible; }
     .set-nav { display: flex; flex-wrap: wrap; gap: 2px; }

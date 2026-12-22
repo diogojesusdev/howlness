@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { expandWorkspaceTabs } from './tabs';
 import type { ChangeDetail } from '@howlness/protocol';
 import { openspecPanel, pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
@@ -18,7 +17,6 @@ const workspace = process.env.E2E_WORKSPACE!;
 const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store');
 
 test.beforeEach(async ({ page }) => {
-  await expandWorkspaceTabs(page);
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
@@ -105,7 +103,7 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
   await expect(card).toContainText('The focused change');
 
   // Retro still logs the session answer. Progress has no Q&A until Clarify records a pair.
-  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Retro' }).click();
+  await openView(page, 'Retro');
   const log = page.getByRole('region', { name: 'Questions and decisions' });
   await expect(log.getByRole('group', { name: 'Apply questions' })).toContainText('Which approach should I take for the change?', { timeout: 30_000 });
   await expect(log).toContainText('The focused change (recommended)');

@@ -206,9 +206,8 @@ test('configuration source tabs work in the desktop window', async ({}, testInfo
   await page.route((url) => url.pathname === '/api/agents', (route) => route.fulfill({ json: { agents: personas } }));
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
-  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
   // An agent file is a persona in howlness, and its list is one row of source tabs (5dc325cf).
-  await page.getByRole('tab', { name: /^Personas/ }).click();
+  await openSettings(page, 'Personas');
   const tabs = page.getByRole('tablist', { name: 'Personas source' });
   const copilot = tabs.getByRole('tab', { name: /^Copilot Personal \d+$/ });
   await expect(copilot).toHaveCSS('cursor', 'pointer');
@@ -291,9 +290,9 @@ test('switches sections without rebuilding the workspace in the desktop window',
   await expect(workspacePage).toBeVisible({ timeout: 90_000 });
   await workspacePage.evaluate((element) => { element.setAttribute('data-navigation-test', 'retained'); });
   const sections = page.getByRole('navigation', { name: 'Sections' });
-  await sections.getByRole('button', { name: /PR Reviews/ }).click();
+  await sections.getByRole('button', { name: /PR reviews/ }).click();
   await expect(workspacePage).toBeHidden();
-  await expect(sections.getByRole('button', { name: /PR Reviews/ })).toHaveClass(/on/);
+  await expect(sections.getByRole('button', { name: /PR reviews/ })).toHaveClass(/on/);
   await page.waitForTimeout(300);
   await page.screenshot({ path: testInfo.outputPath('reviews-navigation.png') });
   await sections.getByRole('button', { name: 'Workspace' }).click();
@@ -366,7 +365,7 @@ test('adds a remote PR from the desktop review form', async ({}, testInfo) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
-  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR Reviews/ }).click();
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: /PR reviews/ }).click();
   await page.getByLabel('Pull request link or Jira key').fill('https://h.example/acme/widgets/pull/5');
   await page.screenshot({ path: testInfo.outputPath('remote-review-form.png') });
   await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -485,11 +484,11 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   const row = page.locator('.hz-scope-row', { hasText: scopeName }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await newSessionFromRail(page, row.locator('.hz-scope-new'));
-  // The pickers' two lines (label above value) read as one name, so they are found by what they say on hover.
-  await page.locator('.hl-pickers .hl-picker-btn[title^="Model"]').click();
+  await openPicker(page, 'model');
   await page.getByRole('menuitem', { name: /^Mock Coder/ }).click();
-  const context = page.locator('.hl-pickers .hl-picker-btn[title^="Context"]');
-  await context.click();
+  await page.keyboard.press('Escape');
+  await openPicker(page, 'context');
+  const context = page.locator('.hl-picker-btn[data-row="context"]');
   await page.getByRole('menuitem', { name: '32k tokens', exact: true }).click();
   await expect(context).toContainText('32k');
   await page.getByRole('textbox', { name: 'Message' }).fill('Use the smaller PI window.');

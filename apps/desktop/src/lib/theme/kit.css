@@ -32,7 +32,7 @@
 .hl-switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* ---------- Segmented ---------- */
-.hl-seg { display: inline-flex; flex: none; box-sizing: border-box; height: var(--ctl-md); border: 1px solid var(--border-strong); }
+.hl-seg { display: inline-flex; flex: none; justify-self: start; max-width: 100%; box-sizing: border-box; height: var(--ctl-md); border: 1px solid var(--border-strong); }
 .hl-seg-sm { height: var(--ctl-sm); }
 .hl-seg:focus { outline: none; }
 .hl-seg > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 0 11px; border: 0; background: transparent; color: var(--muted); font-family: var(--sans); font-size: var(--type-control); line-height: 1; white-space: nowrap; cursor: pointer; transition: background .14s, color .14s; }

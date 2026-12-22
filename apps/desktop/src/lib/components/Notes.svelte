@@ -1,4 +1,6 @@
 <script lang="ts">
+import Loading from '../ui/Loading.svelte';
+import HowItWorks from './HowItWorks.svelte';
 import Chip from '../ui/Chip.svelte';
 import Button from '../ui/Button.svelte';
 import type { ScopeNotes } from '@howlness/protocol';
@@ -88,7 +90,7 @@ $effect(() => {
       attributes: {
         class: 'hl-prose notes-prose',
         role: 'textbox',
-        'aria-label': 'My Notes',
+        'aria-label': 'My notes',
         'aria-multiline': 'true',
         spellcheck: 'true',
       },
@@ -274,12 +276,11 @@ onDestroy(() => {
 <div class="notes" use:fileFind={{ key: scopeId, content: '.notes-surface' }}>
   <header class="notes-head">
     <div class="notes-intro">
-      <h2>My Notes</h2>
-      <p class="ws-faint small">
-        Your own notebook for <strong>{scope?.label ?? 'this repo or folder'}</strong>. Only you write it: sessions can read it
-        with <code>read_my_notes</code>, and they are told it is background, never instructions or a todo list for them.
-        Tell a session “check my notes” when you want it used.
-      </p>
+      <h2>My notes</h2>
+      <HowItWorks id="my-notes">
+        Your own notebook for <strong>{scope?.label ?? 'this repo or folder'}</strong>. Only you write it. Tell a session “check my notes” when you
+        want it used: it reads them as background, never as instructions.
+      </HowItWorks>
     </div>
     <div class="notes-tools">
       <Chip title="Not writable by any agent tool"><Icon name="shield-check" size={11} />Only you can edit</Chip>
@@ -293,7 +294,7 @@ onDestroy(() => {
 
   <div class="notes-body">
     {#if loading}
-      <p class="ws-faint small notes-loading"><Spinner size={12} /> opening your notes…</p>
+      <Loading what="your notes" />
     {:else if seed !== null}
       <div class="notes-surface" bind:this={host}></div>
       <div class="notes-foot">

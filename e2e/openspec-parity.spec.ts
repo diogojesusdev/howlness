@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expandWorkspaceTabs } from './tabs';
 import { changeGroup, openspecPanel, pickChange } from './change-picker';
 import { pickCodeRepo } from './openspec-repos';
 
@@ -17,7 +16,6 @@ const workspace = process.env.E2E_WORKSPACE!;
 const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store');
 
 test.beforeEach(async ({ page }) => {
-  await expandWorkspaceTabs(page);
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
@@ -61,7 +59,7 @@ test('the Memory section lists a saved note, adds one and deletes it', async ({ 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, 'openspec-memory-store');
   // OpenSpec memory and the folder's Memory tab share the same notes.
-  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Memory' }).click();
+  await openView(page, 'Memory');
   const list = page.getByRole('list', { name: 'Memories' });
   await expect(list).toContainText('The API listens on port 4777');
   await expect(list.getByRole('button', { name: /^Priority: / })).toHaveAccessibleName(/: high$/);
@@ -91,7 +89,7 @@ test('the Memory tab of a plain folder adds, re-prioritises and deletes a note',
 
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await openScope(page, name);
-  await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Memory' }).click();
+  await openView(page, 'Memory');
 
   const list = page.getByRole('list', { name: 'Memories' });
   await expect(list).toContainText('The API listens on port 4777');

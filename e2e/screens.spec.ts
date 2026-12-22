@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
-import { expandWorkspaceTabs } from './tabs';
 import { changeGroup, changeLabels, openspecPanel, pickChange, showChangeGroups } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
@@ -24,7 +23,6 @@ const storeName = path.basename(storeDir);
 let problems: string[] = [];
 
 test.beforeEach(async ({ page }) => {
-  await expandWorkspaceTabs(page);
   problems = [];
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
@@ -105,14 +103,24 @@ const views = (page: Page) => page.getByRole('navigation', { name: 'Scope views'
 /** Clicks every button of a navigation in turn, checking each screen. */
 async function everyView(page: Page, prefix: string): Promise<string[]> {
   const nav = views(page);
-  // The ⋯ toggle only shows or hides the extra tabs (expanded by the init script): it is not a view.
-  const tabs = nav.locator('button:not(.hz-more)');
+  const more = nav.getByRole('button', { name: /^More views/ });
+  await expect(more).toBeVisible();
+  const tabs = nav.locator('button.hz-tab');
   const count = await tabs.count();
   const seen: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const button = tabs.nth(index);
     const name = ((await button.getAttribute('aria-label')) ?? (await button.innerText())).replace(/\s+/g, ' ').trim() || `view ${index}`;
     await button.click();
+    await sane(page, `${prefix} · ${name}`);
+    seen.push(name);
+  }
+  // The rarely used views wait under More; an open one shows as a tab.
+  await more.click();
+  const extra = (await page.getByRole('menuitem').locator('.hz-more-name').allInnerTexts()).map((name) => name.trim());
+  await page.keyboard.press('Escape');
+  for (const name of extra) {
+    await openView(page, name);
     await sane(page, `${prefix} · ${name}`);
     seen.push(name);
   }
@@ -132,37 +140,30 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await sane(page, 'home');
 
   // The three sections of the top bar.
-  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
-  await expect(page.getByRole('heading', { name: 'PR Reviews' })).toBeVisible();
-  await sane(page, 'PR Reviews');
+  await sections(page).getByRole('button', { name: /PR reviews/ }).click();
+  await expect(page.getByRole('heading', { name: 'PR reviews' })).toBeVisible();
+  await sane(page, 'PR reviews');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
-  // Settings has Setup (three subtabs: Agentic Backend with its model and effort settings, GitHub hosts, Jira defaults),
-  // General (approvals, about), OpenSpec (the stage configuration: validation is the workspace's OpenSpec Validate tab)
-  // and You. One Setup subtab shows at a time.
+  // One Settings page with one list of sections; each section's cards are named regions.
   const settingsTabs = page.getByRole('tablist', { name: 'Settings sections' });
-  const setupTabs = page.getByRole('tablist', { name: 'Setup sections' });
-  await settingsTabs.getByRole('tab', { name: 'Setup' }).click();
   for (const [tab, groups] of [
-    ['Agentic Backend', ['Agentic Backend', 'Defaults for new sessions', 'Runbook generator', 'OpenSpec stages']],
+    ['Models', ['Models', 'Defaults for new sessions', 'Runbook generator']],
     ['GitHub', ['GitHub hosts']],
     ['Jira', ['Jira defaults']],
+    ['Skills', []], ['Personas', []], ['MCP servers', []], ['CLI tools', []], ['Hooks', ['Agentic hooks']],
+    ['Permissions', ['Permissions']],
+    ['OpenSpec', ['OpenSpec stages', 'Stages Configuration']],
+    ['Memory: about you', []],
+    ['App', ['Text size', 'About']],
   ] as const) {
-    await setupTabs.getByRole('tab', { name: tab }).click();
+    await settingsTabs.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
     for (const group of groups) {
-      await expect(page.getByRole('region', { name: group }).first(), `Settings > ${tab} has ${group}`).toBeVisible();
+      await expect(page.getByRole('region', { name: group, exact: true }).first(), `Settings > ${tab} has ${group}`).toBeVisible();
     }
     await sane(page, `Settings > ${tab}`);
   }
-  await settingsTabs.getByRole('tab', { name: 'General' }).click();
-  for (const group of ['Approvals', 'About'] as const) {
-    await expect(page.getByRole('region', { name: group }).first(), `Settings > General has ${group}`).toBeVisible();
-  }
-  await sane(page, 'Settings > General');
-  await settingsTabs.getByRole('tab', { name: 'OpenSpec' }).click();
-  await expect(page.getByRole('region', { name: 'Stages Configuration' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Validate' })).toHaveCount(0);
-  await sane(page, 'Settings > OpenSpec');
   await sections(page).getByRole('button', { name: /Workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible();
 
@@ -172,15 +173,13 @@ test('every screen of the app renders without errors, overflow or placeholder te
   expect(plain.length).toBeGreaterThanOrEqual(3);
   expect(plain.some((name) => /OpenSpec/.test(name))).toBe(false);
 
-  // The store: the same views plus Retro and OpenSpec Validate; the change itself lives in the Sessions tab's column.
-  // Its Files tab is called OpenSpec artifacts. OpenSpec Validate is a fixed tab right of the workspace Artifacts tab,
-  // not one of the extra tabs behind the more button.
+  // The store: the same views plus Retro and Validate under More; the change itself lives in the Sessions tab's column.
+  // Its Files tab is called Change files.
   await openScope(page, storeName);
   const store = await everyView(page, 'store');
-  expect(store).toContain('OpenSpec artifacts');
+  expect(store).toContain('Change files');
   expect(store).toContain('Retro');
-  expect(store).toContain('OpenSpec Validate');
-  expect(store.indexOf('OpenSpec Validate')).toBe(store.indexOf('Artifacts') + 1);
+  expect(store).toContain('Validate');
 
   // The OpenSpec Overview column: every open change the rail groups, and every file of each. An archived change with no
   // live session has no group of its own (c5703232), so that screen is reached the way the app still can: the column
@@ -216,7 +215,7 @@ test('every screen of the app renders without errors, overflow or placeholder te
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
-    await views(page).getByRole('button', { name: 'Retro' }).click();
+    await openView(page, 'Retro');
     await sane(page, `Retro · ${change}`);
   }
 
@@ -234,12 +233,12 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(panel.locator('.os-archived-note')).toContainText('This change is archived');
   await sane(page, 'OpenSpec Overview · add-profile-photo (archived)');
 
-  await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
+  await views(page).getByRole('button', { name: 'Change files' }).click();
   // The old Validate · Settings · Memory tools are gone from the workspace's OpenSpec artifacts: validation is the
   // workspace's OpenSpec Validate tab and the stage configuration lives in Settings → OpenSpec; the workspace's own
   // Memories view is untouched.
   await expect(page.getByRole('button', { name: 'Validate · Settings · Memory' })).toHaveCount(0);
-  await sane(page, 'OpenSpec artifacts');
+  await sane(page, 'Change files');
 
   // The change's own rows in the column: the Code region with the repo's lane, and the Checks strip in the Apply step's
   // panel. (The Repos block under the drawing only shows when it has something to do: add a repo, prepare, a warning.)
@@ -251,8 +250,8 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(panel.getByRole('group', { name: 'Checks of the code' })).toBeVisible({ timeout: 30_000 });
   await sane(page, 'Sessions · harden-auth');
   await panel.getByRole('button', { name: 'Close the step detail' }).click();
-  await views(page).getByRole('button', { name: 'OpenSpec artifacts' }).click();
-  await sane(page, 'OpenSpec artifacts · harden-auth files');
+  await views(page).getByRole('button', { name: 'Change files' }).click();
+  await sane(page, 'Change files · harden-auth files');
 });
 
 test('the main screens still fit a small window', async ({ page }) => {
@@ -269,12 +268,12 @@ test('the main screens still fit a small window', async ({ page }) => {
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await sane(page, 'small · Sessions');
-  for (const name of ['OpenSpec artifacts', 'Retro']) {
-    await views(page).getByRole('button', { name }).click();
+  for (const name of ['Change files', 'Retro']) {
+    await openView(page, name);
     await sane(page, `small · ${name}`);
   }
-  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
-  await sane(page, 'small · PR Reviews');
+  await sections(page).getByRole('button', { name: /PR reviews/ }).click();
+  await sane(page, 'small · PR reviews');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await sane(page, 'small · Settings');
 });

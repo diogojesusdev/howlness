@@ -44,10 +44,6 @@
   "lib/components/OpenSpecTag.svelte": {
     "fontSize": 1
   },
-  "lib/components/PlanPanel.svelte": {
-    "colour": 1,
-    "fontSize": 7
-  },
   "lib/components/PromptChip.svelte": {
     "colour": 1,
     "zIndex": 1

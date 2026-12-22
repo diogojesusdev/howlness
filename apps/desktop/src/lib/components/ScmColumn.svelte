@@ -1,7 +1,6 @@
 <script lang="ts">
+import Button from '../ui/Button.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
-import MenuItem from '../ui/MenuItem.svelte';
-import MenuButton from '../ui/MenuButton.svelte';
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import type { PullRequest, ScopeGitRepo, SessionSummary } from '@howlness/protocol';
@@ -91,11 +90,11 @@ async function rewrite() {
   <header class="scm-col-head">
     <h2 title={headingTitle}><Icon name="git-branch" size={13} /><span class="scm-name">{displayName}</span></h2>
     {#if repo}
-      <IconButton size="md" icon="open-explorer" label={`Open ${repo.path} in the file explorer`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
-      <IconButton size="md" icon="open-vscode" label={`Open ${repo.path} in VS Code`} busy={opening === 'vscode'} disabled={opening !== null} onclick={() => openIn('vscode')} />
+      <IconButton quiet size="md" icon="open-explorer" label={`Open ${repo.path} in the file explorer`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
+      <IconButton quiet size="md" icon="open-vscode" label={`Open ${repo.path} in VS Code`} busy={opening === 'vscode'} disabled={opening !== null} onclick={() => openIn('vscode')} />
     {/if}
     {#if pr}
-      <IconButton size="md" icon="github" label={`Open PR #${pr.number} on GitHub`} onclick={() => { if (pr) void openExternal(pr.url); }} />
+      <IconButton quiet size="md" icon="github" label={`Open PR #${pr.number} on GitHub`} onclick={() => { if (pr) void openExternal(pr.url); }} />
     {/if}
     {#if pr?.conflict}
       <!-- In the header, not in a sub-tab: a conflict is what stops this PR from merging, and the user may never open
@@ -103,11 +102,6 @@ async function rewrite() {
       <Chip tone="err" title="Merging this pull request conflicts with its base branch: pull the base into the branch and resolve the conflicts">
         <Icon name="triangle-alert" size={13} />Conflicts
       </Chip>
-    {/if}
-    {#if repo}
-      <MenuButton label={`More for ${displayName}`} {busy}>
-        <MenuItem disabled={busy || !request?.enabled} title={requestTitle} onclick={() => void rewrite()}><Icon name="sparkles" size={14} />Rewrite PR with AI</MenuItem>
-      </MenuButton>
     {/if}
   </header>
   {#if pr}
@@ -139,8 +133,7 @@ async function rewrite() {
     {:else}
       {#if tab === 'changes' || !showComments}
         {#if next}
-          <p class="hl-git-next small"><Chip tone={next.tone}>Next: {next.label}</Chip>
-            {#if request && !request.enabled && request.why}<span class="ws-faint">{request.why}</span>{/if}</p>
+          <p class="hl-git-next small"><Chip tone={next.tone}>Next: {next.label}</Chip></p>
         {/if}
         <div class="hl-chips">
           <Chip title="Local branch"><Icon name="git-branch" size={11} />{repo.branch ?? 'detached'}</Chip>
@@ -152,6 +145,12 @@ async function rewrite() {
             <Chip tone="info"><Icon name="git-pull-request" size={11} />PR #{repo.pr.number} · {repo.pr.state}{repo.pr.draft ? ' · draft' : ''}</Chip>
           {/if}
         </div>
+        {#if request && repo.pr}
+          <div class="scm-rewrite">
+            <Button size="sm" quiet icon="sparkles" {busy} disabled={!request.enabled} title={requestTitle} onclick={() => void rewrite()}>Rewrite PR with AI</Button>
+            {#if !request.enabled && request.why}<span class="ws-faint small">{request.why}</span>{/if}
+          </div>
+        {/if}
         {#if repo.pr?.checks}
           {@const c = repo.pr.checks}
           <div class="scm-checks" role="group" aria-label="Pull request checks">
@@ -176,6 +175,7 @@ async function rewrite() {
 </section>
 
 <style>
+  .scm-rewrite { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .scm-name { overflow: hidden; text-overflow: ellipsis; text-transform: none; }
   .scm-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px; border-bottom: 1px solid var(--border); font-size: var(--type-hint); }
   .scm-approval-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; }

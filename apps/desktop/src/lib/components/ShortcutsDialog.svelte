@@ -1,7 +1,8 @@
 <script lang="ts">
-/** The "?" sheet: every keyboard shortcut, from the one list in `shortcuts.svelte.ts`. */
+/** The "?" sheet: every keyboard shortcut, from the one list in `shortcuts.ts`. */
 import Dialog from '../ui/Dialog.svelte';
-import { overlays, SHORTCUTS } from '../shortcuts.svelte';
+import { overlays } from '../overlays.svelte';
+import { SHORTCUTS } from '../shortcuts';
 </script>
 
 <Dialog title="Keyboard shortcuts" icon="keyboard" width={520} onclose={() => (overlays.shortcuts = false)}>

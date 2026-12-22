@@ -36,7 +36,7 @@ test('configuration source tabs look interactive and switch sources', async ({ p
   await page.route('**/api/mcp-presets', (route) => route.fulfill({ json: { presets: [] } }));
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
+  await openSettings(page, 'Skills');
 
   for (const [section, source, item] of [
     ['Skills', 'Skills source', 'skill'],
@@ -47,7 +47,7 @@ test('configuration source tabs look interactive and switch sources', async ({ p
     await sectionTab.click();
     await expect(sectionTab).toHaveAttribute('aria-selected', 'true');
     await expect(sectionTab).toHaveClass(/(?:^|\s)on(?:\s|$)/);
-    await expect(page.getByRole('tablist', { name: 'Resource type' }).locator('.hl-tab.on')).toHaveCount(1);
+    await expect(page.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { selected: true })).toHaveCount(1);
     // One row of source tabs per list (5dc325cf): the workspace's own resources sit beside the Copilot folder's.
     const tabs = page.getByRole('tablist', { name: source });
     const project = tabs.getByRole('tab', { name: /^Workspace \d+$/ });
@@ -69,8 +69,7 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: 'e2e-token' });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
-  await page.getByRole('tab', { name: /^Agentic hooks/ }).click();
+  await openSettings(page, 'Hooks');
 
   const list = page.getByRole('region', { name: 'Agentic hooks', exact: true });
   const newHook = list.getByRole('button', { name: 'New hook' });
@@ -81,7 +80,7 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
   const commitReview = list.getByRole('button', { name: /^Review the diff before commit/ });
   await expect(commitReview).toBeVisible();
   await expect(list.getByRole('button', { name: /^Secret guard/ })).toHaveCount(0);
-  const filter = list.getByPlaceholder('Filter hooks');
+  const filter = list.getByPlaceholder('Search hooks');
   await filter.fill('before commit');
   await commitReview.click();
   const inlineEditor = list.getByRole('form', { name: 'Edit Review the diff before commit' });
@@ -117,5 +116,5 @@ test('Agentic hooks lists existing hooks and opens a separate creation view', as
   const started = page.waitForRequest((request) => request.method() === 'POST' && /\/api\/scopes\/[^/]+\/sessions$/.test(new URL(request.url()).pathname));
   await brainstorm.getByRole('button', { name: 'Brainstorm agentic hook' }).click();
   expect((await started).postDataJSON()).toMatchObject({ title: 'Agentic hook', prompt: expect.stringContaining('Before a final answer') });
-  await expect(page.getByRole('tab', { name: /^Agentic hooks/ })).toBeHidden();
+  await expect(page.getByRole('tab', { name: /^Hooks/ })).toBeHidden();
 });

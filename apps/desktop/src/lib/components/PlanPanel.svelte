@@ -106,7 +106,7 @@ $effect(() => {
   .hl-plan-bar {
     display: flex; align-items: center; gap: 8px; width: 100%;
     background: none; border: 0; padding: 4px 8px; cursor: pointer; text-align: left;
-    font: 11.5px var(--mono); color: var(--muted);
+    font: var(--type-hint) var(--sans); color: var(--muted);
   }
   .hl-plan-bar:hover { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hl-plan-icon { display: inline-flex; color: var(--primary); }
@@ -116,7 +116,7 @@ $effect(() => {
   .hl-plan-now .hl-plan-todo-mark { color: var(--primary); }
   .hl-plan-end { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
   .hl-plan-status {
-    flex: none; font-size: 10px; text-transform: capitalize;
+    flex: none; font-size: var(--type-micro); text-transform: capitalize;
     background: color-mix(in srgb, currentColor 15%, transparent); padding: 0 6px; line-height: 17px;
   }
   .hl-plan-status.active { color: var(--primary); }
@@ -127,9 +127,9 @@ $effect(() => {
   .hl-plan-meter i { display: block; height: 100%; background: var(--primary); }
   .hl-plan-toggle { display: inline-flex; color: var(--faint); }
   .hl-plan-body { padding: 2px 9px 8px 29px; display: grid; gap: 5px; }
-  .hl-plan-when { margin: 0; font: 11.5px var(--sans); color: var(--muted); }
-  .hl-plan-when span { font: 10px var(--mono); color: var(--faint); margin-right: 6px; }
-  .hl-plan-note { margin: 0; font: 11.5px var(--sans); color: var(--warn); }
+  .hl-plan-when { margin: 0; font: var(--type-hint) var(--sans); color: var(--muted); }
+  .hl-plan-when span { font: var(--type-micro) var(--sans); color: var(--faint); margin-right: 6px; }
+  .hl-plan-note { margin: 0; font: var(--type-hint) var(--sans); color: var(--warn); }
   .hl-plan-todos { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
   /* At most half the window, and less in a short one, so the button and the composer stay on screen. */
   .hl-plan-todos.all { max-height: clamp(96px, calc(100vh - 420px), 50vh); overflow-y: auto; }
@@ -137,7 +137,7 @@ $effect(() => {
   @container (max-width: 560px) { .hl-plan-meter { display: none; } }
   :global(.hl-plan .hl-plan-more) { justify-self: start; background: var(--surface-lift); color: var(--text); }
   :global(.hl-plan .hl-plan-more:hover) { background: var(--surface-hover); }
-  .hl-plan-todo { display: flex; align-items: flex-start; gap: 7px; font: 12px/1.4 var(--sans); color: var(--muted); }
+  .hl-plan-todo { display: flex; align-items: flex-start; gap: 7px; font: var(--type-hint)/1.4 var(--sans); color: var(--muted); }
   .hl-plan-todo-mark { display: inline-flex; padding-top: 1px; flex: none; color: var(--faint); }
   .hl-plan-todo.in_progress { color: var(--text-bright); font-weight: 500; }
   .hl-plan-todo.in_progress .hl-plan-todo-mark { color: var(--primary); }

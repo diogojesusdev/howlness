@@ -13,9 +13,10 @@ Do not skip to editing: most UI rework in this repo came from code written befor
 1. **Read `docs/UX.md`** and the UI kit README. Both are short.
 2. **Look at the screen you are changing.** Start your worktree's dev server (`npm run dev:fake` with the worktree's
    ports), open it (`ui_open`, or the browser tool you have) and take a screenshot of the area, plus its neighbours.
-3. **Find the pattern to copy.** Name the existing screen or component that already does the closest thing (the
+3. **Open `http://127.0.0.1:<ui port>/kit.html`**: every control in every state. Pick from there; do not draw a control that is on it.
+4. **Find the pattern to copy.** Name the existing screen or component that already does the closest thing (the
    reference table at the end of `UX.md` is a start). Read its markup and CSS; reuse its structure and kit controls.
-4. **Write the interaction in 3–5 lines** in your notes before coding:
+5. **Write the interaction in 3–5 lines** in your notes before coding:
    - what the user sees at rest, and what appears on hover or focus;
    - what they click, how big the target is, and what happens (same frame);
    - where it sits, and which existing element it lines up with;
@@ -27,7 +28,9 @@ Do not skip to editing: most UI rework in this repo came from code written befor
 ## 2. While you build
 
 - Kit controls only (`Button`, `IconButton`, `Chip`, `Menu`, `Popover`, `Tab`, `Select`, `Input`, `Card`, …).
-- Theme tokens from `app.css` only; no raw colours, no one-off font sizes.
+- `action="…"` from `lib/actions.ts` on buttons and menu rows, not an icon you picked. A new kind of action gets a row there first.
+- `Dialog` / `confirmAction`, `Switch`, `Segmented`, `SearchField`, `Loading`, `EmptyState`, `MenuButton`: never a copy of them.
+- Theme tokens from `lib/theme/tokens.css` only; no raw colours, `--type-*` sizes, no capitals, `--mono` only for code.
 - Match the file's spacing and sizes to its neighbours instead of inventing new ones.
 - Remove what your change makes redundant (a duplicated count, an old button) in the same change.
 
@@ -54,5 +57,8 @@ Do not skip to editing: most UI rework in this repo came from code written befor
 Follow `AGENTS.md`'s report shape. Name the pattern you copied in the technical details. Attach or reference the final
 screenshots (default and narrow) so the user reviews a picture, not a guess. If the user corrects something that
 `docs/UX.md` does not cover, add the rule there in the same change.
+
+Run the guards before you commit: `npx vitest run --config vitest.config.ts src/lib/ui src/lib/theme src/lib/actions.test.ts` from
+`apps/desktop`. When one fails, use the control it names; an entry in its exceptions needs a reason the user would accept.
 
 Then continue with `howlness-verify` and `howlness-land`.

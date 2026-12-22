@@ -240,13 +240,13 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
             {#if tool.overrideMode}<span class="ri-badge edited" title={`Every workspace: ${modeWord(tool.inheritedMode)})`}>changed here</span>{/if}
           {/snippet}
           {#snippet actions()}
-            <Segmented size="sm" label={`${tool.name} access in this workspace`} data-testid={`cap-cli-${tool.id}`} value={tool.mode} onchange={(mode) => void setMode(tool, mode)}
-              options={MODES.map((item) => ({ value: item.id, label: item.label, title: `${item.hint}${tool.defaultMode === item.id ? ' (the default)' : ''}. Applies to this workspace's sessions at their next command.` }))} />
             <span class="caps-slot">
               {#if tool.overrideMode}
-                <IconButton action="undo" size="sm" label={`Follow the app-wide Capabilities again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
+                <IconButton action="undo" size="sm" label={`Follow every workspace again (${modeWord(tool.inheritedMode)})`} onclick={() => void setMode(tool, null)} />
               {/if}
             </span>
+            <Segmented size="sm" label={`${tool.name} access in this workspace`} data-testid={`cap-cli-${tool.id}`} value={tool.mode} onchange={(mode) => void setMode(tool, mode)}
+              options={MODES.map((item) => ({ value: item.id, label: item.label, title: `${item.hint}${tool.defaultMode === item.id ? ' (the default)' : ''}. Applies to this workspace's sessions at their next command.` }))} />
           {/snippet}
         </ResourceItem>
       {/each}
@@ -274,12 +274,12 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
               {#if here}<span class="ri-badge edited" title="The Copilot CLI has it on">changed here</span>{:else if !row.enabled}<span class="ri-badge warn" title="Off in the Copilot CLI, for every workspace">off app-wide</span>{/if}
             {/snippet}
             {#snippet actions()}
-              <Switch checked={on} label={`${row.name} in this workspace`} data-testid={`cap-cli-${section}-${row.name}`} disabled={!row.enabled}
-                title={!row.enabled ? 'Off in the Copilot CLI: switch it on for every workspace first' : on ? 'On: sessions here can use it' : section === 'mcp' ? 'Off: its tools are refused in this workspace' : 'Off: sessions here are told not to use it'}
-                onchange={(next) => void setCliRow(row.name, next ? null : 'off')} />
               <span class="caps-slot">
                 {#if here}<IconButton action="undo" size="sm" label="Follow the Copilot CLI again (on)" onclick={() => void setCliRow(row.name, null)} />{/if}
               </span>
+              <Switch checked={on} label={`${row.name} in this workspace`} data-testid={`cap-cli-${section}-${row.name}`} disabled={!row.enabled}
+                title={!row.enabled ? 'Off in the Copilot CLI: switch it on for every workspace first' : on ? 'On: sessions here can use it' : section === 'mcp' ? 'Off: its tools are refused in this workspace' : 'Off: sessions here are told not to use it'}
+                onchange={(next) => void setCliRow(row.name, next ? null : 'off')} />
             {/snippet}
           </ResourceItem>
         {/each}
@@ -324,6 +324,11 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
     {/snippet}
     {#snippet actions()}
       <span data-testid={`cap-${row.kind}-${row.id}`} class="caps-act">
+        <span class="caps-slot">
+          {#if row.override}
+            <IconButton action="undo" size="sm" label={`Follow every workspace again (${row.inherited})`} onclick={() => void setRow(row, null)} />
+          {/if}
+        </span>
         {#if row.kind === 'hook'}
           <IconButton action="edit" size="sm" label="Edit the hook in Settings" onclick={() => store.openSettings('app', 'hooks', row.id)} />
         {:else}
@@ -332,11 +337,6 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
         <Switch checked={row.effective === 'on'} label={`${row.label ?? row.id} in this workspace`} disabled={fixed(row)}
           title={row.kind === 'hook' ? (row.effective === 'on' ? 'On: it runs for sessions in this workspace' : 'Off: it never runs in this workspace') : row.effective === 'on' ? 'On: sessions in this workspace can use it' : 'Off: sessions in this workspace do not get it'}
           onchange={(next) => void setRow(row, next ? 'on' : 'off')} />
-      </span>
-      <span class="caps-slot">
-        {#if row.override}
-          <IconButton action="undo" size="sm" label={`Follow the app-wide Capabilities again (${row.inherited})`} onclick={() => void setRow(row, null)} />
-        {/if}
       </span>
     {/snippet}
   </ResourceItem>

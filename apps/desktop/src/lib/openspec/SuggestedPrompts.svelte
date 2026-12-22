@@ -176,8 +176,7 @@ async function pick(item: AskItem) {
     --lead-text: var(--lead-master-text);
   }
   .os-suggest-label {
-    font-family: var(--mono);
-    font-size: var(--type-micro);
+    font-size: var(--type-hint);
     color: var(--lead-text);
     opacity: 0.85;
     margin-right: 2px;

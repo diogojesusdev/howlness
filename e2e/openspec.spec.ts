@@ -4,7 +4,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { PrepareReposResult } from '../packages/protocol/src/index';
-import { expandWorkspaceTabs } from './tabs';
 import { changeGroup, openspecPanel, pickChange } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
@@ -17,7 +16,6 @@ const fixture = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..',
 const storeDir = path.join(path.dirname(workspace), 'openspec-fixture-store');
 
 test.beforeEach(async ({ page }) => {
-  await expandWorkspaceTabs(page);
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
@@ -43,9 +41,9 @@ async function openScope(page: Page, name: string): Promise<void> {
 }
 
 const views = (page: Page) => page.getByRole('navigation', { name: 'Scope views' });
-/** A plain folder's Files tab; an OpenSpec folder calls the same tab OpenSpec artifacts. */
+/** A plain folder's Files tab; an OpenSpec folder calls the same tab Change files. */
 const filesTab = (page: Page) => views(page).getByRole('button', { name: 'Files' });
-const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'OpenSpec artifacts' });
+const openspecTab = (page: Page) => views(page).getByRole('button', { name: 'Change files' });
 
 /**
  * The Code row's suggestions: the repos proposal.md and REPOS.md name are read on their own and merged, and a repo
@@ -247,7 +245,7 @@ test('the OpenSpec Overview column shows a store\'s change, its tasks, its delta
   // The progress column's Files shortcut is gone (a787512): the workspace tab opens the files.
   await openspecTab(page).click();
   await expect(openspecTab(page)).toHaveClass(/active/);
-  await page.getByRole('textbox', { name: 'Filter files by name or path' }).fill('auth/spec.md');
+  await page.getByRole('textbox', { name: 'Search files by name or path' }).fill('auth/spec.md');
   await page.locator('.hl-tree-row', { has: page.locator('[title="openspec/specs/auth/spec.md"]') }).click();
   const document = page.locator('.hl-split-main');
   for (const requirement of ['Login', 'Logout', 'Session timeout']) await expect(document).toContainText(requirement);

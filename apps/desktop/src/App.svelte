@@ -15,7 +15,8 @@ import Button from './lib/ui/Button.svelte';
   import NewChangeHost from './lib/openspec/NewChangeHost.svelte';
   import { store } from './lib/store.svelte';
   import { screens } from './lib/screens';
-  import { globalAction, overlays } from './lib/shortcuts.svelte';
+  import { overlays } from './lib/overlays.svelte';
+  import { globalAction } from './lib/shortcuts';
   import { view } from './lib/view.svelte';
 
   view.apply();

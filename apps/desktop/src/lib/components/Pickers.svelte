@@ -391,7 +391,7 @@ function keys(event: KeyboardEvent): void {
     aria-label={`Prompt settings: ${summary}`} data-tip={panel ? undefined : rows.map((row) => `${row.label}: ${row.value}`).join('\n')}
     onclick={() => { if (panel) close(); else { panel = true; void tick().then(() => pop?.querySelector<HTMLElement>('.hl-picker-btn')?.focus()); } }}>
     {#if saving}<Spinner size={12} />{:else}<Icon name="sliders" size={13} />{/if}
-    <span class="hl-set-text"><span>{current.model}</span><span class="hl-set-rest"> · {current.effort} · {approvalsLabel.label}{mode === 'normal' ? '' : ` · ${mode}`}</span></span>
+    <span class="hl-set-text"><span>{current.model}</span><span class="hl-set-rest">{' · '}{current.effort} · {approvalsLabel.label}{mode === 'normal' ? '' : ` · ${mode}`}</span></span>
     <Icon name="chevron-down" size={12} />
   </button>
   {#if panel}

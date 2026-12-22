@@ -197,7 +197,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
     {/snippet}
     <HowItWorks id="hooks">
       Prompts or commands that run at moments of a session and may allow, deny, rewrite, send back or act. A hook that
-      fails or times out is skipped, never blocking the session. Kept as files in <code>{store.hooksDir || '~/.howlness/customize/agentic-hooks'}</code>.
+      fails or times out is skipped, never blocking the session.
     </HowItWorks>
 
     <ResourceTabs tabs={[{ id: 'builtin', label: 'Howlness', count: shipped.length }, { id: 'user', label: 'Your library', count: yours.length }]}
@@ -282,13 +282,13 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {#if hook.origin !== 'builtin' && hook.triggers.some((spec) => spec.on === 'schedule')}
         <IconButton icon="play" label={`Run ${hook.name} now`} busy={running === hook.id} disabled={!!running || hook.errors.length > 0} onclick={(event: MouseEvent) => { event.stopPropagation(); void runNow(hook); }} />
       {/if}
-      <Switch checked={hook.enabled} label={hook.name || hook.id} disabled={hook.errors.length > 0 && !hook.enabled} title={hook.enabled ? 'On: it runs' : 'Off: it never runs'}
-        onchange={(next) => void store.setHookEnabled(hook.id, next, hook.origin ?? 'user')} />
       {#if !builtin}
         <MenuButton label={`More for ${hook.name}`}>
           <MenuItem action="delete" onclick={() => void remove(hook)}>Delete…</MenuItem>
         </MenuButton>
       {/if}
+      <Switch checked={hook.enabled} label={hook.name || hook.id} disabled={hook.errors.length > 0 && !hook.enabled} title={hook.enabled ? 'On: it runs' : 'Off: it never runs'}
+        onchange={(next) => void store.setHookEnabled(hook.id, next, hook.origin ?? 'user')} />
     {/snippet}
   </ResourceItem>
   {#if editing === key}

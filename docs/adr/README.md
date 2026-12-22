@@ -64,6 +64,11 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0022](0022-jira-key-pr-reviews.md) | Find and group PR reviews by Jira key through GitHub search | Accepted | 2026-12-21 |
 | [0027](0027-pr-review-beside-the-diff.md) | A PR review is one screen: findings in the diff, its chat beside it, comments saved to GitHub as you go | Accepted | 2026-12-21 |
 | [0028](0028-review-comment-marks-are-two.md) | A review comment is marked addressed or not addressed, nothing in between | Accepted | 2026-12-21 |
+| [0029](0029-one-kit-one-action-list.md) | Every control comes from the kit, every action from one list, and tests refuse the rest | Accepted | 2026-12-22 |
+| [0030](0030-sentence-case-and-one-type-scale.md) | Names and controls are sentence case in the reading face, on one type scale | Accepted | 2026-12-22 |
+| [0031](0031-one-settings-page-with-a-scope.md) | One Settings page; the scope at its top picks every workspace or this one | Accepted | 2026-12-22 |
+| [0032](0032-openspec-overview-opens-on-the-summary.md) | OpenSpec Overview opens on a summary; the change graph is one click away | Accepted | 2026-12-22 |
+| [0033](0033-top-bar-places-left-attention-right.md) | The top bar has places on the left and attention on the right; rare things wait in the ? menu | Accepted | 2026-12-22 |
 
 ### Distribution & release
 

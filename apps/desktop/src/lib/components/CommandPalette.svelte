@@ -10,7 +10,7 @@ import { fmtTime } from '../format';
 import { searchPalette, type PaletteItem } from '../palette';
 import { isHookSession } from '../railSessions';
 import { APP_SETTINGS, workspaceSettings } from '../settingsNav';
-import { overlays } from '../shortcuts.svelte';
+import { overlays } from '../overlays.svelte';
 import { store } from '../store.svelte';
 import { view } from '../view.svelte';
 

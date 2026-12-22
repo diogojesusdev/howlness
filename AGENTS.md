@@ -187,8 +187,12 @@ before claiming a UI change works. A passing unit test says nothing about a butt
   `howlness-ui` skill (`.claude/skills/howlness-ui`): look at the screen first, copy the nearest pattern, then
   screenshot and critique the result at default and narrow widths before reporting. Add a rule to `docs/UX.md` when
   the user corrects something it does not cover.
-- **UI kit:** build UI from `apps/desktop/src/lib/ui/` (`Button`, `IconButton`, `CollapseToggle`, `Card`, `Select`),
-  documented in its `README.md`. Do not hand-roll buttons, icon buttons, selects, cards or panel collapse arrows.
+- **UI kit:** build UI from `apps/desktop/src/lib/ui/`, documented in its `README.md` and shown in every state on `/kit.html` of a
+  dev server. Do not hand-roll buttons, dialogs, questions (`window.confirm`), switches, segmented choices, search boxes, loading
+  or empty states, selects, cards or panel collapse arrows (ADR-0029).
+- **Actions:** a button says what it does with `action="delete"` from `apps/desktop/src/lib/actions.ts`, which brings the icon.
+  `actions.test.ts` fails when the words name one action and the icon another.
+- **Text:** sentence case, `--type-*` sizes, `--mono` only for code, paths, branches, commands and ids (ADR-0030).
   Utility actions (Explorer, VS Code, GitHub, copy, refresh) are icon-only `IconButton`s whose `label` is the tooltip.
   If a control you need is missing and would exist 3+ times, add it to the kit (export it, document it, migrate the
   copies); `lib/ui/uiKit.test.ts` fails on any raw `<select>`, `ws-btn-*` button, icon button, card or collapse control outside `lib/ui`.

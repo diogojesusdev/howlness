@@ -140,7 +140,7 @@ export async function checkReviewSessions(page: Page, screenshotPath?: string): 
   await expect(list.getByRole('button', { name: 'Old review', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Show sessions in Other workspace 1' }).click();
   await expect(page.getByRole('list', { name: 'Sessions in Other workspace 1' }).getByRole('button', { name: 'PR reviews 1' })).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search repos, folders and sessions' }).fill('PR 42');
+  await page.getByRole('textbox', { name: 'Search workspaces and sessions' }).fill('PR 42');
   await expect(list.getByRole('button', { name: 'Review PR 42', exact: true })).toBeVisible();
   await expect(list.getByRole('button', { name: 'Ordinary session', exact: true })).toHaveCount(0);
 }

@@ -604,15 +604,10 @@ async function removeServer(server: McpServerInfo): Promise<void> {
             <span class="ri-badge">{server.transport === 'stdio' ? 'stdio' : 'http'}</span>
             {#if server.edit?.edited}<span class="ri-badge edited" title="Changed from its original. Open it to revert.">edited</span>{/if}
             {#if server.origin !== 'user' && !server.trusted}<span class="ri-badge warn">not trusted</span>{/if}
-            {#if server.disabled}<span class="ri-badge warn">off</span>{/if}
+            {#if server.disabled && server.origin !== 'user' && !server.trusted}<span class="ri-badge warn">off</span>{/if}
             {#if server.onRequest}<span class="ri-badge" title="Attached only to sessions whose preset or OpenSpec stage lists it">on request</span>{/if}
           {/snippet}
           {#snippet actions()}
-            {#if server.origin !== 'user' && !server.trusted}
-              <Button size="sm" icon="shield-check" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>Trust</Button>
-            {:else}
-              <Switch checked={server.enabled} label={server.name} title={server.enabled ? 'On: sessions can use it' : 'Off: it is not started'} onchange={() => toggle(server)} />
-            {/if}
             <ResourceActions resource={{ kind: 'mcp', name: server.name, cwd }}>
               {#if server.preset}
                 {@const preset = store.mcpPresets.find((entry) => entry.id === server.preset)}
@@ -622,13 +617,18 @@ async function removeServer(server: McpServerInfo): Promise<void> {
               {/if}
               <MenuItem action="delete" onclick={() => removeServer(server)}>Delete…</MenuItem>
             </ResourceActions>
+            {#if server.origin !== 'user' && !server.trusted}
+              <Button size="sm" icon="shield-check" title={server.origin === 'copilot' ? 'Trust this Copilot configuration' : 'Trust this configuration in the current session workspace'} onclick={() => trust(server)}>Trust</Button>
+            {:else}
+              <Switch checked={server.enabled} label={server.name} title={server.enabled ? 'On: sessions can use it' : 'Off: it is not started'} onchange={() => toggle(server)} />
+            {/if}
           {/snippet}
         </ResourceItem>
         {#if editing?.name === server.name}<div class="rs-span">{@render editor()}</div>{/if}
       {:else}
         {@const row = entry.row}
         <ResourceItem name={row.name} desc={row.detail ?? ''} mono title={row.detail ?? undefined} off={!row.enabled}>
-          {#snippet badges()}{#if !row.enabled}<span class="ri-badge warn">off</span>{/if}{#if row.definedOff}<span class="ri-badge" title={row.definedOff}>{row.enabled ? 'howlness sessions only' : 'ships off'}</span>{/if}{/snippet}
+          {#snippet badges()}{#if row.definedOff}<span class="ri-badge" title={row.definedOff}>{row.enabled ? 'howlness sessions only' : 'ships off'}</span>{/if}{/snippet}
           {#snippet actions()}
             <Switch checked={row.enabled} label={row.name} busy={cliWorking === row.name} disabled={cliWorking !== null} title={row.enabled ? 'On in Copilot' : 'Off in Copilot'} onchange={() => toggleCli(row)} />
           {/snippet}

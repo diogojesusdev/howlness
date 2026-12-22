@@ -43,7 +43,7 @@ const panel = (page: Page) => page.getByRole('region', { name: 'Review', exact: 
 const card = (page: Page, key: string) => page.locator(`[data-card="${key}"]`);
 
 async function openReview(page: Page, id: string): Promise<void> {
-  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  await sections(page).getByRole('button', { name: /PR reviews/ }).click();
   await page.locator(`[data-review="${id}"] .rv-row-main`).click();
   await expect(page.locator('[data-file="src/a.ts"]')).toBeVisible();
 }
@@ -67,8 +67,8 @@ test('shows the GitHub account display name in settings', async ({ page }) => {
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Agentic Backend' })).toContainText('Example Alice · h.example'); // two-word names read as "Surname Given" and swap (2eeb06b)
-  await expect(page.getByRole('region', { name: 'Agentic Backend' })).not.toContainText('alice@example.com');
+  await expect(page.getByRole('region', { name: 'Models' })).toContainText('Example Alice · h.example'); // two-word names read as "Surname Given" and swap (2eeb06b)
+  await expect(page.getByRole('region', { name: 'Models' })).not.toContainText('alice@example.com');
 });
 
 test('switching sections keeps the workspace and review state without reloading the diff or threads', async ({ page }) => {
@@ -94,7 +94,7 @@ test('switching sections keeps the workspace and review state without reloading 
 
   await sections(page).getByRole('button', { name: 'Workspace' }).click();
   await expect(workspacePage).toHaveAttribute('data-navigation-test', 'retained');
-  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  await sections(page).getByRole('button', { name: /PR reviews/ }).click();
   await expect(page.locator('[data-thread="950"]')).toBeVisible();
   expect(loads.diff).toBe(before.diff);
   expect(loads.threads).toBe(before.threads);
@@ -102,7 +102,7 @@ test('switching sections keeps the workspace and review state without reloading 
   const hidden = loads.freshness;
   await page.waitForTimeout(16_000);
   expect(loads.freshness).toBe(hidden);
-  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  await sections(page).getByRole('button', { name: /PR reviews/ }).click();
   await expect.poll(() => loads.freshness).toBeGreaterThan(hidden);
   await page.getByRole('button', { name: /^Finish review/ }).click();
   await expect(page.getByLabel('Review summary')).toHaveValue('Unsent review summary');
@@ -114,7 +114,7 @@ test('adds pull requests by link, from a repository, and from the ones that wait
   const waiting = 30000 + Date.now() % 10000;
   await page.route('**/api/reviews/suggested*', (route) => route.fulfill({ json: { items: [{ host: 'h.example', repo: 'acme/widgets', number: waiting, title: 'Needs `your` eyes', url: `https://h.example/acme/widgets/pull/${waiting}`, author: 'author', draft: false, updatedAt: '', reason: 'requested' }], notes: [] } }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await sections(page).getByRole('button', { name: /PR Reviews/ }).click();
+  await sections(page).getByRole('button', { name: /PR reviews/ }).click();
   const form = page.getByRole('form', { name: 'Add a pull request' });
   const open = async () => { if (!await form.isVisible()) await page.getByRole('button', { name: 'Add a pull request', exact: true }).click(); };
   const shows = (number: number) => expect(page.getByRole('button', { name: `acme/widgets #${number}`, exact: true })).toBeVisible();

@@ -83,7 +83,7 @@ body { overflow: hidden; }
 .hl-tab:hover { color: var(--text); background: var(--surface-hover); }
 .hl-tab.on { color: var(--accent); border-bottom-color: var(--primary); }
 .hl-top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.hl-conn { display: inline-flex; align-items: center; gap: 6px; font: var(--type-hint) var(--sans); color: var(--muted); }
+.hl-conn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font: var(--type-hint) var(--sans); color: var(--muted); }
 .hl-runtime-gate { font-size: .85em; color: var(--faint); text-transform: none; letter-spacing: 0; }
 .hl-health-mark, .settings-health-mark { display: inline-flex; align-items: center; margin-left: 3px; color: var(--warn); }
 .hl-health-mark.error, .settings-health-mark.error { color: var(--error); }
@@ -495,3 +495,9 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .scm-checks { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 4px 6px; border: 1px solid var(--border); }
 .scm-checks-label { font-size: var(--type-hint); color: var(--muted); margin-right: 2px; }
 
+
+/* A narrow window: the top bar keeps every button and drops the hint of the shortcut. */
+@media (max-width: 1000px) {
+  .hl-top .hl-key { display: none; }
+  .hl-top .ws-btn-small { padding-inline: 7px; }
+}

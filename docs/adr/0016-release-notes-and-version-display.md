@@ -1,6 +1,6 @@
 # ADR-0016: Release notes come from GitHub releases; source builds show the latest published version
 
-- **Status:** Accepted
+- **Status:** Accepted (where the version and its release notes sit: superseded by ADR-0033)
 - **Date:** 2026-12-19
 - **Sources:** [`docs/DISTRIBUTION.md`](../DISTRIBUTION.md) "Publishing" (AI release notes); `.github/workflows/release.yml`; `docs/UX.md` "The app version carries its release notes"; user request 2026-12-19
 

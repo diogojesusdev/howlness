@@ -516,7 +516,7 @@ const mainTabs = $derived<ExtraTab[]>([
       <MenuButton text="More" class="hz-more" label={tabsView.dot ? 'More views (something needs a look)' : 'More views'}>
         {#each extraTabs as extra (extra.id)}
           <MenuItem title={extra.description} aria-current={tab === extra.id ? 'page' : undefined} onclick={() => store.pickScopeView(extra.id)}>
-            <Icon name={extra.icon} size={14} />{extra.label}<span class="grow"></span>
+            <Icon name={extra.icon} size={14} /><span class="hz-more-name">{extra.label}</span><span class="grow"></span>
             {#each extra.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} aria-label={badge.title}>{badge.text}</span>{/each}
           </MenuItem>
         {/each}

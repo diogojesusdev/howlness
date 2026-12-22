@@ -43,7 +43,7 @@ async function refresh() {
   <div class="scm-bar">
     <span class="ws-faint small">{change ? `${columns.length} ${columns.length === 1 ? 'repo' : 'repos'} of change ${change}` : 'This workspace'}</span>
     <span class="grow"></span>
-    <IconButton action="refresh" label="Refresh the repos" busy={refreshing} disabled={refreshing} onclick={refresh} />
+    <IconButton quiet action="refresh" label="Refresh the repos" busy={refreshing} disabled={refreshing} onclick={refresh} />
   </div>
   {#if error}<div class="banner banner-error small">{error}</div>{/if}
   {#if loading}
