@@ -18,6 +18,7 @@ import Loading from '../ui/Loading.svelte';
 import BoardStart from './BoardStart.svelte';
 import { canStart, sharedCheckoutNote } from './boardStart';
 import { boardGroups, boardRow, eachLimited, sessionLabel, type BoardRow } from './board';
+import BoardStop from './BoardStop.svelte';
 import { lastSeen, remember } from './lastSeen';
 import { fetchChange, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
@@ -131,6 +132,7 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
           <BoardStart {scopeId} rows={tickedRows} bulk onClear={(keep) => (ticked = Object.fromEntries(keep.map((id) => [id, true])))} onAll={group.rows.length > 1 ? tickAll : undefined} onResult={startResult} />
         {/if}
         <!-- At the end of this line: what can be done to the whole group at once. -->
+        {#if group.id === 'working' && group.rows.length > 1}<BoardStop rows={group.rows} bulk />{/if}
       </header>
       <ul class="cb-list">
         {#each group.rows as row (row.id)}
@@ -148,6 +150,7 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
             <span class="cb-acts">
               <BoardStart {scopeId} rows={[row]} onResult={startResult} />
               <!-- What moves the change comes first, Open last. -->
+              {#if group.id === 'working'}<BoardStop rows={[row]} />{/if}
               {#if row.session}
                 {@const session = row.session}
                 <Button size="sm" quiet title={`Open the ${sessionLabel(session)} session of ${row.name}`} onclick={() => void store.openSession(scopeId, session.id)}>Open</Button>

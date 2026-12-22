@@ -29,6 +29,7 @@ import {
   CircleDot,
   CircleHelp,
   CircleSlash,
+  CircleStop,
   CircleX,
   Coins,
   Clock,
@@ -157,6 +158,8 @@ export const ICONS = {
   'circle-dot': CircleDot,
   'circle-help': CircleHelp,
   'circle-slash': CircleSlash,
+  /** Stop where a hollow square would read as a checkbox (a row of a list with ticks). */
+  'circle-stop': CircleStop,
   /** A session that belongs to no repo or folder (the rail's "No workspace" section). */
   'circle-dashed': CircleDashed,
   'circle-x': CircleX,

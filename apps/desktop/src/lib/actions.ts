@@ -47,7 +47,7 @@ export const ACTIONS = {
   attach: { icon: 'paperclip', words: /^Attach\b/ },
   /** Settings of a thing, or the page that has them. */
   settings: { icon: 'settings', words: /^Manage\b/ },
-  stop: { icon: 'square', words: /^Stop(?! tracking)\b/ },
+  stop: { icon: 'square', words: /^Stop(?! tracking)\b/, also: ['circle-stop'] /* in a list with ticks, where a hollow square reads as a checkbox */ },
   view: { icon: 'eye', words: /^View\b/ },
   /** Closes, clears or cancels; it never deletes. */
   close: { icon: 'x', words: /^(?:Close|Dismiss)\b/, also: ['circle-slash'] /* a finding that is judged, not closed */ },

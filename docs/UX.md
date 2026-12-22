@@ -187,6 +187,9 @@ the thing being read get emphasis.
   short), a question mark when one of its sessions waits for the user, and where it stands. Picking an active change switches the view and, when its branch is not the checkout's current
   branch, attempts that checkout like the branch picker (a refused or missing branch opens the sort-it-out session).
   Picking an archived change switches the view only and never checks out a branch.
+- **Stopping one is a press, stopping all asks first.** A working row in All changes has a stop icon that ends that
+  change's sessions at once, since the row can start again. Stop all, in the group's header line, asks first
+  (`confirmAction`) with the count of sessions and changes.
 - **Archiving keeps the change in view.** When the last open change of a workspace is archived, OpenSpec Overview and
   the Source control tab keep showing that archived change (read-only, with the "This change is archived" note and
   its code repo columns still listed) instead of falling back to "No change yet" and the specs repo alone. An open
