@@ -234,9 +234,10 @@ test('every screen of the app renders without errors, overflow or placeholder te
   const archived = overview.archived.find((change) => change.name === 'add-profile-photo');
   expect(archived, 'the store fixture has an archived change').toBeTruthy();
   expect(changes).not.toContain('add-profile-photo');
+  // On the Sessions tab already: coming back to it would bring the open session's change into view again.
+  await views(page).getByRole('button', { name: 'Sessions' }).click();
   await page.getByRole('button', { name: /^Current OpenSpec change/ }).click();
   await page.getByRole('option', { name: /add-profile-photo/ }).click();
-  await views(page).getByRole('button', { name: 'Sessions' }).click();
   await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
   await expect(panel.locator('.os-archived-note')).toContainText('This change is archived');
   await sane(page, 'OpenSpec Overview · add-profile-photo (archived)');
