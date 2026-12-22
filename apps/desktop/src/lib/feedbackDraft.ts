@@ -3,7 +3,7 @@
  * Anything saved under the key that is not a usable draft reads back as the empty draft: a bad value never stops the
  * dialog from opening.
  */
-import { FEEDBACK_BODY_MAX, FEEDBACK_TITLE_MAX, type FeedbackCreated, type FeedbackDraft, type FeedbackType } from '@howlness/protocol';
+import { FEEDBACK_BODY_MAX, FEEDBACK_LABELS, FEEDBACK_REPO, FEEDBACK_TITLE_MAX, type FeedbackCreated, type FeedbackDraft, type FeedbackType } from '@howlness/protocol';
 
 export const FEEDBACK_STORAGE_KEY = 'howlness.feedback.draft';
 
@@ -57,6 +57,20 @@ export async function trySendFeedback(draft: FeedbackDraft, send: (draft: Feedba
   } catch (error) {
     return { created: null, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Windows refuses to open a longer link in the browser. */
+const WEB_URL_MAX = 2000;
+const PASTE_HERE = 'The description is on your clipboard: paste it here.';
+
+/**
+ * GitHub's new-issue page filled in with the draft, for a computer without `gh`. A description too long for a link is
+ * left out, and `copy` is then the text to put on the clipboard.
+ */
+export function feedbackWebIssue(draft: FeedbackDraft): { url: string; copy: string | null } {
+  const link = (body: string) => `https://github.com/${FEEDBACK_REPO}/issues/new?${new URLSearchParams({ title: draft.title.trim(), body, labels: FEEDBACK_LABELS[draft.type] })}`;
+  const url = link(draft.body.trim());
+  return url.length <= WEB_URL_MAX ? { url, copy: null } : { url: link(PASTE_HERE), copy: draft.body.trim() };
 }
 
 export function clearFeedbackDraft(storage: Pick<DraftStorage, 'removeItem'>): void {

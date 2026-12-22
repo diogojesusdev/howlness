@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { clearFeedbackDraft, EMPTY_FEEDBACK_DRAFT, FEEDBACK_STORAGE_KEY, readFeedbackDraft, saveFeedbackDraft, trySendFeedback, type DraftStorage } from './feedbackDraft';
+import { clearFeedbackDraft, feedbackWebIssue, EMPTY_FEEDBACK_DRAFT, FEEDBACK_STORAGE_KEY, readFeedbackDraft, saveFeedbackDraft, trySendFeedback, type DraftStorage } from './feedbackDraft';
 
 function memoryStorage(initial: Record<string, string> = {}): DraftStorage & { data: Record<string, string> } {
   const data = { ...initial };
@@ -58,5 +58,21 @@ describe('sending the feedback', () => {
   it('answers the message of a failure instead of throwing, so the draft is kept for Try again', async () => {
     const outcome = await trySendFeedback(draft, async () => { throw new Error('HTTP 401: Bad credentials'); });
     expect(outcome).toEqual({ created: null, error: 'HTTP 401: Bad credentials' });
+  });
+});
+
+describe('the issue page in the web browser', () => {
+  it('carries the draft in the link', () => {
+    const { url, copy } = feedbackWebIssue({ title: 'A & B', type: 'enhancement', body: 'Line 1\nLine 2' });
+    const params = new URL(url).searchParams;
+    expect([params.get('title'), params.get('body'), params.get('labels')]).toEqual(['A & B', 'Line 1\nLine 2', 'enhancement']);
+    expect(copy).toBeNull();
+  });
+
+  it('hands a description too long for a link to the clipboard', () => {
+    const body = 'x'.repeat(5000);
+    const { url, copy } = feedbackWebIssue({ title: 'T', type: 'bug', body });
+    expect(url.length).toBeLessThanOrEqual(2000);
+    expect(copy).toBe(body);
   });
 });

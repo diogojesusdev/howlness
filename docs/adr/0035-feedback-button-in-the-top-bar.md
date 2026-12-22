@@ -1,6 +1,6 @@
 # ADR-0035: Feedback has its own button in the top bar; other rare things wait in the ? menu
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0036
 - **Date:** 2026-12-22
 - **Sources:** the user's request of 2026-12-22; ADR-0033, which this supersedes.
 

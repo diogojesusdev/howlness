@@ -90,9 +90,7 @@ const copilotWarning = $derived(!copilot?.installed
       <Button quiet icon="settings" class={store.tab === 'settings' ? 'on' : ''} onclick={() => (issues.length ? store.openSettingsTab('models') : (store.tab = 'settings'))} title={settingsTip} immediate>
         <span class="hl-top-word">Settings</span>{#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
       </Button>
-      {#if store.hosts?.available.gh}
-        <Button quiet icon="megaphone" onclick={() => feedback.show()} title="Opens an issue in howlness's GitHub repository"><span class="hl-top-word">Provide feedback</span></Button>
-      {/if}
+      <Button quiet icon="megaphone" onclick={() => feedback.show()} title="Opens an issue in howlness's GitHub repository"><span class="hl-top-word">Provide feedback</span></Button>
       <MenuButton icon="circle-help" label="Help">
         <MenuItem onclick={() => (overlays.shortcuts = true)}><Icon name="keyboard" size={14} />Keyboard shortcuts<span class="grow"></span><kbd class="hl-key">?</kbd></MenuItem>
         <MenuItem onclick={() => help.showAll()} title="The short explanations you closed come back on their pages"><Icon name="info" size={14} />Show the introductions again</MenuItem>

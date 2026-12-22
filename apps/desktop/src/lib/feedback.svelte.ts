@@ -1,6 +1,7 @@
 import type { FeedbackCreated, FeedbackDraft, FeedbackType } from '@howlness/protocol';
 import { api } from './api';
-import { clearFeedbackDraft, readFeedbackDraft, saveFeedbackDraft, trySendFeedback, type DraftStorage } from './feedbackDraft';
+import { openExternal } from './shell';
+import { clearFeedbackDraft, feedbackWebIssue, readFeedbackDraft, saveFeedbackDraft, trySendFeedback, type DraftStorage } from './feedbackDraft';
 
 const browserStorage = (): DraftStorage | null => (typeof localStorage === 'undefined' ? null : localStorage);
 
@@ -19,6 +20,8 @@ export class FeedbackStore {
   error = $state<string | null>(null);
   /** The issue once it exists: the dialog shows its link instead of the form. */
   created = $state<FeedbackCreated | null>(null);
+  /** The draft went to GitHub's page in the web browser; `copied` when the description has to be pasted there. */
+  web = $state<{ copied: boolean } | null>(null);
 
   constructor() {
     const storage = browserStorage();
@@ -36,6 +39,7 @@ export class FeedbackStore {
   show(): void {
     this.error = null;
     this.created = null;
+    this.web = null;
     this.open = true;
   }
 
@@ -44,6 +48,20 @@ export class FeedbackStore {
     this.open = false;
     this.created = null;
     this.remember();
+  }
+
+  /** Without `gh`: the issue is finished in the web browser, so the draft is kept. */
+  async openInBrowser(): Promise<void> {
+    const { url, copy } = feedbackWebIssue(this.draft);
+    this.error = null;
+    try {
+      if (copy) await navigator.clipboard.writeText(copy);
+    } catch {
+      this.error = 'The description is too long for a link and could not be copied. Shorten it and try again.';
+      return;
+    }
+    await openExternal(url);
+    this.web = { copied: !!copy };
   }
 
   /** Writes the draft to localStorage: on every change and when the dialog closes. */
