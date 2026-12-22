@@ -619,6 +619,7 @@ const mainTabs = $derived<ExtraTab[]>([
        panel) the row scrolls so both stay reachable instead of one being squeezed away. */
     .hz-sessions-row { flex-direction: column; overflow-y: auto; overflow-x: hidden; }
     /* The chat keeps room for some of the conversation above its composer; the side panel gives way down to its floor. */
-    .hz-sessions-row > .hz-chat-pane { flex: 1 1 250px; min-height: 250px; }
+    /* A very short window keeps the smaller floor, so a pinned question and its buttons still fit. */
+    .hz-sessions-row > .hz-chat-pane { flex: 1 1 clamp(200px, 36vh, 250px); min-height: clamp(200px, 36vh, 250px); }
   }
 </style>

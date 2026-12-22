@@ -43,7 +43,7 @@ describe('change graph scrolling at any zoom', () => {
     const narrowScope = scope.slice(scope.lastIndexOf('@media (max-width: 700px)'));
     expect(rule(narrowScope, '.hz-sessions-row')).toContain('flex-direction: column');
     expect(rule(narrowScope, '.hz-sessions-row')).toContain('overflow-y: auto');
-    expect(rule(narrowScope, '.hz-sessions-row > .hz-chat-pane')).toContain('min-height: 250px');
+    expect(rule(narrowScope, '.hz-sessions-row > .hz-chat-pane')).toContain('min-height: clamp(200px, 36vh, 250px)');
     expect(row).toContain('display: flex');
   });
 });
