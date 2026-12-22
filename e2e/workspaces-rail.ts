@@ -250,6 +250,8 @@ export async function checkReviewSessionSelection(page: Page, screenshotPath?: s
   await expect(node.locator('.hz-bulk-count')).toHaveText('1 selected');
   await node.locator('.hz-bulk-delete').click();
   await expect.poll(() => calls.filter((call) => call.startsWith('delete:'))).toEqual(['delete:select-review']);
+  // The bar closes after the delete and the list under it moves up: hover the next workspace only once it has.
+  await expect(node.locator('.hz-bulk')).toHaveCount(0);
 
   // A workspace holding nothing but a review session can still be selected from.
   const only = page.locator('li.hz-scope-node', { hasText: 'Reviews only workspace' }).first();
