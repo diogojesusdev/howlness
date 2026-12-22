@@ -47,7 +47,7 @@ body { overflow: hidden; }
   scrollbar-width: thin;
 }
 /* Anything in the bar that takes a click, a hover tip, focus or a selection is no-drag; the brand and the gaps drag. */
-.hl-top :is(button, a, input, select, textarea, .hl-tabs, .hl-top-right) { -webkit-app-region: no-drag; }
+.hl-top :is(button, a, input, select, textarea, .hl-tabs, .hl-top-right, .hl-runtime) { -webkit-app-region: no-drag; }
 /* The bar is one small control tall (--ctl-sm), not the ordinary button height. */
 .hl-top .ws-btn-small { height: var(--ctl-sm); min-height: var(--ctl-sm); }
 .hl-brand {
@@ -59,6 +59,10 @@ body { overflow: hidden; }
   text-transform: uppercase;
   color: var(--accent);
 }
+/* The name with the backend new sessions run on under it. */
+.hl-brand-name { display: grid; justify-items: start; line-height: 1.1; }
+.hl-brand-runtime { display: flex; gap: 10px; white-space: nowrap; font-weight: 400; letter-spacing: normal; }
+.hl-brand-runtime .hl-runtime { gap: 4px; font-size: 10px; line-height: 1.15; }
 .hl-brand-meta { display: grid; justify-items: start; line-height: 1.15; }
 .hl-brand .hl-version { font: 10px/1.15 var(--mono); min-height: 1.1em; color: var(--muted); letter-spacing: .02em; }
 .hl-brand .hl-release-link { padding: 0; border: 0; background: transparent; cursor: pointer; font: 0.625rem/1.15 var(--mono); color: var(--muted); letter-spacing: .02em; text-transform: none; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }

@@ -56,7 +56,19 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
   <div class="hl-top-row">
     <div class="hl-brand">
       <span class="hl-logo" aria-hidden="true">◇</span>
-      <span>howlness</span>
+      <span class="hl-brand-name">
+        <span>howlness</span>
+        <span class="hl-brand-runtime">
+          <span class="hl-conn hl-runtime" title={runtimeTitle}>
+            <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
+          </span>
+          {#if store.tab === 'workspace' && store.activeSession && sessionRuntime !== backend}
+            <span class="hl-conn hl-runtime" title={sessionRuntimeTitle}>
+              <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}{#if sessionRuntime !== 'copilot'}<span class="hl-runtime-gate">({sessionRuntime})</span>{/if}
+            </span>
+          {/if}
+        </span>
+      </span>
       {#if store.app}
         <span class="hl-brand-meta">
           <span class="hl-version" title="howlness version">{#if releases.version}v{releases.version}{/if}</span>
@@ -95,14 +107,6 @@ function go(tab: 'workspace' | 'reviews' | 'configure' | 'settings') {
       {#if !store.connected && !store.loading}
         <span class="ws-chip warn hl-engine-warn" role="status" title="The engine is not reachable. howlness keeps trying to reconnect.">
           <Icon name="triangle-alert" size={12} />Engine offline
-        </span>
-      {/if}
-      <span class="hl-conn hl-runtime" title={runtimeTitle}>
-        <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
-      </span>
-      {#if store.tab === 'workspace' && store.activeSession && sessionRuntime !== backend}
-        <span class="hl-conn hl-runtime" title={sessionRuntimeTitle}>
-          <Icon name={sessionRuntime === 'copilot' ? 'terminal' : 'bot'} size={12} />this session: {runtimeName(sessionRuntime)}{#if sessionRuntime !== 'copilot'}<span class="hl-runtime-gate">({sessionRuntime})</span>{/if}
         </span>
       {/if}
       {#if store.runningCount > 0}
