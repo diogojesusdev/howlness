@@ -15,6 +15,8 @@ import Spinner from '../components/Spinner.svelte';
 import Button from '../ui/Button.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
+import BoardStart from './BoardStart.svelte';
+import { canStart, sharedCheckoutNote } from './boardStart';
 import { boardGroups, boardRow, eachLimited, sessionLabel, type BoardRow } from './board';
 import { lastSeen, remember } from './lastSeen';
 import { fetchChange, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
@@ -92,6 +94,14 @@ const rows = $derived((overview?.changes ?? []).map((change) => boardRow(change,
 const groups = $derived(boardGroups(rows));
 const shown = $derived(progressView.current?.scopeId === scopeId ? progressView.current.change.id : null);
 
+/** The ready changes ticked to start together, by id. A row that stops being ready leaves the tick behind. */
+let ticked = $state<Record<string, boolean>>({});
+const tickedRows = $derived(rows.filter((row) => ticked[row.id] && canStart(row)));
+/** Why a row's last start did not happen, said in the row until it is tried again. */
+let refused = $state<Record<string, string | null>>({});
+const startResult = (reasons: Record<string, string | null>) => { refused = { ...refused, ...reasons }; };
+const tickAll = () => { ticked = Object.fromEntries(rows.filter(canStart).map((row) => [row.id, true])); };
+
 /** Whether the name adds something to the title: an untitled proposal repeats it. */
 const named = (row: BoardRow): boolean => row.title.trim().toLowerCase() !== row.name.toLowerCase();
 
@@ -117,19 +127,26 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
       <header class="cb-head">
         <h3 class="cb-group-title" class:needs={group.id === 'needs'}>{group.title}</h3>
         <span class="cb-count">{group.rows.length}</span>
+        {#if group.id === 'ready'}
+          <BoardStart {scopeId} rows={tickedRows} bulk onClear={(keep) => (ticked = Object.fromEntries(keep.map((id) => [id, true])))} onAll={group.rows.length > 1 ? tickAll : undefined} onResult={startResult} />
+        {/if}
         <!-- At the end of this line: what can be done to the whole group at once. -->
       </header>
       <ul class="cb-list">
         {#each group.rows as row (row.id)}
           <li class="cb-row" class:on={row.id === shown}>
             <span class="cb-lead">
-              {#if group.id === 'reading'}<Spinner size={10} />{:else}<StateMark state={markOf(row)} seed={row.session?.id} approval={!!row.session?.awaitsApproval} />{/if}
+              {#if group.id === 'reading'}<Spinner size={10} />{:else if canStart(row)}
+                <input type="checkbox" aria-label={`Tick ${row.name} to start it with others`} data-tip="Tick changes to start them together" checked={!!ticked[row.id]} onchange={(event) => (ticked[row.id] = event.currentTarget.checked)} />
+              {:else}<StateMark state={markOf(row)} seed={row.session?.id} approval={!!row.session?.awaitsApproval} />{/if}
             </span>
             <button type="button" class="cb-main" data-tip={`${row.title}\n${row.line}\n\nShow ${row.name} in OpenSpec Overview`} onclick={() => showChange(row)}>
               <span class="cb-title">{row.title}</span>
               <span class="cb-line">{#if named(row) || row.tasks}<span class="cb-name">{[named(row) ? row.name : '', row.tasks].filter(Boolean).join(' ')}</span>{/if} <span class={`cb-why ${row.tone}`}>{row.line}</span></span>
             </button>
+            {#if refused[row.id] && canStart(row)}<p class="cb-refused" role="alert">Could not start: {refused[row.id]}</p>{/if}
             <span class="cb-acts">
+              <BoardStart {scopeId} rows={[row]} onResult={startResult} />
               <!-- What moves the change comes first, Open last. -->
               {#if row.session}
                 {@const session = row.session}
@@ -139,6 +156,7 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
           </li>
         {/each}
       </ul>
+      {#if group.id === 'ready' && sharedCheckoutNote(tickedRows.length)}<p class="cb-note" role="note">{sharedCheckoutNote(tickedRows.length)}</p>{/if}
     </section>
   {/each}
 </div>
@@ -154,6 +172,10 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
   .cb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-width: 0; padding-right: 2px; }
   .cb-row:hover { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .cb-row.on { background: var(--surface-selected); }
+  .cb-note { margin: 2px 0 0; font-size: var(--type-hint); line-height: 1.4; color: var(--warn); }
+  /* On its own line under the row, whatever comes after it in the markup. */
+  .cb-refused { order: 1; flex: 1 0 100%; margin: 0 0 5px; padding-left: 22px; font-size: var(--type-hint); line-height: 1.4; color: var(--error); overflow-wrap: anywhere; }
+  .cb-lead input { width: 13px; height: 13px; margin: 0; accent-color: var(--primary); cursor: pointer; }
   .cb-lead { flex: none; display: grid; place-items: center; width: 16px; }
   /* Two lines on purpose: the title is what tells changes apart, and the reason is why the row is in its group. */
   .cb-main { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 5px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

@@ -178,6 +178,9 @@ the thing being read get emphasis.
   next step, Waiting. A row is the change's title, then its name and the one reason it is in that group; clicking it shows
   the change in OpenSpec Overview. The count of sessions waiting for the user is on this tab, since it is about all changes.
   A question that arrives while the user reads this tab never switches the panel to another tab.
+- **Starting from All changes is one click and keeps the screen.** A ready row's Start runs its next step with the composed
+  prompt, a pencil beside it edits that prompt in the composer first, and ticked rows start together from the group's
+  header line. Ticking never moves a row, and a start never opens the new session (ADR-0034).
 - **An OpenSpec workspace picks its change in the top bar, beside its branch.** A chip next to the branch picker
   shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
   marked `archived`. Each row says which change it is without opening it: its name, its title (cut first when the row is
