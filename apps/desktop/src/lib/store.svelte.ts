@@ -85,7 +85,7 @@ import { isVisibleSession, sessionReturn, visitSession, type SessionPlace } from
 import { artifactRefOf, artifactSnapshot } from './fileQuote';
 import { focusOwner, focusRequest, readFocusRequests, recordFocus, withoutFocus, writeFocusRequests, type FocusRequests } from './artifactFocus';
 import { ChatCache } from './chatCache';
-import { chatLoadState, type ChatLoad } from './chatLoad';
+import { askedMeanwhile, chatLoadState, type ChatLoad } from './chatLoad';
 import { sharedInstance } from './sharedInstance';
 import { nextAppState, shouldReadOnFocus, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
@@ -213,6 +213,8 @@ class Store {
   scopeId = $state<string | null>(null);
   /** How the current workspace selection treats its existing expansion in the rail. */
   scopeRailSelection: ScopeRailSelection = 'expand';
+  /** Bumped to unfold the selected workspace in the rail although the selection did not change. */
+  railReveal = $state(0);
   #railWorkspaceRequest: { id: string } | null = null;
   sessionId = $state<string | null>(null);
   /**
@@ -1573,10 +1575,11 @@ class Store {
   async refreshChat(): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
-    // A question asked while this payload is in flight is drawn from its event and not in the answer: keep it, or the
-    // refresh takes an unanswered question off the screen while the turn waits for it.
+    // A question, secret or approval asked while this payload is in flight is drawn from its event and not in the answer:
+    // keep it, or the refresh takes its card off the screen while the turn waits for it.
     const askedBefore = this.questions;
     const secretsBefore = this.secrets;
+    const approvalsBefore = this.approvals;
     if (this.chatFailed === id) this.chatFailed = null;
     try {
       let data: ChatPayload;
@@ -1588,6 +1591,10 @@ class Store {
         // A previous run's refresh may have started before the internal turn's boundary was stored.
       } while (revision !== this.#internalTurnRevision);
       this.chat = data;
+      // Read before the lists are replaced below.
+      const questionsMeanwhile = askedMeanwhile(askedBefore, this.questions);
+      const secretsMeanwhile = askedMeanwhile(secretsBefore, this.secrets);
+      const approvalsMeanwhile = askedMeanwhile(approvalsBefore, this.approvals);
       // A prompt sent while this payload was in flight is not in it yet: keep the drawn row so a refresh never makes
       // the prompt vanish (and the thread shrink under the reader) just because the confirmation is slower.
       const drawn = this.timeline.filter((item) => pendingClientId(item) !== null && this.#pending.get(pendingClientId(item)!) === 'history');
@@ -1595,20 +1602,25 @@ class Store {
       this.timeline = keepPending(data.items, drawn);
       this.metrics = data.metrics;
       this.questions = data.questions;
-      for (const question of askedBefore) {
+      for (const question of [...askedBefore, ...questionsMeanwhile]) {
         if (question.answeredAt || question.dismissedAt) continue;
         if (!this.questions.some((entry) => entry.id === question.id)) this.questions = [...this.questions, question];
         if (this.timeline.some((item) => item.kind === 'question' && item.question.id === question.id)) continue;
         this.timeline = [...this.timeline, { kind: 'question', id: `q_${question.id}`, at: question.createdAt, question }];
       }
       this.secrets = data.secrets ?? [];
-      for (const request of secretsBefore) {
+      for (const request of [...secretsBefore, ...secretsMeanwhile]) {
         if (request.answeredAt || request.dismissedAt) continue;
         if (!this.secrets.some((entry) => entry.id === request.id)) this.secrets = [...this.secrets, request];
         if (this.timeline.some((item) => item.kind === 'secret' && item.request.id === request.id)) continue;
         this.timeline = [...this.timeline, { kind: 'secret', id: `s_${request.id}`, at: request.createdAt, request }];
       }
       this.approvals = data.approvals;
+      for (const approval of approvalsMeanwhile) {
+        if (!this.approvals.some((entry) => entry.id === approval.id)) this.approvals = [...this.approvals, approval];
+        if (this.timeline.some((item) => item.kind === 'approval' && item.approval.id === approval.id)) continue;
+        this.timeline = [...this.timeline, { kind: 'approval', id: `a_${approval.id}`, at: approval.createdAt, approval }];
+      }
       this.subagents = data.subagents;
       this.queueItems = keepPending(data.queue ?? [], drawnQueue);
       this.steering = data.steering ?? [];
@@ -2892,6 +2904,9 @@ class Store {
     this.navEpoch++;
     this.tab = 'workspace';
     this.#selectScopeId(scopeId);
+    // The chat beside the diff selects its workspace without unfolding it, so the line above may change nothing.
+    this.scopeRailSelection = 'expand';
+    this.railReveal++;
     void this.selectSession(sessionId);
   }
 

@@ -403,7 +403,9 @@ async function landOn(scopeId: string, session: SessionSummary, since: number): 
  * nothing. The session, its stage tag and the engine's gates all happen when the user sends it.
  */
 export async function openStageDraft(scopeId: string, change: string, stage: string): Promise<void> {
-  const since = store.navEpoch;
+  // The click claims the place: a Change Master still opening from an earlier click must not land over it and, by
+  // moving the epoch, drop this prompt without a word.
+  const since = ++store.navEpoch;
   const preview = await previewStage(scopeId, change, stage);
   if (since !== store.navEpoch) return;
   store.openStageDraft({

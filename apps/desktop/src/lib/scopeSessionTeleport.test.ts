@@ -20,11 +20,19 @@ describe('workspace session teleport', () => {
     expect(store).toMatch(/async selectSession\([^)]*since\?: number\)[\s\S]*?since !== this\.navEpoch\) return;/);
     // Sending a stage draft moves the place too, so a stage prompt still loading cannot reopen the draft over the session.
     expect(store).toMatch(/async startStageDraft\([\s\S]*?const since = \+\+this\.navEpoch;/);
+    // Pressing Next claims the place too, so a Change Master still opening cannot silently cancel it.
+    expect(read('./openspec/openspec.svelte.ts')).toMatch(/function openStageDraft\([^)]*\): Promise<void> \{[\s\S]*?const since = \+\+store\.navEpoch;/);
     // Every flow that opens what it just started after an await hands the epoch it read before the wait.
     expect(store).toContain('await this.selectSession(session.id, since)');
     expect(store).toContain('await this.selectSession(result.session.id, since)');
     expect(read('./openspec/openspec.svelte.ts')).toContain("await store.openSession(scopeId, session.id, 'expand', since)");
     expect(read('./openspec/codeState.svelte.ts')).toContain("await store.openSession(this.#scopeId, started.id, 'expand', since)");
     expect(read('./openspec/ChecksStrip.svelte')).toContain("await store.openSession(scope, result.started[0].id, 'expand', since)");
+  });
+  it('unfolds the workspace of a review chat opened in the Workspace tab, even when it is already the selected one', () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    // The chat beside the diff selects the workspace without unfolding it, so selecting it again changes nothing.
+    expect(read('./store.svelte.ts')).toMatch(/openReviewSession\([^)]*\): void \{[\s\S]*?this\.scopeRailSelection = 'expand';\s*this\.railReveal\+\+;/);
+    expect(read('./components/ScopeRail.svelte')).toContain('void store.railReveal;');
   });
 });

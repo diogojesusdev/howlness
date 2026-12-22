@@ -140,6 +140,7 @@ function toggleNoWorkspace() {
 // Navigation from elsewhere reveals the selected workspace; a rail click already set its expansion.
 $effect(() => {
   const id = store.scopeId;
+  void store.railReveal;
   if (!id) return;
   untrack(() => {
     if (internalScope?.id === id) {

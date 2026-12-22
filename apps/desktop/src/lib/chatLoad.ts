@@ -8,3 +8,11 @@ export function chatLoadState(sessionId: string | null, loaded: boolean, failedI
   if (!sessionId || loaded) return 'ready';
   return failedId === sessionId ? 'failed' : 'loading';
 }
+
+/**
+ * What was asked of the user while a chat read was out: in `now` and not in `before`. The read's answer was composed
+ * before it, so replacing the lists with that answer would take the card off a turn that is waiting for it.
+ */
+export function askedMeanwhile<T extends { id: string }>(before: readonly T[], now: readonly T[]): T[] {
+  return now.filter((item) => !before.some((known) => known.id === item.id));
+}
