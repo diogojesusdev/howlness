@@ -256,6 +256,11 @@ body { overflow: hidden; }
 .hl-ask-row { display: flex; gap: 4px; align-items: flex-start; }
 .hl-ask-row textarea { flex: 1; min-width: 0; min-height: 32px; padding: 5px 7px; }
 .hl-ask-editor { flex: 1; min-width: 0; min-height: 32px; padding: 3px 7px; }
+/* The settings button sits on its own quiet line under the answer box, as in the composer: in the answer row it
+   took the width the answer box needed. In a narrow card its summary wraps instead of clipping. */
+.hl-ask-settings { display: flex; min-width: 0; }
+.hl-ask-settings > .hl-pickers, .hl-ask-settings > .hl-pickers > * { min-width: 0; max-width: 100%; }
+.hl-ask .hl-ask-settings .hl-set-text { flex-wrap: wrap; text-align: left; }
 .hl-ask-editor:focus-within { border-color: var(--primary); }
 .hl-ask-editor.is-busy { pointer-events: none; opacity: 0.6; }
 .hl-ask-actions .ws-btn-small { padding: 4px 8px; }

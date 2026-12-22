@@ -606,8 +606,11 @@ $effect(() => {
 </script>
 
 <div class="hl-editor-wrap">
+  {#if value === '' && placeholder}
+    <div class="hl-editor-placeholder" aria-hidden="true">{placeholder}</div>
+  {/if}
   <div bind:this={root} class="hl-editor" data-prompt-editor contenteditable="true" role="textbox" tabindex="0" aria-multiline="true" aria-label={label}
-    spellcheck="true" data-empty={value === ''} data-placeholder={placeholder}
+    spellcheck="true"
     oninput={oninput} onkeydown={keydown} onpaste={onpaste} ondrop={ondrop}
     oncompositionstart={() => (composing = true)}
     oncompositionend={() => { composing = false; oninput(new Event('input')); }}
@@ -624,18 +627,22 @@ $effect(() => {
 </div>
 
 <style>
-  .hl-editor-wrap { position: relative; }
+  .hl-editor-wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .hl-editor, .hl-editor-placeholder {
+    grid-area: 1 / 1; min-width: 0; padding: var(--prompt-editor-padding, 4px) 0;
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    font: var(--chat-prompt-size)/1.5 var(--chat);
+  }
+  /* The placeholder shares the editor's grid cell instead of floating over it: when it wraps in a narrow box it
+     takes the room it needs, so nothing below it is painted over. It never takes a click away from the editor. */
+  .hl-editor-placeholder { pointer-events: none; user-select: none; color: var(--faint, var(--muted)); }
   .hl-editor {
     min-height: 1.5em; /* Scrolls inside itself past ~40% of the window (less in a short one: the window minus what sits above and below the box), so the controls and footer stay on screen. */
-    max-height: clamp(56px, calc(100dvh - 430px), 40dvh); overflow-y: auto; padding: var(--prompt-editor-padding, 4px) 0;
-    white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text;
-    color: var(--text); font: var(--chat-prompt-size)/1.5 var(--chat);
+    max-height: clamp(56px, calc(100dvh - 430px), 40dvh); overflow-y: auto; outline: none; cursor: text;
+    color: var(--text);
   }
   /* A narrow window stacks the header above the chat and the pickers under the box: leave them more room. */
   @media (max-width: 700px) { .hl-editor { max-height: clamp(64px, calc(100dvh - 640px), 30dvh); } }
-  .hl-editor[data-empty='true']::before {
-    content: attr(data-placeholder); position: absolute; left: 0; top: var(--prompt-editor-padding, 4px); pointer-events: none; color: var(--faint, var(--muted));
-  }
   .hl-editor :global(.hl-pref-host) { display: inline; }
   .hl-editor :global(.hl-spot) {
     display: inline-block; padding: 0 6px; margin: 0 1px; border: 1px dashed var(--border-strong); border-radius: 4px;

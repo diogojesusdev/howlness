@@ -141,6 +141,7 @@ the thing being read get emphasis.
   detail is cut off unreachable. A repo lane's branch line leaves the trunk at Review and ends at its Merge step; only
   a related pull request still rises into Sync.
 - **The pinned question fits the pane at any zoom.** A waiting question above the composer never extends past the chat pane: when the pane is shorter than the card needs (high zoom, a short window), the composer area takes what is left under the session header, the card keeps readable minimums on its scrolling explanation and choices, and the card itself scrolls so the question, choices, answer box and actions all stay reachable. It never clips its bottom controls off the window.
+- **A placeholder belongs inside its box.** A hint that wraps in a narrow box takes the height it needs and grows the box, so the controls below never have its text painted over them; where the box has no room for a second line (the PR review chat), the hint is cut to one line instead.
 - **The composer's buttons share its picker row, and its readouts start at the top edge.** The verbose toggle and
   context meter sit to the right of the editor on its line, with only the composer's padding above them; below them
   the prompt settings button starts on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same

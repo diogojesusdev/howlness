@@ -476,8 +476,11 @@ async function dismiss() {
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <IconButton quiet action="attach" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
       <SecretsButton disabled={busy !== null} />
-      {#if !inline}<Pickers answer />{/if}
     </div>
+    <!-- The settings get their own line, as in the composer: sharing the answer row squeezed the answer box to nothing. -->
+    {#if !inline}
+      <div class="hl-ask-settings"><Pickers answer /></div>
+    {/if}
     {#if leak}
       {#key leak.value}
         <SecretWarning found={leak} onStore={stored} onIgnore={() => (notSecret = leak?.value ?? null)} />
