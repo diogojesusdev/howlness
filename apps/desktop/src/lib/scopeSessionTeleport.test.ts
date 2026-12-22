@@ -18,6 +18,8 @@ describe('workspace session teleport', () => {
     // The store gives up on a late open when the user's place moved since the wait began.
     expect(store).toMatch(/async openSession\([^)]*since\?: number\)[\s\S]*?since !== this\.navEpoch\) return;/);
     expect(store).toMatch(/async selectSession\([^)]*since\?: number\)[\s\S]*?since !== this\.navEpoch\) return;/);
+    // Sending a stage draft moves the place too, so a stage prompt still loading cannot reopen the draft over the session.
+    expect(store).toMatch(/async startStageDraft\([\s\S]*?const since = \+\+this\.navEpoch;/);
     // Every flow that opens what it just started after an await hands the epoch it read before the wait.
     expect(store).toContain('await this.selectSession(session.id, since)');
     expect(store).toContain('await this.selectSession(result.session.id, since)');

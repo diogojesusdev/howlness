@@ -1914,7 +1914,8 @@ class Store {
     if (!pending) return null;
     const prompt = text.trim();
     if (!prompt) return null;
-    const since = this.navEpoch;
+    // Sending counts as moving on: a stage prompt still loading from an earlier click must not reopen the draft over it.
+    const since = ++this.navEpoch;
     const sessionId = newSessionId();
     if (this.draft) this.draft = { ...this.draft, sessionId };
     let session: SessionSummary;
