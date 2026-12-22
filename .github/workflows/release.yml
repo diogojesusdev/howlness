@@ -2,9 +2,9 @@
 # (The launcher, `howlness`, is published by hand.)
 # Design: docs/DISTRIBUTION.md
 #
-# Layout, for wall time: the checks of `npm run verify` run as four parallel jobs, and the packages are built and
-# smoke-tested at the same time instead of after them. `publish` waits for all of it and only uploads what `package`
-# built, so a run takes about as long as its slowest job plus a minute.
+# Layout, for wall time: the checks of `npm run verify` run as four parallel jobs, next to them the browser smoke set
+# (e2e/smoke.spec.ts, ADR-0039) and the package build with its smoke test. `publish` waits for all of it and only
+# uploads what `package` built, so a run takes about as long as its slowest job plus a minute.
 name: release
 
 on:
@@ -47,6 +47,25 @@ jobs:
       - uses: ./.github/actions/install
       - shell: bash
         run: ${{ matrix.run }}
+
+  # The main flows in real Chrome against a real engine. It blocks the release: a test that fails once in a while is
+  # fixed or removed, never retried (e2e/smoke.spec.ts). The rest of the browser suite is e2e.yml, run by hand.
+  smoke:
+    name: browser smoke tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/install
+      - run: npm run test:e2e -- smoke.spec
+      - uses: actions/upload-artifact@v6
+        if: failure() || cancelled()
+        with:
+          name: smoke-artifacts
+          path: .e2e-runs/**/artifacts
+          # .e2e-runs is a dot-folder, which upload-artifact skips unless told otherwise.
+          include-hidden-files: true
+          retention-days: 7
 
   # Builds both editions and installs them as a user would; runs alongside verify, and on pull requests too.
   package:
@@ -95,7 +114,7 @@ jobs:
 
   publish:
     name: publish howlness-app
-    needs: [verify, package]
+    needs: [verify, smoke, package]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 15

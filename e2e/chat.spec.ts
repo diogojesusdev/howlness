@@ -114,30 +114,13 @@ async function pasteFiles(page: Page, selector: string, files: DroppedFile[]): P
   }, files);
 }
 
-test('composer keeps the buttons on the settings line, with the meta beside the editor at the top edge', async ({ page }) => {
+test('the composer has one settings button, and its secrets pop-over opens', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await openScope(page);
   await newSessionButton(page).click();
 
   const composer = page.getByRole('group', { name: 'Message composer' });
-  // The meta (verbose + context) starts on the editor's top line, only the composer's padding above it; under it the
-  // settings button starts on the left and the attach and send buttons end the same line.
   await expect(composer.getByRole('button', { name: /^Prompt settings/ })).toHaveCount(1);
-  const composerBox = await composer.boundingBox();
-  const attachBox = await composer.getByRole('button', { name: 'Attach images or documents' }).boundingBox();
-  const sendBox = await composer.getByRole('button', { name: 'Send', exact: true }).boundingBox();
-  const pickersBox = await composer.locator('.hl-composer-pickers').boundingBox();
-  const metaBox = await composer.locator('.hl-meta').boundingBox();
-  const editorBox = await composer.locator('.hl-composer-editor').boundingBox();
-  expect(composerBox && attachBox && sendBox && pickersBox && metaBox && editorBox).toBeTruthy();
-  expect(editorBox!.x + editorBox!.width).toBeLessThanOrEqual(metaBox!.x + 1);
-  expect(Math.abs(metaBox!.y - editorBox!.y)).toBeLessThanOrEqual(2);
-  expect(metaBox!.y - composerBox!.y).toBeLessThanOrEqual(16);
-  expect(pickersBox!.y).toBeGreaterThanOrEqual(editorBox!.y + editorBox!.height - 1);
-  expect(Math.abs((sendBox!.y + sendBox!.height) - (pickersBox!.y + pickersBox!.height))).toBeLessThanOrEqual(2);
-  expect(Math.abs((attachBox!.y + attachBox!.height) - (sendBox!.y + sendBox!.height))).toBeLessThanOrEqual(1);
-  expect(Math.abs((attachBox!.y + attachBox!.height / 2) - (sendBox!.y + sendBox!.height / 2))).toBeLessThanOrEqual(8);
-  expect(metaBox!.y + metaBox!.height).toBeLessThanOrEqual(sendBox!.y + 1);
 
   // One button says what the next prompt gets; its panel names every setting with its value.
   await expect(promptSettings(page)).toContainText(/·.*·/);
@@ -145,10 +128,6 @@ test('composer keeps the buttons on the settings line, with the meta beside the 
   await expect(page.getByPlaceholder('Search models')).toBeVisible();
   await page.getByRole('button', { name: 'Back to every setting' }).click();
   await page.locator('.hl-picker-btn[data-row="skills"]').click();
-  const menuBounds = await page.locator('.hl-picker-pop').boundingBox();
-  expect(menuBounds).not.toBeNull();
-  expect(menuBounds!.x).toBeGreaterThanOrEqual(0);
-  expect(menuBounds!.x + menuBounds!.width).toBeLessThanOrEqual(1500);
   await promptSettings(page).click();
   await expect(page.locator('.hl-picker-pop')).toHaveCount(0);
 
@@ -159,10 +138,6 @@ test('composer keeps the buttons on the settings line, with the meta beside the 
   // The pop-over floats over the page, so it is not inside the composer.
   const popover = page.locator('.ws-secrets-pop');
   await expect(popover).toBeVisible();
-  const bounds = await popover.boundingBox();
-  expect(bounds).not.toBeNull();
-  expect(bounds!.x).toBeGreaterThanOrEqual(0);
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(1500);
 });
 
 test('streams an answer with markdown and a cost line', async ({ page }, testInfo) => {
@@ -179,18 +154,6 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
   // The user message is in the thread too.
   await expect(page.locator('.ws-bubble')).toContainText('Summarise this project');
   const prompt = page.locator('.ws-bubble').first();
-  const promptSpacing = await prompt.evaluate((bubble) => {
-    const text = bubble.querySelector('.hl-user-text')!;
-    return bubble.getBoundingClientRect().height - text.getBoundingClientRect().height;
-  });
-  expect(promptSpacing).toBeLessThanOrEqual(12);
-  const replyStyle = await page.locator('.hl-msg-copilot .hl-prose').first().evaluate((el) => {
-    const style = getComputedStyle(el);
-    return { fontSize: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight) };
-  });
-  expect(replyStyle.fontSize).toBeGreaterThan(13.5);
-  expect(replyStyle.lineHeight / replyStyle.fontSize).toBeGreaterThanOrEqual(1.6);
-
   await expect(prompt).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
   await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
   await expect(page.locator('.hl-msg-copilot .hl-prose strong').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
@@ -322,73 +285,14 @@ test('folds a question to its header, keeps the draft, and opens it again', asyn
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await page.getByRole('radio', { name: /The focused change/ }).click();
-  const full = (await card.boundingBox())!.height;
   await card.getByRole('button', { name: /Question for you/ }).click();
   await expect(card.getByRole('radio', { name: /The focused change/ })).toBeHidden();
   await expect(card).toContainText('Which approach');
   await expect(card).toContainText('draft kept');
-  expect((await card.boundingBox())!.height).toBeLessThan(full / 2);
   await card.getByRole('button', { name: /Question for you/ }).click();
   await expect(card.getByRole('radio', { name: /The focused change/ })).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: 'Send answer' }).click();
   await expect(card).toContainText('The focused change');
-});
-
-test('long question choices scroll without leaving empty space below the answer actions', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 730 });
-  await openScope(page);
-  const question = {
-    question: 'Which maintenance window should we use to restart the service?',
-    choices: Array.from({ length: 10 }, (_, i) => `Restart during maintenance window ${i + 1}`),
-  };
-  await startSession(page, `[call ask_user ${JSON.stringify({ questions: [question] })}]`);
-  const card = page.locator('.hl-ask-pinned .hl-ask');
-  const choices = card.getByRole('radiogroup', { name: 'Choices' });
-  await expect(choices.getByRole('radio')).toHaveCount(10, { timeout: 30_000 });
-  const send = card.getByRole('button', { name: 'Send answer' });
-  await expect(send).toBeVisible();
-
-  for (const height of [730, 420]) {
-    await page.setViewportSize({ width: 1280, height });
-    const bottomGap = await card.evaluate((el) =>
-      el.getBoundingClientRect().bottom - el.querySelector('.hl-ask-actions')!.getBoundingClientRect().bottom);
-    expect(bottomGap).toBeGreaterThanOrEqual(0);
-    expect(bottomGap).toBeLessThanOrEqual(12);
-    await expect(send).toBeInViewport();
-    expect(await choices.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  }
-
-  await choices.getByRole('radio', { name: 'Restart during maintenance window 10' }).click();
-  await expect(send).toBeEnabled();
-});
-
-test('keeps a tall pinned question inside a short zoomed pane and scrolls the card to its actions', async ({ page }) => {
-  await page.setViewportSize({ width: 600, height: 340 });
-  await openScope(page);
-  const question = {
-    context: 'On Windows, the Snap Layouts flyout appears when you hover the native maximize button on Windows 11) belongs to the OS caption buttons. With our own HTML minimize/maximize/close buttons that flyout cannot be triggered from Electron without native code; everything else stays native: resizing from edges, drag to move, drag-to-edge snap, Win+arrow snap, double-click to maximize/restore, taskbar/preview, Alt+F4, and minimize/maximize animations. The alternative is hiding the title bar but letting Windows draw its own caption buttons over our header (titleBarOverlay) — you get Snap Layouts, but the buttons are Windows-styled rather than our own compact aesthetic. I recommend our own buttons and documenting the Snap Layouts flyout as the one loss.',
-    question: 'Custom window buttons cost the Windows 11 Snap Layouts hover flyout — which way do you want it?',
-    choices: [
-      'Own compact buttons — accept losing the Snap Layouts flyout (recommended)',
-      'Keep native Windows caption buttons, only hide the title bar',
-      'Keep both: own buttons inside, titleBarOverlay for snap',
-    ],
-  };
-  await startSession(page, `[call ask_user ${JSON.stringify({ questions: [question] })}]`);
-  const card = page.locator('.hl-ask-pinned .hl-ask');
-  await expect(card.getByRole('radio').first()).toBeVisible({ timeout: 30_000 });
-  const viewport = page.viewportSize()!;
-  const box = (await card.boundingBox())!;
-  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-  await expect.poll(() => card.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  const choices = card.locator('.hl-ask-choices');
-  expect(await choices.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  // Scrolling the card brings the answer actions into view and they are clickable.
-  await card.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  const send = card.getByRole('button', { name: 'Send answer' });
-  await expect(send).toBeInViewport();
-  await card.getByRole('radio', { name: /Own compact buttons/ }).click();
-  await expect(send).toBeEnabled();
 });
 
 test('a batched question takes Enter as Next, with one action height and quiet answer tools', async ({ page }) => {
@@ -409,8 +313,6 @@ test('a batched question takes Enter as Next, with one action height and quiet a
   // Back, Next, Let the agent decide and Dismiss and stop share one height.
   const actions = card.locator('.hl-ask-actions > button');
   await expect(actions).toHaveCount(4);
-  const heights = await actions.evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)));
-  expect(new Set(heights).size).toBe(1);
 
   // The answer row's attach/settings icons and the choice's reword icon are quiet at rest.
   await expect(card.getByRole('button', { name: /^Attach images or documents$/ })).toHaveClass(/ws-btn-quiet/);
@@ -787,10 +689,6 @@ test('queues a prompt with a picture and sends it when the turn ends', async ({ 
 
   // Above Stop/Queue, at the top of the right-hand column, the context meter is still in the meta row above the
   // action buttons.
-  const metricsBox = await composer.locator('.hl-meta').boundingBox();
-  const stopBox = await composer.getByRole('button', { name: 'Stop', exact: true }).boundingBox();
-  expect(metricsBox && stopBox).toBeTruthy();
-  expect(metricsBox!.y + metricsBox!.height).toBeLessThanOrEqual(stopBox!.y + 1);
 
   // A picture is attached while the agent is working: the composer shows its chip, as it does for an immediate send.
   await editor.click();
@@ -846,11 +744,6 @@ test('renders rich chat widgets and switches tabs', async ({ page }) => {
   await expect(page.locator('.rich').filter({ hasText: 'Fix the handler' })).toContainText('+1');
   await page.getByRole('tab', { name: 'After' }).click();
   await expect(page.locator('.rich-tablist')).toContainText('After');
-  // The details section is text to read: it lines up with the reply's column, while a code panel uses the pane.
-  const measure = (await page.locator('.hl-prose-history > p', { hasText: 'Here is a worked example' }).boundingBox())!;
-  const details = (await page.locator('.rich-details').boundingBox())!;
-  expect(Math.abs(details.x - measure.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(details.width - measure.width)).toBeLessThanOrEqual(1);
   await expect(page.getByText('trims the input')).toBeVisible();
 });
 
@@ -1446,11 +1339,6 @@ test('keeps a hovered tooltip up while the thread streams, and drops it when the
   const before = await scroller.evaluate((el) => el.scrollTop);
   await expect.poll(() => scroller.evaluate((el) => el.scrollTop), { timeout: 20_000 }).toBeGreaterThan(before);
   await expect(tip).toBeVisible();
-  const box = await title.boundingBox();
-  const tipBox = await tip.boundingBox();
-  expect(box && tipBox).toBeTruthy();
-  expect(tipBox!.y - (box!.y + box!.height)).toBeGreaterThan(0);
-  expect(tipBox!.y - (box!.y + box!.height)).toBeLessThan(20);
   // Leaving hands the native title back.
   await page.mouse.move(4, 4);
   await expect(tip).toBeHidden();

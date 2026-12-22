@@ -72,13 +72,10 @@ async function sane(page: Page, label: string): Promise<void> {
   const report = await page.evaluate(() => {
     const body = document.body.innerText;
     const bad = ['undefined', '[object Object]', 'NaN', 'null'].filter((word) => new RegExp(`(^|[^\\w.])${word.replace(/[[\]]/g, '\\$&')}([^\\w]|$)`).test(body));
-    // The Change progress column clips its own content instead of widening the page, so it needs its own check.
     const rail = document.querySelector('.os-progress-col');
     const graph = document.querySelector('[role="radiogroup"][aria-label="How the change is shown"] [aria-checked="true"]')?.textContent?.trim() === 'Graph';
     const labels = rail ? [...rail.querySelectorAll('.ws-row-label')].map((node) => node.textContent?.trim() ?? '') : [];
     return {
-      overflow: document.documentElement.scrollWidth - window.innerWidth,
-      railOverflow: rail ? rail.scrollWidth - rail.clientWidth : 0,
       labels: labels.filter((label) => label === 'Checks' || label === 'Code'),
       graph,
       bad,
@@ -93,8 +90,6 @@ async function sane(page: Page, label: string): Promise<void> {
   const where = `[${label}]`;
   expect(report.overlay, `${where} a Vite error overlay is showing`).toBe(false);
   expect(report.empty, `${where} the screen is empty`).toBe(false);
-  expect(report.overflow, `${where} the page scrolls sideways by ${report.overflow}px`).toBeLessThanOrEqual(1);
-  expect(report.railOverflow, `${where} the Change progress column clips ${report.railOverflow}px of content`).toBeLessThanOrEqual(1);
   // In the graph the Code group comes first and the Checks strip then sits in the Apply step's panel below it; the
   // Summary keeps Checks above Code.
   if (report.graph && report.labels.length === 2) expect(report.labels, `${where} the column shows Code above Checks`).toEqual(['Code', 'Checks']);

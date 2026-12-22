@@ -81,7 +81,8 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
     return data as T;
   };
 
-  const waitFor = async <T>(probe: () => Promise<T | null | undefined>, timeoutMs = 30_000): Promise<T> => {
+  const waitFor = async <T>(probe: () => Promise<T | null | undefined>, timeoutMs = 60_000): Promise<T> => {
+    // Generous on purpose: a wait that succeeds returns at once, and a loaded CI runner can take over 30 s.
     const deadline = Date.now() + timeoutMs;
     let lastError: unknown = null;
     while (Date.now() < deadline) {

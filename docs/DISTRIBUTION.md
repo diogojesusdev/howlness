@@ -85,8 +85,9 @@ the small payload. `--ignore-scripts` also skips Electron's own postinstall, so 
 
 - Every push to `main` (which is what `scripts/worktree.mjs land` does) and every pull request runs `npm run verify`
   on `windows-latest`. Docs-only changes are skipped.
-- Only a push to `main` whose `verify` job is green reaches `publish`. The Playwright e2e suite runs alongside in its
-  own workflow (`e2e.yml`), is informational and does not gate the release (one e2e test is currently flaky). It is
+- Only a push to `main` whose `verify`, `smoke` and `package` jobs are green reaches `publish`. `smoke` is the small set
+  of browser tests of the main flows (`e2e/smoke.spec.ts`, ADR-0039). The rest of the Playwright suite (`e2e.yml`) is
+  run by hand and gates nothing. It is
   kept out of `release.yml` because that workflow runs one at a time: a release run would otherwise wait out the
   previous run's e2e job.
 - `publish` builds `howlness-app` with `scripts/package-npm.mjs` (milestone 1; until it exists the job notices and skips; `package-app.mjs` is the separate NSIS installer build), smoke-tests it (install, no install scripts, engine boots), runs `npm publish`, then pushes a `vX.Y.Z` tag.

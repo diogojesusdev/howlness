@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { ChangeDetail, CheckState, CodeChange, ReportRepo, SessionSummary, StageAction } from '@howlness/protocol';
 import { changeDigest, DIGEST_MAX } from '../../src/features/openspec/digest.js';
 import { changeInvalidations } from '../../src/features/openspec/invalidations.js';
@@ -123,13 +123,15 @@ describe('next-step facts read from disk and from the turn', () => {
     fs.writeFileSync(path.join(root, 'openspec/changes/x/tasks.md'), '- [x] done');
     fs.writeFileSync(path.join(root, 'openspec/changes/x/review.md'), 'VERDICT: APPROVE');
     const files = ['proposal.md', 'tasks.md', 'specs/a/spec.md', 'review.md'].map((file) => `openspec/changes/x/${file}`);
-    return readFileTimes(root, files).then((times) => {
-      const commit = Date.parse('2026-01-02T03:04:05Z');
+    const commit = Date.parse('2026-01-02T03:04:05Z');
+    // Read again until it holds: on a loaded machine git can run past its time limit, and the file's mtime stands in.
+    return vi.waitFor(async () => {
+      const times = await readFileTimes(root, files);
       expect(times['openspec/changes/x/proposal.md']).toBe(commit);
       expect(times['openspec/changes/x/specs/a/spec.md']).toBe(commit);
       expect(times['openspec/changes/x/tasks.md']).toBeGreaterThan(commit + 1000);
       expect(times['openspec/changes/x/review.md']).toBeGreaterThan(commit + 1000);
-    });
+    }, { timeout: 40_000, interval: 500 });
   });
 
   it('tells a turn that edited code from a stage that finished', () => {

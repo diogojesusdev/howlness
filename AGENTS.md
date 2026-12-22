@@ -165,6 +165,7 @@ re-run `npm run app`, or use `node scripts/dev-electron.mjs --auto-relaunch`.
 | `npm run test:unit` | Engine + UI unit tests | seconds |
 | `npm run test:integration` | Boots the real engine, mock provider, `ask_user` round-trip | ~90 s |
 | `npm run test:e2e` | Playwright against the app in system Chrome | minutes |
+| `npm run test:e2e -- smoke.spec` | The smoke set of main flows, which blocks a release (ADR-0039) | ~2 min |
 | `npm run typecheck` | Engine `tsc --noEmit` | seconds |
 | `npm run check` | Engine `tsc` + desktop `svelte-check` | ~20 s |
 | `npm run verify` | `check` + unit + integration | ~2 min |
@@ -317,9 +318,10 @@ Honest state of the repo, so you do not mistake a missing safety net for a passi
   `howlness-app-copilot` (the `--copilot-only` edition, no PI packages) is published alongside it, so keep PI imports in the
   engine lazy (`import('@earendil-works/…')` inside functions, never at the top of a module) or that edition will not boot.
   Nothing publishes until the `NPM_PUBLISH` repository variable is `true` and the trusted publisher is configured on npm. Design: `docs/DISTRIBUTION.md`.
-- **CI runs after the fact.** `.github/workflows/release.yml` runs `npm run verify` on every push to `main`
-  (docs-only pushes excepted) and on pull requests, and publishes when `main` is green. Locally, `land` is still the
-  gate before `main` moves.
+- **CI runs after the fact.** `.github/workflows/release.yml` runs `npm run verify` and the browser smoke set
+  (`e2e/smoke.spec.ts`, ADR-0039) on every push to `main` (docs-only pushes excepted) and on pull requests, and
+  publishes when `main` is green. Locally, `land` is still the gate before `main` moves, and it runs no browser test:
+  when a change touches a main flow, run the smoke set. The rest of the browser suite runs only by hand.
 - **No linter or formatter.** Style is by convention, not by enforcement.
 - **`main` can be briefly red.** A commit taken while a session was mid-flight can leave `main` inconsistent;
   `npm run check` tells you. Do not paper over it — the fix belongs in the session that owns the change.

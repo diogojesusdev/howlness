@@ -39,6 +39,8 @@ async function openScope(page: Page, folder: string): Promise<void> {
   const row = page.locator('.hz-scope', { hasText: path.basename(folder) }).first();
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
+  // The row opens its workspace a moment later, and the one before stays on screen until then.
+  await expect(page.locator('h2.hz-name')).toHaveText(path.basename(folder));
 }
 
 async function startSession(page: Page, prompt: string): Promise<void> {

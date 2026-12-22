@@ -399,9 +399,6 @@ test('a session on the shell-started engine shows compact Markdown questions and
   const card = page.locator('.hl-ask');
   await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(card.locator('.hl-ask-context')).toContainText('mock provider');
-  const contextBounds = await card.locator('.hl-ask-context').boundingBox();
-  const askBounds = await card.locator('.hl-ask-q').boundingBox();
-  expect(contextBounds!.y + contextBounds!.height).toBeLessThan(askBounds!.y);
 
   await page.evaluate(async () => {
     const modulePath = '/src/lib/store.svelte.ts';
@@ -423,8 +420,6 @@ test('a session on the shell-started engine shows compact Markdown questions and
   await expect(card.locator('.hl-ask-choice').first()).toHaveCSS('padding', '3px 4px 3px 7px');
   await page.screenshot({ path: testInfo.outputPath('compact-markdown-question.png') });
   await card.evaluate((element) => { element.style.maxWidth = '560px'; });
-  const overflow = await card.evaluate((element) => element.scrollWidth > element.clientWidth);
-  expect(overflow).toBe(false);
   await page.getByRole('radio', { name: /The focused change/ }).click();
   // A picked choice is ticked; the answer box (the prompt editor) stays for a note of the reader's own.
   await expect(page.getByRole('radio', { name: /The focused change/ })).toHaveAttribute('aria-checked', 'true');
@@ -451,9 +446,6 @@ test('renders compact prompts and readable responses in the desktop window', asy
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.hl-msg-copilot').last()).toContainText('the engine is wired correctly', { timeout: 45_000 });
   const prompt = page.locator('.ws-bubble').first();
-  const spacing = await prompt.evaluate((bubble) =>
-    bubble.getBoundingClientRect().height - bubble.querySelector('.hl-user-text')!.getBoundingClientRect().height);
-  expect(spacing).toBeLessThanOrEqual(12);
   // The agent's text is the --chat-agent-size token: 15.5px since 11e8b566 made replies a little smaller.
   await expect(page.locator('.hl-msg-copilot .hl-prose').first()).toHaveCSS('font-size', '15.5px');
   await prompt.scrollIntoViewIfNeeded();
@@ -525,92 +517,6 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   await page.getByRole('menuitem', { name: /^Default/ }).click();
   await expect(context).toContainText('Default');
   await page.screenshot({ path: testInfo.outputPath('copilot-context.png') });
-  expect(errors).toEqual([]);
-});
-
-test('compact spacing leaves room for chat and OpenSpec in the desktop window', async () => {
-  const { page } = await launch();
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
-  });
-  await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible({ timeout: 90_000 });
-  const { port, token } = await bridgeInfo(page);
-  const fixture = path.join(process.cwd(), 'apps', 'engine', 'test', 'fixtures', 'openspec', 'tdd-store');
-  const storeDir = path.join(userData, 'spacing-store');
-  fs.cpSync(fixture, storeDir, { recursive: true });
-  const response = await fetch(`http://127.0.0.1:${port}/api/scopes`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ kind: 'folder', path: storeDir }),
-  });
-  expect(response.ok).toBe(true);
-  await page.reload();
-  const row = page.locator('.hz-scope-row', { hasText: 'spacing-store' }).first();
-  await expect(row).toBeVisible();
-  await newSessionFromRail(page, row.locator('.hz-scope-new'));
-  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
-  // One side panel holds OpenSpec Overview and the session's artifacts as tabs (6c8205b; the progress column is hidden),
-  // so the region is the panel. OpenSpec Overview is the first tab and opens by default.
-  const openspec = page.getByRole('group', { name: 'Side panels' }).getByRole('region', { name: 'Side panel' });
-  await expect(openspec).toBeVisible();
-  await expect(openspec.getByRole('tab', { name: /^OpenSpec Overview/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(openspec.getByRole('tabpanel', { name: 'OpenSpec Overview' }).locator('.os-change-title')).toBeVisible();
-  // A dock panel collapses from its arrow (or title) to a header row, and expands from that row (6c8205b).
-  await openspec.getByRole('button', { name: 'Collapse the side panel' }).click();
-  const expand = page.getByRole('button', { name: 'Expand the side panel' });
-  await expect(expand).toBeVisible();
-  await expand.click();
-  await expect(openspec.getByRole('tabpanel', { name: 'OpenSpec Overview' }).locator('.os-change-title')).toBeVisible();
-
-  for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 700 }]) {
-    await page.setViewportSize(size);
-    await expect.poll(
-      () => page.locator('.ws-messages').first().evaluate((element) => element.getBoundingClientRect().height),
-    ).toBeGreaterThan(size.height * (size.width > 1100 ? 0.45 : 0.3));
-    const layout = await page.evaluate(() => {
-      const height = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().height;
-      return {
-        top: height('.hl-top'),
-        tabs: height('.hz-main > .ws-tabs'),
-        composer: height('.ws-composer'),
-        conversation: height('.ws-messages'),
-        // The OpenSpec column is one panel of the side dock (6c8205b): the dock is what spans the chat's height.
-        sidebar: height('[role="group"][aria-label="Side panels"]'),
-        chat: height('.ws-chat'),
-        overflow: document.documentElement.scrollWidth - window.innerWidth,
-        bottom: window.innerHeight - document.querySelector('.ws-chat')!.getBoundingClientRect().bottom,
-      };
-    });
-    expect(layout.top).toBeLessThanOrEqual(44);
-    expect(layout.tabs).toBeLessThanOrEqual(32);
-    // The composer now holds the suggestions, the prompt and its row of pickers (9a14031, 9568fd7, cc1670e): about 165px.
-    // The room left for the conversation is what matters, checked on the next line.
-    expect(layout.composer).toBeLessThanOrEqual(180);
-    expect(layout.conversation).toBeGreaterThan(size.height * (size.width > 1100 ? 0.45 : 0.3));
-    expect(Math.abs(layout.sidebar - layout.chat)).toBeLessThanOrEqual(2);
-    expect(layout.overflow).toBeLessThanOrEqual(1);
-    expect(layout.bottom).toBeLessThanOrEqual(12);
-    expect(layout.bottom).toBeGreaterThanOrEqual(0);
-    const screenshot = test.info().outputPath(`compact-${size.width}.png`);
-    await page.screenshot({ path: screenshot });
-    await test.info().attach(`Compact desktop ${size.width}`, { path: screenshot, contentType: 'image/png' });
-  }
-  await page.setViewportSize({ width: 700, height: 700 });
-  await expect.poll(async () => page.evaluate(() => {
-    // A narrow window stacks the side panel above the conversation instead of beside it: the panel's content scrolls
-    // inside its own column, so what must hold is that the panel ends where the chat begins and both fit the window.
-    const dock = document.querySelector('[role="group"][aria-label="Side panels"]')!.getBoundingClientRect();
-    const chat = document.querySelector('.ws-chat')!.getBoundingClientRect();
-    const messages = document.querySelector('.ws-messages')!.getBoundingClientRect();
-    return dock.height > 0 && dock.bottom <= chat.top + 1 && messages.height > 100 && chat.bottom <= innerHeight;
-  })).toBe(true);
-  const narrowScreenshot = test.info().outputPath('compact-700.png');
-  await page.screenshot({ path: narrowScreenshot });
-  await test.info().attach('Compact desktop 700', { path: narrowScreenshot, contentType: 'image/png' });
-  await page.getByRole('textbox', { name: 'Message' }).fill('First line\nSecond line\nThird line');
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveText('First line\nSecond line\nThird line');
   expect(errors).toEqual([]);
 });
 

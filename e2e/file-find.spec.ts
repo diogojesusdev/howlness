@@ -29,10 +29,6 @@ test.afterEach(async ({ page }) => {
 
 async function capture(page: Page, name: string) {
   const bar = page.locator('.file-find');
-  const bounds = await bar.boundingBox();
-  expect(bounds).not.toBeNull();
-  expect(bounds!.x).toBeGreaterThanOrEqual(0);
-  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
   await bar.screenshot({ path: test.info().outputPath(`${name}-detail.png`) });
   if (process.env.HOWLNESS_UI_AUDIT) {

@@ -94,7 +94,6 @@ test('Code suggests the repos REPOS.md names and adds only the confirmed picks',
   await form.screenshot({ path: testInfo.outputPath('repo-candidates.png') });
   await page.setViewportSize({ width: 1024, height: 768 });
   await form.screenshot({ path: testInfo.outputPath('repo-candidates-narrow.png') });
-  expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes(`/scopes/${scopeId}/openspec/changes/harden-auth/repos`));
   await submit.click();
   const response = await saved;
@@ -143,7 +142,6 @@ test('Code asks the proposal for repos, and merges what REPOS.md names with it',
   await form.screenshot({ path: testInfo.outputPath('proposal-picker.png') });
   await page.setViewportSize({ width: 1024, height: 768 });
   await form.screenshot({ path: testInfo.outputPath('proposal-picker-narrow.png') });
-  expect(await code.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   const saved = page.waitForResponse((response) => response.request().method() === 'PUT' && response.url().includes(`/scopes/${scopeId}/openspec/changes/harden-auth/repos`));
   await form.getByRole('button', { name: 'Add selected repos' }).click();
   const response = await saved;

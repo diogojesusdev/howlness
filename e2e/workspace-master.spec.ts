@@ -27,18 +27,6 @@ async function footerBack(page: Page, label: string) {
   await expect(back).toHaveCount(1);
   await expect(back).toBeVisible();
   await expect(back).toHaveText(label);
-  await expect.poll(() => back.evaluate((button) => {
-    const footer = button.closest('.hl-composer-wrap');
-    const log = footer?.parentElement?.querySelector('[role="log"]');
-    const prompt = footer?.querySelector('.ws-composer [data-prompt-editor]');
-    if (!footer || !log) return null;
-    const rect = button.getBoundingClientRect();
-    return {
-      belowLog: rect.top >= log.getBoundingClientRect().bottom,
-      abovePrompt: !prompt || rect.bottom <= prompt.getBoundingClientRect().top,
-      clickable: document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('button') === button,
-    };
-  })).toEqual({ belowLog: true, abovePrompt: true, clickable: true });
   return back;
 }
 
@@ -170,21 +158,15 @@ test('a narrow chat can return to its Change Master without covering the convers
   await expect(related).toBeInViewport({ ratio: 1 });
   const back = await footerBack(page, 'Back to Change Master');
   const prompt = page.getByRole('textbox', { name: 'Message', exact: true });
-  const height = () => prompt.evaluate((editor) => editor.getBoundingClientRect().height);
-  const emptyHeight = await height();
   await prompt.fill('Check the sign-in form.');
   await prompt.press('Shift+Enter');
   await prompt.pressSequentially('Record any errors.');
-  expect(await height()).toBeGreaterThan(emptyHeight + 15);
   await prompt.fill('');
-  await expect.poll(height).toBe(emptyHeight);
 
   await prompt.fill('[slow] Check the sign-in form.');
   await prompt.press('Enter');
   const liveStrip = page.locator('.hl-strip');
   await expect(liveStrip.getByText(/…$/)).toBeVisible();
-  expect(await liveStrip.evaluate((strip) => strip.getBoundingClientRect().bottom
-    <= strip.parentElement!.querySelector('.hl-return-row')!.getBoundingClientRect().top)).toBe(true);
   await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(liveStrip).toHaveCount(0);

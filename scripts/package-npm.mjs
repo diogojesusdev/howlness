@@ -176,8 +176,12 @@ async function smoke(payloadDir) {
     if (!result.ok) throw new Error(`the payload did not boot (${result.reason}):\n${result.output}`);
     console.log('smoke test passed: installed without install scripts, engine booted');
   } finally {
-    // A killed process can still hold its folder for a moment on Windows.
-    fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    // A killed process can still hold its folder on Windows. A temp folder left behind is not a failed smoke test.
+    try {
+      fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch (error) {
+      console.warn(`could not remove ${work}: ${error.message}`);
+    }
   }
 }
 
