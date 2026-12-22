@@ -20,6 +20,8 @@ import { canStart, sharedCheckoutNote } from './boardStart';
 import { boardGroups, boardRow, eachLimited, sessionLabel, type BoardRow } from './board';
 import BoardStop from './BoardStop.svelte';
 import { lastSeen, remember } from './lastSeen';
+import BoardAnswer from './BoardAnswer.svelte';
+import { canAnswerHere } from './boardAnswer';
 import { fetchChange, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
 import { progressView } from './progress.svelte';
 
@@ -111,6 +113,9 @@ function showChange(row: BoardRow): void {
   onShowChange();
 }
 
+/** The session whose question is open in the list; one at a time, so the list stays a list. */
+let answering = $state<string | null>(null);
+
 const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone === 'error' ? 'failed' : 'needs') : row.group === 'working' ? 'running' : '');
 </script>
 
@@ -153,9 +158,15 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
               {#if group.id === 'working'}<BoardStop rows={[row]} />{/if}
               {#if row.session}
                 {@const session = row.session}
+                {#if canAnswerHere(row, store.sessionId)}
+                  <Button size="sm" quiet pressed={answering === session.id} aria-expanded={answering === session.id} title={`Answer ${row.name} here`} onclick={() => (answering = answering === session.id ? null : session.id)}>Answer</Button>
+                {/if}
                 <Button size="sm" quiet title={`Open the ${sessionLabel(session)} session of ${row.name}`} onclick={() => void store.openSession(scopeId, session.id)}>Open</Button>
               {/if}
             </span>
+            {#if row.session && answering === row.session.id && canAnswerHere(row, store.sessionId)}
+              {#key answering}<BoardAnswer {scopeId} session={row.session} onDone={() => (answering = null)} />{/key}
+            {/if}
           </li>
         {/each}
       </ul>

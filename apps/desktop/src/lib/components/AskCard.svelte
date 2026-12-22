@@ -25,6 +25,7 @@ import Spinner from './Spinner.svelte';
 let {
   questions,
   sessionId,
+  inline = false,
   onSave,
   onSubmit,
   onDecide,
@@ -33,6 +34,8 @@ let {
   /** One ask_user call: a single question, or a batch the user answers one by one. */
   questions: Question[];
   sessionId: string;
+  /** Shown outside the session's own chat, in a narrow column: no agent settings (those are of the session on screen), a short hint. */
+  inline?: boolean;
   /** Keeps the answers so far without submitting, when the user moves between questions. */
   onSave: (answers: QuestionAnswer[]) => Promise<void> | void;
   /** Submits the whole call: the agent gets one result holding every answer. */
@@ -466,14 +469,14 @@ async function dismiss() {
 
     <div class="hl-ask-row">
       <div class="hl-ask-editor ws-setup-input" class:is-busy={busy !== null}>
-        <PromptEditor bind:value={draft.text} scope={refScope} placeholder={current.choices.length ? (draft.picks.length ? 'Add a note on top of your choice… / to reference' : 'Pick a choice, or type your own answer… / to reference') : 'Type an answer… / to reference files and attachments'} label="Answer"
+        <PromptEditor bind:value={draft.text} scope={refScope} placeholder={inline ? (draft.picks.length ? 'Add a note…' : 'Type an answer…') : current.choices.length ? (draft.picks.length ? 'Add a note on top of your choice… / to reference' : 'Pick a choice, or type your own answer… / to reference') : 'Type an answer… / to reference files and attachments'} label="Answer"
           onsubmit={() => { if (single || step === total - 1) void submit(); else void go(step + 1); }} />
       </div>
       <input bind:this={fileInput} type="file" hidden multiple
         onchange={(event) => { void addFiles(event.currentTarget.files); event.currentTarget.value = ''; }} />
       <IconButton quiet action="attach" label="Attach images or documents" disabled={busy !== null || draft.uploading || draft.attachments.length >= MAX_ATTACHMENTS} onclick={() => fileInput?.click()} busy={draft.uploading} />
       <SecretsButton disabled={busy !== null} />
-      <Pickers answer />
+      {#if !inline}<Pickers answer />{/if}
     </div>
     {#if leak}
       {#key leak.value}
