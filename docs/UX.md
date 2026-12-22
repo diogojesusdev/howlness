@@ -200,6 +200,9 @@ the thing being read get emphasis.
 - **A drawn progress shows every step, done or not.** In a graph or timeline (OpenSpec Overview), each step is a dot
   with its label beside it, on its own line: a step that has not happened yet is a hollow dot, never left out, and
   parallel lines (one per code repo) have the same steps in the same columns so they can be compared at a glance.
+- **One message can go to several changes.** Tell changes…, at the top of All changes, opens a box with a tick per
+  open change (the one on screen ticked) and sends to each one's Change Master, queued when it is working. Closing it
+  keeps the text, and a change that could not be told stays ticked with the reason.
 - **A step's trouble is visible before hover or click.** In OpenSpec Overview, missing, stale, failed or blocked work
   puts one compact mark above the step's dot — above its label on the trunk, where the label sits over the dot: code
   checks summarize the checks that need attention in Checks' own glyphs (○ not run, ↻ out of date, ✗ failed), and a

@@ -23,6 +23,7 @@ import { lastSeen, remember } from './lastSeen';
 import BoardAnswer from './BoardAnswer.svelte';
 import { canAnswerHere } from './boardAnswer';
 import { fetchChange, fetchOverview, onOpenSpecChanged } from './openspec.svelte';
+import BoardTell from './BoardTell.svelte';
 import { progressView } from './progress.svelte';
 
 let { scopeId, visible, onShowChange }: {
@@ -127,6 +128,8 @@ const markOf = (row: BoardRow): string => (row.group === 'needs' ? (row.tone ===
   {:else if rows.length === 0}
     <EmptyState line>No open change. Start one with <strong>New change…</strong> in the workspace header above.</EmptyState>
   {/if}
+
+  {#if rows.length}<BoardTell {scopeId} {rows} {shown} />{/if}
 
   {#each groups as group (group.id)}
     <section class="cb-group" aria-label={group.title}>
