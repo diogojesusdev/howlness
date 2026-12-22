@@ -139,19 +139,19 @@ function keydown(event: KeyboardEvent): void {
 {/if}
 
 <style>
-  .tp { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--border); }
+  .tp { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-top: 1px solid var(--hairline); }
   /* The open panel takes the column; collapsed it keeps to its strip. */
   .tp-open { flex: 1 1 0; }
   .tp-closed { flex: none; }
   .tp-closed.tp-strip { flex: 1 1 0; }
-  .tp-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--muted); }
+  .tp-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 8px; color: var(--muted); }
   /* The tab row brings its own frame, so the header only gives it room. */
   .tp-head-tabbed { padding: 4px 4px; gap: 4px; }
   /* The header keeps one row whatever the panel’s width: everything in it holds its size (`> *`) except the tabs,
      which share what is left; the current tab holds its whole name and the inactive ones cut with an ellipsis (the
      full name is the tab’s tooltip). The tighter gaps keep all three names whole in the default 400px panel. */
   .tp-head > * { flex: none; }
-  .tp-tabs { flex: 0 1 auto; display: flex; gap: 1px; min-width: 0; padding: 1px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--black) 18%, transparent); }
+  .tp-tabs { flex: 0 1 auto; display: flex; gap: 1px; min-width: 0; padding: 1px; background: var(--fill); }
   .tp-tabs :global(.os-tab) { flex: 0 1 auto; min-width: 0; gap: 3px; padding: 2px 4px; font-size: var(--type-hint); }
   .tp-tabs :global(.os-tab[aria-selected="true"]) { flex-shrink: 0; }
   .tp-tab-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

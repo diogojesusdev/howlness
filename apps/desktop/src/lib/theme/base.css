@@ -386,7 +386,7 @@ td.latest span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient
 .md-h4 { font-size: var(--type-section); }
 .md-h5, .md-h6 { font-size: var(--type-control); }
 .md blockquote { border-left: 3px solid color-mix(in srgb, var(--primary) 50%, transparent); padding-left: 10px; color: var(--muted); }
-.md-code { font: var(--type-code)/1.5 var(--mono); background: color-mix(in srgb, var(--black) 35%, transparent); border: 1px solid var(--border); border-radius: 0; padding: 10px 12px; overflow: auto; white-space: pre; }
+.md-code { font: var(--type-code)/1.5 var(--mono); background: color-mix(in srgb, var(--black) 35%, transparent); border-radius: 0; padding: 10px 12px; overflow: auto; white-space: pre; }
 .md code { font-family: var(--mono); font-size: .88em; background: color-mix(in srgb, var(--neutral) 14%, transparent); border-radius: 0; padding: 1px 4px; }
 .md-code code { background: none; padding: 0; }
 .md ul ul, .md ul ol, .md ol ul, .md ol ol { margin: 2px 0; }

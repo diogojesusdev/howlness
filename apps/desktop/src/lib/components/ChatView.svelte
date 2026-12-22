@@ -2259,7 +2259,7 @@ const kindLabel = $derived(session && !lead && !stage
     --lead-text: var(--lead-workspace-master-text);
     box-shadow: inset 3px 0 0 var(--lead);
     padding-left: 12px;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 18%, transparent), transparent 70%);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--lead) 18%, transparent), transparent 70%) var(--surface-field);
   }
   .ws-chat-head.hl-head-lead.master { --lead: var(--lead-master); --lead-text: var(--lead-master-text); }
   .hl-lead-badge {
@@ -2336,7 +2336,7 @@ const kindLabel = $derived(session && !lead && !stage
   :global(.hl-title-edit) { flex: none; }
   .hl-title-emoji { flex: none; font-size: var(--type-section); line-height: 1; }
   /* One column that may shrink: with the default auto column, a long unwrapped line (the plan's objective) sizes the column to its full width and the right edge is clipped. */
-  .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; border-bottom: 1px solid var(--border); }
+  .ws-chat-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px; background-color: var(--surface-field); }
   .hl-user-text { white-space: pre-wrap; }
   /* Messages from other sessions and the app are markdown: the prose lays itself out. */
   .hl-user-text :global(.hl-prose) { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
@@ -2363,7 +2363,7 @@ const kindLabel = $derived(session && !lead && !stage
   /* One shrinkable column and children that may shrink: with the implicit auto column the queue head's nowrap hint
      sized the track to its min-content (521px), pushing the composer's right edge under the side panel wherever the
      chat pane was narrower. Every child keeps its own ellipsis or wrap instead of widening the row. */
-  .hl-composer-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+  .hl-composer-wrap { padding: 0 6px; background: var(--frame); display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; min-width: 0; min-height: 0; overflow-x: hidden; overflow-y: auto; }
   .hl-composer-wrap > :global(*) { min-width: 0; }
   .hl-return-row { display: flex; min-width: 0; padding: 2px 4px; }
   .hl-return-row :global(.hl-return) { min-width: 0; max-width: 100%; padding-inline: 8px; }
@@ -2471,7 +2471,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-process-mix { margin-left: auto; color: var(--faint); white-space: nowrap; }
   .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
   .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: var(--type-micro) var(--sans); }
-  .hl-answer-label::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+  .hl-answer-label::after { content: ''; flex: 1; border-top: 1px solid var(--hairline); }
   .hl-reads-body { display: grid; gap: 1px; padding: 2px 0 1px 14px; }
   .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
   .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }

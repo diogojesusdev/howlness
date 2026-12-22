@@ -27,8 +27,8 @@ body { overflow: hidden; }
   width: 100%;
   /* Left inset, and the caption buttons' strip kept clear on the right. */
   padding: 2px calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) 2px calc(env(titlebar-area-x, 0px) + 14px);
-  border-bottom: 1px solid var(--border);
-  background: var(--bg);
+  border-bottom: 1px solid transparent;
+  background: var(--frame);
   min-width: 0;
   -webkit-app-region: drag;
   user-select: none;
@@ -64,7 +64,7 @@ body { overflow: hidden; }
 .hl-brand-name .hl-runtime { gap: 4px; white-space: nowrap; font-weight: 400; letter-spacing: normal; }
 /* What it runs on is information, not part of the wordmark. */
 .hl-brand .hl-runtime { font: var(--type-micro)/1.2 var(--sans); color: var(--muted); text-transform: none; }
-.hl-brand .hl-logo { width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid var(--primary); color: var(--primary); font-size: var(--type-hint); }
+.hl-brand .hl-logo { width: 18px; height: 18px; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: var(--type-hint); }
 .hl-tabs { display: flex; gap: 2px; }
 .hl-tab {
   display: inline-flex;
@@ -162,7 +162,7 @@ body { overflow: hidden; }
 .hl-prose.hl-prose-history th, .hl-prose.hl-prose-history td { min-width: 10ch; }
 .hl-prose.hl-prose-history .md-table-wrap { max-width: 100%; overflow-x: auto; margin: 6px 0 8px; }
 .hl-prose.hl-prose-history .md-table-wrap > table { margin: 0 auto; }
-.hl-prose pre { margin: 8px 0; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border); overflow-x: auto; }
+.hl-prose pre { margin: 8px 0; padding: 10px 12px; background: var(--surface-sunken); overflow-x: auto; }
 .hl-prose pre code { background: transparent; border: 0; padding: 0; font-size: var(--type-hint); line-height: 1.5; }
 .hl-prose :not(pre) > code { white-space: break-spaces; }
 .hl-thinking { border: 1px dashed var(--border); padding: 6px 10px; color: var(--muted); font-size: var(--type-hint); }
@@ -238,14 +238,14 @@ body { overflow: hidden; }
 .hl-ask .hl-prose > :first-child { margin-top: 0; }
 .hl-ask .hl-prose > :last-child { margin-bottom: 0; }
 .hl-ask-choices { display: grid; gap: 3px; }
-.hl-ask-choice { display: flex; align-items: flex-start; gap: 4px; border: 1px solid var(--border-strong); background: var(--surface-panel); padding: 3px 4px 3px 7px; font: var(--type-hint) var(--chat); color: var(--text); transition: border-color .14s, background .14s; }
+.hl-ask-choice { display: flex; align-items: flex-start; gap: 4px; border: 1px solid transparent; background: var(--fill); padding: 3px 4px 3px 7px; font: var(--type-hint) var(--chat); color: var(--text); transition: border-color .14s, background .14s; }
 .hl-ask-choice-main { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 3px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .hl-ask-choice-editrow { display: flex; align-items: center; gap: 5px; cursor: default; }
 .hl-ask-choice-edit { flex: 1; min-width: 0; padding: 2px 5px; font: inherit; color: var(--text); background: #14110f; border: 1px solid var(--primary); outline: none; }
 .hl-ask-edited { margin-left: 4px; font: var(--type-micro) var(--sans); color: var(--warn); }
 .hl-ask-choice > .ws-btn-icon { flex: none; opacity: .55; }
 .hl-ask-choice:hover > .ws-btn-icon, .hl-ask-choice > .ws-btn-icon:focus-visible { opacity: 1; }
-.hl-ask-choice:hover { border-color: var(--warn); background: #241f14; }
+.hl-ask-choice:hover { background: var(--fill-hover); }
 .hl-ask-choice.on { border-color: var(--warn); background: var(--surface-highlight); }
 .hl-ask-choice small { color: var(--muted); }
 .hl-ask-row { display: flex; gap: 4px; align-items: flex-start; }
@@ -319,7 +319,7 @@ body { overflow: hidden; }
 
 /* ---------- blank states ---------- */
 .hl-empty { display: grid; place-items: center; height: 100%; padding: 40px; }
-.hl-empty-card { max-width: 560px; display: grid; gap: 10px; text-align: center; color: var(--muted); border: 1px dashed var(--border-strong); padding: 28px; }
+.hl-empty-card { max-width: 560px; display: grid; gap: 10px; text-align: center; color: var(--muted); background: var(--surface-field); padding: 28px; }
 .hl-empty-card h2 { color: var(--text); }
 .hl-empty-card .hl-keys { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
 
@@ -335,9 +335,9 @@ body { overflow: hidden; }
 .hl-sep { border-top: 1px solid var(--border); margin: 4px 0; }
 
 /* source control + artifacts + reviews */
-.hl-split { display: grid; grid-template-columns: clamp(180px, var(--split-rail, 260px), 55%) 1px minmax(0, 1fr); min-height: 0; border: 1px solid var(--border); }
+.hl-split { display: grid; grid-template-columns: clamp(180px, var(--split-rail, 260px), 55%) 1px minmax(0, 1fr); min-height: 0; }
 .hl-split-rail { overflow: auto; padding: 6px; display: grid; align-content: start; gap: 6px; }
-.hl-split-div { background: var(--border); }
+.hl-split-div { background: var(--hairline); }
 /* Narrow windows hide the layout dividers (workspace.css); this one is a grid column of its own, and without it the main
    panel would fall into the 1px divider column. */
 .hl-split > .hl-split-div { display: block; }
@@ -347,13 +347,13 @@ body { overflow: hidden; }
 .hl-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 /* Composer attachments and the uploading chip: a soft fill instead of an outline (declutter). */
 .ws-composer .hl-chips .hl-chip, .ws-composer .hl-chips .ws-chip { border-color: transparent; background: color-mix(in srgb, var(--neutral) 10%, transparent); }
-.hl-chip { display: inline-flex; align-items: center; gap: 5px; font: var(--type-hint) var(--sans); line-height: 20px; border: 1px solid var(--border-strong); color: var(--muted); padding: 1px 7px; white-space: nowrap; }
+.hl-chip { display: inline-flex; align-items: center; gap: 5px; font: var(--type-hint) var(--sans); line-height: 20px; border: 1px solid transparent; background: var(--fill); color: var(--muted); padding: 1px 7px; white-space: nowrap; }
 button.hl-chip { background: transparent; cursor: pointer; transition: border-color .14s, background .14s, color .14s; }
 button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
-.hl-chip.ok { color: var(--ok); border-color: var(--ok); }
-.hl-chip.warn { color: var(--warn); border-color: var(--warn); }
-.hl-chip.err { color: var(--error); border-color: var(--error); }
-.hl-chip.info { color: var(--info); border-color: var(--info); }
+.hl-chip.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.hl-chip.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.hl-chip.err { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
+.hl-chip.info { color: var(--info); background: color-mix(in srgb, var(--info) 14%, transparent); }
 /* A quiet chip is information, not a badge: the box goes and the text stays muted, in the rhythm of the plain
    spend figures (.ws-credits). It keeps its title and its click behaviour. */
 .hl-chip.hl-chip-quiet, .ws-tag.hl-chip-quiet, .ws-count.hl-chip-quiet { border-color: transparent; background: transparent; color: var(--muted); padding-inline: 5px; }
@@ -377,8 +377,10 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
   .hz-layout { grid-template-columns: clamp(200px, var(--rail-width, 300px), 46vw) 1px minmax(0, 1fr); }
 }
 .hz-scopes { padding: 6px; }
-.hz-main { padding: 2px 4px; gap: 4px; }
-.hz-head { gap: 4px 8px; padding-bottom: 2px; border-bottom: 1px solid var(--border); }
+.hl-page:has(.hz-layout) { padding: 0; }
+.hz-main { padding: 0; gap: 4px; }
+.ws-panes:not(:has(> .hz-sessions-row)) { padding: 0 4px 2px; }
+.hz-head { gap: 4px 8px; padding: 4px 8px 0; }
 .hl-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ws-tabs { margin-top: 0; }
 .ws-tab { padding: 4px 16px; background: var(--surface-field); border: 1px solid var(--border); border-bottom: 2px solid transparent; }
@@ -410,7 +412,7 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .ws-check-item.is-queued .ws-run-bubble { border-style: solid; }
 /* Workspace views: icon and name, no box, an amber underline marks the open one. A pane too narrow for the names keeps
    the icons, whose names then show on hover and focus (`data-label`). */
-.hz-tabs { overflow: visible; align-items: stretch; }
+.hz-tabs { overflow: visible; align-items: stretch; padding: 0 6px; border-bottom-color: var(--hairline); }
 .hz-tabs .hz-tab { position: relative; padding: 5px 10px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); }
 .hz-tabs .hz-tab:hover, .hz-tabs .hz-tab:focus-visible { color: var(--text); background: transparent; }
 .hz-tabs .hz-tab.active { background: transparent; color: var(--accent); border-bottom-color: var(--primary); }
@@ -481,18 +483,18 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 .scm { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; }
 .scm-bar { display: flex; align-items: center; gap: 8px; }
 .scm-cols { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(340px, 1fr); gap: 6px; overflow-x: auto; overflow-y: hidden; }
-.scm-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; border: 1px solid var(--border); background: color-mix(in srgb, var(--surface-panel) 80%, transparent); }
-.scm-col-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.scm-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; background: var(--surface-field); }
+.scm-col-head { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--hairline); }
 .scm-col-head h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--type-section); display: flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scm-col-body { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; display: grid; gap: 6px; align-content: start; }
 .scm-col-head { flex-wrap: wrap; }
 @container (max-width: 460px) {
   .scm-col-head h2 { flex-basis: 100%; }
 }
-.scm-subtabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-strong); padding: 0 4px; }
+.scm-subtabs { display: flex; gap: 2px; border-bottom: 1px solid var(--hairline); padding: 0 4px; }
 .scm-subtabs .ws-tab { padding: 4px 8px; font-size: var(--type-hint); background: none; cursor: pointer; font-family: inherit; }
 .scm-subtabs .ws-tab.active { background: color-mix(in srgb, var(--primary) 22%, transparent); }
-.scm-checks { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 4px 6px; border: 1px solid var(--border); }
+.scm-checks { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 4px 6px; background: var(--fill); }
 .scm-checks-label { font-size: var(--type-hint); color: var(--muted); margin-right: 2px; }
 
 

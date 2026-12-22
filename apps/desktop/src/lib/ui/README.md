@@ -23,7 +23,7 @@ Import from the kit: `import { Button, IconButton } from '../ui';` (or the file 
 | `IconButton` | an icon-only action; `label` is required and becomes tooltip + aria-label (`bare` for a boxless action that belongs to the row beside it) | `<button class="ws-btn-icon">`, `.icon-btn` |
 | `CollapseToggle` | collapsing / expanding any side panel, plus the strip that is left when collapsed | arrows, `«` `»`, chevrons for panels |
 | `SideDock` / `TabDockPanel` | the column beside the chat and the one panel in it, switching between views as tabs | a side `<aside>` with its own width, handle, tab row or strip |
-| `Card` | a bordered surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
+| `Card` | a filled surface (`group`) or an empty state (`empty`) | `<div class="ws-group">`, `.hl-empty-card` |
 | `Menu` / `MenuItem` | popup menus and their rows (`danger` for destructive rows) | `ws-menu`, `ws-menu-item` |
 | `Popover` | a small floating panel opened from a trigger (footer details, a link-target picker, hidden tabs) | a hand-placed absolute panel with its own outside-click code |
 | `Tab` | every tab: `variant` `page` \| `sub` \| `top` \| `panel`, `selected` | `ws-tab`, `subtab`, `hl-tab`, `os-tab` |
@@ -39,7 +39,7 @@ Props: `variant` (`default` \| `primary` \| `danger`), `size` (`sm` \| `md`), `a
 <Button variant="primary" icon="plus" onclick={add}>Add</Button>
 <Button quiet variant="danger" action="delete" onclick={ask}>Delete all</Button>
 ```
-Three strengths: `primary` (filled) is the one thing this card, dialog or page head is for, at most one in view; outlined is every
+Three strengths: `primary` (filled) is the one thing this card, dialog or page head is for, at most one in view; soft-filled is every
 other action; `quiet` is for headers and rows. `danger` is filled only inside the question that confirms it; the button that leads
 there is `danger` + `quiet`.
 
@@ -151,7 +151,8 @@ Write a colour as a token, `color: var(--muted)`. For a token at some opacity, w
 |---|---|---|
 | Surfaces, dark to light | `--surface-deep` · `--surface-sunken` · `--surface-input` · `--bg` · `--surface-panel` · `--surface-field` · `--surface-raised` · `--surface` · `--surface-lift` · `--surface-hover` · `--surface-chosen` | figures · code and terminals · prompt and filters · the page · pickers and side panels · secondary fields · menus, popovers and cards · panels · the user's bubble · hover · a selected card or row |
 | Selection | `--surface-selected` (amber wash), `--surface-highlight` (amber-tinted solid) | a chosen row or option; the current row or a drop target |
-| Lines | `--border`, `--border-strong` | outlines; fields and emphasised outlines |
+| Lines | `--hairline`, `--border`, `--border-strong` | the few dividers inside one region; floating edges; fields and focus |
+| Frame and rest | `--frame`, `--fill`, `--fill-hover` | the darker region around the work; what a control rests on instead of an outline |
 | Text | `--text`, `--muted`, `--faint`, `--text-bright`, `--text-warm`, `--text-unread`, `--text-code` | body text; secondary text; hints; active tabs; amber chips; unread names; logs and preformatted output |
 | Brand | `--primary`, `--primary-2`, `--accent`, `--primary-text` (on an amber wash), `--on-primary` (on a solid amber fill) | selection, focus and the main action |
 | Status | `--ok`, `--warn`, `--error`, `--info`, `--error-text`, `--error-bright` | outcomes; a wash of a status colour takes its `-text` colour on top |

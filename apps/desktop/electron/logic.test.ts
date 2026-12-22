@@ -351,7 +351,7 @@ describe('the window frame', () => {
   it('matches the top bar: the overlay takes the header colours and the bar height', () => {
     const tokens = fs.readFileSync(new URL('../src/lib/theme/tokens.css', import.meta.url), 'utf8');
     const overrides = fs.readFileSync(new URL('../src/lib/theme/overrides.css', import.meta.url), 'utf8');
-    expect(tokens).toContain(`--bg: ${TITLEBAR_BG};`);
+    expect(tokens).toContain(`--surface-sunken: ${TITLEBAR_BG};`);
     expect(tokens).toContain(`--text: ${TITLEBAR_FG};`);
     expect(tokens).toContain(`--titlebar-h: ${TITLEBAR_HEIGHT}px;`);
     expect(overrides).toContain('var(--titlebar-h)');

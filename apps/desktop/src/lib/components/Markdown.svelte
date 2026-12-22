@@ -269,7 +269,7 @@ $effect(() => {
   :global(.md-mermaid-interactive:hover::after), :global(.md-mermaid-interactive:focus-visible::after) { opacity: 1; }
 
   :global(pre.hl-mermaid) { margin: 0; padding: 8px; border: 1px solid var(--border); background: var(--surface-sunken); overflow-x: auto; white-space: pre-wrap; font: var(--type-code)/1.5 var(--mono); color: var(--muted); }
-  :global(.hl-mermaid-ready) { background: transparent; border-color: transparent; padding: 0; }
+  :global(pre.hl-mermaid.hl-mermaid-ready) { background: transparent; border-color: transparent; padding: 0; }
   :global(.hl-mermaid svg) { max-width: 100%; height: auto; }
   /* In the session history a diagram is the prose's content, not a panel: narrower than the pane it centres like the text. */
   :global(.hl-prose-history .hl-mermaid svg) { display: block; margin-inline: auto; }

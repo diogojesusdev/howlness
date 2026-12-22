@@ -177,7 +177,7 @@ async function rewrite() {
 <style>
   .scm-rewrite { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   .scm-name { overflow: hidden; text-overflow: ellipsis; text-transform: none; }
-  .scm-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px; border-bottom: 1px solid var(--border); font-size: var(--type-hint); }
+  .scm-approvals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px; border-bottom: 1px solid var(--hairline); font-size: var(--type-hint); }
   .scm-approval-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-weight: 600; }
   .scm-approval-count.approved { color: var(--text); }
   .scm-approval-count.approved :global(svg) { color: var(--ok); }

@@ -21,7 +21,7 @@
 
 /* ---------- Switch ---------- */
 .hl-switch { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl-sm); padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--type-control); cursor: pointer; text-align: left; }
-.hl-switch-track { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; width: 30px; height: 16px; padding: 2px; border: 1px solid var(--border-strong); background: var(--surface-input); transition: background .14s, border-color .14s; }
+.hl-switch-track { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; width: 30px; height: 16px; padding: 2px; border: 1px solid transparent; background: color-mix(in srgb, var(--neutral) 20%, transparent); transition: background .14s, border-color .14s; }
 .hl-switch-knob { display: grid; place-items: center; width: 10px; height: 10px; background: var(--muted); transition: transform .14s, background .14s; }
 .hl-switch[aria-checked="true"] .hl-switch-track { background: color-mix(in srgb, var(--primary) 34%, transparent); border-color: var(--primary); }
 .hl-switch[aria-checked="true"] .hl-switch-knob { transform: translateX(14px); background: var(--primary); }
@@ -32,12 +32,11 @@
 .hl-switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 /* ---------- Segmented ---------- */
-.hl-seg { display: inline-flex; flex: none; justify-self: start; max-width: 100%; box-sizing: border-box; height: var(--ctl-md); border: 1px solid var(--border-strong); }
+.hl-seg { display: inline-flex; flex: none; justify-self: start; max-width: 100%; box-sizing: border-box; height: var(--ctl-md); border: 1px solid transparent; background: var(--fill); }
 .hl-seg-sm { height: var(--ctl-sm); }
 .hl-seg:focus { outline: none; }
 .hl-seg > button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 0 11px; border: 0; background: transparent; color: var(--muted); font-family: var(--sans); font-size: var(--type-control); line-height: 1; white-space: nowrap; cursor: pointer; transition: background .14s, color .14s; }
 .hl-seg-sm > button { padding: 0 9px; font-size: var(--type-hint); }
-.hl-seg > button + button { border-left: 1px solid var(--border); }
 .hl-seg > button:hover:not(:disabled):not(.on) { color: var(--text); background: color-mix(in srgb, var(--text-bright) 6%, transparent); }
 .hl-seg > button.on { color: var(--text-bright); background: color-mix(in srgb, var(--primary) 22%, transparent); }
 .hl-seg > button:disabled { cursor: default; opacity: .5; }
@@ -46,7 +45,7 @@
 .hl-seg-count { color: var(--faint); font-variant-numeric: tabular-nums; }
 
 /* ---------- SearchField ---------- */
-.hl-search { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; height: var(--ctl-md); padding: 0 4px 0 9px; border: 1px solid var(--border); background: var(--surface-input); color: var(--muted); }
+.hl-search { display: flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; height: var(--ctl-md); padding: 0 4px 0 9px; border: 1px solid transparent; background: var(--surface-field); color: var(--muted); }
 .hl-search:focus-within { border-color: var(--primary); }
 .hl-search input[type="text"] { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font-family: var(--sans); font-size: var(--type-control); outline: none; box-shadow: none; }
 .hl-search input[type="text"]:focus { background: transparent; box-shadow: none; }
@@ -75,5 +74,5 @@
 .hl-choice.danger:hover:not(:disabled), .hl-choice.danger:focus-visible { border-color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 
 /* ---------- MenuButton ---------- */
-.hl-key { padding: 0 4px; border: 1px solid var(--border-strong); color: var(--faint); font: var(--type-micro)/1.4 var(--mono); }
+.hl-key { padding: 0 4px; border: 1px solid transparent; background: var(--fill); color: var(--faint); font: var(--type-micro)/1.4 var(--mono); }
 .hl-menubtn { position: relative; display: inline-flex; flex: none; }

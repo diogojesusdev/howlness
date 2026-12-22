@@ -35,6 +35,13 @@ When you get a UI correction from the user that is not covered here, add it as a
 The app is a place people watch agents work for hours. The resting state must be calm; only change, attention and
 the thing being read get emphasis.
 
+- **Tone separates regions, not lines.** The frame around the work (top bar, rail, side lists and panels, message box) is
+  the darker `--frame`; the session is `--bg`; the session header with its plan is one flat `--surface-field` panel. No
+  border, divider or shadow goes between two regions of different tone, and tones meet crisply: no blend or feathered
+  edge. What rests (button, chip, badge, search box, card, choice) has a soft fill (`--fill`) and no outline; the edge
+  comes back for keyboard focus. The lines that stay are `--hairline`, inside one region (under the workspace tabs,
+  between workspaces or files), and edges that carry meaning: the gold mark of what is selected or waiting, a message's
+  left bar, a floating menu or dialog, a text field or select, a stage's outline tag.
 - **No boxes on chrome.** Header and row actions are `IconButton`s that are `quiet` or `bare`: no fill or outline until
   hover or focus. Tool calls in the chat have no outline or fill. The workspace header bar is borderless chrome too:
   its OpenSpec tag, change and branch pickers, `+ New change…`, Runbook/Stop and the run-state, question and
@@ -44,7 +51,7 @@ the thing being read get emphasis.
   borderless at rest and show the box only on hover or keyboard focus.
 - **On or off is a `Switch` at the right end of its row.** It says the state itself, so no "off" badge goes beside it. Picking several
   items to act on together is a checkbox; one of a few options is a `Segmented`.
-- **One filled button per surface.** `primary` is the one thing this card, dialog or page head is for. Everything else is outlined, or
+- **One filled button per surface.** `primary` is the one thing this card, dialog or page head is for. Everything else is soft-filled, or
   quiet in headers and rows. In a dialog Cancel comes first and the main action last, at the bottom right.
 - **Explain once, then step aside.** What a page is for is a `HowItWorks` note of two or three sentences the reader can close, not a
   permanent paragraph. The ? menu brings the notes back.
@@ -91,7 +98,7 @@ the thing being read get emphasis.
   the tag; the stages that run once per change keep the tag alone.
 - **A control already says it.** A Start / Stop button makes a "running" or "stopped" label beside it redundant: write
   only the states the control does not (starting, not healthy, unknown). A segmented choice (Local env / K8s env) is
-  an outlined track with the chosen side filled, never two loose words.
+  a filled track with the chosen side marked, never two loose words.
   A link between two services is one button whose word is its state ("Linked" green / "Link"), a line from the
   service it starts from (green on, amber when the target is down, dashed off) and a dimmed target name; "stopped",
   "linked" and "detected" are not written beside it. Only what is wrong gets a mark (a red ? for a link env.json
@@ -137,7 +144,7 @@ the thing being read get emphasis.
 - **The composer's buttons share its picker row, and its readouts start at the top edge.** The verbose toggle and
   context meter sit to the right of the editor on its line, with only the composer's padding above them; below them
   the prompt settings button starts on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
-  line on the right. No band is left between the toggles and the top border. In a narrow composer the meta moves back
+  line on the right. No band is left between the toggles and the top of the message box. In a narrow composer the meta moves back
   above the buttons and the editor takes the full width before anything is clipped or wrapped.
 - **The composer says what the next prompt will get.** One button reads `model · effort · permissions` at every width (and the mode when
   it is not normal) and opens one panel with every setting and its value. A new prompt setting is a row there, not another button.

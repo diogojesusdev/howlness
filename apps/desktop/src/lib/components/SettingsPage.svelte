@@ -665,7 +665,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
 <style>
   /* The Agentic Backend card's subsections: one heading row each, set off by a rule above, so the card reads as
      sections under the selected subtab instead of a stack of boxes inside a box. */
-  .backend-sub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--border); }
+  .backend-sub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin-top: 3px; padding-top: 7px; border-top: 1px solid var(--hairline); }
   .sub-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .sub-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--type-control); font-weight: 600; color: var(--text); }
   .sub-title :global(svg) { color: var(--muted); }

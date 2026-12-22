@@ -78,7 +78,7 @@ function key(event: KeyboardEvent): void {
 <style>
   /* The side list is as wide as its words: it grows with the text size picked in Settings → App. */
   .set { display: grid; grid-template-columns: minmax(232px, max-content) minmax(0, 1fr); height: 100%; min-height: 0; }
-  .set-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 10px; overflow-y: auto; border-right: 1px solid var(--border); }
+  .set-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 10px; overflow-y: auto; background: var(--frame); }
   .set-title { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0 8px; font-size: var(--type-section); font-weight: 600; color: var(--text-bright); }
   .set-saving { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--type-hint); font-weight: 400; }
   .set-side :global(.set-scope) { display: flex; }
@@ -100,7 +100,7 @@ function key(event: KeyboardEvent): void {
   @media (max-width: 860px) {
     .set-side :global(.set-scope) { max-width: 420px; }
     .set { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-    .set-side { padding: 8px 10px; border-right: 0; border-bottom: 1px solid var(--border); overflow: visible; }
+    .set-side { padding: 8px 10px; overflow: visible; }
     .set-nav { display: flex; flex-wrap: wrap; gap: 2px; }
     .set-group { display: contents; }
     .set-group-name { display: none; }

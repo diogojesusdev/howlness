@@ -68,6 +68,7 @@ const icon = $derived(`panel-${side}-${collapsed ? 'open' : 'close'}` as const);
 
 <style>
   .hl-collapse-btn { flex: none; }
+  .hl-collapse-btn:not(:hover) { background: transparent; }
   .hl-collapse-title {
     min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit;
     text-transform: inherit; text-align: left; cursor: pointer;

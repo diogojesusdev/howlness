@@ -38,13 +38,14 @@ const anyOpen = $derived(dockAnyOpen(dockName));
 <style>
   .sd {
     display: flex; flex-direction: column; flex: none; min-width: 0; min-height: 0; max-width: 70%; width: 34px;
-    border-left: 1px solid var(--border); background: var(--bg);
+    background: var(--frame);
   }
   /* The handle sits in a flex row here, not in a grid track like the other dividers. */
   :global(.sd-divider) { flex: none; width: 1px; }
+  :global(.ws-divider.sd-divider) { background: transparent; }
   .sd > :global(.tp:first-child) { border-top: 0; }
   @media (max-width: 700px) {
-    .sd, .sd.sd-open { width: 100% !important; max-width: 100%; max-height: none; border-left: 0; border-bottom: 1px solid var(--border); order: -1; }
+    .sd, .sd.sd-open { width: 100% !important; max-width: 100%; max-height: none; border-bottom: 1px solid var(--hairline); order: -1; }
     /* A panel is `flex: 1 1 0` of this column, so the column needs a definite height while it is open; half the row,
        with a usable floor: on a short window (zoomed in) the sessions row scrolls instead of squeezing the panel to a
        header and a sliver of content. Collapsed it keeps to its strip row. */

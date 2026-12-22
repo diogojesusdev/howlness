@@ -331,7 +331,7 @@ export function appDetails(input: AppDetailsInput): AppDetails {
 export const TITLEBAR_HEIGHT = 32;
 /** The top bar's colours, from src/lib/theme/tokens.css (`--bg`, `--text`). There is one theme (dark); the OS draws the
  *  caption buttons over the bar, so Electron is given the colours rather than CSS styling them. */
-export const TITLEBAR_BG = '#1f1b18';
+export const TITLEBAR_BG = '#17140f';
 export const TITLEBAR_FG = '#e3d9cc';
 
 export interface WindowChrome {

@@ -25,6 +25,12 @@
   --surface-chosen: #3e362f;     /* a selected card or row, solid */
   --border: #4a413a;
   --border-strong: #6b5f54;
+  /* Regions are told apart by tone, not by lines: the frame around the work (top bar, rail, side panel, message box) is
+     darker than the session. A control rests on a soft fill instead of an outline, and the few lines left are hairlines. */
+  --frame: var(--surface-sunken);
+  --hairline: color-mix(in srgb, var(--border-strong) 35%, transparent);
+  --fill: color-mix(in srgb, var(--neutral) 12%, transparent);
+  --fill-hover: color-mix(in srgb, var(--neutral) 20%, transparent);
   --text: #e3d9cc;
   --muted: #9a8f82;
   --faint: #7a7064;
