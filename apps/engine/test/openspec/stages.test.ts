@@ -489,11 +489,17 @@ describe('stageView', () => {
     expect(asking.actions.find((action) => action.name === 'Apply')?.running).toEqual({ sessionId: 'q', state: 'needs' });
   });
 
-  it('shows the review gate on Apply and on Next', () => {
+  it('locks Apply behind a review that does not pass, and points Next at the review that unlocks it', () => {
     const view = stageView(at(3, { tasks: { done: 0, total: 4 }, review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }), []);
-    expect(view.next).toMatchObject({ name: 'Apply', enabled: false });
-    expect(view.next?.waitText).toMatch(/REVISE/);
+    expect(view.next).toEqual({ name: 'Review', text: 'Fix the review findings', enabled: true, waitText: null });
+    expect(view.actions.find((action) => action.name === 'Apply')).toMatchObject({ enabled: false, waitText: expect.stringMatching(/REVISE/) });
     expect(view.reviewGate).toMatch(/REVISE/);
+    // Before tasks.md exists too; "Apply anyway" and a passing review go back to the normal order.
+    const planned = (over: Partial<StageChange>) => nextAction(at(2, over))?.text;
+    expect(planned({ review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } })).toBe('Fix the review findings');
+    expect(planned({ review: { verdict: 'APPROVE_WITH_CHANGES', changesApplied: 'no', passed: false } })).toBe('Apply the review changes');
+    expect(planned({ review: null })).toBe('Review the change and write the tasks');
+    expect(nextAction(at(3, { tasks: { done: 0, total: 4 }, reviewOverride: true, review: { verdict: 'REVISE', changesApplied: 'n/a', passed: false } }))?.name).toBe('Apply');
   });
 });
 

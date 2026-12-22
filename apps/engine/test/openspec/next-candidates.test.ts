@@ -60,6 +60,21 @@ describe('next-step rule table', () => {
     expect(stale.map((item) => item.label)).toEqual(['Re-run Review']);
   });
 
+  it('leads out of a review that does not pass, before and after tasks.md exists', () => {
+    const revise = { verdict: 'REVISE', changesApplied: 'n/a', passed: false } as const;
+    const planning = nextStepCandidates(input({ done: 0, detail: { step: 'Propose', review: revise } as unknown as CandidateInput['detail'] }));
+    expect(planning.map((item) => item.label)).toEqual(['Fix the review findings']);
+    expect(planning[0]!.reason).toMatch(/REVISE/);
+    const locked = nextStepCandidates(input({
+      done: 0, acts: { Apply: { enabled: false } },
+      detail: { review: { ...revise, verdict: 'APPROVE_WITH_CHANGES', changesApplied: 'no' }, reviewGate: 'not applied yet' } as unknown as CandidateInput['detail'],
+    }));
+    expect(locked[0]).toMatchObject({ label: 'Apply the review changes', action: { kind: 'openspec_review' } });
+    // The review session itself, a running review and "Apply anyway" are not sent round again.
+    expect(nextStepCandidates(input({ done: 0, stage: 'Review', detail: { step: 'Propose', review: revise } as unknown as CandidateInput['detail'] }))).toEqual([]);
+    expect(nextStepCandidates(input({ done: 0, detail: { step: 'Propose', review: revise, reviewOverride: true } as unknown as CandidateInput['detail'] }))).toEqual([]);
+  });
+
   it('runs stale code checks before never-run ones, and maps each check to its action', () => {
     const list = nextStepCandidates(input({ done: 3, checks: [check('SonarQube', 'never'), check('Code Review', 'stale'), check('Code quality', 'fresh')] }));
     expect(kinds(list).slice(0, 2)).toEqual(['stage:Code Review', 'openspec_apply']);

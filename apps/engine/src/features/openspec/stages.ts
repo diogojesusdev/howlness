@@ -87,7 +87,7 @@ export const STAGES: StageDef[] = [
       + '`VERDICT: APPROVE | APPROVE_WITH_CHANGES | REVISE` and `CHANGES_APPLIED: yes | no | n/a`, keeping them true.\n'
       + 'Then write the remaining planning artifacts of {change} in the order its schema asks for (such as test-plan.md and tasks.md). Do not write code: '
       + 'Apply starts once tasks.md exists and the verdict is APPROVE (or APPROVE_WITH_CHANGES with CHANGES_APPLIED: yes).',
-    context: 'Its review.md and tasks.md are in openspec/changes/{change}.',
+    context: 'Its review.md and tasks.md are in openspec/changes/{change}. If the verdict does not pass yet, fix the open findings in the artifacts first, then review again and update both verdict lines.',
   },
   {
     name: 'Open PR', step: 'Propose', kind: 'extra', words: ['open-pr', 'pr-description'], bundled: 'pr-description', tier: 'normal', branch: true, icon: '🔀',
@@ -370,13 +370,24 @@ export function coordinationGate(name: string, change: StageChange, stages: Stag
   return actionEnabled(name, change, false, stages) ? null : actionWaitText(name, change, stages);
 }
 
+/**
+ * What running Review again is for when review.md does not pass and no task is done yet, or null when nothing has to be
+ * fixed. Review fixes the blocking findings itself, so it is the way out of a verdict that keeps Apply locked.
+ */
+export function reviewFixText(change: Pick<StageChange, 'review' | 'reviewOverride' | 'tasks'>): string | null {
+  const review = change.review;
+  if (!review || review.passed || change.reviewOverride || change.tasks?.done) return null;
+  if (review.verdict === 'REVISE') return 'Fix the review findings';
+  return review.verdict === 'APPROVE_WITH_CHANGES' ? 'Apply the review changes' : 'Finish the review';
+}
+
 /** One line saying what a stage does next. */
 export function nextStepText(stage: StageDef, change: StageChange): string {
   const left = change.tasks ? change.tasks.total - change.tasks.done : 0;
   switch (stage.name) {
     case 'Apply': return left > 0 ? `Apply the remaining ${left} task${left === 1 ? '' : 's'}` : 'Apply the tasks';
     case 'Propose': return 'Propose the change';
-    case 'Review': return 'Review the change and write the tasks';
+    case 'Review': return reviewFixText(change) ?? 'Review the change and write the tasks';
     case 'Open PR': return 'Open the pull request';
     case 'Update change': return 'Update the change';
     case 'E2E Validation': return 'Validate the change through the UI';
@@ -415,6 +426,8 @@ export function nextAction(change: StageChange | null, facts: NextFacts = {}): {
   const index = nextStageIndex(change);
   if (index === null || !change) return null;
   const stage = STAGES[index]!;
+  // Apply behind a review that does not pass leads nowhere: Next is the review that unlocks it.
+  if (stage.name === 'Apply' && change.review && reviewGate(change)) return { name: 'Review', text: reviewFixText(change) ?? 'Finish the review' };
   if (change.step === 4 && schemaHas(change, 'verify') && !present(change, 'verify')) return { name: 'Apply', text: 'Verify the change' };
   if (stage.name === 'Archive') {
     // Only a change that had a Sync (delta specs) can be past it: a schema without specs never syncs, so its checks still come first.

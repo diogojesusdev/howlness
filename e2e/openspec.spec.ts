@@ -360,9 +360,9 @@ test('Next starts the right stage in the Sessions tab, and a closed review gate 
   await expect(panel.locator('.os-next-btn')).toHaveClass(/is-running/);
   await expect(panel.locator('.os-next-btn')).toHaveAttribute('data-tip', /already running/);
 
-  // gated-change has tasks but its review says REVISE: Apply waits, with the reason.
+  // gated-change has tasks but its review says REVISE: Next is the Review that fixes it, with the verdict as its reason.
   await pickChange(page, 'gated-change');
-  await expect(panel.locator('.cg-next-lead')).toHaveText(/Next: Apply/);
+  await expect(panel.locator('.cg-next-lead')).toHaveText(/Next: Fix the review findings/);
   await expect(panel.locator('.cg-next-lead')).toHaveAttribute('data-tip', /review verdict is REVISE/);
   // The Review step's own panel says the gate is closed and offers the override.
   await panel.getByRole('button', { name: /^Review:/ }).click();

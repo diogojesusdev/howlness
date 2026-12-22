@@ -1,5 +1,5 @@
 import { nextActionKey, type ChangeDetail, type CheckState, type Invalidation, type NextAction, type NextStepCandidate, type NextStepEvent } from '@howlness/protocol';
-import { MERGED_CHECK } from './stages.js';
+import { MERGED_CHECK, reviewFixText } from './stages.js';
 
 /**
  * The rule table of a change's next steps: from where the change stands (step, stage buttons, tasks, review), its code
@@ -56,6 +56,12 @@ const S = {
   boost: 15,
 } as const;
 
+/** Why a verdict that does not pass holds the change. */
+const REVIEW_BLOCKS: Record<string, string> = {
+  REVISE: 'The review verdict is REVISE: its findings must be fixed before Apply can start.',
+  APPROVE_WITH_CHANGES: 'The review approved with changes that are not applied yet, so Apply stays locked.',
+};
+
 /** The action that starts a code check: the merged check and custom checks go by stage name. */
 export function checkAction(name: string): NextAction {
   switch (name) {
@@ -89,10 +95,15 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
   const finished = event?.kind === 'stage_finished' ? event.stage : null;
   const own = (name: string) => stage === name;
 
+  // A review that does not pass keeps Apply locked: running Review again fixes its findings and gives a new verdict.
+  const fixReview = reviewFixText({ review: detail.review, reviewOverride: detail.reviewOverride, tasks });
+  const addReviewFix = () => add({ kind: 'openspec_review' }, fixReview!, REVIEW_BLOCKS[detail.review?.verdict ?? ''] ?? 'review.md has no verdict yet, so Apply stays locked.', S.review + (finished === 'Review' ? S.boost : 0));
+
   // The Propose step plans the change: only the review of the plan is offered (STOP BEFORE APPLY).
   if (detail.step === 'Propose') {
     const review = stale('review')[0];
-    if (review && can('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.review + (finished === 'Propose' ? S.boost : 0));
+    if (fixReview && can('Review') && !own('Review')) addReviewFix();
+    else if (review && can('Review')) add({ kind: 'openspec_review' }, 'Re-run Review', review.cause, S.review + (finished === 'Propose' ? S.boost : 0));
     else if (!detail.review && hasArtifact(detail, 'review') && hasArtifact(detail, 'proposal', true) && can('Review') && !own('Review')) {
       add({ kind: 'openspec_review' }, 'Start Review', 'The proposal is written and has not been reviewed yet.', S.review + (finished === 'Propose' ? S.boost : 0));
     }
@@ -167,6 +178,9 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
       add({ kind: 'openspec_apply' }, 'Re-verify', stale('verify')[0]!.cause, S.reverify);
     }
   }
+
+  // 4b. Apply is locked behind the review: the way on is to fix what it found.
+  if (fixReview && detail.reviewGate && can('Review') && !own('Review')) addReviewFix();
 
   // 5. The review no longer covers the specs (after Update change, say); moot once the change is synced (returned above).
   const review = stale('review')[0];
