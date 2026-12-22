@@ -337,6 +337,7 @@ export const TITLEBAR_FG = '#e3d9cc';
 export interface WindowChrome {
   titleBarStyle?: 'default' | 'hidden' | 'hiddenInset';
   titleBarOverlay?: { color: string; symbolColor: string; height: number };
+  trafficLightPosition?: { x: number; y: number };
 }
 
 /**
@@ -347,7 +348,8 @@ export interface WindowChrome {
  * else keeps the framed window it always had.
  */
 export function windowChrome(platform: string): WindowChrome {
-  if (platform === 'darwin') return { titleBarStyle: 'hiddenInset' };
+  // The buttons are 12 DIPs tall: centred in the bar. The page keeps its left end clear for them (overrides.css).
+  if (platform === 'darwin') return { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: (TITLEBAR_HEIGHT - 12) / 2 } };
   if (platform === 'win32' || platform === 'linux') {
     return {
       titleBarStyle: 'hidden',

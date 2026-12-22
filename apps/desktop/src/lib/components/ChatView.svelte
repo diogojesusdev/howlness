@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keyHint } from '../platform';
 import Switch from '../ui/Switch.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
 import Input from '../ui/Input.svelte';
@@ -1646,7 +1647,7 @@ const kindLabel = $derived(session && !lead && !stage
           {#each reviewJira as link (link.key)}
             <IconButton quiet icon="jira" label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
           {/each}
-          <IconButton quiet icon="search" label="Find in session (Ctrl+F)" active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
+          <IconButton quiet icon="search" label={keyHint('Find in session (Ctrl+F)')} active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           <span class="ws-head-menu">
             <IconButton quiet icon="more" label={lead ? 'Clear' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
@@ -2121,7 +2122,7 @@ const kindLabel = $derived(session && !lead && !stage
                 <Button size="sm" title="Cancel" aria-label="Cancel editing" onclick={() => (editingId = null)}><Icon name="x" size={12} /></Button>
               </span>
             {:else}
-              <button type="button" class="hl-queue-grip" draggable="true" title="Drag to reorder · Alt+↑ / Alt+↓"
+              <button type="button" class="hl-queue-grip" draggable="true" title={keyHint('Drag to reorder · Alt+↑ / Alt+↓')}
                 aria-label={gripLabel(item, index)}
                 ondragstart={(event) => startQueueDrag(event, item)} ondragend={endQueueDrag}
                 onkeydown={(event) => void nudgeQueued(event, item.id, index)}>

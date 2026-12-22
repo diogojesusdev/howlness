@@ -1,4 +1,5 @@
 <script lang="ts">
+import { inFileManager } from '../platform';
 import Chip from '../ui/Chip.svelte';
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
@@ -482,7 +483,7 @@ const mainTabs = $derived<ExtraTab[]>([
         {#if scope?.path}
           <IconButton quiet size="md" icon={pathCopied ? 'check' : 'copy'} label={pathCopied ? 'Path copied' : `Copy the path ${scope.path}`} onclick={() => copyPath(scope.path!)} />
         {/if}
-        <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} in the file explorer` : 'Open the folder in the file explorer'} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
+        <IconButton quiet size="md" icon="open-explorer" label={scope?.path ? `Open ${scope.path} ${inFileManager()}` : `Open the folder ${inFileManager()}`} busy={openingIn === 'folder'} disabled={openingIn !== null} onclick={() => openIn('folder')} />
         <IconButton quiet size="md" action="open-vscode" label="Open the folder in VS Code" busy={openingIn === 'vscode'} disabled={openingIn !== null} onclick={() => openIn('vscode')} />
         {#if jiraLink}
           <IconButton quiet size="md" icon={jiraLink.icon} label={jiraLink.label} title={jiraLink.title} onclick={() => openExternal(jiraLink.url)} />

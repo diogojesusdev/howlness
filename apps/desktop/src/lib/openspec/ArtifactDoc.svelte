@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keyHint } from '../platform';
 import Segmented from '../ui/Segmented.svelte';
 import Button from '../ui/Button.svelte';
 import type { Snippet } from 'svelte';
@@ -153,11 +154,11 @@ async function save(force = false) {
     <span class="grow"></span>
     {@render actions?.()}
     {#if doc.editable}
-      {#if dirty}<span class="os-doc-state warn">unsaved</span>{:else if !saving}<span class="os-doc-state" title="Type in the document to edit it">editable · Ctrl+S saves</span>{/if}
+      {#if dirty}<span class="os-doc-state warn">unsaved</span>{:else if !saving}<span class="os-doc-state" title="Type in the document to edit it">editable · {keyHint('Ctrl+S')} saves</span>{/if}
       {#if dirty}
         <Button disabled={saving} onclick={() => reseed(doc.text, doc.etag)} title="Throw away the unsaved edits">Discard</Button>
       {/if}
-      <Button class={` ${saving ? 'is-busy' : ''}`} onclick={() => void save(false)} disabled={saving || !dirty} title="Save (Ctrl+S)">
+      <Button class={` ${saving ? 'is-busy' : ''}`} onclick={() => void save(false)} disabled={saving || !dirty} title={keyHint('Save (Ctrl+S)')}>
         {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={12} />{/if}Save
       </Button>
     {/if}

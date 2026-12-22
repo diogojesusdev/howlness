@@ -1,4 +1,5 @@
 <script lang="ts">
+import { inFileManager } from '../platform';
 import Button from '../ui/Button.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -90,7 +91,7 @@ async function rewrite() {
   <header class="scm-col-head">
     <h2 title={headingTitle}><Icon name="git-branch" size={13} /><span class="scm-name">{displayName}</span></h2>
     {#if repo}
-      <IconButton quiet size="md" icon="open-explorer" label={`Open ${repo.path} in the file explorer`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
+      <IconButton quiet size="md" icon="open-explorer" label={`Open ${repo.path} ${inFileManager()}`} busy={opening === 'folder'} disabled={opening !== null} onclick={() => openIn('folder')} />
       <IconButton quiet size="md" icon="open-vscode" label={`Open ${repo.path} in VS Code`} busy={opening === 'vscode'} disabled={opening !== null} onclick={() => openIn('vscode')} />
     {/if}
     {#if pr}

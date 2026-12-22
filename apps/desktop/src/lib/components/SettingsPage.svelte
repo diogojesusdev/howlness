@@ -9,6 +9,7 @@ import { APPROVAL_MODES, approvalMode } from '../permissions';
 import Textarea from '../ui/Textarea.svelte';
 import Field from '../ui/Field.svelte';
 import Input from '../ui/Input.svelte';
+import { isMac } from '../platform';
 import Chip from '../ui/Chip.svelte';
 import Select from '../ui/Select.svelte';
 import Card from '../ui/Card.svelte';
@@ -619,6 +620,12 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
   <Card as="section" aria-label="Text size" icon="zoom-in" title="Text size">
     <Segmented label="Text size" value={view.textSize} onchange={(next) => view.setTextSize(next)} options={TEXT_SIZES.map(({ value, label }) => ({ value, label }))} />
     <small class="ws-faint">Text, buttons and fields follow at once. Kept on this computer.</small>
+  </Card>
+  <Card as="section" aria-label="VS Code" icon="open-vscode" title="VS Code">
+    <Field label="Path to VS Code (empty finds it)">
+      <Input placeholder={isMac ? '/Applications/Visual Studio Code.app' : 'C:\\Program Files\\Microsoft VS Code\\Code.exe'} value={settings?.vscodePath ?? ''}
+        onchange={(event) => void patch({ vscodePath: event.currentTarget.value.trim() }, 'vscode')} />
+    </Field>
   </Card>
   {#if viewPreference}
     <Card as="section" aria-label="Open howlness in" icon="panels-top-left" title="Open howlness in">

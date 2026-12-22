@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keyHint } from '../platform';
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
@@ -85,7 +86,7 @@ const copilotWarning = $derived(!copilot?.installed
       {#if store.runningCount > 0}
         <span class="hl-conn" data-tip="Sessions working now"><span class="hl-dot run"></span>{store.runningCount} running</span>
       {/if}
-      <Button quiet icon="search" onclick={() => (overlays.search = true)} title="Sessions, workspaces, settings and actions"><span class="hl-top-word">Search</span> <kbd class="hl-key">Ctrl P</kbd></Button>
+      <Button quiet icon="search" onclick={() => (overlays.search = true)} title="Sessions, workspaces, settings and actions"><span class="hl-top-word">Search</span> <kbd class="hl-key">{keyHint('Ctrl P')}</kbd></Button>
       <NeedsYou />
       <Button quiet icon="settings" class={store.tab === 'settings' ? 'on' : ''} onclick={() => (issues.length ? store.openSettingsTab('models') : (store.tab = 'settings'))} title={settingsTip} immediate>
         <span class="hl-top-word">Settings</span>{#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}

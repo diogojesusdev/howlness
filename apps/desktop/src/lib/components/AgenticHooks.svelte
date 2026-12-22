@@ -1,4 +1,5 @@
 <script lang="ts">
+import { inFileManager } from '../platform';
 import HowItWorks from './HowItWorks.svelte';
 import Loading from '../ui/Loading.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
@@ -191,7 +192,7 @@ const summary = (hook: HookInfo) => hook.description || `${triggerNames(hook).jo
       {#if offCount}<span class="ws-tab-badge warn" title={`${offCount} of your hooks switched off`}>{offCount} off</span>{/if}
       <SearchField bind:value={query} noun="hooks" />
       <span class="grow"></span>
-      {#if store.hooksDir}<IconButton quiet icon="open-explorer" label={`Show ${store.hooksDir} in the file explorer`} onclick={() => void store.openHooksFolder()} />{/if}
+      {#if store.hooksDir}<IconButton quiet icon="open-explorer" label={`Show ${store.hooksDir} ${inFileManager()}`} onclick={() => void store.openHooksFolder()} />{/if}
       <IconButton quiet action="refresh" label="Refresh the hooks" onclick={() => void store.loadHooks()} />
       <Button variant="primary" icon="plus" onclick={startCreation}>New hook</Button>
     {/snippet}

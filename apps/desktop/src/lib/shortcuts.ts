@@ -2,24 +2,26 @@
  * The app's keyboard shortcuts: the list the "?" sheet shows and the global ones it acts on. A shortcut that belongs to
  * one control (save, find) is handled there; add it here too, so the sheet never misses one.
  */
+import { keyHint } from './platform';
+
 export interface Shortcut { keys: string; does: string }
 export const SHORTCUTS: ReadonlyArray<{ group: string; items: Shortcut[] }> = [
   { group: 'Anywhere', items: [
-    { keys: 'Ctrl P', does: 'Search sessions, workspaces, settings and actions' },
-    { keys: 'Ctrl 1–5', does: 'Sessions, Source control, Files, Workspace artifacts, Terminal' },
+    { keys: keyHint('Ctrl P'), does: 'Search sessions, workspaces, settings and actions' },
+    { keys: keyHint('Ctrl 1–5'), does: 'Sessions, Source control, Files, Workspace artifacts, Terminal' },
     { keys: '?', does: 'This list (when you are not typing)' },
     { keys: 'Esc', does: 'Close what is open on top' },
   ] },
   { group: 'Writing a prompt', items: [
     { keys: 'Enter', does: 'Send' },
-    { keys: 'Shift Enter', does: 'New line' },
+    { keys: keyHint('Shift Enter'), does: 'New line' },
     { keys: '/  @  #', does: 'Insert a session, a file or a reference' },
     { keys: 'Tab', does: 'Take the highlighted suggestion' },
     { keys: '↑', does: 'Your earlier prompts, from the start of the box' },
   ] },
   { group: 'Reading and editing', items: [
-    { keys: 'Ctrl F', does: 'Find in the conversation or the open document' },
-    { keys: 'Ctrl S', does: 'Save the open document' },
+    { keys: keyHint('Ctrl F'), does: 'Find in the conversation or the open document' },
+    { keys: keyHint('Ctrl S'), does: 'Save the open document' },
     { keys: '[  ]', does: 'Previous and next finding in a check result' },
   ] },
   { group: 'Terminal', items: [{ keys: 'Ctrl Shift `', does: 'Open another shell' }] },

@@ -3181,6 +3181,8 @@ export interface Settings {
   openspec?: OpenSpecSettings;
   /** Web address of the Jira site (`https://jira.example.com`): lets a bare key in a message link to `/browse/KEY`. */
   jiraBaseUrl?: string | null;
+  /** The VS Code to open folders and files with; empty or null finds it (`code` on PATH, or the Mac app). */
+  vscodePath?: string | null;
   /** How the engine copes with failures; every field falls back to its default when missing. */
   resilience?: ResilienceSettings;
   /** What sessions may do with each CLI tool (kubectl, aws, gh, git), by tool id; see `cli-tools.ts` in the engine. */

@@ -5,12 +5,16 @@ import { store } from './lib/store.svelte';
 import { reloadWindow } from './lib/shell';
 import { registerOpenSpecRail } from './lib/openspec/rail.svelte';
 import { prefetchScreens } from './lib/screens';
+import { isMac } from './lib/platform';
 
 // Features hook into generic extension points before the first render.
 registerOpenSpecRail();
 
 const target = document.getElementById('app');
 if (!target) throw new Error('missing #app');
+
+// The Mac desktop window keeps its close, minimise and zoom buttons over the left end of the top bar.
+if (window.howlness && isMac) document.documentElement.classList.add('hl-mac-window');
 
 // A window hidden in the tray keeps its DOM: pause decorative animations so a
 // backgrounded app with several running sessions does not animate forever.

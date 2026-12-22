@@ -3,6 +3,7 @@
  * Shared session/file find controls: a query, "n of m", previous / next and close.
  * Enter and F3 step forward, Shift+Enter and Shift+F3 step back, Escape closes.
  */
+import { keyHint } from '../platform';
 import Input from '../ui/Input.svelte';
 import IconButton from '../ui/IconButton.svelte';
 
@@ -42,7 +43,7 @@ function onkeydown(event: KeyboardEvent) {
   <span class="hl-find-count ws-faint small" aria-live="polite">
     {#if !query.trim()}&nbsp;{:else if total === 0}no results{:else}{index + 1} of {total}{/if}
   </span>
-  <IconButton icon="chevron-up" label="Previous match (Shift+Enter)" disabled={total === 0} onclick={() => onstep(-1)} />
+  <IconButton icon="chevron-up" label={keyHint('Previous match (Shift+Enter)')} disabled={total === 0} onclick={() => onstep(-1)} />
   <IconButton icon="chevron-down" label="Next match (Enter)" disabled={total === 0} onclick={() => onstep(1)} />
   <IconButton action="close" label="Close find (Esc)" onclick={onclose} />
 </div>

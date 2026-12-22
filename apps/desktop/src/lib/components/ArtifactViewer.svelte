@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keyHint } from '../platform';
 import Loading from '../ui/Loading.svelte';
 import { confirmAction, confirmDiscard } from '../ui/confirm.svelte';
 import Button from '../ui/Button.svelte';
@@ -336,8 +337,8 @@ function openInTab(): void {
     </div>
     <div class="av-actions">
       {#if editing}
-        <span class="av-edit-state" class:warn={dirty}>{dirty ? 'unsaved' : 'editing'} · Ctrl+S</span>
-        <Button class={` ${saving ? 'is-busy' : ''}`} disabled={saving || !dirty} title="Save (Ctrl+S)" onclick={() => void save()}>
+        <span class="av-edit-state" class:warn={dirty}>{dirty ? 'unsaved' : 'editing'} · {keyHint('Ctrl+S')}</span>
+        <Button class={` ${saving ? 'is-busy' : ''}`} disabled={saving || !dirty} title={keyHint('Save (Ctrl+S)')} onclick={() => void save()}>
           {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={12} />{/if}Save
         </Button>
         <Button disabled={saving} title={dirty ? 'Throw the edits away (Escape)' : 'Back to reading (Escape)'} onclick={cancelEditing}>

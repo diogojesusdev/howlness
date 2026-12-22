@@ -33,6 +33,8 @@ body { overflow: hidden; }
   -webkit-app-region: drag;
   user-select: none;
 }
+/* A Mac draws its window buttons over the left end of the bar instead (electron/logic.ts places them there). */
+.hl-mac-window .hl-top { padding-left: 80px; }
 /* The row scrolls inside the safe area, so a control pushed out at a narrow width never slides under the caption
    buttons (the OS keeps every click there for itself). */
 .hl-top-row {

@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { backendDefaults, backendRunbookGenerator, type RunState, type Scope, type Settings } from '@howlness/protocol';
 import { exec } from './exec.js';
+import { forThisComputer } from './platform-command.js';
 import { contextOfSetting } from './context-setting.js';
 import { paths } from './paths.js';
 import type { ScopeStore } from './scopes.js';
@@ -299,9 +300,10 @@ export class RunManager {
       return;
     }
     if (report.stopCommand) {
+      const here = forThisComputer(report.stopCommand);
       const [command, args] = process.platform === 'win32'
         ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', report.stopCommand]]
-        : ['sh', ['-c', report.stopCommand]];
+        : ['sh', ['-c', 'command' in here ? here.command : report.stopCommand]];
       await exec(command, args, { cwd: scope.path, timeoutMs: STOP_TIMEOUT_MS }).catch(() => undefined);
     }
     const settle = async () => {

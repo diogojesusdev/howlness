@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keyHint } from '../platform';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
@@ -236,7 +237,7 @@ async function clearAll(): Promise<void> {
                   <div class="you-actions">
                     <Button size="sm" disabled={busy || !editTerm.trim() || !editMeaning.trim()} onclick={() => void saveEntry(entry)}>Save</Button>
                     <Button size="sm" onclick={() => (editingTerm = null)}>Cancel</Button>
-                    <span class="ws-faint small">{editMeaning.length}/{memory.limits.maxMeaningText} · Ctrl+Enter saves, Esc cancels</span>
+                    <span class="ws-faint small">{editMeaning.length}/{memory.limits.maxMeaningText} · {keyHint('Ctrl+Enter')} saves, Esc cancels</span>
                   </div>
                 </div>
               {:else}
@@ -294,7 +295,7 @@ async function clearAll(): Promise<void> {
                   <div class="you-actions">
                     <Button size="sm" disabled={busy || !noteEdit.trim()} onclick={() => void saveNote(note)}>Save</Button>
                     <Button size="sm" onclick={() => (editingNote = null)}>Cancel</Button>
-                    <span class="ws-faint small">{noteEdit.length}/{memory.limits.maxNoteText} · Ctrl+Enter saves, Esc cancels</span>
+                    <span class="ws-faint small">{noteEdit.length}/{memory.limits.maxNoteText} · {keyHint('Ctrl+Enter')} saves, Esc cancels</span>
                   </div>
                 </div>
               {:else}

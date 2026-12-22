@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keyHint } from '../platform';
 import HowItWorks from './HowItWorks.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
@@ -167,7 +168,7 @@ async function saveEdit(note: AgentMemory): Promise<void> {
                 <div class="os-mem-actions">
                   <Button size="sm" disabled={busy || !draft.trim()} onclick={() => void saveEdit(note)}>Save</Button>
                   <Button size="sm" onclick={() => (editing = null)}>Cancel</Button>
-                  <span class="ws-faint">Ctrl+Enter saves, Esc cancels</span>
+                  <span class="ws-faint">{keyHint('Ctrl+Enter')} saves, Esc cancels</span>
                 </div>
               {:else}
                 <button type="button" class="os-mem-text" title="Click to edit" onclick={() => edit(note)}>{note.text}</button>

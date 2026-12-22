@@ -1,4 +1,5 @@
 <script lang="ts">
+import { isMac } from '../platform';
 import SearchField from '../ui/SearchField.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
@@ -1462,7 +1463,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                   <Icon name="list-checks" size={14} />Select sessions…
                 </MenuItem>
                 <MenuItem action="open-explorer" onclick={() => { menu = null; void store.openIn('folder'); }}>
-                  Open in Explorer
+                  Open in {isMac ? 'Finder' : 'Explorer'}
                 </MenuItem>
                 <MenuItem action="open-vscode" onclick={() => { menu = null; void store.openIn('vscode'); }}>
                   Open in VS Code

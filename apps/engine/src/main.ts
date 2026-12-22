@@ -11,6 +11,7 @@ import { ensureDir } from './store.js';
 import { SettingsStore, deepSeekKey, deepSeekKeyHint, deepSeekKeyProblem, openRouterKey, openRouterKeyHint, openRouterKeyProblem, useDeepSeekKey, useOpenRouterKey } from './config.js';
 import { allowedCatalog } from './model-allow.js';
 import { ScopeStore } from './scopes.js';
+import { adoptShellPath } from './shell-path.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
 import { NO_WORKSPACE_MASTER, SessionHost } from './sessions.js';
@@ -61,7 +62,7 @@ import { registerOpenSpec } from './features/openspec/index.js';
 import { customizeDir, migrateToHome } from './home.js';
 import { registerHooks } from './features/hooks/index.js';
 import { prCommentsService, registerSourceControl } from './source-control.js';
-import { openTarget } from './open-target.js';
+import { openTarget, useVsCodePath, vsCodePathProblem } from './open-target.js';
 import { parseViewableKind, viewResource } from './resource-view.js';
 
 function releaseFailure(error: unknown): HttpError {
@@ -73,6 +74,8 @@ async function main(): Promise<void> {
   const t0 = performance.now();
   // The shell's hidden-browser address and token: taken out of the environment before any child process can inherit them.
   configureWebBridge();
+  // Before anything looks for a program or starts one.
+  await adoptShellPath();
   const stage = (name: string) => {
     if (process.env.HOWLNESS_DEBUG) console.error(`[engine] ${name}: ${(performance.now() - t0).toFixed(0)}ms`);
   };
@@ -95,6 +98,7 @@ async function main(): Promise<void> {
 
   const hub = new EventHub();
   const settings = new SettingsStore();
+  useVsCodePath(() => settings.get().vscodePath);
   const jiraRefs = new JiraRefs({ base: () => settings.get().jiraBaseUrl ?? process.env.JIRA_URL, token: () => process.env.JIRA_PERSONAL_TOKEN });
   // Stored secrets go into the engine's environment (so shell commands can use
   // them by name) and are set as the source the outbound paths mask from.
@@ -549,6 +553,12 @@ async function main(): Promise<void> {
       if (Array.isArray(patch.searchRoots)) {
         const roots = patch.searchRoots.filter(Boolean);
         void hosts.refresh(roots);
+      }
+      if (typeof patch.vscodePath === 'string') {
+        const typed = patch.vscodePath.trim().replace(/^(["'])(.*)\1$/, '$2');
+        const problem = typed ? vsCodePathProblem(typed) : null;
+        if (problem) throw new HttpError(400, problem);
+        patch.vscodePath = typed || null;
       }
       const before = settings.get().backend;
       const beforePath = settings.get().copilot?.path ?? null;

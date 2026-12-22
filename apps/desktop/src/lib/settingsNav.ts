@@ -41,7 +41,7 @@ export const APP_SETTINGS: SettingsNavGroup<SettingsPageId>[] = [
     { id: 'you', label: 'Memory: about you', icon: 'memory', hint: 'What every session knows about you' },
   ] },
   { label: 'This app', items: [
-    { id: 'app', label: 'App', icon: 'sliders', hint: 'Text size, where howlness opens, versions' },
+    { id: 'app', label: 'App', icon: 'sliders', hint: 'Text size, VS Code, where howlness opens, versions' },
   ] },
 ];
 

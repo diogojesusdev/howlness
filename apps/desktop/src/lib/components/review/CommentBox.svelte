@@ -3,6 +3,7 @@
  * Where the text of a comment is written: the box, a rendered preview (a GitHub suggestion block is easy to break by
  * hand), and the buttons its place needs. Ctrl+Enter does the main action, Escape cancels.
  */
+import { keyHint } from '../../platform';
 import { onMount, type Snippet } from 'svelte';
 import Button from '../../ui/Button.svelte';
 import Textarea from '../../ui/Textarea.svelte';
@@ -50,7 +51,7 @@ function key(event: KeyboardEvent): void {
     <Textarea autosize minRows={2} maxRows={16} bind:value bind:el {placeholder} aria-label={label} onkeydown={key} />
   {/if}
   <div class="rv-actions">
-    <Button size="sm" variant="default" class="rv-main-action" {busy} disabled={!ready} title="Ctrl+Enter" onclick={onsubmit}>{submit}</Button>
+    <Button size="sm" variant="default" class="rv-main-action" {busy} disabled={!ready} title={keyHint('Ctrl+Enter')} onclick={onsubmit}>{submit}</Button>
     {@render more?.()}
     {#if oncancel}<Button size="sm" quiet onclick={oncancel}>Cancel</Button>{/if}
     <span class="grow"></span>

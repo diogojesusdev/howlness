@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ApproachDiffStat, ApproachEvalResult } from '@howlness/protocol';
 import { exec } from './exec.js';
+import { forThisComputer } from './platform-command.js';
 import { removeWorktree } from './git.js';
 
 /**
@@ -230,11 +231,13 @@ export async function integrateLanePatches({ baseDir, worktreesRoot, baseCommit,
 /** Run a deterministic eval command in the attempt worktree; exit 0 passes, timeout/error is an unreliable result. */
 export async function runEvalCommand(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<ApproachEvalResult> {
   const started = Date.now();
+  const local = forThisComputer(command);
+  if ('problem' in local) return { command, status: 'error', durationMs: 0, output: local.problem };
   const result = process.platform === 'win32'
     ? await exec(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
       cwd, timeoutMs, signal, windowsVerbatimArguments: true,
     })
-    : await exec('/bin/sh', ['-c', command], { cwd, timeoutMs, signal });
+    : await exec('/bin/sh', ['-c', local.command], { cwd, timeoutMs, signal });
   const durationMs = Math.max(0, Date.now() - started);
   const raw = [result.stdout, result.stderr].filter((part) => part && part.trim()).join('\n').trim();
   const output = raw.length > MAX_EVAL_OUTPUT ? `${raw.slice(0, MAX_EVAL_OUTPUT - 1)}…` : raw;

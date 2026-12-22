@@ -343,7 +343,7 @@ describe('the window frame', () => {
   });
 
   it('keeps the native traffic lights on macOS and the framed window elsewhere', () => {
-    expect(windowChrome('darwin')).toEqual({ titleBarStyle: 'hiddenInset' });
+    expect(windowChrome('darwin')).toEqual({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 10 } });
     expect(windowChrome('darwin').titleBarOverlay).toBeUndefined();
     expect(windowChrome('freebsd')).toEqual({});
   });

@@ -9,6 +9,7 @@ import type { ScopeMemory } from '../../memory.js';
 import { listAgents } from '../../agents.js';
 import { listMcpServers } from '../../mcp.js';
 import { openTarget } from '../../open-target.js';
+import { forThisComputer } from '../../platform-command.js';
 import fs from 'node:fs';
 import { HookEngine, hookOn, inScope, repoOfFolder, type HookEvent } from './engine.js';
 import { provideHookCapabilities } from '../../capabilities.js';
@@ -58,9 +59,11 @@ export function registerHooks(server: ApiServer, deps: {
         hub.publish({ type: 'memory.changed', sessionId: '', scopeId });
       },
       runCommand: async (cwd, command, signal) => {
+        const local = forThisComputer(command);
+        if ('problem' in local) return { code: 1, output: local.problem };
         const result = process.platform === 'win32'
           ? await exec(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], { cwd, signal, windowsVerbatimArguments: true, timeoutMs: 15 * 60_000 })
-          : await exec('/bin/sh', ['-c', command], { cwd, signal, timeoutMs: 15 * 60_000 });
+          : await exec('/bin/sh', ['-c', local.command], { cwd, signal, timeoutMs: 15 * 60_000 });
         return { code: result.code, output: `${result.stdout}${result.stderr ? `\n${result.stderr}` : ''}`.trim() };
       },
       diff: async (cwd) => {

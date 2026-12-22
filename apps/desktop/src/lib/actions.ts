@@ -20,7 +20,7 @@ export const ACTIONS = {
   /** Where a thing opens says more than what is done: these come before the verbs. */
   'open-github': { icon: 'github', words: /^(?:Open|View|Show)\b.*\bGitHub\b/ },
   'open-vscode': { icon: 'open-vscode', words: /\bin VS Code\b/ },
-  'open-explorer': { icon: 'open-explorer', words: /\bin (?:the file )?explorer\b/i },
+  'open-explorer': { icon: 'open-explorer', words: /\bin (?:(?:the file )?explorer|finder)\b/i },
   'open-jira': { icon: 'jira', words: /\bin Jira\b/ },
   /** Leaves this page for a session. */
   'open-session': { icon: 'arrow-up-right', words: /^(?:Open|Go to) (?:the|this|hook) session\b/i },

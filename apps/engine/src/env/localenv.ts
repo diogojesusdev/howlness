@@ -12,6 +12,7 @@ import type {
 } from '@howlness/protocol';
 import { RUNBOOK_ENVS, runbookSlug, type RunbookEnv } from '@howlness/protocol';
 import { exec } from '../exec.js';
+import { forThisComputer } from '../platform-command.js';
 
 /**
  * The local environment of a change (Phase 5.2, port of the legacy tool's
@@ -384,13 +385,15 @@ async function healthy(url: string): Promise<boolean> {
 }
 
 async function spawnDetached(command: string, cwd: string, log: string): Promise<void> {
+  const local = forThisComputer(command);
+  if ('problem' in local) throw Object.assign(new Error(local.problem), { status: 409 });
   const handle = await fs.open(log, 'a');
   try {
     await handle.write(`\n--- ${new Date().toISOString()} ${command}\n`);
     // On Windows a detached cmd.exe (DETACHED_PROCESS) starts console programs such as node.exe without
     // running them: keep it attached and unref it. Windows does not end a child with its parent.
     const detached = process.platform !== 'win32';
-    const child = spawn(command, { cwd, shell: true, detached, windowsHide: true, stdio: ['ignore', handle.fd, handle.fd] });
+    const child = spawn(local.command, { cwd, shell: true, detached, windowsHide: true, stdio: ['ignore', handle.fd, handle.fd] });
     child.on('error', () => undefined);
     child.unref();
   } finally {
@@ -399,8 +402,10 @@ async function spawnDetached(command: string, cwd: string, log: string): Promise
 }
 
 function runCommand(command: string, cwd: string): Promise<{ code: number; output: string }> {
+  const local = forThisComputer(command);
+  if ('problem' in local) return Promise.resolve({ code: 1, output: local.problem });
   return new Promise((resolve) => {
-    execShell(command, { cwd, timeout: STOP_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
+    execShell(local.command, { cwd, timeout: STOP_TIMEOUT_MS, windowsHide: true }, (error, stdout, stderr) => {
       const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
       resolve({ code, output: String(stderr || stdout || error?.message || '').trim() });
     });

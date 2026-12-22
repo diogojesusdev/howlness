@@ -320,7 +320,8 @@ Honest state of the repo, so you do not mistake a missing safety net for a passi
   Nothing publishes until the `NPM_PUBLISH` repository variable is `true` and the trusted publisher is configured on npm. Design: `docs/DISTRIBUTION.md`.
 - **CI runs after the fact.** `.github/workflows/release.yml` runs `npm run verify` and the browser smoke set
   (`e2e/smoke.spec.ts`, ADR-0039) on every push to `main` (docs-only pushes excepted) and on pull requests, and
-  publishes when `main` is green. Locally, `land` is still the gate before `main` moves, and it runs no browser test:
+  publishes when `main` is green. The smoke set also runs on macOS
+  (`cross-platform.yml`), reporting only (ADR-0042). Locally, `land` is still the gate before `main` moves, and it runs no browser test:
   when a change touches a main flow, run the smoke set. The rest of the browser suite runs only by hand.
 - **No linter or formatter.** Style is by convention, not by enforcement.
 - **`main` can be briefly red.** A commit taken while a session was mid-flight can leave `main` inconsistent;

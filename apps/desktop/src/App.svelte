@@ -2,6 +2,7 @@
 import Card from './lib/ui/Card.svelte';
 import Button from './lib/ui/Button.svelte';
   import WorkspacePage from './lib/components/WorkspacePage.svelte';
+  import { isMac } from './lib/platform';
   import Icon from './lib/components/Icon.svelte';
   import Lazy from './lib/components/Lazy.svelte';
   import TopBar from './lib/components/TopBar.svelte';
@@ -57,8 +58,8 @@ import Button from './lib/ui/Button.svelte';
               <p class="small">Found: <code>{store.node.version}</code>{#if store.node.path} at <code>{store.node.path}</code>{/if}</p>
             {/if}
             <p class="small">Install it with either of these, then press Check again:</p>
-            <p><code>winget install OpenJS.NodeJS.LTS</code></p>
-            <p class="small">or download the LTS installer from nodejs.org. If Node lives somewhere unusual, set the <code>HOWLNESS_NODE</code> environment variable to its <code>node.exe</code>.</p>
+            <p><code>{isMac ? 'brew install node' : 'winget install OpenJS.NodeJS.LTS'}</code></p>
+            <p class="small">or download the LTS installer from nodejs.org. If Node lives somewhere unusual, set the <code>HOWLNESS_NODE</code> environment variable to its <code>{isMac ? 'node' : 'node.exe'}</code>.</p>
             {#if store.node.error}<p class="small ws-faint">{store.node.error}</p>{/if}
           {:else if store.node?.found}
             <h2>The engine did not start</h2>

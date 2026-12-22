@@ -1,4 +1,5 @@
 <script lang="ts">
+import { keyHint } from '../platform';
 import Loading from '../ui/Loading.svelte';
 import HowItWorks from './HowItWorks.svelte';
 import Chip from '../ui/Chip.svelte';
@@ -285,7 +286,7 @@ onDestroy(() => {
     <div class="notes-tools">
       <Chip title="Not writable by any agent tool"><Icon name="shield-check" size={11} />Only you can edit</Chip>
       <span class="notes-status small" class:is-dirty={dirty} class:is-error={limitHit}>{status}</span>
-      <Button class={` ${saving ? 'is-busy' : ''}`} disabled={!dirty || saving} onclick={save} title="Save (Ctrl+S)">
+      <Button class={` ${saving ? 'is-busy' : ''}`} disabled={!dirty || saving} onclick={save} title={keyHint('Save (Ctrl+S)')}>
         {#if saving}<Spinner size={11} />{:else}<Icon name="save" size={13} />{/if}
         Save
       </Button>

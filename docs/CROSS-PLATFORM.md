@@ -39,15 +39,24 @@ An audit of the code (December 2026) found that most of the app was already port
 8. **CI.** `.github/workflows/cross-platform.yml` runs `npm run check` and the unit suites on macOS and Linux. It is
    informational (`continue-on-error`) until it has been green for a while, so it never blocks a release.
 
+9. **Window buttons.** The top bar keeps its left end clear for the Mac's close, minimise and zoom buttons.
+10. **Tools from the shell.** At start-up the engine asks the user's interactive login shell for its `PATH`
+    (`apps/engine/src/shell-path.ts`), so what `.zshrc` adds (`nvm` and the like) is found when the app is opened from
+    the Dock.
+11. **Commands written on Windows** run `.ps1` through `pwsh` and refuse Windows-only programs with the reason
+    (ADR-0041).
+12. **VS Code** is found inside `/Applications` when `code` is not on `PATH`, and Settings → App can name another path.
+13. **Wording.** Shortcut hints read ⌘ and "Explorer" reads "Finder".
+14. **Smoke tests on macOS** run on every push, reporting only (ADR-0042).
+
 ## Not done yet (needs a Mac or an account)
 
-- **Nobody has run these changes on a Mac.** They were written and unit-tested on Windows; the first run of the
-  cross-platform workflow, and a manual `npx howlness` on a Mac, are the real check.
-- **Signing and notarization.** A dmg built by `npm run package` is unsigned, so Gatekeeper refuses it unless it is
-  opened with right-click → Open. Signing needs an Apple Developer ID (`CSC_LINK`, `APPLE_ID`, … in electron-builder).
-  The npm route (`npx howlness`) is not affected: npm downloads Electron's own signed build.
+- **Nobody has used these changes on a Mac.** They were written on Windows. CI runs the checks and the browser smoke
+  set there, but not the desktop window: a manual `npx howlness` on a Mac is the real check.
+- **No signed download** (ADR-0040). A dmg built by `npm run package` is unsigned, so Gatekeeper refuses it unless it
+  is opened with right-click → Open. The npm route (`npx howlness`) is not affected: npm downloads Electron's own
+  signed build.
 - **`npm run shortcut`** (the desktop shortcuts for the dev window) stays Windows-only.
-- **Shortcut hints in UI text** say "Ctrl" on every platform; the keys themselves accept Cmd.
 - **The Terminal tab is not offered on Linux.** The published payload is JavaScript plus `node-pty`, whose npm package
   carries prebuilt binaries for Windows and macOS only; on Linux it would have to compile, which `--ignore-scripts`
   skips. The engine reports `terminal: false` in its state there (`terminalSupported()` in `apps/engine/src/pty.ts`)
