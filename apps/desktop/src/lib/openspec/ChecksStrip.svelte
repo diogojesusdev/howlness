@@ -17,12 +17,12 @@ import { lastSeen, remember } from './lastSeen';
  * The Checks row of a change, the legacy tool's Stepper checks: a chip per
  * code check (Code review, Code quality, SonarQube and custom check stages)
  * with ○ never run, ✓ up to date, ↻ out of date because the code changed
- * after the last run. A chip only ticks it (☐/☑); what
+ * after the last run. A chip only ticks it (its check box); what
  * never ran or went stale starts ticked, and "Start N sessions" starts the ticked ones each
  * in its own session, one after another in the order ▲ ▼ set for this folder:
  * the checks never run side by side, as one can change the code another one
  * reads. The running check shows only a spinner (plus "waiting for you" when it asks), the ones waiting
- * show ⏳ and "queued #n". A running check opens its session, ✕ stops and
+ * show a clock and "queued #n". A running check opens its session, ✕ stops and
  * deletes it, and the document button opens what the finished run produced (the reader, which also leads to its session).
  */
 let { scopeId, detail }: { scopeId: string; detail: ChangeDetail } = $props();
@@ -197,11 +197,11 @@ async function run() {
               {#if working}
                 <span class="ws-spinner ws-spinner-tiny ws-check-spin" aria-label={check.running?.state === 'needs' ? 'waiting for you' : 'running'}></span>
               {:else if wait >= 0}
-                <span class="ws-check-mark" aria-hidden="true">⏳</span>
+                <span class="ws-check-mark" aria-hidden="true"><Icon name="clock" size={12} /></span>
               {:else}
-                <span class="ws-check-mark" aria-hidden="true">{on ? '☑' : '☐'}</span>
+                <span class="ws-check-mark" aria-hidden="true"><Icon name={on ? 'square-check' : 'square'} size={12} /></span>
               {/if}
-              <Icon name={stageIconName(check.name) ?? FALLBACK_STAGE_ICON} size={11} stroke={2} /> {check.name}{#if !working && wait < 0}<span class="ws-run-badge"><Icon name={runBadge(check)} size={11} /></span>{/if}
+              <Icon name={stageIconName(check.name) ?? FALLBACK_STAGE_ICON} size={11} stroke={2} /> {check.name}{#if !working && wait < 0}<span class="ws-run-badge" data-run={check.run.kind}><Icon name={runBadge(check)} size={11} /></span>{/if}
               {#if check.stages}
                 <!-- One check, two stages: how far into the pair this run is (quality first, then the review). -->
                 <span class="ws-check-steps" title={`${check.stages.map((stage, index) => `${stage}: ${index < (check.stagesDone ?? 0) ? 'done' : 'to do'}`).join('\n')}\n\nOne operation: quality first, then the review, so the verdict reads the code the fixer left.`}>{check.stagesDone ?? 0}/{check.stages.length}</span>

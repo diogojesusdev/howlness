@@ -505,7 +505,6 @@ async function discuss(): Promise<void> {
       </div>
     {/if}
     <div class="hk-foot">
-      <Button variant="primary" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
       <Switch bind:checked={draft.enabled} label="Hook on" text="On" />
       {#if hook?.edit?.edited}
         <Button action="undo" disabled={busy} title="Back to the hook howlness ships. Restore my edit brings yours back until you save again." onclick={() => void switchVersion('revert')}>Revert to original</Button>
@@ -514,9 +513,10 @@ async function discuss(): Promise<void> {
         <Button icon="redo" disabled={busy} title="Put back the edit Revert to original replaced." onclick={() => void switchVersion('restore')}>Restore my edit</Button>
       {/if}
       <Button icon="play" busy={trying} disabled={trying || errors.length > 0} title="Run it once on sample values; nothing it decides is applied" onclick={() => void tryIt()}>Try it</Button>
-      <span class="grow"></span>
       {#if hook && !shipped}<Button variant="danger" quiet action="delete" disabled={busy} onclick={() => void remove()}>Delete</Button>{/if}
+      <span class="grow"></span>
       <Button disabled={busy} onclick={onClose}>Cancel</Button>
+      <Button variant="primary" type="submit" icon="save" busy={busy} disabled={busy || errors.length > 0}>{hook ? 'Save changes' : 'Create hook'}</Button>
     </div>
   {/if}
 

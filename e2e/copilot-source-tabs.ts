@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { openSettings } from './tabs';
 
 /** With no workspace picked, the agent list is the one /api/state carries, so both answer with it. */
 const copilotAgents = [{ id: 'copilot-agent', name: 'copilot-agent', description: 'Copilot agent', origin: 'copilot', source: '~/.copilot/agents', path: null }];

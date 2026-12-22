@@ -17,7 +17,7 @@ let {
   class: extra = '',
   ...rest
 }: {
-  options: readonly { value: T; label: string; icon?: IconName; title?: string; count?: number; disabled?: boolean; [key: `data-${string}`]: unknown }[];
+  options: readonly { value: T; label: string; icon?: IconName; title?: string; count?: number; dot?: string; disabled?: boolean; [key: `data-${string}`]: unknown }[];
   value: T | null | undefined;
   onchange: (next: T) => void;
   /** What is being chosen, for assistive technology. */
@@ -51,10 +51,10 @@ function key(event: KeyboardEvent): void {
 <div {...rest} class={`hl-seg hl-seg-${size} ${extra}`.trim()} role="radiogroup" aria-label={label} tabindex="-1" bind:this={group} onkeydown={key}>
   {#each options as option, index (option.value)}
     {@const on = option.value === value}
-    {@const { value: _value, label: text, icon, title, count, disabled: off, ...attrs } = option}
+    {@const { value: _value, label: text, icon, title, count, dot, disabled: off, ...attrs } = option}
     <button type="button" role="radio" {...attrs} aria-checked={on} class:on data-tip={title} disabled={disabled || off}
       tabindex={on || (chosen < 0 && index === 0) ? 0 : -1} onclick={() => { if (!on) onchange(option.value); }}>
-      {#if icon}<Icon name={icon} size={12} />{/if}{text}{#if count !== undefined}<span class="hl-seg-count">{count}</span>{/if}
+      {#if icon}<Icon name={icon} size={12} />{/if}{text}{#if dot}<span class={`os-env-dot ${dot}`} aria-hidden="true"></span>{/if}{#if count !== undefined}<span class="hl-seg-count">{count}</span>{/if}
     </button>
   {/each}
 </div>

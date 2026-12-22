@@ -501,3 +501,8 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
   .hl-top .hl-key { display: none; }
   .hl-top .ws-btn-small { padding-inline: 7px; }
 }
+
+/* Narrower still, the buttons on the right are their icons: the words stay for a screen reader, and nothing is cut off. */
+@media (max-width: 820px) {
+  .hl-top .hl-top-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

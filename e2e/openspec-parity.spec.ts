@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { openView } from './tabs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';

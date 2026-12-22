@@ -129,14 +129,14 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
           {:else}
             <div class="os-progress-stack">
               {#if detail}
-                <div class="os-change-title" title={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" title="A session of this change waits for your answer"><Icon name="message-circle-question" size={11} />needs you</span>{/if}
+                <div class="os-change-title" data-tip-immediate data-tip={detail.path}>{detail.title}{#if needs.get(detail.id)}<span class="os-needs-badge" data-tip-immediate data-tip="A session of this change waits for your answer"><Icon name="message-circle-question" size={11} />needs you</span>{/if}
                 </div>
               {/if}
               {#if overview.schema.error}<div class="os-banner warn small" role="status">{overview.schema.error}</div>{/if}
               {#if othersNeeding.length}
                 <div class="os-needs-row" role="group" aria-label="Other changes that need you">
                   {#each othersNeeding as change (change)}
-                    <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${change} needs you`} title={`Show ${change}: a session waits for you`} onclick={() => progressView.choose(scopeId, change)}>
+                    <button type="button" class="ws-tag warn ws-tag-button" aria-label={`${change} needs you`} data-tip-immediate data-tip={`Show ${change}: a session waits for you`} onclick={() => progressView.choose(scopeId, change)}>
                       <span class="ws-ask-icon" aria-hidden="true">?</span>{change}
                     </button>
                   {/each}
@@ -166,8 +166,6 @@ const applying = $derived(!!detail?.activity.some((item) => item.step === 'Apply
                 {:else}
                   <ChecksStrip {scopeId} {detail} />
                 {/if}
-              {:else if selected && !watch.error}
-                <Loading what="the change" />
               {/if}
             </div>
           {/if}

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { openView } from './tabs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
@@ -189,6 +190,9 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(page.getByRole('tab', { name: 'OpenSpec progress', exact: true })).toHaveCount(0);
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible({ timeout: 30_000 });
+  // The Overview opens on its Summary; the graph is one click away (pickChange takes it).
+  await expect(panel.getByRole('radio', { name: 'Summary' })).toHaveAttribute('aria-checked', 'true');
+  await sane(page, 'OpenSpec Overview · summary');
   // The rail fills its groups once it has read openspec/; wait for that instead of reading it mid-load.
   await showChangeGroups(page);
   const changes = await changeLabels(page);

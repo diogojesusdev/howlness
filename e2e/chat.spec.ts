@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { openPicker, openSettings, openView, promptSettings } from './tabs';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import type { ChatPayload, SessionPlan, TimelineItem } from '@howlness/protocol';
 import { newSessionFromRail } from './rail-new';
@@ -194,7 +195,7 @@ test('streams an answer with markdown and a cost line', async ({ page }, testInf
   await expect(page.locator('.hl-msg-copilot .hl-prose strong').first()).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCSS('font-family', /"Source Sans 3 Variable"/);
   await expect(page.locator('.hl-msg-copilot pre code').first()).toHaveCSS('font-family', /monospace/);
-  await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCSS('font-family', /monospace/);
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCSS('font-family', /Inter Variable/);
   const loadedFaces = await page.evaluate(async () => {
     const faces = await Promise.all([
       document.fonts.load('400 15px "Source Sans 3 Variable"', 'Comfortable reading'),
@@ -412,7 +413,7 @@ test('a batched question takes Enter as Next, with one action height and quiet a
 
   // The answer row's attach/settings icons and the choice's reword icon are quiet at rest.
   await expect(card.getByRole('button', { name: /^Attach images or documents$/ })).toHaveClass(/ws-btn-quiet/);
-  await expect(card.getByRole('button', { name: /^Agent settings:/ })).toHaveClass(/ws-btn-quiet/);
+  await expect(card.getByRole('button', { name: /^Prompt settings/ })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   for (const edit of await card.getByRole('button', { name: /^Reword this choice/ }).all()) {
     await expect(edit).toHaveClass(/ws-btn-quiet/);
   }
@@ -721,6 +722,7 @@ test('deletes selected sessions, and every archived one of a scope', async ({ pa
   await page.locator('.hz-sess', { hasText: 'Bulk second' }).click();
   await expect(page.locator('.hz-bulk-count')).toHaveText('2 selected');
   await page.locator('.hz-bulk-delete').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.locator('.hz-sess', { hasText: 'Bulk first' })).toHaveCount(0);
   await expect(page.locator('.hz-sess', { hasText: 'Bulk second' })).toHaveCount(0);
 
@@ -728,6 +730,7 @@ test('deletes selected sessions, and every archived one of a scope', async ({ pa
   const fold = page.locator('.hz-sess-archived');
   await expect(fold.locator('.hz-sess-count')).toHaveText('1');
   await fold.locator('.hz-archived-clear').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete all', exact: true }).click();
   await expect(page.locator('.hz-sess-archived')).toHaveCount(0);
 });
 

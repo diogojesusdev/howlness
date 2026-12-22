@@ -1,4 +1,5 @@
 <script lang="ts">
+import Segmented from '../ui/Segmented.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import Button from '../ui/Button.svelte';
@@ -398,15 +399,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     <!-- The graph's header has no environment switch and no Start all: each repo's lane box carries both environments
          and its own start and stop controls. The progress column keeps the switch, which picks the rows it lists. -->
     {#if envShown && !embedded}
-      <div class="os-envtabs" role="tablist" aria-label="Environment: where the services run">
-        {#each [['local', 'Local env'], ['feature', 'K8s env']] as [key, label] (key)}
-          {@const k = kinds[key as 'local' | 'feature']}
-          <button type="button" role="tab" class="os-envtab" class:on={mode === key} class:feature={key === 'feature'} aria-selected={mode === key} onclick={() => pickMode(key as 'local' | 'feature')}
-            data-tip-immediate data-tip={key === 'local' ? 'Services running on this machine' : 'The feature-branch deployment in the cluster'}>
-            <Icon name={key === 'local' ? 'laptop' : 'globe'} size={11} />{label}{#if k.health}<span class={`os-env-dot ${k.health}`} aria-hidden="true"></span>{/if}{#if k.count}<span class="os-envtab-count">{k.count}</span>{/if}
-          </button>
-        {/each}
-      </div>
+      <Segmented size="sm" class="os-envtabs" label="Environment: where the services run" value={mode} onchange={pickMode} options={[
+        { value: 'local' as const, label: 'Local env', icon: 'laptop', title: 'Services running on this machine', dot: kinds.local.health || undefined, count: kinds.local.count || undefined },
+        { value: 'feature' as const, label: 'K8s env', icon: 'globe', title: 'The feature-branch deployment in the cluster', dot: kinds.feature.health || undefined, count: kinds.feature.count || undefined },
+      ]} />
     {/if}
     <!-- The header's actions stay together: beside the environment switch when they fit, right-aligned on a second
          line in a narrow panel (never cut off). -->
@@ -831,11 +827,5 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-state.warn { color: var(--warn); }
   .os-repo-state.err { color: var(--error); white-space: normal; }
   /* A two-option switch, not two loose labels: the track is outlined, the chosen side is filled and lit, the other is dim. */
-  .os-envtabs { display: flex; flex-wrap: nowrap; min-width: 0; flex: none; margin-left: 6px; border: 1px solid var(--border-strong); }
-  .os-envtab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 1px 8px; font: inherit; font-size: var(--type-hint); font-weight: 500; color: var(--faint); background: transparent; border: 0; cursor: pointer; }
-  .os-envtab + .os-envtab { border-left: 1px solid var(--border-strong); }
-  .os-envtab:hover { color: var(--text); }
-  .os-envtab.on { font-weight: 700; color: var(--text-bright); background: color-mix(in srgb, var(--primary) 26%, transparent); }
-  .os-envtab.feature.on { background: color-mix(in srgb, var(--stage-env) 24%, transparent); }
-  .os-envtab-count { min-width: 14px; padding: 0 4px; font-size: var(--type-micro); text-align: center; border-radius: 999px; background: color-mix(in srgb, var(--neutral) 15%, transparent); color: var(--muted); }
+  .os-code-head :global(.os-envtabs) { flex: none; margin-left: 6px; }
 </style>

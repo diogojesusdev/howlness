@@ -43,6 +43,15 @@ export async function showChangeGroups(page: Page): Promise<void> {
 }
 
 /**
+ * The Overview opens on its Summary (ADR-0032). What the specs check is mostly the change graph, one click away.
+ */
+export async function showGraph(page: Page): Promise<void> {
+  const graph = openspecPanel(page).getByRole('radio', { name: 'Graph' });
+  await expect(graph).toBeVisible({ timeout: 30_000 });
+  if ((await graph.getAttribute('aria-checked')) !== 'true') await graph.click();
+}
+
+/**
  * Picks a change for the OpenSpec Overview column the way a person does: clicking its Change Master card. That click
  * opens the Change Master, expands that change's sessions and picks the change for the panel.
  */
@@ -54,6 +63,7 @@ export async function pickChange(page: Page, name: string): Promise<void> {
   const group = changeGroup(page, name);
   await expect(group, `a group for change ${name}`).toHaveCount(1);
   await group.click();
+  await showGraph(page);
   // The column names the change it shows, by the folder it reads: the pick landed. The Overview titles the change
   // with the app's own tooltip (`data-tip`), its title text otherwise the same as the progress column's.
   await expect(openspecPanel(page).locator('.os-change-title'))

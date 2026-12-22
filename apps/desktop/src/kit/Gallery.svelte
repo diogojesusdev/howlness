@@ -6,7 +6,7 @@
  */
 import {
   Button, Card, Chip, Choice, CollapseToggle, ConfirmHost, Dialog, EmptyState, Field, Icon, IconButton, Input, LineList, LineRow, Loading,
-  Menu, MenuButton, MenuItem, Popover, SearchField, Segmented, Select, SideDock, Switch, Tab, TabDockPanel, Textarea, confirmAction, confirmDiscard,
+  MenuButton, MenuItem, Popover, SearchField, Segmented, Select, SideDock, Switch, Tab, TabDockPanel, Textarea, confirmAction, confirmDiscard,
 } from '../lib/ui';
 import { ACTIONS, type ActionName } from '../lib/actions';
 import Tooltip from '../lib/components/Tooltip.svelte';
@@ -75,10 +75,9 @@ const options = [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two', h
 
   <Card title="Menus and pop-overs" as="section">
     <div class="kit-row">
-      <MenuButton label="More for this row"><MenuItem action="edit">Rename…</MenuItem><MenuItem action="copy">Copy the ID</MenuItem><MenuItem action="delete">Delete…</MenuItem></MenuButton>
+      <MenuButton label="More for this row"><MenuItem action="edit">Rename…</MenuItem><MenuItem action="copy">Copy the ID</MenuItem><MenuItem disabled title="Why it is off">Not now</MenuItem><MenuItem action="delete">Delete…</MenuItem></MenuButton>
       <MenuButton label="Add something" text="Add" icon="plus"><MenuItem><Icon name="github" size={14} />From a link</MenuItem></MenuButton>
       <Popover label="Details">{#snippet trigger({ open, toggle })}<Button quiet aria-expanded={open} onclick={toggle}>Details</Button>{/snippet}<p>A few facts.</p></Popover>
-      <Menu><MenuItem disabled title="Why it is off">Not now</MenuItem></Menu>
     </div>
   </Card>
 

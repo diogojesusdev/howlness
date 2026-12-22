@@ -27,7 +27,7 @@ function go(need: Need): void {
   {#snippet trigger({ open: shown, toggle })}
     <Button quiet icon="bell" class={waiting ? 'need-on' : ''} aria-expanded={shown} aria-haspopup="dialog" onclick={toggle}
       title={needs.length ? 'Questions, permissions, failures and finished reviews, in every workspace' : 'Nothing needs you'}>
-      Needs you{#if needs.length}<span class="ws-tab-badge" class:warn={waiting > 0}>{needs.length}</span>{/if}
+      <span class="hl-top-word">Needs you</span>{#if needs.length}<span class="ws-tab-badge" class:warn={waiting > 0}>{needs.length}</span>{/if}
     </Button>
   {/snippet}
   {#each needs as need (need.session.id)}

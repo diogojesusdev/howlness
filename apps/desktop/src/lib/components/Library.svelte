@@ -330,13 +330,6 @@ async function install(overwrite = false): Promise<void> {
       </div>
     {/if}
     <div class="library-editor-actions">
-      {#if !readOnly}
-        <Button variant="primary" class={` ${saving ? 'is-busy' : ''}`} disabled={saving} onclick={save}>
-          {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
-          Save
-        </Button>
-      {/if}
-      <Button disabled={saving} onclick={() => (editing = null)}>{readOnly ? 'Close' : 'Cancel'}</Button>
       {#if editState?.edited || isEdited(current)}
         <Button disabled={saving} onclick={() => switchVersion('revert')} title="Your edit is kept: Restore my edit brings it back until you save again.">
           <Icon name="undo" size={12} /> Revert to original
@@ -348,9 +341,16 @@ async function install(overwrite = false): Promise<void> {
         </Button>
       {/if}
       {#if editing.id && editing.origin !== 'builtin' && !editing.overridesBuiltin && !editing.cli}
-        <span class="grow"></span>
         <Button variant="danger" quiet disabled={saving} onclick={remove}>
           <Icon name="trash" size={12} /> Delete
+        </Button>
+      {/if}
+      <span class="grow"></span>
+      <Button disabled={saving} onclick={() => (editing = null)}>{readOnly ? 'Close' : 'Cancel'}</Button>
+      {#if !readOnly}
+        <Button variant="primary" class={` ${saving ? 'is-busy' : ''}`} disabled={saving} onclick={save}>
+          {#if saving}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
+          Save
         </Button>
       {/if}
     </div>
@@ -386,11 +386,11 @@ async function install(overwrite = false): Promise<void> {
     <div class="library-install">
       <Input bind:value={url} placeholder={kind === 'skill' ? 'https://github.com/owner/repo/blob/main/.github/skills/my-skill/SKILL.md' : 'https://github.com/owner/repo/blob/main/.github/agents/reviewer.agent.md'} spellcheck="false" aria-label={`Install ${noun} from GitHub`} />
       <Select options={[{ value: 'user', label: 'Your library' }, { value: 'project', label: 'Current Session Workspace', disabled: !projectCwd && !cwd }]} value={target} onchange={(next) => { target = next as typeof target; }} ariaLabel="Install into" />
+      <Button disabled={installing} onclick={() => (installOpen = false)}>Cancel</Button>
       <Button variant="primary" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || !url.trim()} onclick={() => install()}>
         {#if installing}<Spinner size={12} />{:else}<Icon name="download" size={13} />{/if}
         {installing ? 'Installing…' : 'Install'}
       </Button>
-      <Button disabled={installing} onclick={() => (installOpen = false)}>Cancel</Button>
     </div>
   {/if}
 

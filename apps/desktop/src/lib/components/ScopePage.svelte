@@ -384,7 +384,7 @@ const extraTabs = $derived.by((): ExtraTab[] => {
   if (!scope?.internal) {
     add({
       id: 'settings', label: 'Workspace settings', icon: 'sliders',
-      description: scope?.openspec ? 'Per-stage models, the OpenSpec version, and the capabilities this workspace\'s sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against the app-wide Capabilities',
+      description: scope?.openspec ? 'Per-stage models, the OpenSpec version, and the capabilities this workspace\'s sessions may use' : 'What sessions in this workspace may use, and what it switched for itself against the app-wide settings',
       badges: [
         ...count(capabilityBadge, 'Capabilities this workspace switched for itself'),
         ...(scope?.openspec && updateAvailable ? [{ text: '↑', title: 'An OpenSpec update is available', tone: 'warn' }] : []),
@@ -455,7 +455,7 @@ const mainTabs = $derived<ExtraTab[]>([
       {/if}
     </span>
     {#if scope?.openspec}
-      <!-- What the rail's Change row used to offer (and the rail's + menu still offers as New OpenSpec change, through the
+      <!-- What the rail's Change row used to offer (and the rail's + menu still offers as New change, through the
            same flow): the Workspace Master opens with a prompt to edit, so a change starts with a sentence and no set-up step. -->
       <Button size="sm" icon="plus" quiet class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"
         onclick={() => newChange.open(scope?.id)}>New change…</Button>

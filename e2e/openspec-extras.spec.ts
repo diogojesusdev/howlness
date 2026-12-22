@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { openView } from './tabs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
@@ -67,7 +68,7 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
   await expect(applyActions.getByRole('button', { name: /Lint check/ })).toHaveCount(0);
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
   const lint = checks.locator('.ws-run-bubble', { hasText: 'Lint check' });
-  await expect(lint.locator('.ws-run-badge')).toHaveText('○');
+  await expect(lint.locator('.ws-run-badge')).toHaveAttribute('data-run', 'never');
   // Update change belongs to the Update Specs dot's own panel, not to Apply's.
   await panel.getByRole('button', { name: /^Update Specs:/ }).click();
   const specsActions = panel.locator('.cg-zoom.cg-inline .cg-actions, .cg-zoom.cg-inline .cg-waiting');

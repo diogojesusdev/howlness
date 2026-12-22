@@ -9,7 +9,7 @@ import Segmented from '../ui/Segmented.svelte';
 import Switch from '../ui/Switch.svelte';
 /**
  * The workspace's own Capabilities tab: every skill, agent, MCP server and CLI tool a session here can use, with what
- * the app-wide Capabilities say and what this workspace says. A row is switched here or left to the app-wide Capabilities, and the reset arrow next to
+ * the app-wide settings say and what this workspace says. A row is switched here or left to the app-wide settings, and the reset arrow next to
  * the controls drops the override again. Only the exception is written out: an overridden row carries an "Overrides global" chip
  * and the arrow, an inherited row says nothing. Authoring (upload, edit, delete, install) stays in Settings: one place
  * creates a resource, this page only decides what this workspace may use.
@@ -67,7 +67,7 @@ const copilotBackend = $derived(store.backend === 'copilot');
 
 
 /**
- * On the Copilot backend, Skills and MCP list what the Copilot CLI itself reports, in the groups the app-wide Capabilities show (Personal,
+ * On the Copilot backend, Skills and MCP list what the Copilot CLI itself reports, in the groups the app-wide settings show (Personal,
  * Workspace, each plugin, built in), read for this workspace's folder. A session there starts with that list as the CLI
  * keeps it, so those rows show the app-wide state; howlness's own scan of ~/.copilot would show the same entries twice.
  */
@@ -90,7 +90,7 @@ $effect(() => {
   return () => { live = false; };
 });
 
-/** The same source tabs the app-wide Capabilities show, in the same order and words, so a row is recognisable in both places. */
+/** The same source tabs the app-wide settings show, in the same order and words, so a row is recognisable in both places. */
 const ownSource = (row: ScopeCapabilityRow): SourceTab => sourceOf({ origin: row.origin, howlness: row.howlness });
 const cliSource = (row: CopilotCliResource): SourceTab => sourceOf({ origin: 'copilot', group: row.group });
 const originLabel = (row: ScopeCapabilityRow) => ownSource(row).label;
@@ -161,7 +161,7 @@ function unfilteredCli(): CopilotCliResource[] {
   return section === 'skills' ? cliInventory.skills : section === 'mcp' ? cliInventory.mcp : [];
 }
 
-/** What one section overrides, unfiltered: the ids its "Reset" button sends back to the app-wide Capabilities. */
+/** What one section overrides, unfiltered: the ids its "Reset" button sends back to the app-wide settings. */
 function overridesOf(id: Section): string[] {
   if (!caps) return [];
   if (id === 'cli') return caps.cli.filter((tool) => tool.overrideMode).map((tool) => tool.id);
@@ -302,7 +302,7 @@ const shown = $derived(section === 'cli' ? toolsKept().length : kept.reduce((sum
           {#each split.openspec as row (row.id)}{@render capRow(row)}{/each}
         </div>
       {/if}
-      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Hooks start off. Turn one on here or follow the app-wide Capabilities. Changes apply at the next trigger in this workspace.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
+      <p class="ws-faint small caps-foot">{section === 'hooks' ? 'Hooks start off. Turn one on here or follow the app-wide settings. Changes apply at the next trigger in this workspace.' : 'New sessions only: a session that is already open keeps what it started with.'}</p>
     {/if}
     {#if empty && cliLoading}
       <Loading what="the Copilot CLI's list" />

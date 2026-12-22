@@ -76,12 +76,13 @@ function key(event: KeyboardEvent): void {
 </div>
 
 <style>
-  .set { display: grid; grid-template-columns: 232px minmax(0, 1fr); height: 100%; min-height: 0; }
+  /* The side list is as wide as its words: it grows with the text size picked in Settings → App. */
+  .set { display: grid; grid-template-columns: minmax(232px, max-content) minmax(0, 1fr); height: 100%; min-height: 0; }
   .set-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px 10px; overflow-y: auto; border-right: 1px solid var(--border); }
   .set-title { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0 8px; font-size: var(--type-section); font-weight: 600; color: var(--text-bright); }
   .set-saving { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--type-hint); font-weight: 400; }
   .set-side :global(.set-scope) { display: flex; }
-  .set-side :global(.set-scope > button) { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .set-side :global(.set-scope > button) { flex: 1 1 auto; min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
   .set-nav { display: grid; gap: 12px; }
   .set-group { display: grid; }
   .set-group-name { padding: 0 8px 3px; color: var(--faint); font-size: var(--type-hint); }

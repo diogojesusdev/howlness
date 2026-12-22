@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { openPicker, openSettings, promptSettings } from './tabs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -498,10 +499,12 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   expect(sessions[0].contextLimit).toBe(32_000);
   expect((await api(`sessions/${sessions[0].id}/chat`)).metrics.contextWindow).toBe(32_000);
   await page.reload();
+  await promptSettings(page).click();
   await expect(context).toContainText('32k', { timeout: 30_000 });
   await context.click();
   await page.getByRole('menuitem', { name: '64k tokens', exact: true }).click();
   await expect(context).toContainText('64k');
+  await page.keyboard.press('Escape');
   await expect(page.locator('.hl-meta')).toContainText('/64k');
   await page.screenshot({ path: testInfo.outputPath('pi-context.png') });
 
@@ -509,15 +512,16 @@ test('chooses context sizes for PI and Copilot in the desktop window', async ({}
   await expect.poll(async () => (await api('state')).backend, { timeout: 30_000 }).toBe('copilot');
   await page.reload();
   await newSessionFromRail(page, row.locator('.hz-scope-new'));
-  await context.click();
+  await openPicker(page, 'context');
   await page.getByRole('menuitem', { name: /^Long/ }).click();
+  await page.keyboard.press('Escape');
   await page.getByRole('textbox', { name: 'Message' }).fill('[model] Report the selected context.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.hl-msg-copilot').last()).toContainText('context=long_context', { timeout: 45_000 });
   sessions = (await api(`scopes/${scope.id}/sessions`)).sessions;
   const copilotSession = sessions.find((session: { backend: string }) => session.backend === 'copilot');
   expect(copilotSession.contextTier).toBe('long_context');
-  await context.click();
+  await openPicker(page, 'context');
   await page.getByRole('menuitem', { name: /^Default/ }).click();
   await expect(context).toContainText('Default');
   await page.screenshot({ path: testInfo.outputPath('copilot-context.png') });

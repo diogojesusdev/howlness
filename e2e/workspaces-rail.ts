@@ -200,7 +200,6 @@ export async function checkReviewSessionSelection(page: Page, screenshotPath?: s
   // These workspaces exist only in the faked state: the engine does not know them, and a read of one is a 404 toast.
   await page.route(/\/api\/scopes\/[^/]+\/git$/, (route) => route.fulfill({ json: { repos: [] } }));
   await page.route(/\/api\/sessions\/[^/]+\/chat$/, (route) => route.fulfill({ json: EMPTY_CHAT }));
-  page.on('dialog', (dialog) => void dialog.accept());
   await page.reload();
 
   const node = page.locator('li.hz-scope-node', { hasText: 'Select workspace' }).first();
@@ -249,6 +248,7 @@ export async function checkReviewSessionSelection(page: Page, screenshotPath?: s
   await reviewRow.getByRole('checkbox', { name: /Review PR 77/ }).click();
   await expect(node.locator('.hz-bulk-count')).toHaveText('1 selected');
   await node.locator('.hz-bulk-delete').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect.poll(() => calls.filter((call) => call.startsWith('delete:'))).toEqual(['delete:select-review']);
   // The bar closes after the delete and the list under it moves up: hover the next workspace only once it has.
   await expect(node.locator('.hz-bulk')).toHaveCount(0);

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { showGraph } from './change-picker';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -165,6 +166,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   // The OpenSpec Overview is the side panel's one OpenSpec tab (the progress column is hidden); it shows both
   // environments of a repo at once, where the progress column had a Local env / K8s env switch.
   const panel = page.getByRole('group', { name: 'Side panels' }).getByRole('tabpanel', { name: 'OpenSpec Overview' });
+  await showGraph(page);
   await expect(panel).toContainText('Harden authentication');
 
   // The api service belongs to this folder's repo (acme/specs): it is listed under that repo, with Start and Stop.

@@ -176,12 +176,12 @@ function clear(): void {
       <Button onclick={clear}>Upload more</Button>
       <Button variant="primary" onclick={onCancel}>Done</Button>
     {:else}
+      {#if items.length > 0}<Button disabled={installing} onclick={clear}>Clear</Button>{/if}
+      <Button disabled={installing} onclick={onCancel}>Cancel</Button>
       <Button variant="primary" class={` ${installing ? 'is-busy' : ''}`} disabled={installing || reading || ready === 0} onclick={install}>
         {#if installing}<Spinner size={13} />{:else}<Icon name="download" size={13} />{/if}
         Install {ready || ''} {noun}{ready === 1 ? '' : 's'}
       </Button>
-      {#if items.length > 0}<Button disabled={installing} onclick={clear}>Clear</Button>{/if}
-      <Button disabled={installing} onclick={onCancel}>Cancel</Button>
     {/if}
   </div>
 </div>

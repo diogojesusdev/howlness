@@ -77,7 +77,7 @@ const copilotWarning = $derived(!copilot?.installed
         </Button>
       {/if}
       {#if store.app?.mock}
-        <span class="hl-conn" data-tip="The engine runs the deterministic mock provider; no API calls are made"><Icon name="flask" size={12} />Mock provider</span>
+        <span class="hl-conn" data-tip="The engine runs the deterministic mock provider; no API calls are made"><Icon name="flask" size={12} /><span class="hl-top-word">Mock provider</span></span>
       {/if}
       {#if !store.connected && !store.loading}
         <span class="hl-conn hl-engine-warn" role="status" data-tip="The engine is not reachable. howlness keeps trying to reconnect."><Icon name="triangle-alert" size={12} />Engine offline</span>
@@ -85,7 +85,7 @@ const copilotWarning = $derived(!copilot?.installed
       {#if store.runningCount > 0}
         <span class="hl-conn" data-tip="Sessions working now"><span class="hl-dot run"></span>{store.runningCount} running</span>
       {/if}
-      <Button quiet icon="search" onclick={() => (overlays.search = true)} title="Sessions, workspaces, settings and actions">Search <kbd class="hl-key">Ctrl K</kbd></Button>
+      <Button quiet icon="search" onclick={() => (overlays.search = true)} title="Sessions, workspaces, settings and actions"><span class="hl-top-word">Search</span> <kbd class="hl-key">Ctrl K</kbd></Button>
       <NeedsYou />
       <MenuButton icon="circle-help" label="Help">
         <MenuItem onclick={() => (overlays.shortcuts = true)}><Icon name="keyboard" size={14} />Keyboard shortcuts<span class="grow"></span><kbd class="hl-key">?</kbd></MenuItem>
@@ -96,7 +96,7 @@ const copilotWarning = $derived(!copilot?.installed
         {/if}
       </MenuButton>
       <Button quiet icon="settings" class={store.tab === 'settings' ? 'on' : ''} onclick={() => (issues.length ? store.openSettingsTab('models') : (store.tab = 'settings'))} title={settingsTip} immediate>
-        Settings{#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
+        <span class="hl-top-word">Settings</span>{#if settingsSeverity}<span class={`hl-health-mark ${settingsSeverity}`} aria-hidden="true"><Icon name={settingsSeverity === 'error' ? 'triangle-alert' : 'circle-alert'} size={12} /></span>{/if}
       </Button>
     </div>
   </div>

@@ -113,6 +113,7 @@ test('Files searches the open document, preserves edits, and resets for another 
   await page.keyboard.press('Escape');
 
   await page.locator('[data-path="source.ts"] .hl-tree-row').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
   const code = page.getByRole('textbox', { name: 'Edit source.ts', exact: true });
   await expect(code).toHaveValue('const first = "needle";\nconst second = "NEEDLE";\n');
   await code.fill('needle\n' + 'long line\n'.repeat(100) + 'NEEDLE\n');

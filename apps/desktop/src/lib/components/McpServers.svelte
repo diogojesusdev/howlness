@@ -516,10 +516,6 @@ async function removeServer(server: McpServerInfo): Promise<void> {
     </div>
 
     <div class="mcp-editor-actions">
-      <Button variant="primary" class={` ${busy ? 'is-busy' : ''}`} disabled={busy || testing} onclick={save}>
-        {#if busy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
-        {editing ? 'Save changes' : 'Add server'}
-      </Button>
       {#if editing}
         <Button class={` ${testing ? 'is-busy' : ''}`} disabled={busy || testing} onclick={test} title="Connect using the saved configuration">
           {#if testing}<Spinner size={12} />{:else}<Icon name="flask" size={13} />{/if}
@@ -539,7 +535,12 @@ async function removeServer(server: McpServerInfo): Promise<void> {
           <Icon name="trash" size={12} /> Delete
         </Button>
       {/if}
+      <span class="grow"></span>
       <Button disabled={busy || testing} onclick={reset}>Cancel</Button>
+      <Button variant="primary" class={` ${busy ? 'is-busy' : ''}`} disabled={busy || testing} onclick={save}>
+        {#if busy}<Spinner size={13} />{:else}<Icon name="save" size={14} />{/if}
+        {editing ? 'Save changes' : 'Add server'}
+      </Button>
     </div>
 
     {#if testResult}
@@ -695,11 +696,12 @@ async function removeServer(server: McpServerInfo): Promise<void> {
           <input type="checkbox" bind:checked={importOverwrite} onchange={checkImport} /> Replace servers that already exist
         </label>
         <Button disabled={importing || importDocuments().length === 0} onclick={checkImport}>Check</Button>
+        <span class="grow"></span>
+        <Button disabled={importing} onclick={() => (importOpen = false)}>Cancel</Button>
         <Button variant="primary" class={` ${importing ? 'is-busy' : ''}`} disabled={importing || importDocuments().length === 0} onclick={runImport}>
           {#if importing}<Spinner size={13} />{:else}<Icon name="download" size={13} />{/if}
           Import
         </Button>
-        <Button disabled={importing} onclick={() => (importOpen = false)}>Cancel</Button>
       </div>
     </div>
   {/if}

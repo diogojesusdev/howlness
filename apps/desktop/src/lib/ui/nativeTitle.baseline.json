@@ -50,7 +50,6 @@
   "openspec/ChangeCredits.svelte": 4,
   "openspec/ChangeLogView.svelte": 1,
   "openspec/ChangeProgress.svelte": 3,
-  "openspec/ChangeProgressColumn.svelte": 3,
   "openspec/CheckResultReader.svelte": 5,
   "openspec/ChecksStrip.svelte": 5,
   "openspec/DeltaDiff.svelte": 1,

@@ -215,7 +215,7 @@ test('source control combines warnings across checkouts and updates them on refr
   await page.setViewportSize({ width: 900, height: 800 });
   await capture(page, 'multi-repo-narrow');
   needsAttention = false;
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Refresh the repos', exact: true }).click();
   await expect(source.locator('.scm-warning')).toHaveCount(0);
   await expect(approved).toContainText('@jules');
 });
@@ -285,7 +285,7 @@ test('change source control uses the Code repo names and keeps checkout and PR d
   await page.keyboard.press('Enter');
   const request = await openRequest;
   expect(request.postDataJSON()).toEqual({ target: 'folder', path: ui });
-  await first.getByRole('button', { name: 'PR #5', exact: true }).click();
+  await first.getByRole('button', { name: 'Open PR #5 on GitHub', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-opened-pr', 'https://h.example/acme/widgets/pull/5');
   await expect(first.getByRole('button', { name: 'Rewrite PR with AI' })).toBeEnabled();
   await capture(page, 'change-source-wide');

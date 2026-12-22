@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openSettings } from './tabs';
 import { checkCopilotSourceTabs, mockCopilotSources } from './copilot-source-tabs';
 
 test('Copilot Skills and MCP use nested source tabs', async ({ page }) => {

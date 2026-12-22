@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { PrepareReposResult } from '../packages/protocol/src/index';
-import { changeGroup, openspecPanel, pickChange } from './change-picker';
+import { changeGroup, openspecPanel, pickChange, showGraph } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 const ENGINE = `http://127.0.0.1:${process.env.E2E_ENGINE_PORT ?? '8796'}`;
@@ -186,12 +186,12 @@ test('Files shows the whole changed file with a change overview', async ({ page 
   await expect(overview).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('full-file-diff-narrow.png') });
 
-  await page.getByRole('button', { name: 'Editor', exact: true }).click();
+  await page.getByRole('radio', { name: 'Editor', exact: true }).click();
   const editor = page.getByRole('textbox', { name: 'Edit example.txt' });
   await editor.fill(`${lines.join('\n')}\nSaved final line\n`);
   await editor.press('Control+s');
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Diff', exact: true }).click();
+  await page.getByRole('radio', { name: 'Diff', exact: true }).click();
   await expect(diff.locator('.fd-add')).toContainText(['First changed line', 'Second changed line', 'Saved final line']);
   await expect(page.getByText('The diff does not match the displayed file.', { exact: false })).toHaveCount(0);
 });
@@ -477,13 +477,13 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   await panel.getByRole('button', { name: /^Apply:/ }).click();
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
   const e2e = checks.locator('.ws-run-bubble', { hasText: 'E2E Validation' });
-  await expect(e2e.locator('.ws-run-badge')).toHaveText('○');
+  await expect(e2e.locator('.ws-run-badge')).toHaveAttribute('data-run', 'never');
   await expect(e2e.locator('.ws-check-steps')).toHaveCount(0);
   await expect(e2e).toHaveAttribute('aria-pressed', 'true');
   expect(await checks.locator('.ws-run-bubble').allTextContents()).toHaveLength(2);
   expect((await checks.locator('.ws-run-bubble').allTextContents())[0]).toContain('E2E Validation');
   const review = checks.locator('.ws-run-bubble', { hasText: 'Code Review' });
-  await expect(review.locator('.ws-run-badge')).toHaveText('○');
+  await expect(review.locator('.ws-run-badge')).toHaveAttribute('data-run', 'never');
   await expect(review.locator('.ws-check-steps')).toHaveText('0/2');
   await expect(review).toHaveAttribute('aria-pressed', 'true');
   // A click drops one: with nothing ticked there is nothing to start.
@@ -497,7 +497,7 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   // The pair runs quality first.
   await expect(page.getByRole('heading', { name: 'Code quality', exact: true })).toBeVisible({ timeout: 30_000 });
   const freshReview = checks.locator('.ws-run-bubble.run-fresh', { hasText: 'Code Review' });
-  await expect(freshReview.locator('.ws-run-badge')).toHaveText('✓', { timeout: 60_000 });
+  await expect(freshReview.locator('.ws-run-badge')).toHaveAttribute('data-run', 'fresh', { timeout: 60_000 });
   await expect(freshReview.locator('.ws-check-steps')).toHaveText('2/2');
   await expect(freshReview).toHaveAttribute('aria-pressed', 'false');
 
@@ -506,7 +506,7 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   const later = `@${Math.floor(Date.now() / 1000) + 60} +0000`;
   git(['commit', '-q', '-am', 'fix'], later);
   const staleReview = checks.locator('.ws-run-bubble.run-stale', { hasText: 'Code Review' });
-  await expect(staleReview.locator('.ws-run-badge')).toHaveText('↻', { timeout: 30_000 });
+  await expect(staleReview.locator('.ws-run-badge')).toHaveAttribute('data-run', 'stale', { timeout: 30_000 });
   await expect(staleReview).toHaveAttribute('title', /Out of date: openspec-orch-store changed after the last run at/);
   await expect(staleReview).toHaveAttribute('aria-pressed', 'true');
   // E2E Validation has still never run, so both due checks are ticked now.
@@ -547,6 +547,7 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   await pickRepoChange();
 
   const panel = openspecPanel(page);
+  await showGraph(page);
   const repos = panel.getByRole('region', { name: 'Repos' });
   // The branch and the pull request chips are in the top bar and Source control, not here.
   await expect(repos.locator('.os-repos-branch')).toHaveCount(0);

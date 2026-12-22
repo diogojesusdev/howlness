@@ -24,7 +24,7 @@ const RULES: { name: string; use: string; re: RegExp }[] = [
   { name: 'hand-rolled dialog', use: 'Dialog or confirmAction', re: /\baria-modal=|class="[^"]*\bhl-(?:modal|overlay)[ "]/g },
   { name: 'checkbox as an on/off setting (accept only in a list where several are picked)', use: 'Switch', re: /role="switch"/g },
   { name: 'hand-rolled segmented choice', use: 'Segmented', re: /class="[^"]*\bws-seg\b/g },
-  { name: 'a symbol typed as text where an icon belongs', use: 'Icon', re: /[💬▶✓✔✕✖✗↻↺▾▸☰🗑⚙]/gu },
+  { name: 'a symbol typed as text where an icon belongs', use: 'Icon', re: /[💬▶✓✔✕✖✗↻↺▾▸☰🗑⚙☐☑⏳]/gu },
   { name: 'search box', use: 'SearchField', re: /<Input\b(?:[^>]|=>)*(?:type="search"|placeholder="(?:Search|Filter|Find)\b)/g },
   { name: 'typed "Loading…"', use: 'Loading', re: /<(?:p|div)\b[^>]*>\s*<Spinner[^>]*\/>\s*(?:Loading|Reading|Opening)\b/g },
   { name: 'hand-rolled panel collapse (hz-collapse / hz-strip-btn)', use: 'CollapseToggle', re: /hz-collapse|hz-strip-btn/g },
