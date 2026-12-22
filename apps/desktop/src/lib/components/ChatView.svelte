@@ -1778,7 +1778,7 @@ const kindLabel = $derived(session && !lead && !stage
                       {@const thoughts = turn.work.filter((step) => (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim() && !isQuietReply(step.text))}
                       {@const tools = turn.work.filter((step) => step.kind === 'tool')}
                       <div class="hl-notice" class:hl-notice-more={index > 0}>
-                        <div class="hl-user-text hl-notice-text"><Markdown text={turn.notice.text} history /></div>
+                        <div class="hl-user-text hl-notice-text"><Markdown text={turn.notice.text} history agentLinks /></div>
                         {#if turn.work.length}
                           <details class="hl-notice-work" ontoggle={() => (layoutTick += 1)}>
                             <summary>How the agent handled it{tools.length ? ` · ${tools.length} tool call${tools.length === 1 ? '' : 's'}` : ''}{thoughts.length ? '' : ' · no reasoning recorded'}</summary>
@@ -1789,7 +1789,7 @@ const kindLabel = $derived(session && !lead && !stage
                                 {:else}
                                   <div class="hl-notice-step" class:hl-notice-thought={step.kind === 'thinking'}>
                                     <span class="hl-notice-label">{step.kind === 'thinking' ? 'Reasoning' : 'Note'}</span>
-                                    <Markdown text={step.kind === 'assistant' ? stripLeakedToolCalls(step.text) : step.text} history />
+                                    <Markdown text={step.kind === 'assistant' ? stripLeakedToolCalls(step.text) : step.text} history agentLinks />
                                   </div>
                                 {/if}
                               {:else if step.kind === 'tool'}
@@ -1865,9 +1865,9 @@ const kindLabel = $derived(session && !lead && !stage
               <!-- A tool call the model wrote out as text is not part of the answer: the engine recovers or re-asks it. -->
               {#if item.original && originalsOpen[item.id]}
                 <div class="ws-faint small hl-original-label"><Icon name="eye" size={11} /> What the agent wrote, before {(item.rewrittenBy ?? ['a hook']).join(', ')} rewrote it</div>
-                <RichMessage text={stripLeakedToolCalls(item.original)} sessionId={store.sessionId} tail={replyTail(item)} />
+                <RichMessage text={stripLeakedToolCalls(item.original)} sessionId={store.sessionId} tail={replyTail(item)} agentLinks />
               {:else}
-                <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} tail={replyTail(item)} />
+                <RichMessage text={stripLeakedToolCalls(item.text)} sessionId={store.sessionId} tail={replyTail(item)} agentLinks />
               {/if}
               <div class="hl-msg-actions hl-msg-actions-top" class:panel-open={detailsOpen && detailsFrom === 'top'}>
                 {@render replyActions('top')}
@@ -2027,7 +2027,7 @@ const kindLabel = $derived(session && !lead && !stage
       {#if running && !internalTurn && (liveText || rendered.thinking)}
           <div class="hl-msg hl-msg-copilot">
             {#if rendered.thinking && density === 'full'}<Thinking text={rendered.thinking} streaming />{/if}
-            {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming history />{/if}
+            {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming history agentLinks />{/if}
           </div>
         {/if}
         {#if resumable && !live}

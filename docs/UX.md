@@ -104,6 +104,11 @@ the thing being read get emphasis.
   new row over the text; older replies with no recorded time show nothing.
 - **Durations read in hours, minutes and seconds.** A live timer or recorded duration over a minute is written as
   `4m 54s` or `1h 2m 5s`, never as raw total seconds like `294s`; below a minute keep the short `9.3s` / `12s` form.
+- **A web link in an agent reply reads as a link and shows where it goes on hover.** In the chat's agent output (live or
+  finished replies, notices and reasoning) an external `http(s)` or `mailto` markdown link carries a small `↗` after its
+  text at rest, and hovering or focusing it shows the full target in the app tooltip (`data-tip`). Internal howlness
+  links, URL code spans, the user's own prompt and every other markdown surface (Notes, artifacts, PR comments, release
+  notes) keep their current look.
 
 ## 3. Compact, one line, use the width
 

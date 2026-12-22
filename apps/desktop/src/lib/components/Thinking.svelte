@@ -8,7 +8,7 @@ import Markdown from './Markdown.svelte';
 let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
 </script>
 
-<div class="hl-think"><Markdown text={text} {streaming} history /></div>
+<div class="hl-think"><Markdown text={text} {streaming} history agentLinks /></div>
 
 <style>
   /* Session history only (Thinking renders in the chat thread): the same measure as the replies, centred. */

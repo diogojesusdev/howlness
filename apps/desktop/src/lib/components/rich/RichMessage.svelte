@@ -10,24 +10,24 @@
   import RichApproach from './RichApproach.svelte';
   import RichTasks from './RichTasks.svelte';
 
-  let { text = '', sessionId = null, tail = null }: { text?: string; sessionId?: string | null; tail?: ReplyTail | null } = $props();
+  let { text = '', sessionId = null, tail = null, agentLinks = false }: { text?: string; sessionId?: string | null; tail?: ReplyTail | null; agentLinks?: boolean } = $props();
   const segments = $derived(inlineSegments(text));
 </script>
 
 {#each segments as segment, index (index)}
   {@const last = index === segments.length - 1}
   {#if segment.type === 'text'}
-    <Markdown text={segment.text} tail={last ? tail : null} history />
+    <Markdown text={segment.text} tail={last ? tail : null} history {agentLinks} />
   {:else if segment.block.kind === 'code'}
     <RichCode block={segment.block} {sessionId} tail={last ? tail : null} />
   {:else if segment.block.kind === 'tasks'}
     <RichTasks block={segment.block} tail={last ? tail : null} />
   {:else if segment.block.kind === 'details'}
-    <RichDetails block={segment.block} tail={last ? tail : null} />
+    <RichDetails block={segment.block} tail={last ? tail : null} {agentLinks} />
   {:else if segment.block.kind === 'diff'}
     <RichDiff block={segment.block} tail={last ? tail : null} />
   {:else if segment.block.kind === 'tabs'}
-    <RichTabs block={segment.block} tail={last ? tail : null} />
+    <RichTabs block={segment.block} tail={last ? tail : null} {agentLinks} />
   {:else if segment.block.kind === 'approach'}
     <RichApproach block={segment.block} tail={last ? tail : null} />
   {:else if segment.block.kind === 'status'}

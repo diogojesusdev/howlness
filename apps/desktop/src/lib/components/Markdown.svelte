@@ -13,8 +13,8 @@ import { replyTime, type ReplyTail } from '../replyTime';
 import { store } from '../store.svelte';
 import DiagramViewer from './DiagramViewer.svelte';
 
-let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false }: {
-  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; tail?: ReplyTail | null; history?: boolean;
+let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false, agentLinks = false }: {
+  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; tail?: ReplyTail | null; history?: boolean; agentLinks?: boolean;
 } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
@@ -32,7 +32,7 @@ const fileContext = $derived<FileRefContext>({ scopeId: store.scopeId, sessionId
 const drawn = $derived.by(() => {
   const seen = new Set<string>();
   const exists = fileExists.lookup(fileContext, seen);
-  const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists, wrapTables: history });
+  const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists, wrapTables: history, agentLinks });
   return { html, seen };
 });
 let rendered = $derived(drawn.html);
@@ -227,6 +227,19 @@ $effect(() => {
   /* A chip never widens the paragraph: in a narrow pane it takes the line and its label ellipsises instead of
      sticking out of the column (the composer has room for the 34ch the chip asks for; a reply pane may not). */
   :global(.hl-prose .hl-pref) { max-width: calc(100% - 2px); }
+
+  /* An external link in an agent reply (only `agentLinks` renders emit `.hl-alink`): a small arrow after its text marks
+     it as a link at rest, inside the anchor so it shares the click target and tooltip and stays with the last line when
+     the label wraps. The full URL on hover comes from the tooltip (`data-tip` on the link). */
+  :global(.hl-prose a.hl-alink::after) {
+    content: '↗';
+    display: inline-block;
+    margin-left: .2em;
+    font-size: .85em;
+    line-height: 1;
+    opacity: .85;
+    text-decoration: none;
+  }
 
   /* Inline code links keep their code styling while showing they are clickable. */
   :global(a.hl-filecode), :global(a.hl-urlcode) { text-decoration: none; }

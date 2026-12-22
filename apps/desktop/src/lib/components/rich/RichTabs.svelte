@@ -5,7 +5,7 @@
   import type { ReplyTail } from '../../replyTime';
   import RichTime from './RichTime.svelte';
 
-  let { block, tail = null }: { block: RichBlock; tail?: ReplyTail | null } = $props();
+  let { block, tail = null, agentLinks = false }: { block: RichBlock; tail?: ReplyTail | null; agentLinks?: boolean } = $props();
 
   const tabs = $derived(parseTabs(block.body));
   let active = $state(0);
@@ -23,6 +23,6 @@
     <RichTime {tail} />
   </div>
   {#if current}
-    <div class="rich-body"><Markdown text={current.body} /></div>
+    <div class="rich-body"><Markdown text={current.body} {agentLinks} /></div>
   {/if}
 </div>

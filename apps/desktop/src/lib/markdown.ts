@@ -13,6 +13,8 @@ let fileNameResolver: BareFileResolver | null = null;
 let insideLink = false;
 /** The existence answers of the render in progress, set the same way as `fileNameResolver`. */
 let fileExistsLookup: FileExistsLookup | null = null;
+/** Whether the render in progress is an agent reply: external links then carry the link indicator and their URL on hover. */
+let agentLinksMode = false;
 
 /** A file path becomes a link only when the lookup confirms it exists; with no lookup (a bare render) as before. */
 function fileKnown(path: string): boolean {
@@ -86,7 +88,10 @@ function createMarked(highlight: boolean, github = false): Marked {
           return `<a href="#" class="hl-ilink" data-hl="${escapeAttr(target)}"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
         }
         const safeHref = /^https?:\/\//i.test(href) || href.startsWith('#') || href.startsWith('mailto:') ? href : '#';
-        return `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noreferrer noopener"${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
+        // An agent reply's own web link is marked as a link (the arrow after its text) and shows its target in the app
+        // tooltip on hover; an explicit markdown title stays as it was.
+        const agent = agentLinksMode && (/^https?:\/\//i.test(safeHref) || safeHref.startsWith('mailto:'));
+        return `<a href="${escapeAttr(safeHref)}" target="_blank" rel="noreferrer noopener"${agent ? ` class="hl-alink" data-tip="${escapeAttr(safeHref)}"` : ''}${title ? ` title="${escapeAttr(title)}"` : ''}>${text}</a>`;
       },
       html({ text }: { text: string }) {
         return github ? githubHtml(text) : escapeHtml(text);
@@ -152,25 +157,29 @@ const CACHED_HTML_LIMIT = 16_000;
  * `fileNames` is the workspace's file names, so an inline `PromptEditor.svelte` becomes the link to the one file of
  * that name. `fileExists` decides whether a file reference is clickable at all: a path it does not confirm stays plain
  * code or text. `wrapTables` wraps each table in its own scroller, for the session history only (the chat thread styles
- * it; other surfaces keep the plain table). The render stays synchronous, and the keys (scope, answers and wrap mode
- * included) make the cache tell two indexes, two answer sets and two table forms apart.
+ * it; other surfaces keep the plain table). `agentLinks` marks external links in an agent reply (class `hl-alink` and the
+ * full target in `data-tip`) so only agent replies draw the link indicator and hover URL. The render stays synchronous,
+ * and the keys (scope, answers, wrap mode and agent links included) make the cache tell two indexes, two answer sets,
+ * two table forms and agent replies apart.
  */
 export function renderMarkdown(
   text: string,
-  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver }; fileExists?: FileExistsLookup; wrapTables?: boolean } = {},
+  options: { highlight?: boolean; chips?: ChipContext; github?: boolean; fileNames?: { key: string; resolve: BareFileResolver }; fileExists?: FileExistsLookup; wrapTables?: boolean; agentLinks?: boolean } = {},
 ): string {
   if (!text) return '';
   const parser = options.highlight === false ? streamingMarked : options.github ? githubMarked : marked;
   const chips = options.chips ?? NO_CHIPS;
   // The chips decide the HTML (a reference becomes a chip with its own label), so they are part of the key; so are the
-  // file names, which decide whether an inline code is a link and where it points, and the existence answers, which
-  // decide whether a file reference is a link at all, and the wrap mode, which decides whether a table gets its scroller.
-  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}\u0000${options.wrapTables ? 'wrap' : ''}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${options.fileExists?.key ?? ''}\u0000${text}`;
+  // file names, which decide whether an inline code is a link and where it points, the existence answers, which
+  // decide whether a file reference is a link at all, the wrap mode, which decides whether a table gets its scroller,
+  // and the agent-links option, which decides whether an external link carries the indicator and its URL tip.
+  const key = `${options.highlight === false ? 'plain' : options.github ? 'github' : 'rich'}${options.agentLinks ? ':agent' : ''}\u0000${options.wrapTables ? 'wrap' : ''}\u0000${chipContextVersion()}\u0000${chips.change ?? ''}\u0000${chips.jiraBase ?? ''}\u0000${options.fileNames?.key ?? ''}\u0000${options.fileExists?.key ?? ''}\u0000${text}`;
   const cached = options.highlight === false ? undefined : renderedCache.get(key);
   if (cached !== undefined) return cached;
   chipContext = chips;
   fileNameResolver = options.fileNames?.resolve ?? null;
   fileExistsLookup = options.fileExists ?? null;
+  agentLinksMode = options.agentLinks === true;
   let html: string;
   try {
     html = linkifyText(parser.parse(text) as string, chipContext);
@@ -181,6 +190,7 @@ export function renderMarkdown(
   chipContext = NO_CHIPS;
   fileNameResolver = null;
   fileExistsLookup = null;
+  agentLinksMode = false;
   const rendered = DOMPurify.sanitize(html, {
     ADD_ATTR: ['target', 'rel', 'data-mermaid'],
     ALLOW_DATA_ATTR: true,
