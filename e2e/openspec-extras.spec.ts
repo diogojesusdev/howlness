@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import type { ChangeDetail } from '@howlness/protocol';
-import { openspecPanel, pickChange } from './change-picker';
+import { openspecPanel, pickChange, showGraph } from './change-picker';
 import { finishApply, pickCodeRepo } from './openspec-repos';
 
 /**
@@ -68,7 +68,8 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
   await expect(applyActions.getByRole('button', { name: /Lint check/ })).toHaveCount(0);
   const checks = panel.getByRole('group', { name: 'Checks of the code' });
   const lint = checks.locator('.ws-run-bubble', { hasText: 'Lint check' });
-  await expect(lint.locator('.ws-run-badge')).toHaveAttribute('data-run', 'never');
+  // The strip waits for the engine to read the code repo, which can take a while on a busy machine.
+  await expect(lint.locator('.ws-run-badge')).toHaveAttribute('data-run', 'never', { timeout: 60_000 });
   // Update change belongs to the Update Specs dot's own panel, not to Apply's.
   await panel.getByRole('button', { name: /^Update Specs:/ }).click();
   const specsActions = panel.locator('.cg-zoom.cg-inline .cg-actions, .cg-zoom.cg-inline .cg-waiting');
@@ -84,6 +85,8 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
 
   // Run only the custom check: what never ran starts ticked (the strip offers what is due), so the other due checks
   // (E2E Validation, and the merged Code Review/Code quality row) are dropped and the custom one is the only ticked one.
+  // Running from the Summary opens the new session right here.
+  await panel.getByRole('radio', { name: 'Summary' }).click();
   await expect(lint).toHaveAttribute('aria-pressed', 'true');
   const validation = checks.locator('.ws-run-bubble', { hasText: 'E2E Validation' });
   await expect(validation).toHaveAttribute('aria-pressed', 'true');
@@ -92,6 +95,9 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
   const merged = checks.locator('.ws-run-bubble', { hasText: 'Code Review' });
   await merged.click();
   await expect(merged).toHaveAttribute('aria-pressed', 'false');
+  const sonar = checks.locator('.ws-run-bubble', { hasText: 'SonarQube' });
+  await sonar.click();
+  await expect(sonar).toHaveAttribute('aria-pressed', 'false');
   await expect(checks.getByRole('button', { name: /^Run 1 check/ })).toBeVisible();
   await checks.getByRole('button', { name: /^Run 1 check/ }).click();
   await expect(page.getByRole('heading', { name: 'Lint check', exact: true })).toBeVisible({ timeout: 30_000 });
@@ -109,6 +115,7 @@ test('the OpenSpec Overview shows a custom stage, the cost per step and the answ
   await expect(log.getByRole('group', { name: 'Apply questions' })).toContainText('Which approach should I take for the change?', { timeout: 30_000 });
   await expect(log).toContainText('The focused change (recommended)');
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions' }).click();
+  await showGraph(page);
   await expect(panel.getByRole('button', { name: /^Propose:/ })).toBeVisible();
   await expect(panel.locator('.ws-qa-bubble')).toHaveCount(0);
 

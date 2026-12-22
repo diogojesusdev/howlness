@@ -55,17 +55,20 @@ export async function showGraph(page: Page): Promise<void> {
  * Picks a change for the OpenSpec Overview column the way a person does: clicking its Change Master card. That click
  * opens the Change Master, expands that change's sessions and picks the change for the panel.
  */
-export async function pickChange(page: Page, name: string): Promise<void> {
+export async function pickChange(page: Page, name: string, view: 'graph' | 'summary' = 'graph'): Promise<void> {
   // The column only exists in the Sessions tab, and that is where the pick shows. OpenSpec workspaces open on OpenSpec
   // Overview, the side panel's one OpenSpec tab now that progress is hidden.
   await page.getByRole('navigation', { name: 'Scope views' }).getByRole('button', { name: 'Sessions', exact: true }).click();
   await showChangeGroups(page);
   const group = changeGroup(page, name);
   await expect(group, `a group for change ${name}`).toHaveCount(1);
-  await group.click();
-  await showGraph(page);
   // The column names the change it shows, by the folder it reads: the pick landed. The Overview titles the change
   // with the app's own tooltip (`data-tip`), its title text otherwise the same as the progress column's.
-  await expect(openspecPanel(page).locator('.os-change-title'))
-    .toHaveAttribute('data-tip', new RegExp(`changes/${literal(name)}(/|$)`), { timeout: 30_000 });
+  // The rail can still be moving (another card expanding) when the click lands, so it is clicked until the pick shows.
+  await expect(async () => {
+    await group.click();
+    await expect(openspecPanel(page).locator('.os-change-title'))
+      .toHaveAttribute('data-tip', new RegExp(`changes/${literal(name)}(/|$)`), { timeout: 15_000 });
+  }).toPass({ timeout: 45_000 });
+  if (view === 'graph') await showGraph(page);
 }

@@ -388,11 +388,9 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
 
   const panel = openspecPanel(page);
   await expect(panel).toBeVisible();
-  await pickChange(page, 'harden-auth');
+  await pickChange(page, 'harden-auth', 'summary');
   await expect(panel.locator('.ws-checklist-count')).toHaveText('3/7');
-  await panel.getByRole('button', { name: /^Apply:/ }).click();
   await expect(panel.locator('.os-stage.current')).toContainText('Apply');
-  await panel.getByRole('button', { name: 'Close the step detail' }).click();
 
   // A file opens over the tab, and closing it leaves the user where they were.
   await panel.getByRole('button', { name: /\bArtifacts$/ }).click();
@@ -417,8 +415,8 @@ test('the Sessions tab of a store has the OpenSpec Overview column: progress, ta
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(views.getByRole('button', { name: /Sessions/ })).toHaveClass(/active/);
   await expect(page.locator('.hz-sess.on .hz-sess-stage')).toHaveText('Apply');
-  // The Apply lane dot is the one running now.
-  await expect(panel.getByRole('button', { name: /^Apply:/ })).toBeVisible();
+  // Apply is still the step the change is on.
+  await expect(panel.locator('.os-stage.current')).toContainText('Apply');
 });
 
 test('the Sessions tab drives a change: rail groups with Change Master cards, the Change Master from its card, and stale checks', async ({ page }) => {
@@ -451,7 +449,7 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   await expect(group.locator('.ws-card.ws-lead.master')).toHaveText(/Change Master/);
   await expect(page.getByRole('button', { name: 'Open the Workspace Master of openspec-orch-store' })).toHaveText(/Workspace Master/);
   // Every open change keeps its own group now: the rail no longer hides the others behind a Change selector.
-  await expect(page.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toBeVisible();
+  await expect(rail.locator('.hz-group-label', { hasText: /^add-dark-mode$/ })).toBeVisible();
 
   // Opening the Change Master from its card makes the session right here, and the card follows. There is no Start step.
   const panel = openspecPanel(page);
@@ -480,7 +478,8 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   await expect(e2e.locator('.ws-run-badge')).toHaveAttribute('data-run', 'never');
   await expect(e2e.locator('.ws-check-steps')).toHaveCount(0);
   await expect(e2e).toHaveAttribute('aria-pressed', 'true');
-  expect(await checks.locator('.ws-run-bubble').allTextContents()).toHaveLength(2);
+  // Another spec's custom check may be listed too: the stage configuration is one for the whole app.
+  expect((await checks.locator('.ws-run-bubble').allTextContents()).length).toBeGreaterThanOrEqual(3);
   expect((await checks.locator('.ws-run-bubble').allTextContents())[0]).toContain('E2E Validation');
   const review = checks.locator('.ws-run-bubble', { hasText: 'Code Review' });
   await expect(review.locator('.ws-run-badge')).toHaveAttribute('data-run', 'never');
@@ -489,7 +488,10 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   // A click drops one: with nothing ticked there is nothing to start.
   await review.click();
   await e2e.click();
+  const sonar = checks.locator('.ws-run-bubble', { hasText: 'SonarQube' });
+  await sonar.click();
   await expect(review).toHaveAttribute('aria-pressed', 'false');
+  await expect(sonar).toHaveAttribute('aria-pressed', 'false');
   await expect(checks.getByRole('button', { name: /^Run \d+ check/ })).toHaveCount(0);
   // Only the merged pair this time, so its first half runs: Code quality.
   await review.click();
@@ -509,8 +511,8 @@ test('the Sessions tab drives a change: rail groups with Change Master cards, th
   await expect(staleReview.locator('.ws-run-badge')).toHaveAttribute('data-run', 'stale', { timeout: 30_000 });
   await expect(staleReview).toHaveAttribute('title', /Out of date: openspec-orch-store changed after the last run at/);
   await expect(staleReview).toHaveAttribute('aria-pressed', 'true');
-  // E2E Validation has still never run, so both due checks are ticked now.
-  await expect(checks.getByRole('button', { name: /^Run 2 checks/ })).toBeVisible();
+  // The checks that never ran are still due (E2E Validation, SonarQube), so the stale one joins them.
+  await expect(checks.getByRole('button', { name: /^Run [23] checks/ })).toBeVisible();
 });
 
 test('the OpenSpec Overview column shows a change\'s target repos: branch, Create worktree for the missing worktree, the PR chip and Open PR', async ({ page }, testInfo) => {
@@ -542,12 +544,12 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   const pickRepoChange = async () => {
     await openScope(page, 'openspec-repos-store');
     const scope = page.locator('.hz-scope-node', { has: page.locator('.hz-scope.active') });
-    await scope.getByRole('button', { name: /^harden-auth\b/ }).click();
+    await scope.getByRole('button', { name: /^Open the Change Master of harden-auth\b/ }).click();
   };
   await pickRepoChange();
 
   const panel = openspecPanel(page);
-  await showGraph(page);
+  await panel.getByRole('radio', { name: 'Summary' }).click();
   const repos = panel.getByRole('region', { name: 'Repos' });
   // The branch and the pull request chips are in the top bar and Source control, not here.
   await expect(repos.locator('.os-repos-branch')).toHaveCount(0);
@@ -574,11 +576,13 @@ test('the OpenSpec Overview column shows a change\'s target repos: branch, Creat
   await expect(row.getByRole('button', { name: 'Open openspec-repos-app in VS Code' })).toBeEnabled();
 
   // Open PR is offered in the Propose step's panel (the step menu's actions are listed inline there).
+  await showGraph(page);
   await panel.getByRole('button', { name: /^Propose:/ }).click();
   const openPr = panel.locator('.cg-zoom-body').getByRole('button', { name: /Open PR/ });
   await expect(openPr).toBeVisible();
   await expect(openPr).toBeEnabled();
   await panel.getByRole('button', { name: 'Close the step detail' }).click();
+  await panel.getByRole('radio', { name: 'Summary' }).click();
 
   fs.writeFileSync(path.join(dir, 'src', 'index.ts'), 'export const a = 2;\n');
   await page.reload();

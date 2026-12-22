@@ -80,7 +80,9 @@ describe('OpenSpecDetector', () => {
     const detector = new OpenSpecDetector({ onChange: (_scope, change) => events.push(change), debounceMs: 150 });
     detectors.push(detector);
     expect(detector.info({ id: 'w', path: dir })!.activeChanges).toBe(2);
-    await sleep(100);
+    // macOS can deliver events for the fixture that was just copied after the watcher starts: let them pass first.
+    await sleep(process.platform === 'darwin' ? 1200 : 100);
+    events.length = 0;
     const tasks = path.join(dir, 'openspec/changes/harden-auth/tasks.md');
     fs.appendFileSync(tasks, '- [ ] 4.1 one more\n');
     fs.appendFileSync(tasks, '- [ ] 4.2 and another\n');

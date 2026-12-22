@@ -49,7 +49,7 @@ const anyOpen = $derived(dockAnyOpen(dockName));
     /* A panel is `flex: 1 1 0` of this column, so the column needs a definite height while it is open; half the row,
        with a usable floor: on a short window (zoomed in) the sessions row scrolls instead of squeezing the panel to a
        header and a sliver of content. Collapsed it keeps to its strip row. */
-    .sd.sd-open { height: 50%; min-height: 180px; max-height: 100%; }
+    .sd.sd-open { height: 50%; min-height: 180px; max-height: 100%; flex-shrink: 1; }
     :global(.sd-divider) { display: none; }
   }
 </style>

@@ -44,7 +44,8 @@ body { overflow: hidden; }
   box-sizing: border-box;
   padding-right: 14px;
   overflow-x: auto;
-  scrollbar-width: thin;
+  /* No scrollbar: it made the bar 10px taller. The buttons drop their words first, so there is little to scroll. */
+  scrollbar-width: none;
 }
 /* Anything in the bar that takes a click, a hover tip, focus or a selection is no-drag; the brand and the gaps drag. */
 .hl-top :is(button, a, input, select, textarea, .hl-tabs, .hl-top-right, .hl-runtime) { -webkit-app-region: no-drag; }
@@ -66,6 +67,8 @@ body { overflow: hidden; }
 .hl-brand .hl-runtime { font: var(--type-micro)/1.2 var(--sans); color: var(--muted); text-transform: none; }
 .hl-brand .hl-logo { width: 18px; height: 18px; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: var(--type-hint); }
 .hl-tabs { display: flex; gap: 2px; }
+/* The bar is one line tall whatever fonts the machine has: nothing in it wraps. */
+.hl-top { white-space: nowrap; }
 .hl-tab {
   display: inline-flex;
   align-items: center;
@@ -499,12 +502,12 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 
 
 /* A narrow window: the top bar keeps every button and drops the hint of the shortcut. */
-@media (max-width: 1000px) {
+@media (max-width: 1200px) {
   .hl-top .hl-key { display: none; }
   .hl-top .ws-btn-small { padding-inline: 7px; }
 }
 
 /* Narrower still, the buttons on the right are their icons: the words stay for a screen reader, and nothing is cut off. */
-@media (max-width: 820px) {
+@media (max-width: 960px) {
   .hl-top .hl-top-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }

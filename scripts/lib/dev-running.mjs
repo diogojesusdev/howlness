@@ -13,7 +13,8 @@ import path from 'node:path';
  */
 export function isDevLoopOf(root, commandLine) {
   if (!commandLine) return false;
-  const script = path.join(root, 'scripts', 'dev-electron.mjs').toLowerCase();
+  // The command lines are Windows ones (the desktop shortcut is Windows only), whatever platform runs the tests.
+  const script = path.win32.join(root, 'scripts', 'dev-electron.mjs').toLowerCase();
   const normalized = commandLine.replaceAll('/', '\\').toLowerCase();
   const index = normalized.indexOf(script);
   if (index < 0) return false;

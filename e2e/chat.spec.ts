@@ -156,7 +156,8 @@ test('composer keeps the buttons on the settings line, with the meta beside the 
   await expect(composer.getByRole('button', { name: 'Attach images or documents' })).toBeVisible();
   await expect(composer.getByRole('button', { name: 'Send', exact: true })).toBeVisible();
   await composer.getByRole('button', { name: 'Secrets for the agent' }).click();
-  const popover = composer.locator('.ws-secrets-pop');
+  // The pop-over floats over the page, so it is not inside the composer.
+  const popover = page.locator('.ws-secrets-pop');
   await expect(popover).toBeVisible();
   const bounds = await popover.boundingBox();
   expect(bounds).not.toBeNull();
@@ -576,10 +577,11 @@ test('shows activity while a quiet completion notification is processed', async 
   send({ type: 'tool.start', callId: 'read', name: 'read_session', title: 'Reading completion details' });
   send({ type: 'text.delta', text: 'NO_REPLY' });
   await page.mouse.move(0, 0);
-  await page.screenshot({ path: testInfo.outputPath('processing-notification.png') });
   await expect(activity).toHaveText('Processing notification…');
   await expect(page.getByText('Reading completion details', { exact: true })).toHaveCount(0);
   await expect(page.getByText('NO_REPLY', { exact: true })).toHaveCount(0);
+  // After the checks: the run is made up by the test, and the engine's own state can overtake it on a slow machine.
+  await page.screenshot({ path: testInfo.outputPath('processing-notification.png') });
   await expect(page.locator('[data-answer]', { hasText: 'mock provider' })).toBeVisible();
 
   send({ type: 'message.end', text: 'NO_REPLY' });

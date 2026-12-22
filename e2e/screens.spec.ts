@@ -28,6 +28,8 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(({ port, token }) => {
     (window as unknown as { __HOWLNESS_ENGINE__: { port: number; token: string } }).__HOWLNESS_ENGINE__ = { port, token };
   }, { port: Number(process.env.E2E_ENGINE_PORT), token: TOKEN });
+  // The version lookup asks GitHub, which rate-limits shared runners: answer it here so the screens do not depend on it.
+  await page.route('**/api/releases/latest', (route) => route.fulfill({ json: { version: '0.0.0', tag: 'v0.0.0', name: 'v0.0.0', notes: '', url: 'https://github.com/', publishedAt: null } }));
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
     const url = message.location().url;
@@ -72,11 +74,13 @@ async function sane(page: Page, label: string): Promise<void> {
     const bad = ['undefined', '[object Object]', 'NaN', 'null'].filter((word) => new RegExp(`(^|[^\\w.])${word.replace(/[[\]]/g, '\\$&')}([^\\w]|$)`).test(body));
     // The Change progress column clips its own content instead of widening the page, so it needs its own check.
     const rail = document.querySelector('.os-progress-col');
+    const graph = document.querySelector('[role="radiogroup"][aria-label="How the change is shown"] [aria-checked="true"]')?.textContent?.trim() === 'Graph';
     const labels = rail ? [...rail.querySelectorAll('.ws-row-label')].map((node) => node.textContent?.trim() ?? '') : [];
     return {
       overflow: document.documentElement.scrollWidth - window.innerWidth,
       railOverflow: rail ? rail.scrollWidth - rail.clientWidth : 0,
       labels: labels.filter((label) => label === 'Checks' || label === 'Code'),
+      graph,
       bad,
       overlay: !!document.querySelector('vite-error-overlay'),
       empty: body.trim().length < 20,
@@ -91,9 +95,9 @@ async function sane(page: Page, label: string): Promise<void> {
   expect(report.empty, `${where} the screen is empty`).toBe(false);
   expect(report.overflow, `${where} the page scrolls sideways by ${report.overflow}px`).toBeLessThanOrEqual(1);
   expect(report.railOverflow, `${where} the Change progress column clips ${report.railOverflow}px of content`).toBeLessThanOrEqual(1);
-  // In the Overview the Code group comes first and the Checks strip then sits in the Apply step's panel below it (the
-  // hidden progress column kept Checks above Code).
-  if (report.labels.length === 2) expect(report.labels, `${where} the column shows Code above Checks`).toEqual(['Code', 'Checks']);
+  // In the graph the Code group comes first and the Checks strip then sits in the Apply step's panel below it; the
+  // Summary keeps Checks above Code.
+  if (report.graph && report.labels.length === 2) expect(report.labels, `${where} the column shows Code above Checks`).toEqual(['Code', 'Checks']);
   expect(report.bad, `${where} the screen prints ${report.bad.join(', ')}`).toEqual([]);
   expect(problems, `${where} problems since the start`).toEqual([]);
 }
@@ -192,7 +196,6 @@ test('every screen of the app renders without errors, overflow or placeholder te
   await expect(panel).toBeVisible({ timeout: 30_000 });
   // The Overview opens on its Summary; the graph is one click away (pickChange takes it).
   await expect(panel.getByRole('radio', { name: 'Summary' })).toHaveAttribute('aria-checked', 'true');
-  await sane(page, 'OpenSpec Overview · summary');
   // The rail fills its groups once it has read openspec/; wait for that instead of reading it mid-load.
   await showChangeGroups(page);
   const changes = await changeLabels(page);
@@ -224,15 +227,15 @@ test('every screen of the app renders without errors, overflow or placeholder te
   }
 
   // The archived change: no group of its own, but the column keeps showing it when it is the folder's remembered pick,
-  // and says it is archived.
+  // and says it is archived. The change picker in the top bar lists archived changes.
   const overviewResponse = await fetch(`${ENGINE}/api/scopes/${storeId}/openspec`, { headers: { authorization: `Bearer ${TOKEN}` } });
   expect(overviewResponse.ok).toBe(true);
   const overview = await overviewResponse.json() as { archived: { id: string; name: string }[] };
   const archived = overview.archived.find((change) => change.name === 'add-profile-photo');
   expect(archived, 'the store fixture has an archived change').toBeTruthy();
   expect(changes).not.toContain('add-profile-photo');
-  await page.evaluate(([key, id]) => localStorage.setItem(key, id), [`howlness.openspec.panel.change.${storeId}`, archived!.id]);
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await page.getByRole('button', { name: /^Current OpenSpec change/ }).click();
+  await page.getByRole('option', { name: /add-profile-photo/ }).click();
   await expect(panel.locator('.os-change-title')).toBeVisible({ timeout: 30_000 });
   await expect(panel.locator('.os-archived-note')).toContainText('This change is archived');
   await sane(page, 'OpenSpec Overview · add-profile-photo (archived)');

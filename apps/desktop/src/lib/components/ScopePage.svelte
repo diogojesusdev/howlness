@@ -618,6 +618,7 @@ const mainTabs = $derived<ExtraTab[]>([
     /* Stacked, the side panel keeps a usable height above the chat (SideDock); when the window is too short (a zoomed
        panel) the row scrolls so both stay reachable instead of one being squeezed away. */
     .hz-sessions-row { flex-direction: column; overflow-y: auto; overflow-x: hidden; }
-    .hz-sessions-row > .hz-chat-pane { flex: 1 1 200px; min-height: 200px; }
+    /* The chat keeps room for some of the conversation above its composer; the side panel gives way down to its floor. */
+    .hz-sessions-row > .hz-chat-pane { flex: 1 1 250px; min-height: 250px; }
   }
 </style>

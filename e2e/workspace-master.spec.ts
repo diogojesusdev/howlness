@@ -90,7 +90,7 @@ test('a Workspace Master shows the sessions it launched with their state, and op
   if (await showSessions.isVisible()) await showSessions.click();
 
   // The Workspace Master is a card of its own above the sessions, never one of them; the sessions it launched sit under it.
-  const scopeNode = page.locator('.hz-scope-node', { has: page.getByRole('button', { name: `New in ${scopeName}: a session or an OpenSpec change`, exact: true }) });
+  const scopeNode = page.locator('.hz-scope-node', { has: page.locator('.hz-scope', { hasText: scopeName }) });
   const workspaceMasterCard = scopeNode.getByRole('button', { name: `Open the Workspace Master of ${scopeName}` });
   await expect(workspaceMasterCard).toBeVisible({ timeout: 20_000 });
   await expect(scopeNode.locator('.hz-sess', { has: page.locator('.hz-sess-name', { hasText: /^Workspace Master$/ }) })).toHaveCount(0);
