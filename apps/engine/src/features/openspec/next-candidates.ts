@@ -161,10 +161,12 @@ export function nextStepCandidates(input: CandidateInput): NextStepCandidate[] {
   // 3. Code checks that are out of date, or never ran. Once Sync has finished they are behind the change (returned
   // above): the Checks strip still shows their state, but Archive is what is left to do.
   const checkBoost = event?.kind === 'code_edited' || finished === 'Apply' || finished === 'Update change' ? S.boost : 0;
+  // With no task done there is no code of this change to check yet: a check that never ran is not due.
+  const codeStarted = !tasks || tasks.total === 0 || tasks.done > 0;
   for (const check of checks) {
     if (!check.enabled || check.running || own(check.name) || (check.stages ?? []).some(own)) continue;
     if (check.run.kind === 'stale') add(checkAction(check.name), `Run ${check.name}`, `The code changed after ${check.name} last ran.`, S.staleCheck + checkBoost);
-    else if (check.run.kind === 'never') add(checkAction(check.name), `Run ${check.name}`, `${check.name} has not run on this change yet.`, (allDone ? S.neverCheckDone : S.neverCheckOpen) + checkBoost);
+    else if (check.run.kind === 'never' && codeStarted) add(checkAction(check.name), `Run ${check.name}`, `${check.name} has not run on this change yet.`, (allDone ? S.neverCheckDone : S.neverCheckOpen) + checkBoost);
   }
 
   // 4. The implementation itself: open tasks, a missing or outdated verify.md.

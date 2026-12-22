@@ -40,6 +40,12 @@ describe('next-step rule table', () => {
     expect(list[0]!.reason).toMatch(/may need Update change/);
   });
 
+  it('offers a check that never ran only once a task is done', () => {
+    const checks = [check('Code Review', 'never'), check('SonarQube', 'never')];
+    expect(nextStepCandidates(input({ done: 0, checks })).map((item) => item.label)).toEqual(['Start Apply']);
+    expect(nextStepCandidates(input({ done: 1, checks })).map((item) => item.label)).toEqual(['Continue Apply (4 left)', 'Run Code Review', 'Run SonarQube']);
+  });
+
   it('offers Update change after code edits outside Apply even while tasks are open', () => {
     const outside = nextStepCandidates(input({ done: 2, lastEvent: { kind: 'code_edited', stage: null, repos: ['api'] } }));
     expect(kinds(outside)[0]).toBe('openspec_update_change');
