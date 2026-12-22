@@ -4,13 +4,16 @@ export interface WindowedTodos<T> {
   after: number;
 }
 
-/** The step in progress (else the first one not done, else the last), one step before it and two after it. */
-export function planWindow<T extends { status: string }>(todos: T[], before = 1, after = 2): WindowedTodos<T> {
-  if (todos.length === 0) return { items: [], before: 0, after: 0 };
+/**
+ * The steps an open plan shows before "Show all": `size` of them around the current one, one of them before it. Near
+ * either end the window slides instead of shrinking, and a plan only one step longer than the window is shown whole,
+ * so the button never hides just one step.
+ */
+export function planWindow<T extends { status: string }>(todos: T[], size = 5, before = 1): WindowedTodos<T> {
+  if (todos.length <= size + 1) return { items: todos, before: 0, after: 0 };
   let current = todos.findIndex((todo) => todo.status === 'in_progress');
   if (current < 0) current = todos.findIndex((todo) => todo.status !== 'completed');
   if (current < 0) current = todos.length - 1;
-  const start = Math.max(0, current - before);
-  const end = Math.min(todos.length, current + after + 1);
-  return { items: todos.slice(start, end), before: start, after: todos.length - end };
+  const start = Math.min(Math.max(0, current - before), todos.length - size);
+  return { items: todos.slice(start, start + size), before: start, after: todos.length - start - size };
 }

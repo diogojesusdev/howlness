@@ -60,6 +60,10 @@ the thing being read get emphasis.
   installed and configured), never a dead drop or a new link form; when both lanes are missing it drafts the lane
   dropped on first. Enter drafts, Esc and a click away close the popover, and dropping anywhere else still cancels
   silently.
+- **A plan has one fold and one "show all".** The plan strip's title row is its only fold control. Open, a plan of up
+  to six steps shows them all; a longer one shows five around the running step and one button, `Show all N steps`, which
+  lists the whole plan in place (scrolling only when it would not fit) and reads `Show fewer steps`. No counts of earlier
+  or later steps. Folded, the title row names the running step.
 - **Don't say it twice.** If the thread already shows something (a count, a status, a working line), the strip,
   header or badge does not repeat it. Drop the chip rather than add a second one.
 - **A lead is named by its badge.** The Workspace Master's badge is its role alone; a Change Master's badge carries the
