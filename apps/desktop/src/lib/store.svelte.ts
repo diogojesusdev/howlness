@@ -154,7 +154,7 @@ class Store {
   stateRetrying = $state(false);
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
-  tab = $state<'workspace' | 'reviews' | 'settings' | 'shared'>('workspace');
+  tab = $state<'workspace' | 'reviews' | 'settings'>('workspace');
   /** The section the app's Settings page shows. */
   settingsSection = $state<SettingsPageId>('models');
   /** Opens the app's Settings page on one of its sections. */
@@ -205,6 +205,7 @@ class Store {
     const id = (['sessions', 'source', 'artifacts', 'repoArtifacts', 'terminal'] as const)[index];
     if (!id || !this.scopeId || (id === 'terminal' && !this.terminalAvailable)) return;
     this.tab = 'workspace';
+    this.navEpoch += 1;
     this.pickScopeView(id);
   }
   scopeSettingsSub = $state<WorkspaceSettingsId>('stages');
@@ -234,7 +235,7 @@ class Store {
    * engine answers reads this first and passes it back as `since`: if the user went somewhere else meanwhile, the
    * session that turns up late is added to the lists but never pulls them away from where they are.
    */
-  navEpoch = 0;
+  navEpoch = $state(0);
   /** The folder whose project skills/agents the pickers and library show. */
   cwd = $state('');
   /**

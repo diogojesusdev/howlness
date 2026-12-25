@@ -362,7 +362,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
 <SettingsLayout level="app" groups={APP_SETTINGS} {section} onpick={(id) => store.openSettingsTab(id)} saving={!!saving || keyBusy || deepseekKeyBusy}>
 <div class="settings-page">
   {#if section === 'headless'}
-    <SharedServerSettings onconnected={() => { store.tab = 'shared'; }} />
+    <SharedServerSettings />
   {:else if section === 'models'}
   <Card as="section" aria-label="Models" icon="cpu" title="Models">
     {#if !store.copilotOnly}

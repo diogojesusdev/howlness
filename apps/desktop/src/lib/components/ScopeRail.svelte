@@ -7,7 +7,14 @@ import Input from '../ui/Input.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
 import Button from '../ui/Button.svelte';
+import Dialog from '../ui/Dialog.svelte';
+import Field from '../ui/Field.svelte';
+import Select from '../ui/Select.svelte';
 import type { Scope, SessionSummary } from '@howlness/protocol';
+import { desktop } from '../boot';
+import { headlessError, sharedConnection } from '../sharedConnection.svelte';
+import { sharedView } from '../sharedView.svelte';
+import { railSharedSessions, sharedProviderLabel, sharedWorking } from '../sharedSessions';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
 import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
@@ -135,6 +142,88 @@ function toggleNoWorkspace() {
     localStorage.setItem(NO_WORKSPACE_KEY, noWorkspaceOpen ? '1' : '0');
   } catch {
     // Storage blocked: the section still keeps its state until the window closes.
+  }
+}
+
+/**
+ * The shared server's own section of the rail: a connected server's sessions, set apart from the repos, folders and
+ * No workspace. It folds like No workspace and remembers it on this machine; a shared session opens in the Workspace's
+ * main pane.
+ */
+const SHARED_OPEN_KEY = 'howlness.rail.shared';
+let sharedOpen = $state(readSharedOpen());
+let sharedTried = false;
+let sharedCreateOpen = $state(false);
+let sharedCreating = $state(false);
+let sharedTitle = $state('');
+let sharedBackend = $state<'openrouter' | 'deepseek'>('openrouter');
+let sharedError = $state('');
+const sharedBackends = [{ value: 'openrouter', label: 'OpenRouter' }, { value: 'deepseek', label: 'DeepSeek' }];
+const sharedBridge = desktop()?.headless;
+const sharedVisible = $derived(!!sharedConnection.url || sharedConnection.ready);
+const sharedRoster = $derived(railSharedSessions(sharedConnection.sessions));
+
+function readSharedOpen(): boolean {
+  try {
+    const stored = localStorage.getItem(SHARED_OPEN_KEY);
+    return stored === null ? true : stored === '1';
+  } catch {
+    return true;
+  }
+}
+
+function toggleShared() {
+  sharedOpen = !sharedOpen;
+  try {
+    localStorage.setItem(SHARED_OPEN_KEY, sharedOpen ? '1' : '0');
+  } catch {
+    // Storage blocked: the section still keeps its state until the window closes.
+  }
+}
+
+// Connect with the address saved on this machine once the rail mounts; Settings can connect to another server later.
+$effect(() => {
+  if (!sharedConnection.url || sharedTried || sharedConnection.ready) return;
+  sharedTried = true;
+  untrack(() => void sharedConnection.refresh());
+});
+
+// Another device may have moved a shared session along: pick it up when the window comes back to the front.
+$effect(() => {
+  const focused = () => {
+    if (!document.hidden) void sharedConnection.refresh();
+  };
+  window.addEventListener('focus', focused);
+  return () => window.removeEventListener('focus', focused);
+});
+
+function openShared(id: string) {
+  if (sharedConnection.running) return;
+  if (selectingFor) stopSelecting();
+  sharedView.open(id);
+}
+
+function openSharedCreate() {
+  if (!sharedBridge || !sharedConnection.ready || sharedConnection.running) return;
+  sharedError = '';
+  sharedCreateOpen = true;
+}
+
+async function createSharedSession() {
+  if (!sharedBridge || sharedCreating || sharedConnection.running) return;
+  sharedCreating = true;
+  sharedError = '';
+  try {
+    const session = await sharedBridge.create(sharedBackend, sharedTitle);
+    sharedConnection.sessions = [session, ...sharedConnection.sessions];
+    sharedCreateOpen = false;
+    sharedTitle = '';
+    if (selectingFor) stopSelecting();
+    sharedView.open(session.id);
+  } catch (reason) {
+    sharedError = headlessError(reason);
+  } finally {
+    sharedCreating = false;
   }
 }
 
@@ -1727,8 +1816,83 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
         {/if}
       </li>
     {/if}
+
+    <!-- The shared server's sessions: a section of their own, apart from the repos, folders and No workspace. The
+         plug marks them as coming from another machine; they open in the Workspace's main pane. -->
+    {#if sharedVisible}
+      <li class="hz-none hz-shared" class:on={!!sharedView.activeId}>
+        <div class="hz-none-head">
+          <button type="button" class="hz-scope-caret" aria-expanded={sharedOpen}
+            aria-label={`${sharedOpen ? 'Hide' : 'Show'} the shared server's sessions`} onclick={toggleShared}>
+            <Icon name={sharedOpen ? 'chevron-down' : 'chevron-right'} size={12} />
+          </button>
+          <button type="button" class="hz-none-name" aria-expanded={sharedOpen}
+            data-tip={`Sessions on ${sharedConnection.url || 'the shared server'}`} onclick={toggleShared}>
+            <span class="hz-scope-icon" aria-hidden="true"><Icon name="plug" size={14} /></span>
+            <span class="hz-scope-name">Shared server</span>
+            {#if sharedConnection.connecting && !sharedRoster.length}<Spinner size={10} />{/if}
+            {#if sharedRoster.length > 0}<span class="hz-sess-count" data-tip={`${sharedRoster.length} shared session${sharedRoster.length === 1 ? '' : 's'}`}>{sharedRoster.length}</span>{/if}
+          </button>
+        </div>
+        {#if sharedOpen}
+          <ul class="hz-sess-list hz-none-list" aria-label="Shared server sessions">
+            {#if !sharedConnection.ready}
+              <li class="ws-faint small hz-group-empty hz-shared-note" role={sharedConnection.error ? 'alert' : undefined}>
+                {sharedConnection.error || 'Connecting to the shared server…'}
+              </li>
+            {:else if !sharedRoster.length}
+              <li class="ws-faint small hz-group-empty">No shared sessions yet. Start one with <strong>New session</strong>.</li>
+            {/if}
+            {#each sharedRoster as session (session.id)}
+              {@const working = sharedWorking(session)}
+              <li class="hz-sess hz-shared-row" class:on={sharedView.activeId === session.id}>
+                <button type="button" class="hz-sess-open" disabled={sharedConnection.running}
+                  aria-current={sharedView.activeId === session.id ? 'true' : undefined}
+                  data-tip={`${session.title || 'Untitled session'}\n${sharedProviderLabel(session.backend)} · ${sharedConnection.url}`}
+                  onclick={() => openShared(session.id)}>
+                  <span class="hz-sess-mark">
+                    {#if working}<Spinner size={10} />{:else}<Icon name="plug" size={11} />{/if}
+                  </span>
+                  <span class="hz-sess-body">
+                    <span class="hz-sess-line">
+                      <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
+                      {#if working}<span class="hz-shared-state">Working</span>{/if}
+                      <span class="hz-sess-age">{fmtTime(session.updatedAt)}</span>
+                    </span>
+                    <span class="hz-sess-agent">
+                      <Icon name="bot" size={9} /><span>{sharedProviderLabel(session.backend)}</span>
+                    </span>
+                  </span>
+                </button>
+              </li>
+            {/each}
+            <li class="hz-shared-foot">
+              <Button size="sm" icon="plus" quiet disabled={!sharedConnection.ready || sharedConnection.running}
+                onclick={openSharedCreate}>New session</Button>
+              <Button size="sm" action="refresh" quiet disabled={sharedConnection.running || sharedConnection.connecting}
+                onclick={() => void sharedConnection.refresh()}>{sharedConnection.ready ? 'Refresh' : 'Retry'}</Button>
+              <Button size="sm" quiet icon="settings" onclick={() => store.openSettingsTab('headless')}>Server settings</Button>
+            </li>
+          </ul>
+        {/if}
+      </li>
+    {/if}
   </ul>
 </div>
+
+{#if sharedCreateOpen}
+  <Dialog title="New shared session" onclose={() => { sharedCreateOpen = false; }} onsubmit={() => { void createSharedSession(); }} locked={sharedCreating}>
+    <Field label="Title"><Input bind:value={sharedTitle} maxlength={100} /></Field>
+    <Field label="Provider">
+      <Select options={sharedBackends} value={sharedBackend} onchange={(value) => { if (value === 'openrouter' || value === 'deepseek') sharedBackend = value; }} ariaLabel="Provider" />
+    </Field>
+    {#if sharedError}<p class="shared-error" role="alert">{sharedError}</p>{/if}
+    {#snippet footer()}
+      <Button onclick={() => { sharedCreateOpen = false; }} disabled={sharedCreating}>Cancel</Button>
+      <Button variant="primary" type="submit" busy={sharedCreating}>Start session</Button>
+    {/snippet}
+  </Dialog>
+{/if}
 
 <ClearSessionDialog open={!!clearTarget} title={clearTarget?.title ?? ''}
   historyNote={clearNote} launchedCount={clearLaunched.length} subagentCount={clearSubagents.length}
@@ -1747,6 +1911,15 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-none-add-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hz-none-head { display: flex; align-items: stretch; min-width: 0; background: color-mix(in srgb, var(--text-bright) 5%, transparent); }
   .hz-none.on > .hz-none-head { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+  /* The shared server's section is a solid block of its own under the workspaces, not a dashed "nothing here
+     yet" one: the plug and the solid rule set it apart from the repos, folders and No workspace. */
+  .hz-none.hz-shared { border-top-style: solid; margin-top: 2px; }
+  .hz-none.hz-shared .hz-none-name .hz-scope-name { font-style: normal; }
+  .hz-none.hz-shared .hz-none-name .hz-scope-icon { color: var(--primary); }
+  .hz-shared-note { overflow-wrap: anywhere; }
+  .hz-shared-state { flex: none; color: var(--running); font-size: var(--type-micro); }
+  .hz-shared-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 4px 0 calc(var(--slot, 0px) + 4px); list-style: none; }
+  .shared-error { color: var(--error); margin: 6px 0 0; }
   .hz-none-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
   .hz-none-name:hover, .hz-none.on .hz-none-name { color: var(--text); }
   .hz-none-name .hz-scope-name { color: inherit; font-weight: 600; font-style: italic; }

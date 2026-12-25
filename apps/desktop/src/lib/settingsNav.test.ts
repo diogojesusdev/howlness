@@ -21,6 +21,11 @@ describe('the settings sections', () => {
     expect(ids(workspaceSettings(false))).toContain(toWorkspaceSection('openspec', false));
     expect(ids(APP_SETTINGS)).toContain(toAppSection('secrets'));
   });
+  it('connects the shared server from app Settings, not as a top-level destination', () => {
+    const headless = APP_SETTINGS.flatMap((group) => group.items).find((item) => item.id === 'headless');
+    expect(headless?.label).toBe('Shared server');
+    expect(headless?.icon).toBe('plug');
+  });
   it('counts what a workspace changed for itself', () => {
     const caps = { skills: [{ id: 'a', override: 'on', origin: 'user', kind: 'skill' }, { id: 'b', origin: 'user', kind: 'skill' }], agents: [], mcp: [], hooks: [], cli: [{ id: 'gh', overrideMode: 'off' }] } as unknown as ScopeCapabilities;
     expect(changedIn(caps, 'skills', false)).toBe(1);

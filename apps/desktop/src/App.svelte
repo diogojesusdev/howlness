@@ -1,8 +1,6 @@
 <script lang="ts">
 import Card from './lib/ui/Card.svelte';
 import Button from './lib/ui/Button.svelte';
-  import SharedSessionsPage from './lib/components/SharedSessionsPage.svelte';
-  import { sharedConnection } from './lib/sharedConnection.svelte';
   import WorkspacePage from './lib/components/WorkspacePage.svelte';
   import { isMac } from './lib/platform';
   import Icon from './lib/components/Icon.svelte';
@@ -36,10 +34,8 @@ import Button from './lib/ui/Button.svelte';
   }
 
   let visitedReviews = $state(false);
-  let visitedShared = $state(false);
   $effect(() => {
     if (store.tab === 'reviews') visitedReviews = true;
-    if (store.tab === 'shared') visitedShared = true;
   });
 </script>
 
@@ -52,14 +48,7 @@ import Button from './lib/ui/Button.svelte';
     <UpdateBanner />
   </div>
   <main class="hl-page">
-    {#if visitedShared}
-      <div class="page-view" hidden={store.tab !== 'shared'}>
-        {#key sharedConnection.url}
-          <SharedSessionsPage visible={store.tab === 'shared'} />
-        {/key}
-      </div>
-    {/if}
-    {#if store.error && store.tab !== 'shared'}
+    {#if store.error}
       <div class="hl-empty">
         <Card variant="empty">
           {#if store.node && !store.node.found}
@@ -88,7 +77,7 @@ import Button from './lib/ui/Button.svelte';
           </div>
         </Card>
       </div>
-    {:else if store.loading && store.tab !== 'shared'}
+    {:else if store.loading}
       <EngineLoading />
     {:else if !store.error && !store.loading}
       <div class="page-view" hidden={store.tab !== 'workspace'}>

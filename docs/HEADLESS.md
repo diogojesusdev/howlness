@@ -23,7 +23,7 @@ In AIssist, open **Settings → Howlness**, enter the HTTPS address and tap **Co
 
 ## Connect from Howlness desktop
 
-Open **Settings → Shared server** and enter the same HTTPS address. Use **Shared sessions** to open or create a Pi session and **Workspace** to return to the local workspace. Refresh the session list when switching from another device.
+Open **Settings → Shared server** and enter the same HTTPS address. Once connected, the server's sessions are listed under **Shared server** in the **Workspace** tab's left panel; open one, or start a new one, to work on it. Use **Refresh** there when switching from another device.
 
 Choose a local folder to let the shared session list and read files there on this PC. Writes and shell commands ask for approval in the desktop app. A shell command runs with your account's permissions. Each device chooses its own folder, and the folder choice lasts until the desktop app restarts.
 

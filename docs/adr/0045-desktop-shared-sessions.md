@@ -1,6 +1,6 @@
 # ADR-0045: Open Pi sessions from the desktop app
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0046
 - **Date:** 2026-12-25
 - **Sources:** Request to continue shared sessions from PCs and AIssist (2026-12-25); [ADR-0043](0043-shared-headless-engine.md); [ADR-0004](0004-electron-shell-and-page-boundary.md)
 

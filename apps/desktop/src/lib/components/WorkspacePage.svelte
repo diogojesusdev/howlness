@@ -11,6 +11,8 @@ import Icon from './Icon.svelte';
 import ResizeHandle from './ResizeHandle.svelte';
 import ScopePage from './ScopePage.svelte';
 import ScopeRail from './ScopeRail.svelte';
+import SharedChat from './SharedChat.svelte';
+import { sharedView } from '../sharedView.svelte';
 
 const scope = $derived(store.activeScope);
 let railWidth = $state(readSize('rail', 300, 200, 560));
@@ -85,21 +87,37 @@ $effect(() => {
       <ResizeHandle value={railWidth} min={200} max={560} label="Resize the repos and folders panel"
         onchange={(value) => { railWidth = value; writeSize('rail', value); }} />
     {/if}
-    {#if scope}
-      {#key scope.id}
-        <ScopePage />
-      {/key}
-    {:else}
-      <div class="hl-empty">
-        <Card variant="empty">
-          <h2>Add a repo or a folder</h2>
-          <p>Sessions run inside a repo or folder you add on the left. For a session that belongs to no repo or folder, use <strong>+ New Session</strong>: it runs in the app's own private folder, never as a workspace of its own, and shows under <strong>No workspace</strong>.</p>
-          <div class="hl-keys">
-            <Chip><Icon name="plus" size={12} />Add a repo or folder</Chip>
-            <Chip><Icon name="plus" size={12} />New</Chip>
-          </div>
-        </Card>
-      </div>
-    {/if}
+    <!-- The local workspace stays mounted under a shared conversation, so moving to a shared session and back keeps
+         each place (the local view's tabs, scroll and drafts included). -->
+    <div class="hz-pane" hidden={sharedView.active}>
+      {#if scope}
+        {#key scope.id}
+          <ScopePage />
+        {/key}
+      {:else}
+        <div class="hl-empty">
+          <Card variant="empty">
+            <h2>Add a repo or a folder</h2>
+            <p>Sessions run inside a repo or folder you add on the left. For a session that belongs to no repo or folder, use <strong>+ New Session</strong>: it runs in the app's own private folder, never as a workspace of its own, and shows under <strong>No workspace</strong>.</p>
+            <div class="hl-keys">
+              <Chip><Icon name="plus" size={12} />Add a repo or folder</Chip>
+              <Chip><Icon name="plus" size={12} />New</Chip>
+            </div>
+          </Card>
+        </div>
+      {/if}
+    </div>
+    <div class="hz-pane" hidden={!sharedView.active}>
+      <SharedChat />
+    </div>
   </section>
 </div>
+
+<style>
+  /* The main column of the workspace grid (rail, divider, pane; stacked under the rail in a narrow window). */
+  .hz-pane { grid-column: 3; grid-row: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+  .hz-pane[hidden] { display: none; }
+  @media (max-width: 1100px) {
+    .hz-pane { grid-column: 1; grid-row: 2; }
+  }
+</style>

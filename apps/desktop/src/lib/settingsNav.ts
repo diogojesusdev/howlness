@@ -30,7 +30,7 @@ export const RESOURCE_SECTIONS: SettingsNavItem<SettingsSection>[] = [
 
 export const APP_SETTINGS: SettingsNavGroup<SettingsPageId>[] = [
   { label: 'Connections', items: [
-    { id: 'headless', label: 'Shared server', icon: 'plug', hint: 'Use sessions stored on your shared Howlness server' },
+    { id: 'headless', label: 'Shared server', icon: 'plug', hint: 'Connect to the Howlness server whose sessions show in the Workspace' },
     { id: 'models', label: 'Models', icon: 'cpu', hint: 'The backend, its key, and the models sessions start on', health: 'backend' },
     { id: 'github', label: 'GitHub', icon: 'github', hint: 'The GitHub CLI and its hosts', health: 'github' },
     { id: 'jira', label: 'Jira', icon: 'ticket', hint: 'Where issue keys link to', health: 'jira' },

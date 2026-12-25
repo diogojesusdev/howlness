@@ -1,6 +1,5 @@
 <script lang="ts">
 import { keyHint } from '../platform';
-import { desktop } from '../boot';
 import Tab from '../ui/Tab.svelte';
 import Button from '../ui/Button.svelte';
 import { store } from '../store.svelte';
@@ -20,7 +19,6 @@ import FeedbackDialog from './FeedbackDialog.svelte';
 import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
 
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
-const shared = $derived(store.tab === 'shared');
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
 const copilot = $derived(store.app?.copilot ?? null);
 const runtimeName = (id: string) => (id === 'copilot' ? 'Copilot' : 'PI');
@@ -56,45 +54,36 @@ const copilotWarning = $derived(!copilot?.installed
       <span class="hl-logo" aria-hidden="true">◇</span>
       <span class="hl-brand-name">
         <span>howlness</span>
-        {#if shared}
-          <span class="hl-conn hl-runtime"><Icon name="plug" size={12} />Shared server</span>
-        {:else}
-          <span class="hl-conn hl-runtime" data-tip={runtimeTitle}>
-            <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
-          </span>
-        {/if}
+        <span class="hl-conn hl-runtime" data-tip={runtimeTitle}>
+          <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
+        </span>
       </span>
     </div>
     <nav class="hl-tabs" aria-label="Sections">
       <Tab variant="top" selected={store.tab === 'workspace'} onclick={() => (store.tab = 'workspace')}>
         <Icon name="panels-top-left" size={15} />Workspace
       </Tab>
-      {#if desktop()?.headless}
-        <Tab variant="top" selected={store.tab === 'shared'} onclick={() => { store.tab = 'shared'; }}>
-          <Icon name="plug" size={15} />Shared sessions
-        </Tab>
-      {/if}
       <Tab variant="top" selected={store.tab === 'reviews'} onclick={() => (store.tab = 'reviews')} title="Pull request reviews (beta)">
         <Icon name="git-pull-request" size={15} />PR reviews
       </Tab>
     </nav>
     <div class="hl-top-right">
-      {#if !shared && backend === 'copilot'}
+      {#if backend === 'copilot'}
         {#if !copilotReady}
           <Button size="sm" class="hl-top-warn" icon="triangle-alert" title={copilotWarning} onclick={() => store.openSettingsTab('models')}>Copilot CLI not ready</Button>
         {/if}
-      {:else if !shared && store.app && !keyReady && !store.app.mock}
+      {:else if store.app && !keyReady && !store.app.mock}
         <Button size="sm" class="hl-top-warn" icon="triangle-alert" title={keyProblem?.text ?? `Add a ${keyBackend} key in Settings`} onclick={() => store.openSettingsTab('models')}>
           {keyProblem ? `Key is not ${keyBackend}'s` : 'No API key'}
         </Button>
       {/if}
-      {#if !shared && store.app?.mock}
+      {#if store.app?.mock}
         <span class="hl-conn" data-tip="The engine runs the deterministic mock provider; no API calls are made"><Icon name="flask" size={12} /><span class="hl-top-word">Mock provider</span></span>
       {/if}
-      {#if !shared && !store.connected && !store.loading}
+      {#if !store.connected && !store.loading}
         <span class="hl-conn hl-engine-warn" role="status" data-tip="The engine is not reachable. howlness keeps trying to reconnect."><Icon name="triangle-alert" size={12} />Engine offline</span>
       {/if}
-      {#if !shared && store.runningCount > 0}
+      {#if store.runningCount > 0}
         <span class="hl-conn" data-tip="Sessions working now"><span class="hl-dot run"></span>{store.runningCount} running</span>
       {/if}
       <Button quiet icon="search" onclick={() => (overlays.search = true)} title="Sessions, workspaces, settings and actions"><span class="hl-top-word">Search</span> <kbd class="hl-key">{keyHint('Ctrl P')}</kbd></Button>
