@@ -6,7 +6,7 @@ import { startEngine } from './helpers/engine.js';
 
 const lease = () => randomBytes(32).toString('hex');
 interface TurnStatus {
-  events: Array<{ type: string; text?: string; reason?: string }>;
+  events: Array<{ type: string; text?: string; reason?: string; sessionId?: string }>;
   calls: Array<{ id: string; name: string }>;
 }
 
@@ -66,6 +66,34 @@ it('keeps the headless transcript on the server and device calls with their init
       return current.events.some((event) => event.type === 'done') ? current : null;
     });
     expect(profile.events.find((event) => event.text?.includes('System prompt has "AIssist Live"'))).toBeDefined();
+
+    const delegationId = lease();
+    await engine.api('POST', start, {
+      id: delegationId, bootId, profile: 'phone',
+      text: '[call task {"task":"Check whether the word howlness has eight letters.","name":"Letter check"}]',
+    });
+    const delegated = await engine.waitFor(async () => {
+      const current = await engine.api<TurnStatus>('POST', '/v1/turn', { id: delegationId });
+      return current.events.some((event) => event.type === 'done') ? current : null;
+    });
+    const launched = delegated.events.filter((event) => event.type === 'delegated');
+    expect(launched).toHaveLength(1);
+    const childId = launched[0]!.sessionId!;
+    const childPrompt = 'Reply once more with your letter count.';
+    const followupId = lease();
+    await engine.api('POST', start, {
+      id: followupId, bootId, profile: 'phone',
+      text: `[call message_session ${JSON.stringify({ session_id: childId, text: childPrompt })}]`,
+    });
+    const followup = await engine.waitFor(async () => {
+      const current = await engine.api<TurnStatus>('POST', '/v1/turn', { id: followupId });
+      return current.events.some((event) => event.type === 'done') ? current : null;
+    });
+    expect(followup.events.filter((event) => event.type === 'delegated')).toEqual([]);
+    await engine.waitFor(async () => {
+      const chat = await engine.api<ChatPayload>('GET', '/v1/sessions/' + childId + '/chat');
+      return chat.items.find((item) => item.kind === 'user' && item.text === childPrompt);
+    });
 
     await engine.stop({ keep: true });
     stopped = true;

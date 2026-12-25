@@ -115,16 +115,12 @@ export class HeadlessTurns {
     this.#push(turn, 'done', { reason, error });
   }
 
+  sessionStarted(parentId: string | null | undefined, sessionId: string, title: string): void {
+    const turn = parentId ? this.#active.get(parentId) : undefined;
+    if (turn) this.#push(turn, 'delegated', { sessionId, title });
+  }
+
   #onEvent(event: EngineEvent): void {
-    if (event.type === 'session.updated') {
-      const child = event.session;
-      const parent = child.parentId ?? child.launchedBy;
-      const turn = parent ? this.#active.get(parent) : undefined;
-      if (turn && !turn.events.some((item) => item.type === 'delegated' && item.sessionId === child.id)) {
-        this.#push(turn, 'delegated', { sessionId: child.id, title: child.title });
-      }
-      return;
-    }
     const turn = this.#active.get(event.sessionId);
     if (!turn) return;
     if (event.type === 'run.start') turn.runId ??= event.runId;

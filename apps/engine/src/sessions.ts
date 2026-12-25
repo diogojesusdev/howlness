@@ -2048,6 +2048,7 @@ export class SessionHost {
     this.#live.set(record.id, live);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] pi session open (${(performance.now() - startedAt).toFixed(0)}ms)`);
     this.#publishSummary(record);
+    this.#headless?.sessionStarted(record.parentId ?? record.launchedBy, record.id, record.title);
     if (worktree) this.#fireHooksLater(record, { trigger: 'git-worktree-created', text: branch ?? '' });
 
     let settled: Promise<void> | undefined;
