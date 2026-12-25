@@ -86,6 +86,45 @@ it.each([false, true])('handles shared tool claims with acknowledgement lost = %
   expect(progress).toHaveBeenLastCalledWith({ sessionId, type: 'reply', text: 'I read the PC file.' });
 });
 
+it('forwards shared approvals to the page and answers them on the server', async () => {
+  const progress = vi.fn();
+  const submitted: Array<{ route: string; body: Record<string, unknown> }> = [];
+  const approval = {
+    id: 'a_123', sessionId, runId: 'run-1', callId: 'call-1', toolName: 'bash',
+    title: 'Run a shell command?', args: { command: 'npm test' }, createdAt: '2026-12-25T00:00:00Z',
+  };
+  const transport: typeof fetch = async (input, init) => {
+    const route = new URL(String(input)).pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (route === '/v1/status') return Response.json({ protocol: 1, bootId: 'boot-1' });
+    if (route === '/v1/sessions') return Response.json({ sessions: [] });
+    submitted.push({ route, body });
+    if (route === `/v1/sessions/${sessionId}/turns`) return Response.json({ accepted: true });
+    if (route === '/v1/turn') return Response.json({
+      calls: [],
+      events: [
+        { seq: 1, type: 'approval.asked', approval },
+        { seq: 2, type: 'approval.resolved', approvalId: approval.id, decision: 'allow_once' },
+        { seq: 3, type: 'done', reason: 'done' },
+      ],
+    });
+    if (route === `/v1/sessions/${sessionId}/approval`) return Response.json({ ok: true });
+    throw new Error(`Unexpected route ${route}`);
+  };
+  const shared = new DesktopHeadless({ approve: async () => false, progress }, transport);
+  await shared.connect('https://pi.example.test');
+  await shared.send(sessionId, 'Run the tests');
+  expect(progress).toHaveBeenCalledWith({ sessionId, type: 'approval', text: 'bash', approval });
+  expect(progress).toHaveBeenCalledWith({
+    sessionId, type: 'approval-resolved', text: 'allow_once', approvalId: approval.id, decision: 'allow_once',
+  });
+  await shared.approve(sessionId, approval.id, 'allow_once');
+  expect(submitted.find(({ route }) => route === `/v1/sessions/${sessionId}/approval`)?.body).toEqual({
+    approvalId: approval.id, decision: 'allow_once',
+  });
+  await expect(shared.approve(sessionId, approval.id, 'maybe')).rejects.toThrow(/Choose an approval/);
+});
+
 it('requires a clean HTTPS server address', () => {
   expect(headlessUrl(' https://pi.example.test/howlness/ ').href).toBe('https://pi.example.test/howlness/');
   for (const address of ['http://pi.example.test', 'https://key@pi.example.test', 'https://pi.example.test/#bad']) {

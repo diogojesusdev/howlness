@@ -60,6 +60,8 @@ export function normalizeNextSteps(
     openspec?: () => { enabled: boolean; change: string | null };
     /** A regular session does its own work: a step that starts a new session is dropped (a lead may still offer it). */
     refuseNewSession?: boolean;
+    /** False when the session has no request_capability tool (headless): it asks in its reply instead. */
+    canRequest?: boolean;
   } = {},
 ): { steps: NextStepItem[]; errors: string[] } {
   const steps: NextStepItem[] = [];
@@ -84,7 +86,9 @@ export function normalizeNextSteps(
       return;
     }
     if (parsed.action.kind === 'capability') {
-      errors.push(`${at}: use request_capability to ask for a setting to be switched`);
+      errors.push(options.canRequest === false
+        ? `${at}: capability steps are not shown; say in your reply which setting is needed and why`
+        : `${at}: use request_capability to ask for a setting to be switched`);
       return;
     }
     if (parsed.action.kind === 'openspec_relink_services' || parsed.action.kind === 'openspec_mark_deployed') {

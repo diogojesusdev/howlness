@@ -1258,6 +1258,7 @@ async function main(): Promise<void> {
     sessions,
     memory,
     envs,
+    headless: HEADLESS,
     prFor: (host, repo, branch) => hosts.prFor(host, repo, branch),
     prComments: prCommentsService({ hosts, sessions }),
     prChecks: (host, repo, number) => hosts.prChecks(host, repo, number),

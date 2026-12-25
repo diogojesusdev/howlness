@@ -245,12 +245,12 @@ export function capabilitySummary(snapshot: CapabilitySnapshot, canRequest = tru
     `- Agents: ${snapshot.agents.length}.`,
     canRequest
       ? 'You cannot change these yourself. When a task needs something that is off, call request_capability: the user gets a card with the exact switch and decides. When something fails because of one, say which setting caused it and give the link list_capabilities prints for it (a howlness:settings link opens that setting).'
-      : 'You cannot change these yourself: when a task needs something that is off, say which setting caused it and give the link list_capabilities prints for it (a howlness:settings link opens that setting).',
+      : 'You cannot change these yourself: when a task needs something that is off, say in your reply which setting is needed and why, and give the link list_capabilities prints for it (a howlness:settings link opens that setting).',
   ].join('\n');
 }
 
 /** The answer of `list_capabilities`: the detail of one kind, or of all. */
-export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string): string {
+export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string, canRequest = true): string {
   const want = (name: string) => !kind || kind === 'all' || kind === name;
   const here = snapshot.scopeId ? ' (this workspace)' : '';
   const lines: string[] = [];
@@ -280,7 +280,8 @@ export function capabilityDetail(snapshot: CapabilitySnapshot, kind?: string): s
     lines.push('Agents (presets for `task` and new sessions):');
     for (const agent of snapshot.agents) lines.push(`- ${agent.id}: ${agent.description.slice(0, 100)}`);
   }
-  lines.push('\nTo have one switched, call request_capability (kind, name, state, reason). Nothing changes until the user clicks.');
+  if (canRequest) lines.push('\nTo have one switched, call request_capability (kind, name, state, reason). Nothing changes until the user clicks.');
+  else lines.push('\nYou cannot switch these yourself: say in your reply which one is needed and why.');
   return lines.join('\n');
 }
 

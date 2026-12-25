@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { DesktopHeadlessProgress, TimelineItem } from '@howlness/protocol';
+import type { Approval, ApprovalDecision, DesktopHeadlessProgress, TimelineItem } from '@howlness/protocol';
 import { tick, untrack } from 'svelte';
 import { desktop } from '../boot';
 import { headlessError, sharedConnection } from '../sharedConnection.svelte';
@@ -10,6 +10,7 @@ import Chip from '../ui/Chip.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 import Textarea from '../ui/Textarea.svelte';
+import ApprovalCard from './ApprovalCard.svelte';
 import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 
@@ -18,6 +19,7 @@ const bridge = desktop()?.headless;
 let loadedId = $state<string | null>(null);
 let folder = $state<string | null>(null);
 let items = $state<TimelineItem[]>([]);
+let approvals = $state<Approval[]>([]);
 let draft = $state('');
 const drafts = new Map<string, string>();
 let error = $state('');
@@ -53,6 +55,7 @@ async function openSession(id: string) {
     draft = drafts.get(id) ?? '';
     loadedId = id;
     items = [];
+    approvals = [];
     folder = null;
     loadingChat = true;
   }
@@ -63,6 +66,7 @@ async function openSession(id: string) {
     const [chat, local] = await Promise.all([bridge.chat(id), bridge.folder(id)]);
     if (loadedId !== id) return;
     items = chat.items;
+    approvals = chat.approvals ?? [];
     folder = local;
     void scrollToEnd();
   } catch (reason) {
@@ -78,6 +82,7 @@ async function refreshChat(id: string) {
   const [chat, local] = await Promise.all([bridge.chat(id), bridge.folder(id)]);
   if (loadedId !== id || sharedConnection.running) return;
   items = chat.items;
+  approvals = chat.approvals ?? [];
   folder = local;
   void scrollToEnd();
 }
@@ -119,9 +124,27 @@ $effect(() => {
 
 $effect(() => bridge?.onProgress((event) => {
   if (!sharedConnection.running || event.sessionId !== loadedId) return;
-  activity = [...activity, event];
+  if (event.type === 'approval' && event.approval) {
+    const approval = event.approval;
+    approvals = [...approvals.filter((item) => item.id !== approval.id), approval];
+  } else if (event.type === 'approval-resolved' && event.approvalId) {
+    approvals = approvals.filter((item) => item.id !== event.approvalId);
+  } else {
+    activity = [...activity, event];
+  }
   void scrollToEnd();
 }));
+
+async function decideApproval(approval: Approval, decision: ApprovalDecision) {
+  if (!bridge || !loadedId) return;
+  error = '';
+  try {
+    await sharedConnection.approve(loadedId, approval.id, decision);
+    approvals = approvals.filter((item) => item.id !== approval.id);
+  } catch (reason) {
+    showError(reason);
+  }
+}
 
 async function pickFolder(remove = false) {
   if (!bridge || !loadedId || picking || sharedConnection.running) return;
@@ -165,7 +188,10 @@ async function send(event: SubmitEvent) {
       const chat = await bridge.chat(id);
       const old = new Set(items.map((item) => item.id));
       if (failed && !chat.items.some((item) => item.kind === 'user' && item.text === text && !old.has(item.id))) draft = text;
-      if (loadedId === id) items = chat.items;
+      if (loadedId === id) {
+        items = chat.items;
+        approvals = chat.approvals ?? [];
+      }
       pendingText = '';
       activity = [];
     } catch (reason) {
@@ -231,6 +257,9 @@ function openFound(id: string) {
       {#if pendingText}
         <article class="user"><div class="shared-role">You</div><Markdown text={pendingText} history sharedSession={openFound} /></article>
       {/if}
+      {#each approvals as approval (approval.id)}
+        <div class="shared-approval"><ApprovalCard {approval} onDecide={(decision) => decideApproval(approval, decision)} /></div>
+      {/each}
       {#each activity as event}
         {#if event.type === 'reply'}
           <article><div class="shared-role">Howlness</div><Markdown text={event.text} history sharedSession={openFound} /></article>
@@ -272,6 +301,7 @@ function openFound(id: string) {
   .shared-history { flex: 1; min-height: 0; overflow: auto; padding: 6px 4px; }
   article { margin: 8px auto; max-width: 880px; padding: 9px 14px; }
   article.user { background: var(--surface-field); border-radius: var(--radius); }
+  .shared-approval { margin: 8px auto; max-width: 880px; }
   .shared-role { color: var(--muted); font-size: var(--type-small); margin-bottom: 4px; }
   .shared-error { color: var(--error); margin: 6px 4px; }
   .shared-compose { display: grid; gap: 8px; padding: 8px 4px 0; }

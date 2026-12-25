@@ -678,8 +678,10 @@ const branchLine = (stage: StageDef, vars: StageVars): string => {
  * With `picked` the skill is forced on the session (its prompt names it), so
  * the first line does not name it again.
  */
-export function composeStagePrompt(stage: StageDef, input: { template?: string | null; skill?: { name: string } | null; vars: StageVars; picked?: boolean }): string {
-  const template = input.template ?? stage.task;
+export function composeStagePrompt(stage: StageDef, input: { template?: string | null; skill?: { name: string } | null; vars: StageVars; picked?: boolean; asks?: boolean }): string {
+  const raw = input.template ?? stage.task;
+  // A headless session has no ask_user: the same question goes in the reply.
+  const template = input.asks === false ? raw.replace('Ask the open questions with ask_user', 'Ask the open questions in your reply') : raw;
   const body = fillTemplate(template, input.vars);
   // The branch is part of the set-up, so the agent hears about it even when an edited template leaves it out.
   const tells = !/\{branch\}/.test(template);

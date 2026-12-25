@@ -33,9 +33,12 @@ describe('session modes', () => {
     expect(modeGuidance('normal', 'autopilot', false)).toContain('Earlier mode instructions no longer apply');
   });
 
-  it('leaves autopilot as it was whether or not the session asks', () => {
-    expect(modeGuidance('autopilot', undefined, false)).toBe(modeGuidance('autopilot', undefined));
-    expect(modeGuidance('autopilot', 'normal', false)).toBe(modeGuidance('autopilot', 'normal'));
+  it('asks in the reply instead of with ask_user when the session has no ask_user tool', () => {
+    const text = modeGuidance('autopilot', undefined, false);
+    expect(text).toContain('AUTOPILOT');
+    expect(text).not.toContain('ask_user');
+    expect(text).toContain('Ask the user in your reply');
+    expect(modeGuidance('autopilot', 'normal', false)).toBe(text);
   });
 
   it('treats leads, hook runs, reviews, runbooks, sub-agents and OpenSpec stage runs as unattended', () => {

@@ -183,6 +183,8 @@ export interface CapabilityBridge {
   list(kind?: string): string | Promise<string>;
   /** Shows the user a card for a change and returns what to tell the agent; the user's click applies it. */
   request(input: unknown): string | Promise<string>;
+  /** False when the session has no request_capability tool (headless): it asks in its reply instead. */
+  canRequest?: boolean;
 }
 
 /** My Notes: the user's private document for this scope. Read-only to agents. */

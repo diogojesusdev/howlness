@@ -1,9 +1,13 @@
-import type { ChatPayload, SessionSummary } from './index.js';
+import type { Approval, ApprovalDecision, ChatPayload, SessionSummary } from './index.js';
 
 export interface DesktopHeadlessProgress {
   sessionId: string;
-  type: 'reply' | 'delegated' | 'tool';
+  /** `approval` carries the tool approval waiting on the connected client; `approval-resolved` clears it. */
+  type: 'reply' | 'delegated' | 'tool' | 'approval' | 'approval-resolved';
   text: string;
+  approval?: Approval;
+  approvalId?: string;
+  decision?: ApprovalDecision;
 }
 
 export interface DesktopHeadlessBridge {
@@ -16,6 +20,8 @@ export interface DesktopHeadlessBridge {
   pickFolder(sessionId: string): Promise<string | null>;
   clearFolder(sessionId: string): Promise<void>;
   send(sessionId: string, text: string): Promise<void>;
+  /** Answers a tool approval the shared server is waiting on (ApprovalCard's choices). */
+  approve(sessionId: string, approvalId: string, decision: ApprovalDecision): Promise<void>;
   stop(): Promise<void>;
   onProgress(callback: (progress: DesktopHeadlessProgress) => void): () => void;
 }

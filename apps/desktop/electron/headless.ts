@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { ChatPayload, DesktopHeadlessProgress, SessionSummary } from '@howlness/protocol';
+import type { Approval, ApprovalDecision, ChatPayload, DesktopHeadlessProgress, SessionSummary } from '@howlness/protocol';
 import { executePcTool, PC_TOOLS, type ToolApproval } from './headless-tools.js';
 
 interface Hooks {
@@ -10,7 +10,17 @@ interface Hooks {
 }
 interface Status { protocol: number; bootId: string }
 interface TurnPoll {
-  events: Array<{ seq: number; type: string; text?: string; title?: string; reason?: string; error?: string }>;
+  events: Array<{
+    seq: number;
+    type: string;
+    text?: string;
+    title?: string;
+    reason?: string;
+    error?: string;
+    approval?: Approval;
+    approvalId?: string;
+    decision?: ApprovalDecision;
+  }>;
   calls: Array<{ id: string; name: string; args: Record<string, unknown> }>;
 }
 class HeadlessHttpError extends Error {}
@@ -85,6 +95,15 @@ export class DesktopHeadless {
     this.#folders.delete(sessionId(id));
   }
 
+  async approve(value: unknown, approvalId: unknown, decision: unknown): Promise<void> {
+    const id = sessionId(value);
+    if (typeof approvalId !== 'string' || !approvalId) throw new Error('Invalid shared approval.');
+    if (decision !== 'allow_once' && decision !== 'allow_session' && decision !== 'allow_always' && decision !== 'deny') {
+      throw new Error('Choose an approval and allow once, allow session, allow always or deny.');
+    }
+    await this.#request(this.#server(), `sessions/${id}/approval`, { approvalId, decision });
+  }
+
   stop(): void {
     this.#active?.abort();
   }
@@ -118,6 +137,15 @@ export class DesktopHeadless {
           }
           if (event.type === 'delegated') {
             this.hooks.progress({ sessionId: id, type: 'delegated', text: event.title || 'a related session' });
+          }
+          if (event.type === 'approval.asked' && event.approval) {
+            this.hooks.progress({ sessionId: id, type: 'approval', text: event.approval.toolName, approval: event.approval });
+          }
+          if (event.type === 'approval.resolved' && event.approvalId) {
+            this.hooks.progress({
+              sessionId: id, type: 'approval-resolved', text: event.decision || '',
+              approvalId: event.approvalId, ...(event.decision ? { decision: event.decision } : {}),
+            });
           }
           if (event.type === 'done') {
             if (event.reason === 'error') throw new Error(event.error || 'The shared turn failed.');

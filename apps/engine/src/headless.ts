@@ -68,6 +68,11 @@ export class HeadlessTurns {
     hub.subscribe((event) => this.#onEvent(event));
   }
 
+  /** Whether a client-started turn is attached to this session (false for child and background turns). */
+  hasTurn(sessionId: string): boolean {
+    return this.#active.has(sessionId);
+  }
+
   guidance(sessionId: string): string {
     const turn = this.#active.get(sessionId);
     if (!turn) return 'This session has no attached device tools. Do not claim to have accessed a device.';
@@ -125,6 +130,8 @@ export class HeadlessTurns {
     if (!turn) return;
     if (event.type === 'run.start') turn.runId ??= event.runId;
     if ('runId' in event && event.runId !== turn.runId) return;
+    if (event.type === 'approval.asked') this.#push(turn, 'approval.asked', { approval: event.approval });
+    if (event.type === 'approval.resolved') this.#push(turn, 'approval.resolved', { approvalId: event.approvalId, decision: event.decision });
     if (event.type === 'message.end') this.#push(turn, 'reply', { text: event.text });
     if (event.type === 'run.end') this.#finish(turn, event.reason, event.error);
   }
@@ -155,6 +162,17 @@ export class HeadlessTurns {
         return { session: created.summary };
       })
       .get('/v1/sessions/:id/chat', ({ params }) => sessions.chat(summary(params.id!).id))
+      .post('/v1/sessions/:id/approval', ({ params, body }) => {
+        const session = summary(params.id!);
+        const input = jsonBody<{ approvalId?: string; decision?: string }>(body);
+        const decision = input.decision;
+        if (typeof input.approvalId !== 'string' || !input.approvalId
+          || (decision !== 'allow_once' && decision !== 'allow_session' && decision !== 'allow_always' && decision !== 'deny')) {
+          throw new HttpError(400, 'Choose an approval and allow once, allow session, allow always or deny.');
+        }
+        sessions.decide(session.id, input.approvalId, decision);
+        return { ok: true };
+      })
       .post('/v1/sessions/:id/turns', ({ params, body }) => {
         const session = summary(params.id!);
         const input = jsonBody<{ id?: string; text?: string; profile?: string; tools?: unknown; bootId?: string; image?: string }>(body);

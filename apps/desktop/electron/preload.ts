@@ -13,6 +13,7 @@ const bridge: DesktopBridge = {
     pickFolder: (id) => ipcRenderer.invoke('howlness:headless-pick-folder', id),
     clearFolder: (id) => ipcRenderer.invoke('howlness:headless-clear-folder', id),
     send: (id, text) => ipcRenderer.invoke('howlness:headless-send', id, text),
+    approve: (id, approvalId, decision) => ipcRenderer.invoke('howlness:headless-approve', id, approvalId, decision),
     stop: () => ipcRenderer.invoke('howlness:headless-stop'),
     onProgress: (callback) => {
       const listener = (_event: unknown, progress: DesktopHeadlessProgress) => callback(progress);

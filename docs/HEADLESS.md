@@ -27,6 +27,14 @@ Open **Settings → Shared server** and enter the same HTTPS address. Once conne
 
 Choose a local folder to let the shared session list and read files there on this PC. Writes and shell commands ask for approval in the desktop app. A shell command runs with your account's permissions. Each device chooses its own folder, and the folder choice lasts until the desktop app restarts.
 
+## Tools, questions and approvals
+
+A shared session gets the server's normal server-side tools and capabilities: the same preset tool lists as a local Howlness session, including web search and fetch, file and shell tools in the session's workspace, skills, MCP servers, My Notes, artifacts and orchestration. Child and background sessions started on the server get the same server-side tools without any device tools. Only the initiating client turn can offer device tools. A headless child may request a git worktree like any other session.
+
+Three tools that need a Howlness card are not available in headless sessions: `ask_user`, `ask_user_secret` and `request_capability`. Instructions and mode guidance ask the model to put questions and capability requests in its reply instead. `list_capabilities` still reports what the server has.
+
+Approvals are part of the client protocol. A foreground headless turn pauses on a tool that needs approval and sends `approval.asked` to the connected client; the client answers with `POST /v1/sessions/:id/approval` and gets `allow_once`, `allow_session`, `allow_always` or `deny` applied by the server's normal approval policy. Always-denied patterns, sensitive paths, My Notes writes, disabled tools and preset limits still apply. Child and background sessions started on the server (including delegated `task` and launched sessions) auto-allow approval-needing server tools, because nobody is attached to answer them; this is a deliberate accepted risk. A tool that needs approval never hangs waiting for a UI that is not there.
+
 ## Follow GitHub main automatically
 
 Install the updater and its user timer on the Pi from a checkout containing `scripts/headless`. The timer checks GitHub `main` every 15 minutes. It builds the exact fetched commit and waits for active sessions to finish before switching containers. A candidate has to start successfully with throwaway data before it replaces the live container. The Pi keeps the named data volume and the existing Tailscale address.
@@ -48,4 +56,4 @@ After editing the provider environment file, reload the credentials with `python
 
 The versioned API is under `/v1`. A client checks `GET /v1/status` for the protocol and boot ID, then lists sessions, creates an ordinary session, or reads its chat with `/v1/sessions`. To start a turn, post the current boot ID, text, client profile, tool catalog and a random 64-character hexadecimal turn ID to `/v1/sessions/:id/turns`.
 
-Poll `POST /v1/turn` with that ID and the last event sequence. Keep the ID private to the initiating client. Claim a device call with `POST /v1/turn/claim` and execute only when the server confirms the claim. Post the outcome to `/v1/turn/result`. On network failure, retry the result using the same call ID. A lost claim acknowledgement means the client does not execute the call. A stale boot ID requires reopening the session.
+Poll `POST /v1/turn` with that ID and the last event sequence. Keep the ID private to the initiating client. The turn events include `approval.asked` (with the approval) and `approval.resolved`; answer a waiting approval with `POST /v1/sessions/:id/approval` and `{ approvalId, decision }`. Claim a device call with `POST /v1/turn/claim` and execute only when the server confirms the claim. Post the outcome to `/v1/turn/result`. On network failure, retry the result using the same call ID. A lost claim acknowledgement means the client does not execute the call. A stale boot ID requires reopening the session.

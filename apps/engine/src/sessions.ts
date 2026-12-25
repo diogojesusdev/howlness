@@ -767,12 +767,8 @@ function artifactLine(item: RepoArtifact): string {
   return `${item.id} · ${item.title}${item.summary ? ` — ${oneLine(item.summary, 160)}` : ''} · ${item.kind} · ${owner}${editor} · updated ${item.updatedAt}`;
 }
 
-const HEADLESS_TOOLS = new Set([
-  'set_goal', 'todo_write', 'todo_tick', 'rename_session', 'link_sessions',
-  'task', 'report_outcome', 'start_session', 'list_sessions', 'read_session', 'message_session', 'stop_session',
-  'memory_save', 'memory_update', 'memory_delete', 'memory_list',
-  'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
-]);
+/** Tools that need a UI card headless turns do not have yet: the model asks in its reply instead. */
+const HEADLESS_EXCLUDED_TOOLS = new Set(['ask_user', 'ask_user_secret', 'request_capability']);
 
 export class SessionHost {
   #headless?: HeadlessTurns;
@@ -2218,17 +2214,17 @@ export class SessionHost {
     if (!into) for (const source of record.taintedBy ?? []) markTainted(taint, source);
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
-    const notesAllowed = !this.#headless && (!preset.tools?.length || preset.tools.includes('read_my_notes'));
+    const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
     // A lead (Workspace Master, Change Master) has no emoji at all, so it neither gets the tool nor the guidance.
     const emojiAllowed = !leadRole(record) && (!preset.tools?.length || preset.tools.includes('set_session_emoji'));
     // Any session may name itself, so the guidance follows the tool rather than the preset's job.
     const renameAllowed = !record.openspec?.stage && (!preset.tools?.length || preset.tools.includes('rename_session'));
-    const artifactsAllowed = !this.#headless && (!preset.tools?.length || preset.tools.includes('publish_artifact'));
+    const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
     // Guidance that names a tool is only given when the preset has the tool.
     const askAllowed = !this.#headless && (!preset.tools?.length || preset.tools.includes('ask_user'));
     const planAllowed = canPlanWith(preset);
-    const finishCheck = !this.#headless && !record.hookRun;
+    const finishCheck = !record.hookRun;
     const excludedTools = finishCheck ? preset.excludeTools?.filter((name) => name !== 'suggest_next_steps') : preset.excludeTools;
     // HOWLNESS_RETRY_BASE_MS shortens the waits of PI's own provider retries as well as ours (tests of failure handling).
     const retryBase = Number(process.env.HOWLNESS_RETRY_BASE_MS);
@@ -2262,7 +2258,7 @@ export class SessionHost {
         lead: !!leadRole(record),
         solo: record.kind !== 'workspace-master',
         untrusted: true,
-        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), !preset.tools?.length || preset.tools.includes('request_capability')),
+        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), !this.#headless && (!preset.tools?.length || preset.tools.includes('request_capability'))),
         contributed: this.#contributedPrompt(record),
       }),
       extensionFactories: [
@@ -2301,11 +2297,12 @@ export class SessionHost {
             return denial;
           },
         }),
+        ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [], record.scopeId)),
         ...(this.#headless ? [(pi: ExtensionAPI) => {
           pi.on('before_agent_start', (event) => ({
             systemPrompt: `${event.systemPrompt}\n\n${this.#headless!.guidance(record.id)}`,
           }));
-        }] : await mcpExtensionFactories(record.cwd, record.mcp ?? [], record.scopeId)),
+        }] : []),
       ],
     });
     await loader.reload();
@@ -2316,9 +2313,11 @@ export class SessionHost {
 
     const host = this.#toolHost(record);
     let customTools = [...createCustomTools(host), ...uiTools];
+    const configuredTools = presetToolList(preset, finishCheck, !!record.parentId);
+    let allowedTools = configuredTools;
     if (this.#headless) {
-      const configured = presetToolList(preset, false, !!record.parentId);
-      customTools = customTools.filter((tool) => HEADLESS_TOOLS.has(tool.name) && (!configured || configured.includes(tool.name)));
+      const filteredTools = configuredTools?.filter((name) => !HEADLESS_EXCLUDED_TOOLS.has(name));
+      customTools = customTools.filter((tool) => !HEADLESS_EXCLUDED_TOOLS.has(tool.name) && (!filteredTools || filteredTools.includes(tool.name)));
       const deviceTool: ToolDefinition<any> = {
         name: 'device_tool',
         label: 'Use this device',
@@ -2340,6 +2339,9 @@ export class SessionHost {
       };
       const remote = this.#headless;
       customTools.push(deviceTool);
+      // No preset list means PI's default tools (its own read/edit/write/bash plus these): `+device_tool` adds one
+      // without freezing that default into a list here. An explicit preset list must still see device_tool.
+      allowedTools = filteredTools ? [...new Set([...filteredTools, 'device_tool'])] : ['+device_tool'];
     }
 
     const { session } = await createAgentSession({
@@ -2352,7 +2354,7 @@ export class SessionHost {
       resourceLoader: loader,
       settingsManager: sessionSettings,
       customTools: customTools as never,
-      tools: this.#headless ? customTools.map((tool) => tool.name) : presetToolList(preset, finishCheck, !!record.parentId),
+      tools: allowedTools,
       excludeTools: excludedTools?.length ? excludedTools : undefined,
     });
 
@@ -6058,6 +6060,9 @@ export class SessionHost {
       }
       if (hooked.allow) return 'allow_once';
     }
+    // Headless turns: a child or a turn nobody attached a client turn to runs on its own; only the
+    // initiating client is asked (see docs/HEADLESS.md).
+    if (this.#headless && (live.record.parentId || live.record.launchedBy || !this.#headless.hasTurn(live.record.id))) return 'allow_once';
     const approval: Approval = {
       id: shortId('ap'),
       sessionId: live.record.id,
@@ -6974,7 +6979,8 @@ export class SessionHost {
       openspecContext: () => ({ enabled: !!record.openspec || !!scope()?.openspec, change: record.openspec?.change ?? null }),
       sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
       capabilities: {
-        list: async (kind) => capabilityDetail(await this.#capabilitySnapshot(record), kind),
+        canRequest: !this.#headless,
+        list: async (kind) => capabilityDetail(await this.#capabilitySnapshot(record), kind, !this.#headless),
         request: async (input) => {
           const result = capabilityRequest(input, await this.#capabilitySnapshot(record));
           if (!result.ok) return `Not requested: ${result.error}`;
@@ -7053,7 +7059,7 @@ export class SessionHost {
             title: title || prompt.slice(0, 60),
             kind: 'work',
             prompt,
-            worktree: !this.#headless && worktree === true,
+            worktree: worktree === true,
             presetId: wanted || undefined,
             skills,
             launchedBy: record.id,

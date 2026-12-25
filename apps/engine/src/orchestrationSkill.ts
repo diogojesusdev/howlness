@@ -52,7 +52,7 @@ ask for permission every time.
    delegation brief and message (see its pattern below); \`super-team-loop\` is the agent's composition recipe over the
    native executors (announce it and ask the user before spawning the team, then council-of-models → builder-verifier or
    best-of-n → specialist-reviewers, looping until the verifier approves and reviewers have no blocking findings).
-4. **Ask the user with \`ask_user\` only when it is genuinely their call:** a choice between competing designs or
+4. **Ask the user only when it is genuinely their call:** a choice between competing designs or
    approaches they should pick, a session or repo preference you do not know (e.g. where a winner is applied), or a
    clearly significant cost or impact (an N-attempt best-of-N, several models or sessions, spawning worktrees, a
    super-team loop). Put your recommended option first with the concrete cost in the context; otherwise do not
@@ -73,7 +73,7 @@ ${patterns}
 - Today's tools: \`run_approach\` for the five native patterns (builder-verifier, parallel-lanes, best-of-n,
   council-of-models, specialist-reviewers), \`task\` for sub-agents (model, \`read_only\`, \`background\`),
   \`start_session\` with a worktree when branches must stay apart, \`message_session\` for hand-offs, \`bash\` for tests
-  and evals, \`ask_user\` for every choice that is genuinely the user's. Verbatim hand-off is an instruction rule in
+  and evals, and asking the user for every choice that is genuinely theirs (with the ask tool when you have it). Verbatim hand-off is an instruction rule in
   those prompts and tool descriptions; the super-team loop is the composition recipe above, not a separate tool.
 - Worktree-backed patterns (best-of-n, parallel-lanes) only act on a clean git base: uncommitted work is never
   mixed in automatically. A Needs attention run means nothing was applied; the kept worktrees and branches are the

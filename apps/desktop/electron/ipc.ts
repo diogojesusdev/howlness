@@ -75,6 +75,7 @@ export function registerIpc(context: IpcContext): void {
   });
   handle('howlness:headless-clear-folder', (id) => shared.clearFolder(id));
   handle('howlness:headless-send', (id, text) => shared.send(id, text));
+  handle('howlness:headless-approve', (id, approvalId, decision) => shared.approve(id, approvalId, decision));
   handle('howlness:headless-stop', () => shared.stop());
 
   handle('howlness:engine-info', async () => {

@@ -59,7 +59,7 @@ export function openspecStoreNote(info: OpenSpecInfo): string {
 /** Told to a session a lead (Change Master, Workspace Master) started: it decides on its own and keeps the user's attention for what only they can settle. */
 export const DONT_ASK_THE_USER = 'You were started by another session, so work on your own. Do not ask the user to confirm, approve or choose something you can reasonably decide yourself: '
   + 'the request already says what to do, so make the sensible choice, state the assumption in your final message and go on. This includes approving your own edits or plan, '
-  + 'which tool or option to use, and whether to proceed. Use ask_user only when you are truly blocked or the choice is risky or irreversible (deleting data, pushing to a protected branch, spending money) '
+  + 'which tool or option to use, and whether to proceed. Ask only when you are truly blocked or the choice is risky or irreversible (deleting data, pushing to a protected branch, spending money) '
   + 'or depends on something only the user knows. When you do ask, ask one precise question.';
 
 /** The first word of a message the app sends a Workspace Master about a session it started or messaged. */
@@ -96,7 +96,8 @@ Messages that start with "${APP_MESSAGE_PREFIX}" come from the app, not from the
  * `workspaceMasterInstruction` to howlness's tool names. `tools` is false on a
  * backend that does not get howlness's custom tools (the Copilot CLI).
  */
-export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean; viaMcp?: boolean; jira?: boolean; archived?: boolean } = { tools: true }): string {
+export function changeMasterInstruction(info: OpenSpecInfo, change: string, options: { tools: boolean; viaMcp?: boolean; jira?: boolean; archived?: boolean; ask?: boolean } = { tools: true }): string {
+  const askLine = options.ask === false ? 'ask them in your reply' : 'use ask_user';
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const archived = options.archived === true;
   const lines = [
@@ -109,9 +110,9 @@ export function changeMasterInstruction(info: OpenSpecInfo, change: string, opti
       ? `Start every turn by calling openspec_status: it is the state right now, so trust it over your memory of earlier turns. For more detail read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/. You may run read-only git commands to check a fact, such as whether work was committed. If something may have changed, check it instead of guessing, and say what you could not check.`
       : `Read the change's files in openspec/changes/${change}/ and the main specs in openspec/specs/ to answer; you may run read-only git commands to check a fact.`,
     archived
-      ? 'Your own work is read-only: reading the change, the specs and the repository state, and answering the user. This change is archived, so nothing in it changes any more; never edit files, never commit, push or open a pull request. Never answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, use ask_user.'
+      ? 'Your own work is read-only: reading the change, the specs and the repository state, and answering the user. This change is archived, so nothing in it changes any more; never edit files, never commit, push or open a pull request. Never answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, ${askLine}.'
       : 'Your own work is read-only: reading the change, the specs and the repository state, and answering the user. You never edit files, never commit, push or open a pull request, and never do the work yourself as a fallback: anything that changes something goes to the stage session that does it, runbooks and env.json included (the Local env and K8s env stages are theirs). '
-        + 'Never answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, use ask_user.',
+        + 'Never answer a session\'s question for the user. Archive sessions only when the user asks; rename them when it keeps names honest. When you need a decision from the user yourself, ${askLine}.',
     options.jira
       ? `This session has the Jira MCP tools (mcp-atlassian): read the Jira issue behind a key the user gives, or behind one the change is named after, with jira_get_issue before you decide what needs doing, and read a linked Confluence page with confluence_get_page. Read only: write to Jira or Confluence when the user asks.`
       : '',
@@ -159,7 +160,8 @@ export function statusGuidance(change: string, tools = true): string {
  * change to that change's Change Master. In a folder without OpenSpec the preset's
  * prompt is all it needs.
  */
-export function workspaceMasterInstruction(info: OpenSpecInfo, options: { tools: boolean; viaMcp?: boolean } = { tools: true }): string {
+export function workspaceMasterInstruction(info: OpenSpecInfo, options: { tools: boolean; viaMcp?: boolean; ask?: boolean } = { tools: true }): string {
+  const askLine = options.ask === false ? 'ask them in your reply' : 'use ask_user';
   const where = info.storeId ? `the planning store "${info.storeId}"` : 'this folder';
   const lines = [
     `You are the Workspace Master of ${where} (rooted at ${info.root}), which is an OpenSpec root: the one session the user talks to about the whole workspace, every change and anything else. `
@@ -172,7 +174,7 @@ export function workspaceMasterInstruction(info: OpenSpecInfo, options: { tools:
     options.tools
       ? 'Start a turn that is about the state of the work by calling openspec_status with change "*": it is the state right now, so trust it over your memory of earlier turns. If something may have changed, check it instead of guessing, and say what you could not check.'
       : 'Read openspec/changes/ and openspec/specs/ to answer; you may run read-only git commands to check a fact.',
-    'Never edit files, commit, push, open pull requests or answer a session\'s question for the user. When you need a decision from the user yourself, use ask_user.',
+    `Never edit files, commit, push, open pull requests or answer a session's question for the user. When you need a decision from the user yourself, ${askLine}.`,
     'A change stops after its Propose step unless the user plainly asks for the code ("implement it", "do it end to end"): when you hand a change to its Change Master, never ask it to implement or apply unless the user did, and when they did, quote their words so the Change Master knows Apply was asked for.',
     options.tools ? WORKSPACE_MASTER_TOOLS : '',
     options.tools && options.viaMcp ? MCP_TOOL_NOTE : '',

@@ -6,7 +6,7 @@ import { startEngine } from './helpers/engine.js';
 
 const lease = () => randomBytes(32).toString('hex');
 interface TurnStatus {
-  events: Array<{ type: string; text?: string; reason?: string; sessionId?: string }>;
+  events: Array<{ type: string; text?: string; reason?: string; sessionId?: string; approval?: { id: string; toolName: string; title: string } }>;
   calls: Array<{ id: string; name: string }>;
 }
 
@@ -110,5 +110,74 @@ it('keeps the headless transcript on the server and device calls with their init
     }
   } finally {
     if (!stopped) await engine.stop();
+  }
+}, 90_000);
+
+
+it('gives headless turns normal presets and approvals, and auto-allows child sessions', async () => {
+  const engine = await startEngine(await freePort(), { headless: true });
+  try {
+    const { bootId } = await engine.api<{ bootId: string }>('GET', '/v1/status');
+    const { session } = await engine.api<{ session: SessionSummary }>('POST', '/v1/sessions', { title: 'Tools test' });
+    const chat = () => engine.api<ChatPayload>('GET', '/v1/sessions/' + session.id + '/chat');
+    const start = (id: string, text: string, profile = 'desktop') => engine.api('POST', '/v1/sessions/' + session.id + '/turns', { id, bootId, profile, text });
+
+    // A foreground shell call waits for the connected client's approval.
+    const turnId = lease();
+    await start(turnId, '[call bash {"command":"echo approved-on-server"}]');
+    const approval = await engine.waitFor(async () => (await chat()).approvals.find((item) => !item.decision) ?? null);
+    expect(approval.toolName).toBe('bash');
+    await expect(engine.api('POST', '/v1/sessions/' + session.id + '/approval', { approvalId: approval.id, decision: 'maybe' })).rejects.toThrow(/400/);
+    await engine.api('POST', '/v1/sessions/' + session.id + '/approval', { approvalId: approval.id, decision: 'allow_once' });
+    const ran = await engine.waitFor(async () => {
+      const data = await chat();
+      const tool = data.items.find((item) => item.kind === 'tool' && item.name === 'bash' && item.ok === true);
+      return tool && data.approvals.every((item) => item.decision) ? data : null;
+    });
+    expect(ran.items.find((item) => item.kind === 'tool' && item.name === 'bash')?.resultText).toContain('approved-on-server');
+    await engine.waitFor(async () => (await chat()).items.find((item) => item.kind === 'assistant' && item.text?.includes('tool call finished')));
+    const done = async (id: string) => engine.waitFor(async () => {
+      const current = await engine.api<TurnStatus>('POST', '/v1/turn', { id });
+      return current.events.some((event) => event.type === 'done') ? current : null;
+    });
+    await done(turnId);
+
+    // The tools headless turns cannot draw cards for are not offered: the model asks in prose.
+    const excluded = lease();
+    await start(excluded, '[call ask_user {"question":"Should I continue?"}]');
+    const asked = await engine.waitFor(async () => {
+      const data = await chat();
+      const tool = data.items.find((item) => item.kind === 'tool' && item.name === 'ask_user');
+      return tool && tool.resultText !== undefined ? data : null;
+    });
+    expect(asked.questions).toEqual([]);
+    expect(asked.items.find((item) => item.kind === 'tool' && item.name === 'ask_user')?.ok).toBe(false);
+    await done(excluded);
+
+    // A child spawned by task has the server tools (web included) and keeps running without a client: its approval-needing call runs.
+    const childTurn = lease();
+    const childPrompt = '[call web_fetch {"url":"http://127.0.0.1:9/x"}] [call web_search {}] [call bash {"command":"echo child-auto-allowed"}] Check the tools.';
+    await start(childTurn, `[call task ${JSON.stringify({ task: childPrompt, name: 'Tool check' })}]`);
+    const delegated = await engine.waitFor(async () => {
+      const current = await engine.api<TurnStatus>('POST', '/v1/turn', { id: childTurn });
+      return current.events.find((event) => event.type === 'delegated') ?? null;
+    });
+    const childId = delegated.sessionId!;
+    const childChat = () => engine.api<ChatPayload>('GET', '/v1/sessions/' + childId + '/chat');
+    const child = await engine.waitFor(async () => {
+      const data = await childChat();
+      const tools = data.items.filter((item) => item.kind === 'tool');
+      const names = tools.map((item) => item.name);
+      const bash = tools.find((item) => item.name === 'bash');
+      return names.includes('web_fetch') && names.includes('web_search') && names.includes('bash')
+        && bash?.resultText !== undefined && tools.every((item) => item.resultText !== undefined)
+        && data.approvals.length === 0 ? data : null;
+    }, 30_000);
+    const childTools = child.items.filter((item) => item.kind === 'tool');
+    expect(childTools.find((item) => item.name === 'web_fetch')?.resultText).toMatch(/not a public website|Error/);
+    expect(childTools.find((item) => item.name === 'web_search')?.resultText).toMatch(/Validation failed|needs a query/);
+    expect(childTools.find((item) => item.name === 'bash')?.resultText).toContain('child-auto-allowed');
+  } finally {
+    await engine.stop();
   }
 }, 90_000);

@@ -17,6 +17,12 @@ const AUTOPILOT = 'Session mode: AUTOPILOT. The user wants this goal finished wi
   + 'substantial work. When you do ask, ask once, with everything you need. Do not end a turn with a status update while work remains; '
   + 'end it when the goal is done (or genuinely blocked), with a short summary of what you did and what you assumed.';
 
+// Headless sessions have no ask_user tool: the same instruction, asked in the reply instead.
+const AUTOPILOT_NO_ASK = AUTOPILOT.replace(
+  'Call ask_user only when you truly cannot proceed without the user: a missing secret or access you cannot obtain, a choice that is destructive or irreversible, or an ambiguity where a wrong guess would waste substantial work. When you do ask, ask once, with everything you need.',
+  'Ask the user in your reply only when you truly cannot proceed without them: a missing secret or access you cannot obtain, a choice that is destructive or irreversible, or an ambiguity where a wrong guess would waste substantial work. Ask once, with everything you need.',
+);
+
 const NORMAL = 'Session mode: NORMAL. Be adversarial and careful. Before acting, think hard about each decision: what could be wrong, what '
   + 'the user may not have considered, which alternatives exist and why you reject them. Challenge the request itself when you see a flaw, '
   + 'a hidden cost or a simpler approach, and say so plainly. Never guess: whenever anything is unclear, ambiguous, missing or not fully '
@@ -49,7 +55,7 @@ export function unattendedSession(session: ModeSubject): boolean {
  * stop to ask (unattended, or its agent has no ask_user tool): normal then adds nothing, as before.
  */
 export function modeGuidance(mode: SessionMode, announced: SessionMode | undefined, asks = true): string {
-  if (mode === 'autopilot') return AUTOPILOT;
+  if (mode === 'autopilot') return asks ? AUTOPILOT : AUTOPILOT_NO_ASK;
   if (asks) return announced && announced !== 'normal' ? `Earlier mode instructions no longer apply. ${NORMAL}` : NORMAL;
   // Back to normal after another mode: the model still has that mode's text in its context.
   return announced && announced !== 'normal' ? NORMAL_RESET : '';

@@ -1,4 +1,4 @@
-import type { SessionSummary } from '@howlness/protocol';
+import type { ApprovalDecision, SessionSummary } from '@howlness/protocol';
 import { desktop } from './boot';
 
 const KEY = 'howlness-headless-url';
@@ -42,6 +42,13 @@ class SharedConnection {
     } finally {
       this.connecting = false;
     }
+  }
+
+  /** Answers a tool approval waiting on the shared server for this client. */
+  async approve(sessionId: string, approvalId: string, decision: ApprovalDecision): Promise<void> {
+    const bridge = desktop()?.headless;
+    if (!bridge) throw new Error('Open the Howlness desktop app to answer a shared approval.');
+    await bridge.approve(sessionId, approvalId, decision);
   }
 
   /** Reloads the session list, connecting again with the saved address when not connected yet. */

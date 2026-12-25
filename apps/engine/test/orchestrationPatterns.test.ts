@@ -23,7 +23,7 @@ describe('orchestration-patterns built-in skill', () => {
     expect(content).toContain(COORDINATION_TAX);
     expect(content).toContain('```howl-approach');
     expect(content).toContain('pattern: builder-verifier');
-    expect(content).toContain('ask_user');
+    expect(content).toMatch(/Ask the user only when it is genuinely their call/i);
     expect(content).toMatch(/on your own judgement/i);
     expect(content).toMatch(/need no approval step/i);
     expect(content).toMatch(/only when it is genuinely their call/i);

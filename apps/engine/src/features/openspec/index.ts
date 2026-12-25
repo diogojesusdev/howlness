@@ -81,6 +81,8 @@ export function registerOpenSpec(
     openPrs?: (host: string, repo: string) => Promise<PullRequest[]>;
     /** Every scope's agent memory, read by the `/openspec/memory` alias routes (5.1). */
     memory: ScopeMemory;
+    /** Headless sessions have no ask_user tool: prompts ask in the reply instead. */
+    headless?: boolean;
     /** The one environment store of the engine: shared with the workspace runs, which use the same code. */
     envs?: LocalEnvs;
   },
@@ -117,6 +119,7 @@ export function registerOpenSpec(
     settings: deps.settings,
     repos,
     removedCosts,
+    headless: deps.headless,
   });
   /** The questions, decisions and corrections of a change. */
   const changeLog = async (scope: Scope, root: string, change: unknown): Promise<ChangeLog> => {
@@ -207,9 +210,9 @@ export function registerOpenSpec(
       // Only tell it about Jira when this session asks for the server and the entry is on.
       const jira = (record.mcp ?? []).includes(JIRA_SERVER_NAME) && jiraConfigured();
       const archived = findChange(info.root, record.openspec!.change)?.archived === true;
-      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira, archived });
+      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira, archived, ask: !deps.headless });
     }
-    if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp });
+    if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp, ask: !deps.headless });
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
     return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);

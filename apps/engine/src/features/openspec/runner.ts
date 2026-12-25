@@ -86,6 +86,8 @@ export interface RunnerDeps {
   presetSkills?: (presetId: string, cwd: string, scopeId: string) => string[];
   /** Sets an existing session's picked skills when it has none yet (default: none). */
   configure?: (sessionId: string, patch: { skills: string[] }) => Promise<SessionSummary | void> | SessionSummary | void;
+  /** Headless sessions have no ask_user tool: stage prompts ask in the reply instead. */
+  headless?: boolean;
   /** The branch a folder is on (default: git). */
   branch?: (cwd: string) => Promise<string | null>;
   /** A per-change folder for files that stay out of the repos: `{env folder}` (default: `<dataDir>/openspec/env/<scope>/<change>`). */
@@ -330,7 +332,7 @@ export class StageRunner {
     const state = stage.check ? (readings ?? await this.codeReadings(scope, root, files).catch(() => [])).map(toCodeState) : [];
     const stateNote = codeStateNote(stage.name, state);
     const withState = (text: string) => (stateNote ? `${text}\n\n${stateNote}` : text);
-    const fullPrompt = withState(composeStagePrompt(stage, { template, skill: resolved.skill, vars, picked }));
+    const fullPrompt = withState(composeStagePrompt(stage, { template, skill: resolved.skill, vars, picked, asks: !this.#deps.headless }));
     const prompt = followUp && input.followUp !== false ? withState(composeFollowUpPrompt(stage, { skill: resolved.skill, vars, followUp, picked })) : fullPrompt;
     const settings = this.#deps.settings.get();
     const backend = settings.backend ?? 'openrouter';
