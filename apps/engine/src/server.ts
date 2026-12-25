@@ -42,14 +42,15 @@ export class ApiServer {
   #routes: Route[] = [];
   #server: http.Server;
   #wss: WebSocketServer;
-  #token: string;
+  #token: string | null;
   #allowedOrigins: Set<string>;
   /** Other WebSocket endpoints by path prefix (`/terminals/` → the rest of the path), all behind the app token. */
   #sockets = new Map<string, (rest: string, ws: WebSocket) => void>();
   hub: EventHub;
   port = 0;
 
-  constructor(token: string, hub: EventHub, allowedOrigins: string[] = []) {
+  constructor(token: string | null, hub: EventHub, allowedOrigins: string[] = [],
+    options: { events?: boolean } = {}) {
     this.#token = token;
     this.hub = hub;
     this.#allowedOrigins = new Set(allowedOrigins);
@@ -58,7 +59,7 @@ export class ApiServer {
     this.#server.on('upgrade', (req, socket, head) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
       const extra = [...this.#sockets].find(([prefix]) => url.pathname.startsWith(prefix) && url.pathname.length > prefix.length);
-      if ((url.pathname !== '/events' && !extra) || !this.#authorized(req, url)) {
+      if (((url.pathname !== '/events' || options.events === false) && !extra) || !this.#authorized(req, url)) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
@@ -114,10 +115,10 @@ export class ApiServer {
     return this;
   }
 
-  async listen(port = 0): Promise<number> {
+  async listen(port = 0, host = '127.0.0.1'): Promise<number> {
     await new Promise<void>((resolve, reject) => {
       this.#server.once('error', reject);
-      this.#server.listen(port, '127.0.0.1', () => resolve());
+      this.#server.listen(port, host, () => resolve());
     });
     const address = this.#server.address();
     this.port = typeof address === 'object' && address ? address.port : port;
@@ -133,13 +134,17 @@ export class ApiServer {
     const header = String(req.headers.authorization ?? '');
     const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
     const query = url.searchParams.get('token') ?? '';
-    return bearer === this.#token || query === this.#token;
+    return this.#token === null || bearer === this.#token || query === this.#token;
   }
 
   async #handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const origin = String(req.headers.origin ?? '');
     const isAllowedOrigin = this.#allowedOrigins.has(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    if (this.#token === null && origin) {
+      this.#send(res, 403, { error: 'Browser origins are not accepted by this server.' });
+      return;
+    }
     if (origin && isAllowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
@@ -155,7 +160,13 @@ export class ApiServer {
     let match: { route: Route; params: Record<string, string> } | null = null;
     for (const route of this.#routes) {
       if (route.method !== method) continue;
-      const params = matchParts(route.parts, parts);
+      let params: Record<string, string> | null;
+      try {
+        params = matchParts(route.parts, parts);
+      } catch {
+        this.#send(res, 400, { error: "invalid URL path" });
+        return;
+      }
       if (params) {
         match = { route, params };
         break;

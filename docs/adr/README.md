@@ -29,6 +29,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | ADR | Title | Status | Date |
 |---|---|---|---|
 | [0004](0004-electron-shell-and-page-boundary.md) | Electron shell, single window, engine on Electron's Node, page behind `window.howlness` | Accepted | 2026-12-09 |
+| [0043](0043-shared-headless-engine.md) | Opt-in headless engine with shared sessions and device-local tools | Accepted | 2026-12-25 |
 
 ### Engine, providers & sessions
 

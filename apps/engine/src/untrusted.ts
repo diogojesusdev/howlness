@@ -62,7 +62,7 @@ export const UNTRUSTED_RESULT_TOOLS: ReadonlySet<string> = new Set([
   'bash', 'powershell', 'read', 'grep', 'find', 'ls', 'web_search', 'web_fetch',
   'read_session', 'read_session_artifacts', 'wait_for_session', 'list_sessions', 'memory_list',
   'user_memory_list', 'glossary_list',
-  'read_artifacts',
+  'read_artifacts', 'device_tool',
 ]);
 
 export function resultIsUntrusted(toolName: string): boolean {

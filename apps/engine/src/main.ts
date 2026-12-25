@@ -1,4 +1,5 @@
 import './runtime.js';
+import { HEADLESS, HeadlessTurns } from './headless.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -71,6 +72,8 @@ function releaseFailure(error: unknown): HttpError {
 }
 
 async function main(): Promise<void> {
+  if (HEADLESS && COPILOT_ONLY) throw new Error('Headless mode requires the full Howlness edition.');
+  if (HEADLESS && !process.env.HOWLNESS_DATA_DIR?.trim()) throw new Error('Set HOWLNESS_DATA_DIR to a dedicated headless data directory.');
   const t0 = performance.now();
   // The shell's hidden-browser address and token: taken out of the environment before any child process can inherit them.
   configureWebBridge();
@@ -97,6 +100,7 @@ async function main(): Promise<void> {
   stage('dirs');
 
   const hub = new EventHub();
+  const headless = HEADLESS ? new HeadlessTurns(hub) : undefined;
   const settings = new SettingsStore();
   useVsCodePath(() => settings.get().vscodePath);
   const jiraRefs = new JiraRefs({ base: () => settings.get().jiraBaseUrl ?? process.env.JIRA_URL, token: () => process.env.JIRA_PERSONAL_TOKEN });
@@ -154,7 +158,8 @@ async function main(): Promise<void> {
     copilot,
     attachments,
     secrets,
-    ui,
+    ui: HEADLESS ? undefined : ui,
+    headless,
   });
   sessionsRef = sessions;
   // The account's monthly Copilot quota: read in the background (see copilot/quota.ts), pushed when it changes, and
@@ -1265,15 +1270,18 @@ async function main(): Promise<void> {
   });
 
   // Agentic hooks: the user's ~/.howlness/customize/agentic-hooks, run at the triggers sessions fire.
-  const hooks = registerHooks(server, { hub, sessions, scopes, memory });
+  const hooks = HEADLESS ? undefined : registerHooks(server, { hub, sessions, scopes, memory });
 
-  const port = await server.listen(Number(process.env.HOWLNESS_PORT ?? 8787));
-  engineUrl = `http://127.0.0.1:${port}`;
+  const listener = headless ? headless.server(hub, sessions, scopes, attachments) : server;
+  const port = await listener.listen(Number(process.env.HOWLNESS_PORT ?? 8787),
+    HEADLESS ? process.env.HOWLNESS_HEADLESS_BIND : undefined);
+  if (!HEADLESS) engineUrl = `http://127.0.0.1:${port}`;
   stage('listen');
   // Repos whose clone is missing (a failed or interrupted one, a restored backup) are cloned again, two at a time.
-  void scopes.prepareAll();
+  if (!HEADLESS) void scopes.prepareAll();
   // The desktop shell reads this line to learn the port before it shows the window.
-  console.log(`HOWLNESS_READY ${JSON.stringify({ port, token, dataDir: paths.root(), version: VERSION, node: process.version })}`);
+  if (HEADLESS) console.log(`HOWLNESS_HEADLESS_READY ${JSON.stringify({ port, version: VERSION })}`);
+  else console.log(`HOWLNESS_READY ${JSON.stringify({ port, token, dataDir: paths.root(), version: VERSION, node: process.version })}`);
   // Load the PI runtime after the shell can already reach us: a session or a
   // model request that needs it awaits `whenReady()` instead of a slow boot.
   // The delay lets the UI's first state/chat requests through before the SDK's
@@ -1298,19 +1306,19 @@ async function main(): Promise<void> {
 
   // A Copilot-backed install needs its CLI status before the Settings screen can
   // say whether it is ready; probe after the engine is reachable, never before.
-  if (settings.get().backend === 'copilot') {
+  if (!HEADLESS && settings.get().backend === 'copilot') {
     setTimeout(() => void copilot.status().catch((error) => console.error('[copilot] probe failed', error)), 500).unref?.();
   }
 
   const shutdown = async () => {
     // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
     reviews.close();
-    hooks.close();
+    hooks?.close();
     terminals.dispose();
     await sessions.dispose();
     await copilot.dispose();
     await models.close();
-    await server.close();
+    await listener.close();
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown());

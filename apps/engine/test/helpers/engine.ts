@@ -18,6 +18,7 @@ export interface Harness {
 }
 
 export interface HarnessOptions {
+  headless?: boolean;
   /** Reuse a stopped engine's folders to test what a restart sees. */
   dataDir?: string;
   workspace?: string;
@@ -42,6 +43,7 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
   const engineArgs = entry
     ? [entry]
     : [path.join(repoRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'), path.join(repoRoot, 'apps', 'engine', 'src', 'main.ts')];
+  if (options.headless) engineArgs.push('--headless');
   const env = { ...process.env };
   delete env.HOWLNESS_SHIPPED_HOOKS;
   const child = spawn(process.execPath, engineArgs, {
@@ -107,7 +109,7 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
       throw new Error(`engine exited before it was ready (code ${exit.code}):\n${stderrLines.join('')}`);
     }
     try {
-      const response = await fetch(`${base}/api/health`, { headers: { authorization: `Bearer ${TOKEN}` } });
+      const response = await fetch(base + (options.headless ? '/v1/status' : '/api/health'), { headers: { authorization: `Bearer ${TOKEN}` } });
       if (response.ok) {
         ready = true;
         break;

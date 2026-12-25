@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import type { HeadlessTurns } from './headless.js';
+import type { ExtensionAPI, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import path from 'node:path';
 import type {
   Approval,
@@ -731,6 +733,7 @@ export function pinPiPackageDir(sdk: Pick<PiSdk, 'getPackageDir'>, env: NodeJS.P
 }
 
 export interface SessionHostOptions {
+  headless?: HeadlessTurns;
   hub: EventHub;
   timeline: TimelineStore;
   scopes: ScopeStore;
@@ -764,7 +767,15 @@ function artifactLine(item: RepoArtifact): string {
   return `${item.id} · ${item.title}${item.summary ? ` — ${oneLine(item.summary, 160)}` : ''} · ${item.kind} · ${owner}${editor} · updated ${item.updatedAt}`;
 }
 
+const HEADLESS_TOOLS = new Set([
+  'set_goal', 'todo_write', 'todo_tick', 'rename_session', 'link_sessions',
+  'task', 'report_outcome', 'start_session', 'list_sessions', 'read_session', 'message_session', 'stop_session',
+  'memory_save', 'memory_update', 'memory_delete', 'memory_list',
+  'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
+]);
+
 export class SessionHost {
+  #headless?: HeadlessTurns;
   #hub: EventHub;
   #timeline: TimelineStore;
   #scopes: ScopeStore;
@@ -826,6 +837,7 @@ export class SessionHost {
 
   constructor(options: SessionHostOptions) {
     this.#hub = options.hub;
+    this.#headless = options.headless;
     this.#timeline = options.timeline;
     this.#scopes = options.scopes;
     this.#settings = options.settings;
@@ -1871,6 +1883,7 @@ export class SessionHost {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw fail('That session id is not a UUID.', 400);
     if (this.#records.has(id)) throw fail('A session with that id already exists.', 409);
     const backend: BackendId = input.backend ?? this.#settings.get().backend ?? 'openrouter';
+    if (this.#headless && backend === 'copilot') throw fail('Copilot CLI is available in desktop mode only.', 409);
     if (isPiBackend(backend) && COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
     if (backend === 'copilot') {
       if (!(await this.#copilot.ready())) {
@@ -2188,6 +2201,7 @@ export class SessionHost {
    * identity, queue, answers to "Always allow" and what it has read from outside.
    */
   async #open(record: SessionRecord, preset: Preset, model: unknown, into?: LiveSession): Promise<LiveSession> {
+    if (this.#headless && record.backend === 'copilot') throw fail('Copilot CLI is available in desktop mode only.', 409);
     if (record.backend === 'copilot') return this.#openCopilot(record, preset, model as ModelInfo | null);
     // A session written by the full install cannot be reopened here: say why instead of failing to load PI.
     if (COPILOT_ONLY) throw fail(PI_UNAVAILABLE, 409);
@@ -2203,17 +2217,17 @@ export class SessionHost {
     if (!into) for (const source of record.taintedBy ?? []) markTainted(taint, source);
     const liveRef: { current: LiveSession | null } = { current: null };
     const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
-    const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
+    const notesAllowed = !this.#headless && (!preset.tools?.length || preset.tools.includes('read_my_notes'));
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
     // A lead (Workspace Master, Change Master) has no emoji at all, so it neither gets the tool nor the guidance.
     const emojiAllowed = !leadRole(record) && (!preset.tools?.length || preset.tools.includes('set_session_emoji'));
     // Any session may name itself, so the guidance follows the tool rather than the preset's job.
     const renameAllowed = !record.openspec?.stage && (!preset.tools?.length || preset.tools.includes('rename_session'));
-    const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
+    const artifactsAllowed = !this.#headless && (!preset.tools?.length || preset.tools.includes('publish_artifact'));
     // Guidance that names a tool is only given when the preset has the tool.
-    const askAllowed = !preset.tools?.length || preset.tools.includes('ask_user');
+    const askAllowed = !this.#headless && (!preset.tools?.length || preset.tools.includes('ask_user'));
     const planAllowed = canPlanWith(preset);
-    const finishCheck = !record.hookRun;
+    const finishCheck = !this.#headless && !record.hookRun;
     const excludedTools = finishCheck ? preset.excludeTools?.filter((name) => name !== 'suggest_next_steps') : preset.excludeTools;
     // HOWLNESS_RETRY_BASE_MS shortens the waits of PI's own provider retries as well as ours (tests of failure handling).
     const retryBase = Number(process.env.HOWLNESS_RETRY_BASE_MS);
@@ -2254,8 +2268,12 @@ export class SessionHost {
         permissionExtension({
           runId: () => liveRef.current?.runId ?? '',
           policy: permissionPolicy(),
-          classify: (toolName, input) => classify(toolName, input, permissionPolicy(), sessionAllowed),
-          taintReason: (toolName, input) => taintReason(toolName, input, taint, this.#taintContext(record)),
+          classify: (toolName, input) => this.#headless && toolName === 'device_tool'
+            ? 'allow' // The initiating client enforces its own tool authority and approvals.
+            : classify(toolName, input, permissionPolicy(), sessionAllowed),
+          taintReason: (toolName, input) => this.#headless && toolName === 'device_tool'
+            ? null
+            : taintReason(toolName, input, taint, this.#taintContext(record)),
           onApproved: (toolName, input) => noteHosts(taint, toolName, input),
           onUntrusted: (source) => {
             markTainted(taint, source);
@@ -2282,7 +2300,11 @@ export class SessionHost {
             return denial;
           },
         }),
-        ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [], record.scopeId)),
+        ...(this.#headless ? [(pi: ExtensionAPI) => {
+          pi.on('before_agent_start', (event) => ({
+            systemPrompt: `${event.systemPrompt}\n\n${this.#headless!.guidance(record.id)}`,
+          }));
+        }] : await mcpExtensionFactories(record.cwd, record.mcp ?? [], record.scopeId)),
       ],
     });
     await loader.reload();
@@ -2292,7 +2314,32 @@ export class SessionHost {
       : SessionManager.create(record.cwd, paths.piSessions());
 
     const host = this.#toolHost(record);
-    const customTools = [...createCustomTools(host), ...uiTools];
+    let customTools = [...createCustomTools(host), ...uiTools];
+    if (this.#headless) {
+      const configured = presetToolList(preset, false, !!record.parentId);
+      customTools = customTools.filter((tool) => HEADLESS_TOOLS.has(tool.name) && (!configured || configured.includes(tool.name)));
+      const deviceTool: ToolDefinition<any> = {
+        name: 'device_tool',
+        label: 'Use this device',
+        description: 'Call a device tool offered by the client that started this turn. Use the exact name and arguments from its catalog.',
+        parameters: {
+          type: 'object',
+          properties: { name: { type: 'string' }, args: { type: 'object', additionalProperties: true } },
+          required: ['name', 'args'],
+        },
+        executionMode: 'sequential',
+        async execute(_id, { name, args }, signal) {
+          const result = await remote.execute(record.id, name, args, signal);
+          return {
+            content: [{ type: 'text', text: result.text }, ...(result.image ? [{ type: 'image' as const, ...result.image }] : [])],
+            details: {},
+            isError: !result.ok,
+          };
+        },
+      };
+      const remote = this.#headless;
+      customTools.push(deviceTool);
+    }
 
     const { session } = await createAgentSession({
       cwd: record.cwd,
@@ -2304,7 +2351,7 @@ export class SessionHost {
       resourceLoader: loader,
       settingsManager: sessionSettings,
       customTools: customTools as never,
-      tools: presetToolList(preset, finishCheck, !!record.parentId),
+      tools: this.#headless ? customTools.map((tool) => tool.name) : presetToolList(preset, finishCheck, !!record.parentId),
       excludeTools: excludedTools?.length ? excludedTools : undefined,
     });
 
@@ -2509,6 +2556,7 @@ export class SessionHost {
       retry?: boolean;
       /** The page's own id for this prompt: echoed on the queued item or the timeline item that replaces its optimistic row. */
       clientId?: string;
+      canStart?: () => boolean;
     } = {},
   ): Promise<{ queued: boolean; item?: QueuedMessage }> {
     const record = this.#records.get(sessionId);
@@ -2518,6 +2566,7 @@ export class SessionHost {
     }
     ({ text, attachments } = this.numberAttachments(sessionId, attachments, text));
     const live = await this.#ensureLive(record);
+    if (options.canStart && !options.canStart()) throw fail('This turn was cancelled before it could start.', 409);
     if (!options.from && !options.sender) {
       this.#remember(record);
       // The user is involved again: leads get a fresh allowance of recoveries.
@@ -2525,6 +2574,7 @@ export class SessionHost {
     }
     const mode = options.mode ?? (options.steer ? 'steer' : 'queue');
     if (live.running || live.starting) {
+      if (options.canStart) throw fail('This session already has an active turn.', 409);
       if (mode === 'steer' && live.running) {
         if (live.copilot) {
           throw fail('The Copilot CLI backend cannot take steering text mid-turn. It can be queued instead.', 409);
@@ -2681,6 +2731,7 @@ export class SessionHost {
     if (!scope) throw fail('The workspace of this session is gone.', 409);
     const backend = askedBackend;
     if (!backend) throw fail('Pick a backend: openrouter (PI), deepseek (PI) or copilot.', 400);
+    if (this.#headless && backend === 'copilot') throw fail('Copilot CLI is available in desktop mode only.', 409);
     if (backend === 'copilot') {
       if (!(await this.#copilot.ready())) {
         throw fail(this.#copilot.cachedStatus()?.error ?? 'GitHub Copilot CLI is not ready. Install and sign in to it, then check Settings.', 409);
@@ -4655,7 +4706,7 @@ export class SessionHost {
     // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
     // the tool.
     const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
-    const asks = !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
+    const asks = !this.#headless && !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
     const guidance = modeGuidance(mode, record.modeAnnounced, asks);
     if (guidance) parts.push(guidance);
     if (record.modeAnnounced !== mode) {
@@ -7001,7 +7052,7 @@ export class SessionHost {
             title: title || prompt.slice(0, 60),
             kind: 'work',
             prompt,
-            worktree: worktree === true,
+            worktree: !this.#headless && worktree === true,
             presetId: wanted || undefined,
             skills,
             launchedBy: record.id,
