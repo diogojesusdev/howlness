@@ -94,7 +94,8 @@ def build_image(git, revision, root):
         # Only tracked files at the fetched commit go into the Docker context.
         archive = Path(build) / "source.tar"
         run(*git, "archive", "--format=tar", "--output", str(archive), revision)
-        run("tar", "-xf", str(archive), "-C", build)
+        # Preserve Git modes so Docker's unprivileged user can read the archived source.
+        run("tar", "--same-permissions", "-xf", str(archive), "-C", build)
         archive.unlink()
         if not (Path(build) / "Dockerfile.headless").is_file():
             raise RuntimeError("The remote branch does not contain Dockerfile.headless yet.")
