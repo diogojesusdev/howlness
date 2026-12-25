@@ -34,7 +34,7 @@ async function syncSession(id: string) {
   if (!bridge || syncing || sharedConnection.running) return;
   syncing = true;
   try {
-    await sharedConnection.refresh();
+    if (!sharedConnection.ready) await sharedConnection.refresh();
     if (!sharedConnection.ready) return;
     await sharedStore.loadState();
     if (sharedView.activeId !== id) return;
@@ -92,7 +92,8 @@ $effect(() => {
 // A running turn is refreshed faster so replies, tool calls and approvals appear as they happen.
 $effect(() => {
   if (!activeId || !bridge || !sharedConnection.running) return;
-  const run = () => { if (!document.hidden) void sharedStore.refreshChat().catch(() => undefined); };
+  // The state too: it carries the session's working / needs-you mark the composer and header read.
+  const run = () => { if (!document.hidden) void sharedStore.loadState().then(() => sharedStore.refreshChat()).catch(() => undefined); };
   const timer = setInterval(run, 800);
   return () => clearInterval(timer);
 });

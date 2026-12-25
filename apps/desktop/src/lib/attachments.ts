@@ -1,5 +1,5 @@
 import type { AttachmentRef } from '@howlness/protocol';
-import { api } from './api';
+import { api, type ApiClient } from './api';
 
 export const MAX_ATTACHMENTS = 10;
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -38,7 +38,7 @@ export interface AttachmentUpload {
 export async function uploadAttachments(
   files: FileList | File[] | null,
   current: AttachmentRef[],
-  options: { sessionId?: string | null; /** Called once per dropped file, in order: the attachment, or null when it was rejected or failed. */ onEach?: (index: number, attachment: AttachmentRef | null) => void } = {},
+  options: { sessionId?: string | null; /** Called once per dropped file, in order: the attachment, or null when it was rejected or failed. */ onEach?: (index: number, attachment: AttachmentRef | null) => void; /** Where the files go; the local engine unless given. */ api?: ApiClient } = {},
 ): Promise<AttachmentUpload> {
   const result: AttachmentUpload = { attachments: [...current], rejected: [] };
   if (!files) return result;
@@ -56,7 +56,7 @@ export async function uploadAttachments(
       continue;
     }
     try {
-      const attachment = await api.upload(file, options.sessionId);
+      const attachment = await (options.api ?? api).upload(file, options.sessionId);
       result.attachments.push(attachment);
       options.onEach?.(index, attachment);
     } catch (error) {

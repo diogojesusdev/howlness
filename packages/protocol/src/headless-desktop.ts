@@ -1,4 +1,13 @@
-import type { Approval, ApprovalDecision, ChatPayload, SessionSummary } from './index.js';
+import type { Approval, ApprovalDecision, AttachmentRef, ChatPayload, SessionSummary } from './index.js';
+
+/** What a shared turn carries besides its text. */
+export interface HeadlessSendOptions {
+  /** Files already uploaded to the shared server with `upload`. */
+  attachments?: AttachmentRef[];
+  quotes?: string[];
+  /** The page's own id for the prompt, so the stored row replaces the one drawn ahead of it. */
+  clientId?: string;
+}
 
 export interface DesktopHeadlessProgress {
   sessionId: string;
@@ -21,7 +30,11 @@ export interface DesktopHeadlessBridge {
   folder(sessionId: string): Promise<string | null>;
   pickFolder(sessionId: string): Promise<string | null>;
   clearFolder(sessionId: string): Promise<void>;
-  send(sessionId: string, text: string): Promise<void>;
+  send(sessionId: string, text: string, options?: HeadlessSendOptions): Promise<void>;
+  /** Stores a file on the shared server; with a session id it is numbered in that session. */
+  upload(name: string, mime: string, bytes: Uint8Array, sessionId?: string | null): Promise<AttachmentRef>;
+  /** A stored file as a `data:` URL, so the page can show it without the server's address. */
+  attachment(id: string): Promise<string>;
   /** Answers a tool approval the shared server is waiting on (ApprovalCard's choices). */
   approve(sessionId: string, approvalId: string, decision: ApprovalDecision): Promise<void>;
   stop(): Promise<void>;

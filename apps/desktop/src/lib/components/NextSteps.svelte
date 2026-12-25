@@ -117,7 +117,7 @@ async function perform(step: NextStepItem, effect: NextEffect) {
       if (!store.session(effect.sessionId)) throw new Error('That session no longer exists.');
       {
         const since = store.navEpoch;
-        await api.post(`/api/sessions/${effect.sessionId}/message`, { text: effect.text, attachments: [], quotes: [] });
+        await store.api.post(`/api/sessions/${effect.sessionId}/message`, { text: effect.text, attachments: [], quotes: [] });
         store.toast('info', 'Message sent');
         await store.selectSession(effect.sessionId, since);
       }

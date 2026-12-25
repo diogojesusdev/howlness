@@ -239,6 +239,21 @@ it('serves the chat-scoped engine API for the shared conversation UI', async () 
     });
     expect(chat.items.some((item) => item.kind === 'user')).toBe(true);
     await engine.api('POST', `${base}/sessions/${session.id}/abort`, {});
+    await engine.waitFor(async () => {
+      const found = (await engine.api<{ sessions: SessionSummary[] }>('GET', base + '/state')).sessions.find((item) => item.id === session.id);
+      return found?.state === 'idle' ? found : null;
+    });
+
+    // A message sent through the chat API has someone watching: its shell call asks instead of running.
+    await engine.api('POST', `${base}/sessions/${session.id}/config`, { mode: 'normal' });
+    await engine.api('POST', `${base}/sessions/${session.id}/message`, { text: '[call bash {"command":"echo driven"}]' });
+    const waiting = await engine.waitFor(async () =>
+      (await engine.api<ChatPayload>('GET', `${base}/sessions/${session.id}/chat`)).approvals.find((item) => !item.decision) ?? null);
+    expect(waiting.toolName).toBe('bash');
+    await engine.api('POST', `${base}/sessions/${session.id}/approval`, { approvalId: waiting.id, decision: 'deny' });
+
+    // An encoded path that climbs out of the mirrored routes must not exist.
+    await expect(engine.api('GET', base + '/settings')).rejects.toThrow(/404/);
   } finally {
     await engine.stop();
   }

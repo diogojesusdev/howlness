@@ -21,6 +21,7 @@ class SharedConnection {
   running = $state(false);
   error = $state('');
   sessions = $state<SessionSummary[]>([]);
+  #listing = false;
 
   /** Connects (or reconnects) to `url`, keeping the session list it answers with. */
   async connect(url: string): Promise<void> {
@@ -63,14 +64,15 @@ class SharedConnection {
       }
       return;
     }
-    this.connecting = true;
-    this.error = '';
+    if (this.#listing) return;
+    this.#listing = true;
     try {
       this.sessions = await bridge.sessions();
+      this.error = '';
     } catch (reason) {
       this.error = headlessError(reason);
     } finally {
-      this.connecting = false;
+      this.#listing = false;
     }
   }
 }

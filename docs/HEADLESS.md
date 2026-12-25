@@ -23,7 +23,7 @@ In AIssist, open **Settings → Howlness**, enter the HTTPS address and tap **Co
 
 ## Connect from Howlness desktop
 
-Open **Settings → Shared server** and enter the same HTTPS address. Once connected, the server's sessions are listed under **Shared server** in the **Workspace** tab's left panel; open one, or start a new one, to work on it. Use **Refresh** there when switching from another device.
+Open **Settings → Shared server** and enter the same HTTPS address. Once connected, the server's sessions are listed under **Shared server** in the **Workspace** tab's left panel; open one, or start a new one, to work on it. The list and the open conversation update on their own while the window is visible. A shared session opens in the same chat as a local one, with its pickers, queue, cards, session actions and attachments (files are stored on the server). Copy link and backend switching are not offered, and Files, Changes, Terminal and OpenSpec panels are not part of a shared session.
 
 Choose a local folder to let the shared session list and read files there on this PC. Writes and shell commands ask for approval in the desktop app. A shell command runs with your account's permissions. Each device chooses its own folder, and the folder choice lasts until the desktop app restarts.
 
@@ -33,7 +33,7 @@ A shared session gets the server's normal server-side tools and capabilities: th
 
 Three tools that need a Howlness card are not available in headless sessions: `ask_user`, `ask_user_secret` and `request_capability`. Instructions and mode guidance ask the model to put questions and capability requests in its reply instead. `list_capabilities` still reports what the server has.
 
-Approvals are part of the client protocol. A foreground headless turn pauses on a tool that needs approval and sends `approval.asked` to the connected client; the client answers with `POST /v1/sessions/:id/approval` and gets `allow_once`, `allow_session`, `allow_always` or `deny` applied by the server's normal approval policy. Always-denied patterns, sensitive paths, My Notes writes, disabled tools and preset limits still apply. Child and background sessions started on the server (including delegated `task` and launched sessions) auto-allow approval-needing server tools, because nobody is attached to answer them; this is a deliberate accepted risk. A tool that needs approval never hangs waiting for a UI that is not there.
+Approvals are part of the client protocol. A foreground headless turn pauses on a tool that needs approval and sends `approval.asked` to the connected client; the client answers with `POST /v1/sessions/:id/approval` and gets `allow_once`, `allow_session`, `allow_always` or `deny` applied by the server's normal approval policy. Always-denied patterns, sensitive paths, My Notes writes, disabled tools and preset limits still apply. Child and background sessions started on the server (including delegated `task` and launched sessions) auto-allow approval-needing server tools, because nobody is attached to answer them; this is a deliberate accepted risk. A session a client has driven through the chat API (`/v1/api`) is asked too, in that chat.
 
 ## Follow GitHub main automatically
 

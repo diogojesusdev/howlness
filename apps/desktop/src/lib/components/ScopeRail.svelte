@@ -188,13 +188,21 @@ $effect(() => {
   untrack(() => void sharedConnection.refresh());
 });
 
-// Another device may have moved a shared session along: pick it up when the window comes back to the front.
+// Other devices create and move shared sessions along: the list polls modestly while the window is visible, and
+// catches up at once when it comes back to the front. The shared server has no event socket for desktop clients.
 $effect(() => {
-  const focused = () => {
+  if (!sharedConnection.url) return;
+  const refresh = () => {
     if (!document.hidden) void sharedConnection.refresh();
   };
-  window.addEventListener('focus', focused);
-  return () => window.removeEventListener('focus', focused);
+  const timer = setInterval(refresh, 5000);
+  window.addEventListener('focus', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener('focus', refresh);
+    document.removeEventListener('visibilitychange', refresh);
+  };
 });
 
 function openShared(id: string) {

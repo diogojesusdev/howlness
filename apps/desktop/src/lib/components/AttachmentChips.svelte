@@ -10,7 +10,8 @@ import Chip from '../ui/Chip.svelte';
  * decides where the "uploading…" chip goes.
  */
 import type { AttachmentRef } from '@howlness/protocol';
-import { api } from '../api';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Icon from './Icon.svelte';
 import ImagePreview from './ImagePreview.svelte';
 
@@ -32,7 +33,7 @@ const icon = (kind: AttachmentRef['kind']) => (kind === 'image' ? 'image' : kind
     <span class="att-thumb-wrap">
       <button type="button" class="att-thumb" title={`${file.name} — click to enlarge`}
         aria-label={`Enlarge ${file.name}`} onclick={() => (preview = file)}>
-        <img src={api.attachmentUrl(file.id)} alt={file.name} draggable="false" loading="lazy" />
+        <img src={store.api.attachmentUrl(file.id)} alt={file.name} draggable="false" loading="lazy" />
         {#if file.number}<span class="att-num">#{file.number}</span>{/if}
       </button>
       {#if onRemove}

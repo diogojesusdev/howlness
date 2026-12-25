@@ -8,7 +8,6 @@
  */
 import type { PromptRef } from '@howlness/protocol';
 import { parseQuote, refFallbackLabel } from '@howlness/protocol';
-import { api } from '../api';
 import { iconOf } from '../refIcons';
 import { refInfo, type RefScope } from '../refInfo.svelte';
 import { openInternal } from '../openInternal';
@@ -105,7 +104,7 @@ function open(event: MouseEvent) {
   {#if live && mark}
     <StateMark state={mark} seed={live.id} approval={awaitsApproval(live)} title={MARK_TEXT[mark]} />
   {:else if attachment?.kind === 'image'}
-    <img class="hl-pref-pic" src={api.attachmentUrl(attachment.id)} alt="" draggable="false" loading="lazy" />
+    <img class="hl-pref-pic" src={store.api.attachmentUrl(attachment.id)} alt="" draggable="false" loading="lazy" />
   {:else}
     <Icon name={broken ? 'triangle-alert' : icon} size={12} />
   {/if}
@@ -122,7 +121,7 @@ function open(event: MouseEvent) {
 {#if card}
   <div class="hl-pref-card" class:is-quote={!!quote} role="tooltip" onmouseenter={keepCard} onmouseleave={leave} style={`left:${card.left}px;top:${card.top}px;${card.top < (el?.getBoundingClientRect().top ?? 0) ? 'transform:translateY(-100%)' : ''}`}>
     {#if ref.kind === 'att' && attachment?.kind === 'image'}
-      <img class="hl-pref-thumb" src={api.attachmentUrl(attachment.id)} alt={attachment.name} />
+      <img class="hl-pref-thumb" src={store.api.attachmentUrl(attachment.id)} alt={attachment.name} />
     {/if}
     {#if quote}
       <div class="hl-pref-title"><Icon name="quote" size={12} /> {quote.author === 'you' ? 'You wrote' : 'The agent wrote'}<span class="hl-pref-hint">click to find it</span></div>

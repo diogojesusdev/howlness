@@ -1,4 +1,5 @@
 import type { AttachmentRef } from '@howlness/protocol';
+import type { ApiClient } from './api';
 import { uploadAttachments } from './attachments';
 
 export class InputDraft {
@@ -22,7 +23,7 @@ export class InputDraft {
    * Uploads the files. With `sessionId` the engine numbers each in that session; a draft for a session not started
    * yet numbers them itself, 1, 2, … (the engine keeps those numbers when the session is created).
    */
-  addFiles(files: FileList | File[] | null, options: { sessionId?: string | null; onEach?: (index: number, attachment: AttachmentRef | null) => void } = {}): Promise<void> {
+  addFiles(files: FileList | File[] | null, options: { sessionId?: string | null; onEach?: (index: number, attachment: AttachmentRef | null) => void; api?: ApiClient } = {}): Promise<void> {
     if (!files) return this.uploads;
     const incoming = [...files];
     this.pendingUploads += 1;
@@ -31,6 +32,7 @@ export class InputDraft {
       try {
         const result = await uploadAttachments(incoming, this.attachments, {
           sessionId: options.sessionId,
+          api: options.api,
           onEach: (index, attachment) => {
             if (attachment && !options.sessionId && !attachment.number) {
               this.localNumber = Math.max(this.localNumber, ...this.attachments.map((item) => item.number ?? 0)) + 1;

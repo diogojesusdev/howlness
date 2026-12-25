@@ -108,6 +108,7 @@ async function upload(list: FileList | File[] | null, point?: { x: number; y: nu
   try {
     await current.addFiles(files, {
       sessionId,
+      api: store.api,
       onEach: (index, attachment) => {
         const spot = spots[index];
         if (!spot) return;

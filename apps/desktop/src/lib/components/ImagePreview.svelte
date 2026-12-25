@@ -7,7 +7,8 @@
  */
 import { untrack } from 'svelte';
 import type { AttachmentRef } from '@howlness/protocol';
-import { api } from '../api';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Icon from './Icon.svelte';
 
 let { file, onClose }: { file: AttachmentRef | null; onClose: () => void } = $props();
@@ -48,6 +49,6 @@ $effect(() => {
       title="Close (Esc)" aria-label="Close preview" onclick={onClose}>
       <Icon name="x" size={16} stroke={2} />
     </button>
-    <img class="img-overlay-picture" src={api.attachmentUrl(file.id)} alt={file.name} draggable="false" />
+    <img class="img-overlay-picture" src={store.api.attachmentUrl(file.id)} alt={file.name} draggable="false" />
   </div>
 {/if}

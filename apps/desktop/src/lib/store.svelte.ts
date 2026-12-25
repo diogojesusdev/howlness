@@ -145,7 +145,7 @@ const CHAT_CACHE_LIMIT = 8;
 type ScopeRailSelection = 'expand' | 'keep' | 'restore';
 
 export class Store {
-  constructor(private readonly api: ApiClient = localApi, readonly remote = false) {}
+  constructor(readonly api: ApiClient = localApi, readonly remote = false) {}
 
   app = $state<AppState | null>(null);
   loading = $state(true);
@@ -3094,6 +3094,8 @@ export class Store {
   // ---------- toasts ----------
 
   toast(level: Toast['level'], text: string, action?: ToastAction): void {
+    // Only the app store's toasts are on screen.
+    if (this.remote) return store.toast(level, text, action);
     const id = ++this.#toastId;
     this.toasts = [...this.toasts, { id, level, text, action }];
     // A message that can still be acted on stays long enough to read it and decide.

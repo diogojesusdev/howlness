@@ -2,7 +2,8 @@
 import type { AttachmentRef, TimelineItem } from '@howlness/protocol';
 import type { IconName } from '../icons';
 import { fmtDuration } from '../format';
-import { api } from '../api';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import { toolSessions } from '../related';
 import { toolTarget } from '../toolTarget';
 import { openInternal } from '../openInternal';
@@ -133,7 +134,7 @@ const elapsedMs = $derived.by(() => {
         {#each item.images as image (image.id)}
           <button type="button" class="hl-tool-image" title={`${image.name} — click to view full screen`} aria-label={`View ${image.name} full screen`}
             onclick={() => (preview = { id: image.id, name: image.name, mime: 'image/png', size: 0, kind: 'image' })}>
-            <img src={api.attachmentUrl(image.id)} alt={image.name} loading="lazy" />
+            <img src={store.api.attachmentUrl(image.id)} alt={image.name} loading="lazy" />
           </button>
         {/each}
       </div>

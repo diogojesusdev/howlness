@@ -62,7 +62,7 @@ export function registerIpc(context: IpcContext): void {
   handle('howlness:headless-connect', (url) => shared.connect(url));
   handle('howlness:headless-sessions', () => shared.sessions());
   handle('howlness:headless-chat', (id) => shared.chat(id));
-  handle('howlness​:headless-request', (method, path, body) => shared.request(method, path, body));
+  handle('howlness:headless-request', (method, path, body) => shared.request(method, path, body));
   handle('howlness:headless-create', (backend, title) => shared.create(backend, title));
   handle('howlness:headless-folder', (id) => shared.folder(id));
   handle('howlness:headless-pick-folder', async (id) => {
@@ -75,7 +75,9 @@ export function registerIpc(context: IpcContext): void {
     return !result.canceled && picked ? shared.grantFolder(id, picked) : null;
   });
   handle('howlness:headless-clear-folder', (id) => shared.clearFolder(id));
-  handle('howlness:headless-send', (id, text) => shared.send(id, text));
+  handle('howlness:headless-send', (id, text, options) => shared.send(id, text, options));
+  handle('howlness:headless-upload', (name, mime, bytes, session) => shared.upload(name, mime, bytes, session));
+  handle('howlness:headless-attachment', (id) => shared.attachment(id));
   handle('howlness:headless-approve', (id, approvalId, decision) => shared.approve(id, approvalId, decision));
   handle('howlness:headless-stop', () => shared.stop());
 

@@ -1,4 +1,5 @@
-import type { AppState, ApprovalDecision, EngineEvent, ModelInfo, QuestionAnswer } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AttachmentRef, EngineEvent, ModelInfo, QuestionAnswer } from '@howlness/protocol';
+import fs from 'node:fs';
 import { allowedCatalog } from './model-allow.js';
 import type { SettingsStore } from './config.js';
 import type { ModelHost } from './pi/runtime.js';
@@ -68,14 +69,16 @@ function readTools(value: unknown): ClientTool[] {
 export class HeadlessTurns {
   #turns = new Map<string, Turn>();
   #active = new Map<string, Turn>();
+  /** Sessions a client has driven through the chat API: someone can answer an approval card there. */
+  #driven = new Set<string>();
 
   constructor(hub: EventHub) {
     hub.subscribe((event) => this.#onEvent(event));
   }
 
-  /** Whether a client-started turn is attached to this session (false for child and background turns). */
+  /** Whether a client can answer for this session (false for child and background turns nobody opened). */
   hasTurn(sessionId: string): boolean {
-    return this.#active.has(sessionId);
+    return this.#active.has(sessionId) || this.#driven.has(sessionId);
   }
 
   guidance(sessionId: string): string {
@@ -148,6 +151,22 @@ export class HeadlessTurns {
       if (!found) throw new HttpError(404, 'Session not found.');
       return found;
     };
+    /** A session a client is about to make run: its approvals are asked, not auto-allowed. */
+    const drive = (id: string) => {
+      const session = summary(id);
+      this.#driven.add(session.id);
+      return session.id;
+    };
+    const stored = (refs: unknown): AttachmentRef[] => {
+      if (refs == null) return [];
+      if (!Array.isArray(refs) || refs.length > 10) throw new HttpError(400, 'Invalid attachments.');
+      return (refs as AttachmentRef[]).map((ref) => {
+        const item = attachments.get(String(ref?.id));
+        if (!item) throw new HttpError(400, 'Upload the attachment again.');
+        const { file: _file, textFile: _text, createdAt: _created, ...known } = item;
+        return typeof ref.number === 'number' ? { ...known, number: ref.number } : known;
+      });
+    };
     const getTurn = (id: string) => {
       const turn = this.#turns.get(id);
       if (!turn) throw new HttpError(404, 'Turn unavailable. Refresh the session history.');
@@ -189,7 +208,9 @@ export class HeadlessTurns {
           version: 'shared', dataDir: '', node: process.version, openrouter: true, deepseek: true, bootId: BOOT_ID,
           backend, scopes: [scratch], sessions: sessions.summaries().filter((item) => item.backend !== 'copilot'),
           runs: [], models: allowedCatalog(current, backend, models.cachedFor(backend) as ModelInfo[]),
-          presets: sessions.presets(), settings: current,
+          presets: sessions.presets(),
+          // Preferences the chat UI reads; this machine's paths, hosts and tool setup stay here.
+          settings: { ...current, hosts: [], searchRoots: [], jiraBaseUrl: null, vscodePath: null, cliTools: {}, copilot: undefined },
         };
       })
       .get('/v1/api/models', ({ url }) => {
@@ -202,6 +223,26 @@ export class HeadlessTurns {
       .get('/v1/api/agents', ({ url }) => ({ agents: listAgents(url.searchParams.get('cwd') ?? '', url.searchParams.get('scopeId')) }))
       .get('/v1/api/mcp', () => ({ servers: [], errors: [] }))
       .get('/v1/api/mcp-presets', () => ({ presets: [] }))
+      .post('/v1/api/attachments', ({ req, raw, url }) => {
+        const session = url.searchParams.get('session');
+        const id = session ? summary(session).id : null;
+        const name = decodeURIComponent(String(req.headers['x-filename'] ?? 'file'));
+        const ref = attachments.add({ name, mime: String(req.headers['content-type'] ?? 'application/octet-stream'), bytes: raw });
+        return id ? sessions.numberAttachments(id, [ref]).attachments[0]! : ref;
+      })
+      .get('/v1/api/attachments/:id/raw', ({ params, res }) => {
+        const item = attachments.get(params.id!);
+        if (!item) throw new HttpError(404, 'Attachment not found.');
+        const bytes = fs.readFileSync(item.file);
+        // The type is the uploader's claim: only images keep it.
+        const inline = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/i.test(item.mime);
+        res.writeHead(200, {
+          'content-type': inline ? item.mime : 'application/octet-stream',
+          'content-length': bytes.length, 'x-content-type-options': 'nosniff',
+        });
+        res.end(bytes);
+        return undefined;
+      })
       .get('/v1/api/sessions/:id/chat', ({ params }) => sessions.chat(summary(params.id!).id))
       .get('/v1/api/sessions/:id/plan', ({ params }) => sessions.planOf(summary(params.id!).id))
       .get('/v1/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(summary(params.id!).id) }))
@@ -209,21 +250,22 @@ export class HeadlessTurns {
       .get('/v1/api/sessions/:id/usage', ({ params }) => sessions.usage(summary(params.id!).id))
       .post('/v1/api/sessions/:id/message', async ({ params, body }) => {
         const input = jsonBody<{ text?: string; mode?: 'queue' | 'now' | 'steer'; clientId?: string; quotes?: string[]; attachments?: unknown[] }>(body);
-        const result = await sessions.message(summary(params.id!).id, input.text ?? '', [], {
+        const files = stored(input.attachments);
+        const result = await sessions.message(drive(params.id!), input.text ?? '', files, {
           mode: input.mode, quotes: input.quotes ?? [],
           clientId: typeof input.clientId === 'string' ? input.clientId.trim().slice(0, 100) || undefined : undefined,
         });
         return { ok: true, queued: result.queued, item: result.item ?? null };
       })
-      .post('/v1/api/sessions/:id/queue/:itemId/send', async ({ params }) => { await sessions.sendQueuedNow(summary(params.id!).id, params.itemId!); return { ok: true }; })
-      .post('/v1/api/sessions/:id/queue/:itemId/steer', async ({ params }) => { await sessions.steerQueued(summary(params.id!).id, params.itemId!); return { ok: true }; })
+      .post('/v1/api/sessions/:id/queue/:itemId/send', async ({ params }) => { await sessions.sendQueuedNow(drive(params.id!), params.itemId!); return { ok: true }; })
+      .post('/v1/api/sessions/:id/queue/:itemId/steer', async ({ params }) => { await sessions.steerQueued(drive(params.id!), params.itemId!); return { ok: true }; })
       .put('/v1/api/sessions/:id/queue/:itemId', ({ params, body }) => ({ queue: sessions.editQueued(summary(params.id!).id, params.itemId!, jsonBody<{ text: string }>(body).text) }))
       .delete('/v1/api/sessions/:id/queue/:itemId', ({ params }) => ({ queue: sessions.removeQueued(summary(params.id!).id, params.itemId!) }))
       .post('/v1/api/sessions/:id/queue/order', ({ params, body }) => ({ queue: sessions.reorderQueue(summary(params.id!).id, jsonBody<{ ids: string[] }>(body).ids) }))
-      .post('/v1/api/sessions/:id/rewind', async ({ params, body }) => sessions.rewind(summary(params.id!).id, String(jsonBody<{ itemId?: unknown }>(body).itemId ?? '')))
-      .post('/v1/api/sessions/:id/retry', async ({ params }) => { await sessions.retry(summary(params.id!).id); return { ok: true }; })
+      .post('/v1/api/sessions/:id/rewind', async ({ params, body }) => sessions.rewind(drive(params.id!), String(jsonBody<{ itemId?: unknown }>(body).itemId ?? '')))
+      .post('/v1/api/sessions/:id/retry', async ({ params }) => { await sessions.retry(drive(params.id!)); return { ok: true }; })
       .delete('/v1/api/sessions/:id/timeline/:itemId', ({ params }) => ({ removed: sessions.removeTimelineItem(summary(params.id!).id, params.itemId!) }))
-      .post('/v1/api/sessions/:id/steer', async ({ params, body }) => { await sessions.steer(summary(params.id!).id, jsonBody<{ text: string }>(body).text ?? ''); return { ok: true }; })
+      .post('/v1/api/sessions/:id/steer', async ({ params, body }) => { await sessions.steer(drive(params.id!), jsonBody<{ text: string }>(body).text ?? ''); return { ok: true }; })
       .post('/v1/api/sessions/:id/approach-runs/:runId/stop', ({ params }) => {
         if (!sessions.stopApproachRun(summary(params.id!).id, params.runId!)) throw new HttpError(404, 'no running approach run with that id');
         return { ok: true };
@@ -231,17 +273,17 @@ export class HeadlessTurns {
       .post('/v1/api/sessions/:id/abort', async ({ params }) => { await sessions.abort(summary(params.id!).id); return { ok: true }; })
       .post('/v1/api/sessions/:id/answer', async ({ params, body }) => {
         const input = jsonBody<{ questionId: string; answer?: string }>(body);
-        await sessions.answer(summary(params.id!).id, input.questionId, input.answer ?? '', []);
+        await sessions.answer(drive(params.id!), input.questionId, input.answer ?? '', []);
         return { ok: true };
       })
       .post('/v1/api/sessions/:id/questions/answers', async ({ params, body }) => {
         const input = jsonBody<{ answers?: QuestionAnswer[]; submit?: boolean }>(body);
-        await sessions.answerBatch(summary(params.id!).id, input.answers ?? [], { submit: input.submit === true });
+        await sessions.answerBatch(drive(params.id!), input.answers ?? [], { submit: input.submit === true });
         return { ok: true };
       })
       .post('/v1/api/sessions/:id/secrets/answer', async ({ params, body }) => {
         const input = jsonBody<{ requestId?: string; values?: Array<{ name?: string; value?: string }> }>(body);
-        await sessions.answerSecrets(summary(params.id!).id, String(input.requestId ?? ''), (input.values ?? []).map((item) => ({ name: String(item.name ?? ''), value: String(item.value ?? '') })));
+        await sessions.answerSecrets(drive(params.id!), String(input.requestId ?? ''), (input.values ?? []).map((item) => ({ name: String(item.name ?? ''), value: String(item.value ?? '') })));
         return { ok: true };
       })
       .post('/v1/api/sessions/:id/approval', ({ params, body }) => {
@@ -265,10 +307,11 @@ export class HeadlessTurns {
       .post('/v1/api/refs/resolve', ({ body }) => ({ refs: jsonBody<{ refs?: unknown[] }>(body).refs ?? [] }))
       .post('/v1/sessions/:id/turns', ({ params, body }) => {
         const session = summary(params.id!);
-        const input = jsonBody<{ id?: string; text?: string; profile?: string; tools?: unknown; bootId?: string; image?: string }>(body);
+        const input = jsonBody<{ id?: string; text?: string; profile?: string; tools?: unknown; bootId?: string; image?: string;
+          attachments?: unknown; quotes?: string[]; clientId?: string }>(body);
         if (input.bootId !== BOOT_ID) throw new HttpError(409, "Howlness restarted. Reopen the session before sending another turn.");
         if (typeof input.id !== 'string' || !/^[a-f0-9]{64}$/.test(input.id)
-          || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 100_000
+          || typeof input.text !== 'string' || (!input.text.trim() && !(Array.isArray(input.attachments) && input.attachments.length)) || input.text.length > 100_000
           || (input.profile !== 'phone' && input.profile !== 'desktop' && input.profile !== 'live')) {
           throw new HttpError(400, 'Invalid turn request.');
         }
@@ -286,7 +329,10 @@ export class HeadlessTurns {
           if (turn.finished) this.#turns.delete(id);
         }
         const tools = readTools(input.tools ?? []);
-        const media = [];
+        const media = stored(input.attachments);
+        if (input.quotes != null && (!Array.isArray(input.quotes) || input.quotes.some((quote) => typeof quote !== 'string'))) {
+          throw new HttpError(400, 'Invalid quotes.');
+        }
         if (input.image != null) {
           if (typeof input.image !== 'string' || input.image.length > 4_000_000) throw new HttpError(400, 'Invalid camera frame.');
           const bytes = Buffer.from(input.image, 'base64');
@@ -297,7 +343,10 @@ export class HeadlessTurns {
           profile: input.profile, events: [], seq: 0, calls: new Map() };
         this.#turns.set(turn.id, turn);
         this.#active.set(session.id, turn);
-        void sessions.message(session.id, input.text, media, { canStart: () => !turn.finished })
+        void sessions.message(session.id, input.text, media, {
+          canStart: () => !turn.finished, quotes: input.quotes ?? [],
+          clientId: typeof input.clientId === 'string' ? input.clientId.trim().slice(0, 100) || undefined : undefined,
+        })
           .then(() => { if (!turn.runId) this.#finish(turn, 'error', 'The turn did not start.'); })
           .catch((error: unknown) => this.#finish(turn, 'error', error instanceof Error ? error.message : 'The turn failed.'));
         return { accepted: true };

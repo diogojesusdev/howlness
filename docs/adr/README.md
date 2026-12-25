@@ -34,6 +34,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0045](0045-desktop-shared-sessions.md) | Desktop shared sessions use the Pi and the current PC’s tools | Superseded by ADR-0046 | 2026-12-25 |
 | [0046](0046-shared-sessions-in-workspace.md) | Connect shared servers in Settings and list their sessions in the Workspace | Accepted | 2026-12-25 |
 | [0047](0047-headless-full-tools-and-client-approvals.md) | Headless sessions get the full server tool set, with approvals sent to the client | Accepted | 2026-12-25 |
+| [0048](0048-shared-sessions-use-the-local-chat-ui.md) | Shared sessions run the local chat UI over a chat-scoped mirror of the engine API | Accepted | 2026-12-25 |
 
 ### Engine, providers & sessions
 

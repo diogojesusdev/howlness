@@ -1658,10 +1658,12 @@ const kindLabel = $derived(session && !lead && !stage
                     Rename…
                   </MenuItem>
                 {/if}
-                <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
-                  <Icon name="link-2" size={14} />Copy link
-                </MenuItem>
-                {#if switchTarget}
+                {#if !store.remote}
+                  <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
+                    <Icon name="link-2" size={14} />Copy link
+                  </MenuItem>
+                {/if}
+                {#if switchTarget && !store.remote}
                   <MenuItem disabled={session.state === 'running' || session.state === 'needs'}
                     title={session.state === 'running'
                       ? 'Stop the running turn first: the session moves once nothing is running.'
