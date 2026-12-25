@@ -195,7 +195,12 @@ $effect(() => {
   const refresh = () => {
     if (!document.hidden) void sharedConnection.refresh();
   };
-  const timer = setInterval(refresh, 5000);
+  // An unreachable server is retried less often, so the section does not flip between connecting and its error.
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks += 1;
+    if (untrack(() => sharedConnection.ready) || ticks % 6 === 0) refresh();
+  }, 5000);
   window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', refresh);
   return () => {
