@@ -3623,4 +3623,4 @@ export * from './releases.js';
 export * from './settings-defaults.js';
 export * from './orchestrationPatterns.js';
 
-export type { DesktopHeadlessBridge, DesktopHeadlessProgress } from './headless-desktop.js';
+export type { DesktopHeadlessBridge, DesktopHeadlessProgress, HeadlessSendOptions } from './headless-desktop.js';

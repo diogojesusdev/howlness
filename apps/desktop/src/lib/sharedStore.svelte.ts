@@ -54,7 +54,10 @@ class SharedApi extends ApiClient {
       return { ok: true, queued: false } as T;
     }
     if (method === 'POST' && /^\/api\/sessions\/[^/]+\/abort$/.test(path)) await bridge.stop();
-    return bridge.request<T>(method as 'GET' | 'POST' | 'PUT' | 'DELETE', path, body);
+    const result = await bridge.request<T>(method as 'GET' | 'POST' | 'PUT' | 'DELETE', path, body);
+    // No event socket says what an action changed, so read it back now instead of at the next poll.
+    if (method !== 'GET') void sharedStore.loadState().then(() => sharedStore.refreshChat()).catch(() => undefined);
+    return result;
   }
 }
 

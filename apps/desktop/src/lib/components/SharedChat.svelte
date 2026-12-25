@@ -25,6 +25,8 @@ let opening = $state(false);
 let loadedId = $state<string | null>(null);
 let syncing = false;
 const activeId = $derived(sharedView.activeId);
+// A turn started here, or one the server reports as working or waiting (another device may have started it).
+const busy = $derived(sharedConnection.running || ['running', 'needs'].includes((activeId && sharedStore.session(activeId)?.state) || ''));
 
 function showError(reason: unknown) {
   error = headlessError(reason);
@@ -91,7 +93,7 @@ $effect(() => {
 
 // A running turn is refreshed faster so replies, tool calls and approvals appear as they happen.
 $effect(() => {
-  if (!activeId || !bridge || !sharedConnection.running) return;
+  if (!activeId || !bridge || !busy) return;
   // The state too: it carries the session's working / needs-you mark the composer and header read.
   const run = () => { if (!document.hidden) void sharedStore.loadState().then(() => sharedStore.refreshChat()).catch(() => undefined); };
   const timer = setInterval(run, 800);

@@ -1453,7 +1453,8 @@ const branchPr = $derived(branchPrKey && branchPrLookup?.key === branchPrKey ? b
 const branchLink = $derived(session ? branchPrLink(session, branchPr) : null);
 $effect(() => {
   const key = branchPrKey;
-  if (!session || !key) return;
+  // A shared session's branch lives on the server; this PC has nothing to look its pull request up with.
+  if (!session || !key || store.remote) return;
   const path = sessionPrPath(session);
   if (!path) return;
   let live = true;
