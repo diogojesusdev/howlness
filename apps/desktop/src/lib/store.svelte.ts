@@ -154,7 +154,7 @@ class Store {
   stateRetrying = $state(false);
   error = $state<string | null>(null);
   node = $state<NodeStatus | null>(null);
-  tab = $state<'workspace' | 'reviews' | 'settings'>('workspace');
+  tab = $state<'workspace' | 'reviews' | 'settings' | 'shared'>('workspace');
   /** The section the app's Settings page shows. */
   settingsSection = $state<SettingsPageId>('models');
   /** Opens the app's Settings page on one of its sections. */

@@ -1,3 +1,4 @@
+import { DesktopHeadless } from './headless.js';
 import { BrowserWindow, Notification, app, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
 import type { EngineSupervisor } from './engine.js';
 import type { KeyStore } from './keys.js';
@@ -42,6 +43,39 @@ export function registerIpc(context: IpcContext): void {
       if (trusted(event)) run(...args);
     });
   };
+
+  const shared = new DesktopHeadless({
+    approve: async ({ title, detail }) => {
+      const parent = context.window();
+      if (!parent || parent.isDestroyed()) return false;
+      const result = await dialog.showMessageBox(parent, {
+        type: 'warning', message: title, detail, buttons: ['Cancel', 'Allow once'], cancelId: 0, defaultId: 0,
+      });
+      return result.response === 1;
+    },
+    progress: (event) => {
+      const parent = context.window();
+      if (parent && !parent.isDestroyed()) parent.webContents.send('howlness:headless-progress', event);
+    },
+  });
+  app.on('before-quit', () => shared.stop());
+  handle('howlness:headless-connect', (url) => shared.connect(url));
+  handle('howlness:headless-sessions', () => shared.sessions());
+  handle('howlness:headless-chat', (id) => shared.chat(id));
+  handle('howlness:headless-create', (backend, title) => shared.create(backend, title));
+  handle('howlness:headless-folder', (id) => shared.folder(id));
+  handle('howlness:headless-pick-folder', async (id) => {
+    const parent = context.window();
+    if (!parent || parent.isDestroyed()) return null;
+    const result = await dialog.showOpenDialog(parent, {
+      title: 'Choose a local folder for this shared session', properties: ['openDirectory'],
+    });
+    const picked = result.filePaths[0];
+    return !result.canceled && picked ? shared.grantFolder(id, picked) : null;
+  });
+  handle('howlness:headless-clear-folder', (id) => shared.clearFolder(id));
+  handle('howlness:headless-send', (id, text) => shared.send(id, text));
+  handle('howlness:headless-stop', () => shared.stop());
 
   handle('howlness:engine-info', async () => {
     const info = await context.supervisor.engineInfo();

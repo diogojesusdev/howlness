@@ -1,9 +1,25 @@
 /// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopBridge, DesktopUpdateStatus, NotificationRef } from '@howlness/protocol';
+import type { DesktopBridge, DesktopHeadlessProgress, DesktopUpdateStatus, NotificationRef } from '@howlness/protocol';
 
 /** The only door between the page and the shell. Every method maps to one ipcMain handler in ipc.ts. */
 const bridge: DesktopBridge = {
+  headless: {
+    connect: (url) => ipcRenderer.invoke('howlness:headless-connect', url),
+    sessions: () => ipcRenderer.invoke('howlness:headless-sessions'),
+    chat: (id) => ipcRenderer.invoke('howlness:headless-chat', id),
+    create: (backend, title) => ipcRenderer.invoke('howlness:headless-create', backend, title),
+    folder: (id) => ipcRenderer.invoke('howlness:headless-folder', id),
+    pickFolder: (id) => ipcRenderer.invoke('howlness:headless-pick-folder', id),
+    clearFolder: (id) => ipcRenderer.invoke('howlness:headless-clear-folder', id),
+    send: (id, text) => ipcRenderer.invoke('howlness:headless-send', id, text),
+    stop: () => ipcRenderer.invoke('howlness:headless-stop'),
+    onProgress: (callback) => {
+      const listener = (_event: unknown, progress: DesktopHeadlessProgress) => callback(progress);
+      ipcRenderer.on('howlness:headless-progress', listener);
+      return () => ipcRenderer.removeListener('howlness:headless-progress', listener);
+    },
+  },
   engineInfo: () => ipcRenderer.invoke('howlness:engine-info'),
   nodeStatus: () => ipcRenderer.invoke('howlness:node-status'),
   restartEngine: () => ipcRenderer.invoke('howlness:restart-engine'),

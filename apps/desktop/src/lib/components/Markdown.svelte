@@ -13,8 +13,8 @@ import { replyTime, type ReplyTail } from '../replyTime';
 import { store } from '../store.svelte';
 import DiagramViewer from './DiagramViewer.svelte';
 
-let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false, agentLinks = false }: {
-  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; tail?: ReplyTail | null; history?: boolean; agentLinks?: boolean;
+let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false, agentLinks = false, sharedSession }: {
+  text?: string; proseClass?: string; streaming?: boolean; github?: boolean; tail?: ReplyTail | null; history?: boolean; agentLinks?: boolean; sharedSession?: (id: string) => void;
 } = $props();
 
 let host = $state<HTMLDivElement | undefined>();
@@ -31,6 +31,7 @@ const fileContext = $derived<FileRefContext>({ scopeId: store.scopeId, sessionId
 // stays plain code or text, so a missing file is never clickable, even for the moment before the answer arrives.
 const drawn = $derived.by(() => {
   const seen = new Set<string>();
+  if (sharedSession) return { html: renderMarkdown(text, { github: true, wrapTables: history }), seen };
   const exists = fileExists.lookup(fileContext, seen);
   const html = renderMarkdown(text, { highlight: !streaming, chips: { change, jiraBase }, github, fileNames: names, fileExists: exists, wrapTables: history, agentLinks });
   return { html, seen };
@@ -165,7 +166,11 @@ function onLink(event: MouseEvent) {
   const target = link ? parseInternalHref(link.dataset.hl ?? '') : null;
   if (!target) return;
   event.preventDefault();
-  openInternal(target);
+  if (sharedSession) {
+    if (target.kind === 'session') sharedSession(target.id);
+  } else {
+    openInternal(target);
+  }
 }
 
 function onClick(event: MouseEvent) {
@@ -188,7 +193,7 @@ function onKeyDown(event: KeyboardEvent) {
 
 $effect(() => {
   const scopeId = store.scopeId;
-  if (scopeId) void fileNames.ensure(scopeId);
+  if (scopeId && !sharedSession) void fileNames.ensure(scopeId);
 });
 
 $effect(() => {

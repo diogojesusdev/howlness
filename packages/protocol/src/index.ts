@@ -1,3 +1,4 @@
+import type { DesktopHeadlessBridge } from './headless-desktop.js';
 /**
  * Wire protocol between the howlness engine and the desktop UI.
  * Plain TypeScript types — no runtime dependencies.
@@ -3568,6 +3569,7 @@ export interface NotificationRef {
  * plain browser, so every caller must treat a missing bridge as "no desktop shell".
  */
 export interface DesktopBridge {
+  headless: DesktopHeadlessBridge;
   engineInfo(): Promise<DesktopEngineInfo>;
   nodeStatus(): Promise<DesktopNodeStatus>;
   /** Replaces the engine process; the page reloads onto the new one when `onEngineReady` fires. */
@@ -3620,3 +3622,5 @@ export * from './feedback.js';
 export * from './releases.js';
 export * from './settings-defaults.js';
 export * from './orchestrationPatterns.js';
+
+export type { DesktopHeadlessBridge, DesktopHeadlessProgress } from './headless-desktop.js';

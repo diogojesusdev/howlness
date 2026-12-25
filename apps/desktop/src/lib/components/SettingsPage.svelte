@@ -3,6 +3,7 @@ import { TEXT_SIZES, view } from '../view.svelte';
 import SearchField from '../ui/SearchField.svelte';
 import Segmented from '../ui/Segmented.svelte';
 import { APP_SETTINGS, isResourceSection } from '../settingsNav';
+import SharedServerSettings from './SharedServerSettings.svelte';
 import SettingsLayout from './SettingsLayout.svelte';
 import ResourceSettings from './ResourceSettings.svelte';
 import { APPROVAL_MODES, approvalMode } from '../permissions';
@@ -360,7 +361,9 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'safe' as const, den
 
 <SettingsLayout level="app" groups={APP_SETTINGS} {section} onpick={(id) => store.openSettingsTab(id)} saving={!!saving || keyBusy || deepseekKeyBusy}>
 <div class="settings-page">
-  {#if section === 'models'}
+  {#if section === 'headless'}
+    <SharedServerSettings onconnected={() => { store.tab = 'shared'; }} />
+  {:else if section === 'models'}
   <Card as="section" aria-label="Models" icon="cpu" title="Models">
     {#if !store.copilotOnly}
     <Segmented label="Backend" value={backend} disabled={busyBackend !== null} onchange={(id) => void chooseBackend(id)}

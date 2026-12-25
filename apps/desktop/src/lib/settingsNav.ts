@@ -6,7 +6,7 @@ import type { SettingsSubTab } from './settingsHealth';
  * The one settings page: the same list of sections for every workspace and for one of them. A section both levels have
  * keeps its name, icon and place, so switching the scope never moves what you are looking at.
  */
-export type SettingsPageId = 'models' | 'github' | 'jira' | SettingsSection | 'permissions' | 'openspec' | 'you' | 'app';
+export type SettingsPageId = 'models' | 'github' | 'jira' | SettingsSection | 'permissions' | 'openspec' | 'you' | 'app' | 'headless';
 export type WorkspaceSettingsId = SettingsSection | 'stages' | 'secrets';
 
 export interface SettingsNavItem<T extends string> {
@@ -30,6 +30,7 @@ export const RESOURCE_SECTIONS: SettingsNavItem<SettingsSection>[] = [
 
 export const APP_SETTINGS: SettingsNavGroup<SettingsPageId>[] = [
   { label: 'Connections', items: [
+    { id: 'headless', label: 'Shared server', icon: 'plug', hint: 'Use sessions stored on your shared Howlness server' },
     { id: 'models', label: 'Models', icon: 'cpu', hint: 'The backend, its key, and the models sessions start on', health: 'backend' },
     { id: 'github', label: 'GitHub', icon: 'github', hint: 'The GitHub CLI and its hosts', health: 'github' },
     { id: 'jira', label: 'Jira', icon: 'ticket', hint: 'Where issue keys link to', health: 'jira' },

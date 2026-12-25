@@ -21,6 +21,12 @@ Use the HTTPS address printed by Tailscale Serve. Keep this service private to t
 
 In AIssist, open **Settings → Howlness**, enter the HTTPS address and tap **Connect**. Choose an existing session or start an OpenRouter or DeepSeek session. Use text or start Live normally. **Return to phone session** switches back to AIssist's own conversation.
 
+## Connect from Howlness desktop
+
+Open **Settings → Shared server** and enter the same HTTPS address. Use **Shared sessions** to open or create a Pi session and **Workspace** to return to the local workspace. Refresh the session list when switching from another device.
+
+Choose a local folder to let the shared session list and read files there on this PC. Writes and shell commands ask for approval in the desktop app. A shell command runs with your account's permissions. Each device chooses its own folder, and the folder choice lasts until the desktop app restarts.
+
 ## Follow GitHub main automatically
 
 Install the updater and its user timer on the Pi from a checkout containing `scripts/headless`. The timer checks GitHub `main` every 15 minutes. It builds the exact fetched commit and waits for active sessions to finish before switching containers. A candidate has to start successfully with throwaway data before it replaces the live container. The Pi keeps the named data volume and the existing Tailscale address.
