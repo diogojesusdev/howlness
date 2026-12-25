@@ -69,7 +69,8 @@ import type {
   SubagentInfo,
   TimelineItem,
 } from '@howlness/protocol';
-import { api } from './api';
+import { getContext } from 'svelte';
+import { api as localApi, type ApiClient } from './api';
 import { applyPulseLoad } from './animations';
 import { resolveContext, resolveModel, resolveThinking } from './lastUsed';
 import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, onNotificationClick, type NodeStatus } from './boot';
@@ -143,7 +144,9 @@ interface ChatSnapshot {
 const CHAT_CACHE_LIMIT = 8;
 type ScopeRailSelection = 'expand' | 'keep' | 'restore';
 
-class Store {
+export class Store {
+  constructor(private readonly api: ApiClient = localApi, readonly remote = false) {}
+
   app = $state<AppState | null>(null);
   loading = $state(true);
   connected = $state(false);
@@ -404,7 +407,7 @@ class Store {
     this.error = null;
     this.node = null;
     try {
-      await api.init();
+      await this.api.init();
       await this.loadState();
       this.connect();
       // A tray restart replaces the engine (new port and token): reload the UI onto it.
@@ -448,7 +451,7 @@ class Store {
    * refused one, and the reads a user action asked for (`refreshState`). See `nextAppState`.
    */
   async loadState(confirming = false): Promise<void> {
-    const incoming = await api.get<AppState>('/api/state');
+    const incoming = await this.api.get<AppState>('/api/state');
     const decision = nextAppState(this.app, incoming, { settled: this.#emptySettled, confirming });
     if (decision.retry) {
       const shown = this.app?.scopes.length ?? 0;
@@ -514,7 +517,7 @@ class Store {
   /** Re-reads which GitHub hosts gh knows and whether it is installed; keeps the last answer on failure. */
   async loadHosts(): Promise<void> {
     try {
-      this.hosts = await api.get<{ hosts: string[]; available: { gh: boolean; hosts: string[] } }>('/api/hosts');
+      this.hosts = await this.api.get<{ hosts: string[]; available: { gh: boolean; hosts: string[] } }>('/api/hosts');
     } catch {
       // Settings health keeps the last known answer
     }
@@ -522,7 +525,7 @@ class Store {
 
   async loadModels(): Promise<void> {
     try {
-      const data = await api.get<{ models: ModelInfo[] }>('/api/models');
+      const data = await this.api.get<{ models: ModelInfo[] }>('/api/models');
       if (data.models.length > 0) {
         this.models = data.models;
         this.fillDraftModel();
@@ -553,7 +556,7 @@ class Store {
     const runtime = this.activeSession?.backend;
     if (!runtime || runtime === this.backend || this.otherModels[runtime]?.length) return;
     try {
-      const data = await api.get<{ models: ModelInfo[] }>(`/api/models?backend=${runtime}`);
+      const data = await this.api.get<{ models: ModelInfo[] }>(`/api/models?backend=${runtime}`);
       if (data.models.length > 0) this.otherModels = { ...this.otherModels, [runtime]: data.models };
     } catch {
       // the picker shows the session's current model only; the next refresh retries
@@ -638,7 +641,7 @@ class Store {
       this.#socket.onclose = null;
       this.#socket.close();
     }
-    const url = `${api.wsUrl}?token=${encodeURIComponent(api.token)}&after=${this.lastSeq}`;
+    const url = `${this.api.wsUrl}?token=${encodeURIComponent(this.api.token)}&after=${this.lastSeq}`;
     const socket = new WebSocket(url);
     this.#socket = socket;
     socket.onopen = () => {
@@ -649,7 +652,7 @@ class Store {
       // restart): adopt whatever engine is answering now. loadState resets the
       // event cursor when its bootId changed.
       if (this.#opens > 1) {
-        api.invalidateReads();
+        this.api.invalidateReads();
         void this.retryState();
       }
     };
@@ -674,7 +677,7 @@ class Store {
   apply(event: EngineEvent): void {
     if (event.seq > this.lastSeq) this.lastSeq = event.seq;
     if (event.type === 'hello') return;
-    if (event.type === 'openspec.changed') api.invalidateReads(`/api/scopes/${encodeURIComponent(event.scopeId)}/`);
+    if (event.type === 'openspec.changed') this.api.invalidateReads(`/api/scopes/${encodeURIComponent(event.scopeId)}/`);
     for (const listener of this.#eventListeners) {
       try {
         listener(event);
@@ -693,7 +696,7 @@ class Store {
         const scope = this.scope(event.scopeId);
         if (scope) scope.clone = event.clone;
         // A finished clone changes what the git overview shows: do not wait for the next poll.
-        if (event.clone.state === 'ready') api.invalidateReads(`/api/scopes/${event.scopeId}/git`);
+        if (event.clone.state === 'ready') this.api.invalidateReads(`/api/scopes/${event.scopeId}/git`);
         return;
       }
       case 'session.updated': {
@@ -1301,7 +1304,7 @@ class Store {
       await open(known);
       return known;
     }
-    const { session } = await api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/workspace-master`, {});
+    const { session } = await this.api.post<{ session: SessionSummary; created: boolean }>(`/api/scopes/${scopeId}/workspace-master`, {});
     this.upsertSession(session);
     await open(session);
     void this.refreshState();
@@ -1314,7 +1317,7 @@ class Store {
    * the next message starts a fresh conversation.
    */
   async clearHistory(id: string): Promise<void> {
-    await api.post(`/api/sessions/${id}/clear-history`, {});
+    await this.api.post(`/api/sessions/${id}/clear-history`, {});
     // A "Clear view" stamp from before the history was deleted would claim there is a conversation to show again.
     setClearedAt(id, null);
     this.#chats.delete(id);
@@ -1404,7 +1407,7 @@ class Store {
     void this.loadSkills(this.cwd);
     void this.loadMcp(this.cwd);
     void this.loadScopePickers(this.cwd, this.scopeId);
-    localStorage.setItem('howlness.scope', id);
+    if (!this.remote) localStorage.setItem('howlness.scope', id);
     this.loading = false;
     this.scopeView = 'sessions';
     // The session the user last had open comes back; otherwise the most relevant one on offer, never simply the
@@ -1425,7 +1428,7 @@ class Store {
     if (sessionId in this.watchedPlans) return;
     this.watchedPlans[sessionId] = { goal: null, todos: [] };
     try {
-      this.watchedPlans[sessionId] = await api.get<SessionPlan>(`/api/sessions/${encodeURIComponent(sessionId)}/plan`);
+      this.watchedPlans[sessionId] = await this.api.get<SessionPlan>(`/api/sessions/${encodeURIComponent(sessionId)}/plan`);
     } catch {
       delete this.watchedPlans[sessionId];
     }
@@ -1461,7 +1464,7 @@ class Store {
     if (changed) {
       this.draft = null;
       this.loading = false;
-      localStorage.setItem('howlness.scope', scopeId);
+      if (!this.remote) localStorage.setItem('howlness.scope', scopeId);
       // Not awaited: the session has to be selected in the same synchronous step as the scope, or an OpenSpec folder
       // that puts earlier sessions away would see the one being opened as not open and archive it.
       void this.loadGit(scopeId).catch(() => undefined);
@@ -1479,14 +1482,14 @@ class Store {
     if (!id) {
       this.draft = null;
       // Nothing is open here: do not remember a session that may be gone when the workspace is opened again.
-      if (this.scopeId) localStorage.removeItem(`howlness.session.${this.scopeId}`);
+      if (this.scopeId && !this.remote) localStorage.removeItem(`howlness.session.${this.scopeId}`);
       this.resetChat();
       return;
     }
     this.sessionId = id;
     this.draft = null;
     // A hook's session has no row in the rail: it is not the one to come back to when the scope is opened again.
-    if (this.scopeId && !this.session(id)?.hookRun) localStorage.setItem(`howlness.session.${this.scopeId}`, id);
+    if (this.scopeId && !this.remote && !this.session(id)?.hookRun) localStorage.setItem(`howlness.session.${this.scopeId}`, id);
     const session = this.session(id);
     if (session && isVisibleSession(session)) this.#sessionHistory = visitSession(this.#sessionHistory, { id, scopeId: session.scopeId });
     if (session) {
@@ -1507,6 +1510,36 @@ class Store {
     void this.loadSessionModels();
     await this.refreshChat();
     if (this.sessionId !== id) return;
+    if (session?.cwd) {
+      this.cwd = session.cwd;
+      void this.loadAgents(session.cwd);
+      void this.loadSkills(session.cwd);
+      void this.loadMcp(session.cwd);
+      void this.loadScopePickers(session.cwd, session.scopeId);
+    }
+  }
+
+  /** Points this remote store at one shared session, without touching local storage or local-only panels. */
+  async openRemoteSession(id: string): Promise<void> {
+    this.draft = null;
+    this.sessionId = id;
+    const session = this.session(id);
+    if (session) {
+      this.scopeId = session.scopeId;
+      this.cwd = session.cwd ?? '';
+      this.picks = {
+        presetId: session.presetId ?? 'default',
+        model: session.model ?? null,
+        thinking: session.thinking ?? 'medium',
+        contextLimit: session.contextLimit ?? null,
+        contextTier: session.contextTier ?? null,
+        mode: session.mode ?? 'normal',
+        skills: session.skills ?? [],
+        approvals: session.approvals ?? null,
+      };
+    }
+    this.resetChat();
+    await this.refreshChat();
     if (session?.cwd) {
       this.cwd = session.cwd;
       void this.loadAgents(session.cwd);
@@ -1587,7 +1620,7 @@ class Store {
       let revision: number;
       do {
         revision = this.#internalTurnRevision;
-        data = await api.get<ChatPayload>(`/api/sessions/${id}/chat`);
+        data = await this.api.get<ChatPayload>(`/api/sessions/${id}/chat`);
         if (this.sessionId !== id) return;
         // A previous run's refresh may have started before the internal turn's boundary was stored.
       } while (revision !== this.#internalTurnRevision);
@@ -1637,12 +1670,12 @@ class Store {
 
   /** A session's skill history: every skill it used, and when. */
   async sessionSkills(id: string): Promise<SessionSkills> {
-    return api.get<SessionSkills>(`/api/sessions/${id}/skills`);
+    return this.api.get<SessionSkills>(`/api/sessions/${id}/skills`);
   }
 
   /** What a session used besides its own tools: skills, CLI tools and MCP servers, each with when and how often. */
   async sessionUsage(id: string): Promise<SessionUsage> {
-    return api.get<SessionUsage>(`/api/sessions/${id}/usage`);
+    return this.api.get<SessionUsage>(`/api/sessions/${id}/usage`);
   }
 
   /** The OpenSpec change the draft session will belong to, when a button of that change opened it. */
@@ -1688,7 +1721,7 @@ class Store {
     this.#selectScopeId(scopeId);
     if (changed) {
       this.sessionId = null;
-      localStorage.setItem('howlness.scope', scopeId);
+      if (!this.remote) localStorage.setItem('howlness.scope', scopeId);
       this.loading = false;
     }
     this.scopeView = 'sessions';
@@ -1724,7 +1757,7 @@ class Store {
       return;
     }
     try {
-      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, {
+      const session = await this.api.post<SessionSummary>(`/api/sessions/${id}/config`, {
         [kind]: value,
         ...(options.modelTiming ? { modelTiming: options.modelTiming } : {}),
       });
@@ -1772,7 +1805,7 @@ class Store {
     this.rewindPending = null;
     if (!pending || !id) return;
     try {
-      await api.post(`/api/sessions/${id}/rewind`, { itemId: pending.itemId });
+      await this.api.post(`/api/sessions/${id}/rewind`, { itemId: pending.itemId });
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
       return;
@@ -1791,7 +1824,7 @@ class Store {
     const id = this.sessionId;
     if (!id) return;
     try {
-      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, { applyNow: true });
+      const session = await this.api.post<SessionSummary>(`/api/sessions/${id}/config`, { applyNow: true });
       this.upsertSession(session);
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
@@ -1823,14 +1856,14 @@ class Store {
     // Abort, configure and retry, in that order: `configure` applies the model eagerly, and
     // `retry` refuses while the session still counts as running.
     try {
-      await api.post(`/api/sessions/${id}/abort`, {});
+      await this.api.post(`/api/sessions/${id}/abort`, {});
     } catch (error) {
       this.picks = { ...this.picks, model: pending.from };
       this.toast('error', error instanceof Error ? error.message : String(error));
       return;
     }
     try {
-      const session = await api.post<SessionSummary>(`/api/sessions/${id}/config`, { model: pending.to });
+      const session = await this.api.post<SessionSummary>(`/api/sessions/${id}/config`, { model: pending.to });
       this.upsertSession(session);
     } catch (error) {
       // The turn is stopped either way, so it is picked up again below on the old model.
@@ -1838,7 +1871,7 @@ class Store {
       this.toast('error', `The turn was stopped, but the model did not change: ${error instanceof Error ? error.message : String(error)}`);
     }
     try {
-      await api.post(`/api/sessions/${id}/retry`, {});
+      await this.api.post(`/api/sessions/${id}/retry`, {});
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
       await this.refreshState();
@@ -1933,7 +1966,7 @@ class Store {
     if (this.draft) this.draft = { ...this.draft, sessionId };
     let session: SessionSummary;
     try {
-      ({ session } = await api.post<{ session: SessionSummary }>(
+      ({ session } = await this.api.post<{ session: SessionSummary }>(
         `/api/scopes/${encodeURIComponent(pending.scopeId)}/openspec/changes/${encodeURIComponent(pending.change)}/stages/${encodeURIComponent(pending.stage)}`,
         {
           prompt,
@@ -1982,7 +2015,7 @@ class Store {
     if (inheritPicks && this.draft) this.draft = { ...this.draft, sessionId };
     let session: SessionSummary;
     try {
-      session = await api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, sessionCreateBody({
+      session = await this.api.post<SessionSummary>(`/api/scopes/${scopeId}/sessions`, sessionCreateBody({
         payload, picks: this.picks, backend: this.backend, quotes, sessionId,
         draftChange: inheritPicks ? this.draftChange : null, draftMcp: inheritPicks ? this.draftMcp : null,
         inheritPicks, launchedBy: options.launchedBy ?? null,
@@ -2044,7 +2077,7 @@ class Store {
     this.followRequest += 1;
     try {
       const sent = await this.expandQuotes(quotes);
-      const result = await api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId });
+      const result = await this.api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId });
       if (!result?.queued) session.state = 'running';
     } catch (error) {
       // Nothing was sent: take the row back, and the composer gives the reader exactly their prompt again.
@@ -2067,12 +2100,12 @@ class Store {
   async sendQueuedNow(itemId: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
-    await api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/send`, {});
+    await this.api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/send`, {});
   }
 
   /** Every backend's catalog, for the hand-off dialog: an empty list means that backend is not ready. */
   async handoffCatalogs(): Promise<Record<BackendId, ModelInfo[]>> {
-    const load = (backend: BackendId) => api.get<{ models: ModelInfo[] }>(`/api/models?backend=${backend}`)
+    const load = (backend: BackendId) => this.api.get<{ models: ModelInfo[] }>(`/api/models?backend=${backend}`)
       .then((data) => data.models ?? [])
       .catch(() => [] as ModelInfo[]);
     const [openrouter, deepseek, copilot] = await Promise.all([load('openrouter'), load('deepseek'), load('copilot')]);
@@ -2085,7 +2118,7 @@ class Store {
    */
   async handoff(sessionId: string, request: HandoffRequest): Promise<HandoffResult> {
     const since = this.navEpoch;
-    const result = await api.post<HandoffResult>(`/api/sessions/${sessionId}/handoff`, request);
+    const result = await this.api.post<HandoffResult>(`/api/sessions/${sessionId}/handoff`, request);
     await this.refreshState();
     await this.selectSession(result.session.id, since);
     if (result.summaryError) this.toast('warn', `The hand-off summary was assembled without a model: ${result.summaryError}`);
@@ -2097,7 +2130,7 @@ class Store {
    * and totals. Its next turn runs on the target backend, primed with the conversation so far.
    */
   async switchBackend(sessionId: string, request: BackendSwitchRequest): Promise<BackendSwitchResult> {
-    const result = await api.post<BackendSwitchResult>(`/api/sessions/${sessionId}/backend`, request);
+    const result = await this.api.post<BackendSwitchResult>(`/api/sessions/${sessionId}/backend`, request);
     await this.refreshState();
     if (this.sessionId === sessionId) {
       // The pickers offer the target backend's models now, and the chat shows the note the engine put in the thread.
@@ -2111,20 +2144,20 @@ class Store {
   async steerQueued(itemId: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
-    await api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/steer`, {});
+    await this.api.post(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}/steer`, {});
   }
 
   async editQueued(itemId: string, text: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
-    const result = await api.put<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`, { text });
+    const result = await this.api.put<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`, { text });
     this.queueItems = result.queue;
   }
 
   async removeQueued(itemId: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;
-    const result = await api.del<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`);
+    const result = await this.api.del<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/${encodeURIComponent(itemId)}`);
     this.queueItems = result.queue;
   }
 
@@ -2135,14 +2168,14 @@ class Store {
     const ids = this.queueItems.map((item) => item.id);
     const next = movedInQueue(ids, itemId, position);
     if (next.every((other, index) => other === ids[index])) return;
-    const result = await api.post<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/order`, { ids: next });
+    const result = await this.api.post<{ queue: QueuedMessage[] }>(`/api/sessions/${id}/queue/order`, { ids: next });
     this.queueItems = result.queue;
   }
 
   /** Re-send the last prompt after a failure. */
   async retryLast(): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/retry`, {});
+    await this.api.post(`/api/sessions/${this.sessionId}/retry`, {});
     const session = this.session(this.sessionId);
     if (session) session.state = 'running';
     this.followRequest += 1;
@@ -2175,7 +2208,7 @@ class Store {
     }
     this.artifactsScope = scopeId;
     try {
-      const data = await api.get<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts`);
+      const data = await this.api.get<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts`);
       if (this.artifactsScope !== scopeId) return;
       this.repoArtifacts = data.artifacts;
       this.deletedArtifacts = data.deleted;
@@ -2194,7 +2227,7 @@ class Store {
     if (this.memoryScope !== scopeId) this.memoryCount = 0;
     this.memoryScope = scopeId;
     try {
-      const data = await api.get<AgentMemoryState>(`/api/scopes/${encodeURIComponent(scopeId)}/memory`);
+      const data = await this.api.get<AgentMemoryState>(`/api/scopes/${encodeURIComponent(scopeId)}/memory`);
       if (this.memoryScope !== scopeId) return;
       this.memoryCount = data.memories.length;
     } catch {
@@ -2206,7 +2239,7 @@ class Store {
   }
 
   readArtifact(scopeId: string, id: string): Promise<ArtifactContent> {
-    return api.get<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`);
+    return this.api.get<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`);
   }
 
   // ---------- per-workspace capabilities (capability-scope.ts in the engine) ----------
@@ -2217,7 +2250,7 @@ class Store {
     if (!force && this.scopeCapabilitiesFor === scopeId) return;
     this.scopeCapabilitiesBusy = true;
     try {
-      const caps = await api.get<ScopeCapabilities>(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`);
+      const caps = await this.api.get<ScopeCapabilities>(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`);
       this.scopeCapabilitiesFor = scopeId;
       this.scopeCapabilities = caps;
     } catch (error) {
@@ -2231,7 +2264,7 @@ class Store {
   /** Switches one capability for one workspace, then reads the rows again (and the badge, from the state). */
   async setScopeCapability(scopeId: string, request: ScopeCapabilityRequest): Promise<ScopeCapabilityResult | null> {
     try {
-      const result = await api.post<ScopeCapabilityResult>(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`, request);
+      const result = await this.api.post<ScopeCapabilityResult>(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`, request);
       await this.loadScopeCapabilities(scopeId, true);
       await this.loadScopePickers(this.cwd, scopeId);
       await this.refreshState();
@@ -2245,7 +2278,7 @@ class Store {
   /** Follow Configure again for everything in this workspace. */
   async resetScopeCapabilities(scopeId: string): Promise<boolean> {
     try {
-      await api.del(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`);
+      await this.api.del(`/api/scopes/${encodeURIComponent(scopeId)}/capabilities`);
       await this.loadScopeCapabilities(scopeId, true);
       await this.loadScopePickers(this.cwd, scopeId);
       await this.refreshState();
@@ -2258,13 +2291,13 @@ class Store {
 
   /** The user's edit; the engine refuses a stale `etag` unless `force`. */
   saveArtifact(scopeId: string, id: string, content: string, etag: string, force = false): Promise<ArtifactContent> {
-    return api.put<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`, {
+    return this.api.put<ArtifactContent>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`, {
       content, etag, force, sessionId: this.sessionId,
     });
   }
 
   async deleteArtifact(scopeId: string, id: string): Promise<void> {
-    const data = await api.del<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`);
+    const data = await this.api.del<RepoArtifactList>(`/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}`);
     if (this.artifactsScope === scopeId) {
       this.repoArtifacts = data.artifacts;
       this.deletedArtifacts = data.deleted;
@@ -2273,7 +2306,7 @@ class Store {
 
   /** A download URL (the engine checks the app token in the query, like attachments). */
   artifactDownloadUrl(scopeId: string, id: string): string {
-    return `${api.base}/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}/raw?download=1&token=${encodeURIComponent(api.token)}`;
+    return `${this.api.base}/api/scopes/${encodeURIComponent(scopeId)}/artifacts/${encodeURIComponent(id)}/raw?download=1&token=${encodeURIComponent(this.api.token)}`;
   }
 
   /** Opens an artifact: in the session's side panel when a session is open and it is one of its own, else in the tab. */
@@ -2316,7 +2349,7 @@ class Store {
   /** Remove one timeline item (a cancelled message the user deletes). */
   async deleteTimelineItem(itemId: string): Promise<void> {
     if (!this.sessionId) return;
-    await api.del(`/api/sessions/${this.sessionId}/timeline/${encodeURIComponent(itemId)}`);
+    await this.api.del(`/api/sessions/${this.sessionId}/timeline/${encodeURIComponent(itemId)}`);
     this.timeline = this.timeline.filter((item) => item.id !== itemId);
   }
 
@@ -2359,30 +2392,30 @@ class Store {
 
   async steer(text: string): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/steer`, { text });
+    await this.api.post(`/api/sessions/${this.sessionId}/steer`, { text });
   }
 
   async abort(): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/abort`, {});
+    await this.api.post(`/api/sessions/${this.sessionId}/abort`, {});
   }
 
   /** Stops a running native orchestration run (`run_approach`); its card settles as stopped with partial results kept. */
   async stopApproachRun(runId: string): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/approach-runs/${encodeURIComponent(runId)}/stop`, {});
+    await this.api.post(`/api/sessions/${this.sessionId}/approach-runs/${encodeURIComponent(runId)}/stop`, {});
   }
 
   /** Records the wizard's answers so far without submitting: the agent is still waiting. */
   async saveAnswers(answers: QuestionAnswer[]): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: false });
+    await this.api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: false });
   }
 
   /** Submits every answer of the call: the engine resolves the ask_user tool call once. */
   async submitAnswers(answers: QuestionAnswer[]): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: true });
+    await this.api.post(`/api/sessions/${this.sessionId}/questions/answers`, { answers, submit: true });
     const answered = new Set(answers.map((item) => item.questionId));
     this.questions = this.questions.filter((question) => !answered.has(question.id));
     this.followRequest += 1;
@@ -2394,7 +2427,7 @@ class Store {
    */
   async answerSecrets(requestId: string, values: Array<{ name: string; value: string }>): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/secrets/answer`, { requestId, values });
+    await this.api.post(`/api/sessions/${this.sessionId}/secrets/answer`, { requestId, values });
     this.secrets = this.secrets.filter((request) => request.id !== requestId);
     this.followRequest += 1;
   }
@@ -2406,12 +2439,12 @@ class Store {
 
   async decide(approvalId: string, decision: ApprovalDecision): Promise<void> {
     if (!this.sessionId) return;
-    await api.post(`/api/sessions/${this.sessionId}/approval`, { approvalId, decision });
+    await this.api.post(`/api/sessions/${this.sessionId}/approval`, { approvalId, decision });
     this.approvals = this.approvals.filter((a) => a.id !== approvalId);
   }
 
   async renameSession(id: string, title: string): Promise<void> {
-    await api.post(`/api/sessions/${id}/rename`, { title });
+    await this.api.post(`/api/sessions/${id}/rename`, { title });
     await this.refreshState();
   }
   /** Opens the session the user was in before `removed` (else the workspace's most recently active one), or none. */
@@ -2423,7 +2456,7 @@ class Store {
 
   async archiveSession(id: string, archived: boolean): Promise<void> {
     const worktree = archived ? this.session(id)?.worktree ?? null : null;
-    await api.post(`/api/sessions/${id}/archive`, { archived });
+    await this.api.post(`/api/sessions/${id}/archive`, { archived });
     await this.refreshState();
     // A request to focus something in a session the user put away can never be honoured the way it was asked.
     if (archived) this.dropFocus(id);
@@ -2452,7 +2485,7 @@ class Store {
     let archived = 0;
     for (const id of unique) {
       try {
-        await api.post(`/api/sessions/${id}/archive`, { archived: true });
+        await this.api.post(`/api/sessions/${id}/archive`, { archived: true });
         archived += 1;
         this.dropFocus(id);
       } catch {
@@ -2469,7 +2502,7 @@ class Store {
   /** Removes a session's worktree; the engine refuses (and says why) when work would be lost. */
   async removeWorktree(sessionId: string): Promise<boolean> {
     try {
-      await api.del(`/api/sessions/${sessionId}/worktree`);
+      await this.api.del(`/api/sessions/${sessionId}/worktree`);
       this.toast('info', 'Worktree removed. The branch and the chat stay.');
       await this.refreshState();
       return true;
@@ -2498,7 +2531,7 @@ class Store {
   async deleteSessions(ids: string[]): Promise<void> {
     const unique = [...new Set(ids.filter(Boolean))];
     if (unique.length === 0) return;
-    for (const id of unique) await api.del(`/api/sessions/${id}`);
+    for (const id of unique) await this.api.del(`/api/sessions/${id}`);
     for (const id of unique) this.dropFocus(id);
     // The sessions are already gone on the engine; the state still lists them, so pick the next open before reloading.
     if (this.sessionId && unique.includes(this.sessionId)) await this.#returnAfter(unique);
@@ -2507,7 +2540,7 @@ class Store {
   }
 
   async saveSettings(patch: Partial<Settings>): Promise<void> {
-    const settings = await api.post<Settings>('/api/settings', patch);
+    const settings = await this.api.post<Settings>('/api/settings', patch);
     if (this.app) this.app.settings = settings;
   }
 
@@ -2519,7 +2552,7 @@ class Store {
     if (this.copilotBusy) return;
     this.copilotBusy = true;
     try {
-      const status = await api.get<CopilotStatus>('/api/copilot/status');
+      const status = await this.api.get<CopilotStatus>('/api/copilot/status');
       await this.refreshState();
       // The probe just ran: its answer is fresher than whatever /api/state cached.
       if (this.app) this.app.copilot = status;
@@ -2533,7 +2566,7 @@ class Store {
   // ---------- scopes ----------
 
   async addScope(input: { kind: 'repo' | 'folder'; host?: string; repo?: string; path?: string }): Promise<Scope> {
-    const scope = await api.post<Scope>('/api/scopes', input);
+    const scope = await this.api.post<Scope>('/api/scopes', input);
     await this.refreshState();
     await this.selectScope(scope.id);
     return scope;
@@ -2545,13 +2578,13 @@ class Store {
    * used. The rail shows it under "No workspace", never as a repo or folder of its own.
    */
   async newTopLevelSession(): Promise<void> {
-    const scope = await api.post<Scope>('/api/scopes/scratch', {});
+    const scope = await this.api.post<Scope>('/api/scopes/scratch', {});
     await this.refreshState();
     this.newSessionIn(scope.id);
   }
 
   async removeScope(id: string): Promise<void> {
-    await api.del(`/api/scopes/${id}`);
+    await this.api.del(`/api/scopes/${id}`);
     await this.refreshState();
     if (this.scopeId === id) {
       const next = this.app?.scopes.find((scope) => !scope.internal && !scope.background) ?? null;
@@ -2566,26 +2599,26 @@ class Store {
   }
 
   async renameScope(id: string, label: string): Promise<void> {
-    await api.post(`/api/scopes/${id}/rename`, { label });
+    await this.api.post(`/api/scopes/${id}/rename`, { label });
     await this.refreshState();
   }
 
   async reorderScopes(ids: string[]): Promise<void> {
-    const scopes = await api.post<Scope[]>('/api/scopes/order', { ids });
+    const scopes = await this.api.post<Scope[]>('/api/scopes/order', { ids });
     if (this.app) this.app.scopes = scopes;
   }
 
   // ---------- git ----------
 
   async loadGit(scopeId: string): Promise<unknown> {
-    return api.cachedGet(`/api/scopes/${scopeId}/git`, 10_000);
+    return this.api.cachedGet(`/api/scopes/${scopeId}/git`, 10_000);
   }
 
   async openIn(target: 'folder' | 'vscode', dir?: string, scopeId?: string): Promise<void> {
     const id = scopeId ?? this.scopeId;
     if (!id) return;
     try {
-      await api.post(`/api/scopes/${id}/open`, { target, ...(dir ? { path: dir } : {}) });
+      await this.api.post(`/api/scopes/${id}/open`, { target, ...(dir ? { path: dir } : {}) });
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
@@ -2600,7 +2633,7 @@ class Store {
 
   async loadHooks(): Promise<void> {
     try {
-      const data = await api.get<{ hooks: HookInfo[]; dir: string }>('/api/hooks');
+      const data = await this.api.get<{ hooks: HookInfo[]; dir: string }>('/api/hooks');
       this.hooks = data.hooks;
       this.hooksDir = data.dir;
     } catch (error) {
@@ -2611,7 +2644,7 @@ class Store {
   }
 
   async saveHook(id: string | null, hook: HookDefinition): Promise<HookInfo> {
-    const saved = await api.post<HookInfo>('/api/hooks', { id, hook });
+    const saved = await this.api.post<HookInfo>('/api/hooks', { id, hook });
     await this.loadHooks();
     return saved;
   }
@@ -2621,7 +2654,7 @@ class Store {
     const hook = this.hooks.find((item) => item.id === id && (item.origin ?? 'user') === origin);
     if (hook) hook.enabled = enabled;
     try {
-      await api.post(`/api/hooks/${encodeURIComponent(id)}/enabled`, { enabled, origin });
+      await this.api.post(`/api/hooks/${encodeURIComponent(id)}/enabled`, { enabled, origin });
     } catch (error) {
       if (hook) hook.enabled = !enabled;
       this.toast('error', error instanceof Error ? error.message : String(error));
@@ -2631,7 +2664,7 @@ class Store {
   /** Back to the hook howlness ships (`revert`), or forward to the edit a revert replaced (`restore`). */
   async switchHookVersion(id: string, action: 'revert' | 'restore'): Promise<void> {
     try {
-      await api.post(`/api/hooks/${encodeURIComponent(id)}/${action}`, {});
+      await this.api.post(`/api/hooks/${encodeURIComponent(id)}/${action}`, {});
       this.toast('info', action === 'revert' ? 'Original hook restored. Restore my edit brings yours back.' : 'Your edit is back');
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
@@ -2641,48 +2674,48 @@ class Store {
 
   /** Runs a hook as written on sample values without applying anything it decides (Try it). */
   async dryRunHook(hook: HookDefinition, values: Record<string, string> = {}): Promise<HookRunRecord> {
-    return (await api.post<{ run: HookRunRecord }>('/api/hooks/dry-run', { hook, values })).run;
+    return (await this.api.post<{ run: HookRunRecord }>('/api/hooks/dry-run', { hook, values })).run;
   }
 
   async deleteHook(id: string): Promise<void> {
-    await api.del(`/api/hooks/${encodeURIComponent(id)}`);
+    await this.api.del(`/api/hooks/${encodeURIComponent(id)}`);
     await this.loadHooks();
   }
 
   async runHook(id: string): Promise<HookRunSummary[]> {
-    const result = await api.post<{ runs: HookRunSummary[] }>(`/api/hooks/${encodeURIComponent(id)}/run`, {});
+    const result = await this.api.post<{ runs: HookRunSummary[] }>(`/api/hooks/${encodeURIComponent(id)}/run`, {});
     await this.loadHooks();
     return result.runs;
   }
 
   async hookFile(id: string): Promise<string> {
-    return (await api.get<{ text: string }>(`/api/hooks/${encodeURIComponent(id)}/raw`)).text;
+    return (await this.api.get<{ text: string }>(`/api/hooks/${encodeURIComponent(id)}/raw`)).text;
   }
 
   async saveHookFile(id: string, text: string): Promise<HookInfo> {
-    const saved = await api.put<HookInfo>(`/api/hooks/${encodeURIComponent(id)}/raw`, { text });
+    const saved = await this.api.put<HookInfo>(`/api/hooks/${encodeURIComponent(id)}/raw`, { text });
     await this.loadHooks();
     return saved;
   }
 
   async openHooksFolder(): Promise<void> {
     try {
-      await api.post('/api/hooks/open', {});
+      await this.api.post('/api/hooks/open', {});
     } catch (error) {
       this.toast('error', error instanceof Error ? error.message : String(error));
     }
   }
 
   async hookRun(runId: string): Promise<HookRunRecord> {
-    return api.get<HookRunRecord>(`/api/hooks/runs/${encodeURIComponent(runId)}`);
+    return this.api.get<HookRunRecord>(`/api/hooks/runs/${encodeURIComponent(runId)}`);
   }
 
   /** A chat with no workspace to work out a hook with the agent; the Workspaces tab opens on it. */
   async brainstormHook(input: { prompt: string; model: string | null; thinking: string | null; presetId: string | null }): Promise<void> {
     const since = this.navEpoch;
-    const scope = await api.post<Scope>('/api/scopes/scratch', {});
+    const scope = await this.api.post<Scope>('/api/scopes/scratch', {});
     const model = this.backend === 'copilot' && input.model && !input.model.startsWith('copilot/') ? null : input.model;
-    const session = await api.post<SessionSummary>(`/api/scopes/${scope.id}/sessions`, {
+    const session = await this.api.post<SessionSummary>(`/api/scopes/${scope.id}/sessions`, {
       prompt: input.prompt,
       title: 'Agentic hook',
       presetId: input.presetId,
@@ -2703,7 +2736,7 @@ class Store {
 
   async loadSkills(cwd: string): Promise<void> {
     try {
-      const data = await api.cachedGet<{ skills: SkillInfo[] }>(`/api/skills?cwd=${encodeURIComponent(cwd)}`);
+      const data = await this.api.cachedGet<{ skills: SkillInfo[] }>(`/api/skills?cwd=${encodeURIComponent(cwd)}`);
       if (this.cwd === cwd) this.skills = data.skills;
     } catch {
       if (this.cwd === cwd) this.skills = [];
@@ -2712,7 +2745,7 @@ class Store {
 
   async loadAgents(cwd: string): Promise<void> {
     try {
-      const data = await api.cachedGet<{ agents: Preset[] }>(`/api/agents?cwd=${encodeURIComponent(cwd)}`);
+      const data = await this.api.cachedGet<{ agents: Preset[] }>(`/api/agents?cwd=${encodeURIComponent(cwd)}`);
       if (this.cwd === cwd) this.presets = data.agents;
     } catch {
       // Keep the last known list; the next refresh retries.
@@ -2733,8 +2766,8 @@ class Store {
     const query = `cwd=${encodeURIComponent(cwd)}&scopeId=${encodeURIComponent(scopeId)}`;
     try {
       const [skills, agents] = await Promise.all([
-        api.cachedGet<{ skills: SkillInfo[] }>(`/api/skills?${query}`),
-        api.cachedGet<{ agents: Preset[] }>(`/api/agents?${query}`),
+        this.api.cachedGet<{ skills: SkillInfo[] }>(`/api/skills?${query}`),
+        this.api.cachedGet<{ agents: Preset[] }>(`/api/agents?${query}`),
       ]);
       if (this.scopeId !== scopeId) return;
       this.scopeSkills = skills.skills;
@@ -2748,7 +2781,7 @@ class Store {
   async loadMcp(cwd: string): Promise<void> {
     void this.loadMcpPresets();
     try {
-      const data = await api.cachedGet<{ servers: McpServerInfo[]; errors: string[] }>(`/api/mcp?cwd=${encodeURIComponent(cwd)}`);
+      const data = await this.api.cachedGet<{ servers: McpServerInfo[]; errors: string[] }>(`/api/mcp?cwd=${encodeURIComponent(cwd)}`);
       if (this.cwd === cwd) {
         this.mcp = data.servers;
         this.mcpErrors = data.errors ?? [];
@@ -2763,7 +2796,7 @@ class Store {
 
   async loadMcpPresets(): Promise<void> {
     try {
-      this.mcpPresets = (await api.cachedGet<{ presets: McpPresetInfo[] }>('/api/mcp-presets')).presets;
+      this.mcpPresets = (await this.api.cachedGet<{ presets: McpPresetInfo[] }>('/api/mcp-presets')).presets;
     } catch {
       // Keep the last known list; the next refresh retries.
     }
@@ -2771,23 +2804,23 @@ class Store {
 
   /** Installs a one-click MCP server (when missing) and saves its entry in the user's mcp.json. */
   async installMcpPreset(id: string): Promise<McpPresetInstallResult> {
-    const result = await api.post<McpPresetInstallResult>(`/api/mcp-presets/${encodeURIComponent(id)}/install`, {});
+    const result = await this.api.post<McpPresetInstallResult>(`/api/mcp-presets/${encodeURIComponent(id)}/install`, {});
     this.mcpPresets = this.mcpPresets.map((preset) => (preset.id === result.preset.id ? result.preset : preset));
     return result;
   }
 
   async loadCopilotResources(): Promise<void> {
     try {
-      this.copilotResources = await api.get<CopilotResourceStatus>('/api/copilot/resources');
+      this.copilotResources = await this.api.get<CopilotResourceStatus>('/api/copilot/resources');
     } catch {
       // Keep the last known status; the next refresh retries.
     }
   }
 
   async refreshLibrary(): Promise<void> {
-    api.invalidateReads('/api/agents?');
-    api.invalidateReads('/api/skills?');
-    api.invalidateReads('/api/mcp');
+    this.api.invalidateReads('/api/agents?');
+    this.api.invalidateReads('/api/skills?');
+    this.api.invalidateReads('/api/mcp');
     await Promise.all([
       this.loadAgents(this.cwd),
       this.loadSkills(this.cwd),
@@ -2801,7 +2834,7 @@ class Store {
   async loadCopilotCli(): Promise<void> {
     this.copilotCliLoading = true;
     try {
-      this.copilotCli = await api.get<CopilotCliResources>(`/api/copilot/cli-resources?cwd=${encodeURIComponent(this.cwd)}`);
+      this.copilotCli = await this.api.get<CopilotCliResources>(`/api/copilot/cli-resources?cwd=${encodeURIComponent(this.cwd)}`);
     } catch (error) {
       this.copilotCli = { available: false, error: error instanceof Error ? error.message : String(error), skills: [], mcp: [] };
     } finally {
@@ -2812,7 +2845,7 @@ class Store {
   /** Enable or disable skills or MCP servers in the Copilot CLI itself, then reload. */
   async toggleCopilotCli(kind: 'skill' | 'mcp', names: string[], enabled: boolean): Promise<CopilotCliToggleResult | null> {
     try {
-      const result = await api.post<CopilotCliToggleResult>('/api/copilot/cli-resources/toggle', { kind, names, enabled, cwd: this.cwd });
+      const result = await this.api.post<CopilotCliToggleResult>('/api/copilot/cli-resources/toggle', { kind, names, enabled, cwd: this.cwd });
       if (result.failed.length) {
         this.toast('error', `${result.failed.length} not changed: ${result.failed[0]!.name} (${result.failed[0]!.error})`);
       }
@@ -2827,7 +2860,7 @@ class Store {
   /** Switch resources on or off (single ids, or a whole origin) and reload the lists. */
   async toggleResources(request: Omit<ResourceToggleRequest, 'cwd'>): Promise<ResourceToggleResult | null> {
     try {
-      const result = await api.post<ResourceToggleResult>('/api/resources/toggle', { ...request, cwd: this.cwd });
+      const result = await this.api.post<ResourceToggleResult>('/api/resources/toggle', { ...request, cwd: this.cwd });
       await this.refreshLibrary();
       return result;
     } catch (error) {
@@ -2844,7 +2877,7 @@ class Store {
 
   async stopRun(): Promise<void> {
     if (!this.scopeId) return;
-    await api.post(`/api/scopes/${this.scopeId}/run/stop`, {});
+    await this.api.post(`/api/scopes/${this.scopeId}/run/stop`, {});
     await this.refreshState();
   }
 
@@ -2912,11 +2945,11 @@ class Store {
   }
 
   async loadReviews(): Promise<void> {
-    this.reviews = await api.get<Review[]>('/api/reviews');
+    this.reviews = await this.api.get<Review[]>('/api/reviews');
   }
 
   async addReview(input: { url?: string; number?: number; host?: string; repo?: string }): Promise<Review> {
-    const review = await api.post<Review>('/api/reviews', input);
+    const review = await this.api.post<Review>('/api/reviews', input);
     await this.refreshState();
     await this.loadReviews();
     return review;
@@ -2924,7 +2957,7 @@ class Store {
 
   /** Finds the open pull requests of a Jira issue across the configured hosts and adds the new ones. */
   async addReviewsFromJira(jira: string): Promise<ReviewJiraImport> {
-    const result = await api.post<ReviewJiraImport>('/api/reviews/jira', { jira });
+    const result = await this.api.post<ReviewJiraImport>('/api/reviews/jira', { jira });
     await this.refreshState();
     await this.loadReviews();
     return result;
@@ -2937,61 +2970,61 @@ class Store {
     focus?: { findings?: Array<{ id: string; runId?: string }>; drafts?: string[]; posted?: string[] },
     configuration?: import('@howlness/protocol').ReviewConfiguration,
   ): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}), ...(configuration ? { configuration } : {}) });
+    await this.api.post(`/api/reviews/${reviewId}/runs`, { kind, ...(focus ? { focus } : {}), ...(configuration ? { configuration } : {}) });
     await this.loadReviews();
     await this.refreshState();
   }
 
   async stopReview(reviewId: string, runId: string): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/runs/${runId}/stop`, {});
+    await this.api.post(`/api/reviews/${reviewId}/runs/${runId}/stop`, {});
     await this.loadReviews();
   }
 
   async resumeReview(reviewId: string, runId: string): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/runs/${runId}/resume`, {});
+    await this.api.post(`/api/reviews/${reviewId}/runs/${runId}/resume`, {});
     await this.loadReviews();
   }
 
   async discardReviewRun(reviewId: string, runId: string): Promise<void> {
-    await api.del(`/api/reviews/${reviewId}/runs/${runId}`);
+    await this.api.del(`/api/reviews/${reviewId}/runs/${runId}`);
     await this.loadReviews();
   }
 
   async reviewHead(reviewId: string): Promise<{ headSha: string | null; stale: number; from: string | null; reviewedSha: string | null }> {
-    return api.get(`/api/reviews/${reviewId}/head`);
+    return this.api.get(`/api/reviews/${reviewId}/head`);
   }
 
   /** Polls the pull request: its head now and which findings and comments no longer match it. */
   async reviewFreshness(reviewId: string): Promise<ReviewFreshness> {
-    return api.get(`/api/reviews/${reviewId}/freshness`);
+    return this.api.get(`/api/reviews/${reviewId}/freshness`);
   }
 
   /** Posts one comment to GitHub now, in the user's name. */
   async postReviewComment(reviewId: string, input: {
     path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; runId?: string | null; draftId?: string | null; force?: boolean;
   }): Promise<PostedReviewComment> {
-    const posted = await api.post<PostedReviewComment>(`/api/reviews/${reviewId}/comment`, input);
+    const posted = await this.api.post<PostedReviewComment>(`/api/reviews/${reviewId}/comment`, input);
     if (input.draftId) this.drafts = this.drafts.filter((draft) => draft.id !== input.draftId);
     await this.loadReviews();
     return posted;
   }
 
   async loadReviewThreads(reviewId: string): Promise<{ viewer: string | null; threads: ReviewThread[] }> {
-    return api.get(`/api/reviews/${reviewId}/threads`);
+    return this.api.get(`/api/reviews/${reviewId}/threads`);
   }
 
   async markAddressed(reviewId: string, input: { postedId?: string; threadId?: number; status: AddressedStatus | null }): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/addressed`, input);
+    await this.api.post(`/api/reviews/${reviewId}/addressed`, input);
     await this.loadReviews();
   }
 
   async checkAddressed(reviewId: string, input: { postedIds?: string[]; threadIds?: number[] } = {}): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/checks`, input);
+    await this.api.post(`/api/reviews/${reviewId}/checks`, input);
     await this.loadReviews();
   }
 
   async loadReviewDrafts(reviewId: string): Promise<void> {
-    this.#setDrafts(reviewId, await api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`));
+    this.#setDrafts(reviewId, await this.api.get<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`));
   }
 
   /** `drafts` belongs to the pull request on screen: an answer about another one (the user moved on) is not shown. */
@@ -3003,14 +3036,14 @@ class Store {
     path: string; line: number; startLine?: number | null; body: string; findingId?: string | null; runId?: string | null;
     inReplyTo?: number | null; inReplyToNode?: string | null;
   }): Promise<ReviewCommentDraft[]> {
-    const drafts = await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`, draft);
+    const drafts = await this.api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts`, draft);
     this.#setDrafts(reviewId, drafts);
     return drafts;
   }
 
   /** Publishes a reply to a GitHub thread now, outside any review. */
   async replyToThread(reviewId: string, commentId: number, body: string): Promise<void> {
-    await api.post(`/api/reviews/${reviewId}/reply`, { commentId, body });
+    await this.api.post(`/api/reviews/${reviewId}/reply`, { commentId, body });
   }
 
   /**
@@ -3033,29 +3066,29 @@ class Store {
   }
 
   async removeDraft(reviewId: string, draftId: string): Promise<void> {
-    this.#setDrafts(reviewId, await api.del<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`));
+    this.#setDrafts(reviewId, await this.api.del<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`));
   }
 
   async updateReviewDraft(reviewId: string, draftId: string, body: string): Promise<void> {
-    this.#setDrafts(reviewId, await api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`, { body }));
+    this.#setDrafts(reviewId, await this.api.post<ReviewCommentDraft[]>(`/api/reviews/${reviewId}/drafts/${draftId}`, { body }));
   }
 
   async saveReviewDraft(reviewId: string, body: string, force = false): Promise<void> {
     try {
-      await api.post(`/api/reviews/${reviewId}/save-draft`, { body, force });
+      await this.api.post(`/api/reviews/${reviewId}/save-draft`, { body, force });
     } finally {
       await Promise.all([this.loadReviewDrafts(reviewId), this.loadReviews()]);
     }
   }
 
   async submitReview(reviewId: string, event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES', body: string, force = false): Promise<{ url?: string; inline: number; inReviewText: number }> {
-    const result = await api.post<{ url?: string; inline: number; inReviewText: number }>(`/api/reviews/${reviewId}/submit`, { event, body, force });
+    const result = await this.api.post<{ url?: string; inline: number; inReviewText: number }>(`/api/reviews/${reviewId}/submit`, { event, body, force });
     await Promise.all([this.loadReviewDrafts(reviewId), this.loadReviews()]);
     return result;
   }
 
   async loadFindings(reviewId: string, runId: string): Promise<Finding[]> {
-    return api.get<Finding[]>(`/api/reviews/${reviewId}/runs/${runId}/findings`);
+    return this.api.get<Finding[]>(`/api/reviews/${reviewId}/runs/${runId}/findings`);
   }
 
   // ---------- toasts ----------
@@ -3074,6 +3107,20 @@ class Store {
 
 // One store per page even if the dev server serves this module under several URLs (see sharedInstance).
 export const store = sharedInstance('store', () => new Store());
+
+/**
+ * The store a chat component works against: the shared session's own store when the component sits inside the
+ * shared conversation pane, otherwise the local app store. Components call this at init, so reads stay reactive.
+ */
+export function chatStore(): Store {
+  try {
+    const holder = getContext<{ current: Store | null } | undefined>('chatStore');
+    if (holder?.current) return holder.current;
+  } catch {
+    // Outside a component there is no context: use the app store.
+  }
+  return store;
+}
 
 const ORIGINS: ReadonlySet<string> = new Set<MessageOrigin>(['workspace-master', 'session', 'app', 'internal', 'review', 'resend', 'hook']);
 /** The page's own id for a prompt, so the engine's row can take the place of the one drawn before it answered. */

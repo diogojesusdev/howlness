@@ -2,7 +2,8 @@
 import Button from '../ui/Button.svelte';
 import Input from '../ui/Input.svelte';
 import type { SecretRequest } from '@howlness/protocol';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 

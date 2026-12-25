@@ -195,3 +195,51 @@ it('gives headless turns normal presets and approvals, and auto-allows child ses
     await engine.stop();
   }
 }, 90_000);
+
+
+it('serves the chat-scoped engine API for the shared conversation UI', async () => {
+  const engine = await startEngine(await freePort(), { headless: true });
+  try {
+    const { session } = await engine.api<{ session: SessionSummary }>('POST', '/v1/sessions', { title: 'Parity test' });
+    const base = '/v1/api';
+
+    const state = await engine.api<{ scopes: Array<{ id: string; kind: string }>; sessions: SessionSummary[]; presets: unknown[] }>('GET', base + '/state');
+    expect(state.scopes.length).toBeGreaterThan(0);
+    expect(state.sessions.find((item) => item.id === session.id)?.scopeId).toBe(state.scopes[0]!.id);
+    expect(state.sessions.some((item) => item.id === session.id)).toBe(true);
+    expect(state.presets.length).toBeGreaterThan(0);
+
+    const models = await engine.api<{ models: unknown[] }>('GET', base + '/models');
+    expect(Array.isArray(models.models)).toBe(true);
+    const scratchId = state.scopes[0]!.id;
+    const skills = await engine.api<{ skills: unknown[] }>('GET', `${base}/skills?cwd=${encodeURIComponent(engine.workspace)}&scopeId=${scratchId}`);
+    const agents = await engine.api<{ agents: unknown[] }>('GET', `${base}/agents?cwd=${encodeURIComponent(engine.workspace)}&scopeId=${scratchId}`);
+    expect(Array.isArray(skills.skills)).toBe(true);
+    expect(agents.agents.length).toBeGreaterThan(0);
+
+    const configured = await engine.api<SessionSummary>('POST', `${base}/sessions/${session.id}/config`, { mode: 'autopilot' });
+    expect(configured.mode).toBe('autopilot');
+    await engine.api('POST', `${base}/sessions/${session.id}/rename`, { title: 'Renamed from a shared client' });
+    const renamed = await engine.api<{ sessions: SessionSummary[] }>('GET', base + '/state');
+    expect(renamed.sessions.find((item) => item.id === session.id)?.title).toBe('Renamed from a shared client');
+
+    await engine.api('POST', `${base}/sessions/${session.id}/archive`, { archived: true });
+    expect((await engine.api<{ sessions: SessionSummary[] }>('GET', base + '/state')).sessions.find((item) => item.id === session.id)?.archivedAt).toBeTruthy();
+    await engine.api('POST', `${base}/sessions/${session.id}/archive`, { archived: false });
+
+    for (const route of ['chat', 'plan', 'tools', 'skills', 'usage']) {
+      await expect(engine.api('GET', `${base}/sessions/${session.id}/${route}`)).resolves.toBeDefined();
+    }
+
+    const sent = await engine.api<{ ok: boolean; queued: boolean }>('POST', `${base}/sessions/${session.id}/message`, { text: 'Hello from the shared client.' });
+    expect(sent.ok).toBe(true);
+    const chat = await engine.waitFor(async () => {
+      const current = await engine.api<ChatPayload>('GET', `${base}/sessions/${session.id}/chat`);
+      return current.items.find((item) => item.kind === 'user' && item.text === 'Hello from the shared client.') ? current : null;
+    });
+    expect(chat.items.some((item) => item.kind === 'user')).toBe(true);
+    await engine.api('POST', `${base}/sessions/${session.id}/abort`, {});
+  } finally {
+    await engine.stop();
+  }
+}, 90_000);

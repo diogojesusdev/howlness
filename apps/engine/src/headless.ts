@@ -1,4 +1,9 @@
-import type { EngineEvent } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, EngineEvent, ModelInfo, QuestionAnswer } from '@howlness/protocol';
+import { allowedCatalog } from './model-allow.js';
+import type { SettingsStore } from './config.js';
+import type { ModelHost } from './pi/runtime.js';
+import { listAgents } from './agents.js';
+import { listSkills } from './skills.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ScopeStore } from './scopes.js';
 import type { SessionHost } from './sessions.js';
@@ -136,7 +141,7 @@ export class HeadlessTurns {
     if (event.type === 'run.end') this.#finish(turn, event.reason, event.error);
   }
 
-  server(hub: EventHub, sessions: SessionHost, scopes: ScopeStore, attachments: AttachmentStore): ApiServer {
+  server(hub: EventHub, sessions: SessionHost, scopes: ScopeStore, attachments: AttachmentStore, settings: SettingsStore, models: ModelHost): ApiServer {
     const server = new ApiServer(null, hub, [], { events: false });
     const summary = (id: string) => {
       const found = sessions.summaries().find((item) => item.id === id && item.backend !== 'copilot');
@@ -173,6 +178,91 @@ export class HeadlessTurns {
         sessions.decide(session.id, input.approvalId, decision);
         return { ok: true };
       })
+      // The chat-scoped slice of the normal engine API, so a client can reuse the app's own session store and
+      // conversation UI against the shared server. Only chat, catalogs and session actions live here: local settings,
+      // secrets, files, terminals, reviews and scopes are deliberately absent.
+      .get('/v1/api/state', (): AppState => {
+        const current = settings.get();
+        const scratch = scopes.scratch();
+        const backend = current.backend === 'deepseek' ? 'deepseek' : 'openrouter';
+        return {
+          version: 'shared', dataDir: '', node: process.version, openrouter: true, deepseek: true, bootId: BOOT_ID,
+          backend, scopes: [scratch], sessions: sessions.summaries().filter((item) => item.backend !== 'copilot'),
+          runs: [], models: allowedCatalog(current, backend, models.cachedFor(backend) as ModelInfo[]),
+          presets: sessions.presets(), settings: current,
+        };
+      })
+      .get('/v1/api/models', ({ url }) => {
+        const current = settings.get();
+        const wanted = url.searchParams.get('backend') ?? current.backend;
+        const backend = wanted === 'deepseek' ? 'deepseek' : 'openrouter';
+        return { models: allowedCatalog(current, backend, models.cachedFor(backend) as ModelInfo[]) };
+      })
+      .get('/v1/api/skills', ({ url }) => ({ skills: listSkills(url.searchParams.get('cwd') ?? '', url.searchParams.get('scopeId')) }))
+      .get('/v1/api/agents', ({ url }) => ({ agents: listAgents(url.searchParams.get('cwd') ?? '', url.searchParams.get('scopeId')) }))
+      .get('/v1/api/mcp', () => ({ servers: [], errors: [] }))
+      .get('/v1/api/mcp-presets', () => ({ presets: [] }))
+      .get('/v1/api/sessions/:id/chat', ({ params }) => sessions.chat(summary(params.id!).id))
+      .get('/v1/api/sessions/:id/plan', ({ params }) => sessions.planOf(summary(params.id!).id))
+      .get('/v1/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(summary(params.id!).id) }))
+      .get('/v1/api/sessions/:id/skills', ({ params }) => sessions.skills(summary(params.id!).id))
+      .get('/v1/api/sessions/:id/usage', ({ params }) => sessions.usage(summary(params.id!).id))
+      .post('/v1/api/sessions/:id/message', async ({ params, body }) => {
+        const input = jsonBody<{ text?: string; mode?: 'queue' | 'now' | 'steer'; clientId?: string; quotes?: string[]; attachments?: unknown[] }>(body);
+        const result = await sessions.message(summary(params.id!).id, input.text ?? '', [], {
+          mode: input.mode, quotes: input.quotes ?? [],
+          clientId: typeof input.clientId === 'string' ? input.clientId.trim().slice(0, 100) || undefined : undefined,
+        });
+        return { ok: true, queued: result.queued, item: result.item ?? null };
+      })
+      .post('/v1/api/sessions/:id/queue/:itemId/send', async ({ params }) => { await sessions.sendQueuedNow(summary(params.id!).id, params.itemId!); return { ok: true }; })
+      .post('/v1/api/sessions/:id/queue/:itemId/steer', async ({ params }) => { await sessions.steerQueued(summary(params.id!).id, params.itemId!); return { ok: true }; })
+      .put('/v1/api/sessions/:id/queue/:itemId', ({ params, body }) => ({ queue: sessions.editQueued(summary(params.id!).id, params.itemId!, jsonBody<{ text: string }>(body).text) }))
+      .delete('/v1/api/sessions/:id/queue/:itemId', ({ params }) => ({ queue: sessions.removeQueued(summary(params.id!).id, params.itemId!) }))
+      .post('/v1/api/sessions/:id/queue/order', ({ params, body }) => ({ queue: sessions.reorderQueue(summary(params.id!).id, jsonBody<{ ids: string[] }>(body).ids) }))
+      .post('/v1/api/sessions/:id/rewind', async ({ params, body }) => sessions.rewind(summary(params.id!).id, String(jsonBody<{ itemId?: unknown }>(body).itemId ?? '')))
+      .post('/v1/api/sessions/:id/retry', async ({ params }) => { await sessions.retry(summary(params.id!).id); return { ok: true }; })
+      .delete('/v1/api/sessions/:id/timeline/:itemId', ({ params }) => ({ removed: sessions.removeTimelineItem(summary(params.id!).id, params.itemId!) }))
+      .post('/v1/api/sessions/:id/steer', async ({ params, body }) => { await sessions.steer(summary(params.id!).id, jsonBody<{ text: string }>(body).text ?? ''); return { ok: true }; })
+      .post('/v1/api/sessions/:id/approach-runs/:runId/stop', ({ params }) => {
+        if (!sessions.stopApproachRun(summary(params.id!).id, params.runId!)) throw new HttpError(404, 'no running approach run with that id');
+        return { ok: true };
+      })
+      .post('/v1/api/sessions/:id/abort', async ({ params }) => { await sessions.abort(summary(params.id!).id); return { ok: true }; })
+      .post('/v1/api/sessions/:id/answer', async ({ params, body }) => {
+        const input = jsonBody<{ questionId: string; answer?: string }>(body);
+        await sessions.answer(summary(params.id!).id, input.questionId, input.answer ?? '', []);
+        return { ok: true };
+      })
+      .post('/v1/api/sessions/:id/questions/answers', async ({ params, body }) => {
+        const input = jsonBody<{ answers?: QuestionAnswer[]; submit?: boolean }>(body);
+        await sessions.answerBatch(summary(params.id!).id, input.answers ?? [], { submit: input.submit === true });
+        return { ok: true };
+      })
+      .post('/v1/api/sessions/:id/secrets/answer', async ({ params, body }) => {
+        const input = jsonBody<{ requestId?: string; values?: Array<{ name?: string; value?: string }> }>(body);
+        await sessions.answerSecrets(summary(params.id!).id, String(input.requestId ?? ''), (input.values ?? []).map((item) => ({ name: String(item.name ?? ''), value: String(item.value ?? '') })));
+        return { ok: true };
+      })
+      .post('/v1/api/sessions/:id/approval', ({ params, body }) => {
+        const input = jsonBody<{ approvalId: string; decision: ApprovalDecision }>(body);
+        sessions.decide(summary(params.id!).id, input.approvalId, input.decision);
+        return { ok: true };
+      })
+      .post('/v1/api/sessions/:id/config', async ({ params, body }) => sessions.configure(summary(params.id!).id, jsonBody<Record<string, unknown>>(body)))
+      .post('/v1/api/sessions/:id/rename', async ({ params, body }) => {
+        await sessions.rename(summary(params.id!).id, jsonBody<{ title: string }>(body).title, { byUser: true });
+        return { ok: true };
+      })
+      .post('/v1/api/sessions/:id/archive', async ({ params, body }) => {
+        await sessions.archive(summary(params.id!).id, jsonBody<{ archived: boolean }>(body).archived !== false, { why: 'user' });
+        return { ok: true };
+      })
+      .delete('/v1/api/sessions/:id', async ({ params }) => { await sessions.remove(summary(params.id!).id); return { ok: true }; })
+      .post('/v1/api/sessions/:id/clear-history', async ({ params }) => ({ session: await sessions.clearHistory(summary(params.id!).id) }))
+      .get('/v1/api/refs/suggest', () => ({ candidates: [] }))
+      .get('/v1/api/refs/jira', () => { throw new HttpError(404, 'Jira is not configured.'); })
+      .post('/v1/api/refs/resolve', ({ body }) => ({ refs: jsonBody<{ refs?: unknown[] }>(body).refs ?? [] }))
       .post('/v1/sessions/:id/turns', ({ params, body }) => {
         const session = summary(params.id!);
         const input = jsonBody<{ id?: string; text?: string; profile?: string; tools?: unknown; bootId?: string; image?: string }>(body);

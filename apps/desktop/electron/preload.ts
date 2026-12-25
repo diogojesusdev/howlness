@@ -8,6 +8,7 @@ const bridge: DesktopBridge = {
     connect: (url) => ipcRenderer.invoke('howlness:headless-connect', url),
     sessions: () => ipcRenderer.invoke('howlness:headless-sessions'),
     chat: (id) => ipcRenderer.invoke('howlness:headless-chat', id),
+    request: (method, path, body) => ipcRenderer.invoke('howlness​:headless-request', method, path, body),
     create: (backend, title) => ipcRenderer.invoke('howlness:headless-create', backend, title),
     folder: (id) => ipcRenderer.invoke('howlness:headless-folder', id),
     pickFolder: (id) => ipcRenderer.invoke('howlness:headless-pick-folder', id),

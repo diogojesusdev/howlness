@@ -3,7 +3,8 @@ import Button from '../../ui/Button.svelte';
   import { parseRefs, type RefItem } from '../../internalLinks';
   import { fileExists, type FileRefContext } from '../../fileExists.svelte';
   import { openInternal } from '../../openInternal';
-  import { store } from '../../store.svelte';
+  import { chatStore } from '../../store.svelte';
+const store = chatStore();
   import Icon from '../Icon.svelte';
   import type { RichBlock } from '../../rich';
 

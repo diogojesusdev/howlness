@@ -1273,7 +1273,7 @@ async function main(): Promise<void> {
   // Agentic hooks: the user's ~/.howlness/customize/agentic-hooks, run at the triggers sessions fire.
   const hooks = HEADLESS ? undefined : registerHooks(server, { hub, sessions, scopes, memory });
 
-  const listener = headless ? headless.server(hub, sessions, scopes, attachments) : server;
+  const listener = headless ? headless.server(hub, sessions, scopes, attachments, settings, models) : server;
   const port = await listener.listen(Number(process.env.HOWLNESS_PORT ?? 8787),
     HEADLESS ? process.env.HOWLNESS_HEADLESS_BIND : undefined);
   if (!HEADLESS) engineUrl = `http://127.0.0.1:${port}`;

@@ -2,7 +2,8 @@
 import Loading from '../ui/Loading.svelte';
 import Dialog from '../ui/Dialog.svelte';
 import { hookAction, hookRunMode, hookTrigger, type HookRunRecord } from '@howlness/protocol';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import { fmtContext, fmtCredits } from '../format';
 import { formatHookPrompt, hookOutcome, hookResponse } from '../hookRunDetails';
 import Chip from '../ui/Chip.svelte';

@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { SessionSummary } from '@howlness/protocol';
 import { contactTitle } from '../orchestration';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 
 /**
  * A small pulsing magenta ring on a session that is in active communication with the Workspace Master or Change Master

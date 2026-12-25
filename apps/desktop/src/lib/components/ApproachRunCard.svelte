@@ -8,7 +8,8 @@
   import { fmtDuration, fmtUsdCents } from '../format';
   import { APPROACH_STATES, approachRunTitle, evalExcerpt, evalLabel, evalTone, guardLabel, isWorktreePattern, severityTone, verdictTone, type ApproachRunItem } from '../approachRun';
   import type { IconName } from '../icons';
-  import { store } from '../store.svelte';
+  import { chatStore } from '../store.svelte';
+const store = chatStore();
   import Button from '../ui/Button.svelte';
   import Chip from '../ui/Chip.svelte';
   import Icon from './Icon.svelte';

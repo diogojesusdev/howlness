@@ -8,7 +8,8 @@
 import type { TimelineItem } from '@howlness/protocol';
 import { fmtDuration } from '../format';
 import { subagentBadge } from '../subagentBadge';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Button from '../ui/Button.svelte';
 import Chip from '../ui/Chip.svelte';
 import Icon from './Icon.svelte';

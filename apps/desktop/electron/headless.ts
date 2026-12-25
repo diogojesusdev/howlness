@@ -69,6 +69,17 @@ export class DesktopHeadless {
     return this.#request<ChatPayload>(this.#server(), `sessions/${sessionId(id)}/chat`);
   }
 
+  /** Forwards a chat-scoped `/api/...` call to the shared server's mirrored routes (never tokens or settings). */
+  async request(method: unknown, pathValue: unknown, body?: unknown): Promise<unknown> {
+    if (method !== 'GET' && method !== 'POST' && method !== 'PUT' && method !== 'DELETE') {
+      throw new HeadlessHttpError('Invalid shared request.');
+    }
+    if (typeof pathValue !== 'string' || !pathValue.startsWith('/api/') || pathValue.length > 2000 || pathValue.includes('..')) {
+      throw new HeadlessHttpError('Invalid shared request.');
+    }
+    return this.#request(this.#server(), pathValue.slice(1), body === undefined ? undefined : body, undefined, method);
+  }
+
   async create(backend: unknown, title: unknown): Promise<SessionSummary> {
     if (backend !== 'openrouter' && backend !== 'deepseek') throw new Error('Choose OpenRouter or DeepSeek.');
     const { session } = await this.#request<{ session: SessionSummary }>(this.#server(), 'sessions', {
@@ -204,14 +215,14 @@ export class DesktopHeadless {
     }
   }
 
-  async #request<T>(base: URL, route: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  async #request<T>(base: URL, route: string, body?: unknown, signal?: AbortSignal, method?: string): Promise<T> {
     const timeout = AbortSignal.timeout(10_000);
+    const verb = method ?? (body === undefined ? 'GET' : 'POST');
     const response = await this.transport(new URL(`v1/${route}`, base), {
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      ...(body === undefined ? {} : {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-      }),
+      method: verb,
+      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     });
     if ([502, 503, 504].includes(response.status)) throw new Error('The shared server is temporarily unreachable.');
     const result = await response.json().catch(() => {

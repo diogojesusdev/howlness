@@ -29,7 +29,8 @@ import { followsSession, rememberFollow, rememberTop, savedTop } from '../follow
 import { resetChatFolds } from '../foldState.svelte';
 import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte';
 import { messageDraft } from '../drafts.svelte';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import { openQuote } from '../openQuote';
 import { GOTO_ITEM_EVENT, matchQuote, normalizeQuoteText, type QuoteCandidate } from '../quoteJump';
 import { switchTargetOf } from '../handoff';

@@ -11,7 +11,8 @@ import { PICKER_TABS, countByTab, emptyTabLine, openTab, tabOfOrigin, type Picke
 import { floating } from '../ui/floating';
 import { isPendingConfig, pendingApplyAria, pendingApplyCount, pendingApplyTitle } from '../pendingConfig';
 import { APPROVAL_MODES, approvalMode } from '../permissions';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Icon from './Icon.svelte';
 import ResourceActions from './ResourceActions.svelte';
 import Spinner from './Spinner.svelte';

@@ -2,7 +2,8 @@
 import Choice from '../ui/Choice.svelte';
 import Dialog from '../ui/Dialog.svelte';
 import { shortModel } from '../format';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 
 /**
  * Appears when the model is swapped while a turn is running. The swap is not applied

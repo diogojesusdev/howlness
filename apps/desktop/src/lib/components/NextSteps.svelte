@@ -10,7 +10,8 @@ import { openInternal } from '../openInternal';
 import { fetchChange, fetchRepos, openStageDraft, saveManualDeploy, startNext } from '../openspec/openspec.svelte';
 import { clusterLink, fetchEnv } from '../openspec/envApi';
 import { openExternal } from '../shell';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';
 

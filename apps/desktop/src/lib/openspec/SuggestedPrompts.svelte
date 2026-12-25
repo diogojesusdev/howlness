@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { ChangeRepos, ChecksReport, OpenSpecOverview, SessionSummary } from '@howlness/protocol';
 import Button from '../ui/Button.svelte';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import { leadRole } from '../orchestration';
 import { ChangeWatch, fetchChecks, fetchOverview, fetchRepos, onOpenSpecChanged } from './openspec.svelte';
 import { changeMasterSuggestions, leadAskList, workspaceMasterSuggestions, type AskItem, type SuggestedPrompt } from './suggestedPrompts';

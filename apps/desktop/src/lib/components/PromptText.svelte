@@ -8,7 +8,8 @@ import { mount, unmount } from 'svelte';
 import { parsePrompt, type PromptRef } from '@howlness/protocol';
 import { refInfo, type RefScope } from '../refInfo.svelte';
 import { knownAttachments } from '../attachments';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Markdown from './Markdown.svelte';
 import PromptChip from './PromptChip.svelte';
 

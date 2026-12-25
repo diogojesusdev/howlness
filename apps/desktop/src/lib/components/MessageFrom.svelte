@@ -6,7 +6,8 @@
  * the protocol (`MessageSender`), never parsed from the text.
  */
 import type { MessageOrigin, MessageSender } from '@howlness/protocol';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import Icon from './Icon.svelte';
 
 let { from, sender, group }: { from?: MessageOrigin; sender?: MessageSender; group?: { count: number; senders: MessageSender[] } } = $props();

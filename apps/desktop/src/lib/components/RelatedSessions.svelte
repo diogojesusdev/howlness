@@ -2,7 +2,8 @@
 import { fmtTime } from '../format';
 import { awaitsApproval, stateMark } from '../orchestration';
 import { RELATION_LABEL, RELATION_TAG, relatedInfo, type RelatedRef, type Relation } from '../related';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import LineList from '../ui/LineList.svelte';
 import LineRow from '../ui/LineRow.svelte';
 import StateMark from './StateMark.svelte';

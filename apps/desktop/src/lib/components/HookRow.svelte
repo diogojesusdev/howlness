@@ -8,7 +8,8 @@ import HookRunDialog from './HookRunDialog.svelte';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import { hookSessionLink } from '../railSessions';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 
 let { item }: { item: Extract<TimelineItem, { kind: 'hook' }> } = $props();
 let open = $state<string | null>(null);

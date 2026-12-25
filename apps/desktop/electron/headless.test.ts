@@ -125,6 +125,28 @@ it('forwards shared approvals to the page and answers them on the server', async
   await expect(shared.approve(sessionId, approval.id, 'maybe')).rejects.toThrow(/Choose an approval/);
 });
 
+it('forwards chat-scoped API requests and refuses paths outside the shared API', async () => {
+  const seen: Array<{ method: string; path: string; body?: unknown }> = [];
+  const transport: typeof fetch = async (input, init) => {
+    const route = new URL(String(input)).pathname;
+    if (route === '/v1/status') return Response.json({ protocol: 1, bootId: 'boot-1' });
+    if (route === '/v1/sessions') return Response.json({ sessions: [] });
+    seen.push({ method: init?.method ?? 'GET', path: route, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return Response.json({ ok: true });
+  };
+  const shared = new DesktopHeadless({ approve: async () => false, progress: vi.fn() }, transport);
+  await shared.connect('https://pi.example.test');
+  await expect(shared.request('GET', `/api/sessions/${sessionId}/chat`)).resolves.toEqual({ ok: true });
+  await expect(shared.request('POST', `/api/sessions/${sessionId}/config`, { mode: 'all' })).resolves.toEqual({ ok: true });
+  expect(seen).toEqual([
+    { method: 'GET', path: `/v1/api/sessions/${sessionId}/chat`, body: undefined },
+    { method: 'POST', path: `/v1/api/sessions/${sessionId}/config`, body: { mode: 'all' } },
+  ]);
+  await expect(shared.request('GET', '/api/settings')).resolves.toEqual({ ok: true });
+  await expect(shared.request('GET', '/api/../v1/status')).rejects.toThrow(/Invalid shared request/);
+  await expect(shared.request('PATCH', '/api/sessions')).rejects.toThrow(/Invalid shared request/);
+});
+
 it('requires a clean HTTPS server address', () => {
   expect(headlessUrl(' https://pi.example.test/howlness/ ').href).toBe('https://pi.example.test/howlness/');
   for (const address of ['http://pi.example.test', 'https://key@pi.example.test', 'https://pi.example.test/#bad']) {

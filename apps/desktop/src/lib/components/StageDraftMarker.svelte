@@ -2,7 +2,8 @@
 import IconButton from '../ui/IconButton.svelte';
 import Button from '../ui/Button.svelte';
 import Icon from '../components/Icon.svelte';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import { stageActionLabel } from '../openspec/stageStyle';
 
 /**

@@ -62,6 +62,7 @@ export function registerIpc(context: IpcContext): void {
   handle('howlness:headless-connect', (url) => shared.connect(url));
   handle('howlness:headless-sessions', () => shared.sessions());
   handle('howlness:headless-chat', (id) => shared.chat(id));
+  handle('howlness​:headless-request', (method, path, body) => shared.request(method, path, body));
   handle('howlness:headless-create', (backend, title) => shared.create(backend, title));
   handle('howlness:headless-folder', (id) => shared.folder(id));
   handle('howlness:headless-pick-folder', async (id) => {

@@ -10,7 +10,8 @@ import { fileExists, type FileRefContext } from '../fileExists.svelte';
 import { openInternal } from '../openInternal';
 import { renderMarkdown } from '../markdown';
 import { replyTime, type ReplyTail } from '../replyTime';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import DiagramViewer from './DiagramViewer.svelte';
 
 let { text = '', proseClass = '', streaming = false, github = false, tail = null, history = false, agentLinks = false, sharedSession }: {

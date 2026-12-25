@@ -1,5 +1,6 @@
 <script lang="ts">
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import { Button } from '../ui';
 import Icon from './Icon.svelte';
 import Spinner from './Spinner.svelte';

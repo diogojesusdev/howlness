@@ -2,7 +2,8 @@
 import type { SessionSummary } from '@howlness/protocol';
 import { fmtTime } from '../format';
 import { awaitsApproval, launchedLine, launchedState, leadRole, leadTitle, stateMark } from '../orchestration';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import ContactMark from './ContactMark.svelte';
 import HeaderGroup from './HeaderGroup.svelte';
 import Icon from './Icon.svelte';

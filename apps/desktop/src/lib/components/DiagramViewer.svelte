@@ -8,7 +8,8 @@
  */
 import { untrack } from 'svelte';
 import { fitView, svgSize, zoomAt, FITTED, type DiagramView, type Size } from '../diagramZoom';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import IconButton from '../ui/IconButton.svelte';
 
 let { svg, code, onClose }: { svg: string; code: string; onClose: () => void } = $props();

@@ -12,7 +12,8 @@
 import { mount, unmount, untrack } from 'svelte';
 import { parsePrompt, refToken, type PromptRef, type RefCandidate } from '@howlness/protocol';
 import { applyRef, chipRemoval, insertToken, linkSessionIds, triggerAt, type Trigger } from '../promptRefs';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 import { refInfo, type RefScope } from '../refInfo.svelte';
 import { bestIndex, loadCandidates, quietCandidates } from '../refSuggest';
 import PromptChip from './PromptChip.svelte';

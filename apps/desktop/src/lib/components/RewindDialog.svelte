@@ -1,7 +1,8 @@
 <script lang="ts">
 import Dialog from '../ui/Dialog.svelte';
 import Button from '../ui/Button.svelte';
-import { store } from '../store.svelte';
+import { chatStore } from '../store.svelte';
+const store = chatStore();
 
 /**
  * Asks before a rewind, because it is the one edit here that cannot be taken back: the prompt being edited and
