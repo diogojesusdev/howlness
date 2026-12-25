@@ -21,6 +21,23 @@ Use the HTTPS address printed by Tailscale Serve. Keep this service private to t
 
 In AIssist, open **Settings → Howlness**, enter the HTTPS address and tap **Connect**. Choose an existing session or start an OpenRouter or DeepSeek session. Use text or start Live normally. **Return to phone session** switches back to AIssist's own conversation.
 
+## Follow GitHub main automatically
+
+Install the updater and its user timer on the Pi from a checkout containing `scripts/headless`. The timer checks GitHub `main` every 15 minutes. It builds the exact fetched commit and waits for active sessions to finish before switching containers. A candidate has to start successfully with throwaway data before it replaces the live container. The Pi keeps the named data volume and the existing Tailscale address.
+
+```sh
+install -d -m 700 "$HOME/howlness-headless" "$HOME/.config/systemd/user"
+install -m 700 scripts/headless/update-headless.py "$HOME/howlness-headless/update-headless.py"
+install -m 644 scripts/headless/howlness-headless-update.{service,timer} "$HOME/.config/systemd/user/"
+systemctl --user daemon-reload
+systemctl --user enable --now howlness-headless-update.timer
+systemctl --user start howlness-headless-update.service
+```
+
+If the user service stops after logout, enable lingering for the Pi account with `sudo loginctl enable-linger "$USER"`. The updater expects `provider.env` under `~/howlness-headless` and uses the `howlness-headless` container name, `howlness-headless-data` volume, and loopback port 8787 from the example. For a different Git remote or branch, use the updater's `--repository` or `--branch` options in the service. View recent update results with `journalctl --user -u howlness-headless-update.service`.
+
+After editing the provider environment file, reload the credentials with `python3 ~/howlness-headless/update-headless.py --reload-credentials` while the service is idle.
+
 ## Client API
 
 The versioned API is under `/v1`. A client checks `GET /v1/status` for the protocol and boot ID, then lists sessions, creates an ordinary session, or reads its chat with `/v1/sessions`. To start a turn, post the current boot ID, text, client profile, tool catalog and a random 64-character hexadecimal turn ID to `/v1/sessions/:id/turns`.

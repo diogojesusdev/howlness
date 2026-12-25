@@ -1,0 +1,8 @@
+[Unit]
+Description=Update the Howlness headless container from GitHub main
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/howlness-headless/update-headless.py
+TimeoutStartSec=45min
+UMask=0077

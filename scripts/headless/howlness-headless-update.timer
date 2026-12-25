@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for Howlness headless updates
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+Unit=howlness-headless-update.service
+
+[Install]
+WantedBy=timers.target
