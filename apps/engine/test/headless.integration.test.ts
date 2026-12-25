@@ -177,6 +177,20 @@ it('gives headless turns normal presets and approvals, and auto-allows child ses
     expect(childTools.find((item) => item.name === 'web_fetch')?.resultText).toMatch(/not a public website|Error/);
     expect(childTools.find((item) => item.name === 'web_search')?.resultText).toMatch(/Validation failed|needs a query/);
     expect(childTools.find((item) => item.name === 'bash')?.resultText).toContain('child-auto-allowed');
+
+    // Once a client sends its own turn to that child, the client is asked again.
+    await done(childTurn);
+    await engine.waitFor(async () => {
+      const { sessions } = await engine.api<{ sessions: SessionSummary[] }>('GET', '/v1/sessions');
+      const found = sessions.find((item) => item.id === childId);
+      return found && found.state !== 'running' && found.state !== 'needs' ? found : null;
+    });
+    const followUp = lease();
+    await engine.api('POST', '/v1/sessions/' + childId + '/turns', { id: followUp, bootId, profile: 'desktop', text: '[call bash {"command":"echo asked-again"}]' });
+    const waiting = await engine.waitFor(async () => (await childChat()).approvals.find((item) => !item.decision) ?? null);
+    expect(waiting.toolName).toBe('bash');
+    await engine.api('POST', '/v1/sessions/' + childId + '/approval', { approvalId: waiting.id, decision: 'deny' });
+    await done(followUp);
   } finally {
     await engine.stop();
   }

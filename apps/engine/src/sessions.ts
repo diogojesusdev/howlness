@@ -6060,9 +6060,9 @@ export class SessionHost {
       }
       if (hooked.allow) return 'allow_once';
     }
-    // Headless turns: a child or a turn nobody attached a client turn to runs on its own; only the
-    // initiating client is asked (see docs/HEADLESS.md).
-    if (this.#headless && (live.record.parentId || live.record.launchedBy || !this.#headless.hasTurn(live.record.id))) return 'allow_once';
+    // Headless: a run with no client turn attached (child, launched or background) has nobody to ask.
+    // A client that sends a turn to such a session is asked like anywhere else (ADR-0047).
+    if (this.#headless && !this.#headless.hasTurn(live.record.id)) return 'allow_once';
     const approval: Approval = {
       id: shortId('ap'),
       sessionId: live.record.id,
