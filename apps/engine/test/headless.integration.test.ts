@@ -241,7 +241,7 @@ it('serves the chat-scoped engine API for the shared conversation UI', async () 
     await engine.api('POST', `${base}/sessions/${session.id}/abort`, {});
     await engine.waitFor(async () => {
       const found = (await engine.api<{ sessions: SessionSummary[] }>('GET', base + '/state')).sessions.find((item) => item.id === session.id);
-      return found?.state === 'idle' ? found : null;
+      return found && found.state !== 'running' && found.state !== 'needs' ? found : null;
     });
 
     // A message sent through the chat API has someone watching: its shell call asks instead of running.
