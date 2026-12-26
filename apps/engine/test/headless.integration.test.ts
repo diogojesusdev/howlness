@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:net';
 import { expect, it } from 'vitest';
-import type { ChatPayload, SessionSummary } from '@howlness/protocol';
+import type { ChatPayload, SessionBundle, SessionImportResult, SessionSummary } from '@howlness/protocol';
 import { startEngine } from './helpers/engine.js';
 
 const lease = () => randomBytes(32).toString('hex');
@@ -258,3 +258,74 @@ it('serves the chat-scoped engine API for the shared conversation UI', async () 
     await engine.stop();
   }
 }, 90_000);
+
+
+it('exports a session as a bundle, imports it as a copy and links a moved session to the shared server', async () => {
+  const shared = await startEngine(await freePort(), { headless: true });
+  let local: Awaited<ReturnType<typeof startEngine>> | null = null;
+  try {
+    const { session } = await shared.api<{ session: SessionSummary }>('POST', '/v1/sessions', { title: 'Travel me' });
+    await shared.api('POST', '/v1/api/sessions/' + session.id + '/message', { text: 'Remember the word owl.' });
+    await shared.waitFor(async () => {
+      const chat = await shared.api<ChatPayload>('GET', '/v1/sessions/' + session.id + '/chat');
+      return chat.items.some((item) => item.kind === 'user' && item.text === 'Remember the word owl.') ? chat.items : null;
+    });
+    await shared.api('POST', '/v1/api/sessions/' + session.id + '/abort', {}).catch(() => undefined);
+    await shared.waitFor(async () => {
+      const state = await shared.api<{ sessions: SessionSummary[] }>('GET', '/v1/api/state');
+      const row = state.sessions.find((item) => item.id === session.id);
+      return row && row.state !== 'running' && row.state !== 'needs' ? row : null;
+    });
+
+    const bundle = await shared.api<SessionBundle>('GET', '/v1/api/sessions/' + session.id + '/export');
+    expect(bundle.version).toBe(1);
+    expect(bundle.title).toBe('Travel me');
+    expect(bundle.items.some((item) => item.kind === 'user' && item.text === 'Remember the word owl.')).toBe(true);
+    expect(bundle.items.some((item) => item.kind === 'hook' || item.kind === 'links')).toBe(false);
+    expect(JSON.stringify(bundle)).not.toContain('device_tool');
+
+    // Importing the bundle on the server itself leaves the source session alone.
+    const imported = await shared.api<SessionImportResult>('POST', '/v1/api/sessions/import', { bundle, attachments: [] });
+    expect(imported.session.id).not.toBe(session.id);
+    expect(imported.session.title).toBe('Travel me');
+    const copy = await shared.api<ChatPayload>('GET', '/v1/api/sessions/' + imported.session.id + '/chat');
+    expect(copy.items.some((item) => item.kind === 'user' && item.text === 'Remember the word owl.')).toBe(true);
+    const state = await shared.api<{ sessions: SessionSummary[]; scopes: Array<{ id: string }> }>('GET', '/v1/api/state');
+    expect(state.sessions.some((item) => item.id === session.id)).toBe(true);
+    expect(state.sessions.find((item) => item.id === imported.session.id)?.scopeId).toBe(state.scopes[0]!.id);
+
+    // A copilot bundle cannot be imported on the shared server, and neither can an unsupported version.
+    await expect(shared.api('POST', '/v1/api/sessions/import', { bundle: { ...bundle, backend: 'copilot' }, attachments: [] }))
+      .rejects.toThrow(/OpenRouter or DeepSeek/);
+    await expect(shared.api('POST', '/v1/api/sessions/import', { bundle: { ...bundle, version: 2 }, attachments: [] }))
+      .rejects.toThrow(/Unsupported session bundle/);
+    await expect(shared.api('POST', '/v1/api/sessions/import', { bundle, attachments: [{ id: 'att_missing', name: 'x', mime: 'text/plain', size: 3, kind: 'text' }] }))
+      .rejects.toThrow(/Upload the attachment again/);
+
+    // On the desktop engine the same bundle is imported under No workspace and exported again.
+    local = await startEngine(await freePort());
+    const localImport = await local.api<SessionImportResult>('POST', '/api/sessions/import', { bundle, attachments: [] });
+    expect(localImport.session.title).toBe('Travel me');
+    const localState0 = await local.api<{ scopes: Array<{ id: string; label: string }> }>('GET', '/api/state');
+    expect(localState0.scopes.find((scope) => scope.id === localImport.session.scopeId)?.label).toBe('Scratch');
+    const localChat = await local.api<ChatPayload>('GET', '/api/sessions/' + localImport.session.id + '/chat');
+    expect(localChat.items.some((item) => item.kind === 'user' && item.text === 'Remember the word owl.')).toBe(true);
+    const again = await local.api<SessionBundle>('GET', '/api/sessions/' + localImport.session.id + '/export');
+    expect(again.title).toBe('Travel me');
+    expect(again.items.some((item) => item.kind === 'user' && item.text === 'Remember the word owl.')).toBe(true);
+
+    // Making a local session point at its shared copy clears the local history and keeps the row.
+    const linked = await local.api<{ session: SessionSummary }>('POST', '/api/sessions/' + localImport.session.id + '/shared', { sharedId: imported.session.id });
+    expect(linked.session.sharedId).toBe(imported.session.id);
+    const linkedChat = await local.api<ChatPayload>('GET', '/api/sessions/' + localImport.session.id + '/chat');
+    expect(linkedChat.items).toEqual([]);
+    const localState = await local.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+    expect(localState.sessions.find((item) => item.id === localImport.session.id)?.sharedId).toBe(imported.session.id);
+    await expect(local.api('POST', '/api/sessions/' + localImport.session.id + '/shared', { sharedId: 'not-a-uuid' })).rejects.toThrow(/Invalid shared session id/);
+    await expect(local.api('POST', '/api/sessions/missing/shared', { sharedId: imported.session.id })).rejects.toThrow(/404/);
+    await expect(local.api('GET', '/api/sessions/missing/export')).rejects.toThrow(/404/);
+  } finally {
+    if (local) await local.stop();
+    await shared.stop();
+  }
+}, 120_000);

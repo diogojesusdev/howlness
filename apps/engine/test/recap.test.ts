@@ -23,6 +23,7 @@ describe('the recap a backend gets with its first prompt', () => {
     expect(previousConversation({ id: 's1', items, reason: 'lost', readsTranscript: false })).toContain('could not resume');
     expect(previousConversation({ id: 's1', items, reason: 'rewound', readsTranscript: false })).toContain('rewound');
     expect(previousConversation({ id: 's1', items, reason: 'switch', readsTranscript: false })).toContain('moved here');
+    expect(previousConversation({ id: 's1', items, reason: 'imported', readsTranscript: false })).toContain('copied here from another copy');
   });
 
   it('only points at read_session when the model can call it', () => {

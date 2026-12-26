@@ -1,4 +1,4 @@
-import type { AppState, ApprovalDecision, AttachmentRef, EngineEvent, ModelInfo, QuestionAnswer } from '@howlness/protocol';
+import type { AppState, ApprovalDecision, AttachmentRef, EngineEvent, ModelInfo, QuestionAnswer, SessionBundle, SessionImportResult } from '@howlness/protocol';
 import fs from 'node:fs';
 import { allowedCatalog } from './model-allow.js';
 import type { SettingsStore } from './config.js';
@@ -242,6 +242,22 @@ export class HeadlessTurns {
         });
         res.end(bytes);
         return undefined;
+      })
+      .get('/v1/api/sessions/:id/export', ({ params }) => sessions.exportSession(summary(params.id!).id))
+      .post('/v1/api/sessions/import', async ({ body }) => {
+        const input = jsonBody<{ bundle?: SessionBundle; attachments?: unknown[] }>(body);
+        const refs = Array.isArray(input.attachments) ? input.attachments : [];
+        if (refs.length > 200) throw new HttpError(400, 'Invalid attachments.');
+        const files = refs.map((ref) => {
+          const item = attachments.get(String((ref as AttachmentRef | null)?.id));
+          if (!item) throw new HttpError(400, 'Upload the attachment again.');
+          const { file: _file, textFile: _text, createdAt: _created, ...known } = item;
+          return known;
+        });
+        const bundle = input.bundle as SessionBundle;
+        if (bundle?.backend === 'copilot') throw new HttpError(400, 'Choose OpenRouter or DeepSeek.');
+        const session = await sessions.importSession({ scope: scopes.scratch(), bundle, attachments: files });
+        return { session } satisfies SessionImportResult;
       })
       .get('/v1/api/sessions/:id/chat', ({ params }) => sessions.chat(summary(params.id!).id))
       .get('/v1/api/sessions/:id/plan', ({ params }) => sessions.planOf(summary(params.id!).id))

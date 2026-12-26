@@ -27,6 +27,8 @@ Open **Settings → Shared server** and enter the same HTTPS address. Once conne
 
 Choose a local folder to let the shared session list and read files there on this PC. Writes and shell commands ask for approval in the desktop app. A shell command runs with your account's permissions. Each device chooses its own folder, and the folder choice lasts until the desktop app restarts.
 
+The shared list and its open chat keep themselves current: there is no Refresh button. A local session's actions offer **Move to shared server…**: its history and attachments move to the server, the local row stays in its workspace marked Shared and opens the remote session, and the remote session is not listed again under Shared server. A shared session's actions offer **Duplicate to local**: a copy is imported on this PC under **No workspace** and the shared session stays as it is. Both actions are hidden while no shared server is connected, and only an idle ordinary session can be moved or copied (not a lead, review, sub-agent, hook run or archived session).
+
 ## Tools, questions and approvals
 
 A shared session gets the server's normal server-side tools and capabilities: the same preset tool lists as a local Howlness session, including web search and fetch, file and shell tools in the session's workspace, skills, MCP servers, My Notes, artifacts and orchestration. Child and background sessions started on the server get the same server-side tools without any device tools. Only the initiating client turn can offer device tools. A headless child may request a git worktree like any other session.
@@ -55,5 +57,7 @@ After editing the provider environment file, reload the credentials with `python
 ## Client API
 
 The versioned API is under `/v1`. A client checks `GET /v1/status` for the protocol and boot ID, then lists sessions, creates an ordinary session, or reads its chat with `/v1/sessions`. To start a turn, post the current boot ID, text, client profile, tool catalog and a random 64-character hexadecimal turn ID to `/v1/sessions/:id/turns`.
+
+The chat-scoped mirror under `/v1/api` includes `GET /v1/api/sessions/:id/export` and `POST /v1/api/sessions/import` for moving or duplicating a session as a bundle of its history, settings and attachment refs. Attachment bytes are uploaded first through the existing attachments route, and the imported session is idle with its history seeded. A Copilot bundle is refused on the shared server.
 
 Poll `POST /v1/turn` with that ID and the last event sequence. Keep the ID private to the initiating client. The turn events include `approval.asked` (with the approval) and `approval.resolved`; answer a waiting approval with `POST /v1/sessions/:id/approval` and `{ approvalId, decision }`. Claim a device call with `POST /v1/turn/claim` and execute only when the server confirms the claim. Post the outcome to `/v1/turn/result`. On network failure, retry the result using the same call ID. A lost claim acknowledgement means the client does not execute the call. A stale boot ID requires reopening the session.

@@ -34,6 +34,7 @@ import type {
   RequestUsage,
   Scope,
   SecretRequest,
+  SessionBundle,
   SessionKind,
   SessionMetrics,
   SessionMode,
@@ -221,9 +222,11 @@ export interface SessionRecord {
   /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
   copilotRecap?: boolean;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, or the app moved the session to this backend. */
-  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | null;
+  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | 'imported' | null;
   /** PI starts a fresh conversation on the next prompt (after a move from another backend): it carries a recap too. */
   piRecap?: boolean;
+  /** Why the PI recap is sent: another backend moved it here, or it was copied from another session. */
+  piRecapReason?: 'switch' | 'imported' | null;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, rather than the CLI losing it. */
   copilotRewound?: boolean;
   /**
@@ -280,6 +283,8 @@ export interface SessionRecord {
   parentWaits?: boolean | null;
   /** The session this one continues ("Continue on another backend/model"). */
   continuedFrom?: string | null;
+  /** A local row whose chat lives on the shared server: the shared session id it opens. */
+  sharedId?: string | null;
   /** The session that last sent this one a message with message_session, and when. */
   messagedBy?: string | null;
   messagedAt?: string | null;
@@ -775,6 +780,58 @@ function artifactLine(item: RepoArtifact): string {
 
 /** Tools that need a UI card headless turns do not have yet: the model asks in its reply instead. */
 const HEADLESS_EXCLUDED_TOOLS = new Set(['ask_user', 'ask_user_secret', 'request_capability']);
+
+/** Item kinds that point at records of the machine they came from: they do not travel in a session bundle. */
+const UNPORTABLE_ITEMS = new Set(['hook', 'links']);
+
+/** A deep copy of an exported transcript, with attachment ids swapped for the ones uploaded on the target side. */
+function rewriteAttachmentRefs<T>(value: T, map: Map<string, AttachmentRef>): T {
+  if (typeof value === 'string') return (map.get(value)?.id ?? value) as unknown as T;
+  if (Array.isArray(value)) return value.map((entry) => rewriteAttachmentRefs(entry, map)) as unknown as T;
+  if (!value || typeof value !== 'object') return value;
+  const source = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(source)) out[key] = rewriteAttachmentRefs(entry, map);
+  if (typeof source.id === 'string' && map.has(source.id)) {
+    const replacement = map.get(source.id)!;
+    out.id = replacement.id;
+    if ('mime' in source && replacement.number != null) out.number = replacement.number;
+  }
+  return out as T;
+}
+
+/** Every attachment the visible history and its answered questions refer to, in the order first seen. */
+function bundleAttachmentIds(items: TimelineItem[], questions: Question[]): string[] {
+  const ids = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const entry of value) visit(entry);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.id === 'string' && obj.id.startsWith('att_') && typeof obj.name === 'string') ids.add(obj.id);
+    for (const entry of Object.values(obj)) visit(entry);
+  };
+  visit(items);
+  visit(questions);
+  return [...ids];
+}
+
+/** A session bundle's items with live-only states settled: nothing copied here is still running. */
+function settleBundleItems(items: TimelineItem[]): TimelineItem[] {
+  return items
+    .filter((item) => !UNPORTABLE_ITEMS.has(item.kind))
+    .map((item) => {
+      if (item.kind === 'subagent' && item.state === 'running') return { ...item, state: 'interrupted' as const };
+      if (item.kind === 'approach-run' && item.state === 'running') return { ...item, state: 'interrupted' as const };
+      return item;
+    });
+}
+
+function bundleNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
 
 export class SessionHost {
   #headless?: HeadlessTurns;
@@ -1669,6 +1726,7 @@ export class SessionHost {
       ...(record.hookRun ? { hookRun: true as const } : {}),
       launchedBy: record.launchedBy ?? null,
       continuedFrom: record.continuedFrom ?? null,
+      ...(record.sharedId ? { sharedId: record.sharedId } : {}),
       reviewId: record.reviewId ?? null,
       ...(record.openspec ? { openspec: currentStage(record.openspec)! } : {}),
       ...(record.archivedWhy ? { archivedWhy: record.archivedWhy } : {}),
@@ -1880,6 +1938,8 @@ export class SessionHost {
     wait?: boolean;
     /** A hidden run of an agentic hook (see `#runHookModel`). */
     hookRun?: SessionRecord['hookRun'];
+    /** An imported session keeps its own model picks instead of making them the last used on this backend. */
+    remember?: boolean;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
     const id = input.id ?? uuid();
@@ -2034,7 +2094,7 @@ export class SessionHost {
       ...(input.hookRun ? { hookRun: input.hookRun } : {}),
     };
     this.#records.set(record.id, record);
-    if (!input.parentId) this.#remember(record);
+    if (!input.parentId && input.remember !== false) this.#remember(record);
     // A session created with skills (from its preset, or a Workspace Master) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
@@ -2172,6 +2232,181 @@ export class SessionHost {
     this.#records.set(record.id, record);
     this.#timeline.seed(record.id, data.items);
     this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
+  }
+
+  /**
+   * A portable copy of a session's visible history (GET /api/sessions/:id/export): what the chat shows, the plan and
+   * the settings the next turn runs with, plus the attachment refs whose bytes travel separately. Only an ordinary,
+   * idle work session can travel: leads, reviews, sub-agents, hook runs and archived sessions stay where they are.
+   */
+  exportSession(sessionId: string): SessionBundle {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (leadRole(record)) throw fail('A Workspace Master or Change Master cannot be moved or copied.', 409);
+    if (record.kind === 'review' || record.reviewId) throw fail('A review cannot be moved or copied.', 409);
+    if (record.parentId || record.hookRun) throw fail('A sub-agent or a hidden hook run cannot be moved or copied.', 409);
+    if (record.archivedAt) throw fail('An archived session cannot be moved or copied.', 409);
+    const live = this.#live.get(sessionId);
+    if (live?.running || live?.starting || record.state === 'running') {
+      throw fail('Stop the running turn before moving or copying this session.', 409);
+    }
+    const meta = live?.meta ?? this.#meta(record);
+    const items = settleBundleItems(this.#timeline.list(sessionId));
+    const questions: Question[] = meta.questions.map((question) => ({ ...question }));
+    const attachments: AttachmentRef[] = [];
+    for (const id of bundleAttachmentIds(items, questions)) {
+      const stored = this.#attachments.get(id);
+      if (!stored) throw fail('An attachment of this session is no longer on this computer.', 409);
+      const number = meta.attachmentNumbers[id] ?? stored.number;
+      attachments.push({
+        id: stored.id,
+        name: stored.name,
+        mime: stored.mime,
+        size: stored.size,
+        kind: stored.kind,
+        ...(stored.extractedChars != null ? { extractedChars: stored.extractedChars } : {}),
+        ...(number != null ? { number } : {}),
+      });
+    }
+    return {
+      version: 1,
+      title: sessionLabel(record),
+      ...(record.emoji ? { emoji: record.emoji } : {}),
+      backend: record.backend ?? 'openrouter',
+      model: record.model ?? null,
+      thinking: record.thinking,
+      presetId: record.presetId,
+      skills: [...record.skills],
+      mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
+      approvals: record.approvals ?? null,
+      contextLimit: record.contextLimit ?? null,
+      contextTier: record.contextTier ?? null,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      items,
+      plan: sanitizePlan(meta.plan),
+      questions,
+      secrets: meta.secrets.map((request) => ({ ...request })),
+      subagents: meta.subagents.map((info) => ({ ...info, state: info.state === 'running' ? 'interrupted' as const : info.state })),
+      attachments,
+      stats: {
+        costUsd: bundleNumber(record.costUsd),
+        inputTokens: bundleNumber(record.inputTokens),
+        outputTokens: bundleNumber(record.outputTokens),
+        cacheReadTokens: bundleNumber(record.cacheReadTokens),
+        cacheWriteTokens: bundleNumber(record.cacheWriteTokens),
+        ...(record.credits != null ? { credits: record.credits } : {}),
+      },
+    };
+  }
+
+  /**
+   * Creates a session from a bundle and the attachments uploaded here for it (POST /api/sessions/import). The new
+   * session is idle with the history seeded, and its next prompt carries a recap so the model knows the chat it did not
+   * see. The source session is untouched.
+   */
+  async importSession(input: { scope: Scope; bundle: SessionBundle; attachments: AttachmentRef[]; sessionId?: string }): Promise<SessionSummary> {
+    const { scope, bundle } = input;
+    if (!bundle || typeof bundle !== 'object' || bundle.version !== 1) throw fail('Unsupported session bundle.', 400);
+    if (!Array.isArray(bundle.items) || !Array.isArray(bundle.attachments) || !Array.isArray(input.attachments)) throw fail('Invalid session bundle.', 400);
+    if (input.attachments.length !== bundle.attachments.length) throw fail('Invalid attachments.', 400);
+    const replacement = new Map<string, AttachmentRef>();
+    const numbers: Record<string, number> = {};
+    bundle.attachments.forEach((source, index) => {
+      const uploaded = input.attachments[index];
+      const stored = uploaded && this.#attachments.get(uploaded.id);
+      if (!stored) throw fail('Upload the attachments again.', 400);
+      const ref: AttachmentRef = {
+        id: stored.id,
+        name: stored.name,
+        mime: stored.mime,
+        size: stored.size,
+        kind: stored.kind,
+        ...(stored.extractedChars != null ? { extractedChars: stored.extractedChars } : {}),
+        ...(source.number != null ? { number: source.number } : {}),
+      };
+      replacement.set(source.id, ref);
+      if (source.number != null && Number.isInteger(source.number) && source.number > 0) numbers[stored.id] = source.number;
+    });
+    const items = settleBundleItems(rewriteAttachmentRefs(bundle.items, replacement));
+    const questions = (Array.isArray(bundle.questions) ? rewriteAttachmentRefs(bundle.questions, replacement) : [])
+      .map((question) => (question.answeredAt || question.dismissedAt ? question : { ...question, dismissedAt: nowIso() }));
+    const secrets = Array.isArray(bundle.secrets) ? bundle.secrets : [];
+    const subagents = (Array.isArray(bundle.subagents) ? bundle.subagents : [])
+      .map((info) => ({ ...info, state: info.state === 'running' ? 'interrupted' as const : info.state }));
+    const backend: BackendId = bundle.backend === 'copilot' || bundle.backend === 'deepseek' ? bundle.backend : 'openrouter';
+    const created = await this.create({
+      scope,
+      ...(input.sessionId ? { id: input.sessionId } : {}),
+      title: typeof bundle.title === 'string' && bundle.title.trim() ? bundle.title : 'Imported session',
+      kind: 'work',
+      backend,
+      model: typeof bundle.model === 'string' ? bundle.model : null,
+      thinking: typeof bundle.thinking === 'string' ? bundle.thinking : 'medium',
+      presetId: typeof bundle.presetId === 'string' ? bundle.presetId : null,
+      skills: Array.isArray(bundle.skills) ? bundle.skills.filter((name): name is string => typeof name === 'string') : [],
+      mode: typeof bundle.mode === 'string' ? bundle.mode : null,
+      approvals: bundle.approvals ?? null,
+      contextLimit: typeof bundle.contextLimit === 'number' ? bundle.contextLimit : null,
+      contextTier: bundle.contextTier ?? null,
+      softContext: true,
+      remember: false,
+    });
+    const record = created.record;
+    // The copied session carries its own identity, totals and imported history; its next prompt gets a recap.
+    if (typeof bundle.createdAt === 'string') record.createdAt = bundle.createdAt;
+    if (typeof bundle.updatedAt === 'string') record.updatedAt = bundle.updatedAt;
+    if (typeof bundle.emoji === 'string' && bundle.emoji) record.emoji = bundle.emoji;
+    record.costUsd = bundleNumber(bundle.stats?.costUsd);
+    record.inputTokens = bundleNumber(bundle.stats?.inputTokens);
+    record.outputTokens = bundleNumber(bundle.stats?.outputTokens);
+    record.cacheReadTokens = bundleNumber(bundle.stats?.cacheReadTokens);
+    record.cacheWriteTokens = bundleNumber(bundle.stats?.cacheWriteTokens);
+    record.tokens = record.inputTokens + record.outputTokens;
+    if (backend === 'copilot') {
+      record.credits = bundleNumber(bundle.stats?.credits);
+      record.copilotRecap = true;
+      record.copilotRecapReason = 'imported';
+    } else {
+      record.piRecap = true;
+      record.piRecapReason = 'imported';
+    }
+    const lastAssistant = [...items].reverse().find((item) => item.kind === 'assistant');
+    if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+    this.#timeline.seed(record.id, items);
+    this.#saveMeta(record, {
+      questions,
+      secrets,
+      approvals: [],
+      subagents,
+      queue: [],
+      inbox: [],
+      plan: sanitizePlan(bundle.plan),
+      artifacts: [],
+      turns: [],
+      attachmentNumbers: numbers,
+    });
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
+  }
+
+  /**
+   * Makes a local session a pointer row to its copy on the shared server: the local conversation goes (it now lives on
+   * the server), while the record keeps its scope, title, timestamps and totals, and the row opens the shared session.
+   */
+  async linkSharedSession(sessionId: string, sharedId: string): Promise<SessionSummary> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sharedId)) {
+      throw fail('Invalid shared session id.', 400);
+    }
+    await this.clearHistory(sessionId);
+    record.sharedId = sharedId;
+    record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
     return this.summary(record);
@@ -3843,8 +4078,9 @@ export class SessionHost {
     } else if (record.backend !== 'copilot' && record.piRecap) {
       // PI is told who it is by the system prompt of the session it opens (see #open), which a switch builds afresh: only
       // the chat it never saw travels with the first prompt, as the same recap a Copilot resume gets.
-      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: 'switch', readsTranscript: true }) + prompt;
+      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: record.piRecapReason ?? 'switch', readsTranscript: true }) + prompt;
       record.piRecap = false;
+      record.piRecapReason = null;
       this.#save();
     } else if (!notification && record.backend === 'copilot' && live.canSuggest) {
       live.promptsSinceGuidance = (live.promptsSinceGuidance ?? 0) + 1;
@@ -6583,6 +6819,7 @@ export class SessionHost {
     record.modeAnnounced = undefined;
     record.piFile = null;
     record.piRecap = undefined;
+    record.piRecapReason = null;
     record.copilotSessionId = null;
     record.copilotGreeted = false;
     record.copilotPersona = undefined;

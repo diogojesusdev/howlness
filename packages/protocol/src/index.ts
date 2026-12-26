@@ -1904,6 +1904,8 @@ export interface SessionSummary {
   launchedBy?: string | null;
   /** "Continue on another backend/model": the session this one continues (its first prompt is the hand-off). */
   continuedFrom?: string | null;
+  /** Set on a local row whose chat lives on the shared server: the shared session id. The row opens that session. */
+  sharedId?: string | null;
   /** For review sessions. */
   reviewId?: string | null;
   /**
@@ -1975,6 +1977,57 @@ export interface HandoffRequest {
   backend: BackendId;
   /** The model on that backend (`provider/id`, or `copilot/id`); unset uses the backend's default. */
   model?: string | null;
+}
+
+/**
+ * A portable copy of one session's visible history (GET /api/sessions/:id/export, POST /api/sessions/import): the
+ * conversation as the chat shows it, without any machine-local resume state. The attachments it names travel
+ * separately (their bytes are uploaded on the target side and passed as refs to the import).
+ */
+export interface SessionBundle {
+  version: 1;
+  title: string;
+  emoji?: string;
+  backend: BackendId;
+  model: string | null;
+  thinking: string;
+  presetId: string;
+  skills: string[];
+  mode: SessionMode;
+  approvals: ApprovalMode | null;
+  contextLimit: number | null;
+  contextTier: ContextTier | null;
+  createdAt: string;
+  updatedAt: string;
+  items: TimelineItem[];
+  plan: SessionPlan;
+  questions: Question[];
+  secrets: SecretRequest[];
+  subagents: SubagentInfo[];
+  /** Every attachment the items and answers refer to, in the ids the exported session uses. */
+  attachments: AttachmentRef[];
+  /** What the session spent and used so far, so the copy's header starts where the original was. */
+  stats: {
+    costUsd: number;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    credits?: number;
+  };
+}
+
+/** POST /api/sessions/import: create a session here from a bundle and the attachments uploaded for it. */
+export interface SessionImportRequest {
+  bundle: SessionBundle;
+  /** The exported attachments, uploaded here, in the same order as `bundle.attachments`. */
+  attachments: AttachmentRef[];
+  /** Optional caller-chosen id for the new session. */
+  sessionId?: string;
+}
+
+export interface SessionImportResult {
+  session: SessionSummary;
 }
 
 export interface HandoffResult {

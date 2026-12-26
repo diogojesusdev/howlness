@@ -2,12 +2,13 @@ import type { TimelineItem } from '@howlness/protocol';
 import { transcriptText } from './coordination.js';
 
 /** Why a backend's first prompt carries the chat it never saw. */
-export type RecapReason = 'lost' | 'rewound' | 'switch';
+export type RecapReason = 'lost' | 'rewound' | 'switch' | 'imported';
 
 const WHY: Record<RecapReason, string> = {
   lost: 'The app could not resume your earlier conversation with the user, so you start without it. ',
   rewound: 'The user rewound this conversation to an earlier prompt: everything after it is gone, and you start a fresh conversation from that point. ',
   switch: 'This session was moved here from another backend, so you start without the earlier conversation. ',
+  imported: 'This session was copied here from another copy of the chat, so you start without the earlier conversation. ',
 };
 
 /**

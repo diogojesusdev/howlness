@@ -24,6 +24,10 @@ export const ACTIONS = {
   'open-jira': { icon: 'jira', words: /\bin Jira\b/ },
   /** Leaves this page for a session. */
   'open-session': { icon: 'arrow-up-right', words: /^(?:Open|Go to) (?:the|this|hook) session\b/i },
+  /** Moves a session onto the shared server. */
+  'move-shared': { icon: 'upload', words: /^Move .*shared/i },
+  /** Copies a shared session onto this computer. */
+  'duplicate-local': { icon: 'download', words: /^(?:Duplicate|Fork|Copy) .*local/i },
   delete: { icon: 'trash', words: /^(?:Delete|Kill)\b/, danger: true },
   /** `x`: takes an entry out of a form that is not saved yet, or of a list that keeps the thing itself. */
   remove: { icon: 'trash', words: /^Remove\b/, danger: true, also: ['x'] },

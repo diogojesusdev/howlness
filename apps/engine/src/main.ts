@@ -3,7 +3,7 @@ import { HEADLESS, HeadlessTurns } from './headless.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
+import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
 import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
@@ -1145,6 +1145,22 @@ async function main(): Promise<void> {
     // "Clear… > Delete history": removes an ordinary session. A lead (a Workspace Master or a Change Master) is never
     // deleted (ADR-0023): its history is cleared in place and the same session stays in the rail.
     .post('/api/sessions/:id/clear-history', async ({ params }) => ({ session: await sessions.clearHistory(params.id) }))
+
+    // "Move to shared server" and "Duplicate to local": a session's visible history travels as a bundle with its
+    // attachments, and the source stays as it was.
+    .get('/api/sessions/:id/export', ({ params }) => sessions.exportSession(params.id))
+    .post('/api/sessions/import', async ({ body }) => {
+      const input = jsonBody<{ bundle?: SessionBundle; attachments?: AttachmentRef[]; scopeId?: string }>(body);
+      const scope = input.scopeId ? scopes.get(input.scopeId) : scopes.scratch();
+      if (!scope) throw new HttpError(404, 'scope not found');
+      const session = await sessions.importSession({ scope, bundle: input.bundle as SessionBundle, attachments: Array.isArray(input.attachments) ? input.attachments : [] });
+      return { session } satisfies SessionImportResult;
+    })
+    // After the copy lives on the shared server, the local session stays as a row that opens it.
+    .post('/api/sessions/:id/shared', async ({ params, body }) => {
+      const input = jsonBody<{ sharedId?: string }>(body);
+      return { session: await sessions.linkSharedSession(params.id, String(input.sharedId ?? '')) };
+    })
 
     // attachments
     // `?session=<id>` numbers the upload in that session (#1, #2, …) so the page can put its token in the prompt.

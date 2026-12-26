@@ -14,7 +14,9 @@ import type { Scope, SessionSummary } from '@howlness/protocol';
 import { desktop } from '../boot';
 import { headlessError, sharedConnection } from '../sharedConnection.svelte';
 import { sharedView } from '../sharedView.svelte';
-import { railSharedSessions, sharedProviderLabel, sharedWorking } from '../sharedSessions';
+import { railSharedSessions, sharedProviderLabel, sharedWorking, type SharedSessionInfo } from '../sharedSessions';
+import { duplicateSharedToLocal, moveSessionToShared } from '../sessionTransfer';
+import { canMoveToShared } from '../sessionTransferRules';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
 import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
@@ -69,7 +71,7 @@ let importer = $state<ReturnType<typeof CopilotAppImport> | null>(null);
 let newBusy = $state(false);
 let query = $state('');
 /** The one menu that is open: a scope's actions (···), a scope's + (New session or New OpenSpec change), a session, or an archived session. */
-let menu = $state<{ kind: 'scope' | 'new' | 'session' | 'archived'; id: string } | null>(null);
+let menu = $state<{ kind: 'scope' | 'new' | 'session' | 'archived' | 'shared'; id: string } | null>(null);
 let renaming = $state<string | null>(null);
 let renameText = $state('');
 let dragId = $state<string | null>(null);
@@ -158,10 +160,14 @@ let sharedCreating = $state(false);
 let sharedTitle = $state('');
 let sharedBackend = $state<'openrouter' | 'deepseek'>('openrouter');
 let sharedError = $state('');
+let movingSharedId = $state<string | null>(null);
+let duplicatingId = $state<string | null>(null);
 const sharedBackends = [{ value: 'openrouter', label: 'OpenRouter' }, { value: 'deepseek', label: 'DeepSeek' }];
 const sharedBridge = desktop()?.headless;
 const sharedVisible = $derived(!!sharedConnection.url || sharedConnection.ready);
-const sharedRoster = $derived(railSharedSessions(sharedConnection.sessions));
+// A moved session keeps a row in its workspace pointing at the server: it is not listed a second time under Shared server.
+const sharedPointerIds = $derived(new Set((store.app?.sessions ?? []).map((item) => item.sharedId).filter((id): id is string => !!id)));
+const sharedRoster = $derived(railSharedSessions(sharedConnection.sessions).filter((session) => !sharedPointerIds.has(session.id)));
 
 function readSharedOpen(): boolean {
   try {
@@ -237,6 +243,50 @@ async function createSharedSession() {
     sharedError = headlessError(reason);
   } finally {
     sharedCreating = false;
+  }
+}
+
+/** Moves a local session's history to the shared server; its row stays here and opens the shared session. */
+async function moveToShared(session: SessionSummary) {
+  if (movingSharedId || !sharedConnection.ready) return;
+  menu = null;
+  const where = sharedConnection.url || 'the shared server';
+  const moved = await confirmAction({
+    title: `Move “${shownTitle(session.scopeId, session)}” to the shared server?`,
+    body: `Its history moves to ${where} and this row opens it there. The conversation is removed from this computer.`,
+    action: 'Move session',
+    tone: 'danger',
+  });
+  if (!moved) return;
+  movingSharedId = session.id;
+  try {
+    const remote = await moveSessionToShared(session.id);
+    await store.refreshState().catch(() => undefined);
+    if (selectingFor) stopSelecting();
+    sharedView.open(remote.id);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    movingSharedId = null;
+  }
+}
+
+/** Copies a shared session under No workspace on this computer; the shared session stays as it is. */
+async function duplicateShared(session: SharedSessionInfo) {
+  if (duplicatingId) return;
+  menu = null;
+  duplicatingId = session.id;
+  try {
+    const copy = await duplicateSharedToLocal(session.id);
+    await store.refreshState().catch(() => undefined);
+    if (selectingFor) stopSelecting();
+    sharedView.clear();
+    await store.openSession(copy.scopeId, copy.id);
+    store.toast('info', 'Duplicated under No workspace');
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    duplicatingId = null;
   }
 }
 
@@ -604,7 +654,7 @@ const groupNews = (label: string, status: SummaryCounts, unread: number, open: b
 const groupShown = (group: RailGroup): boolean => group.sessions.length > 0 || groupArchived(group).length > 0
   || (!query.trim() && !!group.keepEmpty);
 
-function toggleMenu(kind: 'scope' | 'new' | 'session' | 'archived', id: string) {
+function toggleMenu(kind: 'scope' | 'new' | 'session' | 'archived' | 'shared', id: string) {
   const next = menu && menu.kind === kind && menu.id === id ? null : { kind, id };
   menu = next;
 }
@@ -687,6 +737,10 @@ async function openWorkspace(id: string) {
 }
 
 async function openSession(scopeId: string, session: SessionSummary) {
+  if (session.sharedId) {
+    openShared(session.sharedId);
+    return;
+  }
   menu = null;
   openingId = session.id;
   try {
@@ -712,6 +766,27 @@ async function sessionAction(session: SessionSummary, kind: 'archive' | 'restore
     if (kind === 'delete') await store.deleteSession(session.id);
   } catch (error) {
     // A lead cannot be deleted or archived; say why instead of failing silently.
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    busyId = null;
+  }
+}
+
+/** Removes the local row of a moved session; the shared session on the server is left alone. */
+async function removeSharedRow(session: SessionSummary) {
+  menu = null;
+  if (!(await confirmAction({
+    title: `Remove the row for “${shownTitle(session.scopeId, session)}”?`,
+    body: 'The shared session stays on the server; only this row on this computer is removed.',
+    action: 'Remove row',
+    tone: 'danger',
+  }))) return;
+  busyId = session.id;
+  try {
+    const remoteId = session.sharedId;
+    await store.deleteSession(session.id);
+    if (remoteId && sharedView.activeId === remoteId) sharedView.clear();
+  } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
   } finally {
     busyId = null;
@@ -936,17 +1011,29 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 {/snippet}
 
 {#snippet sessionMenu(session: SessionSummary, kind: 'session' | 'archived', rename: string | null = null)}
+  {@const pointer = !!session.sharedId}
+  {@const renameLabel = pointer ? null : rename}
   {@const menuLabel = shownTitle(session.scopeId, session)}
   <span class="ws-head-menu hz-sess-menu">
     <button type="button" class="hz-sess-more" aria-label={`Actions for ${menuLabel}`}
-      title={kind === 'archived' ? 'Restore, copy id or delete' : leadRole(session) ? 'Open, copy id, mark as read or clear' : session.openspec?.stage ? 'Open, copy id, archive or delete' : 'Open, copy id, rename, archive or delete'}
+      title={kind === 'archived' ? 'Restore, copy id or delete' : pointer ? 'Open on the shared server or remove the row' : leadRole(session) ? 'Open, copy id, mark as read or clear' : session.openspec?.stage ? 'Open, copy id, archive or delete' : 'Open, copy id, rename, archive or delete'}
       aria-expanded={menu?.kind === kind && menu.id === session.id}
       onclick={() => toggleMenu(kind, session.id)}>
       {#if busyId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
     </button>
     {#if menu?.kind === kind && menu.id === session.id}
       <Menu lift>
-        {#if kind === 'archived'}
+        {#if kind === 'session' && pointer}
+          <MenuItem onclick={() => { menu = null; openShared(session.sharedId!); }}>
+            <Icon name="message-square" size={14} />Open on shared server
+          </MenuItem>
+          <MenuItem action="copy" onclick={() => copySessionId(session)}>
+            Copy session ID
+          </MenuItem>
+          <MenuItem action="remove" disabled={busyId === session.id} onclick={() => void removeSharedRow(session)}>
+            Remove row…
+          </MenuItem>
+        {:else if kind === 'archived'}
           <MenuItem onclick={() => sessionAction(session, 'restore')}>
             <Icon name="archive-restore" size={14} />Restore
           </MenuItem>
@@ -967,9 +1054,16 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               <Icon name="eraser" size={14} />Clear…
             </MenuItem>
           {/if}
-          {#if rename !== null && !session.openspec?.stage && !leadRole(session)}
-            <MenuItem action="edit" onclick={() => startSessionRename(session, rename)}>
+          {#if renameLabel !== null && !session.openspec?.stage && !leadRole(session)}
+            <MenuItem action="edit" onclick={() => startSessionRename(session, renameLabel)}>
               Rename…
+            </MenuItem>
+          {/if}
+          {#if canMoveToShared(session, sharedConnection.ready) && !leadRole(session)}
+            <MenuItem action="move-shared" disabled={movingSharedId === session.id || session.state === 'running' || sharedConnection.running}
+              title={session.state === 'running' ? 'Stop the running turn first' : sharedConnection.running ? 'Wait for the shared turn to finish' : undefined}
+              onclick={() => void moveToShared(session)}>
+              Move to shared server…
             </MenuItem>
           {/if}
           {#if !leadRole(session)}
@@ -983,6 +1077,25 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             Delete…
           </MenuItem>
         {/if}
+      </Menu>
+    {/if}
+  </span>
+{/snippet}
+
+{#snippet sharedRowMenu(session: SharedSessionInfo, working: boolean)}
+  <span class="ws-head-menu hz-sess-menu">
+    <button type="button" class="hz-sess-more" aria-label={`Actions for ${session.title || 'Untitled session'}`}
+      data-tip="Duplicate to local" aria-expanded={menu?.kind === 'shared' && menu.id === session.id}
+      onclick={() => toggleMenu('shared', session.id)}>
+      {#if duplicatingId === session.id}<Spinner size={10} />{:else}<Icon name="more" size={13} stroke={2} />{/if}
+    </button>
+    {#if menu?.kind === 'shared' && menu.id === session.id}
+      <Menu lift>
+        <MenuItem action="duplicate-local" disabled={working || duplicatingId === session.id}
+          title={working ? 'Wait for the shared turn to finish' : undefined}
+          onclick={() => void duplicateShared(session)}>
+          Duplicate to local
+        </MenuItem>
       </Menu>
     {/if}
   </span>
@@ -1078,10 +1191,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
 {#snippet sessionRow(scopeId: string, session: SessionSummary, archived = false, nested = false,
   drag: { rootId: string; mark: 'before' | 'after' | null; movable: boolean; drop: () => void } | null = null, landing = false, tile = false)}
-  {@const active = landing || (!archived && store.scopeId === scopeId && store.sessionId === session.id)}
+  {@const active = landing || (!archived && (session.sharedId ? sharedView.activeId === session.sharedId : store.scopeId === scopeId && store.sessionId === session.id))}
   {@const selecting = !archived && selectingFor === scopeId}
   {@const checked = selecting && selected.includes(session.id)}
-  {@const mark = archived ? '' : stateMark(session)}
+  {@const mark = archived || session.sharedId ? '' : stateMark(session)}
   {@const stage = session.openspec?.stage}
   {@const stageOfficial = !!stage && isOpenSpecStage(stage)}
   {@const stageTime = stage ? `Started ${new Date(session.createdAt).toLocaleString()}\nLast active ${fmtTime(session.state === 'running' ? session.updatedAt : session.lastTurnEndedAt ?? session.updatedAt)}` : undefined}
@@ -1148,6 +1261,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             <Spinner size={10} />
           {:else if archived}
             <Icon name="archive" size={11} />
+          {:else if session.sharedId}
+            <Icon name="plug" size={11} />
           {:else}
             {@render rowGlyph(session)}
           {/if}
@@ -1159,7 +1274,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               {@render stageSubject(scopeId, session)}
             {:else}
               {#if archived && session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
-              <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
+              <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived && !session.sharedId) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
+              {#if session.sharedId}<span class="hz-shared-tag" data-tip={`Moved to ${sharedConnection.url || 'the shared server'}`}><Icon name="plug" size={9} /><span>Shared</span></span>{/if}
             {/if}
             {#if !archived && session.contact}<ContactMark {session} />{/if}
             {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
@@ -1180,7 +1296,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       {#if !archived && sessionUnread(session)}
         <span class="hz-new-tag" title={`New answer, finished ${fmtTime(session.lastTurnEndedAt ?? session.updatedAt)}`}>new</span>
       {/if}
-      {#if !archived && !stage && !leadRole(session)}
+      {#if !archived && !stage && !leadRole(session) && !session.sharedId}
         <span class="hz-sess-pencil">
           <IconButton bare action="edit" size="sm" label="Rename this session" onclick={() => startSessionRename(session, session.title || 'Untitled session')} />
         </span>
@@ -1239,12 +1355,12 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
 <!-- A session of a feature's group as the legacy tool's session card: status dot, stage tag, cost, name, what it does now, age. -->
 {#snippet sessionCard(scopeId: string, session: SessionSummary, info: RailRowInfo, archived = false, landing = false)}
-  {@const active = landing || (!archived && store.scopeId === scopeId && store.sessionId === session.id)}
+  {@const active = landing || (!archived && (session.sharedId ? sharedView.activeId === session.sharedId : store.scopeId === scopeId && store.sessionId === session.id))}
   {@const shown = info.title ?? (session.title || 'Untitled session')}
   {@const dot = archived ? '' : info.dot ?? ''}
   {@const tag = info.tag}
   {@const stage = session.openspec?.stage}
-  {@const renamable = !archived && !stage && !leadRole(session)}
+  {@const renamable = !archived && !stage && !leadRole(session) && !session.sharedId}
   {@const quiet = !!info.compact && !archived && dot !== 'needs' && dot !== 'failed'}
   <li class="hz-card-item">
     <div class="ws-card hz-card" class:unread={!archived && sessionUnread(session)} class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
@@ -1259,7 +1375,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
         }
       }}>
       <span class="hz-sess-mark">
-        {#if openingId === session.id}<Spinner size={10} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
+        {#if openingId === session.id}<Spinner size={10} />{:else if session.sharedId}<Icon name="plug" size={11} />{:else}<StateMark state={dot} check={false} unread={dot === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={dot === 'needs' ? waitingText(session) : undefined} />{/if}
       </span>
       <div class="ws-card-body">
         <div class="ws-card-head">
@@ -1289,6 +1405,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               ondblclick={(event) => { event.stopPropagation(); if (renamable) startSessionRename(session, shown); }}>
               {#if session.emoji}<span aria-hidden="true">{session.emoji} </span>{/if}{shown}
             </span>
+            {#if session.sharedId}<span class="hz-shared-tag" data-tip={`Moved to ${sharedConnection.url || 'the shared server'}`}><Icon name="plug" size={9} /><span>Shared</span></span>{/if}
           {/if}
         </div>
         {#if archived}
@@ -1304,8 +1421,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           <span class="hz-swap">
             {#if !archived && sessionUnread(session)}<span class="hz-new-tag" title="New answer you have not read">new</span>{/if}
             <div class="ws-card-actions">
-              {#if !stage && !leadRole(session)}<IconButton bare action="edit" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
-              {@render sessionMenu(session, 'session', stage ? null : shown)}
+              {#if renamable}<IconButton bare action="edit" size="sm" label="Rename this session" onclick={() => startSessionRename(session, shown)} />{/if}
+              {@render sessionMenu(session, 'session', stage || session.sharedId ? null : shown)}
             </div>
           </span>
         {/if}
@@ -1877,13 +1994,12 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                     </span>
                   </span>
                 </button>
+                {#if sharedConnection.ready}{@render sharedRowMenu(session, working)}{/if}
               </li>
             {/each}
             <li class="hz-shared-foot">
               <Button size="sm" icon="plus" quiet disabled={!sharedConnection.ready || sharedConnection.running}
                 onclick={openSharedCreate}>New session</Button>
-              <Button size="sm" action="refresh" quiet disabled={sharedConnection.running || sharedConnection.connecting}
-                onclick={() => void sharedConnection.refresh()}>{sharedConnection.ready ? 'Refresh' : 'Retry'}</Button>
               <Button size="sm" quiet icon="settings" onclick={() => store.openSettingsTab('headless')}>Server settings</Button>
             </li>
           </ul>
@@ -1931,6 +2047,11 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-none.hz-shared .hz-none-name .hz-scope-icon { color: var(--primary); }
   .hz-shared-note { overflow-wrap: anywhere; }
   .hz-shared-state { flex: none; color: var(--running); font-size: var(--type-micro); }
+  .hz-shared-tag { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 4px; border: 1px solid var(--border-strong); border-radius: 3px; color: var(--primary); font-size: var(--type-micro); line-height: 15px; }
+  /* The shared row's actions live at its end, like a local session's: shown on hover or focus, and always there for touch. */
+  .hz-shared-row .hz-sess-body { min-width: 0; }
+  .hz-shared-row .hz-sess-more { flex: none; }
+  .hz-shared-row:hover .hz-sess-more, .hz-shared-row .hz-sess-more:focus-visible, .hz-shared-row .hz-sess-more[aria-expanded="true"] { width: 22px; opacity: 1; }
   .hz-shared-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 4px 0 calc(var(--slot, 0px) + 4px); list-style: none; }
   .shared-error { color: var(--error); margin: 6px 0 0; }
   .hz-none-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }

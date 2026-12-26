@@ -35,6 +35,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0046](0046-shared-sessions-in-workspace.md) | Connect shared servers in Settings and list their sessions in the Workspace | Accepted | 2026-12-25 |
 | [0047](0047-headless-full-tools-and-client-approvals.md) | Headless sessions get the full server tool set, with approvals sent to the client | Accepted | 2026-12-25 |
 | [0048](0048-shared-sessions-use-the-local-chat-ui.md) | Shared sessions run the local chat UI over a chat-scoped mirror of the engine API | Accepted | 2026-12-25 |
+| [0050](0050-move-and-duplicate-shared-sessions.md) | Move a local session to the shared server, duplicate a shared one under No workspace, and keep the shared list self-refreshing | Accepted | 2026-12-26 |
 
 ### Engine, providers & sessions
 
