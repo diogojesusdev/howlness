@@ -159,6 +159,18 @@ describe('the cost of deleted sessions', () => {
     expect(fs.existsSync(path.join(dir, 'scope_a.json'))).toBe(false);
   });
 
+  it('keeps a cleared session\'s cost in the total while the zeroed session drops out of the breakdown', () => {
+    const dir = tempDir('removed-cost-');
+    dirs.push(dir);
+    const store = new RemovedCosts({ dir: () => dir });
+    const before = session('cm', 1.25, { ...tagged('c1', null), tokens: 900 });
+    const after = [session('cm', 0, { ...tagged('c1', null), tokens: 0 })];
+    expect(store.add('scope_clear', before, [before])).toBe('c1');
+    const cost = creditsByStep([...changeCostSessions(after, 'c1'), ...store.items('scope_clear', 'c1')], (item) => item.stage);
+    expect(cost).toMatchObject({ total: 1.25, other: 1.25 });
+    expect(cost.sessions).toEqual([{ title: 'Deleted sessions', stage: null, usd: 1.25, removed: true }]);
+  });
+
   it('ignores a scope id that is not a plain id', () => {
     const dir = tempDir('removed-cost-');
     dirs.push(dir);

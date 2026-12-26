@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeLog, ChecksReport, ChecksRunResult, OpenSpecConfigPayload, Question, Scope, SessionSummary } from '@howlness/protocol';
+import type { ChangeDetail, ChangeLog, ChecksReport, ChecksRunResult, OpenSpecConfigPayload, OpenSpecOverview, Question, Scope, SessionSummary } from '@howlness/protocol';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
 import { copyFixture } from './openspec/fixtures.js';
 import { removeTempDir } from './helpers/tmp.js';
@@ -53,6 +53,7 @@ describe('OpenSpec extras (engine)', () => {
     const tasks = path.join(changes, 'ready-change', 'tasks.md');
     fs.writeFileSync(tasks, fs.readFileSync(tasks, 'utf8').replace(/\[ \]/g, '[x]'));
     fs.writeFileSync(path.join(changes, 'ready-change', 'verify.md'), '# Verify\n\nAll good.\n');
+    fs.cpSync(path.join(changes, 'harden-auth'), path.join(changes, 'cleared-cost'), { recursive: true });
     scope = await harness.api<Scope>('POST', '/api/scopes', { kind: 'folder', path: store });
     // The code stages need a repo picked for the change: this store's own folder is its target here.
     await harness.api('PUT', `/api/scopes/${scope.id}/openspec/changes/harden-auth/repos`, { repos: [{ kind: 'folder', path: store }] });
@@ -148,4 +149,45 @@ describe('OpenSpec extras (engine)', () => {
       .rejects.toThrow(/409: Quick archive cannot run: waits until the other sessions of this change finish/);
     expect(fs.existsSync(path.join(store, 'openspec', 'changes', 'ready-change'))).toBe(true);
   }, 120_000);
+
+  it('resets a cleared session\'s own cost while keeping its spend in its change total, even after every session is gone', async () => {
+    const { session: master } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/cleared-cost/change-master`, {});
+    await harness.api('POST', `/api/sessions/${master.id}/message`, {
+      text: call('record_decision', { question: 'Which cache?', decision: 'In memory', reason: 'Simple enough' }),
+    });
+    await waitForItem(harness, master.id, (item) => item.kind === 'tool' && item.name === 'record_decision' && item.resultText !== undefined, 60_000);
+
+    const before = (await detail('cleared-cost')).cost!;
+    expect(before.total).toBeGreaterThan(0);
+    expect(before.sessions?.find((row) => row.id === master.id)).toMatchObject({ stage: null, usd: before.total });
+
+    const cleared = await harness.api<{ session: SessionSummary }>('POST', `/api/sessions/${master.id}/clear-history`, {});
+    expect(cleared.session).toMatchObject({ id: master.id, openspec: { change: 'cleared-cost', stage: null }, costUsd: 0, tokens: 0 });
+    expect(cleared.session.credits ?? null).toBeNull();
+    const afterClear = (await detail('cleared-cost')).cost!;
+    expect(afterClear.total).toBe(before.total);
+    expect(afterClear.other).toBe(before.total);
+    expect(afterClear.sessions?.some((row) => row.id === master.id)).toBe(false);
+    expect(afterClear.sessions?.find((row) => row.removed)).toMatchObject({ title: 'Deleted sessions', stage: null, usd: before.total });
+    // The rail Change Master card reads the overview's `spent`, which must keep the change total too.
+    const overviewAfterClear = await harness.api<OpenSpecOverview>('GET', base());
+    expect(overviewAfterClear.changes.find((change) => change.id === 'cleared-cost')?.spent?.usd).toBeCloseTo(before.total, 4);
+
+    const { session: stage } = await harness.api<{ session: SessionSummary }>('POST', `${base()}/changes/cleared-cost/stages/Propose`, {});
+    const spent = await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: SessionSummary[] }>('GET', '/api/state');
+      const current = state.sessions.find((item) => item.id === stage.id);
+      return current && current.state === 'idle' && current.costUsd > 0 ? current : null;
+    }, 60_000);
+    const withStage = (await detail('cleared-cost')).cost!;
+    expect(withStage.total).toBeCloseTo(before.total + spent.costUsd, 4);
+
+    await harness.api('DELETE', `/api/sessions/${stage.id}`);
+    const afterDelete = (await detail('cleared-cost')).cost!;
+    expect(afterDelete.total).toBe(withStage.total);
+    expect(afterDelete.sessions?.filter((row) => row.id)).toEqual([]);
+    expect(afterDelete.sessions?.find((row) => row.removed)).toMatchObject({ title: 'Deleted sessions', usd: withStage.total });
+    const overviewAfterDelete = await harness.api<OpenSpecOverview>('GET', base());
+    expect(overviewAfterDelete.changes.find((change) => change.id === 'cleared-cost')?.spent?.usd).toBeCloseTo(withStage.total, 4);
+  }, 180_000);
 });

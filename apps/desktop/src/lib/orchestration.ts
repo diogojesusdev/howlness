@@ -26,7 +26,7 @@ export const leadTitle = (role: LeadRole | null): string => (role === 'change ma
 export function leadClearNote(session: Pick<SessionSummary, 'state'>, role: LeadRole): string {
   const running = session.state === 'running';
   const name = leadTitle(role);
-  return `Deletes this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and the ${name} stays in the sidebar, empty, keeping its place and settings; the next message starts a fresh conversation.`;
+  return `Deletes this conversation: ${running ? 'the running turn is stopped, ' : ''}its history is removed and the ${name} stays in the sidebar, empty, keeping its place and settings; its own cost and tokens reset${role === 'change master' ? ', while its spend stays in the change\'s total' : ''}. The next message starts a fresh conversation.`;
 }
 
 /** The workspace's Workspace Master among `sessions` (not archived), or null before it was first used. */

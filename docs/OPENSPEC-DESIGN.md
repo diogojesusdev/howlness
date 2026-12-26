@@ -1007,9 +1007,10 @@ The OpenSpec port was read from a the legacy tool checkout that predated its las
 and `LocalEnvSection.js` did not change after `dca8149` apart from line endings, so what those commits changed was two
 behaviours of the Sessions tab (the Local env / K8s env features 4.13 left out are covered at the end of this section):
 
-- **A deleted session keeps its cost in its change's total** (the legacy tool kept the credits on the removed session's note).
+- **A deleted or cleared session keeps its cost in its change's total** (the legacy tool kept the credits on the removed session's note).
   The core gets one generic hook, `SessionHost.addRemoveListener(listener)`, called with the session and the scope's
-  sessions just before it is deleted (sub-agents first, while their parent is still there). OpenSpec's `RemovedCosts`
+  sessions just before it is deleted or its history is cleared, before a clear zeroes its own cost and tokens (ADR-0051;
+  sub-agents first, while their parent is still there). OpenSpec's `RemovedCosts`
   (`cost.ts`, `<dataDir>/openspec/removed-cost/<scopeId>.json`) adds the session's `costUsd` per change and stage,
   resolving the tag through the parent chain like `changeCostSessions`; `StageRunner.detail` adds those items to the
   per-step `cost`, and the change refreshes through `openspec.changed`. Removing a folder forgets its file. The delete
@@ -1076,7 +1077,8 @@ A browser walk and a feature-by-feature comparison, run before the legacy tool's
   list column: the row wraps. (4) A the legacy tool feature that was missing: **Clear** in the chat menu. *Clear view* hides the
   conversation up to now (kept per session in the browser; a waiting question or approval stays) and *Clear and forget*
   removes an ordinary session and opens a new draft; for the Workspace Master or a Change Master, *Delete history* clears
-  the conversation in place and the lead stays in the sidebar, empty (ADR-0023); its cost stays in the change.
+  the conversation in place and the lead stays in the sidebar, empty (ADR-0023); its own cost and token totals reset while
+  a Change Master's spend stays in the change (ADR-0051).
 - **Accepted differences from the legacy tool** (all by design, see §2.2 and PLAN.md §1): Jira auto-propose and the PBI/specs-repo
   set-up (`AutoProposeSettings`, `PbiSetup`, `ProposeSetup`; a change is found on disk, not through a PBI), Figma
   screenshots (`ChipPreview`), showing or hiding a session in the Copilot desktop app, AI credits (USD from the model
@@ -1173,7 +1175,7 @@ and the feature now only contributes it.
 | Code-review documents, PR-comment triage | 5.5 | `{review folder}`; triage reuses the Source control tab's |
 | Jira auto-propose, PBI board, Figma | — | Non-goal |
 | Memory panel | 5.1, 5.17 | One memory per folder, for every session (4.17) |
-| Credits of deleted sessions, Earlier → auto-archive | 4.14 | Deleted sessions keep their cost in the change; finished sessions outside the conversation are archived |
+| Credits of deleted and cleared sessions, Earlier → auto-archive | 4.14 | Deleted and cleared sessions keep their cost in the change; finished sessions outside the conversation are archived |
 
 ---
 

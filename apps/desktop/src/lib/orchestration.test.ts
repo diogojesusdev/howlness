@@ -364,10 +364,13 @@ describe('clearing a lead history in place', () => {
   it('says the lead stays in the sidebar and starts a fresh conversation next', () => {
     const idle = session('wm', { kind: 'workspace-master' });
     expect(leadClearNote(idle, 'workspace-master')).toContain('the Workspace Master stays in the sidebar');
-    expect(leadClearNote(idle, 'workspace-master')).toContain('the next message starts a fresh conversation');
+    expect(leadClearNote(idle, 'workspace-master')).toContain('its own cost and tokens reset');
+    expect(leadClearNote(idle, 'workspace-master')).not.toContain('spend stays in the change');
+    expect(leadClearNote(idle, 'workspace-master')).toContain('The next message starts a fresh conversation');
     const running = session('cm', { kind: 'workspace-master', state: 'running', openspec: { change: 'harden-auth', stage: null } });
     expect(leadClearNote(running, 'change master')).toContain('the running turn is stopped');
     expect(leadClearNote(running, 'change master')).toContain('the Change Master stays in the sidebar');
+    expect(leadClearNote(running, 'change master')).toContain('while its spend stays in the change\'s total');
   });
 
   it('clears in place from both Clear dialogs and the store, never deleting or re-creating the lead', () => {

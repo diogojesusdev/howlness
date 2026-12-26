@@ -47,7 +47,7 @@ describe('SessionHost hooks', () => {
     const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
     const host = new SessionHost({
       hub: new EventHub(),
-      timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined } as never,
+      timeline: { append: () => undefined, list: () => [], replace: () => undefined, read: () => [], remove: () => undefined, clear: () => undefined } as never,
       scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
       settings: { get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'ask', denyPatterns: [], alwaysAllow: [] } }), save: () => ({}) } as never,
       models: {} as never,
@@ -93,14 +93,16 @@ describe('SessionHost hooks', () => {
     expect('openspec' in plain.summary).toBe(false);
     expect(seen).toHaveLength(1);
 
-    // A remove listener hears about a session while it is still in the scope's list.
+    // A remove listener hears about a session while it is still in the scope's list, on a cleared history and on a deletion.
     const removedSeen: string[] = [];
-    const dropRemove = host.addRemoveListener((removed, all) => removedSeen.push(`${removed.id}:${all.some((item) => item.id === removed.id)}`));
+    const dropRemove = host.addRemoveListener((removed, all, reason) => removedSeen.push(`${removed.id}:${reason}:${all.some((item) => item.id === removed.id)}`));
+    await host.clearHistory(created.record.id);
+    expect(removedSeen).toEqual([`${created.record.id}:cleared:true`]);
     await host.remove(created.record.id);
-    expect(removedSeen).toEqual([`${created.record.id}:true`]);
+    expect(removedSeen).toEqual([`${created.record.id}:cleared:true`, `${created.record.id}:deleted:true`]);
     dropRemove();
     await host.remove(plain.record.id);
-    expect(removedSeen).toHaveLength(1);
+    expect(removedSeen).toHaveLength(2);
     await host.dispose();
   }, 60_000);
 

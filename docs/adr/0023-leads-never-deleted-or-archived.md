@@ -1,6 +1,6 @@
 # ADR-0023: Leads are never deleted or archived; their history can be cleared in place
 
-- **Status:** Accepted
+- **Status:** Superseded in part by ADR-0051 (its cost and token totals clause only)
 - **Date:** 2026-12-21
 - **Sources:** user decision in conversation (2026-12-21): "Change master sessions should never be deleted nor archived!" and "both, can never be deleted or archived but their history can still be cleaered/deleted. They shgould never disappear from the sidebar (chgange masters can right now)"; `apps/engine/src/sessions.ts` (`archive`, `remove`, `clearHistory`); `apps/engine/src/main.ts` (`POST /api/sessions/:id/clear-history`); `apps/desktop/src/lib/components/ChatView.svelte`, `ScopeRail.svelte`, `ClearSessionDialog.svelte`; `apps/desktop/src/lib/store.svelte.ts`; supersedes ADR-0020
 

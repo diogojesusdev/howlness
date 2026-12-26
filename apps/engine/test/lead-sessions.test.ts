@@ -135,7 +135,7 @@ describe('lead session lifecycle', () => {
     expect(host.record('plain')).toBeNull();
   });
 
-  it('clears a lead history in place, keeping the record, its identity and totals, and starts a fresh conversation next', async () => {
+  it('clears a lead history in place, keeping the record, its identity and artifacts, resetting its own cost and tokens, and starts a fresh conversation next', async () => {
     const { paths } = await import('../src/paths.js');
     const { writeJson } = await import('../src/store.js');
     fs.mkdirSync(paths.sessionsDir(), { recursive: true });
@@ -144,7 +144,8 @@ describe('lead session lifecycle', () => {
       record('wm', scope().id, {
         title: 'Workspace Master', state: 'error', requestAt: at, lastResult: 'Old answer', lastTurnEndedAt: at,
         stoppedBy: 'user', piFile: 'old-pi.json', copilotSessionId: 'cs-old', taintedBy: ['web'], recoveries: 2,
-        contextTokens: 42, compactions: 3, costUsd: 1.5, tokens: 900, inputTokens: 600, outputTokens: 300,
+        contextTokens: 42, compactions: 3, costUsd: 1.5, credits: 12.5, copilotCreditsBefore: 4,
+        tokens: 900, inputTokens: 600, outputTokens: 300, cacheReadTokens: 100, cacheWriteTokens: 50,
         skills: ['openspec'], mode: 'normal', approvals: 'all', backend: 'copilot', model: 'copilot/fake-model',
       }),
       record('cm', scope().id, {
@@ -153,6 +154,7 @@ describe('lead session lifecycle', () => {
       }),
       record('sub', scope().id, { kind: 'work', presetId: 'default', parentId: 'wm' }),
       record('hook', scope().id, { kind: 'work', presetId: 'default', hookRun: { hookId: 'h', hookName: 'Hook', sessionId: 'wm' } }),
+      record('plain', scope().id, { kind: 'work', presetId: 'default', costUsd: 2, tokens: 300 }),
     ] as never);
     writeJson(paths.sessionMeta('wm'), {
       questions: [{ id: 'q1', question: 'Which?', createdAt: at }],
@@ -174,9 +176,28 @@ describe('lead session lifecycle', () => {
     expect(log.opened).toEqual(['cs-old']);
     expect(host.publishArtifact('wm', { title: 'Old report', content: '# Report' }).artifact?.title).toBe('Old report');
 
+    // A listener hears the session's old spend before clearHistory zeroes it.
+    const heard: string[] = [];
+    host.addRemoveListener((removed, _all, reason) => heard.push(`${removed.id}:${reason}:${removed.costUsd}:${removed.tokens}`));
     const cleared = await host.clearHistory('wm');
-    expect(cleared).toMatchObject({ id: 'wm', title: 'Workspace Master', state: 'idle', kind: 'workspace-master', presetId: 'workspace-master', skills: ['openspec'], mode: 'normal', approvals: 'all', backend: 'copilot', model: 'copilot/fake-model', costUsd: 1.5, tokens: 900 });
+    expect(cleared).toMatchObject({ id: 'wm', title: 'Workspace Master', state: 'idle', kind: 'workspace-master', presetId: 'workspace-master', skills: ['openspec'], mode: 'normal', approvals: 'all', backend: 'copilot', model: 'copilot/fake-model', costUsd: 0, tokens: 0 });
+    expect(cleared.credits ?? null).toBeNull();
+    expect(heard.filter((item) => item.startsWith('wm:'))).toEqual(['wm:cleared:1.5:900']);
+    expect(heard).toContain('sub:deleted:0:0');
+    expect(heard).toContain('hook:deleted:0:0');
+    // An ordinary session's own spend resets too, with the same cleared reason.
+    const clearedPlain = await host.clearHistory('plain');
+    expect(clearedPlain).toMatchObject({ id: 'plain', state: 'idle', costUsd: 0, tokens: 0 });
+    expect(heard.filter((item) => item.startsWith('plain:'))).toEqual(['plain:cleared:2:300']);
     const kept = host.record('wm')!;
+    expect(kept.costUsd).toBe(0);
+    expect(kept.credits ?? null).toBeNull();
+    expect(kept.copilotCreditsBefore ?? null).toBeNull();
+    expect(kept.tokens).toBe(0);
+    expect(kept.inputTokens).toBe(0);
+    expect(kept.outputTokens).toBe(0);
+    expect(kept.cacheReadTokens).toBe(0);
+    expect(kept.cacheWriteTokens).toBe(0);
     expect(kept.id).toBe('wm');
     expect(kept.scopeId).toBe(scope().id);
     expect(kept.requestAt ?? null).toBeNull();
@@ -195,6 +216,8 @@ describe('lead session lifecycle', () => {
     // Its thread and conversation-bound meta are empty; published artifacts and attachment numbers stay.
     const chat = host.chat('wm');
     expect(chat.items).toEqual([]);
+    expect(chat.metrics).toMatchObject({ contextTokens: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 });
+    expect(chat.metrics.credits ?? null).toBeNull();
     expect(chat.questions).toEqual([]);
     expect(chat.approvals).toEqual([]);
     expect(chat.subagents).toEqual([]);
@@ -207,6 +230,7 @@ describe('lead session lifecycle', () => {
     // The index still holds the record; its sub-agent and hidden hook run went, and another lead stays.
     const index = JSON.parse(fs.readFileSync(path.join(paths.sessionsDir(), 'index.json'), 'utf8')) as Array<{ id: string }>;
     expect(index.map((item) => item.id)).toContain('wm');
+    expect(index.map((item) => item.id)).toContain('plain');
     expect(host.record('sub')).toBeNull();
     expect(host.record('hook')).toBeNull();
     expect(host.record('cm')).not.toBeNull();
@@ -217,9 +241,9 @@ describe('lead session lifecycle', () => {
     expect(log.prompts[1]).toContain('New prompt');
     expect(log.prompts[1]).not.toContain('Old prompt');
     expect(log.prompts[1]).not.toContain('<previous_conversation>');
-    // A Change Master's change tag and title stay too.
+    // A Change Master's change tag and title stay too, with its own spend reset.
     const cm = await host.clearHistory('cm');
-    expect(cm).toMatchObject({ id: 'cm', title: 'Change Master · harden-auth', openspec: { change: 'harden-auth', stage: null }, state: 'idle' });
+    expect(cm).toMatchObject({ id: 'cm', title: 'Change Master · harden-auth', openspec: { change: 'harden-auth', stage: null }, state: 'idle', costUsd: 0, tokens: 0 });
     await host.dispose();
   });
 

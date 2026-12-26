@@ -682,8 +682,14 @@ export type PromptContributor = (session: { record: SessionRecord; scope: Scope 
  */
 export type ToolHostContributor = (session: { record: SessionRecord; scope: Scope | null }) => ToolHostExtensions | null | undefined;
 
-/** Called with a session just before it is deleted and the scope's sessions at that moment (see `addRemoveListener`). */
-export type RemoveListener = (removed: SessionSummary, all: SessionSummary[]) => void;
+/** `deleted`: the session is gone; `cleared`: its history was cleared and its own cost and token totals reset. */
+export type RemoveReason = 'deleted' | 'cleared';
+
+/**
+ * Called with a session just before it is deleted or its history cleared, with the scope's sessions at that moment
+ * (see `addRemoveListener`).
+ */
+export type RemoveListener = (removed: SessionSummary, all: SessionSummary[], reason: RemoveReason) => void;
 
 /** What the contributors add for one session: later ones win on the same key; one that throws adds nothing. */
 export function collectToolHostExtensions(
@@ -1154,10 +1160,11 @@ export class SessionHost {
   }
 
   /**
-   * Tells `listener` about every session just before it is deleted, with the
+   * Tells `listener` about every session just before it is deleted or its
+   * history is cleared and its own cost and token totals reset, with the
    * scope's sessions at that moment (the session itself and its parent chain
-   * included, a deleted session's sub-agents already gone). Feature modules
-   * use it to keep what the session leaves behind, such as its cost.
+   * included, a deleted or cleared session's sub-agents already gone). Feature
+   * modules use it to keep what the session leaves behind, such as its cost.
    */
   addRemoveListener(listener: RemoveListener): () => void {
     this.#removeListeners.push(listener);
@@ -1166,13 +1173,13 @@ export class SessionHost {
     };
   }
 
-  #notifyRemoved(record: SessionRecord): void {
+  #notifyRemoved(record: SessionRecord, reason: RemoveReason): void {
     if (!this.#removeListeners.length) return;
     const removed = this.summary(record);
     const all = this.summaries(record.scopeId);
     for (const listener of this.#removeListeners) {
       try {
-        listener(removed, all);
+        listener(removed, all, reason);
       } catch (error) {
         console.error(`[session] remove listener failed: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -6487,7 +6494,7 @@ export class SessionHost {
     for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
       await this.remove(run.id);
     }
-    this.#notifyRemoved(record);
+    this.#notifyRemoved(record, 'deleted');
     if (!record.archivedAt) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
     this.#hooks?.forget(record.id);
     this.#turnStartedAt.delete(record.id);
@@ -6516,7 +6523,8 @@ export class SessionHost {
    * Clears a session's conversation in place (ADR-0023): the same record stays — its id, title, scope, OpenSpec change
    * tag, preset, skills and settings — with an empty thread and no pending cards, queue or goal, and the next message
    * starts a fresh agent conversation. A running turn is stopped first; the old conversation's sub-agents and hidden
-   * hook runs go with it, while its published artifacts and its cost and token totals stay.
+   * hook runs go with it, while its published artifacts stay. Its own cost, credits and token totals reset to zero
+   * (ADR-0051); a feature module that keeps spend (OpenSpec, per change) is told before they are zeroed.
    */
   async clearHistory(sessionId: string): Promise<SessionSummary> {
     const record = this.#records.get(sessionId);
@@ -6529,6 +6537,8 @@ export class SessionHost {
     for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
       await this.remove(run.id);
     }
+    // Told while the totals and the Copilot conversation are still there: a feature module keeps the old spend if it counts it.
+    this.#notifyRemoved(record, 'cleared');
     // Drop the live runtime and its backend conversation, so the next message opens a new one on this same record.
     const live = this.#live.get(sessionId);
     const copilotId = live?.copilot?.id ?? record.copilotSessionId ?? null;
@@ -6559,7 +6569,7 @@ export class SessionHost {
     meta.plan = emptyPlan();
     meta.turns = [];
     this.#saveMeta(record, meta);
-    // Per-conversation state resets; the record's identity, settings and totals stay.
+    // Per-conversation state resets; the record's identity, settings and artifacts stay, its own spend does not (ADR-0051).
     record.state = 'idle';
     record.stoppedBy = null;
     record.lastResult = null;
@@ -6581,6 +6591,14 @@ export class SessionHost {
     record.copilotRewound = false;
     record.contextTokens = 0;
     record.compactions = 0;
+    record.costUsd = 0;
+    record.credits = null;
+    record.copilotCreditsBefore = undefined;
+    record.tokens = 0;
+    record.inputTokens = 0;
+    record.outputTokens = 0;
+    record.cacheReadTokens = 0;
+    record.cacheWriteTokens = 0;
     record.updatedAt = nowIso();
     this.#save();
     this.#flush();

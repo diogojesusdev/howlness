@@ -444,7 +444,8 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
 - **A permanent lead is cleared from its rail row too.** The Workspace Master and Change Master cards' ⋯ menu carries
   Clear… (the same Clear view / Delete history dialog as the chat menu): they cannot be archived or deleted, and Delete
-  history clears the conversation in place so the lead stays in the rail, empty, with its place and settings.
+  history clears the conversation in place so the lead stays in the rail, empty, with its place and settings; its own
+  cost and token totals reset, while a Change Master's spend stays in its change's total (ADR-0051).
 - **An archived change keeps its Change Master, read-only.** An archived OpenSpec change that still has sessions shows
   its Change Master card in its rail group even before one exists; its card opens a fresh empty Change Master when
   none is there. The archived change's Change Master offers no stage actions and no stage-oriented example asks (only

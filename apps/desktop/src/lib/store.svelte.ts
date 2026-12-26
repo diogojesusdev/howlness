@@ -1313,8 +1313,9 @@ export class Store {
 
   /**
    * Deletes a session's conversation in place, keeping the session itself: the Clear dialog's "Delete history" on a
-   * lead (Workspace Master or Change Master), which can never be deleted or archived. The row stays where it is and
-   * the next message starts a fresh conversation.
+   * lead (Workspace Master or Change Master), which can never be deleted or archived. The row stays where it is, its
+   * own cost and token totals reset (a Change Master's spend stays in its change's total, ADR-0051), and the next
+   * message starts a fresh conversation.
    */
   async clearHistory(id: string): Promise<void> {
     await this.api.post(`/api/sessions/${id}/clear-history`, {});

@@ -179,7 +179,7 @@ export function registerOpenSpec(
   // Warm the detection (and its watchers) off the boot path, so the first workspace page does not pay for it.
   setTimeout(() => warmDetection(deps.scopes, detector), 0).unref?.();
 
-  // A deleted session's cost stays in its change's total (the legacy tool kept the credits of removed sessions).
+  // A deleted or cleared session's cost stays in its change's total (the legacy tool kept the credits of removed sessions).
   const dropRemoveListener = deps.sessions.addRemoveListener((removed, all) => {
     const change = removedCosts.add(removed.scopeId, removed, all);
     if (change) publish(removed.scopeId, change);

@@ -1276,8 +1276,9 @@ const historyNote = $derived(lead && session
 
 /**
  * Deletes the conversation (a running turn is stopped): a lead's history is cleared in place and the same session
- * stays in the rail, empty; any other session is removed and reopen as a new draft in its folder. Its cost stays in
- * its change's total. The "Clear…" dialog is the confirmation.
+ * stays in the rail, empty; any other session is removed and reopen as a new draft in its folder. The cleared
+ * session's own cost resets; for an OpenSpec change-related session the old spend stays in its change's total
+ * (ADR-0051). The "Clear…" dialog is the confirmation.
  */
 async function clearAndForget(options: { launched: boolean } = { launched: false }) {
   menu = false;

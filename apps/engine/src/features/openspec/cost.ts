@@ -18,11 +18,11 @@ const TWO_DECIMALS = 100;
 const roundCredits = (value: number) => Math.round(value * TWO_DECIMALS) / TWO_DECIMALS;
 const SCOPE_ID = /^[A-Za-z0-9_-]+$/;
 
-/** A costed item: a session, or a deleted session's kept cost. */
+/** A costed item: a session, or a deleted or cleared session's kept cost. */
 export interface CostedItem {
   costUsd: number;
   credits?: number | null;
-  /** For the per-session breakdown: absent on a deleted session's kept cost. */
+  /** For the per-session breakdown: absent on a deleted or cleared session's kept cost. */
   id?: string;
   title?: string;
 }
@@ -49,7 +49,7 @@ export function creditsByStep<T extends CostedItem>(
     const step = stepOfAction(stageOf(session), stages);
     if (session.id) rows.push({ id: session.id, title: session.title ?? '', stage: stageOf(session) ?? null, usd: round(usd), ...(credits > 0 ? { credits: roundCredits(credits) } : {}) });
     else {
-      // Kept costs of deleted sessions come per stage: show them as one row
+      // Kept costs of deleted and cleared sessions come per stage: show them as one row
       removedUsd += usd;
       removedCredits += credits;
     }
@@ -100,7 +100,7 @@ function tagOf(session: SessionSummary, byId: Map<string, SessionSummary>): Sess
   return null;
 }
 
-/** What a deleted session cost, for the change and stage it worked for; null when it belongs to no change or cost nothing. */
+/** What a deleted or cleared session cost, for the change and stage it worked for; null when it belongs to no change or cost nothing. */
 export function removedCostOf(removed: SessionSummary, all: SessionSummary[]): { change: string; stage: string | null; costUsd: number; credits?: number } | null {
   const costUsd = Number(removed.costUsd) || 0;
   const credits = Number(removed.credits) || 0;
@@ -113,10 +113,11 @@ export function removedCostOf(removed: SessionSummary, all: SessionSummary[]): {
 type RemovedCostFile = Record<string, Record<string, [number, number]>>;
 
 /**
- * The cost of the sessions the user deleted, kept per change and stage so a
- * change's total does not drop when its sessions are cleaned up (the legacy tool kept the
- * credits of removed sessions on the same note). Stored apart from the
- * sessions, in `<dataDir>/openspec/removed-cost/<scopeId>.json`.
+ * The cost of the sessions the user deleted or whose history they cleared, kept
+ * per change and stage so a change's total does not drop when those sessions'
+ * own totals reset (the legacy tool kept the credits of removed sessions on the
+ * same note). Stored apart from the sessions, in
+ * `<dataDir>/openspec/removed-cost/<scopeId>.json`.
  */
 export class RemovedCosts {
   #dir: () => string;
@@ -152,7 +153,7 @@ export class RemovedCosts {
     return value;
   }
 
-  /** Adds the cost of a session that is about to be deleted; the change it counts for, or null when it counts for none. */
+  /** Adds the cost of a session that is about to be deleted or cleared; the change it counts for, or null when it counts for none. */
   add(scopeId: string, removed: SessionSummary, all: SessionSummary[]): string | null {
     const file = this.#file(scopeId);
     const item = removedCostOf(removed, all);
@@ -166,7 +167,7 @@ export class RemovedCosts {
     return item.change;
   }
 
-  /** The deleted sessions' cost of a change, in the shape `creditsByStep` takes. */
+  /** The deleted and cleared sessions' cost of a change, in the shape `creditsByStep` takes. */
   items(scopeId: string, change: string): Array<CostedItem & { stage: string | null }> {
     return Object.entries(this.#read(scopeId)[change] ?? {}).map(([stage, [costUsd, credits]]) => ({
       costUsd,
