@@ -80,6 +80,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0035](0035-feedback-button-in-the-top-bar.md) | The top bar has places on the left and attention on the right; feedback has its own button | Superseded by ADR-0036 | 2026-12-22 |
 | [0036](0036-feedback-for-everyone.md) | The top bar has places on the left and attention on the right; feedback has its own button | Accepted | 2026-12-22 |
 | [0037](0037-openspec-overview-is-the-graph.md) | OpenSpec Overview is the change graph alone; its Summary is deprecated | Accepted | 2026-12-22 |
+| [0049](0049-side-panel-only-with-something-to-show.md) | The side panel appears only when it has something to show | Accepted | 2026-12-26 |
 
 ### Distribution & release
 

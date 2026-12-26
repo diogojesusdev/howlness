@@ -482,6 +482,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   shows as a tab. OpenSpec validate is always in the row of an OpenSpec workspace, never under More.
 - **Artifacts say whose they are.** OpenSpec artifacts are the change's files, Workspace artifacts what every session published,
   Session artifacts what the open session published.
+- **The side panel appears only when it has something to show.** A folder workspace has no side panel (and no collapsed
+  strip) until its open session publishes an artifact or a link opens one in the panel; its remembered open state and
+  picked tab apply when it appears. An OpenSpec workspace keeps the panel for OpenSpec Overview and All changes, with
+  the Session artifacts tab only when the open session has something in it. Workspace artifacts stay in the Workspace
+  artifacts view (ADR-0049).
 - **A shortcut is in the list.** `?` shows every one; add yours to `lib/shortcuts.ts`.
 - **Everyone can send feedback.** The top bar's `Provide feedback` button, between Settings and the ? menu so early users see it, always shows. Without `gh` (`/api/hosts` `available.gh`), or after `gh` failed, the dialog opens GitHub's filled-in new-issue page in the web browser and keeps the draft. Its dialog keeps the draft when it is closed and reopened or the app reloads, and when opening the issue fails (the button then says `Try again`); only an issue that exists clears the draft, and the dialog then shows the issue's link.
 - **The app version carries its release notes.** `Release notes` in the top bar's ? menu names the version on every build and opens a modal with the GitHub release notes of the version shown, rendered as Markdown, with a link to the release on GitHub. A source checkout shows the latest published release's version instead of the placeholder version in its own package.json (falling back to it when GitHub cannot be read); a published payload shows its own version.

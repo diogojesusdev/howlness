@@ -8,16 +8,6 @@ import type { RepoArtifact } from '@howlness/protocol';
  * list has something in it. Empty while the loaded artifacts belong to another repo or folder, and with no session
  * open (a draft, nothing selected).
  */
-/**
- * How many artifacts the workspace has, and 0 until its collection is the one loaded. The panel's Artifacts tab is there
- * for a workspace that has any artifact, not only for a session that published one: the artifacts of a deleted session
- * are still the user's, and the tab is the way to them from the chat.
- */
-export function workspaceArtifactCount(scopeId: string, loadedScope: string | null, artifacts: RepoArtifact[]): number {
-  if (!scopeId || loadedScope !== scopeId) return 0;
-  return artifacts.length;
-}
-
 export function sessionArtifactList(input: {
   /** The workspace the panel belongs to. */
   scopeId: string;

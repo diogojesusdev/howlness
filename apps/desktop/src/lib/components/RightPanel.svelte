@@ -2,15 +2,15 @@
 /**
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
  * same change drawn as a graph, the first tab and the default), All changes (every open change with what it waits for,
- * carrying the count of sessions that wait for the user) and Session artifacts (a session that published
- * something) are the tabs of it, so one body shows at a time and a collapsed panel is one strip instead of one strip
- * per subject. The OpenSpec progress column (`ChangeProgressColumn`, later the Overview's Summary) is deprecated in
- * favour of the graph and no longer shown anywhere (ADR-0037).
+ * carrying the count of sessions that wait for the user) and Session artifacts (when this session has something for it:
+ * its own artifacts or one opened here from a link) are the tabs of it, so one body shows at a time and a collapsed
+ * panel is one strip instead of one strip per subject. The OpenSpec progress column (`ChangeProgressColumn`, later the
+ * Overview's Summary) is deprecated in favour of the graph and no longer shown anywhere (ADR-0037).
  *
- * The panel exists only when there is something in it: no tab, no sidebar (the chat takes the width back). Both bodies
- * stay mounted (the inactive one is hidden), so switching tabs keeps the change overview and the artifact reader as
- * they were. Open state and the picked tab are remembered per workspace (`lib/rightPanel.ts`); what the user asked to
- * see is followed here: a publish that asks to be shown, a link to an artifact, a change that started waiting for an
+ * The panel exists only when there is something in it: no tab, no sidebar and no column (the chat takes the width
+ * back; ADR-0049). Both bodies stay mounted (the inactive one is hidden), so switching tabs keeps the change overview
+ * and the artifact reader as they were. Open state and the picked tab are remembered per workspace
+ * (`lib/rightPanel.ts`); what the user asked to see is followed here: a publish that asks to be shown, a link to an artifact, a change that started waiting for an
  * answer.
  */
 import type { RepoArtifact } from '@howlness/protocol';
@@ -18,10 +18,11 @@ import { untrack } from 'svelte';
 import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
 import { needsByChange } from '../openspec/needs';
 import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
-import { sessionArtifactList, workspaceArtifactCount } from '../sessionArtifacts';
+import { sessionArtifactList } from '../sessionArtifacts';
 import { store } from '../store.svelte';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
+import SideDock from '../ui/SideDock.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
 import ChangesBoard from '../openspec/ChangesBoard.svelte';
 import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
@@ -54,9 +55,9 @@ const list = $derived(sessionArtifactList({
   artifacts: store.repoArtifacts,
   pinnedId,
 }));
-/** The workspace's artifacts: what the empty state of this session's tab points at. */
-const workspaceArtifacts = $derived(workspaceArtifactCount(scopeId, store.artifactsScope, store.repoArtifacts));
-const tabs = $derived(panelTabs({ openspec }));
+/** The artifacts tab is there only when this session has something in it. */
+const hasArtifactsTab = $derived(list.length > 0);
+const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab }));
 const active = $derived(resolveTab(tabs, picked));
 const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
@@ -180,17 +181,20 @@ function seenNow(artifact: RepoArtifact): void {
   {:else if tabId === 'changes'}
     <ChangesBoard {scopeId} visible={open && active === 'changes'} onShowChange={() => pick('graph')} />
   {:else}
-    <SessionArtifacts {scopeId} {list} {seen} {reveal} {workspaceArtifacts} visible={open && active === 'artifacts'} onSeen={seenNow} />
+    <SessionArtifacts {scopeId} {list} {seen} {reveal} visible={open && active === 'artifacts'} onSeen={seenNow} />
   {/if}
 {/snippet}
 
 {#if active}
-  <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
-    tabs={[
-      ...(openspec ? [{ id: 'graph', title: 'OpenSpec Overview' }, { id: 'changes', title: 'All changes', badge: needsBadge }] : []),
-      { id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize },
-    ]}
-    {edge} {body} />
+  <SideDock>
+    <TabDockPanel id="right-panel" active={active} onPick={pick} {open} onToggle={setOpen} ariaLabel="Side panel"
+      tabs={[
+        ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
+        ...(tabs.includes('changes') ? [{ id: 'changes', title: 'All changes', badge: needsBadge }] : []),
+        ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
+      ]}
+      {edge} {body} />
+  </SideDock>
 {/if}
 
 <style>

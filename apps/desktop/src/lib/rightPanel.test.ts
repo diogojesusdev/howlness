@@ -21,12 +21,14 @@ beforeEach(() => {
 });
 
 describe('the tabs of the side panel', () => {
-  it('are OpenSpec Overview first, All changes beside it and the session artifacts last, the artifacts always; the progress tab is hidden', () => {
-    expect(panelTabs({ openspec: true })).toEqual(['graph', 'changes', 'artifacts']);
-    expect(panelTabs({ openspec: false })).toEqual(['artifacts']);
+  it('are OpenSpec Overview first, All changes beside it and the session artifacts last, the artifacts only when this session has something for them; the progress tab is hidden', () => {
+    expect(panelTabs({ openspec: true, artifacts: true })).toEqual(['graph', 'changes', 'artifacts']);
+    expect(panelTabs({ openspec: true, artifacts: false })).toEqual(['graph', 'changes']);
+    expect(panelTabs({ openspec: false, artifacts: true })).toEqual(['artifacts']);
+    expect(panelTabs({ openspec: false, artifacts: false })).toEqual([]);
   });
 
-  it('default to OpenSpec Overview in an OpenSpec workspace, and to the artifacts elsewhere', () => {
+  it('default to OpenSpec Overview in an OpenSpec workspace, to the artifacts in a folder that has them, and to nothing when there is nothing to show', () => {
     expect(defaultTab(['graph', 'openspec', 'artifacts'])).toBe('graph');
     expect(defaultTab(['graph', 'artifacts'])).toBe('graph');
     expect(defaultTab(['openspec', 'artifacts'])).toBe('openspec');
@@ -48,12 +50,14 @@ describe('the tabs of the side panel', () => {
   });
 
   it('show OpenSpec Overview for a workspace whose saved tab was the hidden progress column', () => {
-    expect(resolveTab(panelTabs({ openspec: true }), 'openspec')).toBe('graph');
+    expect(resolveTab(panelTabs({ openspec: true, artifacts: false }), 'openspec')).toBe('graph');
     expect(resolveTab(['graph', 'artifacts'], 'openspec')).toBe('graph');
   });
 
   it('leave no tab at all when the panel has nothing to show', () => {
-    expect(resolveTab([], 'artifacts')).toBe(null);
+    expect(panelTabs({ openspec: false, artifacts: false })).toEqual([]);
+    expect(resolveTab(panelTabs({ openspec: false, artifacts: false }), 'artifacts')).toBe(null);
+    expect(resolveTab(panelTabs({ openspec: false, artifacts: false }), null)).toBe(null);
   });
 });
 

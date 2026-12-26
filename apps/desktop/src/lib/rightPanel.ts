@@ -10,23 +10,27 @@
  */
 export type PanelTab = 'openspec' | 'graph' | 'changes' | 'artifacts';
 
-/** Which tabs a workspace gives the panel. */
+/** Which tabs a workspace and its open session give the panel. */
 export interface PanelLayout {
   /** The workspace is an OpenSpec root. */
   openspec: boolean;
+  /** This session has something for the artifacts tab: its own artifacts, or one opened here from a link (ADR-0049). */
+  artifacts: boolean;
 }
 
 /**
  * The tabs to show, in order: OpenSpec Overview first (an OpenSpec workspace: the same change drawn as a branch per
- * code repo), then All changes (every open change and what it waits for), then the session artifacts. The artifacts tab
- * is always there: it is where a session's work shows up, and a panel that appears only once something was published
- * leaves the user without the one place that would explain it.
+ * code repo), then All changes (every open change and what it waits for), then the session artifacts when this session
+ * has something for that tab. A plain folder with no session artifacts has no tabs, so the panel (and its column) is
+ * not there at all and the chat takes the width (ADR-0049).
  *
  * The old OpenSpec progress tab is gone: the graph took over from it (ADR-0037). A tab saved as 'openspec' in the user's
  * state resolves to the default (`resolveTab` drops a pick the workspace no longer has).
  */
 export function panelTabs(layout: PanelLayout): PanelTab[] {
-  return layout.openspec ? ['graph', 'changes', 'artifacts'] : ['artifacts'];
+  const tabs: PanelTab[] = layout.openspec ? ['graph', 'changes'] : [];
+  if (layout.artifacts) tabs.push('artifacts');
+  return tabs;
 }
 
 /** The tab shown when this workspace has none picked: OpenSpec Overview, else the first one there is. */

@@ -20,7 +20,6 @@ import { lastSeen, remember } from '../openspec/lastSeen';
 import { progressView } from '../openspec/progress.svelte';
 import SessionOpenSpec from '../openspec/SessionOpenSpec.svelte';
 import RightPanel from './RightPanel.svelte';
-import SideDock from '../ui/SideDock.svelte';
 import RunControl from './RunControl.svelte';
 import RunDialog from './RunDialog.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
@@ -256,12 +255,6 @@ $effect(() => {
   const id = scope?.id;
   if (id) untrack(() => void store.loadMemoryCount(id));
 });
-/**
- * The side panel is there in every workspace, empty or not: its Session artifacts tab is the one place a session's
- * work shows up, and a panel that appears only once something was published hides exactly where to look.
- */
-const showSidePanel = $derived(!!scope);
-
 // OpenSpec folders: the change the OpenSpec Overview column shows, and the step whose questions replace the chat.
 const current = $derived(scope?.openspec && progressView.current?.scopeId === scope.id ? progressView.current.change : null);
 const openSpecScope = $derived(scope?.openspec ? scope.id : null);
@@ -550,10 +543,8 @@ const mainTabs = $derived<ExtraTab[]>([
           </div>
         {/if}
       </div>
-      {#if showSidePanel && scope}
-        <SideDock>
-          <RightPanel scopeId={scope.id} openspec={!!scope.openspec} />
-        </SideDock>
+      {#if scope}
+        <RightPanel scopeId={scope.id} openspec={!!scope.openspec} />
       {/if}
       </div>
     {:else if tab === 'source'}
@@ -612,7 +603,7 @@ const mainTabs = $derived<ExtraTab[]>([
   /* A workspace with no session to open: the app's empty-pane card in the middle of the pane. The pane's one row
      takes the height the chat would, so the card sits in the middle and never at the top. */
   .ws-chat-empty { grid-template-rows: minmax(0, 1fr); place-items: center; padding: 20px; }
-  /* The chat, and in an OpenSpec folder the OpenSpec Overview column on its right. */
+  /* The chat, and on its right the side panel when it has something to show (an OpenSpec workspace, or artifacts). */
   .hz-sessions-row { display: flex; min-width: 0; min-height: 0; height: 100%; }
   .hz-sessions-row > .hz-chat-pane { flex: 1; min-width: 0; overflow-x: clip; }
   /* At very narrow widths the progress column goes above the chat instead of squeezing it. */

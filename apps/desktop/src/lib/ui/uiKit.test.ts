@@ -74,11 +74,11 @@ describe('UI kit', () => {
 
   it('keeps the side panel in the SideDock as one tabbed panel, not a panel of its own per view', () => {
     const page = readFileSync(path.resolve(lib, 'components/ScopePage.svelte'), 'utf8');
-    expect(page).toContain('<SideDock>');
-    // One panel, with the two views as tabs of it: nothing else may grow a dock in the chat.
-    expect(page.match(/<SideDock>/g)).toHaveLength(1);
-    expect(page).not.toMatch(/<TabDockPanel\b/);
+    expect(page.match(/<RightPanel\b/g)).toHaveLength(1);
+    expect(page).not.toMatch(/<SideDock\b|<TabDockPanel\b/);
     const panel = readFileSync(path.resolve(lib, 'components/RightPanel.svelte'), 'utf8');
+    // One panel, with the views as tabs of it: nothing else may grow a dock in the chat.
+    expect(panel.match(/<SideDock>/g)).toHaveLength(1);
     expect(panel).toContain('<TabDockPanel');
     expect(panel).not.toMatch(/<aside\b|<ResizeHandle\b/);
     for (const file of ['components/SessionArtifacts.svelte', 'openspec/ChangeProgressColumn.svelte']) {
