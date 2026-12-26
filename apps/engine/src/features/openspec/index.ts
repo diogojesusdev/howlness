@@ -4,6 +4,7 @@ import type { ApiServer } from '../../server.js';
 import type { ScopeStore } from '../../scopes.js';
 import type { SettingsStore } from '../../config.js';
 import type { SessionHost } from '../../sessions.js';
+import { askCardsAllowed } from '../../session-mode.js';
 import type { EventHub } from '../../ws.js';
 import type { PrCommentsService } from '../../source-control.js';
 import { OpenSpecCli } from './cli.js';
@@ -194,6 +195,7 @@ export function registerOpenSpec(
       return false;
     }
   };
+  const askAllowed = (record: { mode?: string }): boolean => !deps.headless && askCardsAllowed(record.mode);
   const dropContributor = deps.sessions.addPromptContributor((context) => {
     const text = openspecPrompt(context);
     // A session another session started works for that session, and the user asked that lead, not this one.
@@ -206,13 +208,14 @@ export function registerOpenSpec(
     // The Copilot CLI reaches the same session tools over the engine's MCP endpoint.
     const tools = true;
     const viaMcp = record.backend === 'copilot';
+    const ask = askAllowed(record);
     if (role === 'change master') {
       // Only tell it about Jira when this session asks for the server and the entry is on.
       const jira = (record.mcp ?? []).includes(JIRA_SERVER_NAME) && jiraConfigured();
       const archived = findChange(info.root, record.openspec!.change)?.archived === true;
-      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira, archived, ask: !deps.headless });
+      return changeMasterInstruction(info, record.openspec!.change, { tools, viaMcp, jira, archived, ask });
     }
-    if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp, ask: !deps.headless });
+    if (role === 'workspace-master') return workspaceMasterInstruction(info, { tools, viaMcp, ask });
     if (!record.openspec) return openspecStoreNote(info);
     const env = envSummaries?.snapshot(record.scopeId, record.openspec.change);
     return env ? `${openspecGuidance(info, record.openspec)}\n\n${envGuidance(env)}` : openspecGuidance(info, record.openspec);

@@ -183,7 +183,7 @@ export interface CapabilityBridge {
   list(kind?: string): string | Promise<string>;
   /** Shows the user a card for a change and returns what to tell the agent; the user's click applies it. */
   request(input: unknown): string | Promise<string>;
-  /** False when the session has no request_capability tool (headless): it asks in its reply instead. */
+  /** False when the session has no request_capability tool (headless or autopilot): it asks in its reply instead. */
   canRequest?: boolean;
 }
 
@@ -538,7 +538,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         label: 'Answer a session\'s question',
         executionMode: 'sequential' as const,
         description:
-          'Answer a question a session that this session started asked it (it used ask_user with ask: "parent") instead of the user. '
+          'Answer a question a session that this session started asked you (with ask_user and ask: "parent", or in its reply) instead of the user. '
           + 'The answer is that session\'s tool result and it carries on from there. Answer only what its work makes yours to decide; '
           + 'when the decision is really the user\'s, say what they have to decide and leave it to them.',
         promptSnippet: 'answer_question: answer a question from a session this one started (its tool result).',
@@ -599,7 +599,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           host.suggestNextSteps([]);
           return text('Next-step check complete. No buttons were shown.');
         }
-        const normalized = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true });
+        const normalized = normalizeNextSteps(params?.steps, { sessionExists: host.sessionExists, openspec: host.openspecContext, refuseNewSession: host.sessions?.coordinator !== true, canRequest: host.capabilities?.canRequest !== false });
         const { errors } = normalized;
         if (!normalized.steps.length) return text(`No next steps were shown. Fix and call again: ${errors.join('; ') || 'pass a steps array (it can be empty)'}.`);
         // A session of an OpenSpec change gets the steps its state calls for in front of its own (never instead of them).
@@ -637,7 +637,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         'Delegate a self-contained piece of work to a sub-agent that runs in its own session with its own context. '
         + 'Use it for independent exploration or implementation work that would otherwise flood this conversation. '
         + (agentList ? `Choose the agent with \`preset\`: ${agentList}. ` : 'Choose the agent with `preset`. ')
-        + 'A sub-agent that needs a decision asks you with ask_user when it runs in the background; one that runs inside this turn asks the user instead, so give it everything it needs and expect a written result. '
+        + 'A sub-agent that needs a decision may ask you or the user, or end its turn asking in its reply when ask cards are off; give it everything it needs and expect a written result. '
         + 'The sub-agent does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. '
         + 'Several task calls in one message run in parallel (up to 3 at a time); `model` and `effort` pick what it runs on '
         + '(list_sessions prints the choices), and `background: true` returns at once: the result then arrives as your next message.',
@@ -1155,7 +1155,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'record_decision',
         label: 'Record a decision',
         description:
-          'Record the final decision for a question you asked with ask_user, when it differs from the answer the user gave: the answer was not a decision yet '
+          'Record the final decision for a question you asked the user, when it differs from the answer the user gave: the answer was not a decision yet '
           + '(a question back, a request to investigate, "decide yourself") and the decision is now settled, or a decision changed later. '
           + 'It goes into the OpenSpec change\'s questions and decisions log. Do not call it when the answer already is the decision. This does not pause the task.',
         promptSnippet: 'record_decision: record the settled decision of a question in the OpenSpec change\'s log.',
@@ -1411,7 +1411,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           worktree: { type: 'boolean', description: 'Give the new session its own git worktree.' },
           model: { type: 'string', description: 'Model reference, as list_sessions prints it (default: the user\'s default model).' },
           effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
-          mode: { type: 'string', description: 'Session mode: autopilot (rarely stops), normal (adversarial; asks whenever something is unclear).' },
+          mode: { type: 'string', description: 'Session mode: autopilot (rarely stops; has no ask cards and asks in its reply when truly blocked), normal (adversarial; asks whenever something is unclear).' },
           backend: { type: 'string', description: 'Agent backend: openrouter (PI), deepseek (PI) or copilot, as list_sessions prints them.' },
           notify_me: { type: 'boolean', description: 'Hear when its first turn ends: its last message arrives as your next message.' },
         }, ['prompt']),
@@ -1915,7 +1915,7 @@ function interSessionTools(bridge: SessionBridge, coordinator: boolean): ToolDef
         session_id: { type: 'string', description: 'The session id, or its link (howlness://session/<id>).' },
         model: { type: 'string', description: 'Model reference, as list_sessions prints it.' },
         effort: { type: 'string', description: 'Reasoning effort, as list_sessions prints it.' },
-        mode: { type: 'string', description: 'autopilot or normal.' },
+        mode: { type: 'string', description: 'Session mode: autopilot (no ask cards; asks in its reply) or normal (can ask with cards).' },
         approvals: { type: 'string', description: 'Tool approvals: ask, safe or all.' },
         skills: { type: 'array', items: { type: 'string' }, description: 'The skills it should load (replaces its list).' },
       }, ['session_id']),

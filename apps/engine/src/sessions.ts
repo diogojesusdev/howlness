@@ -80,7 +80,7 @@ import { fallbackSummary, handoffMaterial, handoffPrompt, HANDOFF_SYSTEM, type H
 import { previousConversation } from './recap.js';
 import { normalizeSecretName, type SecretStore } from './secrets.js';
 import { defaultEmoji, firstEmoji } from './emoji.js';
-import { DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
+import { askCardsAllowed, DEFAULT_SESSION_MODE, modeGuidance, parseSessionMode, SESSION_MODES, unattendedSession } from './session-mode.js';
 import { disabledSkillFiles, forceSkillPrompt, listSkills, skillPaths, skillRead } from './skills.js';
 import { executeApproachRun, isWorktreePattern, prepareApproach, type ApproachRunHost, type ApproachRunTimelineItem } from './approach-runs.js';
 import { checkWorktreeBase } from './approach-worktrees.js';
@@ -390,6 +390,8 @@ interface LiveSession {
   copilot: CopilotSession | null;
   /** The persona in force: the one this session was opened (or last switched) with. `record.presetId` is the one picked. */
   presetId: string;
+  /** The mode in force: the one this session was opened (or last switched) with. `record.mode` is the one picked. */
+  mode: SessionMode;
   runId: string | null;
   running: boolean;
   /** A run is being prepared (before `running` is set): a second start must queue, not race it. */
@@ -778,8 +780,11 @@ function artifactLine(item: RepoArtifact): string {
   return `${item.id} · ${item.title}${item.summary ? ` — ${oneLine(item.summary, 160)}` : ''} · ${item.kind} · ${owner}${editor} · updated ${item.updatedAt}`;
 }
 
-/** Tools that need a UI card headless turns do not have yet: the model asks in its reply instead. */
-const HEADLESS_EXCLUDED_TOOLS = new Set(['ask_user', 'ask_user_secret', 'request_capability']);
+/**
+ * Tools that put a question or capability card to the user (ADR-0052). Headless turns and autopilot
+ * sessions have none: the model asks in its reply instead.
+ */
+const ASK_CARD_TOOLS = new Set(['ask_user', 'ask_user_secret', 'request_capability']);
 
 /** Item kinds that point at records of the machine they came from: they do not travel in a session bundle. */
 const UNPORTABLE_ITEMS = new Set(['hook', 'links']);
@@ -1519,6 +1524,7 @@ export class SessionHost {
       prompt: `${system}\n\n${prompt}`,
       // `none` and `read-only` run the read-only preset, which has no tool that writes; `session` works like the session.
       approvals: hook.tools === 'session' ? parent?.approvals ?? null : 'safe',
+      mode: parent?.mode,
       wait: true,
       from: 'hook',
       hookRun: {
@@ -2463,8 +2469,10 @@ export class SessionHost {
     // Any session may name itself, so the guidance follows the tool rather than the preset's job.
     const renameAllowed = !record.openspec?.stage && (!preset.tools?.length || preset.tools.includes('rename_session'));
     const artifactsAllowed = !preset.tools?.length || preset.tools.includes('publish_artifact');
-    // Guidance that names a tool is only given when the preset has the tool.
-    const askAllowed = !this.#headless && (!preset.tools?.length || preset.tools.includes('ask_user'));
+    // Guidance that names a tool is only given when the session has the tool. Headless turns and
+    // autopilot sessions have no ask-card tools (ADR-0052): they ask in their reply instead.
+    const cardsAllowed = !this.#headless && askCardsAllowed(record.mode);
+    const askAllowed = cardsAllowed && (!preset.tools?.length || preset.tools.includes('ask_user'));
     const planAllowed = canPlanWith(preset);
     const finishCheck = !record.hookRun;
     const excludedTools = finishCheck ? preset.excludeTools?.filter((name) => name !== 'suggest_next_steps') : preset.excludeTools;
@@ -2500,7 +2508,7 @@ export class SessionHost {
         lead: !!leadRole(record),
         solo: record.kind !== 'workspace-master',
         untrusted: true,
-        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), !this.#headless && (!preset.tools?.length || preset.tools.includes('request_capability'))),
+        capabilities: capabilitySummary(capabilitySnapshot(record.cwd, this.#settings.get().cliTools, record.scopeId), cardsAllowed && (!preset.tools?.length || preset.tools.includes('request_capability'))),
         contributed: this.#contributedPrompt(record),
       }),
       extensionFactories: [
@@ -2557,9 +2565,12 @@ export class SessionHost {
     let customTools = [...createCustomTools(host), ...uiTools];
     const configuredTools = presetToolList(preset, finishCheck, !!record.parentId);
     let allowedTools = configuredTools;
+    if (!cardsAllowed) {
+      allowedTools = configuredTools?.filter((name) => !ASK_CARD_TOOLS.has(name));
+      customTools = customTools.filter((tool) => !ASK_CARD_TOOLS.has(tool.name) && (!allowedTools || allowedTools.includes(tool.name)));
+    }
     if (this.#headless) {
-      const filteredTools = configuredTools?.filter((name) => !HEADLESS_EXCLUDED_TOOLS.has(name));
-      customTools = customTools.filter((tool) => !HEADLESS_EXCLUDED_TOOLS.has(tool.name) && (!filteredTools || filteredTools.includes(tool.name)));
+      const filteredTools = allowedTools;
       const deviceTool: ToolDefinition<any> = {
         name: 'device_tool',
         label: 'Use this device',
@@ -2600,6 +2611,14 @@ export class SessionHost {
       excludeTools: excludedTools?.length ? excludedTools : undefined,
     });
 
+    // A PI transcript records tools it removed, and reopening the conversation would keep the ask cards out of a
+    // session that is back in normal mode (ADR-0052). Activate them again when this mode allows them and the preset does.
+    if (cardsAllowed) {
+      const active = session.getActiveToolNames();
+      const back = [...ASK_CARD_TOOLS].filter((name) => !!session.getToolDefinition(name) && !active.includes(name));
+      if (back.length) session.setActiveToolsByName([...active, ...back]);
+    }
+
     record.piFile = manager.getSessionFile() ?? record.piFile ?? null;
     this.#save();
 
@@ -2609,6 +2628,7 @@ export class SessionHost {
       session,
       copilot: null,
       presetId: preset.id,
+      mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
       runId: null,
       running: false,
       settleResolve: null,
@@ -2638,7 +2658,7 @@ export class SessionHost {
       // Its MCP servers are its own processes: they close with it, the new session starts its own.
       await into.session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'reload' }).catch(() => undefined);
       into.session?.dispose();
-      Object.assign(into, { session, presetId: opened.presetId, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined });
+      Object.assign(into, { session, presetId: opened.presetId, mode: opened.mode, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined });
     }
     liveRef.current = live;
 
@@ -2652,19 +2672,14 @@ export class SessionHost {
     return live;
   }
 
-  /**
-   * Open (or resume) the Copilot CLI side of a session. The CLI keeps the model
-   * context; our `.timeline.jsonl` stays the app's own transcript.
-   */
-  async #openCopilot(record: SessionRecord, preset: Preset, model: ModelInfo | null): Promise<LiveSession> {
-    void preset;
-    const meta = this.#meta(record);
-    const liveRef: { current: LiveSession | null } = { current: null };
-    // Events of the opening itself (a resume that failed, a model the CLI kept) arrive before the live
-    // session exists: hold them and play them once it does, so their notices reach the user.
-    const early: CopilotEvent[] = [];
-    const previousId = record.copilotSessionId ?? null;
-    const session = await this.#copilot.reopenSession({
+  /** Connects the Copilot CLI side of a record, with the MCP tools its current mode allows. */
+  async #connectCopilot(
+    record: SessionRecord,
+    liveRef: { current: LiveSession | null },
+    model: ModelInfo | null,
+    early: CopilotEvent[],
+  ): Promise<CopilotSession> {
+    return this.#copilot.reopenSession({
       cwd: record.cwd,
       sessionId: record.copilotSessionId ?? null,
       model: model?.id ?? null,
@@ -2683,11 +2698,27 @@ export class SessionHost {
         if (live) this.#copilotExited(live, error);
       },
     });
+  }
+
+  /**
+   * Open (or resume) the Copilot CLI side of a session. The CLI keeps the model
+   * context; our `.timeline.jsonl` stays the app's own transcript.
+   */
+  async #openCopilot(record: SessionRecord, preset: Preset, model: ModelInfo | null): Promise<LiveSession> {
+    void preset;
+    const meta = this.#meta(record);
+    const liveRef: { current: LiveSession | null } = { current: null };
+    // Events of the opening itself (a resume that failed, a model the CLI kept) arrive before the live
+    // session exists: hold them and play them once it does, so their notices reach the user.
+    const early: CopilotEvent[] = [];
+    const previousId = record.copilotSessionId ?? null;
+    const session = await this.#connectCopilot(record, liveRef, model, early);
     const live: LiveSession = {
       record,
       session: null,
       copilot: session,
       presetId: preset.id,
+      mode: parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE,
       runId: null,
       running: false,
       settleResolve: null,
@@ -3657,7 +3688,8 @@ export class SessionHost {
   copilotMcpTools(sessionId: string): McpToolHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('there is no session with this id', 404);
-    const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name));
+    const cards = askCardsAllowed(record.mode);
+    const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name) && (cards || !ASK_CARD_TOOLS.has(tool.name)));
     const ui = this.#copilotUiTools(record);
     const coordination: McpToolHost = {
       tools: () => [...own, ...ui].map((tool) => ({
@@ -3986,6 +4018,7 @@ export class SessionHost {
     await this.#applyPendingModel(live);
     // A pick recorded during an earlier turn (or one Apply now stopped) takes effect with this prompt.
     await this.#applyPendingConfig(live);
+    await this.#applyMode(live);
     await this.#applyPersona(live);
     // The user's own message is in the thread before the hooks judge it, so their row lands under it.
     if (!retry && !live.silentPlanTurn && !inbox) this.#appendUser(live, text, attachments, from, quotes, sender, clientId);
@@ -4047,7 +4080,7 @@ export class SessionHost {
         lead: !!leadRole(record),
         solo: record.kind !== 'workspace-master',
         untrusted: true,
-        capabilities: mcp ? capabilitySummary(await this.#capabilitySnapshot(record)) : undefined,
+        capabilities: mcp ? capabilitySummary(await this.#capabilitySnapshot(record), askCardsAllowed(record.mode)) : undefined,
         contributed: this.#contributedPrompt(record),
       });
       const offSkills = scopeCopilotOff('skill', record.scopeId);
@@ -4857,8 +4890,8 @@ export class SessionHost {
 
   /**
    * Puts settings picked during a running turn in force: the context size reaches the open
-   * session, and the thread records each pick as applied now. Mode, skills and approvals are
-   * read when the prompt composes, so they need nothing here. A persona cannot change under a
+   * session, and the thread records each pick as applied now. Skills and approvals are read
+   * when the prompt composes, and the mode is put in force with its tools by `#applyMode`. A persona cannot change under a
    * running turn (an answer to its question gets here too): it stays waiting for the next prompt.
    */
   async #applyPendingConfig(live: LiveSession | undefined, reason?: 'apply-now'): Promise<void> {
@@ -4881,6 +4914,101 @@ export class SessionHost {
     record.updatedAt = nowIso();
     this.#save();
     this.#publishSummary(record);
+  }
+
+  /**
+   * Puts the picked mode in force before a prompt. PI gets its tools and guidance rebuilt by opening it again on the
+   * same conversation; the Copilot CLI gets a new session on the same conversation with the MCP tool list its mode
+   * allows, and hears the instructions again with this prompt. When it cannot reopen, the session stays on the mode it
+   * had and says so.
+   */
+  async #applyMode(live: LiveSession): Promise<void> {
+    const record = live.record;
+    const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
+    if (live.mode === mode) return;
+    if (live.copilot) {
+      try {
+        await this.#reopenCopilotForMode(live, mode);
+      } catch (error) {
+        record.mode = live.mode;
+        this.#save();
+        this.#publishSummary(record);
+        this.#hub.publish({ type: 'notice', sessionId: record.id, level: 'warn', text: `The mode could not be changed to ${mode}: ${messageOf(error)}` });
+      }
+      return;
+    }
+    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    try {
+      await this.#open(record, preset, this.#models.find(record.model), live);
+    } catch (error) {
+      record.mode = live.mode;
+      this.#save();
+      this.#publishSummary(record);
+      this.#hub.publish({ type: 'notice', sessionId: record.id, level: 'warn', text: `The mode could not be changed to ${mode}: ${messageOf(error)}` });
+    }
+  }
+
+  /**
+   * Reopens a Copilot session for a mode switch: the CLI starts a new session on the same conversation so it asks the
+   * engine's MCP endpoint for the tool list again (autopilot has no capability card). The greeting is repeated so the
+   * instructions match the tools it now has.
+   */
+  async #reopenCopilotForMode(live: LiveSession, mode: SessionMode): Promise<void> {
+    const record = live.record;
+    const previousId = record.copilotSessionId ?? null;
+    const old = live.copilot;
+    if (old) await this.#copilot.closeSession(old.id).catch(() => undefined);
+    // Events wait until the new session is bound, so none reaches the closed one.
+    const liveRef: { current: LiveSession | null } = { current: null };
+    const early: CopilotEvent[] = [];
+    let session: CopilotSession;
+    try {
+      session = await this.#connectCopilot(record, liveRef, this.#copilotModel(record.model), early);
+    } catch (error) {
+      // The old CLI session is closed already: open one with the mode it had, so the chat can go on.
+      record.mode = live.mode;
+      const restoredEarly: CopilotEvent[] = [];
+      const restored = await this.#connectCopilot(record, liveRef, this.#copilotModel(record.model), restoredEarly).catch(() => null);
+      live.copilot = restored;
+      if (restored) {
+        liveRef.current = live;
+        for (const event of restoredEarly.splice(0)) this.#onCopilotEvent(live, event);
+        if (previousId && restored.id !== previousId) {
+          record.copilotGreeted = false;
+          record.copilotRecap = true;
+          record.copilotRecapReason = 'lost';
+          record.copilotCreditsBefore = record.credits ?? 0;
+        }
+        record.copilotSessionId = restored.id;
+        Object.assign(record, restored.contextSelection());
+        const actualModel = restored.currentModelId();
+        if (actualModel) record.model = `copilot/${actualModel}`;
+        const catalogModel = actualModel ? restored.catalog().models.find((entry) => entry.id === actualModel) : null;
+        record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+      }
+      this.#save();
+      throw error;
+    }
+    live.copilot = session;
+    live.mode = mode;
+    liveRef.current = live;
+    if (previousId && session.id !== previousId) {
+      record.copilotGreeted = false;
+      record.copilotRecap = true;
+      record.copilotRecapReason = 'lost';
+      record.copilotCreditsBefore = record.credits ?? 0;
+    } else {
+      // Same conversation, new mode: send the harness instructions for the tools it has now again.
+      record.copilotGreeted = false;
+    }
+    record.copilotSessionId = session.id;
+    for (const event of early.splice(0)) this.#onCopilotEvent(live, event);
+    Object.assign(record, session.contextSelection());
+    const actualModel = session.currentModelId();
+    if (actualModel) record.model = `copilot/${actualModel}`;
+    const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
+    record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+    this.#save();
   }
 
   /**
@@ -4952,7 +5080,7 @@ export class SessionHost {
     // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
     // the tool.
     const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
-    const asks = !this.#headless && !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
+    const asks = !this.#headless && askCardsAllowed(record.mode) && !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
     const guidance = modeGuidance(mode, record.modeAnnounced, asks);
     if (guidance) parts.push(guidance);
     if (record.modeAnnounced !== mode) {
@@ -4973,7 +5101,7 @@ export class SessionHost {
     // The names are composed per turn, so a secret the user adds mid-session is
     // known to the agent without restarting anything.
     const secretNames = this.#secrets.names(record.scopeId);
-    if (secretNames.length) parts.push(secretsGuidance(secretNames));
+    if (secretNames.length) parts.push(secretsGuidance(secretNames, !this.#headless && askCardsAllowed(record.mode)));
     parts.push(await withReferenceTable(text, this.refSources(record.scopeId, record.cwd, record.id), numberedAttachments(attachments)));
     const files = await this.#attachmentsText(attachments);
     if (files) parts.push(`\n\n<attached_files>\n${files}\n</attached_files>`);
@@ -5795,7 +5923,7 @@ export class SessionHost {
     live: LiveSession | null,
     request: CopilotElicitationRequest,
   ): Promise<{ action: 'accept'; content: Record<string, unknown> } | { action: 'decline' } | { action: 'cancel' }> {
-    if (!live) return { action: 'decline' };
+    if (!live || !askCardsAllowed(live.record.mode)) return { action: 'decline' };
     const mapping = mapElicitation(request);
     if (!mapping) return { action: 'decline' };
     const reply = await this.askUser(live, {
@@ -5821,10 +5949,11 @@ export class SessionHost {
   }
 
   #capabilities(record: SessionRecord): BackendCapabilities {
+    const questions = askCardsAllowed(record.mode);
     if (record.backend === 'copilot') {
       return {
         steering: false,
-        questions: this.#copilot.cachedStatus()?.questions ?? false,
+        questions: questions && (this.#copilot.cachedStatus()?.questions ?? false),
         // The CLI's own plan updates and set_goal/todo_write over the engine's MCP endpoint fill the panel.
         plan: true,
         artifacts: true,
@@ -5837,7 +5966,7 @@ export class SessionHost {
     }
     return {
       steering: true,
-      questions: true,
+      questions,
       plan: true,
       artifacts: true,
       subagents: true,
@@ -5914,6 +6043,9 @@ export class SessionHost {
     input: AskUserRequest,
     options: { rawAnswer?: boolean } = {},
   ): Promise<AskUserReply> {
+    if (!askCardsAllowed(live.record.mode)) {
+      return { text: 'This session is in autopilot mode and has no ask_user tool: ask the user in your reply instead.', images: [] };
+    }
     // A launched session may ask the session that started it instead of the user
     // (ask_user with ask="parent"); when that session cannot answer, the user is asked.
     const parent = input.ask === 'parent' && options.rawAnswer !== true ? this.#askerOf(live.record) : null;
@@ -5970,6 +6102,9 @@ export class SessionHost {
    * in the workspace's secrets, and only the names come back (see answerSecrets).
    */
   async askSecret(live: LiveSession, input: AskSecretRequest, options: { signal?: AbortSignal } = {}): Promise<AskSecretReply> {
+    if (!askCardsAllowed(live.record.mode)) {
+      return { text: 'This session is in autopilot mode and has no ask_user_secret tool: ask the user in your reply for the secret you need, without asking them to paste it into the chat.' };
+    }
     const raw = input.entries ?? [];
     const entries: SecretRequest['entries'] = [];
     const seen = new Set<string>();
@@ -6887,7 +7022,8 @@ export class SessionHost {
       wait: true,
       prompt: request.task,
       backend,
-      // A sub-agent runs on the parent's model and effort unless the task call picks others.
+      // A sub-agent runs in the parent's mode, on its model and effort unless the task call picks others.
+      mode: parseSessionMode(parent.record.mode) ?? DEFAULT_SESSION_MODE,
       model: choices.model ?? parent.record.model ?? null,
       thinking: choices.thinking ?? parent.record.thinking ?? null,
       from: 'session',
@@ -7234,9 +7370,10 @@ export class SessionHost {
       openspecContext: () => ({ enabled: !!record.openspec || !!scope()?.openspec, change: record.openspec?.change ?? null }),
       sessionExists: (id: string) => this.#records.get(id)?.scopeId === record.scopeId,
       capabilities: {
-        canRequest: !this.#headless,
-        list: async (kind) => capabilityDetail(await this.#capabilitySnapshot(record), kind, !this.#headless),
+        canRequest: !this.#headless && askCardsAllowed(record.mode),
+        list: async (kind) => capabilityDetail(await this.#capabilitySnapshot(record), kind, !this.#headless && askCardsAllowed(record.mode)),
         request: async (input) => {
+          if (this.#headless || !askCardsAllowed(record.mode)) return 'Not requested: this session has no capability cards. Say in your reply which setting is needed and why.';
           const result = capabilityRequest(input, await this.#capabilitySnapshot(record));
           if (!result.ok) return `Not requested: ${result.error}`;
           this.#showNextSteps(record.id, [result.step], false);
@@ -7866,13 +8003,15 @@ export class SessionHost {
  * The user stored secrets by name; the values are in this process's environment,
  * so a shell command can use one without the agent ever reading it.
  */
-const secretsGuidance = (names: string[]): string =>
+const secretsGuidance = (names: string[], cards = true): string =>
   `The user stored these secrets in the app: ${names.map((name) => `\`${name}\``).join(', ')}. `
   + 'They are in the environment of your shell commands (`$NAME` in bash, `$env:NAME` in PowerShell). '
   + 'You never see their values and must not try to: never print, echo, log, write to a file or send them anywhere other than '
-  + 'the service the user asked you to call. If you need a secret that is not in this list, call `ask_user_secret`: the user '
-  + 'types it in a card, the engine stores it in this workspace\'s secrets, and you get only the name. Never ask the user to paste '
-  + 'a secret into the chat.';
+  + 'the service the user asked you to call. '
+  + (cards
+    ? 'If you need a secret that is not in this list, call `ask_user_secret`: the user types it in a card, the engine stores it in this workspace\'s secrets, and you get only the name.'
+    : 'If you need a secret that is not in this list, ask the user in your reply which one you need and why: they store it in this workspace\'s secrets.')
+  + ' Never ask the user to paste a secret into the chat.';
 
 /** What the agent hears after the user saved secrets: the names and how to use them, never a value. */
 const secretReplyText = (request: SecretRequest): string => {

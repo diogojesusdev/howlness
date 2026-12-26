@@ -52,10 +52,11 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0020](0020-change-master-never-archived.md) | A Change Master session is never archived | Superseded by ADR-0023 | 2026-12-21 |
 | [0023](0023-leads-never-deleted-or-archived.md) | Leads are never deleted or archived; their history can be cleared in place | Superseded in part by ADR-0051 | 2026-12-21 |
 | [0024](0024-archived-changes-keep-a-change-master.md) | Archived changes keep a Change Master, even an empty one | Accepted | 2026-12-21 |
-| [0025](0025-merge-grill-into-normal.md) | Two session modes only; normal carries grill's adversarial instructions | Accepted | 2026-12-21 |
+| [0025](0025-merge-grill-into-normal.md) | Two session modes only; normal carries grill's adversarial instructions | Accepted (autopilot tool access superseded by ADR-0052) | 2026-12-21 |
 | [0026](0026-plain-replies-collapsed-details.md) | Replies and questions are written in plain words, with technical details collapsed | Accepted | 2026-12-21 |
 | [0038](0038-persona-changes-mid-session.md) | A session's persona can change during the chat, from the next prompt | Accepted | 2026-12-22 |
 | [0051](0051-clear-history-resets-session-cost-keeps-change-total.md) | Delete history resets a session's own cost; an OpenSpec change keeps its total | Accepted | 2026-12-26 |
+| [0052](0052-autopilot-has-no-ask-cards.md) | Autopilot has no ask-card tools and asks in its reply when truly blocked | Accepted | 2026-12-26 |
 
 ### Security & secrets
 

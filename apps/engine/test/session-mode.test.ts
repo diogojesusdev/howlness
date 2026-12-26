@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { modeGuidance, parseSessionMode, unattendedSession } from '../src/session-mode.js';
+import { askCardsAllowed, modeGuidance, parseSessionMode, unattendedSession } from '../src/session-mode.js';
 
 describe('session modes', () => {
+  it('offers the ask-card tools in normal mode only', () => {
+    expect(askCardsAllowed('autopilot')).toBe(false);
+    expect(askCardsAllowed('normal')).toBe(true);
+    expect(askCardsAllowed('grill')).toBe(true); // legacy saved value
+    expect(askCardsAllowed(undefined)).toBe(true);
+    expect(askCardsAllowed('turbo')).toBe(true);
+  });
+
   it('accepts only the two known modes, and reads a legacy saved grill as normal', () => {
     expect(parseSessionMode('autopilot')).toBe('autopilot');
     expect(parseSessionMode('normal')).toBe('normal');
@@ -39,6 +47,7 @@ describe('session modes', () => {
     expect(text).not.toContain('ask_user');
     expect(text).toContain('Ask the user in your reply');
     expect(modeGuidance('autopilot', 'normal', false)).toBe(text);
+    expect(modeGuidance('autopilot', undefined, true)).toBe(text);
   });
 
   it('treats leads, hook runs, reviews, runbooks, sub-agents and OpenSpec stage runs as unattended', () => {

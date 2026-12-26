@@ -1,6 +1,6 @@
 # ADR-0025: Two session modes only; normal carries grill's adversarial instructions
 
-- **Status:** Accepted
+- **Status:** Accepted (autopilot tool access: superseded by ADR-0052)
 - **Date:** 2026-12-21
 - **Sources:** user decision in conversation (2026-12-21): "Lets make the \"grill\" mode the new \"normal\" and we'll just have normal (change the normal mode instructions to be those of the current grill mode) and autopilot"; commits `5e91337` (mode selector: autopilot, normal, grilla), `267a4fa` (renamed grilla to grill), `4e10421` (normal asks when a choice really matters); `apps/engine/src/session-mode.ts`, `packages/protocol/src/index.ts`, `apps/desktop/src/lib/components/Pickers.svelte`
 
