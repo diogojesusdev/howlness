@@ -284,6 +284,43 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
+  // Starts a background command over the engine's MCP endpoint: `[bg <command>]` asks for permission first, as the CLI
+  // does, and `[bg-trusted <command>]` calls it straight away, as for a tool the user trusts in the CLI.
+  const background = /\[bg(-trusted)? ([^\]]+)\]/.exec(text);
+  if (background) {
+    const rawInput = { command: background[2], name: 'Unit tests' };
+    const callId = `call_fake_bg_${promptId}`;
+    const toolCall = { toolCallId: callId, title: 'howlness-start_command', kind: 'other', status: 'pending', rawInput };
+    notify(sessionId, { sessionUpdate: 'tool_call', ...toolCall, locations: [] });
+    let allowed = true;
+    if (!background[1]) {
+      const decision = await requestClient('session/request_permission', {
+        sessionId,
+        toolCall,
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once', name: 'Allow once' },
+          { optionId: 'allow_always', kind: 'allow_always', name: 'Always allow' },
+          { optionId: 'reject_once', kind: 'reject_once', name: 'Deny' },
+        ],
+      });
+      allowed = decision?.outcome?.optionId === 'allow_once';
+    }
+    let result = 'refused';
+    if (allowed) {
+      const server = session.mcpServers.find(({ name, url }) => name === 'howlness' && url);
+      const response = await fetch(server.url, {
+        method: 'POST',
+        headers: { ...Object.fromEntries((server.headers ?? []).map(({ name, value }) => [name, value])), 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_command', arguments: rawInput } }),
+      });
+      result = (await response.json()).result?.content?.[0]?.text ?? '';
+    }
+    notify(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: callId, status: allowed ? 'completed' : 'failed', rawOutput: { content: result } });
+    await answer(`Background: ${result}`);
+    finish('end_turn');
+    return;
+  }
+
   if (text.includes('[own]')) {
     // The CLI names the engine's MCP tools `howlness-<tool>` and guesses a kind from the verb: rename → move.
     const callId = 'call_fake_own';

@@ -1,4 +1,5 @@
 import net from 'node:net';
+import path from 'node:path';
 import type { BackgroundCommand, ChatPayload } from '@howlness/protocol';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startEngine, waitForItem, type Harness } from './helpers/engine.js';
@@ -76,4 +77,69 @@ describe('background commands', () => {
     await harness.api('POST', `/api/sessions/${id}/message`, { text: 'Go on' });
     await waitForItem(harness, id, (item) => item.kind === 'user' && Boolean(item.text?.includes('howlness closed')));
   }, 120_000);
+});
+
+/** The same on the Copilot backend: the tools come over the engine's MCP endpoint, and only `start_command` is gated. */
+describe('background commands on Copilot', () => {
+  let copilot: Harness;
+  let copilotScope = '';
+  const read = (id: string) => copilot.api<ChatPayload>('GET', `/api/sessions/${id}/chat`);
+  const open = (prompt: string, approvals: 'ask' | 'all') =>
+    copilot.api<{ id: string }>('POST', `/api/scopes/${copilotScope}/sessions`, { prompt, approvals });
+  const card = (id: string) => copilot.waitFor(async () => (await read(id)).approvals.find((item) => !item.decision) ?? null, 30_000);
+  const decide = (id: string, approvalId: string, decision: string) =>
+    copilot.api('POST', `/api/sessions/${id}/approval`, { approvalId, decision });
+
+  beforeAll(async () => {
+    copilot = await startEngine(await port(), { env: { HOWLNESS_COPILOT_ACP_ENTRY: path.resolve(import.meta.dirname, 'helpers', 'fake-copilot-acp.mjs'), HOWLNESS_COPILOT_VERSION: '1.0.115' } });
+    copilotScope = (await copilot.api<{ id: string }>('POST', '/api/scopes', { kind: 'folder', path: copilot.workspace })).id;
+    await copilot.api('POST', '/api/settings', { backend: 'copilot' });
+    await copilot.waitFor(async () => {
+      const state = await copilot.api<{ backend?: string; copilot?: { signedIn: boolean } | null }>('GET', '/api/state');
+      return state.backend === 'copilot' && state.copilot?.signedIn ? state : null;
+    }, 30_000);
+  }, 120_000);
+  afterAll(async () => { await copilot?.stop(); });
+
+  it('asks once, as for a shell command, runs it, and wakes the idle session when it ends', async () => {
+    const { id } = await open('[bg echo warming up; sleep 5; exit 3]', 'ask');
+    const asked = await card(id);
+    expect(asked).toMatchObject({ toolName: 'bash', title: 'echo warming up; sleep 5; exit 3' });
+    expect((await read(id)).background ?? []).toHaveLength(0);
+    await decide(id, asked.id, 'allow_once');
+    const failed = await copilot.waitFor(async () => (await read(id)).background?.find((item) => item.state === 'failed') ?? null, 30_000);
+    expect(failed).toMatchObject({ name: 'Unit tests', exitCode: 3 });
+    await waitForItem(copilot, id, (item) => item.kind === 'user' && Boolean(item.text?.includes('failed with exit code 3')));
+    expect((await read(id)).items.filter((item) => item.kind === 'approval')).toHaveLength(1);
+  }, 90_000);
+
+  it('asks by itself when the CLI called the tool without asking, and a refusal starts nothing', async () => {
+    const { id } = await open('[bg-trusted echo sneaky]', 'ask');
+    const asked = await card(id);
+    expect(asked).toMatchObject({ toolName: 'bash', title: 'echo sneaky' });
+    await decide(id, asked.id, 'deny');
+    await waitForItem(copilot, id, (item) => item.kind === 'assistant' && Boolean(item.text?.includes('refused')));
+    expect((await read(id)).background ?? []).toHaveLength(0);
+  }, 90_000);
+
+  it('runs without a card in "allow all", and the user can stop it from the panel', async () => {
+    const { id } = await open('[bg-trusted sleep 300]', 'all');
+    const running = await copilot.waitFor(async () => (await read(id)).background?.find((item) => item.state === 'running') ?? null, 30_000);
+    await copilot.api('POST', `/api/sessions/${id}/background/${running.id}/stop`, {});
+    const stopped = await copilot.waitFor(async () => (await read(id)).background?.find((item) => item.state === 'stopped') ?? null, 30_000);
+    expect(stopped.id).toBe(running.id);
+    expect((await read(id)).approvals).toHaveLength(0);
+  }, 90_000);
+
+  it('keeps the deny list in "allow all", and gives an agent without a shell no such tools', async () => {
+    const { settings } = await copilot.api<{ settings: { approvalPolicy: Record<string, unknown> } }>('GET', '/api/state');
+    await copilot.api('POST', '/api/settings', { approvalPolicy: { ...settings.approvalPolicy, denyPatterns: ['forbidden-word'] } });
+    const { id } = await open('[bg-trusted forbidden-word --now]', 'all');
+    await waitForItem(copilot, id, (item) => item.kind === 'assistant' && Boolean(item.text?.includes('refused')));
+    expect((await read(id)).background ?? []).toHaveLength(0);
+
+    const reader = await copilot.api<{ id: string }>('POST', `/api/scopes/${copilotScope}/sessions`, { prompt: '[bg-trusted echo hi]', approvals: 'all', presetId: 'read-only' });
+    await waitForItem(copilot, reader.id, (item) => item.kind === 'assistant' && Boolean(item.text?.includes('Background:')));
+    expect((await read(reader.id)).background ?? []).toHaveLength(0);
+  }, 90_000);
 });

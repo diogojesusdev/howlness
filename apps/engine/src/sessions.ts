@@ -505,6 +505,8 @@ interface LiveSession {
   stopBy?: 'user' | 'apply-now';
   /** Tool calls howlness refused in the running Copilot turn, each with why: the CLI stops a turn after a refusal. */
   turnDenials?: string[];
+  /** Copilot: commands `start_command` may run once, because the CLI's own permission request was already answered. */
+  approvedStarts?: string[];
   /** Notes agentic hooks left for the agent, sent with its next prompt (the Copilot CLI cannot take them mid-turn). */
   hookNotes?: string[];
   /** A hook's follow-up for the Copilot agent after a refused call, sent once the CLI has ended the turn. */
@@ -628,6 +630,8 @@ const COPILOT_MCP_TOOLS = new Set([
   'user_memory_save', 'user_memory_update', 'user_memory_list', 'glossary_set', 'glossary_list',
   // Public web pages and search, the same two tools PI sessions have.
   'web_search', 'web_fetch',
+  // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
+  ...BACKGROUND_TOOLS,
 ]);
 
 /**
@@ -4011,7 +4015,9 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('there is no session with this id', 404);
     const cards = askCardsAllowed(record.mode);
-    const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name) && (cards || !ASK_CARD_TOOLS.has(tool.name)));
+    const shell = !presetToolDenial(this.preset(record.presetId, record.cwd, record.scopeId), 'bash');
+    const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name)
+      && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name)));
     const ui = this.#copilotUiTools(record);
     const coordination: McpToolHost = {
       tools: () => [...own, ...ui].map((tool) => ({
@@ -4022,6 +4028,7 @@ export class SessionHost {
       call: async (name, args, signal) => {
         const tool = [...own, ...ui].find((item) => item.name === name);
         if (!tool) throw new Error(`Unknown tool: ${name}`);
+        if (name === 'start_command') await this.#gateCopilotStart(sessionId, args);
         const result = await tool.execute(shortId('mcp'), args as never, signal, undefined, undefined as never);
         if (UI_TOOLS.has(name)) {
           // The browser's own results: no envelope (as for PI), and the screenshots travel as image blocks.
@@ -4038,6 +4045,32 @@ export class SessionHost {
       },
     };
     return combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination);
+  }
+
+  /**
+   * The gate of `start_command` where it runs. The CLI normally asks before it calls the tool, and that answer counts
+   * once, for that exact command. When it did not ask (a tool the user trusts in the CLI itself) or asked without
+   * showing the command, the policy, the hooks and the user decide here, as for any shell command.
+   */
+  async #gateCopilotStart(sessionId: string, args: Record<string, unknown>): Promise<void> {
+    const live = this.#live.get(sessionId);
+    if (!live?.running || live.stopBy) throw new Error('commands can only be started during a turn.');
+    const command = String(args.command ?? '').trim();
+    if (!command) return;
+    const approved = live.approvedStarts?.indexOf(command) ?? -1;
+    if (approved >= 0) {
+      live.approvedStarts!.splice(approved, 1);
+      return;
+    }
+    const run = live.runId;
+    const answer = await this.#copilotToolApproval(live, {
+      sessionId,
+      toolCall: { toolCallId: shortId('mcp'), name: `${MCP_SERVER_NAME}-start_command`, title: command, kind: 'execute', rawInput: args },
+      options: [],
+    }, null);
+    if (answer === 'deny' || live.runId !== run || live.stopBy) {
+      throw new Error('the command was refused by the user or their approval settings. Do not run it another way.');
+    }
   }
 
   /** The engine's MCP endpoint for this session (artifact, session and OpenSpec tools), once the engine listens. */
@@ -4405,6 +4438,11 @@ export class SessionHost {
         capabilities: mcp ? capabilitySummary(await this.#capabilitySnapshot(record), askCardsAllowed(record.mode)) : undefined,
         contributed: this.#contributedPrompt(record),
       });
+      if (mcp && this.copilotMcpTools(record.id).tools().some((tool) => tool.name === 'start_command')) {
+        sections.push('Commands that keep running (a dev server, a watcher) or take more than about a minute: use howlness\'s start_command, '
+          + 'not your own shell\'s background or async mode, & or nohup. The user sees and can stop only the ones started with it, and you get a message when one ends. '
+          + 'Stop a server with stop_command when the work that needed it is done, unless the user wants to keep it.');
+      }
       const offSkills = scopeCopilotOff('skill', record.scopeId);
       const offMcp = scopeCopilotOff('mcp', record.scopeId);
       if (offSkills.length || offMcp.length) {
@@ -4596,6 +4634,7 @@ export class SessionHost {
     live.turnFrom = start?.from;
     live.turnWork = { started: 0, messaged: 0, sincePlan: 0, wrotePlan: false, internal: start?.from === 'internal' };
     live.turnDenials = [];
+    live.approvedStarts = [];
     // One nudge per prompt: an app message is not a prompt, so the turn it starts cannot nudge again.
     if (start?.from !== 'app' && start?.from !== 'internal') {
       live.planNudged = false;
@@ -5999,8 +6038,9 @@ export class SessionHost {
           ...(images.length ? { images } : {}),
         });
         // Copilot results cannot be changed, but the hooks still see them and can leave the agent a note.
-        if (started && !started.own && this.#hooks) {
-          void this.#hooksAfterTool(live, started.name, started.args, event.resultText ?? '', event.ok, record.branch ?? null);
+        const startsCommand = !!started && ownMcpToolName(started.name) === 'start_command';
+        if (started && (!started.own || startsCommand) && this.#hooks) {
+          void this.#hooksAfterTool(live, startsCommand ? 'bash' : started.name, started.args, event.resultText ?? '', event.ok, record.branch ?? null);
         }
         return;
       }
@@ -6186,11 +6226,28 @@ export class SessionHost {
     request: CopilotPermissionRequest,
   ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     if (!live) return 'deny';
+    if (copilotOwnTool(request.toolCall) !== 'start_command') return this.#copilotToolApproval(live, request, copilotOwnTool(request.toolCall));
+    // Starting a background command is the shell by another name: it is judged, hooked and shown as `bash`.
+    const command = String(toolArgs(request.toolCall).command ?? '').trim();
+    // Asked without the command there is nothing to judge yet: #gateCopilotStart decides when the call arrives with it.
+    if (!command) return 'allow_once';
+    const answer = await this.#copilotToolApproval(live, { ...request, toolCall: { ...request.toolCall, kind: 'execute' } }, null);
+    if (answer === 'deny') return 'deny';
+    (live.approvedStarts ??= []).push(command);
+    // Never "always" to the CLI: it would stop asking for every later command.
+    return 'allow_once';
+  }
+
+  /** `ownTool`: the engine's own MCP tool this call is, judged under its own name. */
+  async #copilotToolApproval(
+    live: LiveSession,
+    request: CopilotPermissionRequest,
+    ownTool: string | null,
+  ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     const policy = this.#policyFor(live.record);
     // The engine's own MCP tools: the CLI guesses a kind from the name (rename_session → move, todo_write → edit,
     // set_goal → a generic tool) and the gates below would take them for file edits or writes. Judge them by their own
     // name, as PI sessions do.
-    const ownTool = copilotOwnTool(request.toolCall);
     const toolName = ownTool ?? mapToolName(request.toolCall.kind);
     const args = toolArgs(request.toolCall);
     const denial = notesWriteDenial(toolName, args, paths.notes())

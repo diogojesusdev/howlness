@@ -25,5 +25,5 @@ Leaving an idle agent asleep until the user writes was offered and rejected by t
 ## Consequences
 
 - Sub-agents, hook runs and shared (headless) sessions do not get the tools: the first two end with their turn, and a shared session has no side panel to stop a command from.
-- Copilot sessions use the Copilot CLI's own shell, so they get the tab for sub-agents only.
+- Copilot sessions get the three tools over the engine's MCP endpoint, behind the same gates: the CLI's permission request is judged as `bash`, and a call the CLI did not ask about is judged where it runs. They hear of a command that ends during a turn once that turn is over, because the CLI takes no message mid-turn. Commands the CLI runs in its own shell, and its own sub-agents, are not visible to howlness and stay out of the tab.
 - Making sub-agents run in the background by default is a separate, later decision.
