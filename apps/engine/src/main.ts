@@ -972,6 +972,8 @@ async function main(): Promise<void> {
 
     // sessions
     .get('/api/sessions/:id/chat', ({ params }) => sessions.chat(params.id))
+    .get('/api/sessions/:id/background/:commandId', ({ params }) => sessions.backgroundOutput(params.id!, params.commandId!))
+    .post('/api/sessions/:id/background/:commandId/stop', async ({ params }) => ({ command: await sessions.stopBackground(params.id!, params.commandId!) }))
     .get('/api/sessions/:id/plan', ({ params }) => sessions.planOf(params.id!))
     .get('/api/sessions/:id/tools', ({ params }) => ({ tools: sessions.toolNames(params.id) }))
     .get('/api/sessions/:id/skills', ({ params }) => sessions.skills(params.id))

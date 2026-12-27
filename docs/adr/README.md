@@ -97,6 +97,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0041](0041-windows-commands-on-mac.md) | Off Windows, run .ps1 through pwsh and refuse other Windows-only commands with the reason | Accepted | 2026-12-22 |
 | [0042](0042-mac-smoke-set-reports-only.md) | Run the browser smoke set on macOS on every push, reporting only | Accepted | 2026-12-22 |
 
+| [0054](0054-background-commands-and-running-tab.md) | Agents run commands in the background, are woken when one ends, and the side panel's Running tab shows them with the sub-agents | Accepted | 2026-12-27 |
 ### Agentic hooks
 
 | ADR | Title | Status | Date |

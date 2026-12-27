@@ -18,9 +18,16 @@ const emoji = $derived(live?.emoji ?? sender?.emoji ?? '');
 const prefix = $derived(from === 'app' ? 'howlness · about' : from === 'workspace-master' ? 'from Workspace Master' : 'from session');
 /** The notification head names every session it heard from; the sender of a single message is the first one. */
 const heard = $derived((group?.senders ?? (sender ? [sender] : [])).map((entry) => {
+  // A background command of this session: its name, which opens its output in the side panel.
+  if (entry.commandId) return { id: entry.commandId, command: true, title: entry.title, emoji: '', alive: store.background.some((item) => item.id === entry.commandId) };
   const known = store.session(entry.sessionId);
-  return { id: entry.sessionId, title: known?.title ?? entry.title, emoji: known?.emoji ?? entry.emoji ?? '', alive: !!known };
+  return { id: entry.sessionId, command: false, title: known?.title ?? entry.title, emoji: known?.emoji ?? entry.emoji ?? '', alive: !!known };
 }));
+
+function open(entry: { id: string; command: boolean }): void {
+  if (entry.command) store.pendingWork = { key: `command:${entry.id}` };
+  else openSession(entry.id);
+}
 
 function openSession(id: string): void {
   const known = store.session(id);
@@ -38,7 +45,7 @@ function openSession(id: string): void {
     <Icon name="bot" size={11} />Received {group.count} notification{group.count === 1 ? '' : 's'} from
     {#each heard as entry, index (entry.id)}
       {#if index > 0}<span>{index === heard.length - 1 ? ' and ' : ', '}</span>{/if}
-      <button type="button" class="ws-msg-sender-link" title={entry.alive ? `Open “${entry.title}”` : 'That session no longer exists'} onclick={() => openSession(entry.id)} disabled={!entry.alive}>
+      <button type="button" class="ws-msg-sender-link" title={entry.command ? (entry.alive ? `Show the output of “${entry.title}”` : 'Its output is no longer kept') : entry.alive ? `Open “${entry.title}”` : 'That session no longer exists'} onclick={() => open(entry)} disabled={!entry.alive}>
         {#if entry.emoji}<span aria-hidden="true">{entry.emoji}</span>{/if}{entry.title}<Icon name="arrow-up-right" size={11} />
       </button>
     {/each}

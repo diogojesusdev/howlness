@@ -1,7 +1,8 @@
-import { APPROACH_PATTERN_IDS, describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus } from '@howlness/protocol';
+import { APPROACH_PATTERN_IDS, describeNextActions, nextActionJsonSchema, MAX_NEXT_STEPS, NEXT_STEP_GROUP_MAX, NEXT_STEP_HINT_MAX, type GoalStatus, type NextStepCandidate, type NextStepItem, type SubagentOutcome, type SessionPlan, type TodoStatus, type BackgroundCommand } from '@howlness/protocol';
 import { normalizeNextSteps, pinNextSteps } from '../next-steps.js';
 import { ARTIFACT_TOOLS, runArtifactTool, type ArtifactToolHost } from '../artifact-tools.js';
 import { WEB_TOOLS } from '../web.js';
+import { commandState, outputTail } from '../background.js';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
   MAX_COORDINATED_SESSIONS,
@@ -314,6 +315,16 @@ export interface AskSecretReply {
   text: string;
 }
 
+/** A session's own background commands. */
+export interface BackgroundBridge {
+  list(): BackgroundCommand[];
+  /** Starts it and watches it for a moment, so a command that fails at once says so in the same call. */
+  start(input: { command: string; name: string }, signal?: AbortSignal): Promise<{ command: BackgroundCommand; output: string }>;
+  read(id: string): { command: BackgroundCommand; output: string } | null;
+  /** Null when no such command is running. */
+  stop(id: string): Promise<BackgroundCommand | null>;
+}
+
 export interface ToolHost extends ToolHostExtensions {
   askUser(input: AskUserRequest, signal?: AbortSignal): Promise<AskUserReply>;
   /**
@@ -339,6 +350,8 @@ export interface ToolHost extends ToolHostExtensions {
   spawnSubagent(request: SubagentRequest, signal?: AbortSignal): Promise<SubagentResult>;
   /** Run a native orchestration pattern (`run_approach`): builder-verifier, parallel-lanes, best-of-n, council-of-models or specialist-reviewers. */
   runApproach?(input: unknown, signal?: AbortSignal): Promise<string>;
+  /** Commands that go on running while the agent works (background.ts). */
+  background?: BackgroundBridge;
   /** Other sessions of this scope: every session may coordinate them. */
   sessions?: SessionBridge;
   /** The visible plan of this session (always present in production). */
@@ -402,6 +415,76 @@ function askedQuestions(params: any): AskUserQuestion[] {
 const text = (value: string) => ({ content: [{ type: 'text' as const, text: value }], details: {} });
 
 /** Our custom tools, built per session so each one closes over that session's services. */
+function backgroundTools(background: BackgroundBridge): ToolDefinition<any>[] {
+  const listed = () => background.list().map((item) => `- ${item.id} "${item.name}" ${commandState(item)}: ${item.command}`).join('\n')
+    || 'No background commands in this session.';
+  return [
+    {
+      name: 'start_command',
+      label: 'Start a background command',
+      description:
+        'Run a shell command in the background and go on working: a dev server, a watcher, a long test run or build. It returns after a moment with the '
+        + 'command\'s id and first output. When the command ends you get a message by yourself, also after your turn is over, so never poll or sleep for it: '
+        + 'do other work, or end your turn and say what you are waiting for. The user sees it in the side panel and can stop it. '
+        + 'It runs in the session folder with the same shell and approvals as bash, and has no time limit. It ends when howlness closes.',
+      promptSnippet: 'start_command: run a dev server, long test run or build in the background while you go on; you are told when it ends.',
+      promptGuidelines: [
+        'Use start_command, not bash with & or nohup, for anything that keeps running or takes more than about a minute when you have other work to do.',
+        'Stop a server you started with stop_command when the work that needed it is done, unless the user wants to keep it.',
+      ],
+      parameters: schema({
+        command: { type: 'string', description: 'The shell command, as you would give it to bash.' },
+        name: { type: 'string', description: 'Two or three words the user reads in the side panel: "Dev server", "Unit tests".' },
+      }, ['command', 'name']),
+      async execute(_callId: string, params: any, signal?: AbortSignal) {
+        const command = String(params.command ?? '').trim();
+        if (!command) return text('Not started: command is empty.');
+        const name = String(params.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || command.slice(0, 60);
+        try {
+          const started = await background.start({ command, name }, signal);
+          const output = outputTail(started.output, 40).trim() || '(nothing printed yet)';
+          return text(started.command.state === 'running'
+            ? `Started "${name}" in the background with id ${started.command.id}. You get a message when it ends.\nOutput so far:\n${output}`
+            : `"${name}" (${started.command.id}) already ended: it ${commandState(started.command)}.\nOutput:\n${output}`);
+        } catch (error) {
+          return text(`Not started: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      },
+    },
+    {
+      name: 'read_command',
+      label: 'Read a background command',
+      description: 'Read how a background command stands and the end of what it printed. Without an id: the list of this session\'s background commands.',
+      promptSnippet: 'read_command: the state and output of a background command, or the list of them.',
+      parameters: schema({
+        id: { type: 'string', description: 'The id start_command returned.' },
+        lines: { type: 'number', description: 'How many of the last lines to return (default 100, at most 1000).' },
+      }),
+      async execute(_callId: string, params: any) {
+        const id = String(params.id ?? '').trim();
+        if (!id) return text(listed());
+        const found = background.read(id);
+        if (!found) return text(`There is no background command ${id} in this session.\n${listed()}`);
+        const lines = Math.min(1000, Math.max(1, Math.round(Number(params.lines) || 100)));
+        // Long lines count too: the result stays within what one tool call may put in the context.
+        const output = outputTail(found.output, lines).slice(-50_000).trim() || '(nothing printed)';
+        return text(`"${found.command.name}" ${commandState(found.command)}.\n${output}`);
+      },
+    },
+    {
+      name: 'stop_command',
+      label: 'Stop a background command',
+      description: 'Stop a background command of this session, with every process it started.',
+      promptSnippet: 'stop_command: stop a background command.',
+      parameters: schema({ id: { type: 'string', description: 'The id start_command returned.' } }, ['id']),
+      async execute(_callId: string, params: any) {
+        const stopped = await background.stop(String(params.id ?? '').trim());
+        return text(stopped ? `Stopped "${stopped.name}".` : `Nothing to stop: that command is not running.\n${listed()}`);
+      },
+    },
+  ];
+}
+
 export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
   const agentChoices = host.sessions?.sessionCatalog().presets ?? [];
   const agentList = agentChoices.map((agent) => `${agent.id} (${agent.name})`).join(', ');
@@ -741,6 +824,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       },
     });
   }
+
+  if (host.background) tools.push(...backgroundTools(host.background));
 
   if (host.reportOutcome) {
     const report = host.reportOutcome;

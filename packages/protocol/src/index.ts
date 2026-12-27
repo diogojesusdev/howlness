@@ -1800,6 +1800,8 @@ export interface MessageSender {
   title: string;
   emoji?: string | null;
   kind?: SessionKind;
+  /** Set when the message is about a background command of the session itself; `title` is then the command's name. */
+  commandId?: string;
 }
 export type SessionContactReason = 'waiting' | 'question' | 'unread' | 'failed' | 'retrying';
 export interface SessionContact {
@@ -2875,6 +2877,8 @@ export interface ChatPayload {
   secrets: SecretRequest[];
   approvals: Approval[];
   subagents: SubagentInfo[];
+  /** Commands the agent runs or ran in the background, oldest first. */
+  background?: BackgroundCommand[];
   /** Messages waiting for the current turn to end, in order. */
   queue: QueuedMessage[];
   /** What PI has been told mid-turn (steering), for the "in this turn" line. */
@@ -2910,6 +2914,28 @@ export interface SubagentInfo {
   tokens: number;
   toolCalls: number;
   text?: string;
+}
+
+/**
+ * A command an agent runs in the background with `start_command` while it goes on working (ADR-0054): a dev server, a
+ * test run, a build. Its output is read on its own (`GET /api/sessions/:id/background/:commandId`).
+ */
+export interface BackgroundCommand {
+  id: string;
+  /** What the agent calls it: "Dev server". */
+  name: string;
+  command: string;
+  /** `interrupted`: it ended because howlness closed or its conversation went away. */
+  state: 'running' | 'done' | 'failed' | 'stopped' | 'interrupted';
+  startedAt: string;
+  endedAt?: string | null;
+  /** Null when it was stopped or never ran. */
+  exitCode?: number | null;
+  stoppedBy?: 'agent' | 'user' | 'app';
+  /** The last line it printed. */
+  lastLine: string;
+  /** How much it has printed so far; changes whenever there is more to read. */
+  outputChars: number;
 }
 
 /**
@@ -3078,6 +3104,7 @@ export type EngineEvent =
   | { type: 'secret.dismissed'; sessionId: string; seq: number; at: string; requestId: string; }
   | { type: 'approval.asked'; sessionId: string; seq: number; at: string; approval: Approval; }
   | { type: 'approval.resolved'; sessionId: string; seq: number; at: string; approvalId: string; decision: ApprovalDecision; }
+  | { type: 'background'; sessionId: string; seq: number; at: string; command: BackgroundCommand; }
   | { type: 'subagent.start'; sessionId: string; seq: number; at: string; childId: string; name: string; task: string; }
   | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }

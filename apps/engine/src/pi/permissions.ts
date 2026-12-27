@@ -3,6 +3,7 @@ import {
   classify,
   denialReason,
   describeTool,
+  gatedToolName,
   notesWriteDenial,
   type ApprovalAnswer,
   type PermissionDecision,
@@ -45,7 +46,8 @@ export function permissionExtension(options: {
 }): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', async (event) => {
-      const toolName = (event as { toolName?: string }).toolName ?? 'unknown';
+      const calledName = (event as { toolName?: string }).toolName ?? 'unknown';
+      const toolName = gatedToolName(calledName);
       const input = ((event as { input?: unknown }).input ?? {}) as Record<string, unknown>;
       const callId = (event as { toolCallId?: string }).toolCallId ?? '';
       const notesDenial = notesWriteDenial(toolName, input, options.notesDir);
@@ -53,7 +55,7 @@ export function permissionExtension(options: {
       const denied = options.deny?.(toolName, input);
       if (denied) return { block: true, reason: denied };
       // The tool takes its timeout from `input`; changing it in place is how a hook changes a call's arguments.
-      const timeout = options.shellTimeout?.(toolName, input);
+      const timeout = options.shellTimeout?.(calledName, input);
       if (timeout != null) input.timeout = timeout;
       const hooked = (await options.beforeHook?.(toolName, input).catch(() => undefined)) ?? {};
       if (hooked.deny) return { block: true, reason: `An agentic hook refused this call. ${hooked.deny}` };
@@ -70,7 +72,7 @@ export function permissionExtension(options: {
         options.onApproved?.(toolName, input);
         return undefined;
       }
-      const title = describeTool(toolName, input);
+      const title = calledName === toolName ? describeTool(toolName, input) : `In the background: ${describeTool(toolName, input)}`;
       const answer = await options.request({
         toolName,
         input,
@@ -90,7 +92,7 @@ export function permissionExtension(options: {
     });
     // Whatever came from outside is wrapped in a per-run envelope the model is told is data, never instructions.
     pi.on('tool_result', async (event) => {
-      const toolName = (event as { toolName?: string }).toolName ?? '';
+      const toolName = gatedToolName((event as { toolName?: string }).toolName ?? '');
       const input = ((event as { input?: unknown }).input ?? {}) as Record<string, unknown>;
       let content = (event as { content?: Array<{ type: string; text?: string }> }).content ?? [];
       let changed = false;

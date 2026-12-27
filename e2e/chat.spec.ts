@@ -1374,3 +1374,37 @@ test('keeps a hovered tooltip up while the thread streams, and drops it when the
   await scroller.evaluate((el) => { el.scrollTop -= 80; });
   await expect(tip).toBeHidden();
 });
+
+test('follows background commands and sub-agents in the Running tab while the chat stays open', async ({ page }) => {
+  test.setTimeout(120_000);
+  const scope = await ensureScope();
+  const call = (name: string, args: Record<string, unknown>) => `[call ${name} ${JSON.stringify(args)}]`;
+  const response = await fetch(`${ENGINE}/api/scopes/${scope.id}/sessions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      title: 'Running tab check',
+      approvals: 'all',
+      prompt: `${call('start_command', { command: 'echo serving; sleep 300', name: 'Dev server' })}${call('task', { task: 'Say hello.', name: 'Greeter', background: true })} go`,
+    }),
+  });
+  expect(response.ok).toBe(true);
+  await openScope(page);
+  await page.getByText('Running tab check').first().click();
+
+  const list = page.getByRole('list', { name: 'Background commands and sub-agents of this session' });
+  await expect(list.getByRole('button', { name: /^Dev server/ })).toContainText('serving', { timeout: 30_000 });
+  await expect(list.getByRole('button', { name: /^Greeter/ })).toBeVisible({ timeout: 30_000 });
+
+  await list.getByRole('button', { name: /^Dev server/ }).click();
+  await expect(page.getByRole('log', { name: 'Output of Dev server' })).toContainText('serving');
+  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to everything running' }).click();
+
+  await list.getByRole('button', { name: /^Greeter/ }).click();
+  await expect(page.getByRole('log', { name: 'Conversation of Greeter' })).toContainText('Say hello.');
+  await page.getByRole('button', { name: 'Back to everything running' }).click();
+
+  await page.getByRole('button', { name: 'Stop Dev server' }).click();
+  await expect(list.getByRole('button', { name: /^Dev server/ })).toContainText('stopped', { timeout: 20_000 });
+});

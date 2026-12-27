@@ -151,6 +151,11 @@ the thing being read get emphasis.
   at the next step without stopping it (ADR-0053). It stays in the panel above the composer, where it can be edited or
   removed, until the agent has read it; only then is it a row of the thread. Shift+Enter is always a new line. A backend
   that cannot take a message mid-turn (Copilot) queues on Enter, and its button says Queue.
+- **What runs beside the chat is followed beside the chat.** The side panel's Running tab lists the open session's
+  background commands and sub-agents (ADR-0054): running ones first, then the ended ones, newest first. A row is a name, how long it took and
+  its latest line; only trouble gets a word ("failed · exit 1", "needs you"). Clicking one opens its live output or its
+  conversation in the panel, with a box to write to a sub-agent, and the main chat stays open. The tab is there only when
+  the session has something for it, and it never brings itself to the front.
 - **The composer says what the next prompt will get.** One button reads `persona · model · effort · context · mode · skills ·
   permissions` and opens one panel with every setting and its value, in that same order. The Default persona, normal mode and
   automatic skills say nothing; picked skills are a count (`2 skills`), with their names in the tooltip and the panel. In a

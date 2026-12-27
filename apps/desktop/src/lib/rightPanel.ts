@@ -8,7 +8,7 @@
  * so a workspace the user had collapsed does not come back open, while everything else starts from the defaults
  * (open, on the default tab).
  */
-export type PanelTab = 'openspec' | 'graph' | 'changes' | 'artifacts';
+export type PanelTab = 'openspec' | 'graph' | 'changes' | 'artifacts' | 'running';
 
 /** Which tabs a workspace and its open session give the panel. */
 export interface PanelLayout {
@@ -16,12 +16,14 @@ export interface PanelLayout {
   openspec: boolean;
   /** This session has something for the artifacts tab: its own artifacts, or one opened here from a link (ADR-0049). */
   artifacts: boolean;
+  /** This session runs, or ran, a background command or a sub-agent (ADR-0054). */
+  running: boolean;
 }
 
 /**
  * The tabs to show, in order: OpenSpec Overview first (an OpenSpec workspace: the same change drawn as a branch per
  * code repo), then All changes (every open change and what it waits for), then the session artifacts when this session
- * has something for that tab. A plain folder with no session artifacts has no tabs, so the panel (and its column) is
+ * has something for that tab, then Running when it has background commands or sub-agents. A plain folder with none of it has no tabs, so the panel (and its column) is
  * not there at all and the chat takes the width (ADR-0049).
  *
  * The old OpenSpec progress tab is gone: the graph took over from it (ADR-0037). A tab saved as 'openspec' in the user's
@@ -30,6 +32,7 @@ export interface PanelLayout {
 export function panelTabs(layout: PanelLayout): PanelTab[] {
   const tabs: PanelTab[] = layout.openspec ? ['graph', 'changes'] : [];
   if (layout.artifacts) tabs.push('artifacts');
+  if (layout.running) tabs.push('running');
   return tabs;
 }
 
@@ -65,7 +68,7 @@ export const legacyPanelKey = (scopeId: string): string => `${LEGACY_PREFIX}${sc
 
 const OPEN: PanelState = { open: true, tab: null };
 
-const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'changes' || value === 'artifacts';
+const isTab = (value: unknown): value is PanelTab => value === 'openspec' || value === 'graph' || value === 'changes' || value === 'artifacts' || value === 'running';
 
 /** A stored value, without trusting it: anything unreadable falls back to the defaults. */
 function parse(raw: string | null): PanelState | null {

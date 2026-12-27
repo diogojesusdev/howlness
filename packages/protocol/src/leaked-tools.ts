@@ -14,7 +14,7 @@ export const HOWLNESS_TOOL_NAMES: readonly string[] = [
   'message_workspace_master', 'message_session', 'openspec_new_change', 'openspec_related_pr_add', 'openspec_related_pr_remove', 'openspec_repos', 'openspec_run_stage',
   'openspec_status', 'publish_artifact', 'read_my_notes', 'read_session', 'read_session_artifacts', 'record_correction',
   'record_decision', 'rename_session', 'request_capability', 'set_goal', 'set_session_emoji', 'start_session',
-  'stop_session', 'suggest_next_steps', 'todo_write', 'unwatch_session', 'wait_for_session', 'watch_session',
+  'read_command', 'start_command', 'stop_command', 'stop_session', 'suggest_next_steps', 'todo_write', 'unwatch_session', 'wait_for_session', 'watch_session',
   'glossary_list', 'glossary_set', 'user_memory_list', 'user_memory_save', 'user_memory_update',
 ];
 

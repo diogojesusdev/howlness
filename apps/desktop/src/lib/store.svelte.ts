@@ -66,6 +66,7 @@ import type {
   SessionSummary,
   Settings,
   SkillInfo,
+  BackgroundCommand,
   SubagentInfo,
   TimelineItem,
 } from '@howlness/protocol';
@@ -135,6 +136,7 @@ interface ChatSnapshot {
   secrets: SecretRequest[];
   approvals: Approval[];
   subagents: SubagentInfo[];
+  background: BackgroundCommand[];
   queueItems: QueuedMessage[];
   steering: string[];
   plan: SessionPlan;
@@ -261,6 +263,10 @@ export class Store {
   secrets = $state<SecretRequest[]>([]);
   approvals = $state<Approval[]>([]);
   subagents = $state<SubagentInfo[]>([]);
+  /** The open session's background commands, oldest first. */
+  background = $state<BackgroundCommand[]>([]);
+  /** A background command or sub-agent the side panel was asked to open (`command:<id>`, `agent:<session id>`). */
+  pendingWork = $state<{ key: string } | null>(null);
   streaming = $state<{ text: string; thinking: string }>({ text: '', thinking: '' });
   /** Messages waiting for the running turn to end, in order. */
   queueItems = $state<QueuedMessage[]>([]);
@@ -942,6 +948,13 @@ export class Store {
         if (item && item.kind === 'approval') item.approval.decision = event.decision;
         return;
       }
+      case 'background': {
+        if (!isSelected) return;
+        const at = this.background.findIndex((item) => item.id === event.command.id);
+        if (at < 0) this.background = [...this.background, event.command];
+        else this.background[at] = event.command;
+        return;
+      }
       case 'subagent.start': {
         if (isSelected) {
           this.subagents = [...this.subagents, {
@@ -1561,6 +1574,7 @@ export class Store {
     this.secrets = [];
     this.approvals = [];
     this.subagents = [];
+    this.background = [];
     this.queueItems = [];
     this.steering = [];
     this.plan = { goal: null, todos: [] };
@@ -1577,6 +1591,7 @@ export class Store {
       secrets: this.secrets,
       approvals: this.approvals,
       subagents: this.subagents,
+      background: this.background,
       queueItems: this.queueItems,
       steering: this.steering,
       plan: this.plan,
@@ -1600,6 +1615,7 @@ export class Store {
     this.secrets = cached.secrets ?? [];
     this.approvals = cached.approvals;
     this.subagents = cached.subagents;
+    this.background = cached.background;
     this.queueItems = cached.queueItems;
     this.steering = cached.steering;
     this.plan = cached.plan;
@@ -1658,6 +1674,7 @@ export class Store {
         this.timeline = [...this.timeline, { kind: 'approval', id: `a_${approval.id}`, at: approval.createdAt, approval }];
       }
       this.subagents = data.subagents;
+      this.background = data.background ?? [];
       this.queueItems = keepPending(data.queue ?? [], drawnQueue);
       this.steering = data.steering ?? [];
       this.plan = data.plan ?? { goal: null, todos: [] };

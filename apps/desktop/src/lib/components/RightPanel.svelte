@@ -3,7 +3,8 @@
  * The side panel on the right of the chat: one panel, a tab per view. OpenSpec Overview (an OpenSpec workspace: the
  * same change drawn as a graph, the first tab and the default), All changes (every open change with what it waits for,
  * carrying the count of sessions that wait for the user) and Session artifacts (when this session has something for it:
- * its own artifacts or one opened here from a link) are the tabs of it, so one body shows at a time and a collapsed
+ * its own artifacts or one opened here from a link) and Running (its background commands and sub-agents, ADR-0054) are
+ * the tabs of it, so one body shows at a time and a collapsed
  * panel is one strip instead of one strip per subject. The OpenSpec progress column (`ChangeProgressColumn`, later the
  * Overview's Summary) is deprecated in favour of the graph and no longer shown anywhere (ADR-0037).
  *
@@ -18,14 +19,18 @@ import { untrack } from 'svelte';
 import { markSeen, readSeen, unseenCount, writeSeen, type Seen } from '../artifactsSeen';
 import { needsByChange } from '../openspec/needs';
 import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
+import { workRows } from '../runningWork';
 import { sessionArtifactList } from '../sessionArtifacts';
 import { store } from '../store.svelte';
+import { subagentRows } from '../subagentGroup';
+import { toolDisplayName, toolRowTitle } from '../toolText';
 import Chip from '../ui/Chip.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import SideDock from '../ui/SideDock.svelte';
 import TabDockPanel from '../ui/TabDockPanel.svelte';
 import ChangesBoard from '../openspec/ChangesBoard.svelte';
 import ChangeGraphColumn from '../openspec/ChangeGraphColumn.svelte';
+import RunningWork from './RunningWork.svelte';
 import SessionArtifacts from './SessionArtifacts.svelte';
 
 let { scopeId, openspec }: { scopeId: string; openspec: boolean } = $props();
@@ -57,7 +62,16 @@ const list = $derived(sessionArtifactList({
 }));
 /** The artifacts tab is there only when this session has something in it. */
 const hasArtifactsTab = $derived(list.length > 0);
-const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab }));
+/** The last tool each sub-agent of this session called, so its row says what it does now. */
+let activity = $state<Record<string, string>>({});
+$effect(() => store.onEvent((event) => {
+  if (event.type !== 'tool.start' || !store.subagents.some((agent) => agent.childId === event.sessionId)) return;
+  activity[event.sessionId] = `${toolDisplayName(event.name)} ${toolRowTitle(event.title, event.args)}`;
+}));
+const work = $derived(workRows(store.background, subagentRows(store.subagents, store.app?.sessions ?? []), activity));
+const workLive = $derived(work.filter((row) => row.live).length);
+let revealWork = $state<{ key: string } | null>(null);
+const tabs = $derived(panelTabs({ openspec, artifacts: hasArtifactsTab, running: work.length > 0 }));
 const active = $derived(resolveTab(tabs, picked));
 const needs = $derived(needsByChange(store.sessionIndex.all, scopeId, store.sessionIndex));
 const needsTotal = $derived([...needs.values()].reduce((sum, count) => sum + count, 0));
@@ -119,6 +133,16 @@ $effect(() => {
   show('artifacts');
 });
 
+/** A notification in the chat asked to see the command it is about. */
+$effect(() => {
+  const wanted = store.pendingWork;
+  if (!wanted) return;
+  store.pendingWork = null;
+  if (!work.some((row) => row.key === wanted.key)) return;
+  revealWork = wanted;
+  show('running');
+});
+
 // A session asked to focus an artifact while the user was on another session, another workspace or another tab: it
 // waited for them (lib/artifactFocus.ts), and now that they are here the panel opens on it exactly as a publish does —
 // one path, not two. One-shot; dropped when the artifact is gone before they came back.
@@ -173,6 +197,7 @@ function seenNow(artifact: RepoArtifact): void {
       <span class="rp-count" title={`${list.length} artifact${list.length === 1 ? '' : 's'} published in this session${unseen ? `, ${unseen} new` : ''}`}>{list.length}</span>
       {#if unseen > 0}<span class="rp-dot" aria-label={`${unseen} new`}></span>{/if}
     {/if}
+    {#if workLive > 0}<span class="rp-count" data-tip={`${workLive} running in the background`}>{workLive}</span>{/if}
   </span>
 {/snippet}
 {#snippet body(tabId: string)}
@@ -180,6 +205,8 @@ function seenNow(artifact: RepoArtifact): void {
     <ChangeGraphColumn {scopeId} visible={open && active === 'graph'} />
   {:else if tabId === 'changes'}
     <ChangesBoard {scopeId} visible={open && active === 'changes'} onShowChange={() => pick('graph')} />
+  {:else if tabId === 'running'}
+    <RunningWork rows={work} reveal={revealWork} visible={open && active === 'running'} />
   {:else}
     <SessionArtifacts {scopeId} {list} {seen} {reveal} visible={open && active === 'artifacts'} onSeen={seenNow} />
   {/if}
@@ -192,6 +219,7 @@ function seenNow(artifact: RepoArtifact): void {
         ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('changes') ? [{ id: 'changes', title: 'All changes', badge: needsBadge }] : []),
         ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
+        ...(tabs.includes('running') ? [{ id: 'running', title: 'Running', icon: 'terminal' as const, badge: workLive > 0 ? { text: String(workLive), title: `${workLive} running now` } : undefined }] : []),
       ]}
       {edge} {body} />
   </SideDock>

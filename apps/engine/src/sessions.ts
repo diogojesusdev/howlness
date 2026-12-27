@@ -51,6 +51,7 @@ import type {
   SkillUse,
   SessionUsage,
   UsageEntry,
+  BackgroundCommand,
   SubagentInfo,
   TimelineItem,
   TodoStatus,
@@ -152,6 +153,9 @@ import { TurnClock, loopLag, pushTurn, sanitizeTurns, turnsText, type TurnRecord
 import { allowedCatalog, allowsModel, allowedModels, coercionNote, pickAllowedModel } from './model-allow.js';
 import { describePlan, emptyPlan, planProgress, planReminder, planResult, PLAN_REMINDER_TOOL_CALLS, PLAN_TOOLS, planBeforeRequestNote, samePlan, sanitizePlan, setGoal as applyGoal, setTodos as applyTodos, shortTitle, stalePlanNudge, staleTodoNote, tickTodo as applyTodoTick, PlanWatch } from './plan.js';
 import { createUiTools } from './pi/ui-tools.js';
+import { BACKGROUND_RULE, BackgroundCommands, endedNotice, MAX_BACKGROUND_WAKES, MAX_ENDED_COMMANDS } from './background.js';
+import { runBackgroundShell } from './pi/background-shell.js';
+import type { BackgroundBridge } from './pi/tools.js';
 import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
@@ -199,6 +203,8 @@ export function sessionLabel({ openspec, title }: { openspec?: OpenSpecSessionTa
 
 export interface SessionRecord {
   id: string;
+  /** How many background commands run now, so the next start of the app knows which sessions lost some. */
+  backgroundRunning?: number;
   /** Where untrusted content entered this session (web pages, files, tool output): see taint.ts. Absent when none did. */
   taintedBy?: string[];
   scopeId: string;
@@ -346,6 +352,8 @@ interface SessionMeta {
   secrets: SecretRequest[];
   approvals: Approval[];
   subagents: SubagentInfo[];
+  /** Commands the agent runs or ran in the background (background.ts), oldest first. */
+  background: BackgroundCommand[];
   /** Messages waiting for the current turn to end, in the user's order. */
   queue: QueuedMessage[];
   /** Session-to-session deliveries awaiting a model boundary; never exposed as editable prompts. */
@@ -360,7 +368,12 @@ interface SessionMeta {
   attachmentNumbers: Record<string, number>;
 }
 
-type InboxMessage = QueuedMessage & { notifySessionId?: string; parentQuestion?: true };
+type InboxMessage = QueuedMessage & {
+  notifySessionId?: string;
+  parentQuestion?: true;
+  /** Not worth a turn of its own: it reaches the agent with whatever runs next. */
+  quiet?: true;
+};
 
 const isSessionDelivery = (item: QueuedMessage): boolean => item.from === 'session' || item.from === 'workspace-master'
   || (item.from === 'app' && !!item.sender?.sessionId);
@@ -596,8 +609,12 @@ export function presetToolList(preset: Preset, finishCheck: boolean, subagent = 
   if (tools.includes('task') && !tools.includes('run_approach')) tools.push('run_approach');
   if (tools.includes('publish_artifact') && !tools.includes('read_artifacts')) tools.push('read_artifacts');
   if (tools.includes('todo_write') && !tools.includes('todo_tick')) tools.push('todo_tick');
+  // Background commands are the shell too: an agent that may run commands may run them in the background.
+  if (tools.includes('bash')) tools.push(...BACKGROUND_TOOLS.filter((name) => !tools.includes(name)));
   return tools;
 }
+
+const BACKGROUND_TOOLS = ['start_command', 'read_command', 'stop_command'];
 
 /** The howlness tools a Copilot session gets over the engine's MCP endpoint (those that are not blocking or UI-bound). */
 const COPILOT_MCP_TOOLS = new Set([
@@ -875,6 +892,9 @@ export class SessionHost {
   #limits = new CoordinationLimits();
   /** Tells Workspace Masters when a session they started or messaged ends a turn. */
   #reports: CoordinatorReports;
+  #background: BackgroundCommands;
+  /** Turns ended commands started in a row, per session, since the user last wrote to it. */
+  #backgroundWakes = new Map<string, number>();
   #opening = new Map<string, Promise<LiveSession>>();
   #boot: ReturnType<typeof setTimeout>;
   #disposed = false;
@@ -920,6 +940,12 @@ export class SessionHost {
     this.#secrets = options.secrets;
     this.#ui = options.ui;
     this.#load();
+    this.#background = new BackgroundCommands({
+      run: runBackgroundShell,
+      dir: path.join(this.#sessionsDir, 'background'),
+      changed: (id, command) => this.#backgroundChanged(id, command),
+      ended: (id, command) => this.#backgroundEnded(id, command),
+    });
     this.#reports = new CoordinatorReports({
       record: (id) => this.#records.get(id) ?? null,
       summary: (id) => {
@@ -1098,9 +1124,136 @@ export class SessionHost {
       // than left claiming work that cannot be happening.
       if (this.#settleOrphanSubagents(record, meta, nowIso())) changed = true;
       if (this.#settleOrphanApproachRuns(record.id, nowIso())) changed = true;
+      if (this.#settleOrphanCommands(record, meta)) changed = true;
     }
     // Only rewrite the index at boot when a crashed turn or an old history needs fixing.
     if (changed) this.#save();
+  }
+
+  /**
+   * Background commands of the previous process: they ended with it. The agent is told with its next turn, so it does
+   * not count on a dev server that is gone.
+   */
+  #settleOrphanCommands(record: SessionRecord, meta: SessionMeta): boolean {
+    if (!record.backgroundRunning) return false;
+    record.backgroundRunning = undefined;
+    for (const command of meta.background) {
+      if (command.state !== 'running') continue;
+      command.state = 'interrupted';
+      command.stoppedBy = 'app';
+      meta.inbox.push({
+        id: shortId('qm'), text: endedNotice(command), createdAt: nowIso(), from: 'app', quiet: true,
+        sender: { sessionId: record.id, title: command.name, commandId: command.id },
+      });
+    }
+    this.#saveMeta(record, meta);
+    return true;
+  }
+
+  // ---------- background commands ----------
+
+  /** A background command started, printed something or ended. Only its start and end are saved. */
+  #backgroundChanged(sessionId: string, command: BackgroundCommand): void {
+    const record = this.#records.get(sessionId);
+    // Closing: the saved state stays "running", which is how the next start knows to tell the agent.
+    if (!record || this.#disposed) return;
+    const { meta } = this.#metaOf(sessionId);
+    const known = meta.background.includes(command);
+    if (!known) {
+      // Its conversation was cleared while it ran.
+      if (command.state !== 'running') return;
+      meta.background.push(command);
+    }
+    if (!known || command.state !== 'running') {
+      const ended = meta.background.filter((item) => item.state !== 'running');
+      const dropped = new Set(ended.slice(0, Math.max(0, ended.length - MAX_ENDED_COMMANDS)).map((item) => item.id));
+      if (dropped.size) {
+        meta.background = meta.background.filter((item) => !dropped.has(item.id));
+        this.#background.forget([...dropped]);
+      }
+      record.backgroundRunning = meta.background.length - ended.length || undefined;
+      this.#saveMeta(record, meta);
+      this.#save();
+    }
+    this.#hub.publish({ type: 'background', sessionId, command: { ...command } });
+  }
+
+  /**
+   * Tells the session one of its background commands ended, the way any app notification reaches it: into the running
+   * turn, or as a turn of its own when it is idle. It waits while the user has something to answer or pressed Stop.
+   * One the user stopped, or one too many in a row with no word from the user, does not start a turn.
+   */
+  #backgroundEnded(sessionId: string, command: BackgroundCommand): void {
+    const record = this.#records.get(sessionId);
+    if (!record || record.archivedAt || this.#disposed) return;
+    const { meta, live } = this.#metaOf(sessionId);
+    let quiet = command.stoppedBy === 'user';
+    if (!quiet && !live?.running) {
+      const wakes = (this.#backgroundWakes.get(sessionId) ?? 0) + 1;
+      this.#backgroundWakes.set(sessionId, wakes);
+      quiet = wakes > MAX_BACKGROUND_WAKES;
+    }
+    const text = endedNotice(command);
+    // Several that end before the agent hears of the first make one message.
+    const waiting = live?.starting ? undefined : meta.inbox.find((item) => item.sender?.commandId && item.id !== live?.inboxSteerId);
+    if (waiting) {
+      waiting.text += `\n\n${text}`;
+      if (!quiet) waiting.quiet = undefined;
+      this.#saveMeta(record, meta);
+      void this.#deliverInbox(record);
+      return;
+    }
+    const sender: MessageSender = { sessionId, title: command.name, commandId: command.id };
+    void this.#receiveSessionMessage(sessionId, text, 'app', sender, quiet ? { quiet: true } : {})
+      .catch((error: unknown) => console.error(`[background] ${record.id}: ${messageOf(error)}`));
+  }
+
+  #backgroundCommand(sessionId: string, commandId: string): BackgroundCommand {
+    const command = this.#metaOf(sessionId).meta.background.find((item) => item.id === commandId);
+    if (!command) throw fail('there is no background command with this id in this session', 404);
+    return command;
+  }
+
+  /** What a background command printed (the end of it), for the side panel. */
+  backgroundOutput(sessionId: string, commandId: string): { command: BackgroundCommand; output: string } {
+    const command = this.#backgroundCommand(sessionId, commandId);
+    return { command, output: this.#background.output(command.id) };
+  }
+
+  async stopBackground(sessionId: string, commandId: string): Promise<BackgroundCommand> {
+    const command = this.#backgroundCommand(sessionId, commandId);
+    await this.#background.stop(command.id, 'user');
+    return command;
+  }
+
+  /** Ends a session's commands without telling it and forgets what they printed: its conversation is going away. */
+  async #dropBackground(sessionId: string): Promise<void> {
+    await this.#background.stopAll(sessionId);
+    const { meta } = this.#metaOf(sessionId);
+    this.#background.forget(meta.background.map((item) => item.id));
+    meta.background = [];
+    this.#backgroundWakes.delete(sessionId);
+  }
+
+  #backgroundTools(record: SessionRecord): BackgroundBridge {
+    const list = () => this.#metaOf(record.id).meta.background;
+    const find = (id: string) => list().find((item) => item.id === id) ?? null;
+    return {
+      list,
+      start: async (input, signal) => {
+        const command = this.#background.start(record.id, record.cwd, input);
+        await this.#background.settle(command.id, 2500, signal);
+        return { command, output: this.#background.output(command.id) };
+      },
+      read: (id) => {
+        const command = find(id);
+        return command ? { command, output: this.#background.output(id) } : null;
+      },
+      stop: async (id) => {
+        const command = find(id);
+        return command && await this.#background.stop(id, 'agent') ? command : null;
+      },
+    };
   }
 
   /**
@@ -1191,6 +1344,7 @@ export class SessionHost {
       secrets: stored.secrets ?? [],
       approvals: stored.approvals ?? [],
       subagents: stored.subagents ?? [],
+      background: Array.isArray(stored.background) ? stored.background : [],
       // A queued message written before the rename carries `from: 'orchestrator'`: read it as the Workspace Master's.
       queue: (legacy.length ? queue.filter((item) => !isSessionDelivery(item)) : queue).map((item) => ({ ...withCurrentOrigin(item), steering: undefined })),
       inbox: [...legacy, ...pending.filter((item) => !legacyIds.has(item.id))].map((item) => withCurrentOrigin(item)),
@@ -1899,6 +2053,7 @@ export class SessionHost {
       secrets: meta.secrets,
       approvals: meta.approvals.filter((approval) => !approval.decision),
       subagents: meta.subagents,
+      background: meta.background,
       queue: meta.queue,
       steering: live?.steering ?? [],
       plan: meta.plan,
@@ -2111,7 +2266,7 @@ export class SessionHost {
     // A session created with skills (from its preset, or a Workspace Master) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
-    this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
+    this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], background: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
 
     let live: LiveSession;
     try {
@@ -2244,7 +2399,7 @@ export class SessionHost {
     if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
     this.#records.set(record.id, record);
     this.#timeline.seed(record.id, data.items);
-    this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
+    this.#saveMeta(record, { questions: [], secrets: [], approvals: [], subagents: [], background: [], queue: [], inbox: [], plan: emptyPlan(), artifacts: [], turns: [], attachmentNumbers: {} });
     this.#save();
     this.#publishSummary(record);
     return this.summary(record);
@@ -2395,6 +2550,7 @@ export class SessionHost {
       secrets,
       approvals: [],
       subagents,
+      background: [],
       queue: [],
       inbox: [],
       plan: sanitizePlan(bundle.plan),
@@ -2482,7 +2638,8 @@ export class SessionHost {
     const askAllowed = cardsAllowed && (!preset.tools?.length || preset.tools.includes('ask_user'));
     const planAllowed = canPlanWith(preset);
     const finishCheck = !record.hookRun;
-    const excludedTools = finishCheck ? preset.excludeTools?.filter((name) => name !== 'suggest_next_steps') : preset.excludeTools;
+    const withFinish = finishCheck ? preset.excludeTools?.filter((name) => name !== 'suggest_next_steps') : preset.excludeTools;
+    const excludedTools = withFinish?.includes('bash') ? [...withFinish, ...BACKGROUND_TOOLS] : withFinish;
     // HOWLNESS_RETRY_BASE_MS shortens the waits of PI's own provider retries as well as ours (tests of failure handling).
     const retryBase = Number(process.env.HOWLNESS_RETRY_BASE_MS);
     const sessionSettings = SettingsManager.inMemory({
@@ -2855,6 +3012,7 @@ export class SessionHost {
     if (options.canStart && !options.canStart()) throw fail('This turn was cancelled before it could start.', 409);
     if (!options.from && !options.sender) {
       this.#remember(record);
+      this.#backgroundWakes.delete(sessionId);
       // The user is involved again: leads get a fresh allowance of recoveries.
       if (record.recoveries) { record.recoveries = 0; this.#save(); }
     }
@@ -3020,7 +3178,7 @@ export class SessionHost {
     text: string,
     from: MessageOrigin,
     sender: MessageSender,
-    options: Pick<InboxMessage, 'notifySessionId' | 'parentQuestion'> = {},
+    options: Pick<InboxMessage, 'notifySessionId' | 'parentQuestion' | 'quiet'> = {},
   ): Promise<MessageDelivery> {
     const { record, meta } = this.#metaOf(sessionId);
     if (record.archivedAt) throw fail('that session is archived', 409);
@@ -3041,7 +3199,7 @@ export class SessionHost {
     if (this.#disposed || record.archivedAt || this.#records.get(record.id) !== record) return 'queued';
     const meta = this.#meta(record);
     if (!meta.inbox.length || this.#coordinated(record.id)?.waitingOn) return 'queued';
-    if (record.stoppedBy && !this.#live.get(record.id)?.running) return 'queued';
+    if (!this.#live.get(record.id)?.running && (record.stoppedBy || meta.inbox.every((item) => item.quiet))) return 'queued';
     try {
       const live = this.#live.get(record.id) ?? await this.#ensureLive(record);
       const item = live.meta.inbox[0];
@@ -3093,6 +3251,11 @@ export class SessionHost {
         return duringTurn ? `${text}\n\nHandle this question from another session as part of your current turn; it does not replace the user's request.` : text;
       }
       if (!isAppNotification(item.text)) return text;
+      if (item.sender?.commandId) {
+        return duringTurn
+          ? `<session_report>\n${text}\n</session_report>\n\nThis arrived during your current turn, about a command you started in the background. Take it into account and carry on with the user's task. If the command failed, say so in your reply.`
+          : `${text}\n\n${BACKGROUND_RULE}`;
+      }
       return duringTurn
         ? `<session_report>\n${text}\n</session_report>\n\nThis report arrived during your current turn. Take it into account as needed and continue the user's task. It does not replace their request or require a separate reply.`
         : `${text}\n\n${notificationRule(leadRole(record))}`;
@@ -7002,6 +7165,7 @@ export class SessionHost {
     this.#save();
     this.#publishSummary(record);
     if (archived) {
+      void this.#background.stopAll(record.id);
       this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
       this.#hooks?.forget(record.id);
     } else if (this.#meta(record).inbox.length) void this.#deliverInbox(record);
@@ -7050,6 +7214,7 @@ export class SessionHost {
     for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
       await this.remove(run.id);
     }
+    await this.#dropBackground(sessionId);
     this.#notifyRemoved(record, 'deleted');
     if (!record.archivedAt) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
     this.#hooks?.forget(record.id);
@@ -7094,6 +7259,7 @@ export class SessionHost {
       await this.remove(run.id);
     }
     // Told while the totals and the Copilot conversation are still there: a feature module keeps the old spend if it counts it.
+    await this.#dropBackground(sessionId);
     this.#notifyRemoved(record, 'cleared');
     // Drop the live runtime and its backend conversation, so the next message opens a new one on this same record.
     const live = this.#live.get(sessionId);
@@ -7590,6 +7756,9 @@ export class SessionHost {
       },
       spawnSubagent: (request, signal) => this.spawnSubagent(getLive(), request, signal),
       runApproach: (input, signal) => this.runApproach(record.id, input, signal),
+      // Not for sessions nobody follows: a sub-agent or a hook run ends with its turn, and a shared session has no side
+      // panel to stop a command from.
+      background: record.parentId || record.hookRun || this.#headless ? undefined : this.#backgroundTools(record),
       notes: {
         read: async () => notesForSession(record.scopeId, scope()?.label || 'this repo/folder'),
       },
@@ -7957,7 +8126,7 @@ export class SessionHost {
     const idle = () => {
       const live = this.#live.get(target.id);
       const meta = live?.meta ?? this.#meta(target);
-      return !live?.running && !live?.starting && !meta.queue.length && !meta.inbox.length;
+      return !live?.running && !live?.starting && !meta.queue.length && meta.inbox.every((item) => item.quiet);
     };
     const report = (outcome: string, end: WaitEnd = 'met') => {
       const items = this.#timeline.list(target.id);
@@ -8170,6 +8339,7 @@ export class SessionHost {
     if (this.#summaryTimer) clearTimeout(this.#summaryTimer);
     this.#summaryTimer = null;
     this.#summaryPending.clear();
+    await this.#background.close();
     const closing: Promise<void>[] = [];
     for (const live of this.#live.values()) {
       live.unsubscribe();

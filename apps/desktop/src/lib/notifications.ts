@@ -62,7 +62,7 @@ export function groupNotifications(items: TimelineItem[], running = false): { it
     if (open && group && open.quiet && !loud) {
       group.count += 1;
       group.turns.push({ notice: first, work });
-      if (!group.senders.some((known) => known.sessionId === sender.sessionId)) group.senders.push(sender);
+      if (!group.senders.some((known) => known.sessionId === sender.sessionId && known.commandId === sender.commandId)) group.senders.push(sender);
       continue;
     }
     groups.set(first.id, { count: 1, senders: [sender], turns: [{ notice: first, work }] });

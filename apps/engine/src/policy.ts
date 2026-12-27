@@ -48,6 +48,12 @@ export function loosensApprovals(current: ApprovalMode, next: ApprovalMode): boo
 
 const READ_ONLY = new Set(['read', 'grep', 'find', 'ls']);
 const SHELL = new Set(['bash', 'powershell']);
+
+/**
+ * The tool whose rules a call follows: a background command is a shell command, so every gate (the approval mode, deny
+ * patterns, CLI tool settings, untrusted content, hooks) sees `bash` and none of them can be passed by picking it.
+ */
+export const gatedToolName = (toolName: string): string => (toolName === 'start_command' ? 'bash' : toolName);
 const PATH_TOOLS = new Set(['read', 'edit', 'write', 'grep', 'find', 'ls']);
 /** Tools whose `path` argument names a file they are about to change. */
 const WRITE_PATH_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
@@ -77,6 +83,9 @@ const INTERNAL_TOOLS = new Set([
   'read_session',
   'read_session_artifacts',
   'wait_for_session',
+  // Only the background commands of the session itself; starting one is gated as bash.
+  'read_command',
+  'stop_command',
   'watch_session',
   'unwatch_session',
   'retry_session',
