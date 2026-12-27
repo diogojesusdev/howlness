@@ -147,6 +147,10 @@ the thing being read get emphasis.
   the prompt settings button starts on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
   line on the right. No band is left between the toggles and the top of the message box. In a narrow composer the meta moves back
   above the buttons and the editor takes the full width before anything is clipped or wrapped.
+- **Enter reaches the agent now, Ctrl+Enter waits for the end of the turn.** While a turn runs, a sent message joins it
+  at the next step without stopping it (ADR-0053). It stays in the panel above the composer, where it can be edited or
+  removed, until the agent has read it; only then is it a row of the thread. Shift+Enter is always a new line. A backend
+  that cannot take a message mid-turn (Copilot) queues on Enter, and its button says Queue.
 - **The composer says what the next prompt will get.** One button reads `persona · model · effort · context · mode · skills ·
   permissions` and opens one panel with every setting and its value, in that same order. The Default persona, normal mode and
   automatic skills say nothing; picked skills are a count (`2 skills`), with their names in the tooltip and the panel. In a

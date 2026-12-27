@@ -197,6 +197,7 @@ async function streamReply(res: http.ServerResponse, messages: ChatMessage[], mo
   const text = (textOf(last?.content) ?? '')
     .replace(/<session_(?:state|context|sender)>[\s\S]*?<\/session_(?:state|context|sender)>/g, '')
     .replace(/<internal_plan_note>[\s\S]*?<\/internal_plan_note>\s*/g, '')
+    .replace(/^<mid_task_message [\s\S]*?<\/mid_task_message>\s*/, '')
     .replace(/^\s*Session mode: [A-Z]+\.[^\n]*\n\n/, '');
   const lastMessage = scriptedMessages.at(-1);
   const hasToolResult = lastMessage?.role === 'tool';

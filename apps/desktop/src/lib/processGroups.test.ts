@@ -20,6 +20,26 @@ const error = (): TimelineItem => ({ kind: 'error', id: id(), at, text: 'boom' }
 const shape = (entries: ReturnType<typeof groupTimeline>) => entries.map((entry) => (entry.kind === 'item' ? entry.item.kind : `process:${entry.items.length}`));
 const groups = (entries: ReturnType<typeof groupTimeline>) => entries.flatMap((entry) => (entry.kind === 'process' ? [entry] : []));
 
+describe('a message that joined the running turn', () => {
+  const joined = (): TimelineItem => ({ kind: 'user', id: id(), at, text: 'which port?', midTask: true });
+
+  it('keeps the first reply after it open while the work goes on, and labels only the final answer', () => {
+    const reply = say('Port 8787.');
+    const items = [user(), tool(), joined(), reply, tool(), say('note'), tool(), say(ANSWER)];
+    for (const running of [true, false]) {
+      expect(focusView(items, running).items).toContain(reply);
+      const rows = groupTimeline(items, running).flatMap((entry) => (entry.kind === 'item' && entry.item.kind === 'assistant' ? [entry] : []));
+      expect(rows[0]).toMatchObject({ item: { text: 'Port 8787.' }, answer: { label: false } });
+      if (!running) expect(rows[1]).toMatchObject({ item: { text: ANSWER }, answer: { label: true } });
+    }
+  });
+
+  it('folds the same text after an ordinary prompt', () => {
+    const items = [user(), say('Port 8787.'), tool(), say(ANSWER)];
+    expect(focusView(items).items.some((item) => item.kind === 'assistant' && item.text === 'Port 8787.')).toBe(false);
+  });
+});
+
 describe('splitTurn', () => {
   it('keeps the reply written before a bookkeeping tool call in the answer', () => {
     const book = (name: string): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name });

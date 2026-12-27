@@ -87,7 +87,8 @@ import { checkWorktreeBase } from './approach-worktrees.js';
 import type { AttachmentStore } from './attachments.js';
 import type { ModelHost } from './pi/runtime.js';
 import { usableContextLimit, withContextLimit } from './pi/context-window.js';
-import { SESSION_INBOX_MESSAGE, withdrawInboxSteer } from './pi/session-inbox.js';
+import { midTaskId, midTaskPrompt } from './mid-task.js';
+import { SESSION_INBOX_MESSAGE, withdrawInboxSteer, withdrawSteer } from './pi/session-inbox.js';
 import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
@@ -429,6 +430,12 @@ interface LiveSession {
   /** What PI has accepted as steering for this turn. */
   steering: string[];
   inboxSteerId?: string;
+  /** Queue items marked `steering` that PI holds and the agent has not read yet. */
+  steered: Set<string>;
+  /** `#deliverSteers` is handing messages over: one at a time, so they arrive in order. */
+  steerBusy?: boolean;
+  /** An answer held for the output hooks when a mid-task message arrived: it leads the turn's final answer. */
+  carriedReply?: string;
   /** Set while a send-now aborts the turn, so the queue does not drain into it. */
   holdQueue: boolean;
   /** Stop arrived while the turn was still being prepared (`starting`): do not send it. */
@@ -1185,7 +1192,7 @@ export class SessionHost {
       approvals: stored.approvals ?? [],
       subagents: stored.subagents ?? [],
       // A queued message written before the rename carries `from: 'orchestrator'`: read it as the Workspace Master's.
-      queue: (legacy.length ? queue.filter((item) => !isSessionDelivery(item)) : queue).map((item) => withCurrentOrigin(item)),
+      queue: (legacy.length ? queue.filter((item) => !isSessionDelivery(item)) : queue).map((item) => ({ ...withCurrentOrigin(item), steering: undefined })),
       inbox: [...legacy, ...pending.filter((item) => !legacyIds.has(item.id))].map((item) => withCurrentOrigin(item)),
       plan: sanitizePlan(stored.plan),
       artifacts: sanitizeArtifacts(stored.artifacts),
@@ -2647,6 +2654,7 @@ export class SessionHost {
       unsubscribe: () => undefined,
       meta,
       steering: [],
+      steered: new Set(),
       holdQueue: false,
       starting: false,
       canPlan: planAllowed,
@@ -2741,6 +2749,7 @@ export class SessionHost {
       unsubscribe: () => undefined,
       meta,
       steering: [],
+      steered: new Set(),
       holdQueue: false,
       starting: false,
       canPlan: canPlanWith(preset),
@@ -2814,7 +2823,8 @@ export class SessionHost {
    * A message that arrives while the turn is running is queued by default; the
    * user can edit, reorder, remove or steer it (`steerQueued`: it joins the running
    * turn), or on Copilot send it now (which interrupts the turn).
-   * `steer` injects the text into the running turn.
+   * `steer` marks the queued message to join the running turn at its next step (ADR-0053): it stays in the queue
+   * until the agent has read it, so a Stop or a failure in between never loses it.
    */
   async message(
     sessionId: string,
@@ -2855,15 +2865,13 @@ export class SessionHost {
         if (live.copilot) {
           throw fail('The Copilot CLI backend cannot take steering text mid-turn. It can be queued instead.', 409);
         }
-        const prompt = await this.#composePrompt(live, text, attachments, options.quotes, options.note);
-        // A prompt with pictures steers them too: a text-only steer would hand the agent a reference to an image it
-        // never received, so a queued screenshot steered into the turn would be lost.
-        const images = attachments.length ? await this.#imagesOf(attachments) : [];
-        await live.session!.steer(prompt, images.length ? images.map((image) => ({ type: 'image' as const, ...image })) : undefined);
-        this.#appendUser(live, text, attachments, options.from, options.quotes, options.sender);
-        return { queued: false };
       }
-      if (mode === 'queue' || mode === 'steer' || !live.running) return { queued: true, item: this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender, options.clientId) };
+      if (mode === 'queue' || mode === 'steer' || !live.running) {
+        const steering = mode === 'steer' && !live.copilot;
+        const item = this.#enqueue(live, text, attachments, options.from, options.quotes, options.sender, options.clientId, steering);
+        if (steering) void this.#deliverSteers(live);
+        return { queued: true, item };
+      }
       // Send now: stop the running turn, then send this message as the next one.
       await this.abort(sessionId);
     }
@@ -2874,6 +2882,136 @@ export class SessionHost {
 
   async steer(sessionId: string, text: string): Promise<void> {
     await this.message(sessionId, text, [], { mode: 'steer' });
+  }
+
+  /**
+   * Hands the queue's `steering` messages to PI, which gives them to the model after the current step. One that cannot be
+   * handed over now (the turn is starting, checking its answer, or running a hidden plan reminder) stays queued: the
+   * next step tries again, and a turn that ends first sends it as the next prompt.
+   */
+  async #deliverSteers(live: LiveSession): Promise<void> {
+    const session = live.session;
+    if (!session || live.steerBusy) return;
+    const { record, meta } = live;
+    const run = live.runId;
+    const ready = () => live.running && live.runId === run && session.agent.state.isStreaming
+      && !live.stopBy && !live.hookSettling && !live.silentPlanTurn;
+    live.steerBusy = true;
+    let item: QueuedMessage | undefined;
+    try {
+      while (ready()) {
+        item = meta.queue.find((entry) => entry.steering && !live.steered.has(entry.id));
+        if (!item) return;
+        const { id, text, attachments = [], quotes, sender } = item;
+        let sent = text;
+        let notes: string[] = [];
+        // The user's own words pass their prompt hooks here too: joining a turn is no way around them.
+        if (!item.from && this.#hooks && !record.hookRun) {
+          this.#hooks.resetTurn(record.id);
+          const hooked = await this.#fireHooks(record, { trigger: 'user-prompt', prompt: text, text });
+          if (hooked.deny) {
+            if (!meta.queue.includes(item)) continue;
+            meta.queue = meta.queue.filter((entry) => entry.id !== id);
+            this.#appendUser(live, text, attachments, undefined, quotes, sender ?? undefined, item.clientId);
+            const refused: TimelineItem = { kind: 'error', id: timelineItemId('err'), at: nowIso(), text: `Not sent to the agent: ${hooked.deny.reason}` };
+            this.#timeline.append(record.id, refused);
+            this.#hub.publish({ type: 'timeline.item', sessionId: record.id, item: refused });
+            this.#saveMeta(record, meta);
+            this.#publishQueue(live);
+            this.#publishSummary(record);
+            continue;
+          }
+          if (hooked.prompt) sent = hooked.prompt;
+          notes = hooked.context;
+        }
+        let prompt = await this.#composePrompt(live, sent, attachments, quotes, undefined, true);
+        if (sender) prompt = `${senderNote(sender)}\n\n${prompt}`;
+        if (notes.length) prompt = `${hookNoteText(notes, 'Notes from the user\'s agentic hooks:')}\n\n${prompt}`;
+        // A prompt with pictures steers them too: a text-only steer would hand the agent a reference to an image it
+        // never received.
+        const images = attachments.length ? await this.#imagesOf(attachments) : [];
+        // Edited, removed or stopped while it was being prepared: look again.
+        if (!ready() || !meta.queue.includes(item) || !item.steering || item.text !== text) continue;
+        live.steered.add(id);
+        await session.steer(midTaskPrompt(id, prompt, live.canPlan !== false),
+          images.length ? images.map((image) => ({ type: 'image' as const, ...image })) : undefined);
+        if (!live.steered.has(id)) this.#withdrawSteer(live, id);
+      }
+    } catch (error) {
+      // It stays in the queue as an ordinary message, so nothing the user wrote is lost.
+      if (item) {
+        live.steered.delete(item.id);
+        item.steering = undefined;
+        this.#saveMeta(record, meta);
+        this.#publishQueue(live);
+      }
+      this.#hub.publish({ type: 'notice', sessionId: record.id, level: 'warn', text: `The message could not join the running turn, so it waits in the queue: ${messageOf(error)}` });
+    } finally {
+      live.steerBusy = false;
+    }
+  }
+
+  /** The agent has read a mid-task message: it leaves the queue for the thread, and the turn now owes it an answer. */
+  #acceptSteer(live: LiveSession, id: string): void {
+    live.steered.delete(id);
+    const { record, meta } = live;
+    const item = meta.queue.find((entry) => entry.id === id);
+    if (!item) return;
+    meta.queue = meta.queue.filter((entry) => entry.id !== id);
+    // An answer the turn was holding for its finish checks was given before this message: it is not the last one now.
+    const held = live.pendingReply;
+    if (held?.text.trim() && !isQuietReply(held.text)) {
+      if (this.#hasOutputHooks(live)) live.carriedReply = held.text;
+      else this.#publishReply(live, held);
+    }
+    live.pendingReply = undefined;
+    live.lastReply = undefined;
+    live.finalReplyId = undefined;
+    live.lastText = '';
+    live.nextStepsChecked = false;
+    live.nextStepsRetried = false;
+    live.answerPublished = false;
+    live.answerRetried = false;
+    live.quietFinal = false;
+    if (!item.from) {
+      live.notificationReply = false;
+      live.turnFrom = undefined;
+      live.planNudged = false;
+      if (live.turnWork) {
+        live.turnWork.internal = false;
+        live.turnWork.planReplyPending = false;
+      }
+      for (const host of hostsIn(item.text)) live.taint.hosts.add(host);
+      this.#limits.begin(record.id, true);
+      if (record.kind === 'workspace-master') record.requestAt = nowIso();
+    }
+    this.#appendUser(live, item.text, item.attachments ?? [], item.from ?? undefined, item.quotes, item.sender ?? undefined, item.clientId, undefined, true);
+    this.#saveMeta(record, meta);
+    this.#publishQueue(live);
+    this.#publishSummary(record);
+  }
+
+  /** Takes one mid-task message back from PI; false when the agent is already reading it. */
+  #withdrawSteer(live: LiveSession, id: string): boolean {
+    live.steered.delete(id);
+    return !!live.session && withdrawSteer(live.session, (message) => message.role === 'user' && midTaskId(textOfContent(message.content)) === id);
+  }
+
+  /** Before the user changes a queued message: PI must not hold the old one. */
+  #takeBackSteer(live: LiveSession | undefined, id: string): void {
+    if (live?.steered.has(id) && !this.#withdrawSteer(live, id)) {
+      live.steered.add(id);
+      throw fail('The agent is already reading this message, so it can no longer be changed.', 409);
+    }
+  }
+
+  /** The turn is over or stopping: unread messages go back to the queue, as ordinary ones when `release` is set. */
+  #withdrawSteers(live: LiveSession, release: boolean): void {
+    for (const id of [...live.steered]) this.#withdrawSteer(live, id);
+    if (!release || !live.meta.queue.some((item) => item.steering)) return;
+    for (const item of live.meta.queue) item.steering = undefined;
+    this.#saveMeta(live.record, live.meta);
+    this.#publishQueue(live);
   }
 
   /** Record receipt before attempting delivery. No queue event or editable item is created. */
@@ -3322,6 +3460,7 @@ export class SessionHost {
     quotes?: string[],
     sender?: MessageSender,
     clientId?: string,
+    steering = false,
   ): QueuedMessage {
     const item: QueuedMessage = {
       id: shortId('qm'),
@@ -3332,12 +3471,20 @@ export class SessionHost {
       from: from ?? null,
       sender: sender ?? null,
       clientId,
+      steering: steering || undefined,
     };
-    live.meta.queue.push(item);
+    if (steering) this.#queueSteering(live.meta, item);
+    else live.meta.queue.push(item);
     this.#saveMeta(live.record, live.meta);
     this.#publishQueue(live);
     this.#publishSummary(live.record);
     return item;
+  }
+
+  /** Mid-task messages lead the queue, in the order they were sent: a turn that ends first sends them next. */
+  #queueSteering(meta: SessionMeta, item: QueuedMessage): void {
+    const rest = meta.queue.filter((entry) => entry.id !== item.id);
+    meta.queue = [...rest.filter((entry) => entry.steering), item, ...rest.filter((entry) => !entry.steering)];
   }
 
   #metaOf(sessionId: string): { record: SessionRecord; meta: SessionMeta; live?: LiveSession } {
@@ -3353,8 +3500,10 @@ export class SessionHost {
     if (!item) throw fail('that message is not in the queue', 404);
     const value = String(text ?? '').trim();
     if (!value) throw fail('a queued message cannot be empty');
+    this.#takeBackSteer(live, itemId);
     item.text = value;
     this.#saveMeta(record, meta);
+    if (live && item.steering) void this.#deliverSteers(live);
     this.#publishQueueFor(record, meta, live?.steering ?? []);
     this.#publishSummary(record);
     return meta.queue;
@@ -3364,6 +3513,7 @@ export class SessionHost {
     const { record, meta, live } = this.#metaOf(sessionId);
     const next = meta.queue.filter((entry) => entry.id !== itemId);
     if (next.length === meta.queue.length) throw fail('that message is not in the queue', 404);
+    this.#takeBackSteer(live, itemId);
     meta.queue = next;
     this.#saveMeta(record, meta);
     this.#publishQueueFor(record, meta, live?.steering ?? []);
@@ -3388,6 +3538,7 @@ export class SessionHost {
     const { record, meta, live } = this.#metaOf(sessionId);
     const item = meta.queue.find((entry) => entry.id === itemId);
     if (!item) throw fail('that message is not in the queue', 404);
+    this.#takeBackSteer(live, itemId);
     meta.queue = meta.queue.filter((entry) => entry.id !== itemId);
     this.#saveMeta(record, meta);
     this.#publishQueueFor(record, meta, live?.steering ?? []);
@@ -3407,8 +3558,8 @@ export class SessionHost {
   }
 
   /**
-   * Steers one queued message into the running turn: it leaves the queue and joins the turn without stopping it
-   * (PI delivers it after the current tool calls). When no turn is running any more it simply starts the next one.
+   * Steers one queued message into the running turn: it joins the turn without stopping it (PI delivers it after the
+   * current tool calls) and leaves the queue when the agent has read it. When no turn is running any more it simply starts the next one.
    * Copilot sessions cannot steer (ACP has no mid-turn injection): they use `sendQueuedNow`.
    */
   async steerQueued(sessionId: string, itemId: string): Promise<void> {
@@ -3418,7 +3569,15 @@ export class SessionHost {
     if (record.backend === 'copilot') {
       throw fail('The Copilot CLI backend cannot take steering text mid-turn. Use Send now, which interrupts the turn.', 409);
     }
-    if (live?.starting && !live.running) throw fail('The turn is still starting: steer it again in a moment.', 409);
+    if (live?.running || live?.starting) {
+      if (item.steering) return;
+      item.steering = true;
+      this.#queueSteering(meta, item);
+      this.#saveMeta(record, meta);
+      this.#publishQueue(live);
+      void this.#deliverSteers(live);
+      return;
+    }
     meta.queue = meta.queue.filter((entry) => entry.id !== itemId);
     this.#saveMeta(record, meta);
     this.#publishQueueFor(record, meta, live?.steering ?? []);
@@ -4181,6 +4340,7 @@ export class SessionHost {
     live.running = true;
     live.runId = shortId('run');
     live.lastText = '';
+    live.carriedReply = undefined;
     live.thinkingText = '';
     live.pendingReply = undefined;
     live.lastReply = undefined;
@@ -4446,6 +4606,7 @@ export class SessionHost {
   #settleNow(live: LiveSession, aborted: boolean): void {
     if (!live.running) return;
     this.#withdrawInbox(live);
+    this.#withdrawSteers(live, false);
     if (!aborted && live.pendingReply) this.#publishReply(live, live.pendingReply, true);
     live.pendingReply = undefined;
     live.lastReply = undefined;
@@ -4694,6 +4855,7 @@ export class SessionHost {
   #failRun(live: LiveSession, error: unknown): void {
     if (!live.running && !live.settleResolve) return;
     this.#withdrawInbox(live);
+    this.#withdrawSteers(live, true);
     this.#clearTransient(live);
     live.pendingReply = undefined;
     live.lastReply = undefined;
@@ -4754,6 +4916,9 @@ export class SessionHost {
       return;
     }
     live.stopBy = by;
+    // Before the turn stops, or its last step could still pick them up. Apply now goes on with the work, so there they
+    // join the turn it starts.
+    this.#withdrawSteers(live, by === 'user');
     // A native orchestration run of this session stops with it: its participant children are aborted and the run card
     // settles as stopped with whatever it had.
     for (const run of this.#approachRuns.values()) if (run.sessionId === sessionId) run.controller.abort();
@@ -5070,22 +5235,26 @@ export class SessionHost {
     attachments: AttachmentRef[],
     quotes?: string[],
     note?: string,
+    /** The turn already has the skills and the mode; a secret is named again only when the message uses it. */
+    midTask = false,
   ): Promise<string> {
     const parts: string[] = [];
     const record = live.record;
-    const forced = forceSkillPrompt(record.cwd, record.skills, record.scopeId);
-    if (forced) parts.push(forced);
-    // Composed per turn, so a mode picked mid-session applies from the next message.
-    const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
-    // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
-    // the tool.
-    const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
-    const asks = !this.#headless && askCardsAllowed(record.mode) && !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
-    const guidance = modeGuidance(mode, record.modeAnnounced, asks);
-    if (guidance) parts.push(guidance);
-    if (record.modeAnnounced !== mode) {
-      record.modeAnnounced = mode;
-      this.#save();
+    if (!midTask) {
+      const forced = forceSkillPrompt(record.cwd, record.skills, record.scopeId);
+      if (forced) parts.push(forced);
+      // Composed per turn, so a mode picked mid-session applies from the next message.
+      const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
+      // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
+      // the tool.
+      const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
+      const asks = !this.#headless && askCardsAllowed(record.mode) && !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
+      const guidance = modeGuidance(mode, record.modeAnnounced, asks);
+      if (guidance) parts.push(guidance);
+      if (record.modeAnnounced !== mode) {
+        record.modeAnnounced = mode;
+        this.#save();
+      }
     }
     if (quotes?.length) {
       const quoted = quotes
@@ -5100,7 +5269,7 @@ export class SessionHost {
     if (note) parts.push(note);
     // The names are composed per turn, so a secret the user adds mid-session is
     // known to the agent without restarting anything.
-    const secretNames = this.#secrets.names(record.scopeId);
+    const secretNames = this.#secrets.names(record.scopeId).filter((name) => !midTask || text.includes(name));
     if (secretNames.length) parts.push(secretsGuidance(secretNames, !this.#headless && askCardsAllowed(record.mode)));
     parts.push(await withReferenceTable(text, this.refSources(record.scopeId, record.cwd, record.id), numberedAttachments(attachments)));
     const files = await this.#attachmentsText(attachments);
@@ -5249,6 +5418,7 @@ export class SessionHost {
     sender?: MessageSender,
     clientId?: string,
     inboxId?: string,
+    midTask = false,
   ): void {
     const item: TimelineItem = {
       kind: 'user',
@@ -5260,6 +5430,7 @@ export class SessionHost {
       from,
       sender,
       clientId,
+      ...(midTask ? { midTask } : {}),
     };
     this.#timeline.append(live.record.id, item, !!inboxId);
     this.#hub.publish({
@@ -5270,6 +5441,7 @@ export class SessionHost {
       sender: sender ?? null,
       quotes: quotes?.length ? quotes : undefined,
       clientId: clientId ?? null,
+      ...(midTask ? { midTask } : {}),
       // The row's files, so every window draws the prompt's `#n` chips: the page that sent it is not the only one
       // showing the thread (a reload, a second window, a prompt that left the queue on another page).
       attachments: attachments.length ? attachments : undefined,
@@ -5356,6 +5528,7 @@ export class SessionHost {
     const sessionId = record.id;
     switch (event.type) {
       case 'message_start': {
+        if (live.meta.queue.length && !live.starting) void this.#deliverSteers(live);
         if (live.meta.inbox.length && !live.starting) void this.#deliverInbox(record);
         return;
       }
@@ -5384,6 +5557,12 @@ export class SessionHost {
           return;
         }
         const message = event.message as unknown as { role?: string; customType?: string; content?: unknown; usage?: UsageLike; stopReason?: unknown; errorMessage?: unknown; durationMs?: unknown };
+        const steerId = message.role === 'user' ? midTaskId(textOfContent(message.content)) : null;
+        if (steerId && live.steered.has(steerId)) {
+          // As with the inbox: PI persists the message directly after notifying its listeners.
+          queueMicrotask(() => this.#acceptSteer(live, steerId));
+          return;
+        }
         if (message.role === 'custom' && message.customType === 'plan-reminder' && live.turnWork) {
           live.turnWork.planReplyPending = true;
         }
@@ -5392,7 +5571,11 @@ export class SessionHost {
           // Reasoning is how the agent got there, not what it says: it becomes its own quiet item (the chat folds it
           // into the "Worked" group) instead of leading the reply at body size.
           const thinking = thinkingOfContent(message.content);
-          const text = textOfContent(message.content);
+          let text = textOfContent(message.content);
+          if (live.carriedReply && text.trim() && message.stopReason !== 'toolUse' && !providerFailure(message)) {
+            text = isQuietReply(text) ? live.carriedReply : `${live.carriedReply}\n\n${text}`;
+            live.carriedReply = undefined;
+          }
           const quiet = live.turnWork?.planReplyPending && text.trim() === QUIET_REPLY;
           if (quiet) live.quietFinal = true;
           if (live.turnWork) live.turnWork.planReplyPending = false;
@@ -5453,6 +5636,7 @@ export class SessionHost {
         return;
       }
       case 'tool_execution_end': {
+        if (live.meta.queue.length) void this.#deliverSteers(live);
         if (live.meta.inbox.length) void this.#deliverInbox(record);
         live.turn?.toolEnd(!event.isError);
         const result = event.result as { content?: unknown } | undefined;
@@ -5510,7 +5694,8 @@ export class SessionHost {
         return;
       }
       case 'queue_update': {
-        live.steering = [...event.steering];
+        // The user's own mid-task messages are drawn as queue rows until they are read.
+        live.steering = event.steering.filter((text) => !midTaskId(text));
         this.#publishQueue(live);
         return;
       }

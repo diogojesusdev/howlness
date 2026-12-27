@@ -78,7 +78,7 @@ async function chat(id: string): Promise<{
   return harness.api('GET', `/api/sessions/${id}/chat`);
 }
 
-type QueueResult = { queued: boolean; item?: { id: string; text: string; clientId?: string } };
+type QueueResult = { queued: boolean; item?: { id: string; text: string; clientId?: string; steering?: boolean } };
 
 /** The text a prompt carries for one inline reference (the brackets hold a zero-width space). */
 const token = (kind: string, id: string): string => `⟦​${kind}:${id}​⟧`;
@@ -890,17 +890,17 @@ describe('engine and chat flows (mock provider)', () => {
     expect(queued.queued).toBe(true);
 
     await harness.api('POST', `/api/sessions/${session.id}/queue/${queued.item!.id}/steer`, {});
-    // It left the queue and is in the transcript at once, and the turn was not cancelled.
-    const shown = await waitForItem(harness, session.id, (item) => item.kind === 'user' && Boolean(item.text?.includes('steered while working')));
-    expect(shown.text).toContain('steered while working');
+    // The agent has not read it yet: it still waits in the queue, marked, and the turn was not cancelled.
     let data = await chat(session.id) as Awaited<ReturnType<typeof chat>> & { steering?: string[] };
-    expect(data.queue).toHaveLength(0);
+    expect(data.queue).toMatchObject([{ id: queued.item!.id, steering: true }]);
     expect(data.items.some((item) => item.kind === 'cancelled')).toBe(false);
     expect(data.questions.find((item) => item.id === question.id)?.answeredAt).toBeFalsy();
 
-    expect(shown.attachments?.map((item) => item.number)).toEqual([shot.number]);
-    // The turn goes on, and the model reads the steered text inside it.
+    // The turn goes on, and the model reads the steered text inside it: only now is it a row of the thread.
     await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'Carry on' });
+    const shown = await waitForItem(harness, session.id, (item) => item.kind === 'user' && Boolean(item.text?.includes('steered while working')));
+    expect(shown.attachments?.map((item) => item.number)).toEqual([shot.number]);
+    expect((await chat(session.id)).queue).toHaveLength(0);
     await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && Boolean(item.text?.includes('steered while working')));
     // PI hands a steer to the model at its next boundary, and the picture goes with it: an image block reaches the
     // agent, not just the number in the text (the queued prompt would lose its screenshot otherwise).
@@ -915,6 +915,46 @@ describe('engine and chat flows (mock provider)', () => {
       body: '{}',
     });
     expect(again.status).toBe(404);
+  }, 60_000);
+
+  it('gives an unread steered message back to the queue on Stop, and never slips it into the next turn', async () => {
+    const session = await createSession('[ask] Hold on until I stop you');
+    await waitForQuestion(session.id);
+    const send = (text: string, mode?: string) => harness.api<QueueResult>('POST', `/api/sessions/${session.id}/message`, { text, mode });
+    const later = await send('for after the turn');
+    const first = await send('unread steer', 'steer');
+    const second = await send('steer taken back', 'steer');
+    expect(first).toMatchObject({ queued: true, item: { steering: true } });
+    // Steered messages lead the ones that wait for the end of the turn, in the order they were sent.
+    const queue = async () => (await chat(session.id)).queue as Array<{ id: string; text: string; steering?: boolean }>;
+    expect((await queue()).map((item) => item.id)).toEqual([first.item!.id, second.item!.id, later.item!.id]);
+    await harness.api('DELETE', `/api/sessions/${session.id}/queue/${second.item!.id}`);
+
+    await harness.api('POST', `/api/sessions/${session.id}/abort`, {});
+    const left = await queue();
+    expect(left.map((item) => item.text)).toEqual(['unread steer', 'for after the turn']);
+    expect(left.some((item) => item.steering)).toBe(false);
+    await harness.api('DELETE', `/api/sessions/${session.id}/queue/${first.item!.id}`);
+    await harness.api('DELETE', `/api/sessions/${session.id}/queue/${later.item!.id}`);
+
+    await send('a fresh request');
+    await waitForItem(harness, session.id, (item) => item.kind === 'assistant' && Boolean(item.text?.includes('a fresh request')));
+    const texts = (await chat(session.id)).items.filter((item) => item.kind === 'user').map((item) => item.text);
+    expect(texts.some((text) => /unread steer|steer taken back/.test(text ?? ''))).toBe(false);
+  }, 60_000);
+
+  it('can rewind to a message that was steered into a turn', async () => {
+    const session = await createSession('[ask] Hold on while I add something');
+    const question = await waitForQuestion(session.id);
+    await harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'added on the way', mode: 'steer' });
+    await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'Go' });
+    const row = await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.text === 'added on the way');
+    await harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; state: string }> }>('GET', '/api/state');
+      return state.sessions.find((item) => item.id === session.id && item.state === 'idle') ?? null;
+    });
+    await harness.api('POST', `/api/sessions/${session.id}/rewind`, { itemId: row.id });
+    expect((await chat(session.id)).items.some((item) => item.id === row.id)).toBe(false);
   }, 60_000);
 
   it('keeps a queued message’s files and sends them with it when the queue drains', async () => {

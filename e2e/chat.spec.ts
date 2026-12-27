@@ -684,8 +684,7 @@ test('queues a prompt with a picture and sends it when the turn ends', async ({ 
   const editor = page.locator('.ws-composer [data-prompt-editor]');
   const queue = page.locator('.hl-queue');
   const composer = page.locator('.ws-composer');
-  const send = composer.getByRole('button', { name: /^(Queue|Send)$/ });
-  await expect(send).toHaveText('Queue', { timeout: 30_000 });
+  await expect(composer.getByRole('button', { name: 'Stop', exact: true })).toBeVisible({ timeout: 30_000 });
 
   // Above Stop/Queue, at the top of the right-hand column, the context meter is still in the meta row above the
   // action buttons.
@@ -697,7 +696,8 @@ test('queues a prompt with a picture and sends it when the turn ends', async ({ 
   const composerChip = page.locator('.ws-composer .hl-chips .att-num');
   await expect(composerChip).toHaveText('#1');
 
-  await send.click();
+  // Enter would send it into the running turn; Ctrl+Enter keeps it for after.
+  await editor.press('Control+Enter');
   // The queued row carries the file: the same chip the composer showed, under the words of the waiting prompt.
   const row = queue.locator('.hl-queue-item').first();
   await expect(row).toContainText('look at');
@@ -712,6 +712,27 @@ test('queues a prompt with a picture and sends it when the turn ends', async ({ 
   await expect(bubble.locator('.hl-chips .att-num')).toHaveText('#1');
   await expect(bubble.locator('.hl-chips img')).toHaveCount(1);
   await expect(queue).toHaveCount(0, { timeout: 45_000 });
+});
+
+test('Enter sends a message into the running turn, listed as unread until the agent reads it', async ({ page }) => {
+  await openScope(page);
+  await startSession(page, '[slow] keep this turn going');
+  const editor = page.locator('.ws-composer [data-prompt-editor]');
+  await expect(page.locator('.ws-composer').getByRole('button', { name: 'Stop', exact: true })).toBeVisible({ timeout: 30_000 });
+  await editor.click();
+  await page.keyboard.type('also check the footer');
+  await editor.press('Enter');
+
+  const queue = page.locator('.hl-queue');
+  const bubble = page.locator('.ws-bubble', { hasText: 'also check the footer' });
+  await expect(queue.locator('.hl-queue-title')).toContainText('Waiting for the agent to read');
+  await expect(queue.getByRole('button', { name: 'Steer' })).toHaveCount(0);
+  await expect(bubble).toHaveCount(0);
+  // The agent reads it at its next step: it leaves the panel for the thread, and the turn was never stopped.
+  await expect(bubble).toHaveCount(1, { timeout: 45_000 });
+  await expect(queue).toHaveCount(0);
+  await expect(page.locator('.ws-bubble', { hasText: '[slow]' })).toHaveCount(1);
+  await expect(page.getByText(/Cancelled|You stopped/)).toHaveCount(0);
 });
 
 // The plan opens expanded and the reader's open or folded choice follows them to the next session (bf2c8902).

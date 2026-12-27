@@ -2781,7 +2781,7 @@ export interface ApproachRunResult {
 }
 
 export type TimelineItem =
-  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; }
+  | { kind: 'user'; id: string; at: string; text: string; attachments?: AttachmentRef[]; quotes?: string[]; from?: MessageOrigin; sender?: MessageSender; /** The page's id for this prompt, echoed so its optimistic row is replaced rather than copied. */ clientId?: string; /** It joined a running turn: the agent's first reply after it answers it, even when more work follows. */ midTask?: boolean; }
   | {
       kind: 'assistant';
       id: string;
@@ -2928,6 +2928,8 @@ export interface QueuedMessage {
   from?: MessageOrigin | null;
   /** The session that sent it, when another session did. */
   sender?: MessageSender | null;
+  /** It joins the running turn at the agent's next step; it stays listed until the agent has read it. */
+  steering?: boolean;
 }
 
 export type GoalStatus = 'active' | 'done' | 'blocked';
@@ -3080,7 +3082,7 @@ export type EngineEvent =
   | { type: 'subagent.end'; sessionId: string; seq: number; at: string; childId: string; ok: boolean; outcome?: SubagentOutcome | null; reason?: string; text?: string; }
   | { type: 'notice'; sessionId: string; seq: number; at: string; level: 'info' | 'warn' | 'error'; text: string; }
   /** The prompt's files travel with the row, so a window that did not send it still draws its `#n` chips. */
-  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; attachments?: AttachmentRef[]; }
+  | { type: 'message.user'; sessionId: string; seq: number; at: string; text: string; from?: string | null; sender?: MessageSender | null; quotes?: string[]; clientId?: string | null; attachments?: AttachmentRef[]; midTask?: boolean; }
   | { type: 'message.cancelled'; sessionId: string; seq: number; at: string; runId: string; text: string; }
   /**
    * The buttons under the reply. `itemId` is the timeline item's id, so a call later in the same turn replaces that

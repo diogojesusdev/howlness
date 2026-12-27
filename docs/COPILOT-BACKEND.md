@@ -78,7 +78,7 @@ SessionHost (unchanged app-owned layer: timeline, meta, questions, approvals, qu
 | Questions (choice and multi-choice cards) | ✅ CLI ≥ 1.0.115 | `elicitation/create` form → our question card; array-of-enum fields allow multiple selections, returned as schema values. A typed answer outside the choices is sent as typed, since Copilot treats choices as suggestions. On 1.0.92 the model asks in prose and the next message continues. Capability is advertised, so newer CLIs work with no code change |
 | Stop | ✅ | `session/cancel`, cancelled message, edit-and-resend |
 | Queued messages, send-now | ✅ | app-owned queue; send-now cancels the turn and starts the next |
-| Steering | ❌ | ACP has no mid-turn injection (a second prompt replaces the turn). The UI never called steer anyway; the endpoint returns 409 for Copilot sessions |
+| Steering | ❌ | ACP has no mid-turn injection (a second prompt replaces the turn). Enter queues on Copilot sessions, where other sessions steer (ADR-0053); the steer endpoints return 409 |
 | Models, reasoning effort | ✅ | Copilot model ids + `reasoning_effort`; per-model availability read from `configOptions` |
 | Context size | ✅ on eligible models / CLI versions | The composer uses the advertised `contextTier` select control through `session/set_config_option`. Per-session Default/Long survives load, does not change global defaults, and refreshes when the CLI changes its config. A shrink requiring compaction or a managed-policy restriction is reported as an error; the previous selection stays visible |
 | Presets | partial | model/effort defaults + `systemPromptAppend` injected into the first prompt; PI tool allowlists are not translatable to Copilot tools |

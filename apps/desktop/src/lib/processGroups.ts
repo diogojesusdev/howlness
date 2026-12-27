@@ -89,7 +89,23 @@ function repeatedReplies(answer: readonly TimelineItem[]): { hidden: Set<string>
   return { hidden, latest };
 }
 
-export function splitTurn(items: readonly TimelineItem[], running = false): { process: TimelineItem[]; answer: TimelineItem[]; lifted: ReadonlySet<string>; repeated: ReadonlySet<string>; latest: ReadonlyMap<string, string> } {
+/**
+ * The agent's first text after a message that joined its running turn (ADR-0053). It answers that message, so it stays
+ * open even when the work goes on after it: folded with the steps, a quick question would look unanswered.
+ */
+function midTaskReply(items: readonly TimelineItem[]): string | null {
+  const [prompt] = items;
+  if (prompt?.kind !== 'user' || !prompt.midTask) return null;
+  return items.find((item) => item.kind === 'assistant' && item.text.trim())?.id ?? null;
+}
+
+export function splitTurn(items: readonly TimelineItem[], running = false): ReturnType<typeof splitWork> {
+  const split = splitWork(items, running);
+  const reply = midTaskReply(items);
+  return reply && split.process.some((item) => item.id === reply) ? { ...split, lifted: new Set([...split.lifted, reply]) } : split;
+}
+
+function splitWork(items: readonly TimelineItem[], running: boolean): { process: TimelineItem[]; answer: TimelineItem[]; lifted: ReadonlySet<string>; repeated: ReadonlySet<string>; latest: ReadonlyMap<string, string> } {
   let lastTool = -1;
   let wrappedUp = false;
   items.forEach((item, index) => {
@@ -192,7 +208,8 @@ export function focusView(items: readonly TimelineItem[], running = false): { it
     for (const id of split.repeated) repeated.add(id);
     for (const [id, text] of latest) latestText.set(id, text);
     const answers = [...turnItems.filter((item) => lifted.has(item.id)), ...answer.filter((item) => item.kind === 'assistant' && !split.repeated.has(item.id))];
-    const kept = answers.length ? answers : turnItems.filter((item) => item.kind === 'assistant').slice(-1);
+    const lastText = turnItems.filter((item) => item.kind === 'assistant').slice(-1);
+    const kept = answer.length ? answers : [...answers, ...lastText];
     for (const item of kept) keep.add(item.id);
     for (const item of turnItems) if (item.kind === 'assistant' && !keep.has(item.id) && !split.repeated.has(item.id)) dropped.add(item.id);
   });
@@ -254,6 +271,7 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
     const { process, answer, lifted, repeated, latest } = splitTurn(turnItems, live);
     // The answer is a suffix of the turn, so an index says which rows are the answer: no Set of its ids per turn.
     const answerStart = turnItems.length - answer.length;
+    const reply = midTaskReply(turnItems);
     let answerShown = false;
     const hasWork = process.some((item) => isProcess(item) && !lifted.has(item.id));
 
@@ -305,8 +323,10 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
       flush(item);
       if (inAnswer && item.kind === 'assistant') {
         const text = latest.get(item.id);
-        entries.push({ kind: 'item', item: text === undefined ? item : { ...item, text }, answer: { label: !answerShown && hasWork } });
-        answerShown = true;
+        // A reply given on the way is not the turn's answer: the label waits for that one.
+        const onTheWay = item.id === reply && index < answerStart;
+        entries.push({ kind: 'item', item: text === undefined ? item : { ...item, text }, answer: { label: !answerShown && hasWork && !onTheWay } });
+        if (!onTheWay) answerShown = true;
       } else entries.push({ kind: 'item', item });
     });
     flush();

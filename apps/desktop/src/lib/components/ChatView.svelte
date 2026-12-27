@@ -714,7 +714,7 @@ async function decide(approvalId: string, decision: 'allow_once' | 'allow_sessio
   await store.decide(approvalId, decision);
 }
 
-async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: string[] = []) {
+async function send(text: string, attachments: Parameters<typeof store.sendMessage>[1], quotes: string[] = [], mode: 'queue' | 'steer' = 'queue') {
   if (draft) {
     try {
       await store.createSession({ prompt: text, title: plainPrompt(text).slice(0, 80), attachments, quotes });
@@ -725,7 +725,7 @@ async function send(text: string, attachments: Parameters<typeof store.sendMessa
     return;
   }
   try {
-    await store.sendMessage(text, attachments, quotes);
+    await store.sendMessage(text, attachments, quotes, mode);
   } catch (error) {
     store.toast('error', error instanceof Error ? error.message : String(error));
     throw error;
@@ -1244,9 +1244,13 @@ let subagentsOpen = $state(false);
  * What the queue says it waits for: a turn blocked inside a `task` call delivers its queued prompts only when that
  * sub-agent finishes, so the row names it instead of promising "when the turn ends" with no reason.
  */
+/** Every waiting message joins the running turn, so nothing in the panel waits for its end. */
+const allSteering = $derived(store.queueItems.length > 0 && store.queueItems.every((item) => item.steering));
 const queueHint = $derived(subagentsLive.length > 0 && running
   ? `waits for ${subagentsLive.length === 1 ? subagentsLive[0]!.name : `${subagentsLive.length} sub-agents`} to finish`
-  : 'runs in order when the turn ends');
+  : allSteering ? 'read after the current step' : 'runs in order when the turn ends');
+const queueNote = $derived(allSteering ? queueHint : `${queueHint} · ${canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}`);
+const queueTitle = $derived(allSteering ? 'Waiting for the agent to read' : `${store.queueItems.length} queued`);
 /** The sub-agent card a jump just landed on, so it flashes once instead of leaving the reader hunting for it. */
 let subagentFlash = $state<string | null>(null);
 let subagentFlashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2098,12 +2102,12 @@ const kindLabel = $derived(session && !lead && !stage
             title={queueOpen ? 'Show only the message that runs next' : `Show all ${store.queueItems.length} queued messages`}
             onclick={() => (queueOpen = !queueOpen)}>
             <Icon name={queueOpen ? 'chevron-down' : 'chevron-right'} size={12} />
-            <span class="hl-queue-title"><Icon name="list-checks" size={12} /> {store.queueItems.length} queued</span>
+            <span class="hl-queue-title"><Icon name="list-checks" size={12} /> {queueTitle}</span>
             {#if !queueOpen && store.queueItems.length > 1}
               <span class="hl-queue-more">· {store.queueItems.length - 1} more</span>
             {/if}
           </button>
-          <span class="hl-queue-hint ws-faint" title={`${queueHint} · ${canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}`}>{queueHint} · {canSteer ? 'steer joins the running turn' : 'send now interrupts the turn'}</span>
+          <span class="hl-queue-hint ws-faint" title={queueNote}>{queueNote}</span>
         </div>
         <div class="hl-queue-list" id="hl-queue-list" role="list" aria-label="Queued messages" bind:this={queueList}
           class:scrolling={queueOpen && queueRowHeight > 0 && store.queueItems.length > QUEUE_ROWS}
@@ -2142,7 +2146,9 @@ const kindLabel = $derived(session && !lead && !stage
                 {/if}
               </span>
               <span class="hl-queue-actions">
-                {#if canSteer}
+                {#if item.steering}
+                  {#if !allSteering}<span class="hl-queue-hint ws-faint">Read after the current step</span>{/if}
+                {:else if canSteer}
                   <Button size="sm" class="hl-queue-send" title="Steer: add this message to the running turn without stopping it" onclick={() => void steerQueued(item)}>
                     {#if queueBusy === item.id}<Spinner size={10} />{:else}<Icon name="steer" size={12} />{/if} Steer
                   </Button>
@@ -2195,7 +2201,7 @@ const kindLabel = $derived(session && !lead && !stage
       {/if}
       {#if draft}<StageDraftMarker />{/if}
       {#key draft ? `new:${store.scopeId}` : `session:${store.sessionId}`}
-        <Composer bind:this={composerBox} busy={running && !draft} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
+        <Composer bind:this={composerBox} busy={running && !draft} {canSteer} draft={messageDraft(draft ? null : store.sessionId, store.scopeId)}
           scopeId={store.scopeId} sessionId={draft ? null : store.sessionId}
           placeholder={draft ? 'Describe the task to start the session… type / to reference files, branches and more' : 'Message the agent… type / to reference files, branches, attachments and more'}
           controls={composerControls} meta={metricsBar}
@@ -2406,7 +2412,7 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-queue-toggle:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
   .hl-queue-more { color: var(--faint); text-transform: none; letter-spacing: 0; }
   /* The hint gives way before the count does: cut it, never wrap the head into a second line in a narrow window. */
-  .hl-queue-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-queue-hint { font: var(--type-micro) var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hl-queue-title { display: inline-flex; align-items: center; gap: 5px; color: var(--primary); }
   .hl-queue-item { position: relative; display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 5px 9px; border-top: 1px solid color-mix(in srgb, var(--neutral) 8%, transparent); }
   .hl-queue-item:first-of-type { border-top: 0; }

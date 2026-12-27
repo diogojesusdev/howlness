@@ -167,7 +167,7 @@ test('a narrow chat can return to its Change Master without covering the convers
   await prompt.press('Enter');
   const liveStrip = page.locator('.hl-strip');
   await expect(liveStrip.getByText(/…$/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
   await expect(liveStrip).toHaveCount(0);
 

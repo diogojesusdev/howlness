@@ -9,6 +9,7 @@ import type { RefScope } from '../refInfo.svelte';
 import type { InputDraft } from '../drafts.svelte';
 import type { Snippet } from 'svelte';
 import { quoteLabel } from '../fileQuote';
+import { keyHint } from '../platform';
 import { openQuote } from '../openQuote';
 import { findSecret } from '../secretDetect';
 import { chatStore } from '../store.svelte';
@@ -23,6 +24,7 @@ import Spinner from './Spinner.svelte';
 let {
   placeholder = 'Message the agent… type / to reference files, branches, attachments and more',
   busy = false,
+  canSteer = false,
   draft,
   /** The repo or folder the prompt is for, and the session when it exists: references are looked up there. */
   scopeId = null,
@@ -36,12 +38,14 @@ let {
 }: {
   placeholder?: string;
   busy?: boolean;
+  /** A message sent while busy joins the running turn (Enter); Ctrl+Enter keeps it for after. False: it always waits. */
+  canSteer?: boolean;
   draft: InputDraft;
   scopeId?: string | null;
   sessionId?: string | null;
   controls?: Snippet;
   meta?: Snippet;
-  onSend: (text: string, attachments: AttachmentRef[], quotes: string[]) => Promise<void> | void;
+  onSend: (text: string, attachments: AttachmentRef[], quotes: string[], mode?: 'queue' | 'steer') => Promise<void> | void;
   onStop?: () => Promise<void> | void;
 } = $props();
 
@@ -122,19 +126,19 @@ async function upload(list: FileList | File[] | null, point?: { x: number; y: nu
   }
 }
 
-async function submit() {
+async function submit(later = false) {
   const current = draft;
   const value = current.text.trim();
   const sent = { text: current.text, attachments: [...current.attachments], quotes: [...current.quotes] };
   if (!value && sent.attachments.length === 0) return;
   if (sending || leak || current.uploading) return;
   sending = true;
-  // The prompt is on screen with the send, not when the engine answers: it goes into the thread, or into the queue
-  // while a turn runs (see `store.sendMessage`), so the box empties now. While the agent works the queue panel above
-  // offers send-now (interrupt), edit, reorder and remove.
+  // The prompt is on screen with the send, not when the engine answers: it goes into the thread, or into the panel above
+  // while a turn runs (see `store.sendMessage`), so the box empties now. There it can be edited, reordered or removed
+  // until the agent reads it.
   current.clear();
   try {
-    await onSend(value, sent.attachments, sent.quotes);
+    await onSend(value, sent.attachments, sent.quotes, canSteer && !later ? 'steer' : 'queue');
   } catch {
     // The sender displays the failure; give the prompt back whole, unless the reader already typed the next one.
     if (!current.text.trim() && current.attachments.length === 0) {
@@ -206,7 +210,7 @@ function stored(name: string) {
        pickers with the attach/key tools and Stop/Queue ending the same line. -->
   <div class="hl-composer-row">
     <div class="hl-composer-editor">
-      <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={busy ? 'Message the agent — it will be queued… type / to reference something' : placeholder} label="Message" onsubmit={() => void submit()} />
+      <PromptEditor bind:this={editor} bind:el={area} bind:value={draft.text} scope={refScope} {history} placeholder={!busy ? placeholder : canSteer ? keyHint('Message the agent while it works… Ctrl+Enter sends it after this turn') : 'Message the agent — it will be queued… type / to reference something'} label="Message" onsubmit={(later) => void submit(later)} />
     </div>
 
     {#if meta}<div class="hl-composer-meta">{@render meta()}</div>{/if}
@@ -225,9 +229,9 @@ function stored(name: string) {
             {stopping ? 'Stopping…' : 'Stop'}
           </Button>
         {/if}
-        <Button variant="primary" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={busy ? 'Queue this message; send it now from the queue to interrupt' : 'Send (Enter)'} onclick={submit}>
+        <Button variant="primary" class={`hl-composer-main ${sending ? 'is-busy' : ''}`} disabled={sending || (!draft.text.trim() && draft.attachments.length === 0) || draft.uploading || !!leak} title={!busy ? 'Send (Enter)' : canSteer ? keyHint('Send without stopping the agent (Enter). To send it after this turn instead: Ctrl+Enter') : 'Queue this message; send it now from the queue to interrupt'} onclick={() => void submit()}>
           {#if sending}<Spinner size={11} />{:else}<Icon name="send" size={12} />{/if}
-          {sending ? 'Sending…' : busy ? 'Queue' : 'Send'}
+          {sending ? 'Sending…' : busy && !canSteer ? 'Queue' : 'Send'}
         </Button>
       </div>
     </div>

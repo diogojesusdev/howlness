@@ -1121,6 +1121,7 @@ export class Store {
             from: isOrigin(event.from) ? event.from : undefined,
             sender: event.sender ?? undefined,
             clientId: event.clientId ?? undefined,
+            ...(event.midTask ? { midTask: true } : {}),
           };
           if (drawn >= 0) {
             this.#pending.delete(event.clientId!);
@@ -2041,7 +2042,11 @@ export class Store {
     }
   }
 
-  async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: string[] = []): Promise<void> {
+  /**
+   * `mode` is what happens while a turn runs: `queue` waits for it to end, `steer` joins it at the agent's next step
+   * (ADR-0053). Either way the prompt is a queue row until it is sent or read.
+   */
+  async sendMessage(text: string, attachments: AttachmentRef[] = [], quotes: string[] = [], mode: 'queue' | 'steer' = 'queue'): Promise<void> {
     const id = this.sessionId;
     if (!id) throw new Error('No session selected.');
     const session = this.session(id);
@@ -2055,14 +2060,19 @@ export class Store {
     const at = new Date().toISOString();
     this.#pending.set(clientId, queued ? 'queue' : 'history');
     if (queued) {
-      this.queueItems = [...this.queueItems, {
+      const row: QueuedMessage = {
         id: rowId,
         clientId,
         text,
         createdAt: at,
         attachments: attachments.length ? attachments : undefined,
         quotes: quotes.length ? quotes : undefined,
-      }];
+        steering: mode === 'steer' || undefined,
+      };
+      // Where the engine puts it: messages joining the turn lead the ones waiting for its end.
+      this.queueItems = row.steering
+        ? [...this.queueItems.filter((item) => item.steering), row, ...this.queueItems.filter((item) => !item.steering)]
+        : [...this.queueItems, row];
     } else {
       this.appendItem({
         kind: 'user',
@@ -2078,7 +2088,7 @@ export class Store {
     this.followRequest += 1;
     try {
       const sent = await this.expandQuotes(quotes);
-      const result = await this.api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId });
+      const result = await this.api.post<{ queued?: boolean }>(`/api/sessions/${id}/message`, { text, attachments, quotes: sent, clientId, ...(mode === 'steer' ? { mode } : {}) });
       if (!result?.queued) session.state = 'running';
     } catch (error) {
       // Nothing was sent: take the row back, and the composer gives the reader exactly their prompt again.
@@ -2141,7 +2151,7 @@ export class Store {
     return result;
   }
 
-  /** Steers one queued message: it leaves the queue and joins the running turn without stopping it. */
+  /** Steers one queued message: it joins the running turn without stopping it, and leaves the queue once it was read. */
   async steerQueued(itemId: string): Promise<void> {
     const id = this.sessionId;
     if (!id) return;

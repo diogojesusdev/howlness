@@ -36,7 +36,8 @@ let {
   label?: string;
   /** Prompts sent before, oldest first: ArrowUp on the first line and ArrowDown on the last step through them. */
   history?: readonly string[];
-  onsubmit?: () => void;
+  /** Enter; `later` when Ctrl (or Cmd) was held: send it after the running turn instead of into it. */
+  onsubmit?: (later: boolean) => void;
 } = $props();
 
 let root = $state<HTMLDivElement | undefined>();
@@ -495,7 +496,7 @@ function keydown(event: KeyboardEvent) {
       const range = selectionOffsets() ?? { start: lastValue.length, end: lastValue.length };
       replaceRange(range.start, range.end, '\n', undefined, false);
     } else {
-      onsubmit?.();
+      onsubmit?.(mod);
     }
   }
 }
