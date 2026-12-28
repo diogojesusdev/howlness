@@ -233,15 +233,38 @@ export function describeTool(toolName: string, input: Record<string, unknown>): 
 }
 
 /**
+ * Entries of the shipped "Always denied" list the `auto` mode can judge: a git command that throws work away is right when
+ * the user asked for exactly that. The rest of the list, and anything the user added, is refused in every mode.
+ */
+const JUDGED_IN_AUTO: ReadonlySet<string> = new Set(['git push --force', 'git push -f', 'git reset --hard', 'git clean -fdx']);
+
+/**
+ * Whether `classify` (with `canJudge`) asks about this call where another mode would refuse it: a protected path, or a
+ * shipped deny entry above. Nothing but the classifier or the user may let it run, so a "session" or "always" allowance
+ * and a hook's pre-approval do not count.
+ */
+export function heldForJudgement(toolName: string, input: Record<string, unknown>, policy: ApprovalPolicy): boolean {
+  if (policy.mode !== 'auto') return false;
+  const command = typeof input.command === 'string' ? input.command : '';
+  const filePath = PATH_TOOLS.has(toolName) && typeof input.path === 'string' ? input.path : '';
+  const denied = policy.denyPatterns.filter((entry) => (command && commandMatchesPattern(command, entry)) || (filePath && matchesPattern(filePath, entry)));
+  if (denied.some((entry) => !JUDGED_IN_AUTO.has(entry.trim().toLowerCase()))) return false;
+  return denied.length > 0 || (!!filePath && isSensitivePath(filePath));
+}
+
+/**
  * Policy decision before any UI is involved. `ask` means the caller surfaces an
- * approval card and waits for the user.
+ * approval card and waits for the user. `canJudge`: this session has a classifier or a person to answer an `ask`; without
+ * one an unattended run would let it through, so what `auto` would have judged stays refused.
  */
 export function classify(
   toolName: string,
   input: Record<string, unknown>,
   policy: ApprovalPolicy,
   sessionAllowed: Set<string>,
+  canJudge = false,
 ): PermissionDecision {
+  if (canJudge && heldForJudgement(toolName, input, policy)) return 'ask';
   // Deny patterns and secret paths come first: a tool the user allowed for the session or for good
   // ("allow bash") must not also allow the commands and files the user said are never allowed.
   const command = typeof input.command === 'string' ? input.command : '';
@@ -315,6 +338,9 @@ export function policyFix(reason: string): string {
 
 export function isSensitivePath(value: string): boolean {
   const text = value.replace(/\\/g, '/').toLowerCase();
+  // A template holds no secret, and source code about credentials (`src/credentials.ts`) is only named after them.
+  if (/\/\.env[\w.-]*\.(?:example|sample|template|dist)$/.test(text)) return false;
+  if (/\/credentials(?:\.(?:json|ya?ml|toml|ini|xml|csv|db|enc|txt|bak))?(?:$|\/)/.test(text) && !/\/credentials\/.*\.(?:[cm]?[jt]sx?|svelte|vue|py|go|rs|java|kt|cs|rb|php|md|css|html)$/.test(text)) return true;
   return [
     '/.ssh/',
     '/.gnupg/',
@@ -323,7 +349,6 @@ export function isSensitivePath(value: string): boolean {
     '/id_ed25519',
     '/.env',
     '/secrets.json',
-    '/credentials',
     '/.git/config',
   ].some((needle) => text.includes(needle)) || text.startsWith('~/.ssh');
 }

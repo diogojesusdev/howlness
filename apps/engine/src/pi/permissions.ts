@@ -4,6 +4,7 @@ import {
   denialReason,
   describeTool,
   gatedToolName,
+  heldForJudgement,
   notesWriteDenial,
   type ApprovalAnswer,
   type PermissionDecision,
@@ -70,7 +71,7 @@ export function permissionExtension(options: {
       if (hooked.args) Object.assign(input, hooked.args);
       const policyDecision = options.classify(toolName, input);
       // A hook may pre-approve a call the policy would ask about, never one the policy denies.
-      const classified = policyDecision === 'ask' && hooked.allow && !hooked.ask ? 'allow' : hooked.ask && policyDecision === 'allow' ? 'ask' : policyDecision;
+      const classified = policyDecision === 'ask' && hooked.allow && !hooked.ask && !heldForJudgement(toolName, input, policy) ? 'allow' : hooked.ask && policyDecision === 'allow' ? 'ask' : policyDecision;
       // Say what denied it: a deny pattern the user cannot see in the message is a deny list they cannot debug.
       if (classified === 'deny') return { block: true, reason: `The user's policy blocks this tool (${toolName}): ${denialReason(toolName, input, policy)}.` };
       // A tainted session asks even where the policy would allow — except in "allow all", which is the user's own

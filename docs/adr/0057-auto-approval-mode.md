@@ -1,6 +1,6 @@
 # ADR-0057: A fourth approval mode, Auto, lets a model decide risky tool calls, and is the default
 
-- **Status:** Accepted
+- **Status:** Accepted (what the classifier sees, what skips it, how a block is reached and how the deny list applies in Auto superseded by ADR-0069)
 - **Date:** 2026-12-28
 - **Sources:** user request and design questions in the session that built it (2026-12-28); Claude Code's "auto"
   permission mode as the model; `apps/engine/src/auto-approve.ts`, `policy.ts`, `pi/permissions.ts`, `sessions.ts`

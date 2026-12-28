@@ -347,17 +347,18 @@ describe('queueing, steering and turn control (mock provider)', () => {
     const bashResult = (id: string, marker: string) => waitForItem(harness, id, (item) => item.kind === 'tool' && item.name === 'bash'
       && JSON.stringify(item.args ?? {}).includes(marker) && item.resultText !== undefined);
 
-    const allowed = await createSession('[call bash {"command":"echo auto-allowed"}] Done.', { approvals: 'auto' });
+    const allowed = await createSession('[call bash {"command":"printf auto-allowed"}] Done.', { approvals: 'auto' });
     const ran = await bashResult(allowed.id, 'auto-allowed');
     expect(ran.kind === 'tool' && ran.resultText).toContain('auto-allowed');
     expect(await pending(allowed.id)).toHaveLength(0);
 
-    const blocked = await createSession('[call bash {"command":"echo [auto-block]"}] Done.', { approvals: 'auto' });
+    // `printf` rather than `echo`: a command that plainly only reads runs without the classifier (ADR-0069).
+    const blocked = await createSession('[call bash {"command":"printf [auto-block]"}] Done.', { approvals: 'auto' });
     const refused = await bashResult(blocked.id, 'auto-block');
     expect(refused.kind === 'tool' && refused.resultText).toContain('Auto approval blocked this call');
     expect(await pending(blocked.id)).toHaveLength(0);
 
-    const unsure = await createSession('[call bash {"command":"echo [auto-fail]"}] Done.', { approvals: 'auto' });
+    const unsure = await createSession('[call bash {"command":"printf [auto-fail]"}] Done.', { approvals: 'auto' });
     const card = await harness.waitFor(async () => (await pending(unsure.id))[0] ?? null);
     expect(card.toolName).toBe('bash');
     expect(card.reason).toContain('no clear answer');

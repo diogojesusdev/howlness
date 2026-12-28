@@ -43,6 +43,7 @@ async function rig(work: (call: (command: string) => Promise<string>, prompt: st
   const { EventHub } = await import('../src/ws.js');
   const scope: Scope = { id: `scope_refusal_${Math.random().toString(36).slice(2, 8)}`, kind: 'folder', label: 'refusal', path: dataDir, addedAt: '2026-12-01T00:00:00Z' };
   const agentPrompts: string[] = [];
+  const checks: string[] = [];
   const model = { provider: 'copilot', id: 'fake-model', name: 'Fake', contextWindow: 1000, maxTokens: null, reasoning: false, thinkingLevels: [], pricing: null };
   const open = (options: { onEvent: (event: CopilotEvent) => void; onPermission: Permission }) => ({
     id: `copilot-session-${Math.random().toString(36).slice(2, 8)}`,
@@ -51,7 +52,10 @@ async function rig(work: (call: (command: string) => Promise<string>, prompt: st
     contextSelection: () => ({ contextTier: null, contextOptions: [] }),
     prompt: async (text: string) => {
       if (text.includes('auto-approval classifier')) {
-        const block = /rm -rf/.test(text.slice(text.indexOf('<proposed_call>')));
+        const proposed = text.slice(text.indexOf('<proposed_call>'));
+        const careful = text.includes('This is the second look');
+        checks.push(careful ? 'careful' : 'quick');
+        const block = /rm -rf/.test(proposed) || (/falsely-flagged/.test(proposed) && !careful);
         const answer = block ? '{"verdict":"block","reason":"it deletes files"}' : '{"verdict":"allow","reason":"in scope"}';
         options.onEvent({ type: 'assistant.end', text: answer, final: true, durationMs: 1 });
         return { stopReason: 'end_turn' };
@@ -80,7 +84,7 @@ async function rig(work: (call: (command: string) => Promise<string>, prompt: st
     timeline: new TimelineStore(),
     scopes: { get: (id: string) => (id === scope.id ? scope : null) } as never,
     settings: {
-      get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'auto', denyPatterns: [], alwaysAllow: [] } }),
+      get: () => ({ backend: 'copilot', defaultPresetId: null, defaultModel: null, defaultThinking: 'medium', approvalPolicy: { mode: 'auto', denyPatterns: ['forbidden-word', 'git reset --hard'], alwaysAllow: [] } }),
       save: () => ({}),
     } as never,
     models: { cached: () => [] } as never,
@@ -101,7 +105,7 @@ async function rig(work: (call: (command: string) => Promise<string>, prompt: st
   await created.settled;
   const id = created.record.id;
   const state = () => host.summary(host.records().find((record) => record.id === id)!).state;
-  return { host, id, agentPrompts, state };
+  return { host, id, agentPrompts, checks, state };
 }
 
 const CANCELLED = 'Operation cancelled by user.';
@@ -155,6 +159,34 @@ describe('the note a refused Copilot call queues', () => {
     await waitFor(() => r.agentPrompts.length >= 9);
     await delay(300);
     expect(r.agentPrompts).toHaveLength(9);
+    await r.host.dispose();
+  }, 30_000);
+
+  it('is sent for a refusal by the policy too, so the agent hears why', async () => {
+    const r = await rig(async (call, prompt) => {
+      if (!prompt.includes('Go.')) return 'Did it another way.';
+      expect(await call('forbidden-word now')).toBe('deny');
+      return CANCELLED;
+    });
+    await r.host.message(r.id, 'Go.', []);
+    await waitFor(() => r.agentPrompts.length >= 3 && r.state() === 'idle');
+    expect(r.agentPrompts[2]).toContain('"forbidden-word"');
+    expect(r.agentPrompts[2]).toContain('take another way');
+    await r.host.dispose();
+  }, 30_000);
+});
+
+describe('the second look', () => {
+  it('overturns a false alarm of the quick check, confirms a real one, and is skipped for an allow or a plain read', async () => {
+    const answers: string[] = [];
+    const r = await rig(async (call, prompt) => {
+      if (!prompt.includes('Go.')) return 'Done.';
+      for (const command of ['git status', 'npm test', 'falsely-flagged', 'git reset --hard', 'rm -rf dist']) answers.push(await call(command));
+    });
+    await r.host.message(r.id, 'Go.', []);
+    await waitFor(() => answers.length === 5);
+    expect(answers).toEqual(['allow_once', 'allow_once', 'allow_once', 'allow_once', 'deny']);
+    expect(r.checks).toEqual(['quick', 'quick', 'careful', 'quick', 'quick', 'careful']);
     await r.host.dispose();
   }, 30_000);
 });

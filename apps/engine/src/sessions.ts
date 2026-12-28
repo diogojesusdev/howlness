@@ -94,8 +94,8 @@ import { SESSION_INBOX_MESSAGE, withdrawInboxSteer, withdrawSteer } from './pi/s
 import { contextOfSetting } from './context-setting.js';
 import { selectHookModel } from './features/hooks/model.js';
 import {
-  AUTO_APPROVE_SYSTEM, AUTO_APPROVE_TIMEOUT_MS, AutoApproveTally, classifierConversation, classifierPrompt, instructionFiles, parseVerdict,
-  skipsClassifier, type AutoApproveCall, type AutoDecision,
+  AUTO_APPROVE_SECOND_LOOK, AUTO_APPROVE_SECOND_LOOK_MS, AUTO_APPROVE_SYSTEM, AutoApproveTally, autoApproveTimeoutMs, classifierConversation, classifierPrompt, instructionFiles, parseVerdict,
+  skipsClassifier, type AutoApproveCall, type AutoDecision, type AutoVerdict,
 } from './auto-approve.js';
 import { hostsIn, markTainted, newTaint, noteHosts, taintAsks, taintReason, type TaintState } from './taint.js';
 import { nonceFor, resultIsUntrusted, sourceOf, wrapUntrusted } from './untrusted.js';
@@ -166,7 +166,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, SHELL, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset } from './policy.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, denialReason, describeTool, heldForJudgement, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -555,6 +555,11 @@ function clampThinking(level: string, model: { thinkingLevels?: string[] } | nul
     if (offered.includes(order[index]!)) return order[index]!;
   }
   return offered[0]!;
+}
+/** The effort of the auto approval's second look: the picked one, but at least medium. */
+function secondLookEffort(level: string): string {
+  const order = [...THINKING];
+  return order.indexOf(level) < order.indexOf('medium') ? 'medium' : level;
 }
 /** A hand-off summary that takes longer than this is assembled without a model instead. */
 const HANDOFF_SUMMARY_TIMEOUT_MS = 120_000;
@@ -1795,7 +1800,7 @@ export class SessionHost {
    */
   async #autoApprove(record: SessionRecord, call: AutoApproveCall): Promise<AutoDecision> {
     // A hidden hook run refuses what would ask, and a headless run nobody watches allows it: neither needs a verdict.
-    if (record.hookRun || (this.#headless && !this.#headless.hasTurn(record.id))) return { verdict: 'ask' };
+    if (!this.#canJudge(record)) return { verdict: 'ask' };
     if (skipsClassifier(call, this.#taintContext(record))) return { verdict: 'allow' };
     const fellBack = (reason: string): AutoDecision => {
       this.#countAuto('fellBack');
@@ -1805,58 +1810,87 @@ export class SessionHost {
     if (stuck) return fellBack(stuck);
     const target = await this.#autoApproverModel(record.backend ?? 'openrouter');
     if (!target) return fellBack('Auto approval has no model to use on this backend, so it is asking you.');
+    const starter = record.parentId ?? record.launchedBy;
     const prompt = classifierPrompt({
       call,
-      conversation: classifierConversation(this.#timeline.list(record.id)),
+      conversation: classifierConversation(this.#timeline.list(record.id), {
+        subagent: !!record.parentId,
+        parent: starter && starter !== record.id && this.#records.has(starter) ? this.#timeline.list(starter) : [],
+      }),
       instructions: instructionFiles(record.cwd),
       cwd: record.cwd,
     });
+    const allow = (): AutoDecision => {
+      this.#autoTally.allowed(record.id);
+      this.#countAuto('allowed');
+      return { verdict: 'allow' };
+    };
+    // Only an allow is final on the quick check. A block, a failure or an unclear answer gets the careful second look, so
+    // a small model's false alarm does not stop the agent (ADR-0069).
+    const quick = await this.#autoVerdict(record, target, AUTO_APPROVE_SYSTEM, prompt, autoApproveTimeoutMs(target.backend === 'copilot'));
+    if (quick.verdict?.verdict === 'allow') return allow();
+    const careful = await this.#autoVerdict(record, { ...target, thinking: secondLookEffort(target.thinking) }, AUTO_APPROVE_SECOND_LOOK, prompt, AUTO_APPROVE_SECOND_LOOK_MS);
+    if (!careful.verdict) {
+      return fellBack(`${careful.problem}${quick.verdict ? ` A quick check had flagged it: ${quick.verdict.reason}` : ''}`);
+    }
+    if (careful.verdict.verdict === 'allow') return allow();
+    this.#autoTally.blocked(record.id);
+    this.#countAuto('blocked');
+    this.#appendNote(record.id, `Auto approval blocked ${oneLine(call.title, 160)}: ${careful.verdict.reason}`);
+    return { verdict: 'block', reason: careful.verdict.reason };
+  }
+
+  /** Whether an `ask` in this session gets a real answer: from the classifier, or from a person on a card. */
+  #canJudge(record: SessionRecord): boolean {
+    return !record.hookRun && !(this.#headless && !this.#headless.hasTurn(record.id));
+  }
+
+  /** One check of a call, with its own time limit: the verdict, or why there is none (said on the card). */
+  async #autoVerdict(
+    record: SessionRecord,
+    target: { backend: BackendId; ref: string; thinking: string },
+    system: string,
+    prompt: string,
+    timeoutMs: number,
+  ): Promise<{ verdict: AutoVerdict | null; problem: string }> {
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     const timedOut = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
         controller.abort();
         reject(new Error('timed out'));
-      }, AUTO_APPROVE_TIMEOUT_MS);
+      }, timeoutMs);
     });
-    let text: string;
     try {
-      const answer = await Promise.race([this.#runAutoApprover(record, target, prompt, controller.signal), timedOut]);
-      text = answer.text;
+      const answer = await Promise.race([this.#runAutoApprover(record, target, system, prompt, controller.signal), timedOut]);
       if (answer.costUsd > 0) {
         record.costUsd = Number((record.costUsd + answer.costUsd).toFixed(6));
         this.#save();
         this.#publishSummary(record);
       }
+      return { verdict: parseVerdict(answer.text), problem: 'Auto approval gave no clear answer, so it is asking you.' };
     } catch (error) {
-      return fellBack(controller.signal.aborted
-        ? 'Auto approval took too long, so it is asking you.'
-        : `Auto approval failed (${oneLine(error instanceof Error ? error.message : String(error), 160)}), so it is asking you.`);
+      return {
+        verdict: null,
+        problem: controller.signal.aborted
+          ? 'Auto approval took too long, so it is asking you.'
+          : `Auto approval failed (${oneLine(error instanceof Error ? error.message : String(error), 160)}), so it is asking you.`,
+      };
     } finally {
       clearTimeout(timer);
     }
-    const verdict = parseVerdict(text);
-    if (!verdict) return fellBack('Auto approval gave no clear answer, so it is asking you.');
-    if (verdict.verdict === 'allow') {
-      this.#autoTally.allowed(record.id);
-      this.#countAuto('allowed');
-      return { verdict: 'allow' };
-    }
-    this.#autoTally.blocked(record.id);
-    this.#countAuto('blocked');
-    this.#appendNote(record.id, `Auto approval blocked ${oneLine(call.title, 160)}: ${verdict.reason}`);
-    return { verdict: 'block', reason: verdict.reason };
   }
 
   /** One classifier call: a plain model call on PI, a hidden read-only session on Copilot (removed when it is done). */
   async #runAutoApprover(
     record: SessionRecord,
     target: { backend: BackendId; ref: string; thinking: string },
+    system: string,
     prompt: string,
     signal: AbortSignal,
   ): Promise<{ text: string; costUsd: number }> {
     if (isPiBackend(target.backend)) {
-      return this.#models.completeText(this.#models.find(target.ref), { system: AUTO_APPROVE_SYSTEM, prompt, signal, reasoning: target.thinking });
+      return this.#models.completeText(this.#models.find(target.ref), { system, prompt, signal, reasoning: target.thinking });
     }
     const scope = this.#scopes.get(record.scopeId) ?? null;
     if (!scope) throw new Error('the session has no workspace');
@@ -1867,9 +1901,9 @@ export class SessionHost {
       cwd: record.cwd,
       presetId: 'read-only',
       model: target.ref,
-      thinking: target.thinking,
+      thinking: clampThinking(target.thinking, this.#copilot.cachedModels().find((model) => `copilot/${model.id}` === target.ref)),
       backend: target.backend,
-      prompt: `${AUTO_APPROVE_SYSTEM}\n\n${prompt}`,
+      prompt: `${system}\n\n${prompt}`,
       approvals: 'safe',
       wait: true,
       from: 'hook',
@@ -2917,7 +2951,7 @@ export class SessionHost {
           autoApprove: (call) => this.#autoApprove(record, call),
           classify: (toolName, input) => this.#headless && toolName === 'device_tool'
             ? 'allow' // The initiating client enforces its own tool authority and approvals.
-            : classify(toolName, input, permissionPolicy(), sessionAllowed),
+            : classify(toolName, input, permissionPolicy(), sessionAllowed, this.#canJudge(record)),
           taintReason: (toolName, input) => this.#headless && toolName === 'device_tool'
             ? null
             : taintReason(toolName, input, taint, this.#taintContext(record)),
@@ -6605,6 +6639,14 @@ export class SessionHost {
     return 'allow_once';
   }
 
+  /**
+   * The CLI ends the turn on any refusal and does not tell the agent why, so every refusal howlness makes by itself queues
+   * a note for the agent's next turn. The user's own "deny" on a card queues none: they decided to stop it.
+   */
+  #queueRefusalNote(live: LiveSession, toolName: string, args: Record<string, unknown>, reason: string): void {
+    (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason.replace(/\.\s*$/, '')}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`);
+  }
+
   /** `ownTool`: the engine's own MCP tool this call is, judged under its own name. */
   async #copilotToolApproval(
     live: LiveSession,
@@ -6633,6 +6675,7 @@ export class SessionHost {
     if (denial) {
       const text = denial;
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${text}`);
+      this.#queueRefusalNote(live, toolName, args, text);
       this.#hub.publish({ type: 'notice', sessionId: live.record.id, level: 'warn', text });
       return 'deny';
     }
@@ -6652,14 +6695,17 @@ export class SessionHost {
     const taintTool = ownTool ?? (toolName === 'webfetch' ? 'web_fetch' : toolName);
     const taint = taintAsks(policy.mode) ? taintReason(taintTool, args, live.taint, this.#taintContext(live.record)) : null;
     if (ownTool && !taint && (COPILOT_MCP_TOOLS.has(ownTool) || ownTool === 'publish_artifact' || ownTool === 'read_artifacts')) return 'allow_once';
-    const decision = taint ? 'ask' : hooked.ask ? (classify(toolName, args, policy, live.sessionAllowed) === 'deny' ? 'deny' : 'ask') : classify(toolName, args, policy, live.sessionAllowed);
-    if (decision === 'allow' || (decision === 'ask' && hooked.allow && !hooked.ask && !taint)) {
+    const classified = classify(toolName, args, policy, live.sessionAllowed, this.#canJudge(live.record));
+    // A denied call stays denied: untrusted content or a hook can only make an allowed one ask.
+    const decision = classified === 'deny' ? 'deny' : taint || hooked.ask ? 'ask' : classified;
+    if (decision === 'allow' || (decision === 'ask' && hooked.allow && !hooked.ask && !taint && !heldForJudgement(toolName, args, policy))) {
       noteHosts(live.taint, taintTool, args);
       return 'allow_once';
     }
     if (decision === 'deny') {
       const reason = denialReason(toolName, args, policy);
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}. ${policyFix(reason)}`);
+      this.#queueRefusalNote(live, toolName, args, reason);
       this.#hub.publish({
         type: 'notice',
         sessionId: live.record.id,
@@ -6680,7 +6726,7 @@ export class SessionHost {
     if (auto?.verdict === 'block') {
       const reason = `auto approval blocked it: ${auto.reason ?? 'it looked risky'}`;
       live.turnDenials?.push(`\`${oneLine(describeTool(toolName, args), 160)}\`: ${reason}`);
-      (live.hookFollowUp ??= []).push(`Your call ${oneLine(describeTool(toolName, args), 160)} was refused: ${reason}. Do not retry it as it was; take another way, or ask the user to run it or to approve it.`);
+      this.#queueRefusalNote(live, toolName, args, reason);
       return 'deny';
     }
     const reason = [taint, auto?.reason].filter(Boolean).join(' ');
@@ -7280,7 +7326,7 @@ export class SessionHost {
     if (!pending) throw fail('that approval is not waiting', 409);
     pending.approval.decision = decision;
     // The user let one through: the classifier's run of blocks is over.
-    if (decision !== 'deny') this.#autoTally.allowed(sessionId);
+    if (decision !== 'deny') this.#autoTally.approvedByUser(sessionId);
     if (decision === 'allow_session') live.sessionAllowed.add(pending.approval.toolName);
     if (decision === 'allow_always') {
       // Global: the tool is allowed for every session, whatever mode each one runs.
@@ -8084,7 +8130,7 @@ export class SessionHost {
     const skills = listSkills(record.cwd, record.scopeId).map((skill) => skill.name);
     if (skills.length) lines.push(`Skills: ${skills.join(', ')}`);
     const denied = this.#settings.get().approvalPolicy.denyPatterns;
-    if (denied.length) lines.push(`Every session refuses commands matching: ${denied.map((pattern) => JSON.stringify(pattern)).join(', ')}`);
+    if (denied.length) lines.push(`Sessions refuse commands matching (in Auto, a git one can run when the user asked for exactly that): ${denied.map((pattern) => JSON.stringify(pattern)).join(', ')}`);
     return lines.join('\n');
   }
 

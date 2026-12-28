@@ -59,7 +59,7 @@ const FETCHERS = /(?:^|[\s;&|(`])(?:curl|wget|nc|ncat|netcat|telnet|scp|sftp|ftp
  * The loose `.howlness` alternative (an app/config folder) gets the mirror-image guard: the `.howlness` inside
  * `com.howlness.app` is part of that name, not a folder called `.howlness`, and matching it would undo the boundary.
  */
-const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin|deepseek-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app(?![\\/](?:repos|scratch)[\\/])|com\.howlness\.app[\\/](?:repos|scratch)(?:[\\/][^\s'"]*)?[\\/]\.\.(?:[\\/]|(?=[\s'"]|$))|(?<!com)\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
+const SECRET_FILES = /(?:^|[\\/\s'"=])(?:\.env(?!\.(?:example|sample|template|dist)(?:$|[\\/\s'"]))(?:\.[\w-]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|[\w.-]*\.(?:pem|key|p12|pfx|ppk|kdbx)|secrets?\.(?:json|ya?ml|local\.json)|credentials(?:\.json)?|kubeconfig|openrouter-key\.bin|deepseek-key\.bin)(?=$|[\\/\s'"])|[\\/]\.(?:ssh|aws|gnupg|azure|kube|docker|config[\\/]gh)[\\/]|com\.howlness\.app(?![\\/](?:repos|scratch)[\\/])|com\.howlness\.app[\\/](?:repos|scratch)(?:[\\/][^\s'"]*)?[\\/]\.\.(?:[\\/]|(?=[\s'"]|$))|(?<!com)\.howlness|\bKUBECONFIG\b|cmdkey|vaultcmd|security\s+find-(?:generic|internet)-password|\bprintenv\b|\benv\s*(?:$|\||>)|\bGet-ChildItem\s+env:|\$env:[\w]*(?:KEY|TOKEN|SECRET|PASSWORD)|~[\\/]\.(?:ssh|aws|kube)/i;
 
 const PERSISTENCE = /(?:\.(?:bash|zsh)rc|\.bash_profile|\.zprofile|\.profile\b|(?:Microsoft\.)?PowerShell_profile\.ps1|profile\.ps1|(?:^|[\\/\s'"=>])\.git[\\/]hooks[\\/]|\bgit\s+config\b[^|;&]*(?:core\.hooksPath|alias\.|core\.sshCommand|core\.fsmonitor)|\bcrontab\b|[\\/]cron\.[a-z]+[\\/]|\bschtasks\b|Register-ScheduledTask|New-ScheduledTask|\blaunchctl\b|LaunchAgents|\bsystemctl\s+(?:--user\s+)?enable|\breg(?:\.exe)?\s+add\b|CurrentVersion[\\/]Run|Start Menu[\\/]Programs[\\/]Startup|New-Service|\bsc(?:\.exe)?\s+create\b|["']?(?:pre|post)install["']?\s*:)/i;
 
@@ -177,6 +177,9 @@ export function withoutOwnFolders(text: string, context: TaintContext): string {
   }
   return out;
 }
+
+/** Whether a text names a likely secret or credential, the session's own folders aside. */
+export const mentionsSecret = (text: string, context: TaintContext): boolean => SECRET_FILES.test(withoutOwnFolders(text, context));
 
 /**
  * Why this call needs the user because untrusted content is in the session's context, or null. Always null for a

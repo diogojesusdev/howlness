@@ -574,7 +574,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
 
     <section class="backend-sub" aria-label="Auto approval">
       <div class="sub-head"><span class="sub-title"><Icon name="shield-half" size={13} />Auto approval</span></div>
-      <p class="ws-faint small">In the Auto permission mode this model checks each tool call that would otherwise ask you. It sees your messages and the calls already made, never the agent's own text. When it is unsure, fails or takes longer than 15 seconds, you get the approval card.</p>
+      <p class="ws-faint small">In the Auto permission mode this model checks each tool call that would otherwise ask you. It sees your messages, your answers and the calls already made, never the agent's own text. A call it does not allow gets a second, more careful check before it is blocked. When that one is unsure, fails or takes too long, you get the approval card.</p>
       <div class="hl-row" style="align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div class="hl-field" style="min-width:280px">
           <span>Model</span>
@@ -648,6 +648,7 @@ const policy = $derived(settings?.approvalPolicy ?? { mode: 'auto' as const, den
     <Field label="Always denied (one pattern per line, * wildcard; matches from the start of a word, start with * to match inside one)">
       <Textarea value={(policy.denyPatterns ?? []).join('\n')} onchange={(event) => patch({ approvalPolicy: { ...policy, denyPatterns: event.currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean) } }, 'deny')} />
     </Field>
+    <small class="ws-faint">In Auto, a git reset, clean or force push from the original list can still run when you ask for exactly that.</small>
     <Field label="Always allowed tools (comma separated)">
       <Input value={(policy.alwaysAllow ?? []).join(', ')} onchange={(event) => patch({ approvalPolicy: { ...policy, alwaysAllow: event.currentTarget.value.split(',').map((name) => name.trim()).filter(Boolean) } }, 'allow')} />
     </Field>
