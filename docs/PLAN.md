@@ -372,7 +372,7 @@ Legend: **P1** M1 · **P2** M2 · **P3** M3 · **P4** M4 · **P5** M5.
 ### 11.4 Chat
 - [ ] streaming text + thinking, live "what it's doing now", elapsed, Stop (P1)
 - [ ] markdown, code fences, tables, mermaid, images (P1)
-- [ ] tool call summary + expandable calls, verbose toggle (P1)
+- [x] tool call summary + expandable calls (P1; one view of chapters instead of a verbose toggle, ADR-0067)
 - [ ] MCP calls line (P1, when MCP lands)
 - [x] tool images with lightbox (P3) — PI, MCP (image blocks and image resources) and Copilot ACP tool results; click opens full screen (OPENSPEC-PLAN 5.7)
 - [ ] sub-agent cards + badges (P4)

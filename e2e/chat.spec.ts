@@ -64,8 +64,15 @@ async function showSessions(page: Page): Promise<void> {
 }
 
 /** Start a new session from the UI and send its first message. */
-async function startSession(page: Page, prompt: string): Promise<void> {
+async function startSession(page: Page, prompt: string, approvals?: string): Promise<void> {
   await newSessionButton(page).click();
+  // Auto, the default (ADR-0057), shows no approval card: a test that needs one picks a mode that asks.
+  if (approvals) {
+    await openPicker(page, 'approvals');
+    await page.getByRole('menuitem', { name: new RegExp(`^${approvals}`) }).click();
+    await page.keyboard.press('Escape');
+    await expect(promptSettings(page)).toContainText(approvals);
+  }
   const composer = page.getByRole('textbox', { name: 'Message' });
   await composer.fill(prompt);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -338,41 +345,38 @@ test('asks a question and continues after the answer', async ({ page }) => {
 
 test('gates a tool call behind an approval and runs it after allowing', async ({ page }) => {
   await openScope(page);
-  await startSession(page, '[tool] run something');
+  await startSession(page, '[tool] run something', 'Allow reads');
   const approval = page.locator('.hl-approval');
   await expect(approval).toBeVisible({ timeout: 30_000 });
   await expect(approval).toContainText('bash');
   await page.getByRole('button', { name: 'Allow for this session' }).click();
-  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
   await waitForAssistant(page, 'tool call finished');
+  await page.locator('.hl-chapter-head').click();
+  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
 });
 
-test('folds a finished turn\'s steps to one line, opens them on a click, and the verbose switch keeps that choice', async ({ page }) => {
+test('folds a finished turn\'s steps into a chapter, and opens each call from it', async ({ page }) => {
   await openScope(page);
-  await startSession(page, '[tool] run something folded');
+  await startSession(page, '[tool] run something folded', 'Allow reads');
   await page.getByRole('button', { name: 'Allow for this session' }).click();
   await waitForAssistant(page, 'tool call finished');
-  const heads = page.locator('.hl-process-head');
-  // A group is open while its turn runs and folds once the turn ends (d706bc5); the final answer stays.
+  const heads = page.locator('.hl-chapter-head');
   await expect(heads).toHaveCount(1);
   await expect(heads.first()).toHaveAttribute('aria-expanded', 'false');
+  await expect(heads.first()).toContainText('1 step');
   await expect(page.locator('.hl-tool')).toHaveCount(0);
   await expect(page.locator('.hl-msg-copilot', { hasText: 'tool call finished' })).toBeVisible();
+  await expect(page.getByRole('switch', { name: /verbose/i })).toHaveCount(0);
 
-  // One row opens on its own; the verbose switch changes how much it draws, never what the reader opened or folded.
   await heads.first().click();
-  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
-  const verbose = page.getByRole('switch', { name: /^verbose/i });
-  await expect(verbose).toHaveAttribute('aria-checked', 'false');
-  await verbose.click();
-  await expect(verbose).toHaveAttribute('aria-checked', 'true');
-  await expect(heads.first()).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
-  await verbose.click();
-  await expect(verbose).toHaveAttribute('aria-checked', 'false');
+  const step = page.locator('.hl-tool');
+  await expect(step).toHaveCount(1);
+  await step.locator('summary').click();
+  await expect(step.locator('.hl-tool-args')).toContainText('echo');
+  await expect(step.locator('.hl-tool-result')).toContainText('hello from the mock provider');
   await heads.first().click();
   await expect(heads.first()).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('.hl-tool')).toHaveCount(0);
+  await expect(step).toHaveCount(0);
 });
 
 test('keeps the completed answer visible during a silent checklist reminder and after reload', async ({ page }, testInfo) => {
@@ -390,7 +394,7 @@ test('keeps the completed answer visible during a silent checklist reminder and 
   await waitForAssistant(page, 'mock provider');
   const answer = page.locator('[data-answer]', { hasText: 'mock provider' });
   await expect(answer).toBeVisible();
-  const processHeads = page.locator('.hl-process-head');
+  const processHeads = page.locator('.hl-chapter-head');
   const originalProcessCount = await processHeads.count();
   expect(sockets).toHaveLength(1);
 

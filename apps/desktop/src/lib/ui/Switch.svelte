@@ -20,7 +20,7 @@ let {
   ...rest
 }: {
   checked?: boolean;
-  /** What is switched: "Secret guard", "Verbose". Never "On". */
+  /** What is switched: "Secret guard", "Notifications". Never "On". */
   label: string;
   /** Words shown beside the switch. */
   text?: string;

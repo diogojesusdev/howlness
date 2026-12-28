@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
 import { withoutInternalTurns } from './internalTurns';
-import { focusView, groupTimeline, leadLine, isGroupFolded, processHeader, processSummary, repeatsReply, splitTurn, toggleGroupFold } from './processGroups';
+import { groupTimeline, repeatsReply, splitTurn } from './processGroups';
 
 const ANSWER = 'Yes — as the record, ADRs are the right fit for howlness. But the record alone will not prevent bad prompts from undoing decisions; what prevents it is what howlness already works: a rule at the start of work to check the decisions, and the habit of writing one when a decision is made.';
 const TYPO = ANSWER.replace('what prevents it is', 'what prevents it si');
@@ -27,7 +27,6 @@ describe('a message that joined the running turn', () => {
     const reply = say('Port 8787.');
     const items = [user(), tool(), joined(), reply, tool(), say('note'), tool(), say(ANSWER)];
     for (const running of [true, false]) {
-      expect(focusView(items, running).items).toContain(reply);
       const rows = groupTimeline(items, running).flatMap((entry) => (entry.kind === 'item' && entry.item.kind === 'assistant' ? [entry] : []));
       expect(rows[0]).toMatchObject({ item: { text: 'Port 8787.' }, answer: { label: false } });
       if (!running) expect(rows[1]).toMatchObject({ item: { text: ANSWER }, answer: { label: true } });
@@ -36,7 +35,7 @@ describe('a message that joined the running turn', () => {
 
   it('folds the same text after an ordinary prompt', () => {
     const items = [user(), say('Port 8787.'), tool(), say(ANSWER)];
-    expect(focusView(items).items.some((item) => item.kind === 'assistant' && item.text === 'Port 8787.')).toBe(false);
+    expect(groupTimeline(items).some((entry) => entry.kind === 'item' && entry.item.kind === 'assistant' && entry.item.text === 'Port 8787.')).toBe(false);
   });
 });
 
@@ -171,8 +170,6 @@ describe('liftedProse', () => {
       .toEqual(['user', 'process:2', 'assistant:answer', 'process:1', 'assistant:answer']);
     const first = rows.find((row) => row.kind === 'item' && row.item === result);
     expect(first).toMatchObject({ answer: { label: true } });
-    const texts = focusView(turn).items.filter((item) => item.kind === 'assistant').map((item) => (item as { text: string }).text);
-    expect(texts).toEqual([summary, 'Fixed the wording above.']);
   });
 });
 
@@ -256,7 +253,7 @@ describe('groupTimeline', () => {
     const entries = groupTimeline([user(), think(), tool(), say('plan'), tool(), say('final')]);
     expect(shape(entries)).toEqual(['user', 'process:4', 'assistant']);
     const group = entries[1];
-    expect(group.kind === 'process' && group.notes).toBe(1);
+    expect(group.kind === 'process' && group.items.filter((item) => item.kind === 'assistant')).toHaveLength(1);
     const answer = entries[2];
     expect(answer.kind === 'item' && answer.answer).toEqual({ label: true });
   });
@@ -298,105 +295,8 @@ describe('groupTimeline', () => {
     expect(newest.live).toBe(true);
   });
 
-  it('measures a group from its first step to the answer', () => {
-    const t = (ms: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, 0) + ms).toISOString();
-    const entries = groupTimeline([
-      user(), { ...tool(), at: t(1000) }, { ...say('done'), at: t(135_000) },
-    ]);
-    const [group] = groups(entries);
-    expect(group.ms).toBe(134_000);
-    expect(processHeader(group)).toBe('Worked for 2m 14s · 1 step');
-  });
-
   it('handles items before the first prompt and an empty timeline', () => {
     expect(shape(groupTimeline([tool(), say()]))).toEqual(['process:1', 'assistant']);
     expect(groupTimeline([])).toEqual([]);
-  });
-});
-
-describe('step group folding', () => {
-  it('starts every group open unless the caller passes a fallback', () => {
-    // Density is not an input: quiet and normal hide noise rows, they never fold a step group.
-    const [older, newest] = groups(groupTimeline([user(), tool(), say(), user(), tool(), say()]));
-    expect(isGroupFolded(older.id, {})).toBe(false);
-    expect(isGroupFolded(newest.id, {})).toBe(false);
-  });
-
-  it('folds and opens a group on each click, and only the group that was clicked', () => {
-    const [first, second] = groups(groupTimeline([user(), tool(), say(), user(), tool(), say()]));
-    const clicked = toggleGroupFold(first.id, {});
-    expect(isGroupFolded(first.id, clicked)).toBe(true);
-    expect(isGroupFolded(second.id, clicked)).toBe(false);
-    expect(isGroupFolded(first.id, toggleGroupFold(first.id, clicked))).toBe(false);
-  });
-});
-
-describe('processSummary', () => {
-  it('counts what is inside', () => {
-    const [, group] = groupTimeline([user(), tool(), say('a'), tool(), think(), say('b')]);
-    expect(group.kind === 'process' && processSummary(group)).toBe('2 tool calls · 1 thought · 1 note');
-  });
-});
-
-describe('folding by mode', () => {
-  it('starts folded only when the fallback says so, and a click wins either way', () => {
-    expect(isGroupFolded('g', {}, true)).toBe(true);
-    expect(isGroupFolded('g', {})).toBe(false);
-    expect(isGroupFolded('g', toggleGroupFold('g', {}, true), true)).toBe(false);
-    expect(isGroupFolded('g', toggleGroupFold('g', {}))).toBe(true);
-  });
-});
-
-describe('leadLine', () => {
-  it('takes the first sentence, without markup', () => {
-    expect(leadLine('**Let me look** at the config first. Then the tests.')).toBe('Let me look at the config first.');
-    expect(leadLine('## Plan\nI will read the file.')).toBe('Plan');
-  });
-
-  it('cuts a wordy sentence at the limit with an ellipsis, and never returns more than one line', () => {
-    const long = leadLine(`${'word '.repeat(80)}end.`);
-    expect(long.length).toBeLessThanOrEqual(160);
-    expect(long.endsWith('…')).toBe(true);
-    expect(long).not.toContain('\n');
-  });
-
-  it('gives nothing for tables and code', () => {
-    expect(leadLine('| a | b |\n|---|---|')).toBe('');
-    expect(leadLine('```ts\nconst a = 1;\n```')).toBe('');
-    expect(leadLine('   ')).toBe('');
-  });
-});
-
-describe('focusView', () => {
-  const book = (name: string): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name, title: name });
-  const read = (): TimelineItem => ({ kind: 'tool', id: id(), at, callId: id(), name: 'read', title: 'a.ts' });
-  const texts = (items: TimelineItem[]) => items.filter((item) => item.kind === 'assistant').map((item) => (item as { text: string }).text);
-
-  it('keeps all of the answer, including the text before suggest_next_steps, in order', () => {
-    const turn = [user(), read(), read(), read(), say('First paragraph.'), say('| a | b |\n|---|---|\n| 1 | 2 |'), say('Where to start.'), book('suggest_next_steps'), say('Ready when you pick one.')];
-    const { items } = focusView(turn);
-    expect(texts(items)).toEqual(['First paragraph.', '| a | b |\n|---|---|\n| 1 | 2 |', 'Where to start.', 'Ready when you pick one.']);
-  });
-
-  it('remembers a one-line lead for the notes before tool calls, and drops them from the thread', () => {
-    const first = read();
-    const second = read();
-    const { items, leads } = focusView([user(), say('Reading the config. Then more words follow.'), first, say('Now the tests.'), second, say('Done: all green.')]);
-    expect(texts(items)).toEqual(['Done: all green.']);
-    expect(leads.get(first.id)).toBe('Reading the config.');
-    // A later note of the same group is remembered too, but a group only ever draws the first one it finds.
-    expect(leads.get(second.id)).toBe('Now the tests.');
-  });
-
-  it('keeps the last text of a running turn, and of a turn that ended on a tool call', () => {
-    expect(texts(focusView([user(), read(), say('Checking now.')], true).items)).toEqual(['Checking now.']);
-    expect(texts(focusView([user(), say('About to run it.'), read()]).items)).toEqual(['About to run it.']);
-  });
-
-  it('keeps one copy of an answer the model wrote again after suggest_next_steps, with no lead line from it', () => {
-    const turn = [user(), read(), say(TYPO), book('suggest_next_steps'), think(), say(ANSWER)];
-    const { items, leads } = focusView(turn);
-    expect(texts(items)).toEqual([ANSWER]);
-    expect([...leads.values()]).toEqual([]);
   });
 });

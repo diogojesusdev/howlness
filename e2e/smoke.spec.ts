@@ -133,8 +133,10 @@ test('a tool call waits for approval and runs once allowed', async ({ page }) =>
   await startSession(page, space.name, '[tool] run something', 'Allow reads');
   await expect(page.locator('.hl-approval')).toContainText('bash', SLOW);
   await page.getByRole('button', { name: 'Allow for this session' }).click();
-  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider', SLOW);
   await replied(page, 'tool call finished');
+  // The finished work is folded into its chapter: its head opens the steps.
+  await page.locator('.hl-chapter-head').click();
+  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider', SLOW);
 });
 
 test('a question from the agent is answered and the turn goes on', async ({ page }) => {

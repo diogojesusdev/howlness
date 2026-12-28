@@ -1,19 +1,26 @@
 <script lang="ts">
-/**
- * The agent's reasoning, shown in place as plain quiet text: no header and nothing to open or close. Whether it shows
- * at all is the chat's verbose switch, not this component's business.
- */
+/** A thought inside an opened chapter: its first line, dimmed, and the whole of it on a click. */
+import { toolFolds } from '../foldState.svelte';
+import { markdownPlain } from '../markdownText';
+import Icon from './Icon.svelte';
 import Markdown from './Markdown.svelte';
 
-let { text, streaming = false }: { text: string; streaming?: boolean } = $props();
+let { id, text }: { id: string; text: string } = $props();
+const open = $derived(toolFolds.isOpen(id, false));
+const first = $derived(markdownPlain(text.slice(0, 600)).split('\n').map((line) => line.trim()).find(Boolean)?.slice(0, 200) ?? 'Reasoning');
 </script>
 
-<div class="hl-think"><Markdown text={text} {streaming} history agentLinks /></div>
+<details class="hl-think" {open} ontoggle={(event) => toolFolds.set(id, event.currentTarget.open)}>
+  <summary><Icon name="reasoning" size={13} /><span>{first}</span></summary>
+  <div class="hl-think-body"><Markdown {text} history agentLinks /></div>
+</details>
 
 <style>
-  /* Session history only (Thinking renders in the chat thread): the same measure as the replies, centred. */
-  .hl-think { max-width: var(--prose-measure); margin: 2px auto; padding: 2px 10px; border-left: 1px solid var(--border); font-size: var(--type-hint); line-height: 1.35; color: var(--faint); }
-  .hl-think :global(.hl-prose) { font-size: var(--type-hint); line-height: 1.35; color: inherit; }
-  .hl-think :global(.hl-prose p), .hl-think :global(.hl-prose ul), .hl-think :global(.hl-prose ol) { margin-top: 0; margin-bottom: 4px; }
-  .hl-think :global(.hl-prose > :last-child) { margin-bottom: 0; }
+  .hl-think summary { display: flex; align-items: center; gap: 8px; padding: 3px 0; color: var(--muted); font: italic var(--type-control)/1.4 var(--sans); list-style: none; cursor: pointer; }
+  .hl-think summary::-webkit-details-marker { display: none; }
+  .hl-think summary:hover { color: var(--text); }
+  .hl-think summary:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+  .hl-think summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hl-think-body { margin: 2px 0 8px 21px; padding: 8px 10px; background: var(--surface-sunken); }
+  .hl-think-body :global(.hl-prose) { font: var(--type-control)/1.5 var(--chat); color: var(--muted); }
 </style>

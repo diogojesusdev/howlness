@@ -82,6 +82,6 @@ export function withFollow(flags: Record<string, boolean>, sessionId: string, fo
  */
 export function isHistoryPress(target: { closest(selector: string): unknown } | null): boolean {
   if (!target) return true;
-  if (target.closest('summary, .hl-process-head, .hl-toolrun-head')) return true;
+  if (target.closest('summary, .hl-chapter-head')) return true;
   return !target.closest('button, input, textarea, select, a');
 }

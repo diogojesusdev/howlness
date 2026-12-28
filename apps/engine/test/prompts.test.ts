@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_PRESETS, INSTRUCTIONS_ARE_BINDING } from '../src/config.js';
-import { contextHeader, harnessBlock, harnessSections, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
+import { PROGRESS_NOTES, contextHeader, harnessBlock, harnessSections, LEAD_WORKING_PRINCIPLES, NEXT_STEPS_GUIDANCE, SOLO_GUIDANCE, WORKING_PRINCIPLES } from '../src/prompts.js';
 
 describe('binding repo instructions', () => {
   const count = (text: string) => text.split(INSTRUCTIONS_ARE_BINDING).length - 1;
@@ -225,5 +225,11 @@ describe('next steps guidance', () => {
 
   it('reaches the final prompt of a PI session', () => {
     expect(harnessSections({ backend: 'pi', presetPrompt: 'x' }).join('\n')).toContain(NEXT_STEPS_GUIDANCE);
+  });
+});
+
+describe('progress notes', () => {
+  it('asks every kind of session for them, on both backends', () => {
+    for (const backend of ['pi', 'copilot'] as const) for (const lead of [false, true]) expect(harnessSections({ backend, lead })).toContain(PROGRESS_NOTES);
   });
 });

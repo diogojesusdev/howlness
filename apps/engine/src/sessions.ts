@@ -2962,7 +2962,10 @@ export class SessionHost {
       : SessionManager.create(record.cwd, paths.piSessions());
 
     const host = this.#toolHost(record);
-    let customTools = [...createCustomTools(host), ...uiTools];
+    // describedBash replaces PI's own definition of the shell. It goes in before the filters below, so a session without
+    // one (a preset's tool list, a read-only side chat) stays without one.
+    const { describedBash } = await import('./pi/described-bash.js');
+    let customTools = [...createCustomTools(host), ...uiTools, describedBash(record.cwd)];
     if (record.sideOf) customTools = customTools.filter((tool) => !SIDE_CHAT_BLOCKED.has(tool.name));
     const configuredTools = presetToolList(preset, finishCheck, !!record.parentId);
     let allowedTools = configuredTools;

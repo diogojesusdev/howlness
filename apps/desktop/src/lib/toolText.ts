@@ -1,7 +1,6 @@
 /**
- * What a tool row shows. A collapsed row is the only thing a reader sees of a call, so it drops what the session
- * header already says (the folder the calls ran in), keeps the end of a long path rather than its start, and hands the
- * whole line to the tooltip. Pure: the session root is a parameter, so a row can be tested without the store.
+ * The text of a call: its arguments, its paths as the session sees them, its result in a few words. What a step's row
+ * says is in `stepText.ts`. Pure: the session root is a parameter, so a row can be tested without the store.
  */
 
 /** The text a tool card shows for a call, shared with the in-session search so both read the same words. */
@@ -11,6 +10,7 @@ export function toolArgText(args: unknown): string {
   try {
     const value = args as Record<string, unknown>;
     if (typeof value.command === 'string') return value.command;
+    if (typeof value.patch === 'string') return value.patch;
     if (typeof value.path === 'string') return value.path;
     if (typeof value.query === 'string') return value.query;
     if (typeof value.expression === 'string') return value.expression;
@@ -38,22 +38,6 @@ function rootBase(root: string): string {
   return root.replace(/[\\/]+/g, '/').replace(/\/+$/, '');
 }
 
-/** `cd "<folder>" && ` or `cd '<folder>'; ` at the start of a shell command. */
-const CD_PREFIX = /^\s*cd\s+(?:"([^"]*)"|'([^']*)'|(\S+))\s*(?:&&|;)\s*/;
-
-/**
- * Drops a leading `cd <root> && ` (or `; `) from a command: the step group says once where it ran, instead of every row
- * repeating it. A `cd` into any other folder stays, because everything after it then means something relative to it.
- */
-export function stripRootCd(command: string, root: string): string {
-  const match = CD_PREFIX.exec(command);
-  if (!match) return command;
-  const dir = match[1] ?? match[2] ?? match[3] ?? '';
-  const base = rootBase(root);
-  if (!base || rootBase(dir).toLowerCase() !== base.toLowerCase()) return command;
-  return command.slice(match[0].length);
-}
-
 /** The root as a pattern matching either separator, and only as whole path segments. */
 function rootPattern(root: string, withSlash: boolean): RegExp | null {
   const base = rootBase(root);
@@ -72,8 +56,6 @@ export function relativeToRoot(text: string, root: string): string {
 const PATH_RUN = /(?:[A-Za-z]:)?[\w.@+-]+(?:[\\/][\w.@+-]+){2,}/g;
 /** A path longer than this is shown by its end. */
 const PATH_MAX = 40;
-/** How much of a row's line is shown, as the row always did. */
-const ROW_MAX = 160;
 
 /** `apps/desktop/src/lib/components/ChatView.svelte` reads as `…/components/ChatView.svelte`: its end is what tells them apart. */
 export function shortPath(path: string, keep = 2): string {
@@ -121,24 +103,6 @@ export function toolRowTitle(title: string, args: unknown): string {
   return callLine(title, args);
 }
 
-/** The one line a collapsed tool row shows: the session root taken out, paths inside it relative, long paths by their end. */
-export function toolRowText(title: string, args: unknown, root: string, max = ROW_MAX): string {
-  const line = cutPaths(relativeToRoot(stripRootCd(callLine(title, args), root), root));
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
-}
-
-/** Whether this call's row would repeat the session root, so its group can say the root once in its header instead. */
-export function toolShowsRoot(title: string, args: unknown, root: string): boolean {
-  if (!rootBase(root)) return false;
-  const line = callLine(title, args);
-  return stripRootCd(line, root) !== line || relativeToRoot(line, root) !== line;
-}
-
-/** The last folder of the session root: the chip a step group wears when its rows ran there. */
-export function rootLabel(root: string): string {
-  return rootBase(root).split('/').pop() || root;
-}
-
 const OUTCOME_MAX = 70;
 
 /** What a failed card says when the backend gave no reason (the engine writes the same text). */
@@ -155,10 +119,17 @@ const nonEmptyLines = (text: string): number => text.split('\n').filter((line) =
 const clipLine = (text: string, max = OUTCOME_MAX): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 
+/** "1 failed, 6 passed" out of a test runner's output (its last count, which is the total); '' when it printed none. */
+export function testSummary(text: string): string {
+  const line = text.split('\n').filter((entry) => /\b\d+ (?:passed|failed)\b/.test(entry) && !/\bfiles?\b/i.test(entry)).pop() ?? '';
+  const failed = /\b(\d+) failed\b/.exec(line)?.[1];
+  const passed = /\b(\d+) passed\b/.exec(line)?.[1];
+  return [failed && failed !== '0' ? `${failed} failed` : '', passed ? `${passed} passed` : ''].filter(Boolean).join(', ');
+}
+
 /**
  * What a finished call came to, in a few words for the end of its row, so a reader scanning a group does not open every
- * row to learn whether it found anything: a failure says why, a read how long it was, a search how many hits, a command
- * how much it printed. A call that is still running, or whose result says nothing worth a row, has none.
+ * row to learn whether it found anything: a failure says why, a search how many hits, a command the one line it printed. A call that is still running, or whose result says nothing worth a row, has none.
  */
 export function toolOutcome(name: string, ok: boolean | undefined, resultText: string | undefined): string {
   if (ok === undefined && !resultText) return '';
@@ -168,15 +139,13 @@ export function toolOutcome(name: string, ok: boolean | undefined, resultText: s
   if (tool.startsWith('mcp__')) return '';
   // The plan tools answer with the whole list: the row already draws it, so the outcome says nothing.
   if (tool.includes('todo_write') || tool.includes('todo_tick') || tool.startsWith('set_') || tool.includes('edit') || tool.includes('write')) return '';
-  if (tool.includes('read')) return text ? plural(text.split('\n').length, 'line') : 'empty';
   if (tool.includes('grep') || tool.includes('find') || tool.includes('glob') || tool === 'ls') {
     const count = nonEmptyLines(text);
     return count === 0 || /^no (matches|files|results)/i.test(text) ? 'nothing found' : plural(count, 'result');
   }
   if (tool.includes('bash') || tool.includes('shell') || tool.includes('power')) {
-    const lines = nonEmptyLines(text);
-    if (lines === 0) return 'no output';
-    return lines === 1 ? clipLine(firstLine(text)) : `${plural(lines, 'line')} of output`;
+    // How much it printed says nothing: only a result short enough to read here does.
+    return nonEmptyLines(text) === 1 && !/^\(no output\)$/i.test(text) ? clipLine(firstLine(text)) : '';
   }
   return '';
 }

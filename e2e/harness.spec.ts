@@ -78,21 +78,13 @@ async function waitForAssistant(page: Page, text: string | RegExp): Promise<void
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 45_000 });
 }
 
-/** Turns on the chat's one verbose switch (469630b replaced the density button), so every step row is drawn. */
-async function verbose(page: Page): Promise<void> {
-  const toggle = page.getByRole('switch', { name: /^verbose/i });
-  if (await toggle.getAttribute('aria-checked') !== 'true') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-checked', 'true');
-}
-
 test('shows an image a tool returned in its card, full screen on click', async ({ page }) => {
   fs.writeFileSync(path.join(workspace, 'pixel.png'), Buffer.from(PICTURE_BASE64, 'base64'));
   await openScope(page, workspace);
   await startSession(page, '[image] pixel.png');
   await waitForAssistant(page, 'tool call finished');
-  await verbose(page);
-  // A finished turn's steps fold to one line (d706bc5): open them.
-  const head = page.locator('.hl-process-head').first();
+  // A finished chapter is folded: open it.
+  const head = page.locator('.hl-chapter-head').first();
   if (await head.getAttribute('aria-expanded') === 'false') await head.click();
 
   const card = page.locator('.hl-tool', { hasText: 'pixel.png' });
@@ -141,7 +133,6 @@ test('a session link opens the linked session, and the metrics line counts token
   const target = await api<{ id: string }>('POST', `/api/scopes/${scope.id}/sessions`, { prompt: 'The linked one.', title: 'Linked target' });
   await openScope(page, workspace);
   await startSession(page, `[links] ${target.id}`);
-  await verbose(page);
 
   // The reply's related sessions are one card per session (RelatedSessions), not the old .hl-links row. A turn that is
   // still running draws its own group ("Related sessions · this turn so far"), so name the finished one exactly.

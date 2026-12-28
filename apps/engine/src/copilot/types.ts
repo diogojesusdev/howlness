@@ -137,6 +137,10 @@ export function toolArgs(toolCall: { rawInput?: unknown }): Record<string, unkno
   if (toolCall.rawInput && typeof toolCall.rawInput === 'object' && !Array.isArray(toolCall.rawInput)) {
     return toolCall.rawInput as Record<string, unknown>;
   }
+  // `apply_patch` (how the OpenAI models edit) sends its patch as bare text: without it the edit would name no file.
+  if (typeof toolCall.rawInput === 'string' && toolCall.rawInput.trim()) {
+    return toolCall.rawInput.includes('*** Begin Patch') ? { patch: toolCall.rawInput } : { input: toolCall.rawInput };
+  }
   return {};
 }
 

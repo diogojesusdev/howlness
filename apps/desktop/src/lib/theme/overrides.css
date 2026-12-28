@@ -176,22 +176,17 @@ body { overflow: hidden; }
 .hl-prose pre { margin: 8px 0; padding: 10px 12px; background: var(--surface-sunken); overflow-x: auto; }
 .hl-prose pre code { background: transparent; border: 0; padding: 0; font-size: var(--type-hint); line-height: 1.5; }
 .hl-prose :not(pre) > code { white-space: break-spaces; }
-.hl-thinking { border: 1px dashed var(--border); padding: 6px 10px; color: var(--muted); font-size: var(--type-hint); }
-.hl-thinking summary { cursor: pointer; font: var(--type-hint) var(--sans); }
 
 /* tool calls: a plain stack of rows, no outline or fill */
 .hl-tools { display: grid; gap: 0; margin: 0; min-width: 0; }
 .hl-tool { min-width: 0; }
-.hl-tool > summary { display: flex; align-items: center; gap: 8px; padding: 1px 8px; cursor: pointer; font: var(--type-code) var(--mono); color: var(--muted); list-style: none; min-width: 0; }
+.hl-tool > summary { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; font: var(--type-control)/1.4 var(--sans); color: var(--muted); list-style: none; min-width: 0; }
+.hl-tool > summary:hover { color: var(--text); }
+.hl-tool > summary:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
 .hl-tool > summary::-webkit-details-marker { display: none; }
-.hl-tool[open] > summary { border-bottom: 1px solid var(--border); }
-.hl-tool-name { color: var(--accent); }
-/* A long command shrinks to the row and ends in "…"; the whole call is in the row's tooltip and its body. */
-.hl-tool-title { flex: 0 1 auto; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hl-tool-name { flex: none; }
-.hl-tool-ok { margin-left: auto; color: var(--ok); }
-.hl-tool-bad { margin-left: auto; color: var(--error); }
-.hl-tool-body { padding: 5px 8px; display: grid; gap: 5px; min-width: 0; }
+/* A long line shrinks to the row and ends in "…"; the call as it ran is in the row's tooltip and its body. */
+.hl-tool-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-tool-body { margin: 2px 0 8px 21px; padding: 8px 10px; background: var(--surface-sunken); display: grid; gap: 5px; min-width: 0; }
 /* Two columns: call on the left, result on the right. The body is the container so the split follows the chat width, not the window. */
 .hl-tool-body { container-type: inline-size; }
 .hl-tool-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; min-width: 0; }
@@ -199,7 +194,7 @@ body { overflow: hidden; }
 .hl-tool-col { min-width: 0; }
 @container (max-width: 560px) { .hl-tool-split { grid-template-columns: minmax(0, 1fr); } }
 .hl-tool-args { margin: 0; white-space: pre-wrap; font: var(--type-code)/1.5 var(--mono); color: var(--muted); max-height: 260px; overflow: auto; }
-.hl-tool-result { margin: 0; white-space: pre-wrap; font: var(--type-code)/1.5 var(--mono); color: var(--text); max-height: 360px; overflow: auto; background: var(--surface-sunken); border: 1px solid var(--border); padding: 6px 8px; }
+.hl-tool-result { margin: 0; white-space: pre-wrap; font: var(--type-code)/1.5 var(--mono); color: var(--text); max-height: 360px; overflow: auto; }
 
 /* diff */
 .hl-diff { border: 1px solid var(--border); background: var(--surface-sunken); font: var(--type-code)/1.45 var(--mono); overflow: auto; max-height: 420px; }

@@ -5,6 +5,7 @@
  * variable and still be type-checked.
  */
 import {
+  Lightbulb,
   Activity,
   Archive,
   ArchiveRestore,
@@ -107,6 +108,7 @@ import {
   ShieldHalf,
   SlidersHorizontal,
   Sparkles,
+  Split,
   Square,
   SquareCheck,
   SquarePen,
@@ -192,6 +194,10 @@ export const ICONS = {
   'git-branch': GitBranch,
   'git-commit': GitCommitHorizontal,
   'git-fork': GitFork,
+  /** A choice the agent made between two ways. */
+  decision: Split,
+  /** What the agent was thinking. */
+  reasoning: Lightbulb,
   'git-merge': GitMerge,
   'git-pull-request': GitPullRequest,
   'git-pull-request-closed': GitPullRequestClosed,

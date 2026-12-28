@@ -11,6 +11,7 @@ import {
   planTodos,
   resolvedSelection,
   thinkingFromEffort,
+  toolArgs,
   usageFromPrompt,
   versionSupportsQuestions,
   windowOf,
@@ -23,6 +24,13 @@ describe('Copilot ACP wire mapping', () => {
     expect(mapToolName('read')).toBe('read');
     expect(mapToolName('search')).toBe('grep');
     expect(mapToolName(undefined)).toBe('tool');
+  });
+
+  it('keeps the patch of an apply_patch call, which the CLI sends as bare text', () => {
+    const patch = '*** Begin Patch\n*** Update File: a.ts\n@@\n-a\n+b\n*** End Patch\n';
+    expect(toolArgs({ rawInput: patch })).toEqual({ patch });
+    expect(toolArgs({ rawInput: { path: 'a.ts' } })).toEqual({ path: 'a.ts' });
+    expect(toolArgs({ rawInput: undefined })).toEqual({});
   });
 
   it('turns tool content into readable text, including diffs', () => {

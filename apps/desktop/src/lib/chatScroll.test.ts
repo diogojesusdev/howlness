@@ -75,7 +75,7 @@ describe('isHistoryPress', () => {
   it('counts text, summaries and fold headers as reading the history', () => {
     expect(isHistoryPress(target())).toBe(true);
     expect(isHistoryPress(target('summary'))).toBe(true);
-    expect(isHistoryPress(target('.hl-toolrun-head', 'button'))).toBe(true);
+    expect(isHistoryPress(target('.hl-chapter-head', 'button'))).toBe(true);
   });
 
   it('does not pause the view when answering the agent with a button or a field', () => {

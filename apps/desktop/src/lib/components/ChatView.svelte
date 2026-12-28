@@ -1,6 +1,5 @@
 <script lang="ts">
 import { keyHint } from '../platform';
-import Switch from '../ui/Switch.svelte';
 import { confirmAction } from '../ui/confirm.svelte';
 import Input from '../ui/Input.svelte';
 import Textarea from '../ui/Textarea.svelte';
@@ -22,10 +21,11 @@ import { replyTail } from '../replyTime';
 import { reviewJiraLinks } from '../reviewJira';
 import { openExternal } from '../shell';
 import SuggestedPrompts from '../openspec/SuggestedPrompts.svelte';
-import { focusView, groupTimeline, isGroupFolded, processHeader, processSummary, toolMix, toggleGroupFold, type FoldOverrides, type TimelineEntry } from '../processGroups';
+import { toChapters, type Chapter } from '../chapters';
+import { groupTimeline } from '../processGroups';
 import { endDistance, followAfterScroll, isHistoryPress, shouldRepin, showJumpToLatest } from '../chatScroll';
 import { followsSession, rememberFollow, rememberTop, savedTop } from '../followState.svelte';
-import { resetChatFolds } from '../foldState.svelte';
+import { resetChatFolds, runFolds } from '../foldState.svelte';
 import { clearedAt as readClearedAt, setClearedAt } from '../clearedView.svelte';
 import { messageDraft } from '../drafts.svelte';
 import { chatStore } from '../store.svelte';
@@ -39,8 +39,7 @@ import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
 import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
 import { buildTurnRefs } from '../turnRefs';
-import { isQuietItem, liveActivity, liveSteps, parseDensity, readsLabel, readsPreview, stepRows, type Density } from '../density';
-import { rootLabel, toolShowsRoot } from '../toolText';
+import { liveActivity, thoughtLine } from '../liveActivity';
 import ApprovalCard from './ApprovalCard.svelte';
 import AskCard from './AskCard.svelte';
 import SecretCard from './SecretCard.svelte';
@@ -74,6 +73,8 @@ import SubagentCard from './SubagentCard.svelte';
 import ApproachRunCard from './ApproachRunCard.svelte';
 import HookRow from './HookRow.svelte';
 import Thinking from './Thinking.svelte';
+import ChapterView from './Chapter.svelte';
+import DecisionNote from './DecisionNote.svelte';
 import LiveStrip from './LiveStrip.svelte';
 import ToolCard from './ToolCard.svelte';
 import RichMessage from './rich/RichMessage.svelte';
@@ -156,33 +157,6 @@ const streaming = $derived(store.streaming);
 // "Clear visually" (the legacy tool's Clear): the chat hides everything up to the moment of the click and the session's history
 // stays untouched. Kept per session in this browser; a question or approval that still waits is never hidden.
 const clearedAt = $derived(readClearedAt(session?.id));
-/**
- * Output mode, one reading preference with two levels (the "verbose" toggle in the metrics footer). Every mode keeps
- * the whole history of tool calls; they differ in how densely it is drawn:
- * - focus: each turn's work is one folded line (counts and the kinds of tool used), opened with a click;
- * - full (verbose on): nothing merged or hidden, reasoning, compactions and every hook row included.
- * At every level the live line under the thread says what the agent is doing right now, and the proposed next steps,
- * the related-session cards, questions, approvals, sub-agents and errors always show. Only focus folds a step group on
- * its own, and a click on a group's header always wins. Kept in this browser; older stored values map onto the two levels (`steps` becomes full).
- */
-const densityKey = 'howlness.density';
-const legacyVerboseKey = 'howlness.verbose';
-
-function loadDensity(): Density {
-  return parseDensity(localStorage.getItem(densityKey), localStorage.getItem(legacyVerboseKey) === '1');
-}
-
-let density = $state<Density>(loadDensity());
-$effect(() => {
-  localStorage.setItem(densityKey, density);
-  localStorage.removeItem(legacyVerboseKey);
-});
-
-const DENSITY_HELP: Record<Density, string> = {
-  focus: 'Verbose is off: each turn\'s work folds into one line and the replies stand out; reasoning is hidden, and so are the hook rows that only passed (a hook row that refused, failed, sent work back or asked you still shows). Each step group keeps one short line of what the agent said first; click a line to open its steps.',
-  full: 'Verbose is on: every step, reasoning, compaction and hook row shows.'
-};
-
 /** Automatic notifications folded into "Received N notifications" heads (see notifications.ts). */
 const notified = $derived(groupNotifications(store.timeline, running));
 /** The thread without howlness's own steering and the turns it started (see internalTurns.ts). */
@@ -202,17 +176,9 @@ const folded = $derived.by(() => {
       || (item.kind === 'secret' && !item.request.answeredAt)
       || (item.kind === 'approval' && !item.approval.decision))
     : conversation;
-  const shown = timeline.filter((item) => !isQuietItem(item, density));
-  // Compact view: only each turn's answer keeps its text; the notes before tool calls shrink to a one-line lead per step group.
-  const compact = density === 'focus' ? focusView(shown, visibleTurnRunning) : { items: shown, leads: new Map<string, string>() };
-  return { ...foldCancelled(compact.items), leads: compact.leads };
+  return foldCancelled(timeline);
 });
 const visibleTimeline = $derived(folded.items);
-/** The muted line shown under a step group's header in the compact view: what the agent said before its first call. */
-const groupLead = (entry: { items: TimelineItem[] }): string => {
-  for (const item of entry.items) { const line = folded.leads.get(item.id); if (line) return line; }
-  return '';
-};
 /**
  * The questions the agent is waiting on, as one call: a batch is drawn below the live strip as a wizard,
  * where the reader is looking, instead of one card per question deep in the thread. A lone question is
@@ -268,10 +234,8 @@ const askFor = (itemId: string): Question[] => askCards.askFor.get(itemId) ?? []
 /** The cancelled record behind a prompt the user stopped (its id), shown on the prompt itself. */
 const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
-// The agent's intermediate work between two prompts folds into one row, and only a click on that row's header folds
-// or opens it; a group starts open while its turn runs and folded once the turn is over.
-type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
-const entries = $derived(groupTimeline(visibleTimeline, visibleTurnRunning, density === 'focus'));
+// The work between a prompt and its answer, as titled chapters. A chapter opens and folds only by its own head.
+const entries = $derived(toChapters(groupTimeline(visibleTimeline, visibleTurnRunning, true), toolRoot));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
 const refsAfter = $derived(session ? buildTurnRefs(store.timeline, visibleTurnRunning) : new Map());
 const liveRefs = $derived(refsAfter.get(LIVE_TURN) ?? []);
@@ -287,31 +251,17 @@ const trailingNextStart = $derived.by(() => {
 });
 /** `links` rows the turn's final reply already covers with its own related card. */
 const coveredLinks = $derived(linksUnderReply(store.timeline));
-let foldOverride = $state<FoldOverrides>({});
 $effect(() => {
   void store.sessionId;
-  foldOverride = {};
   resetChatFolds();
   // Follow is per session: a thread comes back the way the reader left it, and a new one follows. Untracked, so
   // remembering a flag does not re-run this and reset every fold.
   follow = untrack(() => followsSession(store.sessionId));
 });
 
-function isFolded(entry: ProcessEntry): boolean {
-  return isGroupFolded(entry.id, foldOverride, !entry.live);
-}
+/** Whether a chapter shows all its steps: the reader's click, or a step they opened in it while it ran closed. */
+const isOpen = (chapter: Chapter): boolean => runFolds.isOpen(chapter.id, !chapter.active && runFolds.has(`${chapter.id}:step`));
 
-function toggleFold(entry: ProcessEntry) {
-  foldOverride = toggleGroupFold(entry.id, foldOverride, !entry.live);
-}
-
-/** The root this group's rows would otherwise repeat, or '' when none of them mentions it. */
-function groupRoot(entry: ProcessEntry): string {
-  if (!toolRoot) return '';
-  return entry.items.some((item) => item.kind === 'tool' && toolShowsRoot(item.title, item.args, toolRoot)) ? toolRoot : '';
-}
-
-/** How many rows the density filter is holding back, said in the chosen step's tooltip. */
 /** What the agent is doing this moment, shown under the thread in every mode; ticks once a second for the elapsed time. */
 let now = $state(Date.now());
 $effect(() => {
@@ -320,14 +270,6 @@ $effect(() => {
   const timer = setInterval(() => { now = Date.now(); }, 1000);
   return () => clearInterval(timer);
 });
-
-const hiddenCount = $derived(conversation.length - visibleTimeline.length);
-
-/** What the current level does, plus how much it is holding back. */
-function densityHelp(): string {
-  const held = hiddenCount > 0 ? ` ${hiddenCount} row${hiddenCount === 1 ? '' : 's'} hidden by this view.` : '';
-  return DENSITY_HELP[density] + held;
-}
 
 /**
  * The streaming bubble is re-rendered at most every 80ms, not on every token:
@@ -360,32 +302,22 @@ $effect(() => () => {
 
 const liveText = $derived(internalTurn ? '' : rendered.text);
 const live = $derived(internalTurn ? null : liveActivity(store.timeline, { running, replying: !!liveText, thinking: !!rendered.thinking }));
-/** The tool calls the thread draws: every one in a step group that is open. */
-const drawnTools = $derived.by(() => {
-  const drawn = new Set<string>();
-  for (const entry of entries) {
-    if (entry.kind !== 'process' || isFolded(entry)) continue;
-    for (const item of entry.items) if (item.kind === 'tool') drawn.add(item.id);
-  }
-  return drawn;
-});
-/**
- * The strip repeats no step the thread draws, but while the turn runs its "now" line (what it is doing, for how long) always
- * stays: when the running call's card is on screen the strip is the only sign that the session is alive, and a stalled
- * call must show its elapsed time ticking.
- */
 /** A turn held by a wait on another session (wait_for_session): the strip says what it waits for, not "Using wait_for_session". */
 const heldLine = $derived(session ? blockingWaitText(session, false) : '');
 /** A hidden turn running (howlness's own plan check): the thread shows none of it, so the strip says why the session still works. */
 const hiddenActivity = $derived(running && hiddenTurn ? internalTurnActivity(store.timeline) : null);
+/**
+ * The strip repeats no step: those are in the running chapter. Its line always stays while the turn runs, with how long
+ * the turn has taken, so a stalled session is told from a working one wherever the reader has scrolled.
+ */
 const strip = $derived.by(() => {
-  if (running && notificationTurn) return { steps: [], earlier: 0, label: 'Processing notification' };
-  if (hiddenActivity) return { steps: [], earlier: 0, label: heldLine || hiddenActivity.label };
+  if (running && notificationTurn) return { thought: '', label: 'Processing notification' };
+  if (hiddenActivity) return { thought: '', label: heldLine || hiddenActivity.label };
   if (!live) return null;
-  const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { drawnTools });
-  return { steps, earlier, label: heldLine || live.label };
+  return { thought: thoughtLine(rendered.thinking), label: heldLine || live };
 });
-const liveSince = $derived(live?.since ?? hiddenActivity?.since);
+const turnStart = $derived(running ? store.timeline.findLast((item) => item.kind === 'user')?.at ?? null : null);
+const liveSince = $derived(hiddenActivity?.since ?? turnStart);
 const liveMs = $derived(liveSince ? Math.max(0, now - Date.parse(liveSince)) : null);
 
 /** The frame that will pin the thread, if one is pending: several updates in one frame share it. */
@@ -630,12 +562,13 @@ let resized = $state(0);
 /** Bumped when a row changes height without the thread's list changing: an opened tool card, an unfolded message. */
 let layoutTick = $state(0);
 /**
- * What can move a prompt within the thread: the prompts themselves, the density (rows come and go), which groups are
- * folded, the window's width, the turn boundary (its group folds when it ends), a row opening or closing, and a view
+ * What can move a prompt within the thread: the prompts themselves, which chapters are
+ * open, the window's width, the turn boundary, a row opening or closing, and a view
  * being cleared. Items arriving at the end of a running turn move nothing above them, so measuring the prompts again
  * for those would only cost a read of every one on the thread that is already the largest thing on screen.
  */
-const markGeometry = $derived(`${promptMarks.map((mark) => mark.id).join('\u0000')}|${density}|${JSON.stringify(foldOverride)}|${resized}|${running}|${clearedAt ?? ''}|${layoutTick}`);
+const foldGeometry = $derived(entries.map((entry) => (entry.kind === 'chapter' && isOpen(entry) ? entry.id : '')).join(','));
+const markGeometry = $derived(`${promptMarks.map((mark) => mark.id).join('\u0000')}|${foldGeometry}|${resized}|${running}|${clearedAt ?? ''}|${layoutTick}`);
 /** The geometry `markOffsets` was measured for; `''` means a session switch cleared it. */
 let measuredGeometry = '';
 
@@ -1370,14 +1303,12 @@ const findHits = $derived.by(() => {
   return findMatches(cutoff ? store.timeline.filter((item) => item.at > cutoff) : store.timeline, findQuery);
 });
 
-/** Makes the item holding hit `index` readable: leaves the density that hides it, unfolds its group, opens its card. */
+/** Makes the item holding hit `index` readable: opens the chapter it is in and its card. */
 async function revealHit(index: number) {
   const hit = findHits[index];
   if (!hit) return;
-  if (!visibleTimeline.some((item) => item.id === hit.itemId)) density = 'full';
-  await tick();
-  const group = entries.find((entry): entry is ProcessEntry => entry.kind === 'process' && entry.items.some((item) => item.id === hit.itemId));
-  if (group && isFolded(group)) toggleFold(group);
+  const chapter = entries.find((entry): entry is Chapter => entry.kind === 'chapter' && entry.items.some((item) => item.id === hit.itemId));
+  if (chapter) runFolds.set(chapter.id, true);
   openedMsgs = { ...openedMsgs, [hit.itemId]: true };
   await tick();
   const found = scroller ? scanRanges(scroller, findQuery).get(hit.itemId) : undefined;
@@ -1441,8 +1372,7 @@ $effect(() => {
 $effect(() => {
   void store.timeline.length;
   void liveText.length;
-  void density;
-  void foldOverride;
+  void foldGeometry;
   if (!findOpen) return;
   tick().then(() => requestAnimationFrame(paintFind));
 });
@@ -1959,7 +1889,7 @@ const kindLabel = $derived(session && !lead && !stage
             {#each refsAfter.get(item.id) ?? [] as block, blockIndex (blockIndex)}<RichRefs {block} />{/each}
             {#if relatedAfter.get(item.id)}<RelatedSessions refs={relatedAfter.get(item.id)!} />{/if}
           {:else if item.kind === 'thinking'}
-            <Thinking text={item.text} />
+            <Thinking id={item.id} text={item.text} />
           {:else if item.kind === 'tool'}
             <ToolCard {item} root={toolRoot} />
           {:else if item.kind === 'question' && !pendingAskIds.has(item.question.id) && !askCards.askSkip.has(item.id)}
@@ -2039,48 +1969,22 @@ const kindLabel = $derived(session && !lead && !stage
           </div>
         {/snippet}
 
-        {#each entries as entry, index (entry.kind === 'item' ? rowKey(entry.item) : `process:${entry.id}`)}
+        {#each entries as entry, index (entry.kind === 'item' ? rowKey(entry.item) : `${entry.kind}:${entry.id}`)}
           {#if liveRefs.length && index === trailingNextStart}
             {#each liveRefs as block, blockIndex (blockIndex)}<RichRefs {block} />{/each}
           {/if}
           {#if entry.kind === 'item' && entry.answer}
-            <div class="hl-answer" data-answer>
-              {#if entry.answer.label}<div class="hl-answer-label">Answer</div>{/if}
+            <div class="hl-answer" class:after-work={entry.answer.label} data-answer>
               {@render timelineItem(entry.item)}
             </div>
           {:else if entry.kind === 'item'}
             {@render timelineItem(entry.item)}
+          {:else if entry.kind === 'decision'}
+            <div class="hl-find-item" data-find-id={entry.noteId}><DecisionNote decision={entry.decision} /></div>
           {:else}
-            {@const folded = isFolded(entry)}
-            {@const entryRoot = groupRoot(entry)}
-            <div class="hl-process" class:folded class:live={entry.active}>
-              <button type="button" class="hl-process-head" aria-expanded={!folded} onclick={() => toggleFold(entry)}>
-                <Icon name={folded ? 'chevron-right' : 'chevron-down'} size={13} />
-                {#if entry.active}<Spinner size={10} />{/if}
-                <span class="hl-process-label" title={processSummary(entry)}>{processHeader(entry)}</span>
-                {#if entryRoot}<span class="hl-process-root" title={`These ran in ${entryRoot}`}><Icon name="folder" size={11} />{rootLabel(entryRoot)}</span>{/if}
-                {#if density === 'focus' && toolMix(entry)}<span class="hl-process-mix">{toolMix(entry)}</span>{/if}
-              </button>
-              {#if density === 'focus' && groupLead(entry)}<div class="hl-process-lead" title={groupLead(entry)}>{groupLead(entry)}</div>{/if}
-              {#if !folded}
-                <div class="hl-process-body">
-                  {#each stepRows(entry.items, density) as row (row.kind === 'item' ? row.item.id : row.id)}
-                    {#if row.kind === 'item'}
-                      {@render timelineItem(row.item)}
-                    {:else}
-                      <details class="hl-tool hl-reads">
-                        <summary>
-                          <span class="hl-tool-name"><Icon name={row.group === 'run' ? 'terminal' : row.group === 'edit' ? 'pencil' : 'file-text'} size={13} /> {readsLabel(row.tools, row.group)}</span>
-                          <span class="hl-tool-title">{readsPreview(row.tools, 3, row.group)}</span>
-                          <span class="hl-tool-ok" title="done"><Icon name="check" size={13} /></span>
-                        </summary>
-                        <div class="hl-reads-body">{#each row.tools as tool (tool.id)}<div class="hl-find-item" data-find-id={tool.id}><ToolCard item={tool} root={toolRoot} /></div>{/each}</div>
-                      </details>
-                    {/if}
-                  {/each}
-                </div>
-              {/if}
-            </div>
+            {@const open = isOpen(entry)}
+            <ChapterView chapter={entry} {open} root={toolRoot} row={timelineItem}
+              onToggle={() => runFolds.set(entry.id, !open)} onStep={() => runFolds.set(`${entry.id}:step`, true)} />
           {/if}
         {/each}
 
@@ -2101,10 +2005,9 @@ const kindLabel = $derived(session && !lead && !stage
           <Button size="sm" title="Jump to its card in this thread" onclick={() => void jumpToSubagent(subagentsLive[0]!.info.childId)}>Show</Button>
         </div>
       {/if}
-      {#if running && !internalTurn && (liveText || rendered.thinking)}
+      {#if running && !internalTurn && liveText}
           <div class="hl-msg hl-msg-copilot">
-            {#if rendered.thinking && density === 'full'}<Thinking text={rendered.thinking} streaming />{/if}
-            {#if liveText}<Markdown text={stripLeakedToolCalls(liveText)} streaming history agentLinks />{/if}
+            <Markdown text={stripLeakedToolCalls(liveText)} streaming history agentLinks />
           </div>
         {/if}
         {#if resumable && !live}
@@ -2153,7 +2056,7 @@ const kindLabel = $derived(session && !lead && !stage
   {/if}
 
   <div class="hl-composer-wrap">
-    {#if strip}<LiveStrip steps={strip.steps} earlier={strip.earlier} label={strip.label} elapsedMs={liveMs} />{/if}
+    {#if strip}<LiveStrip thought={strip.thought} label={strip.label} elapsedMs={liveMs} />{/if}
     {#if pendingAsk && session}
       <div class="hl-ask-pinned">
         {#key `${session.id}:${pendingAsk[0].batchId ?? pendingAsk[0].id}`}
@@ -2299,7 +2202,6 @@ const kindLabel = $derived(session && !lead && !stage
 
 {#snippet metricsBar()}
   <div class="hl-meta">
-    <Switch checked={density === 'full'} label="Verbose" text="Verbose" title={densityHelp()} onchange={(next) => (density = next ? 'full' : 'focus')} />
     <Popover label="Session details" align="end" class="hl-metrics-pop">
       {#snippet trigger({ open, toggle })}
         <button type="button" class="hl-meta-ctx" aria-expanded={open} aria-label="Token and session details" title={contextPct !== null ? `Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use. Click for details` : 'Tokens in the context window. Click for details'} onclick={toggle}>
@@ -2457,8 +2359,7 @@ const kindLabel = $derived(session && !lead && !stage
   /* At a high zoom the chat pane can be shorter than the question card needs: the grid row gives the composer area
      what is left under the session header, and the card scrolls inside itself instead of spilling past the pane. */
   .hl-ask-pinned { max-height: min(62dvh, 560px); min-height: 0; display: flex; flex-direction: column; padding-right: 36px; }
-  /* The verbose toggle, right aligned in the metrics strip; pressed means on. */
-  /* The context line and the verbose toggle fill the composer's actions column, whose width the Composer caps at
+  /* The context line fills the composer's actions column, whose width the Composer caps at
      Stop+Queue when both are shown. The single minmax column lets the bar take the width it is given and the readout
      truncate instead of widening it. */
   .hl-meta { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; width: 100%; max-width: 100%; justify-items: stretch; font: var(--type-micro) var(--sans); color: var(--faint); }
@@ -2530,24 +2431,8 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-config-more { color: var(--faint); }
   .hl-config-when { color: var(--faint); }
   .hl-config-list { display: flex; flex-direction: column; align-items: center; gap: 1px; padding-top: 2px; }
-  .hl-process { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; font-size: .92em; }
-  .hl-process-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px 4px; background: transparent; border: 0; color: var(--faint); font: var(--type-hint) var(--sans); text-align: left; cursor: pointer; }
-  .hl-process-head:hover { color: var(--muted); }
-  .hl-process-label { white-space: nowrap; }
-  /* The folder the group's calls ran in: said once here instead of at the start of every row. */
-  .hl-process-root {
-    display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0 5px;
-    color: var(--faint); border: 1px solid var(--border); font: var(--type-micro) var(--mono);
-  }
-  .hl-process-lead { padding: 0 4px 0 24px; color: var(--faint); font: italic var(--type-hint) var(--sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hl-process-mix { margin-left: auto; color: var(--faint); white-space: nowrap; }
-  .hl-answer { display: grid; gap: 6px; margin-top: 14px; }
-  .hl-answer-label { display: flex; align-items: center; gap: 8px; color: var(--faint); font: var(--type-micro) var(--sans); }
-  .hl-answer-label::after { content: ''; flex: 1; border-top: 1px solid var(--hairline); }
-  .hl-reads-body { display: grid; gap: 1px; padding: 2px 0 1px 14px; }
-  .hl-process-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding-left: 10px; margin-left: 5px; border-left: 2px solid var(--border); color: var(--muted); }
-  .hl-process-body :global(.hl-msg-copilot) { color: var(--muted); font-size: .94em; }
-  .ws-working { display: flex; align-items: center; gap: 7px; color: var(--muted); font: var(--type-hint) var(--sans); padding: 2px 4px; }
+  .hl-answer { display: grid; gap: 6px; }
+  .hl-answer.after-work { margin-top: 16px; }
   .hl-quote-chip { max-width: 100%; overflow: hidden; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
   .hl-quote-chip:hover :global(*) { border-color: var(--primary); }
   .hl-quote-bar {

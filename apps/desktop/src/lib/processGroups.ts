@@ -1,5 +1,6 @@
 import type { TimelineItem } from '@howlness/protocol';
-import { fmtDuration } from './format';
+import { readNote } from './agentNotes';
+import { isQuietHook } from './liveActivity';
 
 /**
  * One row of the chat: a plain timeline item, or a run of the agent's working steps that folds away. `answer` marks an
@@ -8,10 +9,8 @@ import { fmtDuration } from './format';
 export type TimelineEntry =
   | { kind: 'item'; item: TimelineItem; answer?: { label: boolean } }
   | {
-    kind: 'process'; id: string; items: TimelineItem[]; tools: number; thoughts: number; notes: number;
-    /** Wall time of the run in ms, from its first step to the step after it (the answer) or the end of its last tool. */
-    ms: number;
-    /** The turn is still running, so this group is open and its header says "Working". */
+    kind: 'process'; id: string; items: TimelineItem[];
+    /** The turn is still running. */
     live: boolean;
     /** Still being worked on: the newest group of a running turn. Earlier groups of that turn are done. */
     active: boolean;
@@ -20,7 +19,10 @@ export type TimelineEntry =
 /** Which step groups the reader folded, by group id. Only their clicks write here. */
 export type FoldOverrides = Readonly<Record<string, boolean>>;
 
-const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind === 'tool' || item.kind === 'assistant';
+/** Working steps: calls, notes and reasoning, and the hooks and approvals that need nothing from the reader any more. */
+const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind === 'tool' || item.kind === 'assistant'
+  || (item.kind === 'hook' && isQuietHook(item))
+  || (item.kind === 'approval' && !!item.approval.decision && item.approval.decision !== 'deny');
 
 /**
  * Splits one turn (a prompt and everything the agent did for it) into its working steps and its final answer. The
@@ -39,7 +41,7 @@ const BOOKKEEPING_TOOLS = new Set([
 ]);
 
 /** Copilot sessions reach the engine's tools through its MCP server, as `mcp__howlness__<tool>` or `howlness-<tool>`. */
-const isBookkeeping = (name: string) =>
+export const isBookkeeping = (name: string) =>
   BOOKKEEPING_TOOLS.has(/^(?:mcp__)?howlness(?:__|-|\/|\()([A-Za-z0-9_]+)\)?$/i.exec(name.trim())?.[1] ?? name);
 
 /**
@@ -160,87 +162,21 @@ export function liftedProse(process: readonly TimelineItem[], answer: readonly T
       if (lifted.size) break;
       continue;
     }
-    if (item.kind === 'assistant' && isSubstantiveProse(item.text)) lifted.add(item.id);
+    if (item.kind === 'assistant' && isSubstantiveProse(item.text) && !isProgressNote(item.text)) lifted.add(item.id);
   }
   return lifted.size ? lifted : NONE;
 }
 
-/** The longest the muted lead line of a step group may be, however wordy the model. */
-export const LEAD_MAX = 160;
-
-/**
- * One short line out of a note the agent wrote before a tool call: its first sentence, markup stripped, cut at
- * `LEAD_MAX` characters with an ellipsis. Tables, code and headings-only text give nothing. Never more than a line.
- */
-export function leadLine(text: string, max = LEAD_MAX): string {
-  let line = '';
-  for (const raw of String(text ?? '').split('\n')) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    if (/^(```|~~~|\||---|===|<)/.test(trimmed)) return '';
-    line = trimmed.replace(/^(?:[#>*+-]+\s+|\d+[.)]\s+)/, '').replace(/[*_`]+/g, '').replace(/\s+/g, ' ').trim();
-    if (line) break;
-  }
-  if (!line) return '';
-  const sentence = /^.+?[.!?:](?=\s|$)/.exec(line)?.[0] ?? line;
-  return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
-}
-
-/**
- * The compact (focus) view of a timeline: in every turn only its answer keeps its assistant text, and the notes the
- * agent wrote on the way are dropped from the thread, each one remembered as a one-line `leads` entry keyed by the
- * next row that stays (the step group that note introduced shows it). The answer is everything `splitTurn` says
- * (all the text after the last real tool call, in order); a running turn, or one that ended on a tool call, keeps
- * its last text.
- */
-export function focusView(items: readonly TimelineItem[], running = false): { items: TimelineItem[]; leads: Map<string, string> } {
-  const starts: number[] = [0];
-  items.forEach((item, index) => { if (item.kind === 'user' && index > 0) starts.push(index); });
-  const keep = new Set<string>();
-  const dropped = new Set<string>();
-  const repeated = new Set<string>();
-  const latestText = new Map<string, string>();
-  starts.forEach((start, turn) => {
-    const turnItems = items.slice(start, turn + 1 === starts.length ? items.length : starts[turn + 1]);
-    const live = running && turn + 1 === starts.length;
-    const split = splitTurn(turnItems, live);
-    const { answer, lifted, latest } = split;
-    for (const id of split.repeated) repeated.add(id);
-    for (const [id, text] of latest) latestText.set(id, text);
-    const answers = [...turnItems.filter((item) => lifted.has(item.id)), ...answer.filter((item) => item.kind === 'assistant' && !split.repeated.has(item.id))];
-    const lastText = turnItems.filter((item) => item.kind === 'assistant').slice(-1);
-    const kept = answer.length ? answers : [...answers, ...lastText];
-    for (const item of kept) keep.add(item.id);
-    for (const item of turnItems) if (item.kind === 'assistant' && !keep.has(item.id) && !split.repeated.has(item.id)) dropped.add(item.id);
-  });
-  const out: TimelineItem[] = [];
-  const leads = new Map<string, string>();
-  let pending = '';
-  for (const item of items) {
-    // A reply the model wrote again after a bookkeeping call: the later copy is hidden, with no lead line, and the
-    // reply that stands shows the latest wording.
-    if (repeated.has(item.id)) continue;
-    if (dropped.has(item.id)) {
-      const line = item.kind === 'assistant' ? leadLine(item.text) : '';
-      if (line && !pending) pending = line;
-      continue;
-    }
-    if (item.kind === 'user') pending = '';
-    if (pending && item.kind === 'tool') { leads.set(item.id, pending); pending = ''; }
-    const text = item.kind === 'assistant' ? latestText.get(item.id) : undefined;
-    if (text === undefined || item.kind !== 'assistant') {
-      out.push(item);
-      continue;
-    }
-    out.push({ ...item, text });
-  }
-  return { items: out, leads };
+/** A note on the way (what was found, a decision, what comes next) that its chapter shows in full, however long it is. */
+function isProgressNote(text: string): boolean {
+  const note = readNote(text);
+  return !note.more && !!(note.title || note.decisions.length);
 }
 
 const toMs = (at: string) => { const ms = Date.parse(at); return Number.isFinite(ms) ? ms : null; };
 
 /** How long a run of steps took: its first step to whatever came next, or to the end of its last tool call. */
-function runMs(run: readonly TimelineItem[], next: TimelineItem | undefined): number {
+export function runMs(run: readonly TimelineItem[], next: TimelineItem | undefined): number {
   const start = toMs(run[0].at);
   const last = run[run.length - 1];
   const tail = last.kind === 'tool' && last.durationMs ? last.durationMs : 0;
@@ -256,7 +192,7 @@ function runMs(run: readonly TimelineItem[], next: TimelineItem | undefined): nu
  * steps is the reader's fold state alone (see `isGroupFolded`). With `quietBookkeeping`, a run that holds nothing but
  * finished bookkeeping calls (the next-step check every reply ends with, a goal or a todo tick) draws no "Worked for…
  * 1 step" line of its own: it is not work the reader needs to open, and the plan, the next steps and the live line
- * already show what those calls did. The calls stay in the history, and the verbose view still shows them.
+ * already show what those calls did. The calls stay in the history.
  */
 export function groupTimeline(items: readonly TimelineItem[], running = false, quietBookkeeping = false): TimelineEntry[] {
   const starts: number[] = [0];
@@ -276,29 +212,16 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
     const hasWork = process.some((item) => isProcess(item) && !lifted.has(item.id));
 
     let run: TimelineItem[] = [];
-    const flush = (next?: TimelineItem) => {
+    const flush = () => {
       if (run.length === 0) return;
       if (quietBookkeeping && run.every((item) => item.kind === 'tool' && item.ok !== false && isBookkeeping(item.name))) {
         run = [];
         return;
       }
-      // Counted in one pass rather than three filters: this runs for every turn on every appended item.
-      let tools = 0;
-      let thoughts = 0;
-      let notes = 0;
-      for (const item of run) {
-        if (item.kind === 'tool') tools += 1;
-        else if (item.kind === 'thinking') thoughts += 1;
-        else if (item.kind === 'assistant') notes += 1;
-      }
       entries.push({
         kind: 'process',
         id: run[0].id,
         items: run,
-        tools,
-        thoughts,
-        notes,
-        ms: runMs(run, next),
         live,
         active: live,
       });
@@ -320,7 +243,7 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
         run.push(item);
         return;
       }
-      flush(item);
+      flush();
       if (inAnswer && item.kind === 'assistant') {
         const text = latest.get(item.id);
         // A reply given on the way is not the turn's answer: the label waits for that one.
@@ -354,39 +277,4 @@ export function isGroupFolded(id: string, overrides: FoldOverrides, fallback = f
 /** The fold state after a click on a group's header: folded when it was open, open when it was folded. */
 export function toggleGroupFold(id: string, overrides: FoldOverrides, fallback = false): FoldOverrides {
   return { ...overrides, [id]: !isGroupFolded(id, overrides, fallback) };
-}
-
-const TOOL_VERBS: Array<[RegExp, string]> = [
-  [/^mcp__/, 'MCP'], [/bash|shell|power/, 'ran'], [/^(read|ls)/, 'read'],
-  [/grep|find|glob|search/, 'searched'], [/edit|write|patch/, 'edited'], [/task|agent/, 'delegated'],
-];
-
-/** "read 4 · edited 2 · ran 3": which kinds of tool a group used, most used first. */
-export function toolMix(entry: Extract<TimelineEntry, { kind: 'process' }>): string {
-  const counts = new Map<string, number>();
-  for (const item of entry.items) {
-    if (item.kind !== 'tool') continue;
-    const name = item.name.toLowerCase();
-    const verb = TOOL_VERBS.find(([pattern]) => pattern.test(name))?.[1] ?? 'other';
-    counts.set(verb, (counts.get(verb) ?? 0) + 1);
-  }
-  return [...counts].sort((a, b) => b[1] - a[1]).map(([verb, count]) => `${verb} ${count}`).join(' · ');
-}
-
-/** "Worked for 2m 14s · 12 steps" once the turn is over, "Working · 12 steps" while it runs. */
-export function processHeader(entry: Extract<TimelineEntry, { kind: 'process' }>): string {
-  const steps = entry.tools === 0 ? '' : `${entry.tools} step${entry.tools === 1 ? '' : 's'}`;
-  const time = entry.active ? '' : fmtDuration(entry.ms);
-  const head = entry.active ? 'Working' : time ? `Worked for ${time}` : 'Worked';
-  return [head, steps].filter(Boolean).join(' · ');
-}
-
-/** "3 tool calls · 2 thoughts · 1 note": what is inside a group. */
-export function processSummary(entry: Extract<TimelineEntry, { kind: 'process' }>): string {
-  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-  const parts: string[] = [];
-  if (entry.tools) parts.push(plural(entry.tools, 'tool call'));
-  if (entry.thoughts) parts.push(plural(entry.thoughts, 'thought'));
-  if (entry.notes) parts.push(plural(entry.notes, 'note'));
-  return parts.join(' · ');
 }

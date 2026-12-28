@@ -142,10 +142,10 @@ the thing being read get emphasis.
   a related pull request still rises into Sync.
 - **The pinned question fits the pane at any zoom.** A waiting question above the composer never extends past the chat pane: when the pane is shorter than the card needs (high zoom, a short window), the composer area takes what is left under the session header, the card keeps readable minimums on its scrolling explanation and choices, and the card itself scrolls so the question, choices, answer box and actions all stay reachable. It never clips its bottom controls off the window.
 - **A placeholder belongs inside its box.** A hint that wraps in a narrow box takes the height it needs and grows the box, so the controls below never have its text painted over them; where the box has no room for a second line (the PR review chat), the hint is cut to one line instead.
-- **The composer's buttons share its picker row, and its readouts start at the top edge.** The verbose toggle and
-  context meter sit to the right of the editor on its line, with only the composer's padding above them; below them
+- **The composer's buttons share its picker row, and its readouts start at the top edge.** The
+  context meter sits to the right of the editor on its line, with only the composer's padding above them; below them
   the prompt settings button starts on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
-  line on the right. No band is left between the toggles and the top of the message box. In a narrow composer the meta moves back
+  line on the right. No band is left between the meter and the top of the message box. In a narrow composer the meta moves back
   above the buttons and the editor takes the full width before anything is clipped or wrapped.
 - **Enter reaches the agent now, Ctrl+Enter waits for the end of the turn.** While a turn runs, a sent message joins it
   at the next step without stopping it (ADR-0053). It stays in the panel above the composer, where it can be edited or
@@ -606,6 +606,12 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   something failed, say why in one sentence, in the row where it failed. A reply the model writes again after
   bookkeeping calls (the next-step check, plan updates) keeps one answer row with the latest wording instead of printing
   a second answer; other distinct replies in the same turn stay visible.
+- **The log tells the work in plain words, in one view (ADR-0067).** Steps are grouped into chapters titled with what the
+  agent said it would do, and closed with what it found. A chapter opens from its head and a step opens the call as it
+  ran: there is no second, denser mode. A chapter never opens or folds by itself; the running one shows its newest three
+  steps while closed. Raw commands, paths and output appear only in an opened step or a tooltip. Only a decision the
+  agent made is a filled block. The free space right of the text names the files a chapter touched, changed ones first,
+  and goes away when it is narrow: nothing is said only there.
 - **Optimistic and immediate.** A sent prompt appears at once, before the engine confirms it. A click reacts in the
   same frame (pressed state, spinner via `busy`).
 - **A new session's draft row becomes the session, in place.** While a session is being composed the rail's "New

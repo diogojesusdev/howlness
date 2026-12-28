@@ -1,40 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { cutPaths, midPath, planToolText, relativeToRoot, rootLabel, shortPath, stripRootCd, todoLines, toolFailure, toolOutcome, toolRowText, toolRowTitle, toolShowsRoot } from './toolText';
+import { cutPaths, midPath, planToolText, relativeToRoot, shortPath, todoLines, toolFailure, toolOutcome, toolRowTitle } from './toolText';
 
 const ROOT = 'C:/Users/alex/projects/howlness';
 const WORKTREE = `${ROOT}/.worktrees/tool-rows`;
-
-describe('stripRootCd', () => {
-  it('drops a cd into the session root, whatever its quoting or separator', () => {
-    expect(stripRootCd(`cd "${ROOT}" && git status`, ROOT)).toBe('git status');
-    expect(stripRootCd(`cd '${ROOT}' ; ls`, ROOT)).toBe('ls');
-    // Unquoted, a root without a space in it (a shell could not cd into one that has).
-    expect(stripRootCd('cd /src/app && npm test', '/src/app')).toBe('npm test');
-    expect(stripRootCd('cd "C:\\Users\\alex\\projects\\howlness" && git status', ROOT)).toBe('git status');
-  });
-
-  it('keeps a cd into any other folder, because the rest of the line means something else there', () => {
-    expect(stripRootCd('cd /tmp && ls', ROOT)).toBe('cd /tmp && ls');
-    expect(stripRootCd(`cd ${ROOT}/apps && ls`, ROOT)).toBe(`cd ${ROOT}/apps && ls`);
-    expect(stripRootCd(`cd ${WORKTREE} && ls`, ROOT)).toBe(`cd ${WORKTREE} && ls`);
-    // A folder whose name only starts with the root's.
-    expect(stripRootCd(`cd ${ROOT}2 && ls`, ROOT)).toBe(`cd ${ROOT}2 && ls`);
-  });
-
-  it('leaves a cd without a command after it alone', () => {
-    expect(stripRootCd(`cd "${ROOT}"`, ROOT)).toBe(`cd "${ROOT}"`);
-  });
-
-  it('leaves alone a line that does not start with a cd', () => {
-    expect(stripRootCd('git status', ROOT)).toBe('git status');
-    expect(stripRootCd(`echo cd "${ROOT}" && x`, ROOT)).toBe(`echo cd "${ROOT}" && x`);
-  });
-
-  it('uses the root it is given, so a worktree session strips its own', () => {
-    expect(stripRootCd(`cd "${WORKTREE}" && npm run check`, WORKTREE)).toBe('npm run check');
-    expect(stripRootCd(`cd "${ROOT}" && npm run check`, WORKTREE)).toBe(`cd "${ROOT}" && npm run check`);
-  });
-});
 
 describe('relativeToRoot', () => {
   it('turns an absolute path inside the root into a root-relative one', () => {
@@ -78,56 +46,10 @@ describe('shortPath and cutPaths', () => {
   });
 });
 
-describe('toolRowText', () => {
-  it('shows a bash command without the cd that repeats the session root', () => {
-    const command = `cd "${ROOT}" && grep -rn "awaitingAnswer" apps/desktop/`;
-    expect(toolRowText(command, { command }, ROOT)).toBe('grep -rn "awaitingAnswer" apps/desktop/');
-  });
-
-  it('prefers the whole command over an engine title that stopped early', () => {
-    const command = `cd "${ROOT}" && git grep -n "xhigh" -- apps packages scripts | head -40`;
-    expect(toolRowText(command.slice(0, 30), { command }, ROOT)).toBe('git grep -n "xhigh" -- apps packages scripts | head -40');
-  });
-
-  it('shows a file inside the session as a root-relative path with its end kept', () => {
-    const file = `${WORKTREE}/apps/desktop/src/lib/components/ChatView.svelte`;
-    expect(toolRowText(file, { path: file }, WORKTREE)).toBe('…/components/ChatView.svelte');
-  });
-
-  it('keeps a cd into another folder untouched', () => {
-    const command = 'cd /tmp && ls';
-    expect(toolRowText(command, { command }, ROOT)).toBe(command);
-  });
-
-  it('cuts the line at 160 characters, as the row always did', () => {
-    const command = `echo ${'x'.repeat(300)}`;
-    expect(toolRowText(command, { command }, ROOT)).toHaveLength(160);
-  });
-});
-
 describe('toolRowTitle', () => {
   it('keeps the root and the full paths for the row tooltip', () => {
     const command = `cd "${ROOT}" && ls ${ROOT}/apps/desktop/src/lib/components/ChatView.svelte`;
     expect(toolRowTitle(command.slice(0, 20), { command })).toBe(command);
-  });
-});
-
-describe('toolShowsRoot', () => {
-  it('is true when the row repeats the root, whether by a cd or by an absolute path', () => {
-    expect(toolShowsRoot(`cd "${ROOT}" && ls`, {}, ROOT)).toBe(true);
-    expect(toolShowsRoot(`${WORKTREE}/apps/a.ts`, { path: `${WORKTREE}/apps/a.ts` }, ROOT)).toBe(true);
-  });
-
-  it('is false when the row mentions no root, or there is none', () => {
-    expect(toolShowsRoot('grep -rn x apps/desktop/', {}, ROOT)).toBe(false);
-    expect(toolShowsRoot('git diff', {}, '')).toBe(false);
-  });
-});
-
-describe('rootLabel', () => {
-  it('names the last folder of the root', () => {
-    expect(rootLabel(ROOT)).toBe('howlness');
-    expect(rootLabel(`${WORKTREE}/`)).toBe('tool-rows');
   });
 });
 
@@ -168,15 +90,14 @@ describe('toolOutcome', () => {
     expect(toolOutcome('read', false, '')).toBe('failed');
   });
 
-  it('counts what a read, a search and a command brought back', () => {
-    expect(toolOutcome('read', true, 'a\nb\nc')).toBe('3 lines');
-    expect(toolOutcome('read', true, 'one')).toBe('1 line');
+  it('counts what a search brought back, and says a command\'s result only when it is one line', () => {
+    expect(toolOutcome('read', true, 'a\nb\nc')).toBe('');
     expect(toolOutcome('grep', true, 'a.ts:1: x\nb.ts:2: y')).toBe('2 results');
     expect(toolOutcome('grep', true, '')).toBe('nothing found');
     expect(toolOutcome('find', true, 'No matches found')).toBe('nothing found');
-    expect(toolOutcome('bash', true, '')).toBe('no output');
+    expect(toolOutcome('bash', true, '')).toBe('');
     expect(toolOutcome('bash', true, 'done')).toBe('done');
-    expect(toolOutcome('bash', true, 'a\nb\nc\n')).toBe('3 lines of output');
+    expect(toolOutcome('bash', true, 'a\nb\nc\n')).toBe('');
   });
 
   it('has nothing to say for a running call or a tool whose tick is enough', () => {

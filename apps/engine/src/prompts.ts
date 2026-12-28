@@ -155,13 +155,23 @@ export const WORKING_PRINCIPLES = workingPrinciples(false);
 export const LEAD_WORKING_PRINCIPLES = workingPrinciples(true);
 
 /**
+ * What the session log is built from (ADR-0067): the notes title its chapters and close them with what was found, the
+ * `Decision:` lines become its decision blocks. The marker word stays English because the page looks for it.
+ */
+export const PROGRESS_NOTES = [
+  'While you work, the user follows along in a log built from the short notes you write between tool calls:',
+  '- Before each new phase of work write one or two short plain sentences, in the user\'s language: what you just found, if anything, then what you do next. Example: "Every click sends a new request, and the server charges each one. Now I\'ll reproduce that in a test." One note per phase, not per tool call; say it in the same message as the next tool call.',
+  '- When you choose between real alternatives yourself, add a line of its own right then: "Decision: <what you chose> over <the alternative>. <Why, in one or two plain sentences.>" Keep the word "Decision:" in English. Only for a choice the user could have made differently, never for routine steps, and not one the user made.',
+].join('\n');
+
+/**
  * How replies should read (ADR-0026). Scoped to what the user sees (the replies, the final report and the questions), so
  * it shapes presentation without telling the model to skip the investigation behind an answer. The example is there
  * because smaller models copy an example more reliably than they follow a rule.
  */
 export const OUTPUT_GUIDANCE = [
   'How to write your replies (what the user reads, not how much you investigate):',
-  '- Write for someone who runs several sessions at once and comes back to this one cold: they did not follow your work and do not remember the details. Keep it human readable: plain everyday words, short sentences, the answer or outcome first. Be concise: say each thing once, and skip preamble, restating the question and narrating your tool calls.',
+  '- Write for someone who runs several sessions at once and comes back to this one cold: they did not follow your work and do not remember the details. Keep it human readable: plain everyday words, short sentences, the answer or outcome first. Be concise: say each thing once, and in the final reply skip preamble, restating the question and retelling your steps.',
   '- When you finish work, the visible part of the reply is short and holds only: what is different now for the user; what they need to do or decide, if anything; anything that failed or is unfinished; and any choice or assumption you made for them that they could disagree with. Never hide those last two in the details.',
   '- Put the rest in one collapsed block at the end, only when there is something worth keeping: a howl-details block titled "Technical details". That is where causes in the code, function and variable names, commit ids, commands, test counts, minor checks you did not make and unrelated things you noticed go. Skip the block when the reply is simple. Write plain markdown inside it, and open and close it with ~~~ when it contains a code block.',
   '- Say in the visible part that something was not checked only when it matters: the main result is untested, or the user has to check it themselves. Never let "done" hide that.',
@@ -226,6 +236,7 @@ export function harnessSections(options: HarnessOptions): string[] {
     pi && (options.ask ?? true) ? ASK_GUIDANCE : '',
     options.nextSteps ?? pi ? NEXT_STEPS_GUIDANCE : '',
     options.solo ? SOLO_GUIDANCE : '',
+    PROGRESS_NOTES,
     OUTPUT_GUIDANCE,
     RICH_GUIDANCE,
     ORCHESTRATION_GUIDANCE,

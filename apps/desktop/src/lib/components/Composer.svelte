@@ -31,7 +31,7 @@ let {
   sessionId = null,
   /** Settings that belong to the next prompt (agent, model, permissions…), shown by the attach buttons. */
   controls,
-  /** The context meter and the verbose toggle: they sit above the action buttons, in the right-hand column ending the picker row. */
+  /** The context meter: it sits above the action buttons, in the right-hand column ending the picker row. */
   meta,
   onSend,
   onStop,
@@ -206,7 +206,7 @@ function stored(name: string) {
     </div>
   {/if}
 
-  <!-- Two rows: the writing area with the meta (verbose, context and compaction readout) at its right, then the
+  <!-- Two rows: the writing area with the meta (context and compaction readout) at its right, then the
        pickers with the attach/key tools and Stop/Queue ending the same line. -->
   <div class="hl-composer-row">
     <div class="hl-composer-editor">
@@ -247,9 +247,9 @@ function stored(name: string) {
 <style>
   .ws-composer { padding: 10px 8px 2px 4px; gap: 4px; }
 
-  /* Two rows: the writing area with the meta (verbose, context readout) at its right, then the pickers on the left
+  /* Two rows: the writing area with the meta (context readout) at its right, then the pickers on the left
      with the attach/key tools and Stop/Queue ending the line. The meta starts at the top border, not after the
-     editor, so no empty band sits above the verbose toggle. */
+     editor, so no empty band sits above it. */
   .hl-composer-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: 'editor meta' 'pickers end';
