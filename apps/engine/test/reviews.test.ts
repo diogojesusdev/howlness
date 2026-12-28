@@ -14,6 +14,7 @@ import {
   judgePrompt,
   readFindings,
   reviewerPrompt,
+  slotConfiguration,
   type ReviewGithub,
   type ReviewSessionPort,
 } from '../src/reviews.js';
@@ -613,6 +614,51 @@ describe('review runs', () => {
     const run = t.store.get(review.id).runs[0]!;
     expect(run.judgeSessionId).toBe('s3');
     expect(run.slots?.map((slot) => slot.state)).toEqual(['done', 'error', 'done']);
+  });
+
+  it('a complex review can run each role on its own configuration, falling back to the shared one', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const configuration: ReviewConfiguration = {
+      backend: 'copilot', presetId: 'code-reviewer', model: 'copilot/shared', thinking: 'high', contextTier: 'default',
+      roles: {
+        a: { model: 'copilot/fast', thinking: 'low' },
+        judge: { presetId: 'judge', model: 'copilot/strong', thinking: 'max', contextTier: 'long_context' },
+      },
+    };
+    const complex = await t.store.start(review.id, 'complex', undefined, configuration);
+    await wait(() => t.started.length === 2);
+    write(reviewFolder(review.id, complex.id, 'a'), 'findings.json', { verdict: 'APPROVE', findings: [] });
+    write(reviewFolder(review.id, complex.id, 'b'), 'findings.json', { verdict: 'APPROVE', findings: [] });
+    t.end('s1');
+    t.end('s2');
+    await wait(() => t.started.length === 3);
+    expect(t.started.map((session) => session.configuration)).toEqual([
+      { backend: 'copilot', presetId: 'code-reviewer', model: 'copilot/fast', thinking: 'low', contextTier: 'default' },
+      { backend: 'copilot', presetId: 'code-reviewer', model: 'copilot/shared', thinking: 'high', contextTier: 'default' },
+      { backend: 'copilot', presetId: 'judge', model: 'copilot/strong', thinking: 'max', contextTier: 'long_context' },
+    ]);
+    expect(t.store.get(review.id).runs[0]?.configuration).toEqual(configuration);
+    await t.store.stop(review.id, complex.id);
+  });
+
+  it('a single review ignores per-role configuration', () => {
+    const configuration: ReviewConfiguration = { backend: 'copilot', model: 'copilot/shared', roles: { judge: { model: 'copilot/strong' } } };
+    expect(slotConfiguration(configuration, 'review')).toEqual({ backend: 'copilot', model: 'copilot/shared' });
+    expect(slotConfiguration({ model: 'copilot/shared' }, 'judge')).toEqual({ model: 'copilot/shared' });
+    expect(slotConfiguration(undefined, 'a')).toBeUndefined();
+  });
+
+  it('rejects a per-role configuration that is malformed or picks its own backend', async () => {
+    const t = setup();
+    const review = await t.store.add({ url: 'https://h.example/acme/widgets/pull/5' });
+    const bad = (roles: unknown) => t.store.start(review.id, 'complex', undefined, { roles } as ReviewConfiguration);
+    await expect(bad({ boss: { model: 'x' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad({ a: { backend: 'openrouter' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad({ judge: { model: '  ' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad({ b: { contextTier: 'huge' } })).rejects.toMatchObject({ status: 400 });
+    await expect(bad([])).rejects.toMatchObject({ status: 400 });
+    expect(t.started).toHaveLength(0);
   });
 
   it('stopping a run stops its sessions and ends it as stopped', async () => {

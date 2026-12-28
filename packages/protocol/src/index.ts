@@ -3441,12 +3441,23 @@ export interface ReviewRun {
   resolved?: { id: string; reason: string }[];
 }
 
+/** The three sessions of a deep review: the two reviewers and the judge that checks and merges what they found. */
+export type ReviewRole = 'a' | 'b' | 'judge';
+
+/** What one role runs with. The backend is shared by the whole review, so a role never picks its own. */
+export type ReviewRoleConfiguration = Omit<ReviewConfiguration, 'backend' | 'roles'>;
+
 export interface ReviewConfiguration {
   backend?: BackendId;
   presetId?: string;
   model?: string;
   thinking?: string;
   contextTier?: ContextTier;
+  /**
+   * Deep review only: a role listed here runs with these fields instead of the shared ones above, which stay the
+   * fallback for any field a role leaves out. Without it all three sessions use the shared configuration.
+   */
+  roles?: Partial<Record<ReviewRole, ReviewRoleConfiguration>>;
 }
 
 /** One piece of an earlier review that a targeted re-review looks at again. */

@@ -19,6 +19,7 @@ import type {
   ReviewItemFreshness,
   ReviewRun,
   ReviewRunSlot,
+  ReviewRoleConfiguration,
   ReviewThread,
   Scope,
   SessionState,
@@ -476,13 +477,7 @@ export class ReviewStore {
   async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput, configuration?: ReviewConfiguration): Promise<ReviewRun> {
     const review = this.get(id);
     if (kind !== 'single' && kind !== 'complex') throw fail('The kind of review must be "single" or "complex"');
-    if (configuration) {
-      if (configuration.backend !== undefined && !['copilot', 'openrouter', 'deepseek'].includes(configuration.backend)) throw fail('Unknown review backend.');
-      for (const key of ['presetId', 'model', 'thinking'] as const) {
-        if (configuration[key] !== undefined && (typeof configuration[key] !== 'string' || !configuration[key]?.trim())) throw fail(`Invalid review ${key}.`);
-      }
-      if (configuration.contextTier !== undefined && !['default', 'long_context'].includes(configuration.contextTier)) throw fail('Unknown review context tier.');
-    }
+    if (configuration) validateConfiguration(configuration);
     const focus = focusInput ? this.#resolveFocus(review, focusInput) : undefined;
     if (focusInput) kind = 'single';
     const scope = await this.#scopeOf(review);
@@ -700,7 +695,7 @@ export class ReviewStore {
         presetId: 'code-reviewer',
         reviewId: review.id,
         skills: ['pr-review'],
-        configuration: run.configuration,
+        configuration: slotConfiguration(run.configuration, slot.slot),
       });
       if (!run.sessionIds.includes(slot.sessionId)) run.sessionIds.push(slot.sessionId);
       if (slot.slot === 'judge') run.judgeSessionId = slot.sessionId;
@@ -1333,6 +1328,31 @@ function normalize<T extends Review & { scopeId: string }>(review: T): T & Store
 const ref = (review: Review) => ({ host: review.host, repo: review.repo, number: review.number });
 const runDir = (reviewId: string, runId: string) => path.join(paths.reviews(), reviewId, runId);
 const slotDir = (reviewId: string, runId: string, slot: ReviewRunSlot['slot']) => path.join(runDir(reviewId, runId), slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
+
+/** What a session of this run starts with: the shared configuration, overridden field by field by its role's own. */
+export function slotConfiguration(configuration: ReviewConfiguration | undefined, slot: ReviewRunSlot['slot']): ReviewConfiguration | undefined {
+  if (!configuration?.roles) return configuration;
+  const { roles, ...shared } = configuration;
+  const own = slot === 'review' ? undefined : roles[slot];
+  return { ...shared, ...Object.fromEntries(Object.entries(own ?? {}).filter(([, value]) => value !== undefined)) };
+}
+
+function validateConfiguration(configuration: ReviewConfiguration): void {
+  if (configuration.backend !== undefined && !['copilot', 'openrouter', 'deepseek'].includes(configuration.backend)) throw fail('Unknown review backend.');
+  for (const key of ['presetId', 'model', 'thinking'] as const) {
+    if (configuration[key] !== undefined && (typeof configuration[key] !== 'string' || !configuration[key]?.trim())) throw fail(`Invalid review ${key}.`);
+  }
+  if (configuration.contextTier !== undefined && !['default', 'long_context'].includes(configuration.contextTier)) throw fail('Unknown review context tier.');
+  if (configuration.roles === undefined) return;
+  const roles = configuration.roles as Record<string, ReviewRoleConfiguration | undefined> | null;
+  if (!roles || typeof roles !== 'object' || Array.isArray(roles)) throw fail('Invalid review roles.');
+  for (const [role, own] of Object.entries(roles)) {
+    if (!['a', 'b', 'judge'].includes(role)) throw fail(`Unknown review role ${role}.`);
+    if (!own || typeof own !== 'object') throw fail(`Invalid configuration for review role ${role}.`);
+    if ('backend' in own || 'roles' in own) throw fail('The backend is shared: a review role cannot pick its own.');
+    validateConfiguration(own);
+  }
+}
 
 function slotsFor(kind: ReviewRun['kind']): ReviewRunSlot[] {
   if (kind === 'single') return [{ slot: 'review', label: 'Reviewer', sessionId: null, state: 'pending' }];

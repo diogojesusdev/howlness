@@ -92,6 +92,7 @@ button.rv-jira:hover { color: var(--text); }
 
 /* ---- the popovers: start a review, finish it ---- */
 .rv-pop { width: 340px; }
+.rv-pop.rv-roles { width: 440px; }
 .rv-pop.rv-finish { width: 420px; }
 .rv-form { display: grid; gap: 10px; padding: 4px; }
 .rv-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -100,6 +101,12 @@ button.rv-jira:hover { color: var(--text); }
 .rv-choices label span { grid-column: 2; color: var(--muted); font-size: var(--type-hint); line-height: 1.4; }
 .rv-choices label:hover { background: var(--surface-hover); }
 .rv-choices label.on { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.rv-stack { display: grid; gap: 10px; }
+.rv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rv-roles .rv-form-foot { position: sticky; bottom: -8px; margin: 0 -4px -4px; padding: 8px 4px; border-top: 1px solid var(--hairline); background: var(--surface-raised); }
+.rv-role { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--hairline); }
+.rv-role-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.rv-role-head strong { font-size: var(--type-control); font-weight: 600; }
 .rv-form .rv-note { padding: 0; }
 .rv-sent { display: grid; max-height: 200px; overflow-y: auto; }
 .rv-sent-row { display: flex; align-items: center; min-width: 0; }
