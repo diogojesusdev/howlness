@@ -69,7 +69,7 @@ function onWheel(event: WheelEvent): void {
 <Dialog {title} subtitle={subtitle ? `${subtitle}${edit && view === 'env' ? ' · env.json' : ''}` : undefined} icon="file-text" class="os-artifact-overlay os-doc-overlay" onwheel={onWheel} onclose={() => void close()}
   {@attach fromAction(fileFind, () => ({ key: title, content: '.hl-modal-body' }))}>
   {#snippet head()}
-    {#if edit}
+    {#if edit && onManifest}
       <!-- The runbook and the env.json it describes are one folder: one dialog, a quiet switch between the two files. -->
       <Segmented size="sm" label="File shown" options={[{ value: 'runbook', label: 'Runbook' }, { value: 'env', label: 'env.json' }]} value={view} onchange={show} />
     {/if}

@@ -95,6 +95,8 @@ export interface SessionBridge {
     backend?: string;
     /** Hear when its first turn ends (Workspace Masters always do). */
     notifyMe?: boolean;
+    /** Multi-repo workspaces only: the repo (label or id) of the workspace to start it in; default this session's own. */
+    repo?: string;
   }): Promise<string>;
   /**
    * `notifyMe`: the target's next turn end arrives as this session's next message.
@@ -1478,6 +1480,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'is available. Give the prompt everything the session needs to work without you: goal, context, files, '
           + 'constraints and definition of done. The new session does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. Use task instead when you need the result inside this turn. '
           + 'You can also pick its `model`, `effort`, `mode` and `backend` (list_sessions prints the valid values). '
+          + 'In a multi-repo workspace, `repo` starts it in another repo of the workspace. '
           + (coordinator
             ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message. '
             : 'With notify_me, its first turn\'s result arrives as your next message. ')
@@ -1503,6 +1506,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           mode: { type: 'string', description: 'Session mode: autopilot (rarely stops; has no ask cards and asks in its reply when truly blocked), normal (adversarial; asks whenever something is unclear).' },
           backend: { type: 'string', description: 'Agent backend: openrouter (PI), deepseek (PI) or copilot, as list_sessions prints them.' },
           notify_me: { type: 'boolean', description: 'Hear when its first turn ends: its last message arrives as your next message.' },
+          repo: { type: 'string', description: 'Multi-repo workspace only: the repo of the workspace to start it in, by name or id (default: this session\'s repo).' },
         }, ['prompt']),
         async execute(_callId: string, params: any) {
           const prompt = String(params.prompt ?? '').trim();
@@ -1519,6 +1523,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
               worktree: params.worktree === true,
               ...optionalChoices(params),
               notifyMe: params.notify_me === true,
+              repo: typeof params.repo === 'string' && params.repo.trim() ? params.repo.trim() : undefined,
             });
             return text(coordinator
               ? `Started session ${id}. It works on its own. End your turn now without calling any other tool and without writing more than `
@@ -1736,7 +1741,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
         name: 'list_sessions',
         label: 'List sessions',
         description:
-          'List the other sessions of this scope (or of every repo and folder, with all_scopes) with their state, branch and model, '
+          'List the other sessions of this scope (and of every repo of its multi-repo workspace, when it is in one; or of every '
+          + 'repo and folder, with all_scopes) with their state, branch and model, '
           + 'followed by what a session can be started or configured with: presets, skills, models, efforts, modes, backends.',
         promptSnippet: 'list_sessions: other sessions (this scope or all) and the presets, skills, models, efforts and modes to pick from.',
         parameters: schema({

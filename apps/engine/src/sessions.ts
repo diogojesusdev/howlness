@@ -68,6 +68,7 @@ import { paths, shortId, uuid } from './paths.js';
 import { headBranchSync, invalidateHeadBranch, repoStatus } from './git.js';
 import { ANSWER_RETRY, contextHeader, harnessBlock, harnessSections, NEXT_STEPS_GUIDANCE, NEXT_STEPS_RETRY, personaChangeNote, type RepoContext } from './prompts.js';
 import type { ScopeStore } from './scopes.js';
+import { memberRepo, membersOf, readInstructions, workspaceBlock, workspaceOf } from './multi-repo.js';
 import { nowIso, readJson, writeJson } from './store.js';
 import { textOfContent, thinkingOfContent, TimelineStore, timelineItemId } from './timeline.js';
 import { imageBlocks, imageExtension } from './tool-images.js';
@@ -135,6 +136,7 @@ import {
   senderNote,
   sessionAnswer,
   transcriptText,
+  UNLIMITED_IN_WORKSPACE,
   WaitGraph,
   waitReport,
   type CoordinatedSession,
@@ -461,6 +463,8 @@ interface LiveSession {
   cancelStart?: boolean;
   /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
   lastContext?: string;
+  /** The last <multi_repo_workspace> block sent (ADR-0056), so an unchanged one is not repeated every turn. */
+  lastWorkspace?: string;
   /** False when the preset leaves out the plan tools (set_goal, todo_write, todo_tick), so there is no plan to keep in step. */
   canPlan?: boolean;
   /** Copilot needs the engine's MCP endpoint to call the finish check; PI supplies it as a local tool. */
@@ -2961,7 +2965,7 @@ export class SessionHost {
       // Its MCP servers are its own processes: they close with it, the new session starts its own.
       await into.session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'reload' }).catch(() => undefined);
       into.session?.dispose();
-      Object.assign(into, { session, presetId: opened.presetId, mode: opened.mode, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined });
+      Object.assign(into, { session, presetId: opened.presetId, mode: opened.mode, canPlan: opened.canPlan, canSuggest: opened.canSuggest, lastContext: undefined, lastWorkspace: undefined });
     }
     liveRef.current = live;
 
@@ -4652,6 +4656,11 @@ export class SessionHost {
       prompt = `${context}\n\n${prompt}`;
       live.lastContext = context;
     }
+    const workspace = this.#workspaceBlock(record);
+    if (workspace && workspace !== live.lastWorkspace) {
+      prompt = `${workspace}\n\n${prompt}`;
+      live.lastWorkspace = workspace;
+    }
     if (record.backend === 'copilot' && !record.copilotGreeted) {
       // The CLI takes no system prompt from us: the instructions travel with the first prompt, and again after a compaction.
       // The engine's MCP endpoint serves howlness's own tools (see copilotMcpTools); without it the CLI has none of them.
@@ -6290,6 +6299,7 @@ export class SessionHost {
       case 'compaction': {
         record.copilotGreeted = false;
         live.lastContext = undefined;
+        live.lastWorkspace = undefined;
         return;
       }
       case 'context': {
@@ -8104,8 +8114,8 @@ export class SessionHost {
       // archive sessions of its own scope. The Workspace Master preset differs only
       // in its prompt, which tells it to delegate instead of doing the work.
       sessions: {
-        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe }) => {
-          const target = scope();
+        startSession: async ({ prompt, title, worktree, preset, skills, model, effort, mode, backend, notifyMe, repo }) => {
+          const target = repo?.trim() ? this.#workspaceRepo(record, repo.trim()) : scope();
           if (!target) throw new Error('the scope of this session is gone');
           const wantedBackend = backend?.trim() ? parseBackend(backend) : (this.#settings.get().backend ?? 'openrouter');
           if (!wantedBackend) throw new Error(`unknown backend "${backend}"; backends: openrouter (PI), deepseek (PI), copilot`);
@@ -8147,7 +8157,7 @@ export class SessionHost {
         },
         messageSession: ({ sessionId, text, notifyMe }) => sendTo(sessionId, text, notifyMe === true),
         stopSession: async ({ sessionId }) => {
-          const refused = stopRefusal(record, this.#coordinated(sessionId));
+          const refused = stopRefusal(this.#coordinated(record.id) ?? record, this.#coordinated(sessionId));
           if (refused) throw new Error(refused);
           const target = this.#records.get(sessionId)!;
           const title = sessionLabel(target);
@@ -8164,14 +8174,14 @@ export class SessionHost {
         renameSession: async ({ sessionId, title }) => {
           // No session id names this session itself: a name that no longer fits the work is the caller's own to fix.
           const target = sessionId || record.id;
-          const refused = renameRefusal(record, this.#coordinated(target));
+          const refused = renameRefusal(this.#coordinated(record.id) ?? record, this.#coordinated(target));
           if (refused) throw new Error(refused);
           await this.rename(target, title);
         },
         archiveSessions: async ({ sessionIds }) => {
           const outcome: ArchiveOutcome = { archived: [], refused: [] };
           for (const id of sessionIds) {
-            const reason = archiveRefusal(record, this.#coordinated(id));
+            const reason = archiveRefusal(this.#coordinated(record.id) ?? record, this.#coordinated(id));
             if (reason) {
               outcome.refused.push({ id, reason });
               continue;
@@ -8182,19 +8192,25 @@ export class SessionHost {
           return outcome;
         },
         coordinator: record.kind === 'workspace-master',
-        claim: (action, count) => this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'workspace-master' }),
+        claim: (action, count) => (UNLIMITED_IN_WORKSPACE.has(action) && workspaceOf(this.#scopes, record.scopeId)
+          ? null
+          : this.#limits.claim(record.id, action, { count, oneStartPerTurn: record.kind === 'workspace-master' })),
         release: (action, count) => this.#limits.release(record.id, action, count),
-        sessionRoster: (input) => this.records()
-          .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
-            && (input?.allScopes || item.scopeId === record.scopeId))
-          .map((item) => {
-            const coordinated = this.#coordinated(item.id);
-            const state = coordinated?.waitingOn
-              ? (coordinated.waitingOnSession ? `waiting for ${oneLine(coordinated.waitingOnSession.title, 60)}` : 'waiting for the user')
-              : coordinated?.running ? 'running' : item.state;
-            const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
-            return { id: item.id, title: sessionLabel(item), state, branch: item.branch, model: item.model ?? null, scope: other, preset: item.presetId ?? 'default', limits: this.#limitsOf(item) };
-          }),
+        sessionRoster: (input) => {
+          const workspace = workspaceOf(this.#scopes, record.scopeId);
+          const home = new Set([record.scopeId, ...(workspace ? [workspace.id, ...(workspace.members ?? [])] : [])]);
+          return this.records()
+            .filter((item) => item.id !== record.id && !item.archivedAt && !item.parentId
+              && (input?.allScopes || home.has(item.scopeId)))
+            .map((item) => {
+              const coordinated = this.#coordinated(item.id);
+              const state = coordinated?.waitingOn
+                ? (coordinated.waitingOnSession ? `waiting for ${oneLine(coordinated.waitingOnSession.title, 60)}` : 'waiting for the user')
+                : coordinated?.running ? 'running' : item.state;
+              const other = item.scopeId !== record.scopeId ? this.#scopes.get(item.scopeId)?.label ?? item.scopeId : undefined;
+              return { id: item.id, title: sessionLabel(item), state, branch: item.branch, model: item.model ?? null, scope: other, preset: item.presetId ?? 'default', limits: this.#limitsOf(item) };
+            });
+        },
         sessionCatalog: () => this.#catalog(record),
         readSession: ({ sessionId, part, limit, before }) => this.#readSession(sessionId, part, { limit, before }),
         readSessionArtifact: ({ sessionId, artifactId, offset, maxChars }) => this.#readSessionArtifact(sessionId, artifactId, offset ?? 0, maxChars ?? 20_000),
@@ -8532,6 +8548,34 @@ export class SessionHost {
     return asked ? `the session "${oneLine(sessionLabel(asked), 80)}" (${asked.id})` : 'the user';
   }
 
+  /** The repo or folder `name` (its label or id) of `record`'s multi-repo workspace, for start_session's `repo`. */
+  #workspaceRepo(record: SessionRecord, name: string): Scope {
+    const group = workspaceOf(this.#scopes, record.scopeId);
+    if (!group) throw new Error('`repo` is only for sessions of a multi-repo workspace; leave it out to start a session in this repo or folder');
+    const members = membersOf(this.#scopes, group);
+    const wanted = name.toLowerCase();
+    const found = members.find((scope) => scope.id === name)
+      ?? members.find((scope) => scope.label.toLowerCase() === wanted)
+      ?? members.find((scope) => scope.kind === 'repo' && scope.repo?.toLowerCase().split('/').pop() === wanted);
+    if (!found) throw new Error(`no repo "${name}" in the multi-repo workspace ${group.label}; its repos: ${members.map((scope) => scope.label).join(', ') || 'none'}`);
+    return found;
+  }
+
+  /** The <multi_repo_workspace> block a session of a multi-repo workspace (or of one of its repos) gets, or null. */
+  #workspaceBlock(record: SessionRecord): string | null {
+    // Sub-agents get it too: a review handed to one is where the other repos most need checking.
+    if (record.hookRun) return null;
+    const group = workspaceOf(this.#scopes, record.scopeId);
+    if (!group) return null;
+    return workspaceBlock({
+      label: group.label,
+      dir: group.path,
+      repos: membersOf(this.#scopes, group).map(memberRepo),
+      here: record.scopeId === group.id ? null : record.scopeId,
+      instructions: readInstructions(group.path),
+    });
+  }
+
   /** A session as the coordination rules see it (coordination.ts), or null when there is none. */
   #coordinated(id: string): CoordinatedSession | null {
     const record = this.#records.get(id);
@@ -8542,6 +8586,7 @@ export class SessionHost {
     return {
       id: record.id,
       scopeId: record.scopeId,
+      workspace: workspaceOf(this.#scopes, record.scopeId)?.id ?? null,
       kind: record.kind,
       archivedAt: record.archivedAt ?? null,
       running: this.#live.get(id)?.running ?? false,

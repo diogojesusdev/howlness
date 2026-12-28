@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Scope, ScopeClone, ScopeKind } from '@howlness/protocol';
 import { branchExists, cloneRepo, createWorktree, fetchOrigin, isClean, remoteRepoCached, removeWorktree, repoStatus, sameRemote } from './git.js';
 import { exec } from './exec.js';
+import { membersOf, workspaceOf } from './multi-repo.js';
 import { paths } from './paths.js';
 import { readJson, writeJson } from './store.js';
 
@@ -95,8 +96,69 @@ export class ScopeStore {
       }
     }
     if (out.kind === 'repo') out = { ...out, clone: this.#cloneOf(out) };
+    const group = this.#groupOf(scope.id);
+    if (group) out = { ...out, group: group.id };
     // Last, so no feature's decoration can drop it: the app's own folder is never a normal workspace.
     return this.isInternal(out) ? { ...out, internal: true } : out;
+  }
+
+  /** The multi-repo workspace that lists `id` as a member, or null. */
+  #groupOf(id: string): Scope | null {
+    return this.#scopes.find((scope) => scope.members?.includes(id)) ?? null;
+  }
+
+  /**
+   * The multi-repo workspace a session of `scopeId` belongs to: the workspace itself, or the one its repo is in.
+   * Null for a repo or folder that is in none.
+   */
+  workspaceOf(scopeId: string): Scope | null {
+    return workspaceOf(this, scopeId);
+  }
+
+  /** The member scopes of a multi-repo workspace, in its order (members since removed are skipped). */
+  membersOf(group: Scope): Scope[] {
+    return membersOf(this, group);
+  }
+
+  /** Why `ids` cannot be the members of `groupId` (null for a new workspace), or the cleaned list. */
+  #validMembers(ids: unknown, groupId: string | null): string[] {
+    if (!Array.isArray(ids)) throw fail('members must be a list of workspace ids');
+    const out: string[] = [];
+    for (const raw of ids) {
+      const id = String(raw ?? '').trim();
+      if (!id || out.includes(id)) continue;
+      const scope = this.#find(id);
+      if (!scope) throw fail(`There is no workspace with id ${id}`, 404);
+      if (scope.members) throw fail(`${scope.label} is a multi-repo workspace itself; it cannot be inside another one`);
+      if (this.isInternal(scope) || scope.background) throw fail(`${scope.label} is not a workspace you added`);
+      const other = this.#groupOf(id);
+      if (other && other.id !== groupId) throw fail(`${scope.label} is already in the multi-repo workspace ${other.label}; remove it there first`, 409);
+      out.push(id);
+    }
+    return out;
+  }
+
+  /** A new multi-repo workspace: a folder the app owns, listing `members` (each in no other workspace). */
+  createGroup(input: { label?: string; members?: unknown }): Scope {
+    const label = String(input.label ?? '').replace(/\s+/g, ' ').trim();
+    if (!label) throw fail('Give the workspace a name');
+    if (label.length > MAX_LABEL) throw fail(`The name can have at most ${MAX_LABEL} characters`);
+    const members = this.#validMembers(input.members ?? [], null);
+    const dir = path.join(paths.multiRepo(), crypto.randomBytes(5).toString('hex'));
+    fs.mkdirSync(dir, { recursive: true });
+    const scope: Scope = { id: scopeIdOf({ kind: 'folder', path: dir }), kind: 'folder', label, path: dir, addedAt: new Date().toISOString(), members };
+    this.#push(scope);
+    return this.#decorate(scope);
+  }
+
+  /** Replaces the repos of a multi-repo workspace. Removed ones become normal workspaces again; nothing else changes. */
+  setMembers(groupId: string, ids: unknown): Scope {
+    const group = this.#find(groupId);
+    if (!group) throw fail('scope not found', 404);
+    if (!group.members) throw fail(`${group.label} is not a multi-repo workspace`);
+    group.members = this.#validMembers(ids, group.id);
+    this.#save();
+    return this.#decorate(group);
   }
 
   /**
@@ -269,6 +331,8 @@ export class ScopeStore {
     const before = this.#scopes.length;
     this.#scopes = this.#scopes.filter((scope) => scope.id !== id);
     if (this.#scopes.length === before) return false;
+    // A repo removed from the app leaves its multi-repo workspace too; removing the workspace leaves its repos as they are.
+    for (const scope of this.#scopes) if (scope.members?.includes(id)) scope.members = scope.members.filter((member) => member !== id);
     this.#save();
     for (const hook of this.#hooks) hook.removed?.(id);
     return true;

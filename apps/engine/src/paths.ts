@@ -88,6 +88,8 @@ export const paths = {
   logs: () => path.join(dataDir(), 'logs'),
   presets: () => path.join(dataDir(), 'presets.json'),
   scratch: () => path.join(dataDir(), 'scratch'),
+  /** One folder per multi-repo workspace: its own sessions run there and its shared instructions live there. */
+  multiRepo: () => path.join(dataDir(), 'multi-repo'),
 };
 
 /** Unique per engine process: the UI notices a restart when it changes. */

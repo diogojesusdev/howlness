@@ -1405,6 +1405,11 @@ export class Store {
       return;
     }
     if (this.#railWorkspaceRequest?.id === id) return;
+    // A multi-repo workspace has no Workspace Master (ADR-0056): its row only opens it.
+    if (this.app?.scopes.find((scope) => scope.id === id)?.members) {
+      await this.selectScope(id, 'keep');
+      return;
+    }
     const request = { id };
     this.#railWorkspaceRequest = request;
     try {
@@ -2647,6 +2652,20 @@ export class Store {
 
   async renameScope(id: string, label: string): Promise<void> {
     await this.api.post(`/api/scopes/${id}/rename`, { label });
+    await this.refreshState();
+  }
+
+  /** A multi-repo workspace over repos already added: its own folder holds its sessions and shared instructions. */
+  async createMultiRepo(label: string, members: string[]): Promise<Scope> {
+    const scope = await this.api.post<Scope>('/api/scopes/multi-repo', { label, members });
+    await this.refreshState();
+    await this.selectScope(scope.id);
+    return scope;
+  }
+
+  /** Sets which repos a multi-repo workspace holds; a repo taken out becomes an ordinary workspace again. */
+  async setMultiRepoMembers(id: string, members: string[]): Promise<void> {
+    await this.api.put(`/api/scopes/${id}/members`, { members });
     await this.refreshState();
   }
 

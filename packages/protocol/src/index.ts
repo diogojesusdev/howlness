@@ -105,6 +105,13 @@ export interface Scope {
   internal?: boolean;
   /** Added by the app so an OpenSpec change can use a code repo: not listed as a workspace. Adding it by hand clears this. */
   background?: boolean;
+  /**
+   * Set on a multi-repo workspace (ADR-0056): the ids of its repos and folders, in order. The workspace itself is a
+   * folder the app owns (its sessions and shared instructions live there); its members stay normal workspaces.
+   */
+  members?: string[];
+  /** The multi-repo workspace this repo or folder belongs to. Computed on every read, never stored. */
+  group?: string;
 }
 
 /** The app's clone of a repo scope: being fetched (or waiting its turn), failed with a readable error, or on disk. */

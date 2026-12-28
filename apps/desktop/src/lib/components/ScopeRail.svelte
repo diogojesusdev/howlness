@@ -49,6 +49,8 @@ import SelectionTick from './SelectionTick.svelte';
 import OpenSpecTag from './OpenSpecTag.svelte';
 import CopilotAppImport from './CopilotAppImport.svelte';
 import RepoPicker from './RepoPicker.svelte';
+import MultiRepoDialog from './MultiRepoDialog.svelte';
+import MultiRepoInstructions from './MultiRepoInstructions.svelte';
 import ClearSessionDialog from './ClearSessionDialog.svelte';
 import { setClearedAt } from '../clearedView.svelte';
 import { untrack } from 'svelte';
@@ -65,6 +67,10 @@ const hoverTitle = (session: SessionSummary, ...lines: string[]) => [...lines, (
 let { onCollapse }: { onCollapse?: () => void } = $props();
 
 let adding = $state(false);
+/** The multi-repo workspace dialog: a new one (`group: null`) or the repos of an existing one. */
+let multiRepoDialog = $state<{ group: Scope | null } | null>(null);
+/** The multi-repo workspace whose shared instructions file is open. */
+let instructionsFor = $state<Scope | null>(null);
 /** The Workspaces header's ⋯ menu (add a workspace, import from Copilot) and the import dialog it opens. */
 let importer = $state<ReturnType<typeof CopilotAppImport> | null>(null);
 /** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
@@ -412,9 +418,24 @@ const internalScope = $derived((store.app?.scopes ?? []).find((scope) => scope.i
 const superseded = $derived(store.sessionIndex.superseded);
 const workspaceCount = $derived((store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background).length);
 
+/**
+ * A multi-repo workspace's repos are listed right under it, indented, and fold with it. The rail keeps them as rows of
+ * their own: each one is still a normal repo with its own sessions.
+ */
 const scopes = $derived.by(() => {
-  const list = (store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background);
-  if (!query.trim()) return list;
+  const all = (store.app?.scopes ?? []).filter((scope) => !scope.internal && !scope.background);
+  const byId = new Map(all.map((scope) => [scope.id, scope]));
+  const nested = (scope: Scope) => !!scope.group && byId.has(scope.group);
+  const list: Scope[] = [];
+  for (const scope of all) {
+    if (nested(scope)) continue;
+    list.push(scope);
+    for (const id of scope.members ?? []) {
+      const member = byId.get(id);
+      if (member && member.group === scope.id) list.push(member);
+    }
+  }
+  if (!query.trim()) return list.filter((scope) => !nested(scope) || isOpen(byId.get(scope.group!)!));
   return list.filter((scope) => matches(`${scope.label} ${scope.host ?? ''} ${scope.repo ?? ''} ${scope.path}`)
     || (sessionsByScope.get(scope.id) ?? []).some((session) => matches(session.title))
     || (reviewsByScope.get(scope.id) ?? []).some((session) => matches(session.title))
@@ -474,10 +495,25 @@ const scopeTotals = $derived.by(() => {
 });
 const NO_TOTALS: SummaryCounts & { agents: number; spend: number } = { ...emptySummaryCounts(), agents: 0, spend: 0 };
 
+/** A folded multi-repo workspace hides its repos' rows, so its row carries their news (and spend) as well. */
+function rowTotals(scope: Scope): SummaryCounts & { agents: number; spend: number } {
+  const own = scopeTotals.get(scope.id) ?? NO_TOTALS;
+  if (!scope.members?.length || isOpen(scope)) return own;
+  const sum = { ...own };
+  for (const id of scope.members) {
+    const member = scopeTotals.get(id);
+    if (!member) continue;
+    sum.needs += member.needs; sum.approvals += member.approvals; sum.failed += member.failed; sum.running += member.running;
+    sum.agents += member.agents; sum.spend += member.spend;
+  }
+  return sum;
+}
+
 /** A search shows every match with its sessions: that is what the user is looking for. */
 function isOpen(scope: Scope): boolean {
   if (query.trim()) return true;
-  return expanded[scope.id] ?? false;
+  // A multi-repo workspace starts open, so its repos are in sight.
+  return expanded[scope.id] ?? !!scope.members;
 }
 
 function toggleOpen(scope: Scope) {
@@ -881,6 +917,19 @@ async function remove(id: string, label: string) {
     await store.removeScope(id);
   } finally {
     busyId = null;
+  }
+}
+
+/** Takes a repo out of its multi-repo workspace: it stays in the rail as a normal workspace, sessions and all. */
+async function leaveGroup(group: Scope, member: Scope) {
+  menu = null;
+  busyId = member.id;
+  try {
+    await store.setMultiRepoMembers(group.id, (group.members ?? []).filter((id) => id !== member.id));
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  } finally {
+    if (busyId === member.id) busyId = null;
   }
 }
 
@@ -1528,6 +1577,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
         <IconButton quiet icon="message-square-plus" label="New session, with no repo or folder (runs in the app's own folder, shown under No workspace)" busy={newBusy}
           class="hz-head-btn" onclick={() => void newTopLevel()} />
         <IconButton quiet icon="folder-plus" label="Add workspace" class="hz-head-btn" onclick={() => (adding = true)} />
+        <IconButton quiet icon="layers" label="New multi-repo workspace: several repos whose sessions know about each other" class="hz-head-btn" onclick={() => (multiRepoDialog = { group: null })} />
         {#if importer?.isInstalled()}
           <IconButton quiet icon="copilot" label="Import workspaces from Copilot" class="hz-head-btn" onclick={() => void importer?.show()} />
         {/if}
@@ -1549,6 +1599,12 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       onCancel={() => (adding = false)}
       onAdd={async (target) => { await store.addScope(target); adding = false; }} />
   {/if}
+  {#if multiRepoDialog}
+    <MultiRepoDialog group={multiRepoDialog.group} onClose={() => (multiRepoDialog = null)} />
+  {/if}
+  {#if instructionsFor}
+    <MultiRepoInstructions group={instructionsFor} onClose={() => (instructionsFor = null)} />
+  {/if}
 
   {#if store.stateRetrying}
     <!-- The state read came back without the workspaces (or did not come back): say so instead of "Nothing added yet". -->
@@ -1562,7 +1618,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
 
   <ul class="hz-scope-list">
     {#each scopes as scope (scope.id)}
-      {@const totals = scopeTotals.get(scope.id) ?? NO_TOTALS}
+      {@const totals = rowTotals(scope)}
       {@const status = totals}
       {@const summary = summaryMark(totals)}
       {@const spend = totals.spend}
@@ -1586,7 +1642,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       {@const groupsKeepEmpty = !query.trim() && !!groups?.some((group) => group.keepEmpty)}
       <!-- The session being composed has no engine session yet; its row stands where the real one will be. -->
       {@const draftHere = draftPlace(store, scope.id, (groups ?? []).map((group) => group.key), OTHER_GROUP)}
-      <li class="hz-scope-node" class:dragging={dragId === scope.id}>
+      <li class="hz-scope-node" class:dragging={dragId === scope.id} class:hz-member={!!scope.group}>
         <div class="hz-scope-row" class:on={scope.id === store.scopeId}
           role="group" title={rowNews(status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
           aria-label={groupNews(scope.label, status, countUnread(sessions, store.seenSessions(scope.id)), showSessions)}
@@ -1642,7 +1698,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               aria-expanded={showSessions}
               onclick={() => clickScope(scope)}>
               <span class="hz-scope-icon" aria-hidden="true">
-                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.kind === 'repo' ? 'git-branch' : showSessions ? 'folder-open' : 'folder'} size={14} />{/if}
+                {#if busyRow}<Spinner size={12} />{:else}<Icon name={scope.members ? 'layers' : scope.kind === 'repo' ? 'git-branch' : showSessions ? 'folder-open' : 'folder'} size={14} />{/if}
               </span>
               <span class="hz-scope-text">
                 <span class="hz-scope-name">{scope.label}</span>
@@ -1710,6 +1766,22 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                 <MenuItem action="edit" onclick={() => startRename(scope.id, scope.label)}>
                   Rename…
                 </MenuItem>
+                {#if scope.members}
+                  <MenuItem onclick={() => { menu = null; multiRepoDialog = { group: scope }; }}>
+                    <Icon name="layers" size={14} />Repos…
+                  </MenuItem>
+                  <MenuItem onclick={() => { menu = null; instructionsFor = scope; }}>
+                    <Icon name="file-text" size={14} />Instructions…
+                  </MenuItem>
+                {/if}
+                {#if scope.group}
+                  {@const group = store.app?.scopes.find((item) => item.id === scope.group)}
+                  {#if group}
+                    <MenuItem onclick={() => leaveGroup(group, scope)}>
+                      <Icon name="x" size={14} />Remove from {group.label}
+                    </MenuItem>
+                  {/if}
+                {/if}
                 <MenuItem action="remove" onclick={() => remove(scope.id, scope.label)}>
                   Remove workspace…
                 </MenuItem>
@@ -1718,7 +1790,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           </span>
         </div>
 
-        {#if showSessions}
+        {#if showSessions && !scope.members}
           <div class="hz-lead">
             <LeadCard {scope} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
               onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
@@ -2128,6 +2200,9 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-scope-node, .hz-none { --slot: 23px; }
   .hz-scope-node { padding: 4px 4px 6px; }
   .hz-scope-node + .hz-scope-node { border-top: 1px solid var(--border); }
+  /* A repo of a multi-repo workspace sits under it, one step in, with no line between them. */
+  .hz-scope-node.hz-member { padding-left: 18px; }
+  .hz-scope-node + .hz-scope-node.hz-member { border-top: 0; }
   .hz-scope-row { min-height: 30px; }
 
   /* Sessions grouped by a feature (OpenSpec: one group per change), each under a quiet header. A change is one card:

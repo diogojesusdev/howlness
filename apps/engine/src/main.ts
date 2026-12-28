@@ -12,6 +12,7 @@ import { ensureDir } from './store.js';
 import { SettingsStore, deepSeekKey, deepSeekKeyHint, deepSeekKeyProblem, openRouterKey, openRouterKeyHint, openRouterKeyProblem, useDeepSeekKey, useOpenRouterKey } from './config.js';
 import { allowedCatalog } from './model-allow.js';
 import { ScopeStore } from './scopes.js';
+import { INSTRUCTIONS_FILE, instructionsEtag, memberRepo, readInstructions, refreshInstructions, writeInstructions } from './multi-repo.js';
 import { adoptShellPath } from './shell-path.js';
 import { AttachmentStore } from './attachments.js';
 import { TimelineStore } from './timeline.js';
@@ -286,12 +287,31 @@ async function main(): Promise<void> {
     };
   };
 
+  /** A multi-repo workspace by id, or a 404/400. */
+  const groupScope = (id: string) => {
+    const scope = scopes.get(id);
+    if (!scope) throw new HttpError(404, 'scope not found');
+    if (!scope.members) throw new HttpError(400, `${scope.label} is not a multi-repo workspace`);
+    return scope;
+  };
+
+  /** Rewrites the generated block of a multi-repo workspace's instructions (the rest stays the user's) and returns the text. */
+  const syncInstructions = (groupId: string): string => {
+    const group = groupScope(groupId);
+    const previous = readInstructions(group.path);
+    const next = refreshInstructions(previous, group.label, scopes.membersOf(group).map(memberRepo));
+    if (next !== previous) writeInstructions(group.path, next);
+    return next;
+  };
+
   /** The workspace's one Workspace Master, created idle on first use (POST /api/scopes/:id/workspace-master, and its legacy /orchestrator path). */
   const ensureWorkspaceMasterRoute = async ({ params, body }: { params: Record<string, string>; body: unknown }) => {
     const scope = scopes.get(params.id!);
     if (!scope) throw new HttpError(404, 'scope not found');
     // The app's own folder holds the sessions that belong to no workspace: no Workspace Master leads it.
     if (scope.internal) throw new HttpError(409, NO_WORKSPACE_MASTER);
+    // A multi-repo workspace has none either: each of its repos keeps its own (ADR-0056).
+    if (scope.members) throw new HttpError(409, 'A multi-repo workspace has no Workspace Master: open the one of a repo inside it');
     const input = body ? jsonBody<{
       model?: string | null; thinking?: string | null; mode?: string | null; approvals?: ApprovalMode | null;
       contextLimit?: number | null; contextTier?: import('@howlness/protocol').ContextTier | null;
@@ -683,7 +703,44 @@ async function main(): Promise<void> {
       if (!scope) throw new HttpError(404, 'scope not found');
       return scope;
     })
-    .delete('/api/scopes/:id', ({ params }) => ({ removed: scopes.remove(params.id) }))
+    .delete('/api/scopes/:id', ({ params }) => {
+      const group = scopes.workspaceOf(params.id!);
+      const removed = scopes.remove(params.id);
+      if (removed && group && group.id !== params.id) syncInstructions(group.id);
+      return { removed };
+    })
+    // Multi-repo workspaces (ADR-0056): a folder the app owns, listing repos that stay normal workspaces.
+    .post('/api/scopes/multi-repo', ({ body }) => {
+      const input = jsonBody<{ label?: string; members?: string[] }>(body);
+      const group = scopes.createGroup(input);
+      for (const member of scopes.membersOf(group)) void scopes.prepare(member);
+      syncInstructions(group.id);
+      return group;
+    })
+    .put('/api/scopes/:id/members', ({ params, body }) => {
+      const group = scopes.setMembers(params.id!, jsonBody<{ members?: string[] }>(body).members);
+      for (const member of scopes.membersOf(group)) void scopes.prepare(member);
+      syncInstructions(group.id);
+      return group;
+    })
+    .get('/api/scopes/:id/instructions', ({ params }) => {
+      const group = groupScope(params.id!);
+      const text = syncInstructions(group.id);
+      return { text, etag: instructionsEtag(text), path: path.join(group.path, INSTRUCTIONS_FILE) };
+    })
+    .put('/api/scopes/:id/instructions', ({ params, body }) => {
+      const group = groupScope(params.id!);
+      const input = jsonBody<{ text?: string; etag?: string; force?: boolean }>(body);
+      const text = String(input.text ?? '');
+      if (text.length > 200_000) throw new HttpError(413, 'The instructions can have at most 200,000 characters');
+      const current = syncInstructions(group.id);
+      if (!input.force && input.etag && input.etag !== instructionsEtag(current)) {
+        throw new HttpError(409, 'The instructions changed on disk since you opened them');
+      }
+      writeInstructions(group.path, text);
+      const saved = syncInstructions(group.id);
+      return { text: saved, etag: instructionsEtag(saved), path: path.join(group.path, INSTRUCTIONS_FILE) };
+    })
     // A skill, agent or MCP server read as Markdown, and its folder shown in the file explorer: resolved by name so the
     // caller never supplies a path.
     .get('/api/resources/view', ({ url }) => viewResource(
