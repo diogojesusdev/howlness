@@ -251,7 +251,9 @@ For individual entries it:
 1. **Rebases** onto current `main` — the branch must be on top of what everyone else landed.
 2. **Checks** the *rebased* tree, scoped to what changed (`scripts/lib/landing-checks.mjs`) and **in parallel**, so
    the wall time is about the slowest step, not the sum. A step that already passed on the identical tree is
-   skipped, and a flake (`EPERM`, a load timeout, "engine did not become ready") is retried once.
+   skipped. When up to three test files of a suite fail, those files run once more, alone, after the other checks: failing
+   again fails the landing, and passing lands it but `land-status` lists them as `flaky (passed on retry)` (ADR-0056). If
+   your landing lists one, name it in your report; if your change touched that area, fix it.
 
    | Changed | Steps (run together) | Expected |
    |---|---|---|
@@ -259,7 +261,8 @@ For individual entries it:
    | `apps/engine/test/**` (unit tests) | engine unit | ~35 s |
    | `apps/desktop/**` | svelte-check + desktop tsc + desktop unit | ~90 s |
    | `apps/engine/src/**`, integration tests | engine typecheck + engine unit + integration (only the files of the area changed, see `INTEGRATION_AREAS`, when every changed file is in one; otherwise all) | 1-4 min, depending on load |
-   | `packages/`, root files, `scripts/` | both unit suites and applicable checks | ~90 s |
+   | `packages/protocol/` | type checks + both unit suites + integration, not the landing-tool tests | 2-4 min |
+   | root files, `scripts/` | everything, the landing-tool tests included | 2-4 min |
 
    Times are for an idle machine. They grow several times over when other sessions are running tests.
    The landing-tool integration tests run for landing-tool or shared changes; the full integration suite also

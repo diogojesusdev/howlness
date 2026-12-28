@@ -365,7 +365,9 @@ describe('pending GitHub review drafts', () => {
   });
 });
 
-const wait = async (probe: () => boolean, ms = 3000) => {
+// Generous on purpose, here and in the other unit tests that poll: a wait that succeeds returns at once, and a landing
+// runs several suites on a busy machine.
+const wait = async (probe: () => boolean, ms = 20_000) => {
   const deadline = Date.now() + ms;
   while (!probe()) {
     if (Date.now() > deadline) throw new Error('timed out');

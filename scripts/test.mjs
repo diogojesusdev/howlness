@@ -92,7 +92,7 @@ async function integration() {
   const engineRoot = path.join(root, 'apps', 'engine');
   const config = generatedConfig('vitest.integration.config.mjs', engineRoot, {
     include: [
-      'test/engine.integration.test.ts',
+      'test/engine*.integration.test.ts',
       'test/ui-browser.integration.test.ts',
       'test/ui-agent.integration.test.ts',
     ],

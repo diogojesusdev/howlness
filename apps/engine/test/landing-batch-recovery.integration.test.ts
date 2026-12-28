@@ -78,4 +78,33 @@ describe('landing batches (3/3)', () => {
       f.cleanup();
     }
   }, 60_000);
+
+  it('repeats a failed test file on its own, lands when it passes and records it as flaky', () => {
+    const f = fixture();
+    try {
+      f.branch('first', 'apps/desktop/a.txt', 'a');
+      f.queue(['first']);
+      f.work({ BATCH_STEP_NAME: 'unit-engine', BATCH_FAIL_TEST: 'once' });
+      expect(f.entries()[0], f.logs()).toMatchObject({ status: 'landed', flakes: ['unit-engine test/flaky.test.ts'] });
+      expect(f.checkArgs()).toEqual(['all', 'all test/flaky.test.ts']);
+    } finally {
+      f.cleanup();
+    }
+  }, 60_000);
+
+  it('refuses a landing whose failed test fails again', () => {
+    const f = fixture();
+    try {
+      const base = f.git(['rev-parse', 'main']);
+      f.branch('first', 'apps/desktop/a.txt', 'a');
+      f.queue(['first']);
+      f.work({ BATCH_STEP_NAME: 'unit-engine', BATCH_FAIL_TEST: 'always' });
+      expect(f.entries()[0]).toMatchObject({ status: 'failed' });
+      expect(f.entries()[0].flakes).toBeUndefined();
+      expect(f.git(['rev-parse', 'main'])).toBe(base);
+      expect(f.checks()).toBe(2);
+    } finally {
+      f.cleanup();
+    }
+  }, 60_000);
 });

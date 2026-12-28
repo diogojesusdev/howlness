@@ -22,7 +22,7 @@ afterAll(() => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-const waitFor = async (check: () => boolean, timeoutMs = 3000) => {
+const waitFor = async (check: () => boolean, timeoutMs = 20_000) => {
   const end = Date.now() + timeoutMs;
   while (!check()) {
     if (Date.now() > end) throw new Error('Timed out waiting for the turn.');

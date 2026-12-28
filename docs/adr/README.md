@@ -23,6 +23,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0001](0001-landing-local-push-is-release.md) | Landing moves local `main` only; pushing is a release | Accepted | 2026-12-19 (recorded) |
 | [0002](0002-never-touch-the-running-app.md) | Never touch the user's running app, its data folder or `~/.howlness` | Accepted | 2026-12-19 (recorded) |
 | [0003](0003-one-session-one-worktree.md) | One session, one worktree; at most three local sessions; `land` is the only gate | Accepted | 2026-12-19 (recorded) |
+| [0056](0056-landing-retries-failed-test-files-once.md) | A landing retries failed test files once, alone, and reports them as flaky | Accepted | 2026-12-28 |
 
 ### Architecture & shell
 

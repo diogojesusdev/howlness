@@ -159,7 +159,7 @@ async function rig(presetId = 'default'): Promise<Rig> {
 }
 
 /** Polls, so a loaded machine never decides a test. */
-async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
+async function waitFor(check: () => boolean, ms = 20_000): Promise<void> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     if (check()) return;
@@ -465,6 +465,7 @@ describe('the mid-turn plan reminder', () => {
       expect(r.host.chat(session.record.id).queue.map((item) => item.text)).toEqual(['A real follow-up.']);
     });
     await r.host.message(session.record.id, 'Keep going.');
+    await waitFor(() => backstops(r.prompts).length > 0);
     await quiet(r, session.record.id);
 
     const heard = reminders(r.prompts);
@@ -522,6 +523,7 @@ describe('the mid-turn plan reminder', () => {
       r.toolCall();
     });
     await r.host.message(session.record.id, 'Start on it.');
+    await waitFor(() => backstops(r.prompts).length > 0);
     await quiet(r, session.record.id);
     const heard = backstops(r.prompts);
     expect(heard).toHaveLength(1);

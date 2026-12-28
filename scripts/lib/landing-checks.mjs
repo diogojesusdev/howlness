@@ -8,8 +8,8 @@
  * Measured over the landing queue (median / p90 seconds, with other sessions running):
  *   svelte-check 76/150 · engine-typecheck 49/70 · desktop-tsc 22/37 · unit-engine 81/104 · unit-ui 24/39
  *   integration (all 14 files) 281/432 · integration-landing 172/276 (before it was split in three files)
- * The steps are independent, so a plan runs them all at once, but they share the CPU: `testWorkers` caps each
- * vitest run so that three suites together do not start 15 workers on 6 cores.
+ * The steps are independent, so a plan runs them all at once, but they share the CPU: `testWorkers` sets the workers of
+ * each vitest run so that three suites together do not start 15 workers on 6 cores.
  */
 
 const STEPS = {
@@ -32,6 +32,8 @@ export function scopeOf(file) {
   if (file.startsWith('docs/') || file.startsWith('.github/') || file.startsWith('e2e/')) return 'ignore';
   if (/\.md$/i.test(file) || file === '.gitignore') return 'ignore';
   if (file.startsWith('packages/launcher/')) return 'launcher';
+  // Types and constants the engine and the page share. The landing scripts import nothing from it.
+  if (file.startsWith('packages/protocol/')) return 'protocol';
   if (file === 'scripts/package-npm.mjs' || /^scripts\/lib\/npm-[\w-]+\.(test\.)?mjs$/.test(file)) return 'packaging';
   if (file === 'scripts/worktree.mjs' || /^scripts\/lib\/landing-[\w-]+\.(test\.)?mjs$/.test(file)) return 'tooling';
   if (/^apps\/engine\/test\/landing-batch[\w-]*\.integration\.test\.ts$|^apps\/engine\/test\/helpers\/landing-fixture\.ts$/.test(file)) return 'landing-integration';
@@ -46,13 +48,13 @@ export function scopeOf(file) {
 
 /**
  * Engine source that only the named integration files exercise. The integration suite boots the whole engine, so
- * an unlisted file (or any change outside apps/engine/src) runs all of them; a listed one runs `engine.integration`
- * (the general smoke test) plus its own files. Keep the entries narrow: a feature folder or one module with its own
+ * an unlisted file (or any change outside apps/engine/src) runs all of them; a listed one runs the engine*.integration
+ * files (the general smoke test) plus its own files. Keep the entries narrow: a feature folder or one module with its own
  * integration file. CI runs the full suite on every push to main, so a wrong entry costs a red CI, not a bad release.
  */
-const SMOKE = 'engine.integration.test.ts';
+const SMOKE = ['engine.integration.test.ts', 'engine-turns.integration.test.ts', 'engine-sessions.integration.test.ts', 'engine-copilot.integration.test.ts'];
 const INTEGRATION_AREAS = [
-  [/^apps\/engine\/src\/features\/openspec\//, ['openspec.integration.test.ts', 'openspec-env.integration.test.ts', 'openspec-extras.integration.test.ts', 'openspec-Workspace Master.integration.test.ts', 'openspec-parity.integration.test.ts', 'openspec-related.integration.test.ts', 'openspec-repos.integration.test.ts']],
+  [/^apps\/engine\/src\/features\/openspec\//, ['openspec.integration.test.ts', 'openspec-env.integration.test.ts', 'openspec-extras.integration.test.ts', 'openspec-workspace-master.integration.test.ts', 'openspec-parity.integration.test.ts', 'openspec-related.integration.test.ts', 'openspec-repos.integration.test.ts']],
   [/^apps\/engine\/src\/features\/hooks\//, ['hooks.integration.test.ts']],
   [/^apps\/engine\/src\/(source-control|git)\.ts$/, ['source-control.integration.test.ts']],
   [/^apps\/engine\/src\/reviews\.ts$/, ['reviews.integration.test.ts']],
@@ -70,7 +72,7 @@ export function integrationFilesFor(changed) {
   const relevant = changed.filter((file) => scopeOf(file) !== 'ignore');
   const engineSource = relevant.filter((file) => scopeOf(file) === 'engine');
   if (engineSource.length === 0 || relevant.some((file) => !['engine', 'desktop'].includes(scopeOf(file)))) return null;
-  const files = new Set([SMOKE]);
+  const files = new Set(SMOKE);
   for (const file of engineSource) {
     const area = INTEGRATION_AREAS.find(([pattern]) => pattern.test(file));
     if (!area) return null;
@@ -82,14 +84,15 @@ export function integrationFilesFor(changed) {
 /**
  * The steps a change needs, to run in parallel. Anything unknown counts as shared and gets everything.
  * Desktop and engine do not import each other (both depend on packages/protocol), so a change to one skips the other's checks.
- * Shared and tooling changes run both unit suites.
+ * Shared, protocol and tooling changes run both unit suites; only shared and tooling ones can break the landing scripts.
  */
 export function checksFor(changed) {
   const scopes = new Set(changed.map(scopeOf));
   scopes.delete('ignore');
   if (scopes.size === 0) return { label: 'no checks (docs only)', steps: [] };
 
-  const shared = scopes.has('shared');
+  const everything = scopes.has('shared');
+  const shared = everything || scopes.has('protocol');
   const names = new Set();
   if (shared || scopes.has('engine')) names.add('engine-typecheck');
   if (shared || scopes.has('desktop')) {
@@ -97,7 +100,7 @@ export function checksFor(changed) {
     names.add('desktop-tsc');
   }
   if (shared || scopes.has('engine') || scopes.has('engine-integration')) names.add('integration');
-  if (shared || scopes.has('tooling') || scopes.has('landing-integration')) names.add('integration-landing');
+  if (everything || scopes.has('tooling') || scopes.has('landing-integration')) names.add('integration-landing');
   if (scopes.has('tooling')) names.add('script-syntax');
   if (scopes.has('packaging')) {
     names.add('unit-scripts');
@@ -114,26 +117,53 @@ export function checksFor(changed) {
   return { label: steps.map((step) => step.name).join(' + '), steps };
 }
 
-/**
- * Vitest workers per suite for one landing. All of a plan's steps run at once, and other sessions (dev servers, their
- * own checks) share the same cores: left alone, each suite starts one worker per core (unit) or three or four
- * (integration), the machine runs several times more processes than it has cores, every step slows down five to ten
- * times and integration tests time out, which costs a retry. So the cores left free (`busyCores` is what other
- * processes use right now) are split between the vitest suites, after one core for the type checkers.
- * Two workers each at least while half the machine is free, one when it is busier than that. Null leaves vitest's
- * own default, only for a single suite on a mostly idle machine.
- */
-const VITEST_STEPS = new Set(['unit-engine', 'unit-ui', 'integration', 'integration-landing', 'unit-scripts', 'unit-launcher']);
+const VITEST_STEPS = new Set(['unit-engine', 'unit-ui', 'integration', 'integration-landing']);
 const CHECKER_STEPS = new Set(['engine-typecheck', 'svelte-check', 'desktop-tsc']);
 
+/**
+ * Vitest workers for each suite of one landing, by step name; a suite that is not in the result keeps vitest's default.
+ *
+ * The integration suite mostly waits (for an engine to boot, a turn to end): four engines at once use about two cores.
+ * It therefore always gets four workers, also on a busy machine, where one worker took twice as long and saved little.
+ * The other suites are CPU-bound. They share the cores left free (`busyCores` is what other processes use right now)
+ * after one for the type checkers and one for integration. The floor matters because that load is one sample taken at
+ * the start and the count holds for the whole run: unit-engine, the longest of them, never drops below two workers.
+ */
 export function testWorkers(plan, cores, busyCores = 0) {
-  const suites = plan.steps.filter((step) => VITEST_STEPS.has(step.name)).length;
-  if (suites === 0) return null;
+  const names = plan.steps.map((step) => step.name);
+  const integration = names.includes('integration');
+  const cpuBound = names.filter((name) => VITEST_STEPS.has(name) && name !== 'integration');
   const free = Math.max(0, cores - busyCores);
   const quiet = free >= cores / 2;
-  if (suites === 1 && quiet) return null;
-  const checkers = plan.steps.some((step) => CHECKER_STEPS.has(step.name)) ? 1 : 0;
-  return Math.max(quiet ? 2 : 1, Math.floor((free - checkers) / suites));
+  const workers = {};
+  if (integration) workers.integration = cores >= 4 ? 4 : 2;
+  if (cpuBound.length === 0 || (cpuBound.length === 1 && !integration && quiet)) return workers;
+  const reserved = (names.some((name) => CHECKER_STEPS.has(name)) ? 1 : 0) + (integration ? 1 : 0);
+  const share = Math.floor((free - reserved) / cpuBound.length);
+  for (const name of cpuBound) workers[name] = Math.max(name === 'unit-engine' || quiet ? 2 : 1, share);
+  return workers;
+}
+
+/** Failures that come from a loaded machine or a Windows file race, for a step that does not name a failed test file. */
+const FLAKE = /EPERM|EBUSY|ECONNRESET|engine did not become ready|Test timed out|Hook timed out|timed out in \d+ms/;
+/** More failed files than this is a broken change, not a flake. */
+const MAX_RETRY_FILES = 3;
+
+/** The test file a vitest output line reports as failed, or null. */
+export function failedTestFile(line) {
+  return /^\s*FAIL\s+(\S+\.test\.ts)(?:\s|$)/.exec(line)?.[1] ?? null;
+}
+
+/**
+ * The step to run once more after a failure, or null when the failure is final. A vitest suite repeats only the files
+ * that failed. The caller runs it alone, after the other steps: a test that fails there too fails the landing.
+ */
+export function retryOf(step, { failedFiles = [], output = '', timedOut = false }) {
+  if (timedOut || failedFiles.length > MAX_RETRY_FILES) return null;
+  // An error outside any test names no file, so the failed files alone would not repeat it.
+  const unhandled = /Unhandled (Error|Rejection)/.test(output);
+  if (VITEST_STEPS.has(step.name) && failedFiles.length > 0 && !unhandled) return { ...step, args: [...step.args.slice(0, 2), ...failedFiles] };
+  return FLAKE.test(output) ? step : null;
 }
 
 /**

@@ -29,16 +29,21 @@ export function fixture() {
   // The real module sits beside the stub, so the hook rules a batch obeys are the ones that ship.
   write('scripts/lib/landing-checks-real.mjs', fs.readFileSync(path.join(sourceRoot, 'scripts/lib/landing-checks.mjs'), 'utf8'));
   write('scripts/lib/landing-checks.mjs', `
-    export { landingHooks } from './landing-checks-real.mjs';
+    export { failedTestFile, landingHooks, retryOf } from './landing-checks-real.mjs';
     export const checksFor = () => ({
-      label: 'fixture', steps: [{ name: 'fixture', command: 'node', args: ['scripts/fixture-check.mjs'] }]
+      label: 'fixture', steps: [{ name: process.env.BATCH_STEP_NAME ?? 'fixture', command: 'node', args: ['scripts/fixture-check.mjs', 'all'] }]
     });
-    export const testWorkers = () => null;
+    export const testWorkers = () => ({});
   `);
   write('scripts/fixture-check.mjs', `
     import fs from 'node:fs';
     import { execFileSync } from 'node:child_process';
-    fs.appendFileSync(process.env.BATCH_CHECK_LOG, 'check\\n');
+    fs.appendFileSync(process.env.BATCH_CHECK_LOG, 'check ' + process.argv.slice(2).join(' ') + '\\n');
+    // Fails as a vitest suite does: the first run only (a flake), or every run.
+    if (process.env.BATCH_FAIL_TEST === 'always' || (process.env.BATCH_FAIL_TEST === 'once' && process.argv.length === 3)) {
+      console.log(' FAIL  test/flaky.test.ts > sometimes');
+      process.exit(1);
+    }
     if (process.env.BATCH_QUEUE_SNAPSHOT) {
       fs.copyFileSync(process.env.BATCH_QUEUE_SNAPSHOT, process.env.BATCH_CHECK_LOG + '.queue');
     }
@@ -86,6 +91,7 @@ export function fixture() {
   });
   const entries = () => JSON.parse(fs.readFileSync(path.join(root, '.worktrees/landing-queue.json'), 'utf8'));
   const checks = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').length : 0;
+  const checkArgs = () => fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => line.replace(/^check /, ''));
   const checkSnapshot = () => JSON.parse(fs.readFileSync(`${log}.queue`, 'utf8'));
   const cleanup = () => {
     for (const slug of fs.readdirSync(path.join(root, '.worktrees'))) {
@@ -99,6 +105,6 @@ export function fixture() {
     const dir = path.join(root, '.worktrees/logs');
     return fs.existsSync(dir) ? fs.readdirSync(dir).map((name) => `${name}: ${fs.readFileSync(path.join(dir, name), 'utf8').slice(-600)}`).join('\n') : 'no landing logs';
   };
-  return { root, git, write, branch, queue, work, entries, checks, checkSnapshot, logs, cleanup };
+  return { root, git, write, branch, queue, work, entries, checks, checkArgs, checkSnapshot, logs, cleanup };
 }
 

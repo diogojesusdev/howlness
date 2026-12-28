@@ -35,7 +35,7 @@ afterAll(() => {
 type Host = InstanceType<typeof import('../src/sessions.js').SessionHost>;
 type RunItem = Extract<TimelineItem, { kind: 'approach-run' }>;
 
-async function waitFor(check: () => boolean, ms = 6000): Promise<void> {
+async function waitFor(check: () => boolean, ms = 20_000): Promise<void> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
     if (check()) return;

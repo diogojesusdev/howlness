@@ -155,7 +155,7 @@ The suite is built to stay quick and offline:
 
 - **Unit** covers permissions, file guards, the timeline store, GitHub/diff parsing, the rich-block parser, notification
   policy and formatters. No engine, no network.
-- **Integration** (`test/engine.integration.test.ts`) boots the engine once and drives it over HTTP with the
+- **Integration** (`test/engine*.integration.test.ts`, split so they run in parallel) boots the engine once per file and drives it over HTTP with the
   deterministic mock provider: streaming and cost, `ask_user`, quotes, cancellation + delete, retry, steering,
   attachments and session files, sub-agents, the Workspace Master and worktree creation. It uses a pre-bundled engine
   (`.test-tmp/engine-test.mjs`) because importing PI through tsx costs ~10s per boot; the bundle starts in under a second.

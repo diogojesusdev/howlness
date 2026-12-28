@@ -10,7 +10,8 @@
  * cannot change what these commands run.
  *
  * Usage: node scripts/chat-suite.mjs [unit|unit-engine|unit-ui|unit-scripts|unit-launcher|integration|integration-engine|integration-landing|e2e|all] [...playwright args]
- * `integration-engine` takes test files to run instead of all of them (test/x.integration.test.ts ...).
+ * The vitest modes (unit-engine, unit-ui, integration-engine, integration-landing) take test files to run instead of all
+ * of them, relative to the app (test/x.test.ts, src/lib/x.test.ts ...).
  */
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -87,7 +88,7 @@ function vitestProject(label, projectRoot, test, filters = []) {
   run(node, [vitest, 'run', '--root', projectRoot, '--config', file, ...filters], projectRoot);
 }
 
-function unitEngine() {
+function unitEngine(filters = []) {
   const engineRoot = path.join(root, 'apps', 'engine');
   console.log(`\n▸ engine unit tests · ${node}`);
   vitestProject('unit-engine', engineRoot, {
@@ -106,17 +107,17 @@ function unitEngine() {
     // Hooks get the same room: git.test.ts builds its repos in beforeAll. A test that really hangs still ends.
     testTimeout: 60_000,
     hookTimeout: 60_000,
-  });
+  }, filters);
 }
 
-function unitUi() {
+function unitUi(filters = []) {
   const uiRoot = path.join(root, 'apps', 'desktop');
   console.log('\n▸ UI + desktop shell unit tests');
   vitestProject('unit-ui', uiRoot, {
     include: ['src/**/*.test.ts', 'electron/*.test.ts'],
     environment: 'node',
     testTimeout: 10_000,
-  });
+  }, filters);
 }
 
 /** node:test files in a folder, listed by name: Windows shells do not expand globs. */
@@ -163,13 +164,14 @@ async function integration(includeLanding = true, filters = []) {
     testTimeout: 90_000,
     hookTimeout: 90_000,
     // Each file boots its own engine on a free port with its own data dir, so files do not share state. Four at a
-    // time cuts the wall time from the sum of the files to about the longest one (engine.integration, ~65 s).
+    // time cuts the wall time from the sum of the files to about the longest one. Tests inside a file run one by one, so
+    // the engine tests are split over the engine*.integration files.
     fileParallelism: true,
     maxWorkers: 4,
   }, filters);
 }
 
-function integrationLanding() {
+function integrationLanding(filters = []) {
   vitestProject('integration-landing', path.join(root, 'apps', 'engine'), {
     include: ['test/landing-batch*.integration.test.ts'],
     environment: 'node',
@@ -179,7 +181,7 @@ function integrationLanding() {
     // in three for that: about a third of the wall time.
     fileParallelism: true,
     maxWorkers: 3,
-  });
+  }, filters);
 }
 
 async function freePort() {
@@ -242,13 +244,13 @@ async function e2e() {
 }
 
 if (mode === 'unit') unit();
-else if (mode === 'unit-engine') unitEngine();
-else if (mode === 'unit-ui') unitUi();
+else if (mode === 'unit-engine') unitEngine(passthrough);
+else if (mode === 'unit-ui') unitUi(passthrough);
 else if (mode === 'unit-scripts') unitScripts();
 else if (mode === 'unit-launcher') unitLauncher();
 else if (mode === 'integration') await integration();
 else if (mode === 'integration-engine') await integration(false, passthrough);
-else if (mode === 'integration-landing') integrationLanding();
+else if (mode === 'integration-landing') integrationLanding(passthrough);
 else if (mode === 'e2e') await e2e();
 else if (mode === 'all') {
   unit();

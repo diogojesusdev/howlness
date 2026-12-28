@@ -401,7 +401,7 @@ describe('best-of-n on real worktrees', () => {
       },
     });
     const running = executeApproachRun(initial('best-of-n'), prepared.params, fake.host, controller.signal);
-    const deadline = Date.now() + 8_000;
+    const deadline = Date.now() + 20_000;
     const evalsStarted = () => fake.requests.length === 2 && fake.requests.every((request) => fs.existsSync(path.join(request.cwd!, 'eval-started.txt')));
     while (Date.now() < deadline && !evalsStarted()) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(evalsStarted()).toBe(true);

@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checksFor, landingHooks, testWorkers } from './lib/landing-checks.mjs';
+import { checksFor, failedTestFile, landingHooks, retryOf, testWorkers } from './lib/landing-checks.mjs';
 import { changesDependencies, describeNames, dirtyFiles, missingDependencies } from './lib/landing-deps.mjs';
 
 // Always the primary checkout, even when this script runs from a session's worktree: the queue, lock and logs are shared.
@@ -435,8 +435,6 @@ function releaseLock() {
   fs.rmSync(lockDir, { recursive: true, force: true });
 }
 
-// Failures that come from a loaded machine or a Windows file race, not from the code. They are retried once, alone.
-const FLAKE = /EPERM|EBUSY|ECONNRESET|engine did not become ready|Test timed out|Hook timed out|timed out in \d+ms/;
 const STEP_TIMEOUT_MS = 15 * 60_000;
 const cacheDir = path.join(worktrees, 'check-cache');
 
@@ -449,7 +447,7 @@ function killTree(child) {
 
 /**
  * Runs one check and streams its output to the entry's log as it arrives, each line tagged with the step name.
- * Resolves with { ok, seconds, output (the tail, to look for flakes) }; never rejects.
+ * Resolves with { ok, seconds, output (the tail), failedFiles (test files reported as failed), timedOut }; never rejects.
  */
 function runStep(id, step, cwd, running) {
   fs.mkdirSync(logsDir, { recursive: true });
@@ -463,11 +461,17 @@ function runStep(id, step, cwd, running) {
     running.add(child);
     let tail = '';
     let pending = '';
+    let timedOut = false;
+    const failedFiles = new Set();
     const take = (chunk) => {
       pending += chunk.toString();
       const lines = pending.split('\n');
       pending = lines.pop() ?? '';
       if (lines.length === 0) return;
+      for (const line of lines) {
+        const file = failedTestFile(line);
+        if (file) failedFiles.add(file);
+      }
       const text = lines.map((line) => `[${step.name}] ${line.replace(/\r$/, '')}\n`).join('');
       fs.appendFileSync(log, text);
       tail = (tail + text).slice(-20_000);
@@ -475,6 +479,7 @@ function runStep(id, step, cwd, running) {
     child.stdout.on('data', take);
     child.stderr.on('data', take);
     const timer = setTimeout(() => {
+      timedOut = true;
       fs.appendFileSync(log, `[${step.name}] timed out after ${STEP_TIMEOUT_MS / 60_000} min\n`);
       killTree(child);
     }, STEP_TIMEOUT_MS);
@@ -484,7 +489,7 @@ function runStep(id, step, cwd, running) {
       if (pending) take('\n');
       const seconds = Math.round((Date.now() - started) / 100) / 10;
       fs.appendFileSync(log, `### ${step.name} exit ${code} in ${seconds}s\n`);
-      resolve({ ok: code === 0, seconds, output: tail, killed: child.killed });
+      resolve({ ok: code === 0, seconds, output: tail, failedFiles: [...failedFiles], timedOut });
     };
     child.on('error', (error) => {
       fs.appendFileSync(log, `[${step.name}] ${error.message}\n`);
@@ -530,7 +535,9 @@ const cacheMark = (tree, step) => path.join(cacheDir, `${tree}-${step}.ok`);
 
 /**
  * Runs a plan's steps all at once. A step that already passed on this exact tree (an earlier attempt, or the entry
- * was requeued) is skipped. The first real failure stops the others; a flake is retried once, alone.
+ * was requeued) is skipped. A failure that cannot be a flake stops the others. Failed test files (`retryOf`) are run
+ * once more after the other steps ended, one suite at a time: failing again fails the landing, passing is recorded in
+ * the entry's `flakes`, which land-status shows, so a test that only passes on the retry gets fixed instead of hidden.
  * Returns per-step seconds (0 for a cached pass). Throws LandStop when a step fails.
  */
 async function runChecks(entry, plan, cwd, tree) {
@@ -548,8 +555,9 @@ async function runChecks(entry, plan, cwd, tree) {
   const busy = await busyCores();
   const workers = testWorkers(plan, cores, busy);
   fs.mkdirSync(logsDir, { recursive: true });
-  fs.appendFileSync(path.join(logsDir, `${id}.log`), `\nTest workers: ${workers ?? 'vitest default'} per suite (${cores} cores, ~${busy} busy with other work)\n`);
-  const withEnv = (step) => (workers ? { ...step, env: { HOWLNESS_TEST_WORKERS: String(workers) } } : step);
+  fs.appendFileSync(path.join(logsDir, `${id}.log`), `\nTest workers: ${Object.entries(workers).map(([name, count]) => `${name} ${count}`).join(', ') || 'vitest default'} (${cores} cores, ~${busy} busy with other work)\n`);
+  const withEnv = (step) => (workers[step.name] ? { ...step, env: { HOWLNESS_TEST_WORKERS: String(workers[step.name]) } } : step);
+  const retries = [];
   const pass = (step, result) => {
     timings[step.name] = result.seconds;
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -558,25 +566,35 @@ async function runChecks(entry, plan, cwd, tree) {
 
   publish(todo.map((step) => step.name));
   const started = Date.now();
-  const results = await Promise.all(
+  await Promise.all(
     todo.map(async (step) => {
-      let result = await runStep(id, withEnv(step), cwd, live);
-      // A flake is retried at once, alone, while the other steps carry on.
-      if (!result.ok && !failed && FLAKE.test(result.output)) {
-        const retry = await runStep(id, withEnv({ ...step, name: `${step.name} (retry)` }), cwd, live);
-        result = { ...retry, seconds: Math.round((result.seconds + retry.seconds) * 10) / 10, output: retry.output };
-      }
+      const result = await runStep(id, withEnv(step), cwd, live);
       if (result.ok) pass(step, result);
       else if (!failed) {
-        failed = step;
-        for (const child of live) killTree(child);
+        const again = retryOf(step, result);
+        if (again) retries.push({ step, again, result });
+        else {
+          failed = step;
+          for (const child of live) killTree(child);
+        }
       }
-      return { step, result };
     }),
   );
-  const real = failed ? results.find((item) => item.step === failed) : null;
-  if (real) {
-    throw new LandStop('failed', `${real.step.name} failed; log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}${staleInstallHint(cwd)}`);
+  for (const { step, again, result } of failed ? [] : retries) {
+    publish([`${step.name} (retry)`]);
+    const retry = await runStep(id, { ...withEnv(again), name: `${step.name} (retry)` }, cwd, live);
+    if (!retry.ok) {
+      failed = step;
+      break;
+    }
+    pass(step, { seconds: Math.round((result.seconds + retry.seconds) * 10) / 10 });
+    const flaky = result.failedFiles.length > 0 ? result.failedFiles.map((file) => `${step.name} ${file}`) : [step.name];
+    updateEntry(id, (item) => {
+      item.flakes = [...new Set([...(item.flakes ?? []), ...flaky])];
+    });
+  }
+  if (failed) {
+    throw new LandStop('failed', `${failed.name} failed; log: ${toPosix(path.relative(root, path.join(logsDir, `${id}.log`)))}${staleInstallHint(cwd)}`);
   }
   updateEntry(id, { running: [], steps: { ...timings }, checkSeconds: Math.round((Date.now() - started) / 1000) });
   return timings;
@@ -969,7 +987,7 @@ async function drain() {
       const next = readQueue().find((entry) => entry.status === 'queued');
       if (!next) return;
       const startedAt = new Date().toISOString();
-      updateEntry(next.id, { status: 'running', startedAt, running: [], steps: {}, phase: 'rebase', checkSeconds: undefined, pushSeconds: undefined, teardownSeconds: undefined });
+      updateEntry(next.id, { status: 'running', startedAt, running: [], steps: {}, phase: 'rebase', flakes: undefined, checkSeconds: undefined, pushSeconds: undefined, teardownSeconds: undefined });
       const timing = (finishedAt) => ({
         finishedAt,
         waitSeconds: Math.round((Date.parse(startedAt) - Date.parse(next.queuedAt ?? next.at)) / 1000),
@@ -1152,7 +1170,7 @@ async function land(argv) {
   for (;;) {
     const current = readQueue().find((item) => item.id === entry.id);
     if (current && TERMINAL.has(current.status)) {
-      console.log(`land: ${slug} ${current.status}${current.runSeconds !== undefined ? ` in ${formatSeconds(current.runSeconds)} (waited ${formatSeconds(current.waitSeconds)})` : ''}${current.reason ? ` — ${current.reason}` : ''}`);
+      console.log(`land: ${slug} ${current.status}${current.runSeconds !== undefined ? ` in ${formatSeconds(current.runSeconds)} (waited ${formatSeconds(current.waitSeconds)})` : ''}${current.reason ? ` — ${current.reason}` : ''}${flakesOf(current)}`);
       if (current.status !== 'landed') process.exitCode = 1;
       return;
     }
@@ -1183,6 +1201,11 @@ function progressOf(entry) {
   return `running ${entry.running?.length ? entry.running.join(' + ') : 'checks'}${since}${done.length ? ` (done: ${done.join(', ')})` : ''}`;
 }
 
+/** The tests that failed and then passed on the retry: flaky, and to be fixed. */
+function flakesOf(entry) {
+  return entry.flakes?.length ? `  flaky (passed on retry): ${entry.flakes.join(', ')}` : '';
+}
+
 /** Where a finished entry's run time went: checks, push, cleanup, and the rest (rebase, compare-and-swap, sync). */
 function breakdownOf(entry) {
   if (entry.runSeconds === undefined || entry.checkSeconds === undefined) return '';
@@ -1200,7 +1223,7 @@ function landStatus() {
   for (const entry of entries) {
     const timed = entry.runSeconds !== undefined ? `  wait ${formatSeconds(entry.waitSeconds)} run ${formatSeconds(entry.runSeconds)}${breakdownOf(entry)}` : '';
     const detail = TERMINAL.has(entry.status) ? entry.reason : progressOf(entry) || entry.reason;
-    console.log(`  ${entry.status.padEnd(16)} ${entry.slug.padEnd(28)} ${entry.at}${timed}${detail ? `  ${detail}` : ''}`);
+    console.log(`  ${entry.status.padEnd(16)} ${entry.slug.padEnd(28)} ${entry.at}${timed}${detail ? `  ${detail}` : ''}${flakesOf(entry)}`);
   }
   const revived = ensureWorker();
   console.log(workerAlive() ? `  worker: running${revived ? ' (restarted)' : ''}` : '  worker: idle');

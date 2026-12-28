@@ -74,7 +74,9 @@ export async function startEngine(port: number, options: HarnessOptions = {}): P
   const api = async <T>(method: string, url: string, body?: unknown): Promise<T> => {
     const response = await fetch(`${base}${url}`, {
       method,
-      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+      // No keep-alive: tests run git synchronously, which freezes this process past the engine's 5 s keep-alive, and the
+      // next request then reuses a connection the engine already closed (ECONNRESET, "fetch failed").
+      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', connection: 'close' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await response.text();
