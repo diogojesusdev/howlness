@@ -75,7 +75,7 @@ async function save(): Promise<void> {
   </p>
   {#if !group}
     <Field label="Name">
-      <Input value={label} placeholder="equipment-planning" maxlength={80} aria-label="Name of the multi-repo workspace"
+      <Input value={label} placeholder="Name it, e.g. equipment-planning" maxlength={80} aria-label="Name of the multi-repo workspace"
         oninput={(event) => (label = event.currentTarget.value)} />
     </Field>
   {/if}
@@ -106,7 +106,8 @@ async function save(): Promise<void> {
   {#snippet footer()}
     <Button disabled={busy} onclick={close}>Cancel</Button>
     <Button variant="primary" busy={busy} disabled={busy || (!group && !label.trim())} onclick={() => void save()}>
-      {group ? 'Save' : chosen.length > 0 ? `Create with ${chosen.length} repo${chosen.length === 1 ? '' : 's'}` : 'Create'}
+      <!-- A disabled button shows no tip, so it says itself what it is waiting for. -->
+      {group ? 'Save' : !label.trim() ? 'Name it to create' : chosen.length > 0 ? `Create with ${chosen.length} repo${chosen.length === 1 ? '' : 's'}` : 'Create'}
     </Button>
   {/snippet}
 </Dialog>
