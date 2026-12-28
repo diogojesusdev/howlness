@@ -84,9 +84,9 @@ describe('OpenSpec target repos (engine)', () => {
     const before = await harness.api<ChangeRepos>('GET', `${base()}/changes/harden-auth/repos`);
     expect(before).toMatchObject({ change: 'harden-auth', branch: 'feat/harden-auth', branchSource: 'clarify', single: false, hasProposal: true, missing: 0 });
     expect(before.repos).toEqual([]);
-    expect(before.warning).toMatch(/No code repo is picked/);
+    expect(before.warning).toMatch(/No code repo picked yet/);
     const detail = await harness.api<ChangeDetail>('GET', `${base()}/changes/harden-auth`);
-    expect(detail.actions.find((action) => action.name === 'Apply')).toMatchObject({ enabled: false, waitText: before.warning });
+    expect(detail.actions.find((action) => action.name === 'Apply')).toMatchObject({ enabled: false, waitText: expect.stringMatching(/No code repo is picked for this change/) });
     await expect(harness.api('POST', `${base()}/changes/harden-auth/stages/Apply`, {})).rejects.toThrow(/Apply cannot start yet/);
     // The workspace-wide repo list is gone with its routes.
     await expect(harness.api('GET', `${base()}/repos`)).rejects.toThrow();

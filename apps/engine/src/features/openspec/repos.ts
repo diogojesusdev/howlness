@@ -359,7 +359,10 @@ export interface TargetRepoDeps {
 
 export const worktreeSlug = (change: string) => `openspec-${change.replace(/[^\w.-]+/g, '-')}`;
 
-/** What the change needs and has not: the reason a code stage is refused, or the panel's warning. */
+/** The panel's warning: only what is wrong, because the picker that fixes it sits right below. */
+export const NO_REPOS_WARNING = 'No code repo picked yet.';
+
+/** The reason a code stage is refused: it can show far from the picker, so it says where to go. */
 export const NO_REPOS_PICKED = 'No code repo is picked for this change: choose the repos it touches in its Code row '
   + '(or let the agent record them with the openspec_repos tool).';
 
@@ -701,7 +704,7 @@ export class TargetRepos {
       branchSource: source,
       single,
       hasProposal,
-      warning: !single && !picked.length && hasProposal ? NO_REPOS_PICKED : null,
+      warning: !single && !picked.length && hasProposal ? NO_REPOS_WARNING : null,
       store: { current: storeState.current, host: remote.host, repo: remote.repo, pr: storePr },
       repos,
       missing: repos.filter((target) => target.state === 'missing').length,

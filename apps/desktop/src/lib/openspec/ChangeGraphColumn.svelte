@@ -840,7 +840,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
                   openTrunk={openTrunk} trunkDetail={trunkStepDetail} onPick={pick} labelOf={repoLabel} bind:anchor
                   laneHead={laneCode} lanesWithEnv={envRowsShown}
                   {linkDots} {linkLine} linkRunning={!!linkRunning} {linkConfirm} {linkPopover} onLinkConfirm={confirmLink} />
-                {#if graph.empty}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
+                <!-- The warning box under the graph already says it: never the same line twice. -->
+                {#if graph.empty && graph.empty !== repos?.warning}<p class="ws-faint small cg-pad">{graph.empty}</p>{/if}
               </div>
             {/snippet}
             {#snippet panel()}

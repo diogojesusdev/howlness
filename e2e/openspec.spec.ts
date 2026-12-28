@@ -69,9 +69,9 @@ test('Code suggests the repos REPOS.md names and adds only the confirmed picks',
   await pickChange(page, 'harden-auth');
   const code = openspecPanel(page).getByRole('region', { name: 'Code', exact: true });
   const form = suggestedRepos(page);
-  // Nothing is named yet: no suggestions, and the row says where a change's repos come from.
+  // Nothing is named yet: no suggestions, and the row says that no repo is picked.
   await expect(form).toHaveCount(0);
-  await expect(code).toContainText('No code repo is picked for this change: choose the repos it touches in its Code row');
+  await expect(code).toContainText('No code repo picked yet');
 
   fs.writeFileSync(path.join(root, 'REPOS.md'), [
     '| Repo | Local path |', '|---|---|',

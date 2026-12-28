@@ -9,6 +9,7 @@ import {
   describeTargets,
   ensureBranchWorktree,
   NO_REPOS_PICKED,
+  NO_REPOS_WARNING,
   openPrGate,
   originOf,
   parseRemote,
@@ -206,7 +207,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
   it('is nothing at all for a store change until its repos are picked, and says so once the proposal exists', async () => {
     fs.writeFileSync(path.join(store, 'openspec/changes/harden-auth/clarify.md'), '- Branch: feat/harden-auth\n');
     const result = await repos.resolve(storeScope, store, await ref(), { prs: false });
-    expect(result).toMatchObject({ branch: 'feat/harden-auth', branchSource: 'clarify', single: false, hasProposal: true, missing: 0, warning: NO_REPOS_PICKED });
+    expect(result).toMatchObject({ branch: 'feat/harden-auth', branchSource: 'clarify', single: false, hasProposal: true, missing: 0, warning: NO_REPOS_WARNING });
     expect(result.repos).toEqual([]);
     // No proposal yet: nothing to warn about, and the prompt falls back to its generic wording.
     fs.mkdirSync(path.join(store, 'openspec/changes/fresh-one'));
@@ -545,7 +546,7 @@ describe('a change\'s repos', { timeout: 60_000 }, () => {
     expect(scopes.map((scope) => scope.path)).toContain(path.resolve(other));
     const cleared = await repos.updateChange(storeScope, store, await ref(), []);
     expect(cleared.repos).toEqual([]);
-    expect(cleared.warning).toBe(NO_REPOS_PICKED);
+    expect(cleared.warning).toBe(NO_REPOS_WARNING);
     expect(settings.all(storeScope.id).changeRepos).toEqual({});
   });
 

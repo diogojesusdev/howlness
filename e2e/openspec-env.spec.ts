@@ -190,7 +190,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   servicePid = Number(fs.readFileSync(path.join(envDir, 'server.pid'), 'utf8'));
   const envBar = panel.getByRole('region', { name: 'Environment', exact: true });
   const other = envBar.getByRole('list', { name: 'Other services' });
-  await expect(repos).toContainText('No code repo is picked');
+  await expect(repos).toContainText('No code repo picked yet');
   await expect(other).toHaveCount(0);
   await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-no-code-repos.png') });
   await repos.getByRole('button', { name: 'Local env runbook of this folder' }).click();
@@ -253,7 +253,7 @@ test('the Code row lists env services and PR comments, hiding Other services unt
   await expect(other.locator('[data-service="unmatched-local"]')).toBeVisible();
   await panel.getByRole('region', { name: 'Code', exact: true }).screenshot({ path: testInfo.outputPath('env-code-repo-picked.png') });
   await api('PUT', `${changeBase}/repos`, { repos: [] });
-  await expect(repos).toContainText('No code repo is picked');
+  await expect(repos).toContainText('No code repo picked yet');
   await expect(other).toHaveCount(0);
 
   // No Code reviews list in the column any more.
