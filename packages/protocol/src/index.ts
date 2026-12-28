@@ -1769,6 +1769,8 @@ export interface JiraRefInfo {
   status?: string;
   /** Acceptance criteria as plain text (rich text flattened), or null when the issue has none. */
   acceptanceCriteria: string | null;
+  /** The issue description as plain text, when Jira gave one. */
+  description?: string | null;
   url: string;
 }
 
@@ -1931,6 +1933,8 @@ export interface SessionSummary {
   sharedId?: string | null;
   /** For review sessions. */
   reviewId?: string | null;
+  /** For the session that compares the pull requests of one Jira item (ADR-0065): the review group it belongs to. */
+  groupId?: string | null;
   /**
    * A question or a tool approval waits for the user. `awaitsApproval` says which, so the rail can mark a permission
    * request with the shield and a question with the question mark.
@@ -3457,6 +3461,41 @@ export interface Review {
   viewed?: Record<string, string>;
   /** The session started from "Ask about this pull request", when no AI review had run yet. */
   chatSessionId?: string | null;
+  /** What this review's sessions cost so far (sub-agents and side chats included, deleted sessions kept); absent until something was spent. */
+  cost?: ReviewCost | null;
+}
+
+/** Spend: dollars for every backend, plus AI credits for a Copilot session (`credits` is absent when none was used). */
+export interface ReviewCost {
+  usd: number;
+  credits?: number;
+}
+
+/** One Jira issue whose acceptance criteria a review was given. */
+export interface ReviewCriteriaIssue {
+  key: string;
+  title: string;
+  url: string;
+  /** The acceptance criteria, as plain text. */
+  text: string;
+  /** The issue description, as plain text. */
+  description?: string | null;
+}
+
+/** An issue whose acceptance criteria could not be read, and why, in plain words. */
+export interface ReviewCriteriaProblem {
+  key: string;
+  reason: string;
+}
+
+/**
+ * The acceptance criteria a review (or a group) works from, read from Jira (ADR-0065). `missing`: they could not be read
+ * and nothing started; `skipped`: they could not be read and the user chose to go on without them (the verdict says so).
+ */
+export interface ReviewCriteria {
+  status: 'read' | 'missing' | 'skipped';
+  issues: ReviewCriteriaIssue[];
+  problems: ReviewCriteriaProblem[];
 }
 
 /** One file of the pull request at a commit, for the lines the diff leaves out. */
@@ -3524,6 +3563,77 @@ export interface ReviewRun {
   focus?: ReviewFocusItem[];
   /** Of a targeted re-review: the items that no longer apply, with why. */
   resolved?: { id: string; reason: string }[];
+  /** The acceptance criteria this run was told to check the pull request against (a pull request with a Jira key). */
+  criteria?: ReviewCriteria;
+}
+
+/** `criteria-missing`: Jira could not be read and the group waits for the user to retry or go on without. */
+export type ReviewGroupState = 'criteria-missing' | 'reviewing' | 'synthesizing' | 'done' | 'error' | 'stopped' | 'interrupted';
+
+/** `reused`: a fresh review of the same head was kept; `adopted`: a review the user had started themselves. */
+export type ReviewGroupMemberState = 'waiting' | 'reused' | 'running' | 'done' | 'error' | 'stopped';
+
+export interface ReviewGroupMember {
+  reviewId: string;
+  state: ReviewGroupMemberState;
+  /** The run the group uses for this pull request, once there is one. */
+  runId?: string | null;
+  /** Reused and adopted runs are not the group's to stop. */
+  source?: 'new' | 'reused' | 'adopted';
+  error?: string | null;
+}
+
+export type ReviewCoverageStatus = 'covered' | 'partly' | 'not-covered' | 'cannot-tell';
+
+/** One acceptance criterion and what the pull requests do about it. */
+export interface ReviewCoverage {
+  id: string;
+  issue: string;
+  criterion: string;
+  status: ReviewCoverageStatus;
+  /** The pull requests that cover it, as `repo#number`. */
+  prs: string[];
+  evidence: string;
+}
+
+/** A finding about how the pull requests fit together; it sits on the pull request it matters most for. */
+export interface ReviewGroupFinding {
+  id: string;
+  severity: Finding['severity'];
+  title: string;
+  problem: string;
+  fix?: string;
+  /** The primary pull request, when the synthesis named one that is in the group. */
+  reviewId: string | null;
+  prs: string[];
+  file?: string;
+  line?: number | null;
+}
+
+export interface ReviewGroupSynthesis {
+  verdict: string | null;
+  summary: string | null;
+  coverage: ReviewCoverage[];
+  findings: ReviewGroupFinding[];
+}
+
+/** "Review all with AI" for the pull requests of one Jira item (ADR-0065). Nothing in it is ever posted. */
+export interface ReviewGroup {
+  id: string;
+  key: string;
+  state: ReviewGroupState;
+  kind: 'single' | 'complex';
+  configuration?: ReviewConfiguration;
+  createdAt: string;
+  finishedAt?: string | null;
+  criteria: ReviewCriteria;
+  members: ReviewGroupMember[];
+  /** The session that compares the pull requests. */
+  sessionId?: string | null;
+  synthesis?: ReviewGroupSynthesis | null;
+  error?: string | null;
+  /** What the comparing session cost (the reviews have their own). */
+  cost?: ReviewCost | null;
 }
 
 /** The three sessions of a deep review: the two reviewers and the judge that checks and merges what they found. */

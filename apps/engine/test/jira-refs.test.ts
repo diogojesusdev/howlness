@@ -73,5 +73,15 @@ describe('JiraRefs', () => {
       fields: { summary: 'Fix it', description: 'Context for the change.\n\nAcceptance Criteria:\n- It works\n- It stays fast\n\nNotes: keep it small' },
     } });
     expect((await description.refs.get('PROJ-6')).acceptanceCriteria).toBe('- It works\n- It stays fast');
+    expect((await description.refs.get('PROJ-6')).description).toContain('Context for the change.');
+  });
+
+  it('reads Jira again on "try again" instead of serving a remembered failure', async () => {
+    const t = make({ ok: false, status: 500 });
+    await expect(t.refs.get('PROJ-7')).rejects.toThrow();
+    await expect(t.refs.get('PROJ-7')).rejects.toThrow();
+    expect(t.calls()).toBe(1);
+    await expect(t.refs.get('PROJ-7', { refresh: true })).rejects.toThrow();
+    expect(t.calls()).toBe(2);
   });
 });

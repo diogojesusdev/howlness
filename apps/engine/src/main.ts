@@ -25,6 +25,8 @@ import { COPILOT_ONLY, EDITION } from './edition.js';
 import { ModelHost, ensureKeyEnv, FAKE_MODEL } from './pi/runtime.js';
 import { CopilotHost } from './copilot/host.js';
 import { CopilotQuotaMeter } from './copilot/quota.js';import { ReviewStore, reviewSessionPort, type FocusInput } from './reviews.js';
+import { ReviewCosts } from './review-cost.js';
+import { ReviewGroups } from './review-groups.js';
 import { BrowserHost } from './ui/browser.js';
 import { gitChanges, listFiles, listTree, readTextFile, referencedFile, searchFiles, writeTextFile } from './files.js';
 import { TerminalManager, terminalSupported } from './pty.js';
@@ -223,6 +225,13 @@ async function main(): Promise<void> {
   const reviews = new ReviewStore(scopes, reviewSessionPort(sessions), {
     onFindings: (input) => sessions.hookReviewFindings(input),
     searchJira: (key) => hosts.searchJira(key),
+    criteria: (key, options) => jiraRefs.get(key, options),
+  });
+  // What reviews and review groups cost: their sessions (sub-agents and side chats included) plus what deleted ones cost.
+  const reviewCosts = new ReviewCosts({ sessions: () => [...sessions.summaries(), ...sessions.sideChats()] });
+  sessions.addRemoveListener((removed, all) => reviewCosts.keep(removed, all));
+  const reviewGroups = new ReviewGroups({
+    reviews, sessions: reviewSessionPort(sessions), criteria: (key, options) => jiraRefs.get(key, options), costs: reviewCosts,
   });
   const cliInstaller = new CliInstaller();
   const feedback = feedbackService();
@@ -1283,7 +1292,10 @@ async function main(): Promise<void> {
     })
 
     // reviews
-    .get('/api/reviews', () => reviews.list())
+    .get('/api/reviews', () => {
+      const costs = reviewCosts.all().reviews;
+      return reviews.list().map((review) => ({ ...review, cost: costs.get(review.id) ?? null }));
+    })
     .post('/api/reviews', async ({ body }) => {
       const input = jsonBody<{ url?: string; host?: string; repo?: string; number?: number }>(body);
       return reviews.add(input);
@@ -1294,6 +1306,19 @@ async function main(): Promise<void> {
     })
     .delete('/api/reviews/:id', ({ params }) => {
       reviews.remove(params.id);
+      reviewCosts.forget(params.id);
+      return { ok: true };
+    })
+    // Review all with AI (ADR-0065): every open pull request of one Jira item, then one comparison.
+    .get('/api/review-groups', () => reviewGroups.list())
+    .post('/api/review-groups', async ({ body }) => {
+      const input = jsonBody<{ key?: string; kind?: 'single' | 'complex'; configuration?: import('@howlness/protocol').ReviewConfiguration; withoutCriteria?: boolean; refreshCriteria?: boolean }>(body);
+      return reviewGroups.start(String(input.key ?? ''), input);
+    })
+    .post('/api/review-groups/:id/stop', async ({ params }) => reviewGroups.stop(params.id))
+    .post('/api/review-groups/:id/resume', ({ params }) => reviewGroups.resume(params.id))
+    .delete('/api/review-groups/:id', ({ params }) => {
+      reviewGroups.remove(params.id);
       return { ok: true };
     })
     .get('/api/reviews/:id/diff', async ({ params }) => ({ files: await reviews.diff(params.id) }))
@@ -1307,8 +1332,8 @@ async function main(): Promise<void> {
       return reviews.openCode(params.id, input.target, input.file, input.line, input.sha);
     })
     .post('/api/reviews/:id/runs', async ({ params, body }) => {
-      const input = jsonBody<{ kind?: 'single' | 'complex'; focus?: FocusInput; configuration?: import('@howlness/protocol').ReviewConfiguration }>(body);
-      return reviews.start(params.id, input.kind ?? 'single', input.focus, input.configuration);
+      const input = jsonBody<{ kind?: 'single' | 'complex'; focus?: FocusInput; configuration?: import('@howlness/protocol').ReviewConfiguration; withoutCriteria?: boolean; refreshCriteria?: boolean }>(body);
+      return reviews.start(params.id, input.kind ?? 'single', input.focus, input.configuration, { withoutCriteria: input.withoutCriteria === true, refreshCriteria: input.refreshCriteria === true });
     })
     .get('/api/reviews/:id/runs/:runId/findings', ({ params }) => reviews.findings(params.id, params.runId))
     .post('/api/reviews/:id/runs/:runId/stop', async ({ params }) => reviews.stop(params.id, params.runId))
@@ -1404,6 +1429,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     // Before the sessions go: a review whose sessions end now must read as interrupted, not finished.
     reviews.close();
+    reviewGroups.close();
     hooks?.close();
     terminals.dispose();
     await sessions.dispose();

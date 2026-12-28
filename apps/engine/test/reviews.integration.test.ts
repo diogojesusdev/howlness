@@ -133,4 +133,13 @@ describe('PR reviews (engine)', () => {
     expect((await reviewOf(review.id)).posted?.map((item) => item.id)).toEqual([single.id]);
     await expect(harness.api('POST', `/api/reviews/${review.id}/comment`, { path: 'src/a.ts', line: 2, body: ' ' })).rejects.toThrow(/400/);
   });
+
+  it('lists review groups, refuses a bad key and a Jira item with no pull request, and shows a review cost only once it has one', async () => {
+    expect(await harness.api('GET', '/api/review-groups')).toEqual([]);
+    await expect(harness.api('POST', '/api/review-groups', { key: 'not a key' })).rejects.toThrow(/400/);
+    await expect(harness.api('POST', '/api/review-groups', { key: 'NOPE-1' })).rejects.toThrow(/No pull request of NOPE-1/);
+    const reviews = await harness.api<Review[]>('GET', '/api/reviews');
+    expect(reviews.length).toBeGreaterThan(0);
+    expect(reviews.every((item) => item.cost === null || item.cost === undefined || typeof item.cost === 'object')).toBe(true);
+  });
 });

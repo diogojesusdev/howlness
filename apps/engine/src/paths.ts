@@ -119,6 +119,11 @@ export const paths = {
   runDir: (scopeId: string) => path.join(dataDir(), 'runs', scopeId),
   reviews: () => path.join(dataDir(), 'reviews'),
   reviewsIndex: () => path.join(dataDir(), 'reviews', 'index.json'),
+  /** The groups of "Review all with AI" (ADR-0065), and the folder each group's comparing session writes into. */
+  reviewGroupsIndex: () => path.join(dataDir(), 'reviews', 'groups.json'),
+  reviewGroupDir: (groupId: string) => path.join(dataDir(), 'reviews', 'groups', groupId),
+  /** What deleted review sessions cost, kept per review and group so their totals do not drop. */
+  reviewCostBank: () => path.join(dataDir(), 'reviews', 'cost.json'),
   ledger: () => path.join(dataDir(), 'ledger.json'),
   logs: () => path.join(dataDir(), 'logs'),
   presets: () => path.join(dataDir(), 'presets.json'),

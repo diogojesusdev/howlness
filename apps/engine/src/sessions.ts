@@ -308,6 +308,8 @@ export interface SessionRecord {
   /** Workspace Masters: when the user last wrote to it. */
   requestAt?: string | null;
   reviewId?: string | null;
+  /** The review group (ADR-0065) whose comparing session this is. */
+  groupId?: string | null;
   /** The OpenSpec change and stage this session was started for (features/openspec). */
   openspec?: OpenSpecSessionTag | null;
   /** On-request MCP servers attached to this session, by name (see sessionMcpConfig). */
@@ -2049,6 +2051,7 @@ export class SessionHost {
       continuedFrom: record.continuedFrom ?? null,
       ...(record.sharedId ? { sharedId: record.sharedId } : {}),
       reviewId: record.reviewId ?? null,
+      ...(record.groupId ? { groupId: record.groupId } : {}),
       ...(record.openspec ? { openspec: currentStage(record.openspec)! } : {}),
       ...(record.archivedWhy ? { archivedWhy: record.archivedWhy } : {}),
       ...(record.lastTurnEndedAt ? { lastTurnEndedAt: record.lastTurnEndedAt } : {}),
@@ -2248,6 +2251,7 @@ export class SessionHost {
     /** A foreground sub-agent: its parent waits for it inside the task call, so it cannot answer a question. */
     parentWaits?: boolean;
     reviewId?: string | null;
+    groupId?: string | null;
     openspec?: OpenSpecSessionTag | null;
     /**
      * On-request MCP servers (`McpServerConfig.onRequest`) this session connects, by
@@ -2397,6 +2401,7 @@ export class SessionHost {
       launchedBy: input.launchedBy ?? null,
       ...(input.parentWaits === true ? { parentWaits: true } : {}),
       reviewId: input.reviewId ?? null,
+      ...(input.groupId ? { groupId: input.groupId } : {}),
       ...(input.openspec
         ? { openspec: { change: input.openspec.change, stage: input.openspec.stage ?? null, ...(input.openspec.stage && cleanStageSubject(input.openspec.subject) ? { subject: cleanStageSubject(input.openspec.subject) } : {}) } }
         : {}),

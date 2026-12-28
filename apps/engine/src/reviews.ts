@@ -14,6 +14,7 @@ import type {
   ReviewCommentDraft,
   ReviewJiraImport,
   ReviewConfiguration,
+  ReviewCriteria,
   ReviewFile,
   ReviewFocusItem,
   ReviewFreshness,
@@ -33,6 +34,7 @@ import * as github from './github.js';
 import { exec } from './exec.js';
 import { openTarget } from './open-target.js';
 import { jiraKeyFromInput } from './jira-key.js';
+import { criteriaBlock, criteriaNotice, readCriteria, reviewJiraKeys, skipMissing, type ReviewCriteriaSource } from './review-criteria.js';
 import { createHash } from 'node:crypto';
 import { ORDER_FILE_LIMIT, isCode as isOrderCode, readingOrder, type OrderInput } from './reviewOrder.js';
 
@@ -63,7 +65,9 @@ export interface ReviewSessionPort {
     title: string;
     prompt: string;
     presetId: string;
-    reviewId: string;
+    /** A review's session names its review; the session that compares a group's pull requests names the group. */
+    reviewId?: string;
+    groupId?: string;
     skills: string[];
     quotes?: string[];
     configuration?: ReviewConfiguration;
@@ -155,17 +159,20 @@ export class ReviewStore {
   #onFindings: ReviewFindingsHook | null;
   /** The Jira key search across the configured GitHub hosts (PR Reviews' Jira PBI add mode). */
   #searchJira: ReviewJiraSearch | null;
+  /** Reads a Jira issue's acceptance criteria; without it reviews run as before, with no criteria (tests). */
+  #criteria: ReviewCriteriaSource | null;
 
   constructor(
     scopes: Pick<ScopeStore, 'get' | 'add' | 'ensureCwd' | 'folderForRepo'>,
     sessions: ReviewSessionPort,
-    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook; searchJira?: ReviewJiraSearch; orderWaitMs?: number } = {},
+    options: { github?: ReviewGithub; pollMs?: number; onFindings?: ReviewFindingsHook; searchJira?: ReviewJiraSearch; orderWaitMs?: number; criteria?: ReviewCriteriaSource } = {},
   ) {
     this.#scopes = scopes;
     this.#sessions = sessions;
     this.#orderWaitMs = options.orderWaitMs ?? 10_000;
     this.#onFindings = options.onFindings ?? null;
     this.#searchJira = options.searchJira ?? null;
+    this.#criteria = options.criteria ?? null;
     this.#github = options.github ?? github;
     this.#pollMs = options.pollMs ?? 1000;
     this.#data = readJson<ReviewsFile>(paths.reviewsIndex(), { reviews: [], drafts: [] });
@@ -521,7 +528,7 @@ export class ReviewStore {
    * Starts a review. With `focus` it is a targeted re-review: one reviewer looks
    * again only at those findings and comments, at the head as it is now.
    */
-  async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput, configuration?: ReviewConfiguration): Promise<ReviewRun> {
+  async start(id: string, kind: 'single' | 'complex', focusInput?: FocusInput, configuration?: ReviewConfiguration, options: StartOptions = {}): Promise<ReviewRun> {
     const review = this.get(id);
     if (kind !== 'single' && kind !== 'complex') throw fail('The kind of review must be "single" or "complex"');
     if (configuration) validateConfiguration(configuration);
@@ -535,6 +542,10 @@ export class ReviewStore {
     if (pr?.headRefOid) review.headSha = pr.headRefOid;
     if (pr?.title) review.title = pr.title;
     if (pr?.headRefName) review.headRef = pr.headRefName;
+    // A targeted re-review looks at set items only; any other review is checked against its Jira item's criteria.
+    const criteria = focus ? undefined : await this.#criteriaFor(review, options);
+    // Reading Jira took a moment: someone else may have started a run meanwhile.
+    if (review.runs.some((run) => ACTIVE_RUN.has(run.state))) throw fail('A review of this pull request is already running', 409);
     const run: ReviewRun = {
       configuration,
       id: shortId('rv'),
@@ -551,12 +562,55 @@ export class ReviewStore {
       verdict: null,
       error: null,
       ...(focus ? { focus } : {}),
+      ...(criteria ? { criteria } : {}),
     };
     review.runs.unshift(run);
     this.#trimRuns(review);
     this.#save();
     this.#drive(review, run);
     return run;
+  }
+
+  /**
+   * The acceptance criteria a run of this review is checked against: the ones a group already read, else those of the
+   * Jira keys of the pull request. When Jira cannot be read the run does not start unless the caller says to go on
+   * without them (`withoutCriteria`): the error carries `code: 'criteria-missing'` and what could not be read.
+   */
+  async #criteriaFor(review: StoredReview, options: StartOptions): Promise<ReviewCriteria | undefined> {
+    if (options.criteria) return options.criteria;
+    if (!this.#criteria) return undefined;
+    const keys = reviewJiraKeys(review);
+    if (!keys.length) return undefined;
+    const criteria = await readCriteria(keys, this.#criteria, { refresh: options.refreshCriteria });
+    if (criteria.status !== 'missing') return criteria;
+    if (options.withoutCriteria) return skipMissing(criteria);
+    throw Object.assign(fail(criteriaNotice(criteria), 424), { code: 'criteria-missing', details: criteria });
+  }
+
+  /** Reads the pull request now: its state, its head, and the newest completed whole review of that same head, if any. */
+  async pullState(id: string): Promise<{ open: boolean; headSha: string | null; fresh: ReviewRun | null }> {
+    const review = this.get(id);
+    const pr = await this.#github.prView(ref(review));
+    if (pr?.headRefOid) review.headSha = pr.headRefOid;
+    if (pr?.title) review.title = pr.title;
+    if (pr?.headRefName) review.headRef = pr.headRefName;
+    this.#save();
+    return { open: !pr?.state || pr.state === 'OPEN', headSha: review.headSha ?? null, fresh: this.freshRun(id) };
+  }
+
+  /** The newest completed whole review whose head is the head the pull request has now. A targeted re-review is partial: it never counts. */
+  freshRun(id: string): ReviewRun | null {
+    const review = this.get(id);
+    const latest = review.runs.find((run) => run.state === 'done' && !run.focus);
+    return latest && !!latest.headSha && latest.headSha === review.headSha ? latest : null;
+  }
+
+  /** The folder and workspace a review's agents work in, at the head as it is now. */
+  async workspace(id: string): Promise<{ scope: Scope; cwd: string }> {
+    const review = this.get(id);
+    const scope = await this.#scopeOf(review);
+    if (!scope) throw fail('scope not found', 404);
+    return { scope, cwd: await this.#cwdAt(review, scope, review.headSha) };
   }
 
   /** Turns the ids a caller picked into what the reviewer is asked to look at again. */
@@ -1388,8 +1442,8 @@ export function addedText(patch: string): string | undefined {
   if (at < 0) return /^Binary files /m.test(patch) ? undefined : '';
   return patch.slice(at).split('\n').filter((line) => line.startsWith('+')).map((line) => line.slice(1)).join('\n');
 }
-const runDir = (reviewId: string, runId: string) => path.join(paths.reviews(), reviewId, runId);
-const slotDir = (reviewId: string, runId: string, slot: ReviewRunSlot['slot']) => path.join(runDir(reviewId, runId), slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
+export const runDir = (reviewId: string, runId: string) => path.join(paths.reviews(), reviewId, runId);
+export const slotDir = (reviewId: string, runId: string, slot: ReviewRunSlot['slot']) => path.join(runDir(reviewId, runId), slot === 'review' ? 'review' : slot === 'judge' ? 'judge' : `review-${slot}`);
 
 /** What a session of this run starts with: the shared configuration, overridden field by field by its role's own. */
 export function slotConfiguration(configuration: ReviewConfiguration | undefined, slot: ReviewRunSlot['slot']): ReviewConfiguration | undefined {
@@ -1423,6 +1477,16 @@ function slotsFor(kind: ReviewRun['kind']): ReviewRunSlot[] {
     { slot: 'b', label: 'Reviewer B', sessionId: null, state: 'pending' },
     { slot: 'judge', label: 'Judge', sessionId: null, state: 'pending' },
   ];
+}
+
+/** What a caller adds to a review run: criteria it already read, or the user's choice about criteria that could not be read. */
+export interface StartOptions {
+  /** Criteria already read (a group reads them once for all its pull requests). */
+  criteria?: ReviewCriteria;
+  /** Go on although the acceptance criteria could not be read; the run records that they were skipped. */
+  withoutCriteria?: boolean;
+  /** Read Jira again instead of using what was remembered (the user pressed "Try again"). */
+  refreshCriteria?: boolean;
 }
 
 /** The ids a targeted re-review is asked to look at again. */
@@ -1616,7 +1680,16 @@ const PRINT_FULL_REVIEW = 'reply with the COMPLETE text of review.md exactly as 
   + '(the verdict, every finding with its location, evidence, impact and fix, and the resolved or not-verified notes), '
   + 'not a summary: the user reads your reply in the chat.';
 
-export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[], dismissed: string[] = []): string {
+function criteriaSection(criteria: ReviewCriteria | undefined): string {
+  const block = criteriaBlock(criteria);
+  if (!block) return '';
+  return 'This pull request belongs to a Jira item. Review it against the acceptance criteria below, which the user wrote down as what "done" means:\n'
+    + `${block}\n\n`
+    + 'Add an "Acceptance criteria" section to review.md: for each criterion say whether this pull request covers it (covered, partly, not covered or cannot tell), with the file and line that shows it. '
+    + 'The item may have other pull requests, so a criterion this pull request does not touch is not a finding by itself; raise a finding when the pull request implements one wrongly, contradicts it or breaks it.\n\n';
+}
+
+export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha' | 'criteria'>, outDir: string, slot: ReviewRunSlot['slot'], focus?: ReviewFocusItem[], dismissed: string[] = []): string {
   const second = slot === 'a' || slot === 'b'
     ? 'You are one of two reviewers who review this pull request independently and in parallel: do your own complete review and do not look for the other reviewer\'s files.\n\n'
     : '';
@@ -1628,7 +1701,7 @@ export function reviewerPrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, 
   return `Review pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + 'Follow the pr-review skill (PR mode). '
-    + `${REVIEW_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : dismissedSection(dismissed)}`
+    + `${REVIEW_RULES}\n\n${second}${fetching(review, outDir)}\n\n${focus?.length ? focusSection(focus) : criteriaSection(run.criteria) + dismissedSection(dismissed)}`
     + `Write your results only in ${outDir}:\n`
     + `1. review.md: the Markdown review in the pr-review template, ending with a line \`VERDICT: <verdict>\`. Create it early and keep it up to date.\n`
     + `2. findings.json when the review is done, repeating every finding: ${FINDINGS_SHAPE}. `
@@ -1671,12 +1744,12 @@ export function focusSection(focus: ReviewFocusItem[]): string {
     + 'Every item must end up in exactly one of the two lists. Do not add findings about anything else.\n\n';
 }
 
-export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha'>, inputs: Array<{ label: string; dir: string; failed: boolean }>, outDir: string): string {
+export function judgePrompt(review: Review, run: Pick<ReviewRun, 'headSha' | 'criteria'>, inputs: Array<{ label: string; dir: string; failed: boolean }>, outDir: string): string {
   const list = inputs.map((input) => `- ${input.label}: ${input.dir}${input.failed ? ' (this reviewer failed: the folder may be empty or partial)' : ''}`).join('\n');
   return `You are the judge of a two-reviewer code review of pull request #${review.number} in ${review.host}/${review.repo}: "${review.title}".\n`
     + `Reviewed head commit: ${run.headSha ?? 'the current head'}\n\n`
     + `${REVIEW_RULES}\n\nThe reviewers' folders (each holds review.md and findings.json; read them, never change them):\n${list}\n\n`
-    + `${fetching(review, outDir)}\n\n`
+    + `${fetching(review, outDir)}\n\n${criteriaSection(run.criteria)}`
     + 'Verify EVERY finding yourself against the diff and the code. Drop findings that are wrong, not caused by this pull request, '
     + 'or that you cannot verify; merge the ones with the same root cause. Do not keep a finding because both reviewers made it. '
     + 'Keep the "suggestion" and "related" code of the findings you verify, and correct them when they are wrong (check each suggestion replaces exactly the lines it names). '
