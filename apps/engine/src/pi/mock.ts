@@ -168,6 +168,13 @@ function handoffReply(messages: ChatMessage[]): string | null {
   ].join('\n');
 }
 
+/** PI's request to summarize a conversation (a compaction): answered at once, before the old prompts it quotes can fire a rule. */
+function compactionReply(messages: ChatMessage[]): string | null {
+  const system = messages.filter((message) => (message.role as string) === 'system' || (message.role as string) === 'developer')
+    .map((message) => textOf(message.content)).join('\n');
+  return system.includes('context summarization assistant') ? '## Goal\nCarry on with the conversation the mock summarized.' : null;
+}
+
 /**
  * The `auto` mode's classifier (auto-approve.ts): judged on the proposed call alone, so a test picks the verdict in the
  * call it scripts — `[auto-block]` blocks it, `[auto-fail]` answers with no verdict, anything else is allowed.
@@ -184,7 +191,7 @@ function autoApproveReply(messages: ChatMessage[]): string | null {
 }
 
 async function streamReply(res: http.ServerResponse, messages: ChatMessage[], model: string, canSuggest: boolean): Promise<void> {
-  const handoff = handoffReply(messages) ?? autoApproveReply(messages);
+  const handoff = handoffReply(messages) ?? compactionReply(messages) ?? autoApproveReply(messages);
   if (handoff !== null) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) => res.write(`data: ${JSON.stringify({

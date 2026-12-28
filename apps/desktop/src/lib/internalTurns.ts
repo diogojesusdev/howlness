@@ -3,9 +3,9 @@ import type { QueuedMessage, TimelineItem } from '@howlness/protocol';
 /**
  * howlness steering its own agent (the stale-plan nudge, a tool call the model wrote as text) is not part of the
  * conversation: the message and the turn it starts stay out of the thread. What the user must see from that turn
- * still shows: a question, an approval, next-step buttons, an error.
+ * still shows: a question, an approval, next-step buttons, an error, and that the conversation was compacted.
  */
-const KEPT = new Set<TimelineItem['kind']>(['question', 'approval', 'next', 'error', 'links']);
+const KEPT = new Set<TimelineItem['kind']>(['question', 'approval', 'next', 'error', 'links', 'compaction']);
 
 export const isInternalMessage = (item: Pick<QueuedMessage, 'from'> | TimelineItem): boolean =>
   'from' in item && item.from === 'internal';

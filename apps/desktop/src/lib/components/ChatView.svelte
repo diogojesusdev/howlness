@@ -7,6 +7,7 @@ import MenuItem from '../ui/MenuItem.svelte';
 import Chip from '../ui/Chip.svelte';
 import Menu from '../ui/Menu.svelte';
 import Card from '../ui/Card.svelte';
+import { ApiError } from '../api';
 import Button from '../ui/Button.svelte';
 import IconButton from '../ui/IconButton.svelte';
 import Popover from '../ui/Popover.svelte';
@@ -1295,6 +1296,33 @@ async function clearAndForget(options: { launched: boolean } = { launched: false
   }
 }
 
+// ---------- compact ----------
+
+let detailsOpen = $state(false);
+/** Why the last compaction of a session did not happen, kept beside the button that started it. */
+let compactError = $state<{ id: string; text: string; failed: boolean } | null>(null);
+const compacting = $derived(!!session && !!store.compacting[session.id]);
+/** Why Compact cannot run now, or null when it can. */
+const compactBlocked = $derived(
+  draft || !session || !store.timeline.some((item) => item.kind === 'assistant') ? 'There is nothing to compact yet.'
+  : running ? 'Available when the agent finishes this turn.'
+  : null);
+
+async function compactNow() {
+  if (!session || compactBlocked || compacting) return;
+  const id = session.id;
+  compactError = null;
+  try {
+    await store.compactSession(id);
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    // A refusal (409: nothing left to compact, a turn that just started) is an answer, not a failure.
+    const failed = !(error instanceof ApiError && error.status === 409);
+    compactError = { id, text, failed };
+    if (!detailsOpen || session?.id !== id) store.toast(failed ? 'error' : 'info', text);
+  }
+}
+
 async function saveRename() {
   if (session && renameText.trim()) await store.renameSession(session.id, renameText.trim());
   renaming = false;
@@ -2231,10 +2259,12 @@ const kindLabel = $derived(session && !lead && !stage
 
 {#snippet metricsBar()}
   <div class="hl-meta">
-    <Popover label="Session details" align="end" class="hl-metrics-pop">
+    <Popover bind:open={detailsOpen} label="Session details" align="end" class="hl-metrics-pop">
       {#snippet trigger({ open, toggle })}
         <button type="button" class="hl-meta-ctx" aria-expanded={open} aria-label="Token and session details" title={contextPct !== null ? `Context window: ${fmtTokens(metrics.contextTokens)} of ${fmtTokens(metrics.contextWindow ?? 0)} tokens in use. Click for details` : 'Tokens in the context window. Click for details'} onclick={toggle}>
-          {#if contextPct !== null}
+          {#if compacting}
+            <span class="hl-compacting" role="status"><Spinner size={11} /> Compacting…</span>
+          {:else if contextPct !== null}
             <span>{contextPct}%</span><span class="hl-ctx"><i style={`width:${contextPct}%`}></i></span><span>{fmtTokens(metrics.contextTokens)}/{fmtTokens(metrics.contextWindow ?? 0)}</span>
           {:else}
             <span class="hl-ctx-fill">ctx {fmtTokens(metrics.contextTokens)}</span>
@@ -2250,6 +2280,14 @@ const kindLabel = $derived(session && !lead && !stage
             <dt>Skills</dt><dd title={session.skillsUsed.join(', ')}>{session.skillsUsed.length}</dd>
           {/if}
         </dl>
+      <div class="hl-compact-box">
+        <Button size="sm" action="compact" busy={compacting} disabled={!!compactBlocked} onclick={() => void compactNow()}>Compact session</Button>
+        {#if compactError && compactError.id === session?.id}
+          <p class:hl-compact-error={compactError.failed} role="status">{compactError.text}</p>
+        {:else}
+          <p>{compactBlocked ?? 'Summarizes the conversation so far to free up context. The messages here stay.'}</p>
+        {/if}
+      </div>
     </Popover>
   </div>
 {/snippet}
@@ -2263,6 +2301,10 @@ const kindLabel = $derived(session && !lead && !stage
   .hl-metrics-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; font: var(--type-hint) var(--sans); }
   .hl-metrics-facts dt { color: var(--faint); font-size: var(--type-hint); }
   .hl-metrics-facts dd { margin: 0; text-align: right; }
+  .hl-compact-box { display: grid; gap: 6px; justify-items: start; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--hairline); }
+  .hl-compact-box p { margin: 0; max-width: 26ch; font: var(--type-hint) var(--sans); color: var(--muted); }
+  .hl-compact-box .hl-compact-error { color: var(--error); }
+  .hl-compacting { flex: 1; display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; color: var(--muted); }
 
   /* A lead's header: an edge and tint in its colour, and a badge next to the title. The Workspace Master is purple, a Change Master teal. */
   .ws-chat-head.hl-head-lead {

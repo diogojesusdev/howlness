@@ -137,6 +137,30 @@ describe('queueing, steering and turn control (mock provider)', () => {
     expect((await chat(session.id)).items.some((item) => item.id === row.id)).toBe(false);
   }, 60_000);
 
+  it('compacts a session on request, and never during a turn or when it is already short', async () => {
+    const idle = (id: string) => harness.waitFor(async () => {
+      const state = await harness.api<{ sessions: Array<{ id: string; state: string }> }>('GET', '/api/state');
+      return state.sessions.find((item) => item.id === id && item.state === 'idle') ?? null;
+    });
+    const session = await createSession('[ask] Hold on before compacting');
+    const question = await waitForQuestion(session.id);
+    await expect(harness.api('POST', `/api/sessions/${session.id}/compact`, {})).rejects.toThrow(/running turn/i);
+    await harness.api('POST', `/api/sessions/${session.id}/answer`, { questionId: question.id, answer: 'Go' });
+    await idle(session.id);
+    // A short conversation has nothing to summarize: the thread must not claim it was compacted.
+    await expect(harness.api('POST', `/api/sessions/${session.id}/compact`, {})).rejects.toThrow(/nothing more to compact/i);
+    expect((await chat(session.id)).items.some((item) => item.kind === 'compaction')).toBe(false);
+
+    for (const part of ['first', 'second']) {
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text: `The ${part} long part. ${'lorem ipsum '.repeat(9000)}` });
+      await idle(session.id);
+    }
+    await harness.api('POST', `/api/sessions/${session.id}/compact`, {});
+    const data = await chat(session.id);
+    expect(data.items.filter((item) => item.kind === 'compaction')).toHaveLength(1);
+    expect(data.items.some((item) => item.text?.startsWith('The first long part.'))).toBe(true);
+  }, 60_000);
+
   it('keeps a queued message’s files and sends them with it when the queue drains', async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
     const session = await createSession('[ask] Hold on while I queue a screenshot');

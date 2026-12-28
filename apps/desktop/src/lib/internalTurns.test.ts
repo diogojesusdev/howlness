@@ -76,6 +76,11 @@ describe('internal turns', () => {
     expect(out[2]!.kind === 'next' && out[2]!.steps[0]!.action?.kind).toBe('capability');
   });
 
+  it('keeps the mark of a compaction that came during or after a hidden turn', () => {
+    const compaction: TimelineItem = { kind: 'compaction', id: 'c1', at: '2026-12-13T10:06:00.000Z' };
+    expect(ids(withoutInternalTurns([user('u'), reply('a'), user('nudge', 'internal'), tool('t'), compaction]))).toEqual(['u', 'a', 'c1']);
+  });
+
   it('knows when the running turn is an internal one', () => {
     expect(inInternalTurn([user('u'), reply('a'), user('nudge', 'internal'), tool('t')])).toBe(true);
     expect(inInternalTurn([user('nudge', 'internal'), reply('a'), user('u')])).toBe(false);

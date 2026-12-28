@@ -279,6 +279,7 @@ export class HeadlessTurns {
       .delete('/v1/api/sessions/:id/queue/:itemId', ({ params }) => ({ queue: sessions.removeQueued(summary(params.id!).id, params.itemId!) }))
       .post('/v1/api/sessions/:id/queue/order', ({ params, body }) => ({ queue: sessions.reorderQueue(summary(params.id!).id, jsonBody<{ ids: string[] }>(body).ids) }))
       .post('/v1/api/sessions/:id/rewind', async ({ params, body }) => sessions.rewind(drive(params.id!), String(jsonBody<{ itemId?: unknown }>(body).itemId ?? '')))
+      .post('/v1/api/sessions/:id/compact', async ({ params }) => sessions.compact(drive(params.id!)))
       .post('/v1/api/sessions/:id/retry', async ({ params }) => { await sessions.retry(drive(params.id!)); return { ok: true }; })
       .delete('/v1/api/sessions/:id/timeline/:itemId', ({ params }) => ({ removed: sessions.removeTimelineItem(summary(params.id!).id, params.itemId!) }))
       .post('/v1/api/sessions/:id/steer', async ({ params, body }) => { await sessions.steer(drive(params.id!), jsonBody<{ text: string }>(body).text ?? ''); return { ok: true }; })

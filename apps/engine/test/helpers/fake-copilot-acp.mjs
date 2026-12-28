@@ -178,6 +178,20 @@ async function runPrompt(session, promptId, text) {
     return;
   }
 
+  // The words the real CLI (1.0.130) answers with; a failure is text too, in a turn that ends normally.
+  if (text === '/compact') {
+    if (!session.prompted) await streamText(sessionId, 'Failed to run /compact: Error: Nothing to compact.');
+    else {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      notify(sessionId, { sessionUpdate: 'usage_update', used: 700, size: 128_000 });
+      await streamText(sessionId, 'Compacted conversation history and removed 2 messages and 800 tokens.');
+    }
+    session.prompted = false;
+    finish('end_turn');
+    return;
+  }
+  session.prompted = true;
+
   if (text.includes('[rewrite-output]')) {
     await answer(JSON.stringify({ decision: 'rewrite-reply', text: 'Checked and rewritten answer.' }));
     finish('end_turn');

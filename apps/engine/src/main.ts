@@ -1152,6 +1152,7 @@ async function main(): Promise<void> {
       const input = jsonBody<{ itemId?: unknown }>(body);
       return sessions.rewind(params.id!, String(input.itemId ?? ''));
     })
+    .post('/api/sessions/:id/compact', async ({ params }) => sessions.compact(params.id!))
     .post('/api/sessions/:id/retry', async ({ params }) => {
       await sessions.retry(params.id);
       return { ok: true };

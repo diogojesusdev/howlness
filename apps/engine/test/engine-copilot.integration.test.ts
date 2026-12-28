@@ -210,6 +210,27 @@ describe('engine with the Copilot backend (mock CLI)', () => {
       expect(answer.text).not.toContain(first.text!.match(/session=\S+/)![0]);
     }, 60_000);
 
+    it('compacts a Copilot session on request, keeps the thread, and says so when there is nothing to compact', async () => {
+      const session = await createSession('Something to compact');
+      await waitForAssistant(session.id);
+      await harness.waitFor(async () => (await state()).sessions.find((item) => item.id === session.id && item.state === 'idle') ?? null);
+      const compacting = harness.api('POST', `/api/sessions/${session.id}/compact`, {});
+      // A message sent meanwhile waits for the compaction and is answered after it.
+      await harness.api('POST', `/api/sessions/${session.id}/message`, { text: 'Sent while compacting' });
+      await compacting;
+      await waitForItem(harness, session.id, (item) => item.kind === 'user' && item.text === 'Sent while compacting');
+      await harness.waitFor(async () => (await copilotChat(session.id)).items.filter((item) => item.kind === 'assistant').length >= 2 || null);
+      const data = await copilotChat(session.id);
+      expect(data.items.filter((item) => item.kind === 'compaction')).toHaveLength(1);
+      expect(data.items.some((item) => item.text?.includes('Compacted conversation'))).toBe(false);
+      expect(data.items.some((item) => item.text?.includes('Something to compact'))).toBe(true);
+
+      await harness.waitFor(async () => (await state()).sessions.find((item) => item.id === session.id && item.state === 'idle') ?? null);
+      await harness.api('POST', `/api/sessions/${session.id}/compact`, {});
+      await expect(harness.api('POST', `/api/sessions/${session.id}/compact`, {})).rejects.toThrow(/nothing more to compact/i);
+      expect((await copilotChat(session.id)).items.filter((item) => item.kind === 'compaction')).toHaveLength(2);
+    }, 60_000);
+
     it('gates a Copilot tool call with an approval card and continues after allowing it', async () => {
       // Allow reads: in Auto a plainly read-only command such as this `echo` runs with no card (ADR-0069).
       const session = await createSession('[tool] run the gated command', { approvals: 'safe' });

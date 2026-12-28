@@ -507,6 +507,8 @@ interface LiveSession {
    * nudge is not nudged again for the same work. Cleared when the next prompt (not an app one) starts.
    */
   planNudged?: boolean;
+  /** What the Copilot CLI answers while it runs a compaction the user asked for; undefined at any other time. */
+  compactReply?: string;
   /** Set just before a turn starts: when the request began, who wrote the prompt, how long it queued. */
   turnStart?: { at: number; from?: string; queuedMs?: number } | null;
   /** The settings the running turn's requests run with, snapshotted as each one is put in force. */
@@ -927,6 +929,8 @@ export class SessionHost {
   /** Turns ended commands started in a row, per session, since the user last wrote to it. */
   #backgroundWakes = new Map<string, number>();
   #opening = new Map<string, Promise<LiveSession>>();
+  /** Compactions the user asked for that are running now. A prompt sent meanwhile waits for them (#prepareAndPrompt). */
+  #compacting = new Map<string, Promise<void>>();
   #boot: ReturnType<typeof setTimeout>;
   #disposed = false;
   /** Who waits on whom (wait_for_session), to refuse a wait cycle. */
@@ -4116,6 +4120,75 @@ export class SessionHost {
   }
 
   /**
+   * Summarizes the conversation now, at the user's request, so the model carries less of it. The thread on screen keeps
+   * every message. Never during a turn: PI would stop it, and the CLI cannot take a second prompt.
+   */
+  async compact(sessionId: string): Promise<{ contextTokens: number }> {
+    const record = this.#records.get(sessionId);
+    if (!record) throw fail('session not found', 404);
+    const open = this.#live.get(sessionId);
+    if (open?.running || open?.starting) throw fail('Wait for the running turn to end, or stop it, before compacting.', 409);
+    if (this.#compacting.has(sessionId)) throw fail('This session is already being compacted.', 409);
+    if (!this.#timeline.list(sessionId).some((item) => item.kind === 'assistant')) throw fail('There is nothing to compact yet.', 409);
+    if (record.cwd && !fs.existsSync(record.cwd)) throw fail('The folder of this session is gone, so it cannot be compacted.', 409);
+    const work = this.#ensureLive(record).then((live) => (live.copilot ? this.#compactCopilot(live) : this.#compactPi(live)));
+    this.#compacting.set(sessionId, work);
+    try {
+      await work;
+    } finally {
+      this.#compacting.delete(sessionId);
+    }
+    return { contextTokens: record.contextTokens ?? 0 };
+  }
+
+  /** PI reports the end of a compaction as an event, which counts it and puts it in the thread. */
+  async #compactPi(live: LiveSession): Promise<void> {
+    if (!live.session) throw fail('the PI session is not open', 409);
+    await live.session.waitForIdle().catch(() => undefined);
+    try {
+      await live.session.compact();
+    } catch (error) {
+      const message = messageOf(error);
+      if (/already compacted|nothing to compact/i.test(message)) throw fail('There is nothing more to compact: the conversation is already short.', 409);
+      throw fail(`The session could not be compacted: ${message}`, 502);
+    }
+  }
+
+  /** The CLI compacts through its own /compact command; what it answers is about the command, not part of the thread. */
+  async #compactCopilot(live: LiveSession): Promise<void> {
+    const { record } = live;
+    live.compactReply = '';
+    try {
+      const result = await live.copilot!.prompt('/compact');
+      if (result.stopReason === 'cancelled') throw new Error('it was stopped.');
+      // The CLI answers a failure as text, in a turn that ends normally.
+      const failed = /^\s*Failed to run \/compact:\s*(?:Error:\s*)?([\s\S]*)/.exec(live.compactReply);
+      if (failed) throw new Error(failed[1]!.trim());
+    } catch (error) {
+      const message = messageOf(error);
+      if (/nothing to compact/i.test(message)) throw fail('There is nothing more to compact: the conversation is already short.', 409);
+      throw fail(`The session could not be compacted: ${message}`, 502);
+    } finally {
+      live.compactReply = undefined;
+      this.#refreshCredits(record);
+    }
+    // The summary replaces the first prompt, so the instructions go again with the next one.
+    record.copilotGreeted = false;
+    live.lastContext = undefined;
+    live.lastWorkspace = undefined;
+    this.#compacted(record, 'manual');
+    this.#publishSummary(record);
+  }
+
+  /** Counts a compaction that worked and marks it in the thread. */
+  #compacted(record: SessionRecord, reason: string): void {
+    record.compactions = (record.compactions ?? 0) + 1;
+    this.#save();
+    this.#hub.publish({ type: 'compaction', sessionId: record.id, phase: 'end', reason });
+    this.#timeline.append(record.id, { kind: 'compaction', id: timelineItemId('c'), at: nowIso() });
+  }
+
+  /**
    * Cuts a PI session back to just before one of the prompts the user wrote: the thread loses that prompt and
    * everything after it, and the model's own history moves to the same point (PI keeps the abandoned branch in its
    * file, so nothing there is destroyed). The caller then sends the edited prompt as a new message. The files the
@@ -4739,6 +4812,8 @@ export class SessionHost {
     // A host the user names in their own message is one they mean the session to reach.
     if (!from || from === 'resend') for (const host of hostsIn(text)) live.taint.hosts.add(host);
     live.queuedMs = undefined;
+    // Whatever became of the compaction, the prompt goes after it.
+    await this.#compacting.get(record.id)?.catch(() => undefined);
     // PI can still be finishing the last turn (its settle hooks, an automatic compaction) when the engine
     // already counts it as over: prompting then fails with "Agent is already processing". Wait for it.
     if (live.session) await live.session.waitForIdle().catch(() => undefined);
@@ -6265,10 +6340,13 @@ export class SessionHost {
         return;
       }
       case 'compaction_end': {
-        record.compactions = (record.compactions ?? 0) + 1;
-        this.#save();
-        this.#hub.publish({ type: 'compaction', sessionId, phase: 'end', reason: event.reason });
-        this.#timeline.append(sessionId, { kind: 'compaction', id: timelineItemId('c'), at: nowIso() });
+        // One that failed or was stopped changed nothing, so the thread must not say it happened.
+        if (!event.result) return;
+        // The summary is a model call of its own: its cost counts, but its prompt is not the session's context.
+        this.#usage(live, event.result.usage);
+        // PI's estimate, until the next reply reports the real size.
+        if (event.result.estimatedTokensAfter !== undefined) this.#setContext(record, event.result.estimatedTokensAfter, null);
+        this.#compacted(record, event.reason);
         return;
       }
       case 'agent_settled': {
@@ -6323,6 +6401,10 @@ export class SessionHost {
   #onCopilotEvent(live: LiveSession, event: CopilotEvent): void {
     const record = live.record;
     const sessionId = record.id;
+    if (live.compactReply !== undefined && (event.type === 'text' || event.type === 'thinking' || event.type === 'assistant.end')) {
+      if (event.type === 'text') live.compactReply += event.text;
+      return;
+    }
     switch (event.type) {
       case 'context.config': {
         if (record.contextTier !== event.contextTier) {

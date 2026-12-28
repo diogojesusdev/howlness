@@ -67,6 +67,7 @@ import {
   Laptop,
   KeyRound,
   Keyboard,
+  FoldVertical,
   Layers,
   Link2,
   ListChecks,
@@ -219,6 +220,7 @@ export const ICONS = {
   'key-round': KeyRound,
   keyboard: Keyboard,
   layers: Layers,
+  'fold-vertical': FoldVertical,
   'link-2': Link2,
   /** Breaking a link a row has (the setting goes back to its unlinked value). */
   'unlink-2': Unlink2,

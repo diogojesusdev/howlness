@@ -1372,6 +1372,20 @@ export class Store {
    * own cost and token totals reset (a Change Master's spend stays in its change's total, ADR-0051), and the next
    * message starts a fresh conversation.
    */
+  /** Sessions this page asked to compact and that are not done yet. */
+  compacting = $state<Record<string, boolean>>({});
+
+  /** Summarizes a session's conversation now. Rejects with the engine's reason when it could not. */
+  async compactSession(id: string): Promise<void> {
+    this.compacting[id] = true;
+    try {
+      await this.api.post(`/api/sessions/${id}/compact`, {});
+    } finally {
+      delete this.compacting[id];
+      if (this.sessionId === id) await this.refreshChat().catch(() => undefined);
+    }
+  }
+
   async clearHistory(id: string): Promise<void> {
     await this.api.post(`/api/sessions/${id}/clear-history`, {});
     // A "Clear view" stamp from before the history was deleted would claim there is a conversation to show again.

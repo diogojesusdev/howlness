@@ -147,6 +147,9 @@ the thing being read get emphasis.
   the prompt settings button starts on the left and the attach/secrets buttons and Stop/Queue (or Send) end the same
   line on the right. No band is left between the meter and the top of the message box. In a narrow composer the meta moves back
   above the buttons and the editor takes the full width before anything is clipped or wrapped.
+- **Compacting a session lives in the context meter's popover** (ADR-0071), next to the numbers it changes. While it runs the
+  meter itself says "Compacting…", so nothing in the composer moves; afterwards the thread gets a "context compacted" line and
+  keeps every message. When it cannot run, the popover says why under the button; only a real failure is red.
 - **Enter reaches the agent now, Ctrl+Enter waits for the end of the turn.** While a turn runs, a sent message joins it
   at the next step without stopping it (ADR-0053). It stays in the panel above the composer, where it can be edited or
   removed, until the agent has read it; only then is it a row of the thread. Shift+Enter is always a new line. A backend

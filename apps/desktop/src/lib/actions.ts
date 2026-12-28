@@ -48,6 +48,8 @@ export const ACTIONS = {
   download: { icon: 'download', words: /^(?:Download|Install|Import)\b/, also: ['copilot', 'github'] },
   upload: { icon: 'upload', words: /^(?:Upload|Load)\b/ },
   archive: { icon: 'archive', words: /^Archive\b/ },
+  /** Summarizes a session's conversation so it takes less of the context window. */
+  compact: { icon: 'fold-vertical', words: /^Compact\b/ },
   /** Makes something go out to other people. */
   post: { icon: 'send', words: /^(?:Post|Send (?:reply|now)|Publish)\b/, also: ['zap'] /* now, before the turn that is running ends */ },
   ask: { icon: 'messages', words: /^Ask\b/ },
