@@ -8,6 +8,7 @@ import { ensureDir } from '../store.js';
 import { paths } from '../paths.js';
 import type { SettingsStore } from '../config.js';
 import { AcpClient } from './acp.js';
+import { McpGateway, type CliServer } from './lazy-mcp.js';
 import { copilotHome } from './resources.js';
 import { CopilotSession, CopilotSessionGoneError } from './session.js';
 import {
@@ -102,7 +103,7 @@ export function configuredPathProblem(
  * From `copilot mcp list --json`: the user's and plugins' servers that are switched on but defined `"disabled": true`,
  * as definitions that start (`${VAR}` in the command, arguments and folder resolved from the entry's own environment).
  */
-export function mcpOverrideServers(text: string): Record<string, Record<string, unknown>> {
+export function mcpOverrideServers(text: string, skip: ReadonlySet<string> = new Set()): Record<string, Record<string, unknown>> {
   const start = text.indexOf('{');
   if (start < 0) return {};
   let parsed: { mcpServers?: Record<string, Record<string, unknown>> };
@@ -115,6 +116,7 @@ export function mcpOverrideServers(text: string): Record<string, Record<string, 
   for (const [name, entry] of Object.entries(parsed.mcpServers ?? {})) {
     if (!entry || typeof entry !== 'object' || entry.disabled !== true || entry.enabled === false) continue;
     if (entry.source !== 'plugin' && entry.source !== 'user') continue;
+    if (skip.has(name)) continue;
     const env = entry.env && typeof entry.env === 'object' ? entry.env as Record<string, unknown> : {};
     const expand = (value: unknown): unknown => typeof value === 'string'
       ? value.replace(/\$\{([A-Za-z0-9_]+)\}/g, (match, key: string) => {
@@ -161,9 +163,19 @@ export class CopilotHost {
   /** The override file the running process was started with ('' for none). */
   #clientOverride = '';
   #restarting: Promise<void> | null = null;
+  #gateway: McpGateway | null = null;
 
   constructor(options: CopilotHostOptions) {
     this.#settings = options.settings;
+  }
+
+  /** The CLI's large MCP servers, reached on demand through the engine (ADR-0055). */
+  gateway(): McpGateway {
+    this.#gateway ??= new McpGateway({
+      cacheFile: path.join(paths.root(), 'copilot-mcp-tools.json'),
+      choicesFile: path.join(paths.root(), 'copilot-mcp-exposure.json'),
+    });
+    return this.#gateway;
   }
 
   cachedStatus(): CopilotStatus | null {
@@ -178,7 +190,16 @@ export class CopilotHost {
     return this.#commands;
   }
 
+  /**
+   * Whether sessions can start. A status that was good answers at once and is checked again in the background once
+   * stale: the check (`copilot --version` and a throwaway session) took seconds off every new session.
+   */
   async ready(): Promise<boolean> {
+    const cached = this.#status;
+    if (cached?.installed && cached.signedIn) {
+      if (Date.now() - this.#statusAt >= 60_000) void this.status().catch(() => undefined);
+      return true;
+    }
     const status = await this.status();
     return status.installed && status.signedIn;
   }
@@ -292,6 +313,7 @@ export class CopilotHost {
     await Promise.allSettled(sessions.map((session) => session.close()));
     const client = this.#client;
     this.#client = null;
+    this.#gateway?.dispose();
     if (client) await client.close();
   }
 
@@ -314,11 +336,11 @@ export class CopilotHost {
       if (resolved.fake) {
         // tests spawn a script through stdin/stdout; the prompt text decides the scripted turn
       }
-      const override = resolved.fake ? null : await this.#mcpOverride();
-      this.#clientOverride = override?.key ?? '';
+      const launch = resolved.fake ? null : await this.#mcpLaunch();
+      this.#clientOverride = launch?.key ?? '';
       const client = new AcpClient({
         command: resolved.command,
-        args: override ? [...resolved.args, '--additional-mcp-config', `@${override.file}`] : resolved.args,
+        args: launch ? [...resolved.args, ...launch.args] : resolved.args,
         onNotification: (params) => this.#onNotification(params),
         onRequest: (method, params) => this.#onRequest(method, params),
         onExit: (error) => this.#onServerExit(error),
@@ -345,6 +367,8 @@ export class CopilotHost {
         throw error;
       }
       this.#client = client;
+      this.gateway().launched(launch?.deferred ?? []);
+      if (launch) this.#discoverLater();
       return client;
     })().finally(() => {
       this.#starting = null;
@@ -373,23 +397,35 @@ export class CopilotHost {
    * `--additional-mcp-config` does. The file holds resolved commands and environment (tokens included), so it lives in
    * howlness's data folder and is never logged.
    */
-  async #mcpOverride(): Promise<{ file: string; key: string } | null> {
+  async #mcpLaunch(): Promise<{ args: string[]; key: string; deferred: CliServer[] }> {
     const file = path.join(paths.root(), 'copilot-mcp-override.json');
-    let servers: Record<string, Record<string, unknown>> = {};
+    let listed = '';
     try {
-      const listed = await this.runCli(['mcp', 'list', '--json'], os.homedir(), 20_000);
-      if (listed && listed.code === 0) servers = mcpOverrideServers(listed.stdout);
+      const result = await this.runCli(['mcp', 'list', '--json'], os.homedir(), 20_000);
+      if (result && result.code === 0) listed = result.stdout;
     } catch {
-      servers = {};
+      listed = '';
     }
+    // The large servers the engine reaches on demand (ADR-0055) are kept out of the CLI.
+    const deferred = this.gateway().planCli(listed);
+    const names = deferred.map((server) => server.name).sort();
+    const servers = mcpOverrideServers(listed, new Set(names));
+    const args = names.flatMap((name) => ['--disable-mcp-server', name]);
     if (Object.keys(servers).length === 0) {
       fs.rmSync(file, { force: true });
-      return null;
+      return { args, key: args.join('\n'), deferred };
     }
     const content = `${JSON.stringify({ mcpServers: servers }, null, 2)}\n`;
     ensureDir(path.dirname(file));
     fs.writeFileSync(file, content, { mode: 0o600 });
-    return { file, key: content };
+    return { args: [...args, '--additional-mcp-config', `@${file}`], key: `${args.join('\n')}\n${content}`, deferred };
+  }
+
+  /** Read the tool lists of servers seen for the first time; restart the CLI without the ones that turned out large. */
+  #discoverLater(): void {
+    void this.gateway().discoverCli()
+      .then((changed) => (changed ? this.refreshMcpOverride() : undefined))
+      .catch(() => undefined);
   }
 
   /**
@@ -404,8 +440,9 @@ export class CopilotHost {
       if (!client || client.closed) return;
       const resolved = await this.#resolve();
       if (!resolved || resolved.fake) return;
-      const next = await this.#mcpOverride();
-      if ((next?.key ?? '') === this.#clientOverride) return;
+      const next = await this.#mcpLaunch();
+      this.#discoverLater();
+      if (next.key === this.#clientOverride) return;
       // Wait out running turns (a question to the user keeps a turn running); give up after an hour.
       for (let tries = 0; tries < 60 && [...this.#sessions.values()].some((session) => session.running); tries += 1) {
         await Promise.all([...this.#sessions.values()].map((session) => session.whenIdle(60_000)));

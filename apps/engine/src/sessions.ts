@@ -166,6 +166,7 @@ import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
 import { logUsage, usageOf } from './usage.js';
 import { CopilotRestartError, type CopilotHost } from './copilot/host.js';
+import { searchTools, visibleTools, type GatewayServer, type GatewayTransport } from './copilot/lazy-mcp.js';
 import type { CopilotSession } from './copilot/session.js';
 import { emptyResult, gitActionOf, hookDenyText, hookNoteText, recentConversation, repoOfFolder, toolCommand, toolPaths, type HookEngine, type HookEvent, type HookHost, type HookResult, type HookRow, type HookSession } from './features/hooks/engine.js';
 import type { HookInfo, HookRunSummary, HookTriggerId, SubagentOutcome } from '@howlness/protocol';
@@ -633,7 +634,11 @@ const COPILOT_MCP_TOOLS = new Set([
   'web_search', 'web_fetch',
   // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
   ...BACKGROUND_TOOLS,
+  // Large MCP servers on demand (ADR-0055): only present when a server is loaded that way.
+  'mcp_find_tools', 'mcp_call_tool',
 ]);
+
+const GATEWAY_TOOLS = new Set(['mcp_find_tools', 'mcp_call_tool']);
 
 /**
  * One of the engine's own MCP tools named without its server: a permission request can carry just `set_goal`, where the
@@ -4045,7 +4050,107 @@ export class SessionHost {
         return wrapUntrusted(text, source, nonceFor(live.runId ?? ''));
       },
     };
-    return combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination);
+    return combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination, this.#gatewayMcpTools(record));
+  }
+
+  /** The MCP servers this session reaches on demand (ADR-0055): the CLI's large ones and the user's own set to deferred. */
+  #gatewayServers(record: SessionRecord): GatewayServer[] {
+    const off = new Set(scopeCopilotOff('mcp', record.scopeId).map((name) => name.toLowerCase()));
+    const own = copilotGatewayServers(record.cwd, record.mcp ?? [], record.scopeId);
+    const cli = (this.#copilot.gateway?.().launchedCli() ?? []).filter((server) => !off.has(server.name.toLowerCase()) && !own.some((item) => item.name === server.name));
+    return [...own, ...cli];
+  }
+
+  /**
+   * `mcp_find_tools` and `mcp_call_tool`: the agent searches the on-demand servers for the tools it needs and calls
+   * one. Each call is judged as the server's own tool (`<server>-<tool>`): policy, workspace switches, disabled
+   * tools, hooks and the approval card, as for a server the CLI loads itself.
+   */
+  #gatewayMcpTools(record: SessionRecord): McpToolHost {
+    const servers = this.#gatewayServers(record);
+    const gateway = this.#copilot.gateway?.();
+    if (!servers.length || !gateway) return { tools: () => [], call: async (name) => { throw new Error(`Unknown tool: ${name}`); } };
+    const named = servers.map((server) => {
+      const cached = gateway.cachedTools(server);
+      return cached ? `${server.name} (${visibleTools(server, cached).length} tools)` : server.name;
+    }).join(', ');
+    const serverOf = (name: unknown): GatewayServer => {
+      const server = servers.find((item) => item.name.toLowerCase() === String(name ?? '').trim().toLowerCase());
+      if (!server) throw new Error(`no MCP server "${String(name ?? '')}" is loaded on demand here; these are: ${servers.map((item) => item.name).join(', ')}`);
+      return server;
+    };
+    return {
+      tools: () => [
+        {
+          name: 'mcp_find_tools',
+          description: `Search the tools of MCP servers loaded on demand: ${named}. Their tools are not in your tool list; `
+            + 'use this first whenever a task needs one of these servers (Jira, Confluence, a cluster, ...). Describe what you want to do in `query` '
+            + '(and optionally pick a `server`); you get the matching tools with their input schemas. Then run one with mcp_call_tool. '
+            + 'With only `server`, it lists all of that server\'s tool names.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              query: { type: 'string', description: 'What you want to do, in a few words (e.g. "get jira issue comments").' },
+              server: { type: 'string', description: 'Only search this server.' },
+              limit: { type: 'number', description: 'How many tools to return with schemas (default 8, at most 25).' },
+            },
+          },
+        },
+        {
+          name: 'mcp_call_tool',
+          description: `Run a tool of an MCP server loaded on demand (${servers.map((server) => server.name).join(', ')}). `
+            + 'Find the tool and its input schema with mcp_find_tools first.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              server: { type: 'string', description: 'The server, as mcp_find_tools named it.' },
+              tool: { type: 'string', description: 'The tool name, as mcp_find_tools named it.' },
+              arguments: { type: 'object', description: 'The tool\'s arguments, matching its input schema.' },
+            },
+            required: ['server', 'tool'],
+          },
+        },
+      ],
+      call: async (name, args, signal) => {
+        const input = (args ?? {}) as Record<string, unknown>;
+        if (name === 'mcp_find_tools') {
+          const scope = input.server ? [serverOf(input.server)] : servers;
+          const lists = await Promise.allSettled(scope.map(async (server) => ({ server, tools: await gateway.tools(server) })));
+          const failed = lists.flatMap((entry, index) => (entry.status === 'rejected' ? [`${scope[index]!.name}: ${messageOf(entry.reason)}`] : []));
+          const entries = lists.flatMap((entry) => (entry.status === 'fulfilled' ? entry.value.tools.map((tool) => ({ server: entry.value.server.name, tool })) : []));
+          const query = typeof input.query === 'string' ? input.query.trim() : '';
+          const notes = failed.length ? `\n\nNot reachable: ${failed.join('; ')}` : '';
+          if (!query) {
+            const lines = entries.map((entry) => `- ${entry.server} / ${entry.tool.name}: ${oneLine(entry.tool.description.split(/(?<=\.)\s/)[0] ?? '', 140)}`);
+            return `${lines.join('\n') || 'No tools.'}\n\nCall mcp_find_tools with a query to get the input schemas.${notes}`;
+          }
+          const limit = Math.max(1, Math.min(25, Number(input.limit) || 8));
+          const hits = searchTools(entries, query, limit);
+          if (!hits.length) return `No tool matches "${query}". Try other words, or call mcp_find_tools with only a server to list its tools.${notes}`;
+          return hits.map((entry) => `## ${entry.server} / ${entry.tool.name}\n${entry.tool.description.trim()}\nInput schema: ${JSON.stringify(entry.tool.inputSchema)}`).join('\n\n') + notes;
+        }
+        if (name !== 'mcp_call_tool') throw new Error(`Unknown tool: ${name}`);
+        const server = serverOf(input.server);
+        const tool = String(input.tool ?? '').trim();
+        const known = await gateway.tools(server);
+        if (!known.some((item) => item.name === tool)) {
+          throw new Error(`${server.name} has no tool "${tool}". Find it with mcp_find_tools.`);
+        }
+        const toolArgs = input.arguments && typeof input.arguments === 'object' && !Array.isArray(input.arguments) ? input.arguments as Record<string, unknown> : {};
+        const live = this.#live.get(record.id);
+        if (!live?.running || live.stopBy) throw new Error('MCP tools can only be called during a turn.');
+        const run = live.runId;
+        const answer = await this.#copilotToolApproval(live, {
+          sessionId: record.id,
+          toolCall: { toolCallId: shortId('mcp'), name: `${server.name}-${tool}`, title: `${server.name}-${tool}`, kind: 'other', rawInput: toolArgs },
+          options: [],
+        }, null);
+        if (answer === 'deny' || live.runId !== run || live.stopBy) {
+          throw new Error('the call was refused by the user or their approval settings. Do not make it another way.');
+        }
+        return gateway.call(server, tool, toolArgs, signal);
+      },
+    };
   }
 
   /**
@@ -6227,6 +6332,8 @@ export class SessionHost {
     request: CopilotPermissionRequest,
   ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     if (!live) return 'deny';
+    // The gateway (ADR-0055) judges each call it passes on as the server's own tool, when the call arrives.
+    if (GATEWAY_TOOLS.has(copilotOwnTool(request.toolCall) ?? '')) return 'allow_once';
     if (copilotOwnTool(request.toolCall) !== 'start_command') return this.#copilotToolApproval(live, request, copilotOwnTool(request.toolCall));
     // Starting a background command is the shell by another name: it is judged, hooked and shown as `bash`.
     const command = String(toolArgs(request.toolCall).command ?? '').trim();
@@ -8440,6 +8547,33 @@ const secretReplyText = (request: SecretRequest): string => {
   return parts.join(' ') || 'No secrets were saved.';
 };
 
+/** How the engine connects one of the user's own servers itself; null for one only an OAuth login reaches. */
+function gatewayTransport(config: Record<string, unknown>): GatewayTransport | null {
+  const strings = (value: unknown): Record<string, string> => (value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value as Record<string, unknown>).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    : {});
+  if (config.type === 'stdio') {
+    if (typeof config.command !== 'string' || !config.command) return null;
+    const args = Array.isArray(config.args) ? config.args.filter((value): value is string => typeof value === 'string') : [];
+    return { type: 'stdio', command: config.command, args, env: strings(config.env), ...(typeof config.cwd === 'string' && config.cwd ? { cwd: config.cwd } : {}) };
+  }
+  if (typeof config.url !== 'string' || config.oauth || config.auth) return null;
+  return { type: 'http', url: config.url, headers: strings(config.headers) };
+}
+
+/** The user's own enabled servers set to load on demand, which Copilot sessions reach through the gateway. */
+export function copilotGatewayServers(cwd: string, requested: string[] = [], scopeId?: string | null): GatewayServer[] {
+  try {
+    return sessionMcpConfig(cwd, requested, scopeId).servers.flatMap((server) => {
+      const config = server.config as Record<string, unknown>;
+      const transport = server.enabled && config.exposure === 'deferred' ? gatewayTransport(config) : null;
+      return transport ? [{ name: server.name, origin: 'howlness' as const, transport, allow: null, hidden: server.disabledTools }] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The user's enabled MCP servers in the ACP `session/new` shape. Copilot CLI
  * versions before ~1.0.120 ignore this list (they load their own config); newer
@@ -8452,6 +8586,8 @@ export function copilotMcpServers(cwd: string, requested: string[] = [], scopeId
     const out: Array<Record<string, unknown>> = [];
     for (const server of servers.filter((entry) => entry.enabled)) {
       const config = server.config as Record<string, unknown>;
+      // Reached through the gateway instead (ADR-0055), when the engine can connect it itself.
+      if (config.exposure === 'deferred' && gatewayTransport(config)) continue;
       if (config.type === 'stdio') {
         const command = typeof config.command === 'string' ? config.command : '';
         if (!command) continue;
