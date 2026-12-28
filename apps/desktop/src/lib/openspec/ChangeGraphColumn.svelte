@@ -20,8 +20,8 @@ import QuickArchive from './QuickArchive.svelte';
 import RelatedPrs from './RelatedPrs.svelte';
 import TaskChecklist from './TaskChecklist.svelte';
 import {
-  changeGraph, engineNext, graphNextChoices, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkStateWord, panelDetailText,
-  togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, stateWord, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
+  changeGraph, engineNext, graphLaneHue, graphNextChoices, LINK_ENV_LABEL, LINK_ENV_ORDER, linkStateWord, panelDetailText,
+  togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, SPECS_LANE, SPECS_LANE_LABEL, stateWord, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction, type PanelBodyKind,
 } from './changeGraph';
 import { changeLinks } from './changeLinks';
@@ -209,8 +209,8 @@ $effect(() => {
 });
 
 const graph = $derived(detail ? changeGraph({ detail, repos, report, next, env, checks, related }) : null);
-/** The header's icon links: the change's Jira issue and the specs repo's pull request, each only when it exists. */
-const headerLinks = $derived(changeLinks({ change: detail?.name ?? change ?? '', jiraBase: store.app?.settings.jiraBaseUrl ?? null, specsPr: repos?.store.pr ?? null }));
+/** The header's icon link: the change's Jira issue, when it has one. The specs pull request is the graph's specs lane. */
+const headerLinks = $derived(changeLinks({ change: detail?.name ?? change ?? '', jiraBase: store.app?.settings.jiraBaseUrl ?? null }));
 const nextChoices = $derived.by(() => {
   if (!detail) return [];
   const choices = graphNextChoices(next, detail);
@@ -229,11 +229,12 @@ $effect(() => {
 /** Repos by the names the Code rows use (the shared hyphen prefix dropped); the graph lanes keep the full name inside. */
 const shortNames = $derived(shortRepoNames(repos?.repos ?? []));
 function repoLabel(name: string): string {
+  if (name === SPECS_LANE) return SPECS_LANE_LABEL;
   const target = repos?.repos.find((item) => item.name === name) ?? null;
   return target ? codeRepoName(target, shortNames) : repoBaseName(name);
 }
 /** Each branch's colour, the same one its repo row carries in the Code list. */
-const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, laneHue(index)])));
+const laneHues = $derived(new Map((graph?.lanes ?? []).map((lane, index) => [lane.name, graphLaneHue(graph!, index)])));
 
 // ---- Linking two services from the graph: drag a Link half onto another lane's half, then confirm in the popover at the half. ----
 /** The pair whose confirm (or draft-runbook) popover is open. */
@@ -458,7 +459,9 @@ function zoomOf(id: string): Zoom | null {
   if (node) {
     const lane = laneOf(graph, id);
     const step = node.linkEnv ? 'Link' : node.id.slice(node.id.indexOf(':') + 1);
-    const code = (show: 'env' | 'pr', links?: Array<LocalEnvStatus['links'][number]['id']>) => (lane ? { code: { part: 'repo' as const, repo: lane.name, show, ...(links ? { links } : {}) } } : 'none' as const);
+    const specs = lane ? graph.lanes[lane.index]!.kind === 'specs' : false;
+    // The specs lane is not a code repo: its dots have no Code row, env rows or Checks files to open under them.
+    const code = (show: 'env' | 'pr', links?: Array<LocalEnvStatus['links'][number]['id']>) => (lane && !specs ? { code: { part: 'repo' as const, repo: lane.name, show, ...(links ? { links } : {}) } } : 'none' as const);
     // A Link half opens only its own environment's rows, which already name each target and its state: no prose repeats them.
     const linkIds = node.linkEnv && lane ? graph.lanes[lane.index]!.linkIds[node.linkEnv] : [];
     // A step's detail adds what its dot does not: Push (the unpushed commits, the action) draws nothing under its text,
@@ -466,12 +469,12 @@ function zoomOf(id: string): Zoom | null {
     const body: Zoom['body'] = id === 'trunk:Propose' ? 'propose'
       : id === 'trunk:Review' ? 'review'
         : step === 'Apply' ? 'apply'
-          : step === 'Commit' ? 'commit'
+          : step === 'Commit' ? (specs ? 'none' : 'commit')
             : step === 'Link' ? (linkIds.length ? code('env', linkIds) : 'none')
               : step === 'PR' ? code('pr')
                 : 'none';
     return {
-      id, where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? laneHue(lane.index) : TRUNK_HUE,
+      id, where: lane ? repoLabel(lane.name) : 'Change', hue: lane ? graphLaneHue(graph, lane.index) : TRUNK_HUE,
       label: node.linkEnv ? `${node.label} link` : node.label, state: node.state, running: node.running,
       word: stateWord(node.state, node.running, node.word),
       text: node.linkEnv && linkIds.length ? '' : node.detail, actions: node.actions, step: menuStepOf(id), body, lane: lane?.name ?? null,
@@ -484,17 +487,17 @@ function zoomOf(id: string): Zoom | null {
     const ahead = lane.nodes.find((item) => item.state === 'todo') ?? null;
     const state = current?.state ?? (ahead ? 'current' : 'done') as GraphState;
     return {
-      id, where: repoLabel(lane.name), hue: laneHue(laneIndex), label: 'Repo', state, running: current?.running ?? false, word: stateWord(state, current?.running ?? false),
+      id, where: repoLabel(lane.name), hue: graphLaneHue(graph, laneIndex), label: 'Repo', state, running: current?.running ?? false, word: stateWord(state, current?.running ?? false),
       text: current ? `Now at ${current.label}: ${current.detail}` : ahead ? `Next on this branch: ${ahead.label}. ${ahead.detail}` : 'Every step of this branch is done.',
       actions: [], step: null,
-      body: { code: { part: 'repo', repo: lane.name, show: 'rest' } }, lane: lane.name,
+      body: lane.kind === 'specs' ? 'none' : { code: { part: 'repo', repo: lane.name, show: 'rest' } }, lane: lane.name,
     };
   }
   for (const [index, lane] of graph.lanes.entries()) {
     for (const link of lane.links) {
       if (link.id !== id) continue;
       return {
-        id, where: `${repoLabel(lane.name)} → ${repoLabel(link.to)}`, hue: laneHue(index),
+        id, where: `${repoLabel(lane.name)} → ${repoLabel(link.to)}`, hue: graphLaneHue(graph, index),
         label: `${LINK_ENV_LABEL[link.env]} link`, state: link.state, running: false, word: linkStateWord(link.state),
         text: link.env === 'k8s'
           ? 'Calls the feature deployment in the cluster. Linking writes the ConfigMap key and restarts the approved deployment; unlinking restores the recorded value.'
@@ -640,7 +643,15 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
 <!-- The repo's real Code row, with its controls, used as the heading of its branch lane; with an environment it carries
      the repo's Local env and K8s env rows under it. -->
 {#snippet laneCode({ lane }: { lane: GraphLane })}
-  {#if !detail!.archived}
+  {#if lane.kind === 'specs'}
+    {@const store = repos?.store ?? null}
+    <!-- The store's own lane: its name, then the repo and branch the change files are on. No services, so one row. -->
+    <div class="cg-specs-head" data-tip-immediate data-tip="Specs: the change's OpenSpec files, committed and reviewed in the store repo">
+      <Icon name="file-text" size={12} />
+      <button type="button" class="cg-specs-pick" aria-pressed={selectedIds.has(repoId(lane.name))} onclick={() => pick(repoId(lane.name))}>{SPECS_LANE_LABEL}</button>
+      {#if store?.repo}<span class="cg-specs-meta">{`${store.repo.split('/').pop()}${store.current ? ` · ${store.current}` : ''}`}</span>{/if}
+    </div>
+  {:else if !detail!.archived}
     <ChangeRepos {scopeId} change={detail!.name} {featureEnv} hues={laneHues}
       focus={{ part: 'repo', repo: lane.name, show: envRowsShown ? 'lane' : 'head' }} onPick={() => pick(repoId(lane.name))}
       picked={selectedIds.has(repoId(lane.name))} bind:mode={codeMode} />
@@ -929,9 +940,16 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
   .cg-graph { min-width: 0; padding-top: 0; border-top: 0; }
   .cg-title { display: grid; gap: 4px; min-width: 0; }
   .cg-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-  /* The Jira and specs-PR links sit just before the change name, quiet header icons beside the title. */
+  /* The Jira link sits just before the change name, a quiet header icon beside the title. */
   .cg-title-row :global(.cg-title-link) { flex: none; }
   .cg-title-row :global(.cg-title-link + .cg-title-link) { margin-left: -4px; }
+  /* The specs lane's head: one row like a repo's Code row (icon, name, then where the files are), in the lane's hue. */
+  .cg-specs-head { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding-left: 8px; font-size: var(--type-hint); color: var(--lane-hue); }
+  .cg-specs-pick { flex: none; padding: 1px 3px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+  .cg-specs-pick:hover { text-decoration: underline; }
+  .cg-specs-pick[aria-pressed="true"] { border-color: var(--primary); }
+  .cg-specs-pick:focus-visible { outline: 1px solid var(--primary); }
+  .cg-specs-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
   .cg-archived-checks { padding: 0 10px; }
   .cg-next { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; min-width: 0; }
   .cg-next-lead, .cg-next :global(.cg-next-alt), .cg-next-why { flex: none; }

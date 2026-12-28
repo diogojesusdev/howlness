@@ -316,6 +316,10 @@ the thing being read get emphasis.
   its button past a one-line neighbour (`controls.css`: a note-bearing `Button` is the md height, never `auto`). Build
   the row from the kit's `Button`; a row that needs the primary Next look matches that height and type size instead of
   hand-rolling its own padding and line-height.
+- **The OpenSpec store's pull request is a Specs lane, always the top lane of the graph (ADR-0060).** Steps Commit, Push,
+  PR, CI, Merge; no Link pill and no Local or K8s rows. It is drawn apart from code lanes: a dashed band with a solid left
+  edge, a tinted background and the trunk's hue, and a head "Specs · repo · branch". When the store is itself a target
+  repo no second lane is drawn. The header has no GitHub icon for the store's PR any more; the lane's PR step is the way in.
 - **A graph step's detail opens inside its own lane.** One detail per repo lane, under that lane's steps and bounded by
   its band (the lane grows, the lanes below move down with it); picking another step on the same repo replaces it,
   picking the same step again or the ✕ in its header closes it. A second repo's detail opens beside the first. The

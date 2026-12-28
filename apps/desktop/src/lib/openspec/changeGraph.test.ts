@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, StageAction, TargetRepo } from '@howlness/protocol';
+import type { ChangeDetail, ChangeNextSteps, ChangeReport, ChangeRepos, CheckState, ChecksReport, LocalEnvStatus, NextStepCandidate, PullRequest, ReportRepo, ReportSpecs, StageAction, TargetRepo } from '@howlness/protocol';
 import type { RelatedPrState } from '@howlness/protocol';
-import { APPLY_NODE_ID, changeGraph, changeWideStage, CURRENT_IDLE_WORD, engineNext, focusNode, graphNext, graphNextChoices, linkHalfTone, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, panelDetailText, REPO_STEPS, SPECS_NODE_ID, stateWord, STATE_WORD, stepPanelActions, togglePick } from './changeGraph';
+import { APPLY_NODE_ID, changeGraph, changeWideStage, CURRENT_IDLE_WORD, engineNext, focusNode, graphLaneHue, graphNext, graphNextChoices, linkHalfTone, linkId, liveRunAction, menuStagesOf, menuStepOf, nodeTip, panelDetailText, REPO_STEPS, SPECS_HUE, SPECS_LANE, SPECS_NODE_ID, SPECS_STEPS, stateWord, STATE_WORD, stepPanelActions, togglePick } from './changeGraph';
 
 const action = (overrides: Partial<StageAction> & { name: string }): StageAction => ({
   step: 'Apply', kind: 'run', icon: null, enabled: false, waitText: null, running: null, lastRun: null, followUp: null, ...overrides,
@@ -34,7 +34,12 @@ const target = (name: string, overrides: Partial<TargetRepo> = {}): TargetRepo =
 
 const repos = (...list: TargetRepo[]): ChangeRepos => ({
   change: 'desk-412', branch: 'feat/desk-412', branchSource: 'default', single: false, hasProposal: true, warning: null,
-  store: { current: 'main', host: null, repo: null, pr: null }, repos: list, missing: 0,
+  store: { current: null, host: null, repo: null, pr: null }, repos: list, missing: 0,
+});
+
+/** A store that is a git repo with its own remote: the specs lane has something to read. */
+const withStore = (value: ChangeRepos, store: Partial<ChangeRepos['store']> = {}): ChangeRepos => ({
+  ...value, store: { current: 'feat/desk-412', host: 'github.com', repo: 'acme/specs', pr: null, ...store },
 });
 
 const reportRepo = (name: string, overrides: Partial<ReportRepo> = {}): ReportRepo => ({
@@ -54,6 +59,92 @@ const pr = (overrides: Partial<NonNullable<ReportRepo['pr']>> = {}): NonNullable
 const stateOf = (graph: ReturnType<typeof changeGraph>, lane: string, step: string) => graph.lanes.find((item) => item.name === lane)!.nodes.find((item) => item.label === step)!;
 const specsOf = (graph: ReturnType<typeof changeGraph>) => graph.start.find((item) => item.id === SPECS_NODE_ID)!;
 const applyOf = (graph: ReturnType<typeof changeGraph>) => graph.start.find((item) => item.id === APPLY_NODE_ID)!;
+
+describe('the specs lane', () => {
+  const storePr: PullRequest = { number: 7, title: 'Specs for desk-412', url: 'https://github.com/acme/specs/pull/7', draft: false, state: 'OPEN' };
+  const specsRead = (overrides: Partial<ReportSpecs> = {}): ReportSpecs => ({
+    name: 'specs', self: true, host: 'github.com', repo: 'acme/specs', branch: 'feat/desk-412', current: 'feat/desk-412', pr: null,
+    failingChecks: [], pendingChecks: 0, comments: null, local: { changed: 0, unpushed: 0, behind: 0 }, changeFiles: 0, ...overrides,
+  });
+  const withSpecs = (specs: ReportSpecs | null): ChangeReport => ({ ...report(), specs });
+  const lane = (graph: ReturnType<typeof changeGraph>) => graph.lanes[0]!;
+
+  it('is the first lane, with the code lanes\' steps but no Link', () => {
+    const graph = changeGraph({ detail: detail(), repos: withStore(repos(target('desk-api'), target('desk-web'))), report: withSpecs(specsRead()) });
+    expect(graph.lanes.map((item) => item.name)).toEqual([SPECS_LANE, 'desk-api', 'desk-web']);
+    expect(graph.lanes.map((item) => item.kind)).toEqual(['specs', 'code', 'code']);
+    expect(lane(graph).nodes.map((item) => item.label)).toEqual([...SPECS_STEPS]);
+    expect(SPECS_STEPS).toEqual(['Commit', 'Push', 'PR', 'CI', 'Merge']);
+    expect(lane(graph).links).toEqual([]);
+    expect(SPECS_LANE).not.toContain(':');
+  });
+
+  it('is drawn before any code repo is picked, and keeps the empty hint for the code lanes', () => {
+    const graph = changeGraph({ detail: detail(), repos: withStore(repos()), report: withSpecs(specsRead()) });
+    expect(graph.lanes.map((item) => item.name)).toEqual([SPECS_LANE]);
+    expect(graph.empty).toMatch(/no code repos/);
+  });
+
+  it('is not drawn when the store has no repo to read, or when a code lane is the store itself', () => {
+    expect(changeGraph({ detail: detail(), repos: repos(target('desk-api')), report: withSpecs(null) }).lanes.map((item) => item.name)).toEqual(['desk-api']);
+    const self = changeGraph({ detail: detail(), repos: withStore(repos(target('specs', { self: true }))), report: withSpecs(specsRead()) });
+    expect(self.lanes.map((item) => item.name)).toEqual(['specs']);
+    expect(self.lanes[0]).toMatchObject({ kind: 'code', holdsSpecs: true });
+  });
+
+  it('commits the change files with Open PR, then pushes, then opens the pull request', () => {
+    const before = changeGraph({ detail: detail(), repos: withStore(repos()), report: withSpecs(specsRead({ changeFiles: 3 })) });
+    expect(stateOf(before, SPECS_LANE, 'Commit')).toMatchObject({ state: 'current', badge: { text: '3' } });
+    expect(stateOf(before, SPECS_LANE, 'Commit').actions[0]).toMatchObject({ kind: 'stage', stage: 'Open PR', label: 'Commit with Open PR', scope: 'change' });
+    expect(stateOf(before, SPECS_LANE, 'PR')).toMatchObject({ state: 'todo' });
+    expect(stateOf(before, SPECS_LANE, 'Merge').state).toBe('todo');
+
+    const pushed = changeGraph({ detail: detail(), repos: withStore(repos()), report: withSpecs(specsRead({ local: { changed: 0, unpushed: 2, behind: 0 } })) });
+    expect(stateOf(pushed, SPECS_LANE, 'Commit').state).toBe('done');
+    expect(stateOf(pushed, SPECS_LANE, 'Push')).toMatchObject({ state: 'current', badge: { text: '↑2' } });
+    expect(stateOf(pushed, SPECS_LANE, 'Push').actions[0]).toMatchObject({ stage: 'Open PR', label: 'Push with Open PR' });
+  });
+
+  it('reads the store\'s PR and CI like a code lane\'s, and offers no Link or env step', () => {
+    const graph = changeGraph({
+      detail: detail(), repos: withStore(repos(target('desk-api'))),
+      report: withSpecs(specsRead({ pr: pr({ number: 7 }), failingChecks: ['lint'] })),
+    });
+    expect(stateOf(graph, SPECS_LANE, 'Commit').state).toBe('done');
+    expect(stateOf(graph, SPECS_LANE, 'Push').state).toBe('done');
+    expect(stateOf(graph, SPECS_LANE, 'PR').actions[0]).toMatchObject({ kind: 'url', label: 'Open #7 on GitHub' });
+    expect(stateOf(graph, SPECS_LANE, 'CI')).toMatchObject({ state: 'failed', badge: { text: '1' } });
+    expect(lane(graph).nodes.some((item) => item.linkEnv)).toBe(false);
+  });
+
+  it('is done when the store\'s pull request is merged, without waiting on anything else', () => {
+    const graph = changeGraph({ detail: detail(), repos: withStore(repos()), report: withSpecs(specsRead({ pr: pr({ number: 7, state: 'MERGED' }) })) });
+    expect(lane(graph).nodes.map((item) => item.state)).toEqual(['done', 'done', 'done', 'done', 'done']);
+  });
+
+  it('keeps Sync\'s wait text about the code repos and related PRs only', () => {
+    const graph = changeGraph({ detail: detail(), repos: withStore(repos(target('desk-api'))), report: withSpecs(specsRead({ pr: pr({ number: 7 }) })) });
+    const sync = graph.end.find((item) => item.label === 'Sync')!;
+    expect(sync.detail).toContain('desk-api');
+    expect(sync.detail).not.toContain(SPECS_LANE);
+  });
+
+  it('falls back to the repos listing\'s pull request when the report is not read (an archived change)', () => {
+    const graph = changeGraph({ detail: detail({ archived: true, actions: [] }), repos: withStore(repos(), { pr: storePr }) });
+    expect(lane(graph).name).toBe(SPECS_LANE);
+    expect(stateOf(graph, SPECS_LANE, 'PR').actions[0]).toMatchObject({ kind: 'url', url: storePr.url });
+    const none = changeGraph({ detail: detail({ archived: true, actions: [] }), repos: withStore(repos()) });
+    expect(stateOf(none, SPECS_LANE, 'PR').state).toBe('todo');
+    expect(stateOf(none, SPECS_LANE, 'Commit').actions).toEqual([]);
+  });
+
+  it('keeps the code lanes\' hues when it joins, and gives itself the trunk hue', () => {
+    const graph = changeGraph({ detail: detail(), repos: withStore(repos(target('desk-api'), target('desk-web'))), report: withSpecs(specsRead()) });
+    const code = changeGraph({ detail: detail(), repos: repos(target('desk-api'), target('desk-web')) });
+    expect(graphLaneHue(graph, 0)).toBe(SPECS_HUE);
+    expect([graphLaneHue(graph, 1), graphLaneHue(graph, 2)]).toEqual([graphLaneHue(code, 0), graphLaneHue(code, 1)]);
+  });
+});
 
 describe('changeGraph', () => {
   it('gives every repo the same steps, dots for what has not happened included', () => {

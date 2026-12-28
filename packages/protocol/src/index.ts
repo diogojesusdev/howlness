@@ -853,6 +853,16 @@ export interface ReportRepo {
   flags: ReportFlag[];
 }
 
+/**
+ * How the store's own repo (the one holding openspec/) stands for a change, for the graph's specs lane: the same facts
+ * as a code repo, without flags, plus the change's own files that are not committed. The store is read even when it has
+ * no pull request yet; it counts for nothing in the report's flags or headline.
+ */
+export interface ReportSpecs extends Omit<ReportRepo, 'flags'> {
+  /** Files under the change's own folder that are not committed (`local.changed` counts the whole store). */
+  changeFiles: number;
+}
+
 /** GET …/openspec/changes/:change/report: the status of a change in a shape the `howl-status` block draws. */
 export interface ChangeReport {
   change: string;
@@ -868,6 +878,8 @@ export interface ChangeReport {
   /** Change-level flags: review, tasks, checks, sessions that wait, spec files not committed. */
   flags: ReportFlag[];
   repos: ReportRepo[];
+  /** The store's repo as the graph's specs lane draws it; null when the store has no repo to read, absent on older engines. */
+  specs?: ReportSpecs | null;
   headline: ReportFlag;
 }
 

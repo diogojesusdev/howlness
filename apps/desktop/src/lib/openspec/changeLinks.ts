@@ -1,8 +1,7 @@
 import type { IconName } from '../icons';
-import type { PullRequest } from '@howlness/protocol';
 import { changeJiraKey, jiraUrl } from '../chips';
 
-/** One icon link of the OpenSpec Overview header: the change's Jira issue, or the specs repo's pull request. */
+/** One icon link of the OpenSpec Overview header: the change's Jira issue. */
 export interface ChangeLink {
   icon: IconName;
   url: string;
@@ -24,22 +23,11 @@ export function changeJiraLink(change: string | null | undefined, jiraBase: stri
 }
 
 /**
- * The header's two icon links, each present only when its target exists: the Jira issue of a change named after its
- * issue key (`PROJ-123-…` → `PROJ-123`), with a Jira site set in Settings; and the pull request of the change's
- * branch in the specs (store) repo, when there is one.
+ * The header's icon links, each present only when its target exists: the Jira issue of a change named after its issue
+ * key (`PROJ-123-…` → `PROJ-123`), with a Jira site set in Settings. The specs repo's pull request is not a header
+ * icon: it is the PR step of the graph's specs lane, with its state.
  */
-export function changeLinks(input: { change: string; jiraBase: string | null; specsPr: PullRequest | null }): ChangeLink[] {
-  const out: ChangeLink[] = [];
+export function changeLinks(input: { change: string; jiraBase: string | null }): ChangeLink[] {
   const jira = changeJiraLink(input.change, input.jiraBase);
-  if (jira) out.push(jira);
-  const pr = input.specsPr;
-  if (pr) {
-    out.push({
-      icon: 'github',
-      url: pr.url,
-      label: `Open specs pull request #${pr.number}`,
-      title: `#${pr.number} ${pr.title}${pr.draft ? ' (draft)' : ''}: the specs repo's pull request, opened on GitHub`,
-    });
-  }
-  return out;
+  return jira ? [jira] : [];
 }

@@ -1,9 +1,9 @@
 <script lang="ts">
 import type { Snippet } from 'svelte';
 import Icon from '../components/Icon.svelte';
-import { APPLY_NODE_ID, laneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkHalfTone, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, stateWord, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
+import { APPLY_NODE_ID, graphLaneHue, LINK_ENV_LABEL, LINK_ENV_ORDER, linkHalfTone, linkStateWord, nodeTip, repoId, REPO_STEPS, SPECS_NODE_ID, stateWord, TRACK_ID, type ChangeGraph, type GraphLane, type GraphNode } from './changeGraph';
 import { linkAimsOf, linkDotId, linkDotOf, linkDragHint, linkMissingOf, type LinkDot, type LinkDotRef } from './linkFlow';
-import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, DETAIL_TOP, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_HALF, LINK_OUTLINE, LINK_PILL_H, LINK_PILL_W, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, START_MIN, STEPS, TRUNK_Y, graphColumns, linkHitBox, linkRoute, outlinePath } from './graphGeometry';
+import { BAND_ABOVE, BAND_BELOW, BIG_SPAN, BUS, BUS_MAX, DETAIL_TOP, END_MIN, ENV_ROWS, HEAD_ABOVE, HEAD_LANE_FIRST, HEAD_LANE_GAP, LINK_HALF, LINK_OUTLINE, LINK_PILL_H, LINK_PILL_W, LINK_W, PAD, PLAIN_BAND_ABOVE, PLAIN_LANE_FIRST, PLAIN_LANE_GAP, REPO_LINK, SPECS_BAND_ABOVE, SPECS_HEAD_ABOVE, START_MIN, STEPS, TRUNK_Y, graphColumns, linkHitBox, linkRoute, outlinePath } from './graphGeometry';
 
 /**
  * The drawing of the change graph: the trunk (Propose, Review) on top, one branch per code repo forking from it, every
@@ -82,6 +82,8 @@ $effect(() => {
 let hovered = $state<string | null>(null);
 
 const envRows = $derived(!!laneHead && lanesWithEnv);
+/** The env rows a lane's head carries: the specs lane is no repo with services, so its head is the one row. */
+const envRowsOf = (index: number): number => (envRows && graph.lanes[index]?.kind !== 'specs' ? ENV_ROWS : 0);
 /**
  * The links drawn between branches, one per lane pair and environment. Each is one straight line from the centre of its
  * environment's half on one lane to the centre of the same half on the other; it may cross lanes, heads and labels.
@@ -107,7 +109,12 @@ const x = $derived(geo.x);
 /** Where branch `index` leaves the trunk; a related pull request rises back into Sync the same way. */
 const leave = (index: number) => x.review + BUS * Math.min(index, BUS_MAX - 1);
 const rise = (index: number) => x.sync - BUS * Math.min(index, BUS_MAX - 1);
-const bandAbove = $derived(laneHead ? BAND_ABOVE + (envRows ? ENV_ROWS : 0) : PLAIN_BAND_ABOVE);
+const bandAboveOf = (index: number): number => {
+  if (!laneHead) return PLAIN_BAND_ABOVE;
+  return graph.lanes[index]?.kind === 'specs' ? SPECS_BAND_ABOVE : BAND_ABOVE + envRowsOf(index);
+};
+/** How much taller (or shorter) lane `index`'s band top sits above its branch than a bare repo head's does. */
+const deltaOf = (index: number): number => bandAboveOf(index) - (laneHead ? BAND_ABOVE : PLAIN_BAND_ABOVE);
 /**
  * The detail element of each lane with one open, and the height each reported: the lane grows by the detail's real
  * height (capped by its own max-height, which scrolls past it), so a one-line detail takes one line of room. The
@@ -141,10 +148,10 @@ const TRUNK_KEY = '\u0000trunk';
 /** The trunk detail sits 53px down; the lanes start below it by its measured height (with room for the band's top). */
 const TRUNK_TOP = 53;
 const trunkExtra = $derived(openTrunk && trunkDetail ? Math.max(0, (detailHeights[TRUNK_KEY] ?? 52) - 4) + 14 : 0);
-const firstLane = $derived((laneHead ? HEAD_LANE_FIRST + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_FIRST) + trunkExtra);
-const laneGap = $derived(laneHead ? HEAD_LANE_GAP + (envRows ? ENV_ROWS : 0) : PLAIN_LANE_GAP);
+const firstLane = $derived((laneHead ? HEAD_LANE_FIRST : PLAIN_LANE_FIRST) + trunkExtra);
+const laneGap = $derived(laneHead ? HEAD_LANE_GAP : PLAIN_LANE_GAP);
 /** How far above the branch the head starts: its top, so its last row still ends just above the branch line. */
-const headAbove = $derived(HEAD_ABOVE + (envRows ? ENV_ROWS : 0));
+const headAboveOf = (index: number): number => (graph.lanes[index]?.kind === 'specs' ? SPECS_HEAD_ABOVE : HEAD_ABOVE + envRowsOf(index));
 /** How much taller than its steps a lane with an open detail is: the detail sits under the lane's labels and 8px above the band's bottom. */
 const extraOf = (index: number): number => {
   const lane = graph.lanes[index];
@@ -152,10 +159,10 @@ const extraOf = (index: number): number => {
   const height = detailHeights[lane.name] ?? 52;
   return Math.max(0, DETAIL_TOP + height + 8 - BAND_BELOW);
 };
-/** A lane sits one lane gap below the one before it, plus the room that one's open detail takes. */
+/** A lane sits one lane gap below the one before it (plus its own env rows), and the room that one's open detail takes. */
 const laneY = (index: number): number => {
-  let y = firstLane;
-  for (let step = 0; step < index; step += 1) y += laneGap + extraOf(step);
+  let y = firstLane + deltaOf(0);
+  for (let step = 1; step <= index; step += 1) y += laneGap + deltaOf(step) + extraOf(step - 1);
   return y;
 };
 /** A band runs from just left of the fork to just past the last step's label, enclosing the repo's whole cluster. */
@@ -210,7 +217,7 @@ const linkConfirmMissing = $derived.by(() => {
 });
 const height = $derived(heightBase + (linkConfirm ? (linkConfirmMissing ? 176 : 128) : 0));
 const PR = REPO_STEPS.indexOf('PR');
-const hue = laneHue;
+const hue = (index: number): string => graphLaneHue(graph, index);
 
 /** The column a lane's dot sits in: its step's column, or the Link column for both environment dots. */
 const columnOf = (item: GraphNode): number => (item.linkEnv ? REPO_LINK : REPO_STEPS.indexOf(item.label as (typeof REPO_STEPS)[number]));
@@ -285,7 +292,7 @@ const DRAG_PX = 5;
 
 /** The Link halfs a source dot can be dropped on (same environment, another lane), or null when there is no other lane. */
 function linkTargetsOfDot(source: LinkDotRef): ReadonlySet<string> | null {
-  const targets = linkAimsOf(source, graph.lanes.map((lane) => lane.name));
+  const targets = linkAimsOf(source, graph.lanes.filter((lane) => lane.kind === 'code').map((lane) => lane.name));
   return targets.length ? new Set(targets.map(linkDotId)) : null;
 }
 
@@ -383,9 +390,9 @@ const tipOf = nodeTip;
 <div class="cg-scroll" bind:this={scroller} bind:clientWidth={width} style:max-height={viewportHeight ? `${Math.max(24, viewportHeight - 2)}px` : undefined} onscroll={(event) => (scrolled = event.currentTarget.scrollLeft)}>
   <div class="cg-canvas" bind:this={canvas} style:width={`${x.total}px`} style:height={`${height}px`}>
     {#each graph.lanes as lane, index (lane.name)}
-      <div class="cg-lane-band" class:on={selectedLane === index} aria-hidden="true"
-        style:left={`${bandLeft}px`} style:top={`${laneY(index) - bandAbove}px`} style:width={`${bandWidth}px`}
-        style:height={`${bandAbove + BAND_BELOW + extraOf(index)}px`} style:--lane-hue={hue(index)}></div>
+      <div class="cg-lane-band" class:on={selectedLane === index} class:specs={lane.kind === 'specs'} aria-hidden="true"
+        style:left={`${bandLeft}px`} style:top={`${laneY(index) - bandAboveOf(index)}px`} style:width={`${bandWidth}px`}
+        style:height={`${bandAboveOf(index) + BAND_BELOW + extraOf(index)}px`} style:--lane-hue={hue(index)}></div>
     {/each}
     <svg width={x.total} height={height} aria-hidden="true">
       <!-- The trunk: done up to Review, then the long dashed way to Sync and Archive above the branches. -->
@@ -440,13 +447,13 @@ const tipOf = nodeTip;
       {#if laneHead}
         <!-- With its env rows the head fills the band's width (both rows' controls need the room); the plain repo line hugs
              the branch start as before. -->
-        <div class="cg-lane-head" class:on={selectedLane === index} style:left={`${headLeft}px`} style:top={`${laneY(index) - headAbove}px`}
+        <div class="cg-lane-head" class:on={selectedLane === index} class:specs={lane.kind === 'specs'} style:left={`${headLeft}px`} style:top={`${laneY(index) - headAboveOf(index)}px`}
           style:width={`${headWidth}px`} style:--lane-hue={hue(index)}>
           {@render laneHead({ lane, index })}
         </div>
       {:else}
         <button type="button" class="cg-lane" aria-pressed={selected.has(repoId(lane.name))} style:left={`${x.name - 3}px`} style:top={`${laneY(index) - 22}px`}
-          style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip-immediate data-tip={`${lane.name}: its checkout, services and pull request`}
+          style:max-width={`${x.dots[STEPS - 1]! - x.name}px`} style:color={hue(index)} data-tip-immediate data-tip={lane.kind === 'specs' ? 'Specs: the change files and their pull request' : `${lane.name}: its checkout, services and pull request`}
           onclick={() => onPick(repoId(lane.name))}>{laneLabel(lane.name)}</button>
       {/if}
     {/each}
@@ -461,7 +468,9 @@ const tipOf = nodeTip;
     {#each graph.lanes as lane, index (lane.name)}
       {@const linkX = x.dots[REPO_LINK]!}
       <!-- The Link column's pill: Local | K8s side by side, each half filled by its own state. Clicking a half selects
-           that environment's links; dragging from it starts a link to another lane's half of the same environment. -->
+           that environment's links; dragging from it starts a link to another lane's half of the same environment.
+           The specs lane has no services to link, so it draws no pill. -->
+      {#if lane.kind === 'code'}
       <div class="cg-link-pill" role="group" aria-label={`Links of ${laneLabel(lane.name)}`}
         style:left={`${linkX - LINK_PILL_W / 2}px`} style:top={`${laneY(index) - LINK_PILL_H / 2}px`}
         style:width={`${LINK_PILL_W}px`} style:height={`${LINK_PILL_H}px`}>
@@ -486,6 +495,7 @@ const tipOf = nodeTip;
           {/if}
         {/each}
       </div>
+      {/if}
     {/each}
     {#each graph.related as pr, index (pr.id)}
       {@const y = relatedY(index)}
@@ -561,6 +571,9 @@ const tipOf = nodeTip;
   .cg-lane-band { position: absolute; pointer-events: none; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--lane-hue) 26%, var(--border)); border-left: 2px solid color-mix(in srgb, var(--lane-hue) 72%, var(--border)); background: color-mix(in srgb, var(--lane-hue) 6%, var(--surface)); }
   /* A picked lane's band is the container of that lane's step detail: the same surface as the trunk's detail (one background), with the single left border in the lane's hue and no other edge. */
   .cg-lane-band.on { border: 0; border-left: 2px solid color-mix(in srgb, var(--lane-hue) 72%, var(--border)); background: var(--bg); }
+  /* The specs lane is the store's, not a repo's: always the top band, a dashed edge and a stronger tint so it never reads as one more repo. */
+  .cg-lane-band.specs { border-style: dashed; border-left-style: solid; border-color: color-mix(in srgb, var(--lane-hue) 45%, var(--border)); border-left-color: var(--lane-hue); background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface-raised)); }
+  .cg-lane-band.specs.on { border: 0; border-left: 2px solid var(--lane-hue); background: var(--bg); }
   /* A drawn link carries its own state: solid green linked, dashed muted not linked, dashed amber state unknown. */
   .cg-link { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2 3; pointer-events: none; }
   .cg-link-layer { pointer-events: none; }
@@ -601,6 +614,8 @@ const tipOf = nodeTip;
      band carries the hue; the inner row drops its own spine to keep one marker per repo. */
   .cg-lane-head { position: absolute; display: flex; justify-content: stretch; align-items: center; min-width: 0; background: color-mix(in srgb, var(--lane-hue) 6%, var(--surface)); }
   .cg-lane-head.on { background: transparent; }
+  .cg-lane-head.specs { background: color-mix(in srgb, var(--lane-hue) 9%, var(--surface-raised)); }
+  .cg-lane-head.specs.on { background: transparent; }
   .cg-lane-head :global(.os-repo) { flex: 1 1 auto; min-width: 0; gap: 0; border-left-color: transparent; }
   .cg-lane-head :global(.os-repo-head .ws-env-repo-name) { color: var(--lane-hue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cg-lane-head :global(.os-repo-state) { flex: 0 0 auto; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
