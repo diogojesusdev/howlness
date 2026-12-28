@@ -166,7 +166,7 @@ import type { BrowserHost } from './ui/browser.js';
 import type { EventHub } from './ws.js';
 import { capabilityDetail, capabilityRequest, capabilitySnapshot, capabilitySummary, type CapabilitySnapshot } from './capabilities.js';
 import { cliToolDenial } from './cli-tools.js';
-import { APPROVAL_MODES, SHELL, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage } from './policy.js';
+import { APPROVAL_MODES, SHELL, UI_TOOLS, denialReason, describeTool, isRefusedTurnError, loosensApprovals, notesWriteDenial, policyFix, policyFor, presetLimits, presetToolDenial, refusedTurnMessage, SIDE_CHAT_BLOCKED, sideChatPreset } from './policy.js';
 import { readSessionCalls, readSessionCredits, servedBy } from './copilot/credits.js';
 import type { AppSessionData } from './copilot/app-sessions.js';
 import { mergePending } from './config-drift.js';
@@ -237,11 +237,11 @@ export interface SessionRecord {
   /** The CLI lost the conversation (it started a fresh one): the next prompt carries a recap of the chat. */
   copilotRecap?: boolean;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, or the app moved the session to this backend. */
-  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | 'imported' | null;
+  copilotRecapReason?: 'lost' | 'rewound' | 'switch' | 'imported' | 'side' | null;
   /** PI starts a fresh conversation on the next prompt (after a move from another backend): it carries a recap too. */
   piRecap?: boolean;
   /** Why the PI recap is sent: another backend moved it here, or it was copied from another session. */
-  piRecapReason?: 'switch' | 'imported' | null;
+  piRecapReason?: 'switch' | 'imported' | 'side' | null;
   /** Why the recap is sent: the user rewound the chat to an earlier prompt, rather than the CLI losing it. */
   copilotRewound?: boolean;
   /**
@@ -336,6 +336,8 @@ export interface SessionRecord {
   compactions?: number;
   /** A hidden run of an agentic hook: never listed, opened only from the hook's row. */
   hookRun?: { hookId: string; hookName: string; sessionId: string | null } | null;
+  /** A side chat (ADR-0058): the session it was asked beside. Never listed or counted; read-only; goes with its session. */
+  sideOf?: string | null;
 }
 
 /** The stored attachment numbers: attachment id to a positive whole number; anything else is dropped. */
@@ -1919,7 +1921,7 @@ export class SessionHost {
 
   records(): SessionRecord[] {
     // A hook's hidden run is not a session the user or a lead works with: only its hook row opens it.
-    return [...this.#records.values()].filter((record) => !record.hookRun);
+    return [...this.#records.values()].filter((record) => !record.hookRun && !record.sideOf);
   }
 
   record(id: string): SessionRecord | null {
@@ -1935,13 +1937,19 @@ export class SessionHost {
     return getAgent(id, cwd, scopeId);
   }
 
+  /** The preset a session runs with: its own, or for a side chat that one without the tools that change anything. */
+  #presetFor(record: SessionRecord): Preset {
+    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    return record.sideOf ? sideChatPreset(preset) : preset;
+  }
+
   presets(cwd = '', scopeId?: string | null): Preset[] {
     return listAgents(cwd, scopeId);
   }
 
   /** What a session cannot do (its preset's tool list), for the leads that hand it work. */
   #limitsOf(record: SessionRecord): string[] {
-    return presetLimits(this.preset(record.presetId, record.cwd, record.scopeId));
+    return presetLimits(this.#presetFor(record));
   }
 
   /** Re-reads the CLI's usage log (cached by file size and time) so a figure is never older than the log. */
@@ -2032,6 +2040,7 @@ export class SessionHost {
       parentId: record.parentId ?? null,
       ...(record.hookRun?.sessionId ? { hookOf: record.hookRun.sessionId } : {}),
       ...(record.hookRun ? { hookRun: true as const } : {}),
+      ...(record.sideOf ? { sideOf: record.sideOf } : {}),
       launchedBy: record.launchedBy ?? null,
       continuedFrom: record.continuedFrom ?? null,
       ...(record.sharedId ? { sharedId: record.sharedId } : {}),
@@ -2249,6 +2258,8 @@ export class SessionHost {
     hookRun?: SessionRecord['hookRun'];
     /** An imported session keeps its own model picks instead of making them the last used on this backend. */
     remember?: boolean;
+    /** A side chat (ADR-0058): the session it is asked beside. */
+    sideOf?: string;
   }): Promise<{ record: SessionRecord; summary: SessionSummary; settled?: Promise<void> }> {
     const startedAt = performance.now();
     const id = input.id ?? uuid();
@@ -2401,9 +2412,10 @@ export class SessionHost {
       contextTokens: 0,
       compactions: 0,
       ...(input.hookRun ? { hookRun: input.hookRun } : {}),
+      ...(input.sideOf ? { sideOf: input.sideOf } : {}),
     };
     this.#records.set(record.id, record);
-    if (!input.parentId && input.remember !== false) this.#remember(record);
+    if (!input.parentId && !input.sideOf && input.remember !== false) this.#remember(record);
     // A session created with skills (from its preset, or a Workspace Master) starts its history with them.
     this.#logSkills(record, record.skills, 'picked');
     this.#save();
@@ -2411,7 +2423,7 @@ export class SessionHost {
 
     let live: LiveSession;
     try {
-      live = await this.#open(record, preset, model);
+      live = await this.#open(record, this.#presetFor(record), model);
     } catch (error) {
       this.#records.delete(record.id);
       this.#save();
@@ -2420,7 +2432,7 @@ export class SessionHost {
     this.#live.set(record.id, live);
     if (process.env.HOWLNESS_DEBUG) console.error(`[session] pi session open (${(performance.now() - startedAt).toFixed(0)}ms)`);
     this.#publishSummary(record);
-    this.#headless?.sessionStarted(record.parentId ?? record.launchedBy, record.id, sessionLabel(record));
+    if (!record.sideOf) this.#headless?.sessionStarted(record.parentId ?? record.launchedBy, record.id, sessionLabel(record));
     if (worktree) this.#fireHooksLater(record, { trigger: 'git-worktree-created', text: branch ?? '' });
 
     let settled: Promise<void> | undefined;
@@ -2556,7 +2568,7 @@ export class SessionHost {
     if (!record) throw fail('session not found', 404);
     if (leadRole(record)) throw fail('A Workspace Master or Change Master cannot be moved or copied.', 409);
     if (record.kind === 'review' || record.reviewId) throw fail('A review cannot be moved or copied.', 409);
-    if (record.parentId || record.hookRun) throw fail('A sub-agent or a hidden hook run cannot be moved or copied.', 409);
+    if (record.parentId || record.hookRun || record.sideOf) throw fail('A sub-agent, a side chat or a hidden hook run cannot be moved or copied.', 409);
     if (record.archivedAt) throw fail('An archived session cannot be moved or copied.', 409);
     const live = this.#live.get(sessionId);
     if (live?.running || live?.starting || record.state === 'running') {
@@ -2704,6 +2716,79 @@ export class SessionHost {
     return this.summary(record);
   }
 
+  // ---------- side chats (ADR-0058) ----------
+
+  /** The side chats, newest first: kept out of every list, so the state carries them on their own. */
+  sideChats(): SessionSummary[] {
+    return [...this.#records.values()].filter((record) => record.sideOf).map((record) => this.summary(record));
+  }
+
+  /**
+   * Starts the side chat of a session: a copy of its conversation to ask a quick question in (or a blank one), read-only,
+   * out of every list and never written into the session. A session has one: the old one is discarded first.
+   */
+  async startSideChat(parentId: string, options: { blank?: boolean } = {}): Promise<SessionSummary> {
+    const parent = this.#records.get(parentId);
+    if (!parent) throw fail('session not found', 404);
+    if (parent.hookRun || parent.sideOf) throw fail('A side chat cannot be opened beside a hidden run or another side chat.', 409);
+    if (parent.sharedId) throw fail('A session that lives on the shared server cannot have a side chat here.', 409);
+    const scope = this.#scopes.get(parent.scopeId);
+    if (!scope) throw fail('The workspace of this session is gone.', 409);
+    for (const old of [...this.#records.values()].filter((item) => item.sideOf === parentId)) await this.remove(old.id);
+    const created = await this.create({
+      scope,
+      title: `Side chat · ${sessionLabel(parent)}`.slice(0, 120),
+      kind: 'work',
+      backend: parent.backend,
+      model: parent.model,
+      thinking: parent.thinking,
+      presetId: parent.presetId,
+      skills: parent.skills,
+      mode: parent.mode,
+      approvals: parent.approvals ?? null,
+      contextLimit: parent.contextLimit,
+      contextTier: parent.contextTier,
+      softContext: true,
+      remember: false,
+      cwd: parent.cwd,
+      sideOf: parentId,
+    });
+    const record = created.record;
+    record.emoji = '💬';
+    if (!options.blank) {
+      const items = settleBundleItems(this.#timeline.list(parentId));
+      if (items.length) {
+        if (record.backend === 'copilot') {
+          record.copilotRecap = true;
+          record.copilotRecapReason = 'side';
+        } else {
+          record.piRecap = true;
+          record.piRecapReason = 'side';
+        }
+        const lastAssistant = [...items].reverse().find((item) => item.kind === 'assistant');
+        if (lastAssistant?.kind === 'assistant') record.lastResult = lastAssistant.text.replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+        this.#timeline.seed(record.id, items);
+      }
+    }
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
+  }
+
+  /** "Keep as a normal session": the side chat becomes an ordinary session of the workspace, with the full tools from its next prompt. */
+  async keepSideChat(sideId: string): Promise<SessionSummary> {
+    const record = this.#records.get(sideId);
+    if (!record?.sideOf) throw fail('That is not a side chat.', 404);
+    if (this.#live.get(sideId)?.running) throw fail('Wait for the answer to finish, or stop it, before keeping this chat.', 409);
+    record.sideOf = null;
+    record.updatedAt = nowIso();
+    // The open agent holds the read-only tools: the next prompt reopens it with the tools of the session's own agent.
+    await this.#closeLive(sideId);
+    this.#save();
+    this.#publishSummary(record);
+    return this.summary(record);
+  }
+
   /**
    * Makes a local session a pointer row to its copy on the shared server: the local conversation goes (it now lives on
    * the server), while the record keeps its scope, title, timestamps and totals, and the row opens the shared session.
@@ -2765,7 +2850,7 @@ export class SessionHost {
     const taint = into?.taint ?? newTaint();
     if (!into) for (const source of record.taintedBy ?? []) markTainted(taint, source);
     const liveRef: { current: LiveSession | null } = { current: null };
-    const uiTools = this.#ui && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
+    const uiTools = this.#ui && !record.sideOf && this.#uiAllowed(preset) ? this.#uiTools(record) : [];
     const notesAllowed = !preset.tools?.length || preset.tools.includes('read_my_notes');
     // A preset with an explicit tool list only gets the emoji guidance when it can call the tool.
     // A lead (Workspace Master, Change Master) has no emoji at all, so it neither gets the tool nor the guidance.
@@ -2853,7 +2938,7 @@ export class SessionHost {
             return denial;
           },
         }),
-        ...(await mcpExtensionFactories(record.cwd, record.mcp ?? [], record.scopeId)),
+        ...(await mcpExtensionFactories(record.cwd, record.sideOf ? [] : record.mcp ?? [], record.scopeId)),
         ...(this.#headless ? [(pi: ExtensionAPI) => {
           pi.on('before_agent_start', (event) => ({
             systemPrompt: `${event.systemPrompt}\n\n${this.#headless!.guidance(record.id)}`,
@@ -2869,6 +2954,7 @@ export class SessionHost {
 
     const host = this.#toolHost(record);
     let customTools = [...createCustomTools(host), ...uiTools];
+    if (record.sideOf) customTools = customTools.filter((tool) => !SIDE_CHAT_BLOCKED.has(tool.name));
     const configuredTools = presetToolList(preset, finishCheck, !!record.parentId);
     let allowedTools = configuredTools;
     if (!cardsAllowed) {
@@ -2992,7 +3078,7 @@ export class SessionHost {
       model: model?.id ?? null,
       thinking: record.thinking,
       contextTier: record.contextTier,
-      mcpServers: [...copilotMcpServers(record.cwd, record.mcp ?? [], record.scopeId), ...this.#howlnessMcp(record)],
+      mcpServers: [...copilotMcpServers(record.cwd, record.sideOf ? [] : record.mcp ?? [], record.scopeId), ...this.#howlnessMcp(record)],
       onEvent: (event) => {
         const live = liveRef.current;
         if (live) this.#onCopilotEvent(live, event);
@@ -3108,7 +3194,7 @@ export class SessionHost {
       }
       model = this.#models.find(record.model);
     }
-    const opened = this.#open(record, this.preset(record.presetId, record.cwd, record.scopeId), model).then((live) => {
+    const opened = this.#open(record, this.#presetFor(record), model).then((live) => {
       this.#live.set(record.id, live);
       return live;
     }).finally(() => this.#opening.delete(record.id));
@@ -3600,6 +3686,7 @@ export class SessionHost {
     if (record.parentId) throw fail('A sub-agent cannot move on its own: move the session that started it.', 409);
     if (record.kind === 'review') throw fail('A review cannot move to another backend.', 409);
     if (record.hookRun) throw fail('The run of an agentic hook cannot move to another backend.', 409);
+    if (record.sideOf) throw fail('A side chat cannot move to another backend: keep it as a session first.', 409);
     if (record.temporary) throw fail('A temporary session cannot move to another backend.', 409);
     if (record.cwd && !fs.existsSync(record.cwd)) {
       throw fail('The folder of this session is gone (its worktree was removed), so it cannot run on another backend.', 409);
@@ -4153,9 +4240,10 @@ export class SessionHost {
     const record = this.#records.get(sessionId);
     if (!record) throw fail('there is no session with this id', 404);
     const cards = askCardsAllowed(record.mode);
-    const shell = !presetToolDenial(this.preset(record.presetId, record.cwd, record.scopeId), 'bash');
+    const shell = !presetToolDenial(this.#presetFor(record), 'bash');
     const own = createCustomTools(this.#toolHost(record)).filter((tool) => COPILOT_MCP_TOOLS.has(tool.name)
-      && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name)));
+      && (cards || !ASK_CARD_TOOLS.has(tool.name)) && (shell || !BACKGROUND_TOOLS.includes(tool.name))
+      && !(record.sideOf && SIDE_CHAT_BLOCKED.has(tool.name)));
     const ui = this.#copilotUiTools(record);
     const coordination: McpToolHost = {
       tools: () => [...own, ...ui].map((tool) => ({
@@ -4182,11 +4270,12 @@ export class SessionHost {
         return wrapUntrusted(text, source, nonceFor(live.runId ?? ''));
       },
     };
-    return combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination, this.#gatewayMcpTools(record));
+   return record.sideOf ? coordination : combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination, this.#gatewayMcpTools(record));
   }
 
   /** The MCP servers this session reaches on demand (ADR-0055): the CLI's large ones and the user's own set to deferred. */
   #gatewayServers(record: SessionRecord): GatewayServer[] {
+    if (record.sideOf) return [];
     const off = new Set(scopeCopilotOff('mcp', record.scopeId).map((name) => name.toLowerCase()));
     const own = copilotGatewayServers(record.cwd, record.mcp ?? [], record.scopeId);
     const cli = (this.#copilot.gateway?.().launchedCli() ?? []).filter((server) => !off.has(server.name.toLowerCase()) && !own.some((item) => item.name === server.name));
@@ -4667,7 +4756,7 @@ export class SessionHost {
       const mcp = this.#engineUrl() !== null;
       const sections = harnessSections({
         backend: 'copilot',
-        presetPrompt: this.preset(record.presetId, record.cwd, record.scopeId).systemPromptAppend,
+        presetPrompt: this.#presetFor(record).systemPromptAppend,
         artifacts: mcp,
         rename: mcp && !leadRole(record),
         emoji: mcp && !leadRole(record),
@@ -4695,13 +4784,13 @@ export class SessionHost {
           offMcp.length ? `- MCP servers: ${offMcp.join(', ')}. Their tools are refused here; do not call them.` : '',
         ].filter(Boolean).join('\n'));
       }
-      const persona = this.preset(record.presetId, record.cwd, record.scopeId);
+      const persona = this.#presetFor(record);
       // A CLI conversation started over (a recap) never heard the earlier persona: nothing to replace.
       if (!record.copilotRecap && record.copilotPersona && record.copilotPersona !== persona.id) sections.unshift(personaChangeNote(persona.name));
       record.copilotPersona = persona.id;
       if (record.copilotRecap) {
         const reason = record.copilotRecapReason ?? (record.copilotRewound ? 'rewound' : 'lost');
-        prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason, readsTranscript: mcp }) + prompt;
+        prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason, readsTranscript: mcp, of: record.sideOf }) + prompt;
         record.copilotRecap = false;
         record.copilotRecapReason = null;
         record.copilotRewound = false;
@@ -4714,7 +4803,7 @@ export class SessionHost {
     } else if (record.backend !== 'copilot' && record.piRecap) {
       // PI is told who it is by the system prompt of the session it opens (see #open), which a switch builds afresh: only
       // the chat it never saw travels with the first prompt, as the same recap a Copilot resume gets.
-      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: record.piRecapReason ?? 'switch', readsTranscript: true }) + prompt;
+      prompt = previousConversation({ id: record.id, items: this.#timeline.list(record.id), reason: record.piRecapReason ?? 'switch', readsTranscript: true, of: record.sideOf }) + prompt;
       record.piRecap = false;
       record.piRecapReason = null;
       this.#save();
@@ -5547,7 +5636,7 @@ export class SessionHost {
       }
       return;
     }
-    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    const preset = this.#presetFor(record);
     try {
       await this.#open(record, preset, this.#models.find(record.model), live);
     } catch (error) {
@@ -5628,7 +5717,7 @@ export class SessionHost {
    */
   async #applyPersona(live: LiveSession): Promise<void> {
     const record = live.record;
-    const preset = this.preset(record.presetId, record.cwd, record.scopeId);
+    const preset = this.#presetFor(record);
     if (live.copilot) {
       live.presetId = preset.id;
       live.canPlan = canPlanWith(preset);
@@ -5692,7 +5781,7 @@ export class SessionHost {
       const mode = parseSessionMode(record.mode) ?? DEFAULT_SESSION_MODE;
       // Normal mode's adversarial text names ask_user: only for a session a person is working with and whose agent has
       // the tool.
-      const tools = this.preset(record.presetId, record.cwd, record.scopeId).tools;
+      const tools = this.#presetFor(record).tools;
       const asks = !this.#headless && askCardsAllowed(record.mode) && !unattendedSession(record) && (!tools?.length || tools.includes('ask_user'));
       const guidance = modeGuidance(mode, record.modeAnnounced, asks);
       if (guidance) parts.push(guidance);
@@ -6500,7 +6589,7 @@ export class SessionHost {
       ?? (ownTool ? null : await this.#scopeMcpDenial(live.record, request.toolCall.name ?? ''))
       // PI enforces a preset's tool list by not declaring the tools; the CLI has its own, so refuse them here.
       // The persona in force: one picked while this turn runs binds the next one.
-      ?? presetToolDenial(this.preset(live.presetId, live.record.cwd, live.record.scopeId), toolName)
+      ?? presetToolDenial(live.record.sideOf ? sideChatPreset(this.preset(live.presetId, live.record.cwd, live.record.scopeId)) : this.preset(live.presetId, live.record.cwd, live.record.scopeId), toolName)
       ?? cliToolDenial(toolName, args, this.#settings.get().cliTools, live.record.scopeId)
       // The CLI's `session/new` servers carry no tool filter: a disabled MCP tool is refused here.
       ?? disabledMcpToolDenial(
@@ -7543,13 +7632,13 @@ export class SessionHost {
     for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
       await this.remove(child.id);
     }
-    // The hidden runs of its hooks go with it.
-    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
+    // The hidden runs of its hooks and its side chat go with it.
+    for (const run of [...this.#records.values()].filter((item) => (item.hookRun?.sessionId === sessionId || item.sideOf === sessionId) && !leadRole(item))) {
       await this.remove(run.id);
     }
     await this.#dropBackground(sessionId);
     this.#notifyRemoved(record, 'deleted');
-    if (!record.archivedAt) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
+    if (!record.archivedAt && !record.sideOf) this.#fireHooksLater(record, { trigger: 'session-end', reply: record.lastResult ?? '', text: record.lastResult ?? '' });
     this.#hooks?.forget(record.id);
     this.#turnStartedAt.delete(record.id);
     const live = this.#live.get(sessionId);
@@ -7588,7 +7677,7 @@ export class SessionHost {
     for (const child of this.records().filter((item) => item.parentId === sessionId && !leadRole(item))) {
       await this.remove(child.id);
     }
-    for (const run of [...this.#records.values()].filter((item) => item.hookRun?.sessionId === sessionId && !leadRole(item))) {
+    for (const run of [...this.#records.values()].filter((item) => (item.hookRun?.sessionId === sessionId || item.sideOf === sessionId) && !leadRole(item))) {
       await this.remove(run.id);
     }
     // Told while the totals and the Copilot conversation are still there: a feature module keeps the old spend if it counts it.
@@ -8609,7 +8698,7 @@ export class SessionHost {
    * that is already open, which could be the user's running app.
    */
   #copilotUiTools(record: SessionRecord): ReturnType<typeof createUiTools> {
-    if (!this.#ui || !this.#uiAllowed(this.preset(record.presetId, record.cwd, record.scopeId))) return [];
+    if (!this.#ui || record.sideOf || !this.#uiAllowed(this.preset(record.presetId, record.cwd, record.scopeId))) return [];
     return this.#uiTools(record).map((tool) => {
       if (tool.name !== 'ui_open') return tool;
       const { cdp: _cdp, ...properties } = ((tool.parameters as { properties?: Record<string, unknown> }).properties ?? {});

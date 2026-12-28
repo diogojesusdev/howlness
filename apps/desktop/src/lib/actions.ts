@@ -48,6 +48,10 @@ export const ACTIONS = {
   post: { icon: 'send', words: /^(?:Post|Send (?:reply|now)|Publish)\b/, also: ['zap'] /* now, before the turn that is running ends */ },
   ask: { icon: 'messages', words: /^Ask\b/ },
   quote: { icon: 'quote', words: /^Quote\b/ },
+  /** Starts a side chat: a discardable conversation beside the open session (ADR-0058). */
+  'side-chat': { icon: 'message-square-plus', words: /^(?:New|Start)\b.*\bside chat\b/i },
+  /** Turns a side chat into a normal session of the workspace. */
+  keep: { icon: 'git-fork', words: /^Keep\b/ },
   attach: { icon: 'paperclip', words: /^Attach\b/ },
   /** Settings of a thing, or the page that has them. */
   settings: { icon: 'settings', words: /^Manage\b/ },

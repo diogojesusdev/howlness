@@ -3,7 +3,7 @@ import { HEADLESS, HeadlessTurns } from './headless.js';
 import { configureWebBridge } from './web-render.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings } from '@howlness/protocol';
+import type { AppState, BackendId, ApprovalDecision, ApprovalMode, AssetInstallRequest, AttachmentRef, AgentMemoryState, UserMemoryState, BulkInstallRequest, CopilotAppImportOutcome, CopilotAppImportRequest, CopilotAppImportResult, CopilotCliToggleRequest, CliToolSetting, CopilotImportRequest, HandoffRequest, BackendSwitchRequest, SessionBundle, SessionImportResult, McpBulkImportRequest, McpServerConfig, PromptRef, QuestionAnswer, RefGroupId, ResourceToggleRequest, ScopeCapabilityRequest, Settings, SideChatRequest } from '@howlness/protocol';
 import { REF_GROUPS, checkDeepSeekKey, checkOpenRouterKey, isRefKind } from '@howlness/protocol';
 import { ApiServer, HttpError, jsonBody } from './server.js';
 import { EventHub, type EventInput } from './ws.js';
@@ -276,6 +276,7 @@ async function main(): Promise<void> {
       copilotQuota: copilotQuota.cached(),
       scopes: scopes.list(),
       sessions: sessions.summaries(),
+      sideChats: sessions.sideChats(),
       runs: await runs.list(scopes.list().map((scope) => scope.id)),
       // The catalogue every picker reads: only the models the backend allows (see Settings.allowedModels). The Settings
       // editor asks /api/models?all=1 for the full one, and nothing else does.
@@ -1210,6 +1211,10 @@ async function main(): Promise<void> {
     // "Clear… > Delete history": removes an ordinary session. A lead (a Workspace Master or a Change Master) is never
     // deleted (ADR-0023): its history is cleared in place and the same session stays in the rail.
     .post('/api/sessions/:id/clear-history', async ({ params }) => ({ session: await sessions.clearHistory(params.id) }))
+
+    // The side chat of a session (ADR-0058): a read-only copy to ask a quick question in, out of every list.
+    .post('/api/sessions/:id/side-chat', async ({ params, body }) => ({ session: await sessions.startSideChat(params.id, jsonBody<SideChatRequest>(body ?? {})) }))
+    .post('/api/sessions/:id/side-chat/keep', async ({ params }) => ({ session: await sessions.keepSideChat(params.id) }))
 
     // "Move to shared server" and "Duplicate to local": a session's visible history travels as a bundle with its
     // attachments, and the source stays as it was.

@@ -65,6 +65,8 @@ import type {
   SessionUsage,
   SessionMode,
   SessionSummary,
+  SideChatRequest,
+  SideChatResult,
   Settings,
   SkillInfo,
   BackgroundCommand,
@@ -149,7 +151,8 @@ const CHAT_CACHE_LIMIT = 8;
 type ScopeRailSelection = 'expand' | 'keep' | 'restore';
 
 export class Store {
-  constructor(readonly api: ApiClient = localApi, readonly remote = false) {}
+  /** side: the store of a side chat (ADR-0058): it never raises tray counts or desktop notifications of its own. */
+  constructor(readonly api: ApiClient = localApi, readonly remote = false, readonly side = false) {}
 
   app = $state<AppState | null>(null);
   loading = $state(true);
@@ -401,6 +404,13 @@ export class Store {
   /** The session whose conversation the visible chat state belongs to (null while a draft is open). */
   #shownChat: string | null = null;
   #internalTurnRevision = 0;
+  /** The side chat of each session, by the id of the session it was started from (ADR-0058). Never part of `app.sessions`. */
+  sideSessions = $state<Record<string, SessionSummary>>({});
+  /** Set when a side chat was just started: the side panel opens on it, then clears this. */
+  pendingSide = $state<string | null>(null);
+  /** On a side chat's own store: the store of the session it was started from, which holds the chat and starts a new one. */
+  sideHost: Store | null = null;
+  #sideStores = new Map<string, { id: string; store: Store; ready: Promise<Store> }>();
 
   /** Lets a feature module hear every engine event without the store knowing it. Returns the unsubscribe. */
   onEvent(listener: (event: EngineEvent) => void): () => void {
@@ -476,6 +486,7 @@ export class Store {
     const state = decision.state;
     const switched = !!this.app && this.backend !== (state.backend ?? state.settings.backend ?? 'openrouter');
     this.app = state;
+    this.sideSessions = Object.fromEntries((state.sideChats ?? []).flatMap((chat) => (chat.sideOf ? [[chat.sideOf, chat]] : [])));
     this.models = state.models;
     if (switched) this.otherModels = {};
     // A draft opened before a backend switch holds a model of the old backend.
@@ -691,6 +702,17 @@ export class Store {
         listener(event);
       } catch {
         // a listener's failure never stops the store
+      }
+    }
+    // A side chat's events belong to its own store: they never touch the rail, the counts or the open session.
+    if (!this.side) {
+      const parent = (event.type === 'session.updated' ? event.session.sideOf : undefined) ?? this.#sideParentOf(event.sessionId);
+      if (parent) {
+        if (event.type === 'session.updated') this.upsertSession(event.session);
+        const entry = this.#sideStores.get(parent);
+        if (entry && entry.id === event.sessionId) entry.store.apply(event);
+        this.#syncSide(parent);
+        return;
       }
     }
     const isSelected = event.sessionId === this.sessionId;
@@ -1195,6 +1217,16 @@ export class Store {
 
   upsertSession(session: SessionSummary): void {
     if (!this.app) return;
+    if (!this.side) {
+      // A side chat is not a session of the workspace: it is kept apart and drawn in the side panel only.
+      if (session.sideOf) {
+        this.sideSessions = { ...this.sideSessions, [session.sideOf]: session };
+        return;
+      }
+      // "Keep as a normal session": it joins the workspace's sessions and its side panel goes.
+      const kept = Object.entries(this.sideSessions).find(([, chat]) => chat.id === session.id);
+      if (kept) this.#dropSide(kept[0]);
+    }
     const index = this.app.sessions.findIndex((item) => item.id === session.id);
     if (index >= 0) this.app.sessions[index] = session;
     else this.app.sessions = [...this.app.sessions, session];
@@ -1378,6 +1410,7 @@ export class Store {
   }
 
   applyTray(): void {
+    if (this.side) return;
     // Several sessions update in bursts (usage, run start/end, questions):
     // one tray and icon update per burst is enough and avoids IPC churn.
     if (this.#trayTimer) return;
@@ -1576,6 +1609,94 @@ export class Store {
       void this.loadMcp(session.cwd);
       void this.loadScopePickers(session.cwd, session.scopeId);
     }
+  }
+
+  /** The session a side chat id belongs to, when `sessionId` is a known side chat. */
+  #sideParentOf(sessionId: string | undefined): string | undefined {
+    if (!sessionId) return undefined;
+    return Object.entries(this.sideSessions).find(([, chat]) => chat.id === sessionId)?.[0];
+  }
+
+  /** Hands a side chat store the newest summary and the models and presets of the workspace. */
+  #syncSide(parent: string): void {
+    const chat = this.sideSessions[parent];
+    const entry = this.#sideStores.get(parent);
+    if (!chat || !entry || entry.id !== chat.id || !this.app) return;
+    const store = entry.store;
+    store.app = { ...this.app, sessions: [chat], sideChats: [] };
+    store.models = this.models;
+    store.otherModels = this.otherModels;
+    store.presets = this.presets;
+  }
+
+  #dropSide(parent: string): void {
+    const { [parent]: _gone, ...rest } = this.sideSessions;
+    this.sideSessions = rest;
+    this.#sideStores.delete(parent);
+  }
+
+  /** The store that runs one session's side chat, made on first use and pointed at the side chat's conversation. */
+  async sideStore(parent: string): Promise<Store | null> {
+    const chat = this.sideSessions[parent];
+    if (!chat || this.side) return null;
+    const known = this.#sideStores.get(parent);
+    if (known?.id === chat.id) {
+      this.#syncSide(parent);
+      return known.ready;
+    }
+    // A replaced chat gets a new store; asking again while it opens returns the same one.
+    const store = new Store(this.api, true, true);
+    store.sideHost = this;
+    const entry = { id: chat.id, store, ready: Promise.resolve(store) };
+    this.#sideStores.set(parent, entry);
+    this.#syncSide(parent);
+    entry.ready = store.openRemoteSession(chat.id).then(() => store);
+    return entry.ready;
+  }
+
+  /**
+   * Starts the side chat of the open session (replacing its old one) and opens the side panel on it. `blank` starts
+   * without the main session's conversation. Returns the side chat's id so the caller can put a quote in its prompt box.
+   */
+  async startSideChat(blank: boolean, parent: string | null = this.sessionId): Promise<string | null> {
+    if (!parent || this.side) return null;
+    try {
+      const result = await this.api.post<SideChatResult>(`/api/sessions/${parent}/side-chat`, { blank } satisfies SideChatRequest);
+      this.sideSessions = { ...this.sideSessions, [parent]: result.session };
+      await this.sideStore(parent);
+      this.pendingSide = parent;
+      return result.session.id;
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return null;
+    }
+  }
+
+  /** "Keep as a normal session": the side chat joins the workspace's sessions and its panel goes. */
+  async keepSideChat(parent: string): Promise<void> {
+    const chat = this.sideSessions[parent];
+    if (!chat) return;
+    try {
+      const result = await this.api.post<{ session: SessionSummary }>(`/api/sessions/${chat.id}/side-chat/keep`, {});
+      this.upsertSession(result.session);
+      await this.refreshState();
+      this.toast('info', 'Side chat kept as a normal session');
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Throws a side chat away: the engine removes it and its history. */
+  async discardSideChat(parent: string): Promise<void> {
+    const chat = this.sideSessions[parent];
+    if (!chat) return;
+    try {
+      await this.api.del(`/api/sessions/${chat.id}`);
+    } catch (error) {
+      this.toast('error', error instanceof Error ? error.message : String(error));
+      return;
+    }
+    this.#dropSide(parent);
   }
 
   resetChat(): void {
@@ -2433,6 +2554,7 @@ export class Store {
    * shell to bring the session forward when the notification is clicked.
    */
   #notify(sessionId: string, title: string, body: string, open = false): void {
+    if (this.side) return;
     if (!shouldNotify({
       focused: typeof document !== 'undefined' && document.hasFocus(),
       visible: typeof document !== 'undefined' && !document.hidden,

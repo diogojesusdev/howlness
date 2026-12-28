@@ -26,6 +26,8 @@ describe('the tabs of the side panel', () => {
     expect(panelTabs({ openspec: true, artifacts: false, running: false })).toEqual(['graph', 'changes']);
     expect(panelTabs({ openspec: false, artifacts: true, running: false })).toEqual(['artifacts']);
     expect(panelTabs({ openspec: true, artifacts: true, running: true })).toEqual(['graph', 'changes', 'artifacts', 'running']);
+    expect(panelTabs({ openspec: true, artifacts: true, side: true, running: true })).toEqual(['graph', 'changes', 'artifacts', 'side', 'running']);
+    expect(panelTabs({ openspec: false, artifacts: false, side: true, running: false })).toEqual(['side']);
     expect(panelTabs({ openspec: false, artifacts: false, running: true })).toEqual(['running']);
     expect(panelTabs({ openspec: false, artifacts: false, running: false })).toEqual([]);
   });

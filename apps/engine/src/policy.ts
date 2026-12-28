@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { ApprovalMode, ApprovalPolicy } from '@howlness/protocol';
+import type { ApprovalMode, ApprovalPolicy, Preset } from '@howlness/protocol';
 
 /**
  * Tool-approval policy. Kept backend-neutral: the PI adapter calls it from a
@@ -353,6 +353,29 @@ export function notesWriteDenial(
   if (SHELL.has(toolName) && mentions(input.command)) return NOTES_DENIAL;
   if (WRITE_PATH_TOOLS.has(toolName) && mentions(input.path)) return NOTES_DENIAL;
   return null;
+}
+
+/** What a side chat (ADR-0058) never does: change files, run commands, or start, message or reconfigure other sessions. */
+const SIDE_CHAT_TOOL_LIST = [
+  'edit', 'write', 'bash', 'start_command', 'read_command', 'stop_command', 'task', 'run_approach',
+  'start_session', 'message_session', 'message_change_master', 'message_workspace_master', 'archive_sessions', 'configure_session',
+  'answer_question', 'retry_session', 'resume_session', 'openspec_run_stage', 'openspec_new_change',
+  'openspec_related_pr_add', 'openspec_related_pr_remove', 'record_decision', 'record_correction', 'publish_artifact',
+];
+export const SIDE_CHAT_BLOCKED: ReadonlySet<string> = new Set(SIDE_CHAT_TOOL_LIST);
+
+const SIDE_CHAT_PROMPT = 'This is a side chat: a throwaway aside the user opened next to their main session to ask something quickly. '
+  + 'It is read-only: you can read files and search, but you cannot change files, run commands or contact other sessions, so do not offer to. '
+  + 'Answer briefly and directly; the main session never sees this chat.';
+
+/** The preset a side chat runs with: the session's own, minus every tool that changes anything. */
+export function sideChatPreset<T extends Preset>(preset: T): T {
+  return {
+    ...preset,
+    ...(preset.tools?.length ? { tools: preset.tools.filter((name) => !SIDE_CHAT_BLOCKED.has(name)) } : {}),
+    excludeTools: [...new Set([...(preset.excludeTools ?? []), ...SIDE_CHAT_TOOL_LIST])],
+    systemPromptAppend: [preset.systemPromptAppend, SIDE_CHAT_PROMPT].filter(Boolean).join('\n\n'),
+  };
 }
 
 /**

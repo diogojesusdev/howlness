@@ -1909,6 +1909,8 @@ export interface SessionSummary {
   hookOf?: string | null;
   /** Set on the hidden session an agentic hook runs in (with or without a session it ran for): the rail never lists it. */
   hookRun?: true;
+  /** Set on a side chat (ADR-0055): the session it was asked beside. It is never listed or counted, only shown in the side panel. */
+  sideOf?: string;
   /** For workspace-master-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;
   /** "Continue on another backend/model": the session this one continues (its first prompt is the hand-off). */
@@ -2042,6 +2044,15 @@ export interface SessionImportRequest {
 }
 
 export interface SessionImportResult {
+  session: SessionSummary;
+}
+
+/** POST /api/sessions/:id/side-chat: a fork of the session's chat (the default), or a blank one with no history. */
+export interface SideChatRequest {
+  blank?: boolean;
+}
+
+export interface SideChatResult {
   session: SessionSummary;
 }
 
@@ -3210,6 +3221,8 @@ export interface AppState {
   bootId: string;
   scopes: Scope[];
   sessions: SessionSummary[];
+  /** The side chats (ADR-0055), kept out of `sessions` so no list or count shows them. */
+  sideChats?: SessionSummary[];
   runs: RunState[];
   /** Models of the selected backend. */
   models: ModelInfo[];
