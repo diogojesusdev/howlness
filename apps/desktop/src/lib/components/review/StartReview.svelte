@@ -1,7 +1,8 @@
 <script lang="ts">
 /**
- * Starts an AI review. The button starts one at once with what was used last; the arrow opens the choices (how
- * thorough, which agent and model). When commits arrived it offers a quick look at only what they touched.
+ * Starts an AI review. The button opens the choices (how thorough, which agent and model), prefilled with what the last
+ * review used, and the review starts from the panel's Start review. When commits arrived it offers a quick look at only
+ * what they touched.
  */
 import type { ContextTier, ReviewConfiguration, ReviewRole } from '@howlness/protocol';
 import { fmtContext } from '../../format';
@@ -11,7 +12,6 @@ import { desk } from '../../review/desk.svelte';
 import { store } from '../../store.svelte';
 import Button from '../../ui/Button.svelte';
 import Field from '../../ui/Field.svelte';
-import IconButton from '../../ui/IconButton.svelte';
 import Popover from '../../ui/Popover.svelte';
 import Segmented from '../../ui/Segmented.svelte';
 import Select from '../../ui/Select.svelte';
@@ -70,7 +70,6 @@ const configurationOf = (item: Settled): ReviewConfiguration => ({
 
 const shared = $derived(settle(picked, last));
 const roleSettings = $derived(Object.fromEntries(ROLES.map((role) => [role.id, settle(pickedRoles[role.id], last?.roles?.[role.id], shared)])) as Record<ReviewRole, Settled>);
-const info = $derived(store.models.find((item) => `${item.provider}/${item.id}` === shared.model));
 const affected = $derived(desk.affected.count);
 const depth = $derived<Kind>(kind === 'affected' && !affected ? 'single' : kind);
 const again = $derived(!!desk.review?.runs.length);
@@ -101,32 +100,29 @@ async function start(which: Kind): Promise<void> {
   </div>
 {/snippet}
 
-<span class="rv-split">
-  <Button variant="default" class="rv-start" icon="scan-search" busy={!!desk.busy.start} disabled={!!desk.activeRun} title={desk.activeRun ? 'An AI review is running' : `${info?.name ?? 'The last used model'}, ${shared.thinking} effort`} onclick={() => void start('single')}>{again ? 'Review again' : 'Review with AI'}</Button>
-  <Popover bind:open align="end" label="AI review options" maxHeight={900} class={`rv-pop ${split === 'roles' ? 'rv-roles' : ''}`}>
-    {#snippet trigger({ open: shown, toggle })}
-      <IconButton size="md" icon="chevron-down" label="AI review options" expanded={shown} disabled={!!desk.activeRun} onclick={toggle} />
-    {/snippet}
-    <form class="rv-form" onsubmit={(event) => { event.preventDefault(); void start(depth); }}>
-      <div class="rv-choices" role="radiogroup" aria-label="How thorough">
-        {#each DEPTHS as item (item.id)}
-          <label class:on={depth === item.id}><input type="radio" name="rv-depth" value={item.id} checked={depth === item.id} onchange={() => (kind = item.id)} /><strong>{item.label}</strong><span>{item.text}</span></label>
-        {/each}
+<Popover bind:open align="end" label="AI review options" maxHeight={900} class={`rv-pop ${split === 'roles' ? 'rv-roles' : ''}`}>
+  {#snippet trigger({ open: shown, toggle })}
+    <Button variant="default" class="rv-start" icon="scan-search" busy={!!desk.busy.start} disabled={!!desk.activeRun} aria-haspopup="dialog" aria-expanded={shown} title={desk.activeRun ? 'An AI review is running' : 'Choose how to review and which model, then start'} onclick={toggle}>{again ? 'Review again' : 'Review with AI'}</Button>
+  {/snippet}
+  <form class="rv-form" onsubmit={(event) => { event.preventDefault(); void start(depth); }}>
+    <div class="rv-choices" role="radiogroup" aria-label="How thorough">
+      {#each DEPTHS as item (item.id)}
+        <label class:on={depth === item.id}><input type="radio" name="rv-depth" value={item.id} checked={depth === item.id} onchange={() => (kind = item.id)} /><strong>{item.label}</strong><span>{item.text}</span></label>
+      {/each}
+    </div>
+    {#if depth === 'complex'}
+      <Segmented label="Settings of the three reviewers" value={split} onchange={(next) => (mode = next)} options={[{ value: 'shared', label: 'Same for all', title: 'Both reviewers and the judge use one agent, model, effort and context' }, { value: 'roles', label: 'Per role', title: 'Pick them separately for reviewer A, reviewer B and the judge' }]} />
+    {/if}
+    {#if split === 'roles'}
+    {#each ROLES as role (role.id)}
+      <div class="rv-role" role="group" aria-label={role.label}>
+        <div class="rv-role-head"><strong>{role.label}</strong><span class="rv-quiet">{role.hint}</span></div>
+        {@render fields(roleSettings[role.id], (patch) => { pickedRoles[role.id] = { ...pickedRoles[role.id], ...patch }; }, `${role.label} `)}
       </div>
-      {#if depth === 'complex'}
-        <Segmented label="Settings of the three reviewers" value={split} onchange={(next) => (mode = next)} options={[{ value: 'shared', label: 'Same for all', title: 'Both reviewers and the judge use one agent, model, effort and context' }, { value: 'roles', label: 'Per role', title: 'Pick them separately for reviewer A, reviewer B and the judge' }]} />
-      {/if}
-      {#if split === 'roles'}
-        {#each ROLES as role (role.id)}
-          <div class="rv-role" role="group" aria-label={role.label}>
-            <div class="rv-role-head"><strong>{role.label}</strong><span class="rv-quiet">{role.hint}</span></div>
-            {@render fields(roleSettings[role.id], (patch) => { pickedRoles[role.id] = { ...pickedRoles[role.id], ...patch }; }, `${role.label} `)}
-          </div>
-        {/each}
-      {:else}
-        {@render fields(shared, (patch) => Object.assign(picked, patch), '')}
-      {/if}
-      <div class="rv-form-foot"><span class="rv-quiet">Runs on {store.backend === 'copilot' ? 'GitHub Copilot' : store.backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter'}. It never writes to GitHub.</span><Button variant="primary" type="submit" busy={!!desk.busy.start}>Start review</Button></div>
-    </form>
-  </Popover>
-</span>
+    {/each}
+    {:else}
+    {@render fields(shared, (patch) => Object.assign(picked, patch), '')}
+    {/if}
+    <div class="rv-form-foot"><span class="rv-quiet">Runs on {store.backend === 'copilot' ? 'GitHub Copilot' : store.backend === 'deepseek' ? 'DeepSeek' : 'OpenRouter'}. It never writes to GitHub.</span><Button variant="primary" type="submit" busy={!!desk.busy.start}>Start review</Button></div>
+  </form>
+</Popover>

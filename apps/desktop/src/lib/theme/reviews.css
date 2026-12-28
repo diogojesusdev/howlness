@@ -82,8 +82,6 @@ button.rv-group-head:hover { background: var(--surface-hover); color: var(--text
 .rv-fact.bad, .rv-check.bad { color: var(--error-bright); }
 .rv-head-tools { flex: none; display: inline-flex; }
 .rv-head-actions { flex: none; display: flex; align-items: center; gap: 8px; }
-.rv-split { display: inline-flex; }
-.rv-split .ws-btn-icon { margin-left: -1px; }
 .rv-head-actions .rv-finish-open { height: var(--ctl-md); min-height: var(--ctl-md); padding-block: 0; }
 .rv-n { margin-left: 6px; font-weight: 700; }
 .rv .tp-tabs { align-items: stretch; }
