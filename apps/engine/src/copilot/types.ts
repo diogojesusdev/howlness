@@ -185,6 +185,32 @@ export function usageFromPrompt(result: unknown): CopilotUsage | null {
   return { input, output, cacheRead, cacheWrite };
 }
 
+/** A size the CLI prints on a context tier ("200K", "936K", "1.1M", or "Long · 1M"); null when there is none. It is rounded, not exact. */
+export function parseContextSize(label: unknown): number | null {
+  if (typeof label !== 'string') return null;
+  const match = /(?:^|[\s·(])(\d+(?:\.\d+)?)\s*([km])\b/i.exec(label);
+  if (!match) return null;
+  const size = Math.round(Number(match[1]) * (match[2]!.toLowerCase() === 'm' ? 1_000_000 : 1_000));
+  return size > 0 ? size : null;
+}
+
+/** The window of each context tier the current model offers, read from the names on the `contextTier` option. */
+export function contextSizesFromConfig(configOptions: CopilotConfigOption[]): Partial<Record<ContextTier, number>> {
+  const sizes: Partial<Record<ContextTier, number>> = {};
+  for (const choice of configOptions.find((option) => option.id === 'contextTier')?.options ?? []) {
+    if (choice.value !== 'default' && choice.value !== 'long_context') continue;
+    const size = parseContextSize(choice.name);
+    if (size) sizes[choice.value] = size;
+  }
+  return sizes;
+}
+
+/** The window a model has on `tier`: the long tier's when the session runs it, else the default tier's. */
+export function windowOf(model: Pick<ModelInfo, 'contextWindow' | 'contextSizes'> | null | undefined, tier: ContextTier | null | undefined): number | null {
+  if (!model) return null;
+  return (tier === 'long_context' ? model.contextSizes?.long_context : undefined) ?? model.contextWindow;
+}
+
 export interface CopilotModelCatalog {
   currentModelId: string | null;
   models: ModelInfo[];

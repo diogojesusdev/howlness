@@ -6,6 +6,7 @@
 import type { ContextTier, ReviewConfiguration, ReviewRole } from '@howlness/protocol';
 import { fmtContext } from '../../format';
 import { resolveContext, resolveModel, resolveThinking } from '../../lastUsed';
+import { contextChoiceOptions } from '../../openspec/stageContext';
 import { desk } from '../../review/desk.svelte';
 import { store } from '../../store.svelte';
 import Button from '../../ui/Button.svelte';
@@ -25,7 +26,6 @@ const ROLES: { id: ReviewRole; label: string; hint: string }[] = [
   { id: 'b', label: 'Reviewer B', hint: 'works apart' },
   { id: 'judge', label: 'Judge', hint: 'checks and merges' },
 ];
-const CONTEXTS = [{ value: 'default', label: 'Default' }, { value: 'long_context', label: 'Long, if the model has it' }];
 
 let open = $state(false);
 let kind = $state<Kind>('single');
@@ -41,8 +41,9 @@ const last = $derived.by(() => {
 const settings = $derived(store.app?.settings);
 const agents = $derived(store.presets.filter((preset) => !preset.disabled && !preset.hidden).map((preset) => ({ value: preset.id, label: preset.name, tip: preset.description ?? '', keywords: preset.description ?? '' })));
 const modelOptions = $derived(store.models.map((item) => ({ value: `${item.provider}/${item.id}`, label: item.name, hint: item.contextWindow ? fmtContext(item.contextWindow) : '' })));
+const infoOf = (model: string) => store.models.find((item) => `${item.provider}/${item.id}` === model);
 const levelsOf = (model: string) => {
-  const info = store.models.find((item) => `${item.provider}/${item.id}` === model);
+  const info = infoOf(model);
   return info?.thinkingLevels?.length ? info.thinkingLevels : ['low', 'medium', 'high', 'xhigh', 'max'];
 };
 
@@ -51,11 +52,14 @@ function settle(own: ReviewConfiguration | undefined, remembered: ReviewConfigur
   const model = resolveModel({ explicit: own?.model, session: remembered?.model ?? base?.model, settings, backend: store.backend, catalog: store.models }) ?? '';
   const levels = levelsOf(model);
   const wanted = resolveThinking({ explicit: own?.thinking, session: remembered?.thinking ?? base?.thinking, settings, backend: store.backend });
+  const wantedContext = own?.contextTier ?? remembered?.contextTier ?? base?.context ?? resolveContext({ settings, backend: store.backend }).contextTier ?? 'default';
+  const sizes = infoOf(model)?.contextSizes;
   return {
     model,
     thinking: levels.includes(wanted) ? wanted : levels.includes('high') ? 'high' : levels[0]!,
     agent: [own?.presetId, remembered?.presetId, base?.agent, 'code-reviewer'].find((id) => id && agents.some((item) => item.value === id)) ?? agents[0]?.value ?? 'code-reviewer',
-    context: own?.contextTier ?? remembered?.contextTier ?? base?.context ?? resolveContext({ settings, backend: store.backend }).contextTier ?? 'default',
+    // A model known to have no long tier starts on Default, whatever was used last.
+    context: wantedContext === 'long_context' && sizes && !sizes.long_context ? 'default' : wantedContext,
   };
 }
 /** What is sent for one session. Context is sent always, so a remembered "Long" cannot turn a chosen "Default" back on inside the engine. */
@@ -92,7 +96,7 @@ async function start(which: Kind): Promise<void> {
     <Field label="Model"><Select options={modelOptions} value={item.model} ariaLabel={`${name}model`} onchange={(value) => pick({ model: value })} /></Field>
     <Field label="Effort"><Select options={levelsOf(item.model).map((level) => ({ value: level, label: level }))} value={item.thinking} ariaLabel={`${name}effort`} onchange={(value) => pick({ thinking: value })} /></Field>
     {#if store.backend === 'copilot'}
-      <Field label="Context"><Select options={CONTEXTS} value={item.context} ariaLabel={`${name}context`} onchange={(value) => pick({ contextTier: value as ContextTier })} /></Field>
+      <Field label="Context"><Select options={contextChoiceOptions({ copilot: true, sizes: infoOf(item.model)?.contextSizes, current: item.context, emptyLabel: null })} value={item.context} ariaLabel={`${name}context`} onchange={(value) => pick({ contextTier: value as ContextTier })} /></Field>
     {/if}
   </div>
 {/snippet}

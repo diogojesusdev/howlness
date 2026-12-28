@@ -2009,6 +2009,9 @@ rl.on('line', (line) => {
       expect(fast?.provider).toBe('copilot');
       expect(fast?.copilotUsage).toBe('0.33x');
       expect(fast?.pricing).toBeNull();
+      // The probe reads each model's tier sizes from the names the CLI gives them.
+      expect(fast?.contextWindow).toBe(128_000);
+      expect(fast?.contextSizes).toEqual({ default: 128_000, long_context: 1_000_000 });
     }, 60_000);
 
     it('streams a Copilot answer with token metrics and honest capabilities', async () => {

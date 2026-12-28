@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  contextSizesFromConfig,
   effortFromThinking,
   elicitationContent,
   extractText,
   mapElicitation,
   mapModels,
   mapToolName,
+  parseContextSize,
   planTodos,
   resolvedSelection,
   thinkingFromEffort,
   usageFromPrompt,
   versionSupportsQuestions,
+  windowOf,
 } from '../src/copilot/types.js';
 
 describe('Copilot ACP wire mapping', () => {
@@ -50,6 +53,24 @@ describe('Copilot ACP wire mapping', () => {
     expect(fast.copilotPriceCategory).toBe('low');
     expect(fast.thinkingLevels).toEqual(['low', 'high']);
     expect(fast.reasoning).toBe(true);
+  });
+
+  it('reads the window of each context tier from the names the CLI gives them', () => {
+    expect(parseContextSize('200K')).toBe(200_000);
+    expect(parseContextSize('936K')).toBe(936_000);
+    expect(parseContextSize('1.1M')).toBe(1_100_000);
+    expect(parseContextSize('Long · 1M')).toBe(1_000_000);
+    expect(parseContextSize('Default')).toBeNull();
+    expect(parseContextSize(undefined)).toBeNull();
+    const options = [{ id: 'contextTier', options: [{ value: 'default', name: '272K' }, { value: 'long_context', name: '1M' }, { value: 'other', name: '5M' }] }];
+    const sizes = contextSizesFromConfig(options);
+    expect(sizes).toEqual({ default: 272_000, long_context: 1_000_000 });
+    expect(contextSizesFromConfig([{ id: 'reasoning_effort' }])).toEqual({});
+    const model = { contextWindow: 272_000, contextSizes: sizes };
+    expect(windowOf(model, 'long_context')).toBe(1_000_000);
+    expect(windowOf(model, 'default')).toBe(272_000);
+    expect(windowOf({ contextWindow: 272_000 }, 'long_context')).toBe(272_000);
+    expect(windowOf(null, 'default')).toBeNull();
   });
 
   it('reads the prompt usage object, including the cached-token spelling', () => {

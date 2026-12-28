@@ -12,6 +12,7 @@ import { copilotHome } from './resources.js';
 import { CopilotSession, CopilotSessionGoneError } from './session.js';
 import {
   FALLBACK_EFFORTS,
+  contextSizesFromConfig,
   permissionPreview,
   versionSupportsQuestions,
   type CopilotElicitationRequest,
@@ -147,6 +148,9 @@ export class CopilotHost {
   #probing: Promise<CopilotStatus> | null = null;
   #probingKey = '';
   #models: ModelInfo[] = [];
+  /** Context tier sizes read from the CLI per model id; `{}` is a model with no tier choice. */
+  #sizes = new Map<string, Partial<Record<ContextTier, number>>>();
+  #sizesVersion: string | null = null;
   #defaultModelId: string | null = null;
   #resolved: ResolvedCommand | null = null;
   /** What `#resolved` and the running process were chosen for (the configured path and the env override). */
@@ -492,11 +496,12 @@ export class CopilotHost {
       });
       const catalog = probe.catalog();
       const probeSessionId = probe.id;
+      const models = await this.#withContextSizes(probe, catalog.models, version);
       await probe.close();
       // The probe exists only to read the catalog/sign-in state; leave no
       // throwaway conversation in the user's Copilot history.
       removeSessionState(probeSessionId);
-      this.#models = catalog.models;
+      this.#models = models;
       this.#defaultModelId = catalog.currentModelId
         ?? catalog.models.find((model) => model.id !== 'auto')?.id
         ?? catalog.models[0]?.id
@@ -516,6 +521,32 @@ export class CopilotHost {
         error: explainCopilotFailure(error, resolved.fake ? null : resolved.display),
       });
     }
+  }
+
+  /**
+   * The CLI names each model's context tiers with their size ("200K", "936K") but only once that model is selected, so
+   * the catalog alone has none. The probe session selects each model it has not seen yet (no prompt is sent, so nothing
+   * is billed) and keeps what it reads for the life of the engine, per CLI version. The first failure stops the sweep;
+   * the models left are tried on the next probe.
+   */
+  async #withContextSizes(probe: CopilotSession, models: ModelInfo[], version: string | null): Promise<ModelInfo[]> {
+    if (this.#sizesVersion !== version) {
+      this.#sizes.clear();
+      this.#sizesVersion = version;
+    }
+    for (const model of models) {
+      if (this.#sizes.has(model.id)) continue;
+      try {
+        await probe.setModel(model.id);
+      } catch {
+        break;
+      }
+      if (probe.currentModelId() === model.id) this.#sizes.set(model.id, contextSizesFromConfig(probe.configOptions()));
+    }
+    return models.map((model) => {
+      const sizes = this.#sizes.get(model.id);
+      return sizes ? { ...model, contextWindow: sizes.default ?? model.contextWindow, contextSizes: sizes } : model;
+    });
   }
 
   #remember(status: CopilotStatus): CopilotStatus {

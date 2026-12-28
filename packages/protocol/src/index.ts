@@ -1956,7 +1956,13 @@ export interface ModelInfo {
   provider: string;
   id: string;
   name: string;
+  /** The window in tokens. On Copilot it is the default tier's, when the CLI told us. */
   contextWindow: number | null;
+  /**
+   * Copilot only: the window of each context tier the model offers, as the CLI advertises them (rounded to three
+   * digits, like "936K"). `{}` means the model was checked and has no tier choice; missing means not checked yet.
+   */
+  contextSizes?: Partial<Record<ContextTier, number>>;
   maxTokens: number | null;
   reasoning: boolean;
   thinkingLevels: string[];

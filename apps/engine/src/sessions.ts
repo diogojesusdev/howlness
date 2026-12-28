@@ -177,7 +177,7 @@ import {
   mapToolName,
   permissionPreview,
   toolArgs,
-  type CopilotElicitationRequest,
+  windowOf,
   type CopilotEvent,
   type CopilotPermissionRequest,
   type CopilotUsage,
@@ -2931,7 +2931,7 @@ export class SessionHost {
     const actualModel = session.currentModelId();
     if (actualModel) record.model = `copilot/${actualModel}`;
     const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
-    record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+    record.contextWindow = windowOf(this.#copilot.findModel?.(actualModel) ?? catalogModel, record.contextTier) ?? record.contextWindow ?? null;
     this.#save();
     return live;
   }
@@ -5351,7 +5351,7 @@ export class SessionHost {
         const actualModel = restored.currentModelId();
         if (actualModel) record.model = `copilot/${actualModel}`;
         const catalogModel = actualModel ? restored.catalog().models.find((entry) => entry.id === actualModel) : null;
-        record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+        record.contextWindow = windowOf(this.#copilot.findModel?.(actualModel) ?? catalogModel, record.contextTier) ?? record.contextWindow ?? null;
       }
       this.#save();
       throw error;
@@ -5374,7 +5374,7 @@ export class SessionHost {
     const actualModel = session.currentModelId();
     if (actualModel) record.model = `copilot/${actualModel}`;
     const catalogModel = actualModel ? session.catalog().models.find((entry) => entry.id === actualModel) : null;
-    record.contextWindow = catalogModel?.contextWindow ?? record.contextWindow ?? null;
+    record.contextWindow = windowOf(this.#copilot.findModel?.(actualModel) ?? catalogModel, record.contextTier) ?? record.contextWindow ?? null;
     this.#save();
   }
 
@@ -7105,7 +7105,7 @@ export class SessionHost {
         record.model = reference;
         if (live.settings) live.settings.model = reference;
         record.contextWindow = record.backend === 'copilot'
-          ? contextWindow ?? record.contextWindow ?? null
+          ? windowOf(copilotModel, live.copilot?.contextSelection().contextTier) ?? contextWindow ?? record.contextWindow ?? null
           : record.contextLimit ?? contextWindow ?? record.contextWindow ?? null;
       }
     } else if (patch.model === null) {

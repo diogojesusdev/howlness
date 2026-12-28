@@ -11,6 +11,16 @@ describe('settings context choice', () => {
     expect(values(pi).at(-1)).toBe('1000000');
   });
 
+  it('names the real tier sizes, and offers only Default on a model known to have no long tier', () => {
+    const sizes = { default: 200_000, long_context: 936_000 };
+    expect(contextChoiceOptions({ copilot: true, sizes, current: 'default', emptyLabel: null }))
+      .toEqual([{ value: 'default', label: 'Default · 200k' }, { value: 'long_context', label: 'Long · 936k' }]);
+    expect(contextChoiceOptions({ copilot: true, sizes: {}, current: 'default', emptyLabel: null }))
+      .toEqual([{ value: 'default', label: 'Default' }]);
+    expect(contextChoiceOptions({ copilot: true, sizes: {}, current: 'long_context', emptyLabel: null }).map((item) => item.value))
+      .toEqual(['default', 'long_context']);
+  });
+
   it('leaves out a cap the model cannot take', () => {
     expect(contextFitting({ contextLimit: 128_000 }, 64_000)).toEqual({});
     expect(contextFitting({ contextLimit: 64_000 }, 128_000)).toEqual({ contextLimit: 64_000 });

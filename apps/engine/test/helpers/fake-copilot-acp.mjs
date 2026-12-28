@@ -64,7 +64,7 @@ function configOptions(session) {
       id: 'contextTier',
       name: 'Context Size',
       currentValue: session.contextTier,
-      options: [{ value: 'default', name: 'Default' }, { value: 'long_context', name: 'Long' }],
+      options: [{ value: 'default', name: '128K' }, { value: 'long_context', name: '1M' }],
     },
     {
       type: 'select',

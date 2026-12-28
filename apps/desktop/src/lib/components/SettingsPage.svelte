@@ -202,12 +202,10 @@ const targetDefaults = $derived(backendDefaults(settings, targetBackend));
 const targetRunbook = $derived(backendRunbookGenerator(settings, targetBackend));
 const contextValue = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined) => contextSelectValue(choice ?? {}, isTargetCopilot);
 /** Context choices of the backend being picked, for the window of the model the setting is about (none: any). */
-const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string | null, current = contextValue(choice)) => contextChoiceOptions({
-  copilot: isTargetCopilot,
-  contextWindow: targetModels.find((item) => `${item.provider}/${item.id}` === model)?.contextWindow,
-  current,
-  emptyLabel,
-});
+const contextOptions = (choice: { contextTier?: ContextTier; contextLimit?: number | null } | undefined, model: string | null | undefined, emptyLabel: string | null, current = contextValue(choice)) => {
+  const info = targetModels.find((item) => `${item.provider}/${item.id}` === model);
+  return contextChoiceOptions({ copilot: isTargetCopilot, contextWindow: info?.contextWindow, sizes: info?.contextSizes, current, emptyLabel });
+};
 /** The runbook generator starts on the Defaults for new sessions values; a pick of its own wins where one is saved. */
 const runbookModel = $derived(targetRunbook.model || targetDefaults.model || '');
 const runbookThinking = $derived(targetRunbook.thinking || targetDefaults.thinking || 'medium');
