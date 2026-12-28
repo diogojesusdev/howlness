@@ -339,8 +339,8 @@ export class ScopeStore {
   }
 
   /**
-   * The directory a session of this scope runs in. For repos this clones on
-   * first use and refreshes the default branch when the clone is clean.
+   * The directory a session of this scope runs in. For repos this clones on first use (on the default branch) and,
+   * when the clone is clean, fast-forwards the branch it is on to its upstream. It never switches the branch.
    */
   async ensureCwd(scope: Scope): Promise<string> {
     if (scope.kind === 'folder') {
@@ -374,15 +374,11 @@ export class ScopeStore {
     }
     await fetchOrigin(dir).catch(() => false);
     if (await isClean(dir)) {
-      // Fresh: the answer decides a checkout, and the previous line may already be stale after `fetch`.
-      const status = await repoStatus(dir, { fresh: true });
-      const base = status.defaultBranch;
-      if (base && status.branch !== base) {
-        await exec('git', ['checkout', '-q', base], { cwd: dir });
-      }
-      const current = await repoStatus(dir, { fresh: true });
-      if (current.branch && current.defaultBranch && current.branch === current.defaultBranch) {
-        await exec('git', ['merge', '--ff-only', `origin/${current.defaultBranch}`], { cwd: dir });
+      // Fresh: the answer decides a merge, and the previous line may already be stale after `fetch`. Never a checkout:
+      // the clone stays on the branch it is on (ADR-0064), so a change that lives on its own branch is not hidden.
+      const status = await repoStatus(dir, { fresh: true, defaultBranch: null });
+      if (!status.detached && status.branch && status.upstream && status.behind > 0) {
+        await exec('git', ['merge', '--ff-only', status.upstream], { cwd: dir });
       }
     }
     return dir;
@@ -422,13 +418,10 @@ export class ScopeStore {
     const startedAt = performance.now();
     const cloneDir = await this.ensureCwd(scope);
     // One status read gives the base branch; passing it down avoids three more
-    // git discovery rounds (each spawn costs 300-600ms on Windows). Fresh: a worktree cut from a stale branch would
-    // be cut from the wrong base.
+    // git discovery rounds (each spawn costs 300-600ms on Windows). The worktree is cut from `origin/<base>` whatever
+    // branch the clone is on, so the user's checkout is never switched to make room for it.
     const status = await repoStatus(cloneDir, { fresh: true });
     const base = status.defaultBranch ?? 'main';
-    if (status.branch && status.branch !== base) {
-      throw fail(`The clone is not on its default branch (${status.branch}); it cannot cut a worktree now`, 409);
-    }
     let branch = branchNameFor(title);
     let suffix = 2;
     let exists = await branchExists(cloneDir, branch);

@@ -207,7 +207,9 @@ the thing being read get emphasis.
   marked `archived`. Each row says which change it is without opening it: its name, its title (cut first when the row is
   short), a question mark when one of its sessions waits for the user, and where it stands. Picking an active change switches the view and, when its branch is not the checkout's current
   branch, attempts that checkout like the branch picker (a refused or missing branch opens the sort-it-out session).
-  Picking an archived change switches the view only and never checks out a branch.
+  Picking an archived change switches the view only and never checks out a branch. A saved pick whose change is not in
+  the checked-out branch (it lives on another one) is kept: the chip reads "Waiting for <change>", the Overview says so
+  in one sentence, and no other change is shown in its place (ADR-0064).
 - **Stopping one is a press, stopping all asks first.** A working row in All changes has a stop icon that ends that
   change's sessions at once, since the row can start again. Stop all, in the group's header line, asks first
   (`confirmAction`) with the count of sessions and changes.

@@ -26,7 +26,7 @@ import {
 } from './changeGraph';
 import { changeCiInFlux, CI_FAST_POLL_MS, CI_SETTLED_POLL_MS, shouldRefreshOnReturn } from './ciPoll';
 import { changeLinks } from './changeLinks';
-import { pickedChange } from './changePick';
+import { changeView } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
 import type { CodeFocus } from './codeFocus';
 import { fetchEnv, envSession } from './envApi';
@@ -96,7 +96,8 @@ $effect(() => {
   if (name) progressView.choose(scopeId, name, false);
 });
 
-const change = $derived(pickedChange(progressView.pick(scopeId), overview?.changes ?? [], overview?.archived ?? []));
+const view = $derived(changeView(progressView.pick(scopeId), overview?.changes ?? null, overview?.archived ?? []));
+const change = $derived(view.id);
 
 // The scope header and the Retro tab follow the change on screen.
 $effect(() => {
@@ -734,6 +735,8 @@ function dirtyOf(lane: string): { count: number; files: string[] } | null {
     <div class="os-banner err cg-pad" role="alert">{overviewError}</div>
   {:else if !overview}
     <Loading what="the change" class="cg-pad" />
+  {:else if view.waiting}
+    <EmptyState line class="cg-pad">Waiting for <strong>{view.waiting}</strong>. It is not in the checked-out branch yet. Switch to its branch, or pick another change in the workspace header above.</EmptyState>
   {:else if !change}
     <EmptyState line class="cg-pad">No change yet. Ask the Workspace Master to create one, or use <strong>New change…</strong> in the workspace header above.</EmptyState>
   {:else if !detail || !graph}

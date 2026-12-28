@@ -7,7 +7,8 @@ import Loading from '../ui/Loading.svelte';
  * workspace's active and archived changes with a free-text filter. Picking a change switches the OpenSpec view to it,
  * and for an active change checks out its branch when the checkout is on another one (the same checkout the branch
  * picker runs; when git refuses, or the branch does not exist, that sort-it-out session opens). An archived change
- * switches the view only and never touches the checkout.
+ * switches the view only and never touches the checkout. A saved pick whose change is not in the list (it lives on
+ * another branch) stays saved and the trigger reads "Waiting for <change>".
  */
 import type { ChangeSummary, CheckoutResult } from '@howlness/protocol';
 import { api } from '../api';
@@ -17,6 +18,7 @@ import Spinner from './Spinner.svelte';
 import { floating } from '../ui/floating';
 import { fetchRepos } from '../openspec/openspec.svelte';
 import { progressView } from '../openspec/progress.svelte';
+import { changeView } from '../openspec/changePick';
 import { changeStateText, changeSubtitle, filterChanges, pickChange, type ChangePickerApi } from '../openspec/changePicker';
 import { needsByChange } from '../openspec/needs';
 import StateMark from './StateMark.svelte';
@@ -50,7 +52,10 @@ let popEl = $state<HTMLDivElement | null>(null);
 let searchEl = $state<HTMLInputElement | null>(null);
 
 const listId = `hz-changes-${Math.random().toString(36).slice(2, 9)}`;
+/** The saved pick whose change is not in the checked-out branch (yet): the trigger says it waits for it. */
+const waiting = $derived(changeView(progressView.pick(scopeId), changes, archived).waiting);
 const label = $derived.by(() => {
+  if (waiting) return `Waiting for ${waiting}`;
   if (!current) return 'No change';
   return (changes ?? []).find((item) => item.id === current)?.name
     ?? archived.find((item) => item.id === current)?.name
@@ -151,8 +156,8 @@ $effect(() => {
     class:open
     aria-haspopup="listbox"
     aria-expanded={open}
-    aria-label={`Current OpenSpec change: ${label}. Pick another change`}
-    data-tip={open ? undefined : `Current OpenSpec change: ${label}. Click to switch change.`}
+    aria-label={waiting ? `${label}. Pick another change` : `Current OpenSpec change: ${label}. Pick another change`}
+    data-tip={open ? undefined : waiting ? `${label}: it is not in the checked-out branch yet. Click to pick another change.` : `Current OpenSpec change: ${label}. Click to switch change.`}
     onclick={() => (open ? close() : openList())}
   >
     <Icon name="file-text" size={12} /><span class="hz-change-text">{label}</span>

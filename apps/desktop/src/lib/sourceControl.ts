@@ -1,6 +1,6 @@
 import type { ChangeGitColumn, ChangeSummary, PrCommentItem, PullRequest, ScopeGitRepo } from '@howlness/protocol';
 import type { IconName } from './icons';
-import { pickedChange } from './openspec/changePick';
+import { changeView } from './openspec/changePick';
 import { codeRepoName, repoBaseName, shortRepoNames } from './openspec/repoGroups';
 
 /**
@@ -44,12 +44,13 @@ export interface SourceColumn {
 
 /**
  * The change whose code repos the Source control tab shows: the change on screen when there is one, else the folder's
- * picked change (or the newest archived one when no change is open). Null only when the folder has no change at all.
+ * picked change (or the newest archived one when no change is open). Null when the folder has no change at all, and
+ * while the picked change is not in the checked-out branch (the views wait for it; there is no change to read yet).
  */
 export function sourceChangeId(current: string | null, pick: string | null, active: ChangeSummary[] | null, archived: ChangeSummary[]): string | null {
   if (current) return current;
   if (!active) return pick;
-  return pickedChange(pick, active, archived);
+  return changeView(pick, active, archived).id;
 }
 
 export function sourceColumns(scopeId: string, repos: ScopeGitRepo[] | null, change: ChangeGitColumn[] | null): SourceColumn[] {
