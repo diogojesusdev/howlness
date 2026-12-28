@@ -211,7 +211,8 @@ describe('engine with the Copilot backend (mock CLI)', () => {
     }, 60_000);
 
     it('gates a Copilot tool call with an approval card and continues after allowing it', async () => {
-      const session = await createSession('[tool] run the gated command');
+      // Allow reads: in Auto a plainly read-only command such as this `echo` runs with no card (ADR-0069).
+      const session = await createSession('[tool] run the gated command', { approvals: 'safe' });
       const approval = await harness.waitFor(async () => {
         const data = await copilotChat(session.id);
         return data.approvals.find((item) => !item.decision) ?? null;
@@ -250,7 +251,8 @@ describe('engine with the Copilot backend (mock CLI)', () => {
     }, 60_000);
 
     it('denies a Copilot tool call and reports the failure in the card', async () => {
-      const session = await createSession('[tool] run the gated command');
+      // Allow reads: in Auto a plainly read-only command such as this `echo` runs with no card (ADR-0069).
+      const session = await createSession('[tool] run the gated command', { approvals: 'safe' });
       const approval = await harness.waitFor(async () => {
         const data = await copilotChat(session.id);
         return data.approvals.find((item) => !item.decision) ?? null;
