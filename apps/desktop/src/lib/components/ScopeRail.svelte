@@ -547,7 +547,7 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
   if (ids.length === 0) return;
   const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
   const working = workingPicked(sessions);
-  const warning = working > 0 ? `Includes ${workingText(working)}, still running.\n\n` : '';
+  const warning = working > 0 ? `Includes ${workingText(working)}, still in progress.\n\n` : '';
   if (!(await confirmAction({ title: `Delete ${count} from ${scope.label}?`, body: `${warning}Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete', tone: 'danger' }))) return;
   bulkBusy = scope.id;
   try {
@@ -565,7 +565,7 @@ async function archiveSelected(scope: Scope, sessions: SessionSummary[]) {
   if (ids.length === 0) return;
   // Archiving is undoable, so it only asks when a working session is in the pick.
   const working = workingPicked(sessions);
-  if (working > 0 && !(await confirmAction({ title: `Archive ${ids.length} session${ids.length === 1 ? '' : 's'} from ${scope.label}?`, body: `Includes ${workingText(working)}, still running. Archived sessions leave the list and stop their background commands.`, action: 'Archive', icon: 'archive', tone: 'danger' }))) return;
+  if (working > 0 && !(await confirmAction({ title: `Archive ${ids.length} session${ids.length === 1 ? '' : 's'} from ${scope.label}?`, body: `Includes ${workingText(working)}, still in progress. Archived sessions leave the list and stop their background commands.`, action: 'Archive', icon: 'archive', tone: 'danger' }))) return;
   bulkBusy = scope.id;
   try {
     const done = await store.archiveSessions(ids);
@@ -1141,6 +1141,11 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   <!-- The state sits at the row's right end, before the age: the left slot says what the session is. -->
   {#if mark}<span class="hz-sess-state"><StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} /></span>{/if}
   {#if withAge}{@render stageAge(session)}{/if}
+{/snippet}
+
+{#snippet bulkCount(selectable: SessionSummary[])}
+  {@const working = workingPicked(selectable)}
+  <span class="hz-bulk-count">{selected.length} selected{#if working > 0}<span class="hz-bulk-working">{' · '}{working} working</span>{/if}</span>
 {/snippet}
 
 {#snippet stageAge(session: SessionSummary)}
@@ -1835,7 +1840,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           <!-- Every row the scope lists: its own sessions and its PR reviews. A review row selects like any other. -->
           {@const selectable = [...sessions, ...reviews]}
           <div class="hz-bulk" role="group" aria-label={`Archive or delete sessions in ${scope.label}`}>
-            <span class="hz-bulk-count">{selected.length} selected{#if workingPicked(selectable) > 0}<span class="hz-bulk-working"> · {workingPicked(selectable)} working</span>{/if}</span>
+            {@render bulkCount(selectable)}
             <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, selectable)}>
               {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
             </button>
@@ -1943,7 +1948,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           {#if selectingFor === id}
             {@const selectable = [...noWorkspace.live, ...noWorkspace.reviews]}
             <div class="hz-bulk" role="group" aria-label="Archive or delete sessions with no workspace">
-              <span class="hz-bulk-count">{selected.length} selected{#if workingPicked(selectable) > 0}<span class="hz-bulk-working"> · {workingPicked(selectable)} working</span>{/if}</span>
+              {@render bulkCount(selectable)}
               <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, selectable)}>
                 {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
               </button>
