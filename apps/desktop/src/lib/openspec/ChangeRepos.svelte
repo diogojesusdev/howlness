@@ -22,9 +22,6 @@ import { envServiceLive, envServiceTip } from './envText';
 import TextOverlay from './TextOverlay.svelte';
 import K8sRunbookGate from './K8sRunbookGate.svelte';
 import { ENV_LABEL, envRunControls, runbookGenerating } from './repoRunbook';
-import Popover from '../ui/Popover.svelte';
-import Menu from '../ui/Menu.svelte';
-import MenuItem from '../ui/MenuItem.svelte';
 import PrLine from './PrLine.svelte';
 import { fetchProposalRepoCandidates, fetchRepoCandidates, fetchRepos, onOpenSpecChanged, prepareRepos, saveChangeRepos, saveDeployMode, saveManualDeploy } from './openspec.svelte';
 import { codeRepoName, groupEnv, prAttention, prEntryOf, shortEnvName, shortRepoNames, type EnvGroup } from './repoGroups';
@@ -58,8 +55,8 @@ let { scopeId, change, featureEnv = null, top, focus = null, hues = null, embedd
   /** Per repo name, the colour of its branch in the Change graph: its row carries the same spine there. */
   hues?: ReadonlyMap<string, string> | null;
   /**
-   * The Change graph's Code section: its own header and Other services stay above the drawing, its add-repo and create-worktree
-   * controls move below it, and no environment switch or Start all sits in its header (each repo's lane box carries
+   * The Change graph's Code section: its own header and Other services stay above the drawing, its create-worktree
+   * controls move below it, its Add repos form opens right under the header, above it, and no environment switch or Start all sits in its header (each repo's lane box carries
    * both environments and their start and stop controls). `children` is the drawing and its picked-item panel.
    */
   embedded?: boolean;
@@ -82,9 +79,10 @@ let repos = $state<ChangeRepos | null>(null);
 let error = $state<string | null>(null);
 let busy = $state<string | null>(null);
 let adding = $state(false);
-/** Which form the + opened: a local folder or a remote repo. */
-let addKind = $state<'folder' | 'repo'>('folder');
-let addMenu = $state(false);
+/** Which form the Add repos button opens on: a remote repo (the form's own Folder / Repo switch picks the other). */
+let addKind = $state<'folder' | 'repo'>('repo');
+/** The open picker's box: it scrolls into view when it opens. */
+let addBox = $state<HTMLElement | null>(null);
 /** What the proposal and REPOS.md name, merged, that the change does not have yet. */
 type Suggestion = { name: string; target: RepoTarget; from: string[] };
 let suggestions = $state<Suggestion[]>([]);
@@ -303,12 +301,11 @@ const newCandidates = $derived.by(() => {
   return suggestions.filter(({ target }) => !existing.has(targetKey(target)) && !dismissed.includes(targetKey(target)));
 });
 
-/** What sits below the graph in the graph view: the picker while adding, suggestions, missing worktrees and warnings. */
+/** What sits below the graph in the graph view: suggestions, missing worktrees and warnings (the picker sits above it). */
 const repoFootShown = $derived(!!repos && !locked && (
   !!repos.warning
   || (!repos.repos.some((target) => !target.self) && !repos.hasProposal)
-  || adding
-  || (!repos.single && newCandidates.length > 0)
+  || (!repos.single && !adding && newCandidates.length > 0)
 ));
 const pickedCandidates = $derived(newCandidates.filter(({ target }) => !skipped.includes(targetKey(target))));
 const tooMany = $derived(selection().length + pickedCandidates.length > MAX_CHANGE_REPOS);
@@ -319,10 +316,14 @@ function dismissSuggestions(): void {
 }
 
 function openAdd(kind: 'folder' | 'repo'): void {
-  addMenu = false;
   addKind = kind;
   adding = true;
 }
+
+// The form opens above the graph, which can be scrolled out of sight: bring it into view.
+$effect(() => {
+  if (adding && addBox) addBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
 
 /** Replaces the change's repos (the engine adds any howlness repo or folder that is not there yet). */
 async function save(next: RepoTarget[], busyKey = 'save'): Promise<boolean> {
@@ -349,8 +350,16 @@ async function remove(row: TargetRepo): Promise<void> {
 
 /** Adds one target when the picker asks for it (a folder or a repo). */
 async function addTarget(target: RepoTarget): Promise<void> {
-  if (selection().some((item) => targetKey(item) === targetKey(target))) return;
-  if (!(await save([...selection(), target], 'add'))) throw new Error('Could not add it to this change. Try again.');
+  await addTargets([target]);
+}
+
+/** Adds several targets in one save (the picker's ticked repos); the ones the change has already are skipped. */
+async function addTargets(targets: RepoTarget[]): Promise<void> {
+  const have = new Set(selection().map(targetKey));
+  const fresh = targets.filter((target) => !have.has(targetKey(target)) && have.add(targetKey(target)));
+  if (!fresh.length) return;
+  if (selection().length + fresh.length > MAX_CHANGE_REPOS) throw new Error(`A change can have at most ${MAX_CHANGE_REPOS} repos.`);
+  if (!(await save([...selection(), ...fresh], 'add'))) throw new Error('Could not add it to this change. Try again.');
 }
 
 function status(target: TargetRepo, branch: string): { text: string; cls: string } | null {
@@ -410,17 +419,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
       {/if}
       {#if locked}
         <span class="os-code-lock" data-tip-immediate data-tip="Propose has not written the proposal yet"><Icon name="lock" size={12} /></span>
-      {:else if repos && !repos.single}
-        <!-- Adding a repo lives here, beside the other Code actions, in the graph too: one row, no second add row below. -->
-        <Popover label="Add a repo or folder" align="end" bind:open={addMenu}>
-          {#snippet trigger({ open, toggle })}
-            <IconButton immediate quiet icon="plus" label="Add a repo or folder" aria-haspopup="dialog" expanded={open} disabled={!!busy} onclick={toggle} />
-          {/snippet}
-          <Menu>
-            <MenuItem onclick={() => openAdd('folder')}><Icon name="folder" size={14} />Local folder…</MenuItem>
-            <MenuItem onclick={() => openAdd('repo')}><Icon name="github" size={14} />Remote repo…</MenuItem>
-          </Menu>
-        </Popover>
+      {:else if repos && !repos.single && !adding}
+        <!-- A word, not a bare +: adding repos is the main thing to do here. The form opens right under this header. -->
+        <Button immediate size="sm" action="add" variant={repos.repos.some((target) => !target.self) ? 'default' : 'primary'} disabled={!!busy}
+          title="Pick the repos or folders this change works in" onclick={() => openAdd('repo')}>Add repos</Button>
       {/if}
       <!-- The rare cluster jobs are buttons of their own, not entries behind a ⋯: each names what it does in its tip. -->
       {#each codeActions as action (action.key)}
@@ -436,6 +438,10 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {:else if env.error && !env.env}
     <EnvBar {env} other={groups.other} {featureEnv} mode={embedded ? null : mode} />
   {/if}
+  <!-- The form opens right under the header (and the Env bar), above the graph or the repo list, never below it. -->
+  {#if adding && repos && !repos.single}
+    <div class="os-repo-add" bind:this={addBox}>{@render repoPicker()}</div>
+  {/if}
 {#if embedded}
   <!-- The graph view: the drawing (and the picked item's panel) between the Code header and the repo controls below it. -->
   {@render children?.()}
@@ -448,12 +454,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
           <div class="os-repo os-repo-store">{@render storeRow()}</div>
         {/if}
         {@render repoWarning()}
-        {#if !repos.single}
-          {#if adding}
-            {@render repoPicker()}
-          {:else}
-            {@render suggestCard()}
-          {/if}
+        {#if !repos.single && !adding}
+          {@render suggestCard()}
         {/if}
       </section>
     {/if}
@@ -479,12 +481,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
         <div class="os-repo os-repo-store">{@render storeRow()}</div>
       {/if}
     {/if}
-    {#if !repos.single}
-      {#if adding}
-        {@render repoPicker()}
-      {:else}
-        {@render suggestCard()}
-      {/if}
+    {#if !repos.single && !adding}
+      {@render suggestCard()}
     {/if}
   </section>
 {:else if error}
@@ -678,7 +676,7 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   {/if}
 {/snippet}
 
-<!-- The add-repo row under the Change graph: the same menu the progress column's header opens. -->
+<!-- The add-repo form (above the graph) is `repoPicker`; the Add repos button sits in the Code header. -->
 
 {#snippet repoWarning()}
   {#if repos?.warning}
@@ -697,7 +695,9 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     folderHint="The change works in this folder itself (no worktree), even when it is a git repo."
     onCancel={() => (adding = false)}
     initialKind={addKind}
-    multi
+    autofocus
+    pickMany
+    onAddMany={addTargets}
     isAdded={(item) => selection().some((target) => targetKey(target) === targetKey({ kind: 'repo', host: item.host, repo: item.repo }))}
     onAdd={addTarget} />
 {/snippet}
@@ -806,7 +806,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
   .os-repo-dirty { display: inline-flex; flex: none; color: var(--info); }
   /* The graph view's column inset rides on the Code parts (header, Other services, add-repo row), not on the drawing:
      the drawing spans the whole panel so it can scroll sideways on its own. */
-  .os-code-graph > .os-code-head, .os-code-graph > .os-repo-foot { padding-left: 10px; padding-right: 10px; }
+  .os-code-graph > .os-code-head, .os-code-graph > .os-repo-foot, .os-code-graph > .os-repo-add { padding-left: 10px; padding-right: 10px; }
+  .os-repo-add { min-width: 0; margin: 6px 0; }
   .os-code-graph :global(.os-env) { padding-left: 10px; padding-right: 10px; }
   .os-code-graph > :global(.os-banner) { margin-left: 10px; margin-right: 10px; }
   /* Both environments of a repo, inside its Change graph lane box: two quiet 24px rows under its line. */

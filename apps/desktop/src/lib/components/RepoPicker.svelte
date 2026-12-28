@@ -30,7 +30,8 @@ import Spinner from './Spinner.svelte';
  * way out as a small ✕ (never a word-sized button). The repo list is one line per repo (`owner/` dimmed, the name
  * bold, the description trailing) and picking a row adds it at once: there is no second "Next" press after the
  * choice. With `multi` the list stays open after a row is added (the row says "Added"), so several repos can be
- * clicked in a row; the form then closes only on Escape, a click outside, Cancel, or a typed add. It is measured
+ * clicked in a row; the form then closes only on Escape, a click outside, Cancel, or a typed add. With `pickMany`
+ * a row is ticked instead and one "Add N repos" adds them all together. It is measured
  * by its own width, not the window's — the rail can be 190px — and under that the action folds under the field
  * instead of squeezing it to nothing.
  *
@@ -47,6 +48,9 @@ let {
   repoOnly = false,
   multi = false,
   isAdded = null,
+  pickMany = false,
+  onAddMany = null,
+  autofocus = false,
 }: {
   onAdd: (target: RepoTarget) => void | Promise<void>;
   /** When given, a Cancel button is shown; the caller closes the form. */
@@ -65,6 +69,14 @@ let {
   multi?: boolean;
   /** Repos the caller already has, shown as added in the list. */
   isAdded?: ((item: { host: string; repo: string }) => boolean) | null;
+  /**
+   * Clicking a row ticks it (it stays ticked while the list is searched again) and the action adds every ticked repo in
+   * one go, then closes the form. Needs `onCancel`; `onAddMany` receives them all at once, else `onAdd` gets them one by one.
+   */
+  pickMany?: boolean;
+  onAddMany?: ((targets: RepoTarget[]) => void | Promise<void>) | null;
+  /** Puts the caret in the field when the form opens. */
+  autofocus?: boolean;
 } = $props();
 
 /** Several forms can be on screen (the rail's and a change's): every id this one owns is its own. */
@@ -95,6 +107,8 @@ let activeKey = $state<string | null>(null);
 /** Repos added from the list in this form, and the ones being added now (a row shows each). */
 let addedKeys = $state<string[]>([]);
 let pendingKeys = $state<string[]>([]);
+/** With `pickMany`: the repos ticked so far, in the order they were ticked. */
+let ticked = $state<RepoSuggestion[]>([]);
 /** Adds go one at a time: a caller that works out its next list from the last answer must see that answer first. */
 const inOrder = serialQueue();
 /** The field of the kind showing, so switching kind puts the caret where typing goes. */
@@ -110,10 +124,13 @@ let foundSeq = 0;
 
 // A picker that can only ask for a repo is opened to type in: its suggestions open with the focus.
 $effect(() => {
-  if (repoOnly) void tick().then(() => field?.focus());
+  if (repoOnly || autofocus) void tick().then(() => field?.focus());
 });
 
 const done = (item: RepoSuggestion) => addedKeys.includes(repoKey(item)) || !!isAdded?.(item);
+const isTicked = (item: RepoSuggestion) => ticked.some((other) => repoKey(other) === repoKey(item));
+/** The ticked repos that are still to add (one may have been added elsewhere since it was ticked). */
+const toAdd = $derived(pickMany && kind === 'repo' ? ticked.filter((item) => !done(item)) : []);
 const sameHost = (item: RepoSuggestion) => !searchHost || item.host.toLowerCase() === searchHost;
 /** The recent repos that fit the text, then what search found (all of it once it answers this text: GitHub also matches descriptions). */
 const shownRepos = $derived(mergeRepos(
@@ -195,6 +212,13 @@ $effect(() => {
  * stays open; otherwise it fills the field and adds it, so choosing costs one click.
  */
 function pickRepo(item: RepoSuggestion) {
+  if (pickMany) {
+    if (done(item)) return;
+    activeKey = repoKey(item);
+    formError = null;
+    ticked = isTicked(item) ? ticked.filter((other) => repoKey(other) !== repoKey(item)) : [...ticked, item];
+    return;
+  }
   if (!multi) {
     repoInput = `${item.host}/${item.repo}`;
     listOpen = false;
@@ -282,12 +306,21 @@ async function add(pickedFolder?: string) {
   busy = true;
   formError = null;
   try {
-    const picked = target(pickedFolder);
-    await inOrder(async () => { await onAdd(picked); });
+    if (toAdd.length) {
+      const targets = toAdd.map((item): RepoTarget => ({ kind: 'repo', host: item.host, repo: item.repo }));
+      await inOrder(async () => {
+        if (onAddMany) await onAddMany(targets);
+        else for (const one of targets) await onAdd(one);
+      });
+      ticked = [];
+    } else {
+      const picked = target(pickedFolder);
+      await inOrder(async () => { await onAdd(picked); });
+    }
     folder = '';
     repoInput = '';
     listOpen = false;
-    if (multi) onCancel?.();
+    if (multi || pickMany) onCancel?.();
   } catch (error) {
     formError = error instanceof Error ? error.message : String(error);
   } finally {
@@ -332,24 +365,25 @@ async function add(pickedFolder?: string) {
           {#if browsing}<Spinner size={11} />{:else}<Icon name="folder-open" size={12} />{/if}Browse
         </Button>
       {/if}
-      <Button variant="primary" size="sm" type="submit" class={busy ? 'is-busy' : ''} disabled={busy || (kind === 'folder' ? !folder.trim() : !repoInput.trim())}>
-        {#if busy}<Spinner size={11} />{/if}{busy ? 'Adding…' : submitLabel}
+      <Button variant="primary" size="sm" type="submit" class={busy ? 'is-busy' : ''} disabled={busy || (toAdd.length ? false : kind === 'folder' ? !folder.trim() : !repoInput.trim())}>
+        {#if busy}<Spinner size={11} />{/if}{busy ? 'Adding…' : toAdd.length ? `Add ${toAdd.length} ${toAdd.length === 1 ? 'repo' : 'repos'}` : submitLabel}
       </Button>
       {#if repoOnly}{@render cancel()}{/if}
     </div>
     {#if kind === 'repo' && listOpen}
       <!-- A press anywhere in the list (a scrollbar included) keeps the focus in the field, so the list stays open. -->
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <ul class="hz-repo-list" id={listId} role="listbox" aria-label="Repos you can add" onmousedown={(event) => event.preventDefault()}>
+      <ul class="hz-repo-list" id={listId} role="listbox" aria-label="Repos you can add" aria-multiselectable={pickMany || undefined} onmousedown={(event) => event.preventDefault()}>
         {#each shownRepos as item, index (repoKey(item))}
           {@const parts = splitName(item.repo)}
           {@const added = done(item)}
           {@const pending = pendingKeys.includes(repoKey(item))}
+          {@const on = pickMany && isTicked(item)}
           <!-- mousedown, not click: the input must not lose focus (and close the list) before the pick lands. -->
-          <li id={`${uid}-opt-${index}`} role="option" aria-selected={index === active} aria-disabled={added || undefined} class="hz-repo-opt" class:on={index === active} class:added
+          <li id={`${uid}-opt-${index}`} role="option" aria-selected={pickMany ? on : index === active} aria-disabled={added || undefined} class="hz-repo-opt" class:on={index === active} class:ticked={on} class:added
             title={`${item.host}/${item.repo}${item.private ? ' (private)' : ''}${item.description ? `\n${item.description}` : ''}`}
             onmousedown={() => pickRepo(item)} onmouseenter={() => (activeKey = repoKey(item))}>
-            <span class="hz-repo-name"><span class="hz-repo-owner">{parts.owner}</span>{parts.name}</span>
+            {#if pickMany}<span class="hz-repo-box" aria-hidden="true">{#if on || added}<Icon name="check" size={10} />{/if}</span>{/if}            <span class="hz-repo-name"><span class="hz-repo-owner">{parts.owner}</span>{parts.name}</span>
             {#if item.private}<span class="hz-repo-tag">private</span>{/if}
             <span class="hz-repo-meta">{manyHosts ? item.host : ''}{manyHosts && item.description ? ' · ' : ''}{item.description ?? ''}</span>
             {#if added}<span class="hz-repo-state"><Icon name="check" size={11} />Added</span>

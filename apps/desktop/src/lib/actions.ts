@@ -28,6 +28,8 @@ export const ACTIONS = {
   'move-shared': { icon: 'upload', words: /^Move .*shared/i },
   /** Copies a shared session onto this computer. */
   'duplicate-local': { icon: 'download', words: /^(?:Duplicate|Fork|Copy) .*local/i },
+  /** Puts a new thing in a list or a change. */
+  add: { icon: 'plus', words: /^Add\b/, also: ['folder-plus' /* a folder or workspace */, 'message-square-plus' /* a comment */] },
   delete: { icon: 'trash', words: /^(?:Delete|Kill)\b/, danger: true },
   /** `x`: takes an entry out of a form that is not saved yet, or of a list that keeps the thing itself. */
   remove: { icon: 'trash', words: /^Remove\b/, danger: true, also: ['x'] },
