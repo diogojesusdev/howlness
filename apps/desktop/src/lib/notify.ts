@@ -1,4 +1,4 @@
-import type { EngineEvent, NotificationRef } from '@howlness/protocol';
+import type { DesktopAttention, EngineEvent, NotificationRef } from '@howlness/protocol';
 import { desktop } from './boot';
 
 /** Desktop notifications when the shell is available; silent in a browser. */
@@ -21,10 +21,10 @@ export function openNotification(target: { session(id: string): unknown; openSes
   void target.openSession(ref.scopeId, ref.sessionId);
 }
 
-export async function setTrayCounts(waiting: number, running: number): Promise<void> {
+export async function setAttention(attention: DesktopAttention): Promise<void> {
   try {
-    desktop()?.setCounts(waiting, running);
+    desktop()?.setAttention(attention);
   } catch {
-    // tray is best effort
+    // the tray tooltip and the icon marks are best effort
   }
 }

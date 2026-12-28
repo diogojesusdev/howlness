@@ -14,6 +14,7 @@ import type {
   AgentMemoryState,
   AttachmentRef,
   BackendId,
+  DesktopAttention,
   ArtifactContent,
   ChatPayload,
   ContextTier,
@@ -75,7 +76,8 @@ import { api as localApi, type ApiClient } from './api';
 import { applyPulseLoad } from './animations';
 import { resolveContext, resolveModel, resolveThinking } from './lastUsed';
 import { engineInfo, isDesktop, nodeStatus, onEngineFailed, onEngineReady, onNotificationClick, type NodeStatus } from './boot';
-import { notificationRef, notify, openNotification, setTrayCounts } from './notify';
+import { notificationRef, notify, openNotification, setAttention } from './notify';
+import { attentionOf } from './attention';
 import { shouldNotify } from './notifyPolicy';
 import { notifyTitle } from './notifyText';
 import { leadRole } from './orchestration';
@@ -1241,6 +1243,7 @@ export class Store {
     this.#seenCache.set(scopeId, seen);
     this.sessionsSeen[scopeId] = seen;
     writeSeen(scopeId, seen);
+    this.applyTray();
   }
 
   scope(id: string | null): Scope | null {
@@ -1368,15 +1371,21 @@ export class Store {
       .reduce((sum, session) => sum + (session.costUsd ?? 0), 0);
   }
 
+  /** What the tray tooltip and the OS icon marks show; see `attentionOf`. */
+  get attention(): DesktopAttention {
+    const sessions = this.app?.sessions ?? [];
+    return attentionOf(sessions, (session) => isUnread(session, this.seenSessions(session.scopeId)), this.runningCount);
+  }
+
   applyTray(): void {
     // Several sessions update in bursts (usage, run start/end, questions):
-    // one tray tooltip update per burst is enough and avoids IPC churn.
+    // one tray and icon update per burst is enough and avoids IPC churn.
     if (this.#trayTimer) return;
     this.#trayTimer = setTimeout(() => {
       this.#trayTimer = null;
-      const running = this.runningCount;
-      applyPulseLoad(running);
-      void setTrayCounts(this.waitingCount, running);
+      const attention = this.attention;
+      applyPulseLoad(attention.running);
+      void setAttention(attention);
     }, 250);
   }
 

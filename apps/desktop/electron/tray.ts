@@ -1,4 +1,5 @@
 import { Menu, Tray, nativeImage } from 'electron';
+import type { DesktopAttention } from '@howlness/protocol';
 import { trayIconSize, trayLabel } from './logic.js';
 
 export interface TrayActions {
@@ -14,7 +15,7 @@ export interface TrayActions {
  * does that itself once a context menu is set, so the Rust-era workaround for
  * "a right click also focused the window" is not needed).
  */
-export function createTray(actions: TrayActions): { setCounts: (waiting: number, running: number) => void; destroy: () => void } | null {
+export function createTray(actions: TrayActions): { setAttention: (attention: DesktopAttention) => void; destroy: () => void } | null {
   let tray: Tray;
   try {
     const icon = nativeImage.createFromPath(actions.iconPath);
@@ -34,7 +35,7 @@ export function createTray(actions: TrayActions): { setCounts: (waiting: number,
   ]));
   tray.on('click', actions.show);
   return {
-    setCounts: (waiting, running) => tray.setToolTip(trayLabel(waiting, running)),
+    setAttention: ({ waiting, running, unread }) => tray.setToolTip(trayLabel(waiting, running, unread)),
     destroy: () => tray.destroy(),
   };
 }

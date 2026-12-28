@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { NotificationRef } from '@howlness/protocol';
+import type { DesktopAttention, NotificationRef } from '@howlness/protocol';
 import { DEEPSEEK_KEY_REFUSED_ENV, KEY_REFUSED_ENV, checkDeepSeekKey, checkOpenRouterKey } from '../src/lib/keyShape.js';
 
 /**
@@ -85,11 +85,24 @@ export function parseNotificationRef(value: unknown): NotificationRef | null {
   return target.scopeId && target.sessionId ? target : null;
 }
 
-export function trayLabel(waiting: number, running: number): string {
-  if (waiting === 0 && running === 0) return 'howlness';
-  if (running === 0) return `howlness — ${waiting} waiting`;
-  if (waiting === 0) return `howlness — ${running} running`;
-  return `howlness — ${waiting} waiting, ${running} running`;
+export function trayLabel(waiting: number, running: number, unread = 0): string {
+  const parts = [
+    waiting > 0 ? `${waiting} waiting` : '',
+    running > 0 ? `${running} running` : '',
+    unread > 0 ? `${unread} unread` : '',
+  ].filter(Boolean);
+  return parts.length ? `howlness — ${parts.join(', ')}` : 'howlness';
+}
+
+/** The page is the only source of the attention numbers: anything that is not three counts is dropped. */
+export function parseAttention(value: unknown): DesktopAttention | null {
+  if (!value || typeof value !== 'object') return null;
+  const { running, waiting, unread } = value as Record<string, unknown>;
+  const count = (item: unknown): number | null => (typeof item === 'number' && Number.isFinite(item) ? Math.min(9999, Math.max(0, Math.trunc(item))) : null);
+  const parsed = { running: count(running), waiting: count(waiting), unread: count(unread) };
+  return parsed.running === null || parsed.waiting === null || parsed.unread === null
+    ? null
+    : { running: parsed.running, waiting: parsed.waiting, unread: parsed.unread };
 }
 
 /**

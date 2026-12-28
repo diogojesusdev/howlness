@@ -3669,6 +3669,19 @@ export interface NotificationRef {
 }
 
 /**
+ * What needs the user's eye, in numbers: the page counts it (the same sessions the rail and the top bar show) and the
+ * shell turns it into the taskbar, Dock and tray marks (ADR-0056).
+ */
+export interface DesktopAttention {
+  /** Sessions working now. */
+  running: number;
+  /** Sessions waiting for the user: a question or a tool permission. */
+  waiting: number;
+  /** Sessions that finished a turn the user has not read. */
+  unread: number;
+}
+
+/**
  * `window.howlness`, exposed by the Electron preload script. It is absent in a
  * plain browser, so every caller must treat a missing bridge as "no desktop shell".
  */
@@ -3678,7 +3691,8 @@ export interface DesktopBridge {
   nodeStatus(): Promise<DesktopNodeStatus>;
   /** Replaces the engine process; the page reloads onto the new one when `onEngineReady` fires. */
   restartEngine(): Promise<void>;
-  setCounts(waiting: number, running: number): void;
+  /** Marks the app on the taskbar (Windows), the Dock (macOS) and the tray; call it again whenever a number changes. */
+  setAttention(attention: DesktopAttention): void;
   /** Stores the OpenRouter key encrypted by the OS; an empty key removes it. */
   setApiKey(key: string): Promise<void>;
   /** Stores the DeepSeek key encrypted by the OS; an empty key removes it. */

@@ -510,7 +510,7 @@ test('notifies the desktop bridge once for each real background run', async ({ p
   await expect.poll(() => sockets.length).toBe(1);
   const notices = await page.evaluateHandle(() => {
     const received: Array<{ title: string; body: string }> = [];
-    Object.assign(window, { howlness: { notify: (title: string, body: string) => received.push({ title, body }), setCounts: () => undefined } });
+    Object.assign(window, { howlness: { notify: (title: string, body: string) => received.push({ title, body }), setAttention: () => undefined } });
     return received;
   });
 

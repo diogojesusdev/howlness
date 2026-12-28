@@ -31,6 +31,7 @@ import {
 import { bundledNodeStatus, inspectNode } from './runtime.js';
 import { SPLASH_MAX_WAIT_MS, shouldRevealWindow, splashHtml } from './splash.js';
 import { createTray } from './tray.js';
+import { createAttentionBadge } from './badge.js';
 import { launcherFromEnv } from './update-status.js';
 import { UpdateManager } from './updates.js';
 import { ViewPreferenceStore, type ViewPreference } from './view-preference.js';
@@ -98,6 +99,8 @@ if (cdpPort && !released) app.commandLine.appendSwitch('remote-debugging-port', 
 let mainWindow: BrowserWindow | null = null;
 let quitting = false;
 let tray: ReturnType<typeof createTray> = null;
+// The taskbar, Dock or launcher marks for what needs the user (see attention.ts).
+const badge = createAttentionBadge(() => mainWindow);
 let supervisor: EngineSupervisor;
 // The engine's hidden browser for web_search (see web-renderer.ts); its address reaches the engine through its environment.
 const webBridge = new WebBridge(new HiddenBrowser());
@@ -317,6 +320,8 @@ function createWindow(): BrowserWindow {
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
   });
+  // The taskbar button is made again when a window that was hidden to the tray is shown: give it its marks back.
+  win.on('show', () => badge.reapply());
 
   const devtools = !released || process.env.HOWLNESS_DEVTOOLS === '1';
   win.webContents.on('before-input-event', (event, input) => {
@@ -463,7 +468,10 @@ async function start(): Promise<void> {
     window: () => mainWindow,
     origins,
     nodeStatus,
-    setCounts: (waiting, running) => tray?.setCounts(waiting, running),
+    setAttention: (attention) => {
+      badge.set(attention);
+      tray?.setAttention(attention);
+    },
     zoom: applyZoom,
     showWindow,
     notificationsEnabled: !hiddenE2e,
