@@ -106,7 +106,7 @@ export interface Scope {
   /** Added by the app so an OpenSpec change can use a code repo: not listed as a workspace. Adding it by hand clears this. */
   background?: boolean;
   /**
-   * Set on a multi-repo workspace (ADR-0056): the ids of its repos and folders, in order. The workspace itself is a
+   * Set on a multi-repo workspace (ADR-0062): the ids of its repos and folders, in order. The workspace itself is a
    * folder the app owns (its sessions and shared instructions live there); its members stay normal workspaces.
    */
   members?: string[];
@@ -1909,7 +1909,7 @@ export interface SessionSummary {
   hookOf?: string | null;
   /** Set on the hidden session an agentic hook runs in (with or without a session it ran for): the rail never lists it. */
   hookRun?: true;
-  /** Set on a side chat (ADR-0055): the session it was asked beside. It is never listed or counted, only shown in the side panel. */
+  /** Set on a side chat (ADR-0058): the session it was asked beside. It is never listed or counted, only shown in the side panel. */
   sideOf?: string;
   /** For workspace-master-started sessions, and the session a hand-off continued. */
   launchedBy?: string | null;
@@ -3221,7 +3221,7 @@ export interface AppState {
   bootId: string;
   scopes: Scope[];
   sessions: SessionSummary[];
-  /** The side chats (ADR-0055), kept out of `sessions` so no list or count shows them. */
+  /** The side chats (ADR-0058), kept out of `sessions` so no list or count shows them. */
   sideChats?: SessionSummary[];
   runs: RunState[];
   /** Models of the selected backend. */

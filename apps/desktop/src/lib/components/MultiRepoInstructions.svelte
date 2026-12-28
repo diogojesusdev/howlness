@@ -4,7 +4,7 @@ import { api } from '../api';
 import TextOverlay from '../openspec/TextOverlay.svelte';
 
 /**
- * The shared instructions of a multi-repo workspace (ADR-0056), edited in the same document overlay as a runbook. The
+ * The shared instructions of a multi-repo workspace (ADR-0062), edited in the same document overlay as a runbook. The
  * engine keeps a generated block (the repos and what each is for) up to date inside it; everything else is the user's.
  */
 let { group, onClose }: { group: Scope; onClose: () => void } = $props();

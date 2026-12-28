@@ -59,8 +59,8 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0051](0051-clear-history-resets-session-cost-keeps-change-total.md) | Delete history resets a session's own cost; an OpenSpec change keeps its total | Accepted | 2026-12-26 |
 | [0052](0052-autopilot-has-no-ask-cards.md) | Autopilot has no ask-card tools and asks in its reply when truly blocked | Accepted | 2026-12-26 |
 | [0053](0053-enter-steers-the-running-turn.md) | Enter sends a message into the running turn; Ctrl+Enter queues it for after | Accepted | 2026-12-27 |
-| [0055](0055-copilot-large-mcp-servers-on-demand.md) | On the Copilot backend, MCP servers with more than 20 tools are reached on demand through a search-and-call gateway | Accepted | 2026-12-28 |
-| [0056](0056-multi-repo-workspace.md) | A multi-repo workspace groups repos whose sessions know about and coordinate with each other | Accepted | 2026-12-28 |
+| [0061](0061-copilot-large-mcp-servers-on-demand.md) | On the Copilot backend, MCP servers with more than 20 tools are reached on demand through a search-and-call gateway | Accepted | 2026-12-28 |
+| [0062](0062-multi-repo-workspace.md) | A multi-repo workspace groups repos whose sessions know about and coordinate with each other | Accepted | 2026-12-28 |
 | [0058](0058-side-chat-for-a-session.md) | A session has one discardable, read-only side chat (a copy or blank) in the right-side panel, out of every list | Accepted | 2026-12-28 |
 
 ### Security & secrets
@@ -79,7 +79,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0022](0022-jira-key-pr-reviews.md) | Find and group PR reviews by Jira key through GitHub search | Accepted | 2026-12-21 |
 | [0027](0027-pr-review-beside-the-diff.md) | A PR review is one screen: findings in the diff, its chat beside it, comments saved to GitHub as you go | Accepted | 2026-12-21 |
 | [0028](0028-review-comment-marks-are-two.md) | A review comment is marked addressed or not addressed, nothing in between | Accepted | 2026-12-21 |
-| [0055](0055-per-role-deep-review-settings.md) | A deep review can use its own agent, model, effort and context for each of its three sessions, or one setting for all | Accepted | 2026-12-28 |
+| [0060](0060-per-role-deep-review-settings.md) | A deep review can use its own agent, model, effort and context for each of its three sessions, or one setting for all | Accepted | 2026-12-28 |
 | [0059](0059-pr-review-reading-order.md) | A PR review lists its files as a folder tree in reading order, and the diff follows that order | Accepted | 2026-12-28 |
 | [0029](0029-one-kit-one-action-list.md) | Every control comes from the kit, every action from one list, and tests refuse the rest | Accepted | 2026-12-22 |
 | [0030](0030-sentence-case-and-one-type-scale.md) | Names and controls are sentence case in the reading face, on one type scale | Accepted | 2026-12-22 |

@@ -1438,7 +1438,7 @@ export class Store {
       return;
     }
     if (this.#railWorkspaceRequest?.id === id) return;
-    // A multi-repo workspace has no Workspace Master (ADR-0056): its row only opens it.
+    // A multi-repo workspace has no Workspace Master (ADR-0062): its row only opens it.
     if (this.app?.scopes.find((scope) => scope.id === id)?.members) {
       await this.selectScope(id, 'keep');
       return;

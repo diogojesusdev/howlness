@@ -169,7 +169,7 @@ export class CopilotHost {
     this.#settings = options.settings;
   }
 
-  /** The CLI's large MCP servers, reached on demand through the engine (ADR-0055). */
+  /** The CLI's large MCP servers, reached on demand through the engine (ADR-0061). */
   gateway(): McpGateway {
     this.#gateway ??= new McpGateway({
       cacheFile: path.join(paths.root(), 'copilot-mcp-tools.json'),
@@ -406,7 +406,7 @@ export class CopilotHost {
     } catch {
       listed = '';
     }
-    // The large servers the engine reaches on demand (ADR-0055) are kept out of the CLI.
+    // The large servers the engine reaches on demand (ADR-0061) are kept out of the CLI.
     const deferred = this.gateway().planCli(listed);
     const names = deferred.map((server) => server.name).sort();
     const servers = mcpOverrideServers(listed, new Set(names));

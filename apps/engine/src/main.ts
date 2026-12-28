@@ -311,7 +311,7 @@ async function main(): Promise<void> {
     if (!scope) throw new HttpError(404, 'scope not found');
     // The app's own folder holds the sessions that belong to no workspace: no Workspace Master leads it.
     if (scope.internal) throw new HttpError(409, NO_WORKSPACE_MASTER);
-    // A multi-repo workspace has none either: each of its repos keeps its own (ADR-0056).
+    // A multi-repo workspace has none either: each of its repos keeps its own (ADR-0062).
     if (scope.members) throw new HttpError(409, 'A multi-repo workspace has no Workspace Master: open the one of a repo inside it');
     const input = body ? jsonBody<{
       model?: string | null; thinking?: string | null; mode?: string | null; approvals?: ApprovalMode | null;
@@ -710,7 +710,7 @@ async function main(): Promise<void> {
       if (removed && group && group.id !== params.id) syncInstructions(group.id);
       return { removed };
     })
-    // Multi-repo workspaces (ADR-0056): a folder the app owns, listing repos that stay normal workspaces.
+    // Multi-repo workspaces (ADR-0062): a folder the app owns, listing repos that stay normal workspaces.
     .post('/api/scopes/multi-repo', ({ body }) => {
       const input = jsonBody<{ label?: string; members?: string[] }>(body);
       const group = scopes.createGroup(input);

@@ -1,4 +1,4 @@
-# ADR-0055: On the Copilot backend, large MCP servers are reached on demand through a gateway
+# ADR-0061: On the Copilot backend, large MCP servers are reached on demand through a gateway
 
 - **Status:** Accepted
 - **Date:** 2026-12-28

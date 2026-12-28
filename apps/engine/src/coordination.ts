@@ -67,7 +67,7 @@ export const TOO_MANY_RENAMES = `${MAX_TURN_RENAMES} sessions were already renam
 export type CoordinationAction = 'start' | 'stage' | 'message' | 'rename' | 'archive' | 'configure' | 'wait';
 
 /**
- * The limits a session of a multi-repo workspace does not have (ADR-0056): the user chose free coordination between
+ * The limits a session of a multi-repo workspace does not have (ADR-0062): the user chose free coordination between
  * the repos of one workspace. Waits (they hold a turn) and reconfiguring other sessions keep theirs.
  */
 export const UNLIMITED_IN_WORKSPACE: ReadonlySet<CoordinationAction> = new Set(['start', 'stage', 'message', 'rename', 'archive']);
@@ -241,7 +241,7 @@ export interface CoordinatingSession {
 
 const NOT_HERE = 'no session with this id belongs to this repo or folder (or its multi-repo workspace)';
 
-/** True when `target` is in `by`'s repo or folder, or in the same multi-repo workspace (ADR-0056). */
+/** True when `target` is in `by`'s repo or folder, or in the same multi-repo workspace (ADR-0062). */
 export function sameHome(by: CoordinatingSession, target: CoordinatedSession): boolean {
   if (target.scopeId === by.scopeId) return true;
   return !!by.workspace && by.workspace === target.workspace;

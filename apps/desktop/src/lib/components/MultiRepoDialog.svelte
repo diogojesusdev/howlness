@@ -9,7 +9,7 @@ import Icon from './Icon.svelte';
 import RepoPicker from './RepoPicker.svelte';
 
 /**
- * Creating a multi-repo workspace, or changing which repos one holds (ADR-0056). It lists the repos and folders already
+ * Creating a multi-repo workspace, or changing which repos one holds (ADR-0062). It lists the repos and folders already
  * added: a repo belongs to at most one multi-repo workspace, so one taken elsewhere is shown but cannot be ticked. A repo
  * or folder not added yet can be added from here, and comes back ticked.
  */

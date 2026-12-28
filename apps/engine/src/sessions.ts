@@ -465,7 +465,7 @@ interface LiveSession {
   cancelStart?: boolean;
   /** The last <session_context> line sent, so an unchanged one is not repeated every turn. */
   lastContext?: string;
-  /** The last <multi_repo_workspace> block sent (ADR-0056), so an unchanged one is not repeated every turn. */
+  /** The last <multi_repo_workspace> block sent (ADR-0062), so an unchanged one is not repeated every turn. */
   lastWorkspace?: string;
   /** False when the preset leaves out the plan tools (set_goal, todo_write, todo_tick), so there is no plan to keep in step. */
   canPlan?: boolean;
@@ -644,7 +644,7 @@ const COPILOT_MCP_TOOLS = new Set([
   'web_search', 'web_fetch',
   // Commands beside the turn (ADR-0054). Starting one is the shell: see #copilotApproval and #gateCopilotStart.
   ...BACKGROUND_TOOLS,
-  // Large MCP servers on demand (ADR-0055): only present when a server is loaded that way.
+  // Large MCP servers on demand (ADR-0061): only present when a server is loaded that way.
   'mcp_find_tools', 'mcp_call_tool',
 ]);
 
@@ -4273,7 +4273,7 @@ export class SessionHost {
    return record.sideOf ? coordination : combineMcpTools(artifactMcpTools(this.artifactTools(sessionId)), coordination, this.#gatewayMcpTools(record));
   }
 
-  /** The MCP servers this session reaches on demand (ADR-0055): the CLI's large ones and the user's own set to deferred. */
+  /** The MCP servers this session reaches on demand (ADR-0061): the CLI's large ones and the user's own set to deferred. */
   #gatewayServers(record: SessionRecord): GatewayServer[] {
     if (record.sideOf) return [];
     const off = new Set(scopeCopilotOff('mcp', record.scopeId).map((name) => name.toLowerCase()));
@@ -6559,7 +6559,7 @@ export class SessionHost {
     request: CopilotPermissionRequest,
   ): Promise<'allow_once' | 'allow_always' | 'deny'> {
     if (!live) return 'deny';
-    // The gateway (ADR-0055) judges each call it passes on as the server's own tool, when the call arrives.
+    // The gateway (ADR-0061) judges each call it passes on as the server's own tool, when the call arrives.
     if (GATEWAY_TOOLS.has(copilotOwnTool(request.toolCall) ?? '')) return 'allow_once';
     if (copilotOwnTool(request.toolCall) !== 'start_command') return this.#copilotToolApproval(live, request, copilotOwnTool(request.toolCall));
     // Starting a background command is the shell by another name: it is judged, hooked and shown as `bash`.
@@ -8878,7 +8878,7 @@ export function copilotMcpServers(cwd: string, requested: string[] = [], scopeId
     const out: Array<Record<string, unknown>> = [];
     for (const server of servers.filter((entry) => entry.enabled)) {
       const config = server.config as Record<string, unknown>;
-      // Reached through the gateway instead (ADR-0055), when the engine can connect it itself.
+      // Reached through the gateway instead (ADR-0061), when the engine can connect it itself.
       if (config.exposure === 'deferred' && gatewayTransport(config)) continue;
       if (config.type === 'stdio') {
         const command = typeof config.command === 'string' ? config.command : '';

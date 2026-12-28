@@ -1,4 +1,4 @@
-# ADR-0055: A deep review can use its own settings for each of its three sessions
+# ADR-0060: A deep review can use its own settings for each of its three sessions
 
 - **Status:** Accepted
 - **Date:** 2026-12-28

@@ -7,7 +7,7 @@ import { ensureDir } from '../store.js';
 import type { ToolImageBlock } from '../tool-images.js';
 
 /**
- * The search-and-call gateway for Copilot sessions (ADR-0055). Every tool schema of every MCP server the Copilot CLI
+ * The search-and-call gateway for Copilot sessions (ADR-0061). Every tool schema of every MCP server the Copilot CLI
  * loads is sent with every model call; a large server (Jira and Confluence: ~100 tools) costs tens of thousands of
  * input tokens per call. A server the gateway takes is switched off in the CLI and reached through two of the engine's
  * own MCP tools instead: `mcp_find_tools` (search the server's tools, get their schemas) and `mcp_call_tool`.

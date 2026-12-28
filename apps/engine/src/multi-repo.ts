@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Scope } from '@howlness/protocol';
 
 /**
- * Multi-repo workspaces (ADR-0056): a folder scope the app owns whose `members` are normal repo and folder scopes.
+ * Multi-repo workspaces (ADR-0062): a folder scope the app owns whose `members` are normal repo and folder scopes.
  * Every session of the workspace or of one of its repos is told about the other repos on each prompt whose picture
  * changed, and reads the workspace's shared instructions file. This module holds the pure parts: the instructions
  * file and the block a prompt carries.

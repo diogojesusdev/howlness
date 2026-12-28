@@ -1,4 +1,4 @@
-# ADR-0056: A multi-repo workspace groups repos whose sessions know about and coordinate with each other
+# ADR-0062: A multi-repo workspace groups repos whose sessions know about and coordinate with each other
 
 - **Status:** Accepted
 - **Date:** 2026-12-28
