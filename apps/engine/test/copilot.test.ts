@@ -33,6 +33,12 @@ describe('Copilot ACP wire mapping', () => {
     expect(toolArgs({ rawInput: undefined })).toEqual({});
   });
 
+  it('gives a file call its path under the name the rules read, and leaves other tools alone', () => {
+    expect(toolArgs({ kind: 'edit', rawInput: { fileName: 'C:\\r\\a.ts', diff: 'd' } })).toEqual({ fileName: 'C:\\r\\a.ts', diff: 'd', path: 'C:\\r\\a.ts' });
+    expect(toolArgs({ kind: 'read', rawInput: { path: 'a.ts', fileName: 'b.ts' } })).toEqual({ path: 'a.ts', fileName: 'b.ts' });
+    expect(toolArgs({ kind: 'other', rawInput: { fileName: 'a.ts' } })).toEqual({ fileName: 'a.ts' });
+  });
+
   it('turns tool content into readable text, including diffs', () => {
     expect(extractText([{ type: 'content', content: { type: 'text', text: 'hello' } }])).toBe('hello');
     expect(extractText({ type: 'diff', path: 'a.ts', oldText: 'old', newText: 'new' })).toContain('--- a.ts');

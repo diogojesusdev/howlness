@@ -47,7 +47,7 @@ const REPORT_DELAY_MS = 150;
 
 type FeatureSessions = Pick<
   SessionHost,
-  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'configure' | 'addPromptContributor' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener' | 'hasLinkedFile'
+  'create' | 'summaries' | 'summary' | 'record' | 'chat' | 'message' | 'archive' | 'rebindChange' | 'configure' | 'addPromptContributor' | 'addWritableDirs' | 'addToolHostContributor' | 'addReportContributor' | 'addRemoveListener' | 'hasLinkedFile'
 >;
 
 /**
@@ -196,6 +196,8 @@ export function registerOpenSpec(
     }
   };
   const askAllowed = (record: { mode?: string }): boolean => !deps.headless && askCardsAllowed(record.mode);
+  // A change's code worktrees are made for its sessions to work in: an edit there is as ordinary as one in their own folder.
+  const dropWritableDirs = deps.sessions.addWritableDirs((record) => (record.openspec ? repos.worktrees(record.scopeId, record.openspec.change) : []));
   const dropContributor = deps.sessions.addPromptContributor((context) => {
     const text = openspecPrompt(context);
     // A session another session started works for that session, and the user asked that lead, not this one.
@@ -363,6 +365,7 @@ export function registerOpenSpec(
     if (timer) clearTimeout(timer);
     unsubscribe();
     dropContributor();
+    dropWritableDirs();
     dropTools();
     dropReports();
     dropRemoveListener();

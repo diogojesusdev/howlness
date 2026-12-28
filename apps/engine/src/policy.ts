@@ -57,6 +57,19 @@ export const gatedToolName = (toolName: string): string => (toolName === 'start_
 const PATH_TOOLS = new Set(['read', 'edit', 'write', 'grep', 'find', 'ls']);
 /** Tools whose `path` argument names a file they are about to change. */
 export const WRITE_PATH_TOOLS: ReadonlySet<string> = new Set(['edit', 'write', 'apply_patch', 'multiedit', 'patch']);
+/** Tools the file rules (protected paths, "Always denied" paths) apply to; `delete` and `move` are the Copilot CLI's. */
+const FILE_TOOLS: ReadonlySet<string> = new Set([...PATH_TOOLS, ...WRITE_PATH_TOOLS, 'delete', 'move']);
+
+/** Every file a call names: its `path`, or the files its patch (`apply_patch`) adds, changes, moves or deletes. */
+export function callPaths(input: Record<string, unknown>): string[] {
+  const named = [input.path, input.file_path].filter((value): value is string => typeof value === 'string' && value.length > 0);
+  if (named.length) return named;
+  const patch = [input.patch, input.input].find((value): value is string => typeof value === 'string' && value.includes('*** Begin Patch'));
+  return patch ? [...patch.matchAll(/^\*\*\* (?:(?:Update|Add|Delete) File|Move to):[ \t]*(.+?)[ \t]*\r?$/gm)].map((match) => match[1]!) : [];
+}
+
+const filesOf = (toolName: string, input: Record<string, unknown>): string[] => (FILE_TOOLS.has(toolName) ? callPaths(input) : []);
+
 /** Our own tools: they never touch the machine on their own, so they are always allowed. */
 const INTERNAL_TOOLS = new Set([
   'ask_user',
@@ -246,10 +259,10 @@ const JUDGED_IN_AUTO: ReadonlySet<string> = new Set(['git push --force', 'git pu
 export function heldForJudgement(toolName: string, input: Record<string, unknown>, policy: ApprovalPolicy): boolean {
   if (policy.mode !== 'auto') return false;
   const command = typeof input.command === 'string' ? input.command : '';
-  const filePath = PATH_TOOLS.has(toolName) && typeof input.path === 'string' ? input.path : '';
-  const denied = policy.denyPatterns.filter((entry) => (command && commandMatchesPattern(command, entry)) || (filePath && matchesPattern(filePath, entry)));
+  const files = filesOf(toolName, input);
+  const denied = policy.denyPatterns.filter((entry) => (command && commandMatchesPattern(command, entry)) || files.some((file) => matchesPattern(file, entry)));
   if (denied.some((entry) => !JUDGED_IN_AUTO.has(entry.trim().toLowerCase()))) return false;
-  return denied.length > 0 || (!!filePath && isSensitivePath(filePath));
+  return denied.length > 0 || files.some(isSensitivePath);
 }
 
 /**
@@ -268,13 +281,14 @@ export function classify(
   // Deny patterns and secret paths come first: a tool the user allowed for the session or for good
   // ("allow bash") must not also allow the commands and files the user said are never allowed.
   const command = typeof input.command === 'string' ? input.command : '';
+  const files = filesOf(toolName, input);
   for (const pattern of policy.denyPatterns) {
     if (command && commandMatchesPattern(command, pattern)) return 'deny';
-    if (PATH_TOOLS.has(toolName) && typeof input.path === 'string' && matchesPattern(String(input.path), pattern)) return 'deny';
+    if (files.some((file) => matchesPattern(file, pattern))) return 'deny';
   }
 
   // Paths that must never be touched by an agent, whatever the mode.
-  if (PATH_TOOLS.has(toolName) && typeof input.path === 'string' && isSensitivePath(String(input.path))) {
+  if (files.some(isSensitivePath)) {
     return policy.mode === 'ask' ? 'ask' : 'deny';
   }
 
@@ -302,10 +316,11 @@ export function classify(
 /** Why `classify` said `deny`, in words the user can act on. */
 export function denialReason(toolName: string, input: Record<string, unknown>, policy: ApprovalPolicy): string {
   const command = typeof input.command === 'string' ? input.command : '';
-  const filePath = PATH_TOOLS.has(toolName) && typeof input.path === 'string' ? String(input.path) : '';
-  const pattern = policy.denyPatterns.find((entry) => (command && commandMatchesPattern(command, entry)) || (filePath && matchesPattern(filePath, entry)));
+  const files = filesOf(toolName, input);
+  const pattern = policy.denyPatterns.find((entry) => (command && commandMatchesPattern(command, entry)) || files.some((file) => matchesPattern(file, entry)));
   if (pattern) return `it matches "${pattern}" in the "Always denied" list of the approval settings`;
-  if (filePath && isSensitivePath(filePath)) return `${filePath} is a protected path (keys, credentials or secrets)`;
+  const secret = files.find(isSensitivePath);
+  if (secret) return `${secret} is a protected path (keys, credentials or secrets)`;
   return 'the approval policy does not allow it';
 }
 
@@ -337,7 +352,8 @@ export function policyFix(reason: string): string {
 }
 
 export function isSensitivePath(value: string): boolean {
-  const text = value.replace(/\\/g, '/').toLowerCase();
+  // The leading slash makes a relative `.env` match like an absolute one.
+  const text = `/${value.replace(/\\/g, '/').toLowerCase()}`;
   // A template holds no secret, and source code about credentials (`src/credentials.ts`) is only named after them.
   if (/\/\.env[\w.-]*\.(?:example|sample|template|dist)$/.test(text)) return false;
   if (/\/credentials(?:\.(?:json|ya?ml|toml|ini|xml|csv|db|enc|txt|bak))?(?:$|\/)/.test(text) && !/\/credentials\/.*\.(?:[cm]?[jt]sx?|svelte|vue|py|go|rs|java|kt|cs|rb|php|md|css|html)$/.test(text)) return true;
@@ -376,7 +392,7 @@ export function notesWriteDenial(
   const mentions = (value: unknown) => typeof value === 'string'
     && value.replace(/\\/g, '/').toLowerCase().includes(needle);
   if (SHELL.has(toolName) && mentions(input.command)) return NOTES_DENIAL;
-  if (WRITE_PATH_TOOLS.has(toolName) && mentions(input.path)) return NOTES_DENIAL;
+  if (WRITE_PATH_TOOLS.has(toolName) && callPaths(input).some(mentions)) return NOTES_DENIAL;
   return null;
 }
 

@@ -573,6 +573,15 @@ export class TargetRepos {
     }
   }
 
+  /** The worktrees howlness made for a change's code repos, as far as they exist. A checkout of the user's own is not one. */
+  worktrees(scopeId: string, change: string): string[] {
+    return this.#deps.settings.changeRepos(scopeId, change).flatMap((target) => {
+      const known = scopeOfTarget(target, this.#deps.scopes());
+      const dir = known ? this.#deps.worktreePath(known, worktreeSlug(change)) : null;
+      return dir && fs.existsSync(path.join(dir, '.git')) ? [dir] : [];
+    });
+  }
+
   #plan(target: RepoTarget, scope: Scope, root: string): PlannedTarget {
     const self = target.kind === 'folder' && samePath(target.path, root);
     const known = self ? scope : scopeOfTarget(target, this.#deps.scopes());

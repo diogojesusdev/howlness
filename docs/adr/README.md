@@ -116,6 +116,7 @@ An ADR is **immutable**: to change an Accepted decision, write a new ADR that su
 | [0054](0054-background-commands-and-running-tab.md) | Agents run commands in the background, are woken when one ends, and the side panel's Running tab shows them with the sub-agents | Accepted | 2026-12-27 |
 | [0057](0057-auto-approval-mode.md) | A fourth approval mode, Auto, lets a model on the session's backend decide risky tool calls; it is the default and fails closed to the card | Accepted (superseded in part by ADR-0069) | 2026-12-28 |
 | [0069](0069-auto-approval-second-look.md) | Auto blocks only after a second look, skips plainly read-only commands, and lets the user's own words clear most rules | Accepted | 2026-12-28 |
+| [0072](0072-approvals-see-copilot-files-and-change-worktrees.md) | Approvals see every file a call names, patches included, and trust the worktrees made for a change | Accepted | 2026-12-28 |
 ### Agentic hooks
 
 | ADR | Title | Status | Date |

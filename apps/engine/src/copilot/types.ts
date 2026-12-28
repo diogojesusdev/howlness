@@ -133,9 +133,15 @@ export function toolTitle(toolCall: { title?: string; kind?: string; name?: stri
   return mapToolName(toolCall.kind);
 }
 
-export function toolArgs(toolCall: { rawInput?: unknown }): Record<string, unknown> {
+/** ACP kinds whose call is about a file: the CLI names it `fileName`, and everything here looks for `path`. */
+const FILE_KINDS: ReadonlySet<string | undefined> = new Set(['read', 'edit', 'delete', 'move']);
+
+export function toolArgs(toolCall: { rawInput?: unknown; kind?: string }): Record<string, unknown> {
   if (toolCall.rawInput && typeof toolCall.rawInput === 'object' && !Array.isArray(toolCall.rawInput)) {
-    return toolCall.rawInput as Record<string, unknown>;
+    const args = toolCall.rawInput as Record<string, unknown>;
+    if (!FILE_KINDS.has(toolCall.kind) || typeof args.path === 'string') return args;
+    const file = [args.fileName, args.filePath, args.file_path].find((value) => typeof value === 'string' && value);
+    return file ? { ...args, path: file } : args;
   }
   // `apply_patch` (how the OpenAI models edit) sends its patch as bare text: without it the edit would name no file.
   if (typeof toolCall.rawInput === 'string' && toolCall.rawInput.trim()) {

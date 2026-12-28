@@ -737,6 +737,9 @@ export const NO_WORKSPACE_MASTER = 'A session with no workspace has no Workspace
  * register time (OpenSpec tells tagged sessions about their change). Runs when
  * a session opens; a contributor that has nothing to say returns null.
  */
+/** Folders beyond its own that a session works in (an OpenSpec change's code worktrees). */
+export type WritableDirsContributor = (record: SessionRecord) => string[];
+
 export type PromptContributor = (session: { record: SessionRecord; scope: Scope | null }) => string | null | undefined;
 
 /**
@@ -912,6 +915,7 @@ export class SessionHost {
   #artifactsMigrated = new Set<string>();
   #records = new Map<string, SessionRecord>();
   #promptContributors: PromptContributor[] = [];
+  #writableDirs: WritableDirsContributor[] = [];
   #toolHostContributors: ToolHostContributor[] = [];
   #removeListeners: RemoveListener[] = [];
   #live = new Map<string, LiveSession>();
@@ -1417,6 +1421,14 @@ export class SessionHost {
     };
   }
 
+  /** Adds folders a session may write in like its own; asked again for each call, since a change gets worktrees as it goes. */
+  addWritableDirs(contributor: WritableDirsContributor): () => void {
+    this.#writableDirs.push(contributor);
+    return () => {
+      this.#writableDirs = this.#writableDirs.filter((item) => item !== contributor);
+    };
+  }
+
   /**
    * Tells `listener` about every session just before it is deleted or its
    * history is cleared and its own cost and token totals reset, with the
@@ -1819,7 +1831,9 @@ export class SessionHost {
       call,
       conversation: classifierConversation(this.#timeline.list(record.id), {
         subagent: !!record.parentId,
+        stage: !!record.openspec?.stage,
         parent: starter && starter !== record.id && this.#records.has(starter) ? this.#timeline.list(starter) : [],
+        parentStage: !!(starter && this.#records.get(starter)?.openspec?.stage),
       }),
       instructions: instructionFiles(record.cwd),
       cwd: record.cwd,
@@ -6668,7 +6682,7 @@ export class SessionHost {
 
   /** Where a tainted session may write without asking: its folder, its worktree and the folders it was given. */
   #taintContext(record: SessionRecord): { cwd: string; writableDirs: string[] } {
-    return { cwd: record.cwd, writableDirs: record.worktree ? [record.worktree] : [] };
+    return { cwd: record.cwd, writableDirs: [...(record.worktree ? [record.worktree] : []), ...this.#writableDirs.flatMap((of) => of(record))] };
   }
 
   /** Records that untrusted content entered a session, keeps it on the record and tells the header. */

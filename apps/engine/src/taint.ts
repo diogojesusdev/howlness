@@ -1,4 +1,5 @@
 import type { ApprovalMode } from '@howlness/protocol';
+import { callPaths } from './policy.js';
 
 /**
  * Prompt-injection containment, part two: once untrusted content has entered a session's context, the operations an
@@ -189,7 +190,7 @@ export function taintReason(toolName: string, input: Record<string, unknown>, st
   if (state.sources.length === 0) return null;
   const why = `this session read untrusted content from ${state.sources[state.sources.length - 1]}${state.sources.length > 1 ? ` (and ${state.sources.length - 1} more)` : ''}`;
   const command = typeof input.command === 'string' ? input.command : '';
-  const target = typeof input.path === 'string' ? input.path : typeof input.file_path === 'string' ? input.file_path : '';
+  const targets = callPaths(input);
 
   if (toolName === 'web_fetch') {
     const hosts = hostsIn(String(input.url ?? ''));
@@ -229,13 +230,16 @@ export function taintReason(toolName: string, input: Record<string, unknown>, st
     return null;
   }
 
-  if (WRITE_TOOLS.has(toolName) && target) {
-    if (PERSISTENCE.test(target)) return `${why}; the edit would leave something behind (${target})`;
-    if (SECRET_FILES.test(target)) return `${why}; the edit targets a secret or credential file`;
-    if (!insideWritable(target, context.cwd, context.writableDirs)) return `${why}; the edit is outside the session's folder (${target})`;
+  if (WRITE_TOOLS.has(toolName)) {
+    for (const target of targets) {
+      if (PERSISTENCE.test(target)) return `${why}; the edit would leave something behind (${target})`;
+      if (SECRET_FILES.test(target)) return `${why}; the edit targets a secret or credential file`;
+      if (!insideWritable(target, context.cwd, context.writableDirs)) return `${why}; the edit is outside the session's folder (${target})`;
+    }
     return null;
   }
-  if (toolName === 'read' && target && SECRET_FILES.test(target)) return `${why}; reading ${target} would expose a likely secret`;
+  const secret = toolName === 'read' ? targets.find((target) => SECRET_FILES.test(target)) : undefined;
+  if (secret) return `${why}; reading ${secret} would expose a likely secret`;
   return null;
 }
 
