@@ -17,6 +17,7 @@ import ShortcutsDialog from './ShortcutsDialog.svelte';
 import { releases } from '../releases.svelte';
 import FeedbackDialog from './FeedbackDialog.svelte';
 import ReleaseNotesDialog from './ReleaseNotesDialog.svelte';
+import { quotaMeter } from '../copilotQuota';
 
 /** Readiness is backend-specific: the backend's own API key, or a working Copilot CLI. */
 const backend = $derived(store.app?.backend ?? store.app?.settings.backend ?? 'copilot');
@@ -43,6 +44,8 @@ $effect(() => {
 const keyReady = $derived(backend === 'deepseek' ? !!store.app?.deepseek : !!store.app?.openrouter);
 const keyProblem = $derived(backend === 'deepseek' ? store.app?.deepseekKeyProblem ?? null : store.app?.openrouterKeyProblem ?? null);
 const copilotReady = $derived(!!copilot?.installed && !!copilot?.signedIn);
+/** The Copilot account's monthly quota, on every page: the engine has a figure only while the Copilot CLI is signed in. */
+const quota = $derived(quotaMeter(store.app?.copilotQuota));
 const copilotWarning = $derived(!copilot?.installed
   ? 'The GitHub Copilot CLI was not found on this machine. Finish the setup in Settings.'
   : copilot.signedIn ? '' : 'The GitHub Copilot CLI is not signed in. Finish the setup in Settings.');
@@ -82,6 +85,9 @@ const copilotWarning = $derived(!copilot?.installed
       {/if}
       {#if !store.connected && !store.loading}
         <span class="hl-conn hl-engine-warn" role="status" data-tip="The engine is not reachable. howlness keeps trying to reconnect."><Icon name="triangle-alert" size={12} />Engine offline</span>
+      {/if}
+      {#if quota}
+        <span class={`hl-conn hl-quota ${quota.tone}`} data-tip={quota.title}><Icon name="copilot" size={12} /><span class="hl-top-word">Copilot</span>{quota.percent}% used<span class="hl-ctx hl-quota-bar" aria-hidden="true"><i style={`width:${quota.percent}%`}></i></span></span>
       {/if}
       {#if store.runningCount > 0}
         <span class="hl-conn" data-tip="Sessions working now"><span class="hl-dot run"></span>{store.runningCount} running</span>

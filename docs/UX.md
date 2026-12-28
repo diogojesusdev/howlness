@@ -492,6 +492,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **Places on the left, attention on the right.** The top bar has the pages on the left; on the right only what needs the user, Search,
   help and Settings. Rare things wait in the ? menu or in search, Ctrl P (ADR-0033). Everything that waits for the user, in any workspace, is
   in Needs you.
+- **The Copilot plan's usage is always in view.** The top bar's status text shows `Copilot N% used` with a thin bar, on
+  every page, turning warning and then danger as it runs low; the tooltip has the exact figures and the reset date. It
+  is shown once, there, not again in the composer (ADR-0055).
 - **A view shows its name.** Workspace tabs are icon and word. What does not fit or is rarely used is under More, and the open view always
   shows as a tab. OpenSpec validate is always in the row of an OpenSpec workspace, never under More.
 - **Artifacts say whose they are.** OpenSpec artifacts are the change's files, Workspace artifacts what every session published,

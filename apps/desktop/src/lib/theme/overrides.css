@@ -89,6 +89,12 @@ body { overflow: hidden; }
 .hl-tab.on { color: var(--accent); border-bottom-color: var(--primary); }
 .hl-top-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .hl-conn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; font: var(--type-hint) var(--sans); color: var(--muted); }
+/* The Copilot quota reads like the status text beside it, and turns warning and then danger as the share left runs low. */
+.hl-quota .hl-quota-bar { width: 40px; }
+.hl-quota.warn { color: var(--warn); }
+.hl-quota.warn .hl-ctx i { background: var(--warn); }
+.hl-quota.danger { color: var(--error); }
+.hl-quota.danger .hl-ctx i { background: var(--error); }
 .hl-runtime-gate { font-size: .85em; color: var(--faint); text-transform: none; letter-spacing: 0; }
 .hl-health-mark, .settings-health-mark { display: inline-flex; align-items: center; margin-left: 3px; color: var(--warn); }
 .hl-health-mark.error, .settings-health-mark.error { color: var(--error); }
@@ -517,4 +523,5 @@ button.hl-chip:hover { border-color: var(--primary); color: var(--text); }
 /* Narrower still, the buttons on the right are their icons: the words stay for a screen reader, and nothing is cut off. */
 @media (max-width: 960px) {
   .hl-top .hl-top-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hl-top .hl-quota-bar { display: none; }
 }
