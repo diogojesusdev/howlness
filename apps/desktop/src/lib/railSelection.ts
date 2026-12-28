@@ -1,7 +1,8 @@
 /**
  * The pure part of the rail's multi-select: what a click on a row does to the ticked ones. It works like a file
  * explorer: Ctrl (Cmd on macOS) toggles a row, Shift takes the range from the last row clicked (the anchor) to this
- * one, in the order the rows are on screen, and Ctrl+Shift adds that range to what is already ticked.
+ * one, in the order the rows are on screen, and Ctrl+Shift adds that range to what is already ticked. With no row
+ * clicked yet, the anchor is the session that is open.
  */
 
 export interface PickState {
@@ -25,17 +26,19 @@ const union = (selected: readonly string[], added: readonly string[]): string[] 
 
 /**
  * `order` is every row on screen that can be ticked, top to bottom (rows of a folded group are not in it). A plain
- * click toggles the row, as the tick always did. Shift with no usable anchor (none yet, or its row is off screen)
- * ticks only this row and makes it the anchor.
+ * click toggles the row, as the tick always did. With Shift and no anchor yet (select mode off, or just started), the
+ * open session is the anchor, so the range runs from the row the user is looking at. Shift with no usable anchor (the
+ * row is off screen, or nothing is open) ticks only this row and makes it the anchor.
  */
-export function pickRow(state: PickState, id: string, order: readonly string[], keys: PickKeys = {}): PickState {
+export function pickRow(state: PickState, id: string, order: readonly string[], keys: PickKeys = {}, open: string | null = null): PickState {
   const toggle = !!keys.ctrlKey || !!keys.metaKey;
-  const from = state.anchor === null ? -1 : order.indexOf(state.anchor);
+  const anchor = state.anchor ?? open;
+  const from = anchor === null ? -1 : order.indexOf(anchor);
   const to = order.indexOf(id);
   if (keys.shiftKey) {
     if (from >= 0 && to >= 0) {
       const range = order.slice(Math.min(from, to), Math.max(from, to) + 1);
-      return { selected: toggle ? union(state.selected, range) : range, anchor: state.anchor };
+      return { selected: toggle ? union(state.selected, range) : range, anchor };
     }
     return { selected: toggle ? union(state.selected, [id]) : [id], anchor: id };
   }

@@ -457,7 +457,9 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
 - **The rail selects like a file explorer.** Ctrl (Cmd on macOS) + click on a session row ticks it and starts select mode
   when it is not on; Shift + click ticks the rows from the last one clicked to this one, in the order on screen (rows of
-  a folded group are skipped), and Ctrl + Shift adds that range to what is ticked. Inside select mode a plain click
+  a folded group are skipped), and Ctrl + Shift adds that range to what is ticked. With no row clicked yet (select mode
+  off, or just started), Shift + click measures from the open session, so it starts select mode with that whole range
+  ticked; when the open session is not among the rows on screen it ticks only the clicked row. Inside select mode a plain click
   still toggles one row, and Ctrl/Cmd + A ticks every row on screen unless the user is typing. Outside select mode a
   plain click opens the session. Shift + click never stretches a text selection over the rows.
 - **The Session artifacts list deletes in bulk, with a count.** Select ticks cards (Select all / Select none, Esc or

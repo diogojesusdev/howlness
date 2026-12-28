@@ -171,7 +171,7 @@ const activate = (item: SessionSummary, event: MouseEvent) => {
            opens the session and Enter/Space work from the keyboard. -->
       <div class="ws-launched-row" class:bead={!!stage || !!item.emoji} class:pickable={selecting || !!onPick} class:selecting class:checked={checked}
         class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
-        data-pick-id={selecting ? item.id : undefined}>
+        data-pick-id={selecting || onPick ? item.id : undefined} data-pick-scope={scope.id}>
         {#if selecting}
           <!-- The tick is drawn in the state mark's slot and this row's own body is the checkbox: one control, the
                same square the hover pick shows, and the title keeps its place. -->

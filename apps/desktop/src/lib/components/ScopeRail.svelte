@@ -562,17 +562,25 @@ function setSelected(next: string[]) {
   else selected = next;
 }
 
-/** The rows ticking can reach, top to bottom as they are on screen: a row of a folded group is not drawn, so it is not here. */
-const visiblePickIds = (): string[] => [...document.querySelectorAll<HTMLElement>('[data-pick-id]')].map((row) => row.dataset.pickId!);
+/**
+ * The rows of one scope that ticking can reach, top to bottom as they are on screen: a row of a folded group is not
+ * drawn, so it is not here. Rows carry their id at rest, so Shift+click can read the range before select mode starts.
+ */
+const visiblePickIds = (scopeId: string): string[] =>
+  [...document.querySelectorAll<HTMLElement>('[data-pick-id]')].filter((row) => row.dataset.pickScope === scopeId).map((row) => row.dataset.pickId!);
 
 /**
  * A click on a row's tick, or on a row with Shift or Ctrl/Cmd held, or on any row while selecting. Outside select mode it
  * starts it with that row ticked; inside, a plain click toggles, Ctrl toggles, Shift takes the range from the anchor.
+ * With no anchor, Shift measures from the open session (the highlighted row), also when it starts select mode.
  */
 function pickRow(scopeId: string, id: string, keys?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) {
   const inScope = selectingFor === scopeId;
+  // Read the rows first: starting select mode redraws the rail (and opens the PR reviews group).
+  const order = visiblePickIds(scopeId);
+  const open = store.scopeId === scopeId && !store.draft ? store.sessionId : null;
   if (!inScope) startSelecting(scopeId);
-  const next = pickRowState({ selected: inScope ? selected : [], anchor: inScope ? anchor : null }, id, inScope ? visiblePickIds() : [], keys);
+  const next = pickRowState({ selected: inScope ? selected : [], anchor: inScope ? anchor : null }, id, order, keys, open);
   anchor = next.anchor;
   setSelected([...next.selected]);
 }
@@ -583,7 +591,7 @@ function selectVisible(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null;
   if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="textbox"]')) return;
   event.preventDefault();
-  const next = pickAll({ selected, anchor }, visiblePickIds());
+  const next = pickAll({ selected, anchor }, visiblePickIds(selectingFor));
   selected = [...next.selected];
 }
 
@@ -1307,7 +1315,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     class:dragging={!!drag && dragSession?.id === session.id} class:drop-before={drag?.mark === 'before'} class:drop-after={drag?.mark === 'after'}
     draggable={!!drag?.movable && renamingSession !== session.id}
     data-block={drag?.rootId}
-    data-pick-id={selecting ? session.id : undefined}
+    data-pick-id={selecting || (!archived && !landing && !session.sharedId) ? session.id : undefined}
+    data-pick-scope={scopeId}
     ondragstart={(event) => { if (drag?.movable) startSessionDrag(event, scopeId, session); }}
     ondragover={(event) => { if (drag) overSession(event, scopeId, drag.rootId); }}
     ondragleave={(event) => { if (drag) leaveSession(event, drag.rootId); }}
@@ -1459,7 +1468,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {@const stage = session.openspec?.stage}
   {@const renamable = !archived && !stage && !leadRole(session) && !session.sharedId}
   {@const quiet = !!info.compact && !archived && dot !== 'needs' && dot !== 'failed'}
-  <li class="hz-card-item">
+  <li class="hz-card-item" data-pick-id={!archived && !landing && !session.sharedId ? session.id : undefined} data-pick-scope={scopeId}>
     <div class="ws-card hz-card" class:unread={!archived && sessionUnread(session)} class:selected={active} class:needs={dot === 'needs'} class:compact={!!info.compact && !archived}
       class:no-stage={!tag} class:dim={archived} class:menu-open={menu?.id === session.id && menu.kind !== 'scope'}
       role="button" tabindex="0" aria-label={stage ? shownTitle(session.scopeId, session) : undefined} aria-current={active ? 'true' : undefined}

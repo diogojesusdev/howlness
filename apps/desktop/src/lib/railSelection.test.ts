@@ -30,6 +30,30 @@ describe('rail selection', () => {
     expect(pickRow(state(['x'], 'x'), 'c', order, { shiftKey: true })).toEqual(state(['c'], 'c'));
   });
 
+  it('Shift with no anchor measures from the open session, which becomes the anchor', () => {
+    expect(pickRow(state([], null), 'd', order, { shiftKey: true }, 'b')).toEqual(state(['b', 'c', 'd'], 'b'));
+    expect(pickRow(state([], null), 'a', order, { shiftKey: true }, 'c')).toEqual(state(['a', 'b', 'c'], 'c'));
+    expect(pickRow(state([], null), 'c', order, { shiftKey: true }, 'c')).toEqual(state(['c'], 'c'));
+  });
+
+  it('Ctrl+Shift with no anchor adds the range from the open session to what is ticked', () => {
+    expect(pickRow(state(['e'], null), 'b', order, { shiftKey: true, ctrlKey: true }, 'a')).toEqual(state(['e', 'a', 'b'], 'a'));
+  });
+
+  it('an open session that is off screen falls back to ticking just the clicked row', () => {
+    expect(pickRow(state([], null), 'c', order, { shiftKey: true }, 'x')).toEqual(state(['c'], 'c'));
+  });
+
+  it('an anchor already set wins over the open session, even when that anchor is off screen', () => {
+    expect(pickRow(state(['d'], 'd'), 'e', order, { shiftKey: true }, 'a')).toEqual(state(['d', 'e'], 'd'));
+    expect(pickRow(state(['x'], 'x'), 'c', order, { shiftKey: true }, 'a')).toEqual(state(['c'], 'c'));
+  });
+
+  it('plain and Ctrl clicks ignore the open session', () => {
+    expect(pickRow(state([], null), 'c', order, {}, 'a')).toEqual(state(['c'], 'c'));
+    expect(pickRow(state([], null), 'c', order, { ctrlKey: true }, 'a')).toEqual(state(['c'], 'c'));
+  });
+
   it('a range only spans the rows on screen: a folded group in between is skipped', () => {
     expect(pickRow(state(['a'], 'a'), 'e', ['a', 'e'], { shiftKey: true })).toEqual(state(['a', 'e'], 'a'));
   });
