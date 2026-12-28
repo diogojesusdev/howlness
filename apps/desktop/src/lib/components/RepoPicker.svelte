@@ -8,6 +8,7 @@ let pickers = 0;
 import type { RepoSuggestion, RepoSuggestions, RepoTarget } from '@howlness/protocol';
 import { tick } from 'svelte';
 import { api } from '../api';
+import { filterRepos, mergeRepos, REPO_SEARCH_MIN, REPO_SEARCH_PAUSE_MS, repoKey, repoSearchReady, serialQueue } from '../repoList';
 import { pickFolder, repoSearchOf, splitRepoInput } from '../shell';
 import { store } from '../store.svelte';
 import Button from '../ui/Button.svelte';
@@ -28,8 +29,13 @@ import Spinner from './Spinner.svelte';
  * Compact on purpose: an optional Folder / Repo segment, then the field with its action on one line, and the
  * way out as a small ✕ (never a word-sized button). The repo list is one line per repo (`owner/` dimmed, the name
  * bold, the description trailing) and picking a row adds it at once: there is no second "Next" press after the
- * choice. It is measured by its own width, not the window's — the rail can be 190px — and under that the action
- * folds under the field instead of squeezing it to nothing.
+ * choice. With `multi` the list stays open after a row is added (the row says "Added"), so several repos can be
+ * clicked in a row; the form then closes only on Escape, a click outside, Cancel, or a typed add. It is measured
+ * by its own width, not the window's — the rail can be 190px — and under that the action folds under the field
+ * instead of squeezing it to nothing.
+ *
+ * The list is the account's recent repos (loaded once, filtered by what is typed, so typing answers at once) plus
+ * a GitHub search that starts at three characters and after a pause: search is the call GitHub limits hardest.
  */
 let {
   onAdd,
@@ -39,6 +45,8 @@ let {
   folderHint = 'Sessions run in the folder itself (no worktree), even when it is a git repo.',
   repoHint = "Sessions run in the app's own clone of this repo, or in a git worktree when you ask for one.",
   repoOnly = false,
+  multi = false,
+  isAdded = null,
 }: {
   onAdd: (target: RepoTarget) => void | Promise<void>;
   /** When given, a Cancel button is shown; the caller closes the form. */
@@ -50,6 +58,13 @@ let {
   repoHint?: string;
   /** Asks for a remote repo only: no Folder/Repo segment, the field is focused at once. */
   repoOnly?: boolean;
+  /**
+   * Adding from the list keeps the form open, so `onAdd` must not close it: the form calls `onCancel` itself after a
+   * typed or browsed add. Needs `onCancel`.
+   */
+  multi?: boolean;
+  /** Repos the caller already has, shown as added in the list. */
+  isAdded?: ((item: { host: string; repo: string }) => boolean) | null;
 } = $props();
 
 /** Several forms can be on screen (the rail's and a change's): every id this one owns is its own. */
@@ -64,76 +79,135 @@ let repoInput = $state('');
 let busy = $state(false);
 let browsing = $state(false);
 let formError = $state<string | null>(null);
-/** The repos offered under the repo input, filtered by what is typed. */
-let suggestions = $state<RepoSuggestion[]>([]);
-let suggestNote = $state<string | null>(null);
-let suggestBusy = $state(false);
+/** The account's recent repos on the host being searched (all hosts when none is named): what typing filters at once. */
+let recent = $state<RepoSuggestion[]>([]);
+let recentNote = $state<string | null>(null);
+let recentBusy = $state(false);
+/** What GitHub's search answered for the text typed, once it paused. */
+let found = $state<RepoSuggestion[]>([]);
+let foundNote = $state<string | null>(null);
+let foundBusy = $state(false);
 let listOpen = $state(false);
-/** The highlighted option, -1 when none is. */
-let active = $state(-1);
-let suggestSeq = 0;
+/** The highlighted option by repo, so a list that changes under the pointer keeps the row the user is on. */
+let activeKey = $state<string | null>(null);
+/** Repos added from the list in this form, and the ones being added now (a row shows each). */
+let addedKeys = $state<string[]>([]);
+let pendingKeys = $state<string[]>([]);
+/** Adds go one at a time: a caller that works out its next list from the last answer must see that answer first. */
+const inOrder = serialQueue();
 /** The field of the kind showing, so switching kind puts the caret where typing goes. */
 let field = $state<HTMLInputElement | null>(null);
 
 const repoSearch = $derived(repoSearchOf(repoInput, store.app?.settings.hosts ?? []));
+const searchHost = $derived(repoSearch.host);
+const searchText = $derived(repoSearch.query);
+/** The host the recent list was loaded for, so it is only asked again for another host or a reopened list. */
+let recentHost: string | null = null;
+let recentSeq = 0;
+let foundSeq = 0;
 
 // A picker that can only ask for a repo is opened to type in: its suggestions open with the focus.
 $effect(() => {
   if (repoOnly) void tick().then(() => field?.focus());
 });
 
-/** The engine's answer already matches the text; this keeps a slow answer for an older text from showing stale rows. */
-const shownRepos = $derived.by(() => {
-  const words = repoSearch.query.toLowerCase().split(/\s+/).filter(Boolean);
-  return suggestions.filter((item) => words.every((word) => item.repo.toLowerCase().includes(word))).slice(0, 30);
-});
+const done = (item: RepoSuggestion) => addedKeys.includes(repoKey(item)) || !!isAdded?.(item);
+const sameHost = (item: RepoSuggestion) => !searchHost || item.host.toLowerCase() === searchHost;
+/** The recent repos that fit the text, then what search found: a repo once, and no stale answer for an older text. */
+const shownRepos = $derived(mergeRepos(
+  filterRepos(recent.filter(sameHost), searchText),
+  filterRepos(found.filter(sameHost), searchText),
+).slice(0, 30));
+const active = $derived(activeKey ? shownRepos.findIndex((item) => repoKey(item) === activeKey) : -1);
+/** One short line per host that could not answer; both lookups may say the same thing. */
+const noteLines = $derived([...new Set([recentNote, foundNote].flatMap((note) => note?.split('\n') ?? []))]);
+const lookingUp = $derived(recentBusy || foundBusy);
+
+async function lookup(host: string, text: string): Promise<RepoSuggestions> {
+  const params = new URLSearchParams({ q: text });
+  if (host) params.set('host', host);
+  try {
+    return await api.get<RepoSuggestions>(`/api/repos?${params}`);
+  } catch (error) {
+    return { repos: [], note: error instanceof Error ? error.message : String(error) };
+  }
+}
 
 /** Switching kind: the field and its own actions come and go, and the caret goes into the field that just appeared. */
 function choose(next: 'folder' | 'repo') {
   if (next === kind) return;
   kind = next;
   formError = null;
-  active = -1;
-  // Repo mode opens its suggestions (that is what the search effect waits on); folder mode has none.
+  activeKey = null;
+  // Repo mode opens its suggestions (that is what the lookups wait on); folder mode has none.
   listOpen = next === 'repo';
   void tick().then(() => field?.focus());
 }
 
-/** The segment is a radio group: the arrow keys move between its two options. */
-// Ask the engine for repos while the repo input is live; a short pause after each keystroke, and only the newest answer counts.
+// The recent list: asked as the list opens (the engine keeps it a minute), again only when another host is named.
 $effect(() => {
   if (kind !== 'repo' || !listOpen) {
-    suggestBusy = false;
+    recentHost = null;
+    recentBusy = false;
     return;
   }
-  const { host, query: text } = repoSearch;
-  const seq = ++suggestSeq;
-  suggestBusy = true;
+  const host = searchHost;
+  if (recentHost === host) return;
+  recentHost = host;
+  recent = [];
+  const seq = ++recentSeq;
+  recentBusy = true;
+  void lookup(host, '').then((result) => {
+    if (seq !== recentSeq) return;
+    recent = result.repos;
+    recentNote = result.note;
+    recentBusy = false;
+  });
+});
+
+// The search: from three characters, after a pause, and only the newest answer counts.
+$effect(() => {
+  const host = searchHost;
+  const text = searchText;
+  const seq = ++foundSeq;
+  if (kind !== 'repo' || !listOpen || !repoSearchReady(text)) {
+    found = [];
+    foundNote = null;
+    foundBusy = false;
+    return;
+  }
+  foundBusy = true;
   const timer = setTimeout(async () => {
-    try {
-      const params = new URLSearchParams({ q: text });
-      if (host) params.set('host', host);
-      const result = await api.get<RepoSuggestions>(`/api/repos?${params}`);
-      if (seq !== suggestSeq) return;
-      suggestions = result.repos;
-      suggestNote = result.note;
-    } catch (error) {
-      if (seq !== suggestSeq) return;
-      suggestions = [];
-      suggestNote = error instanceof Error ? error.message : String(error);
-    } finally {
-      if (seq === suggestSeq) suggestBusy = false;
-    }
-  }, 250);
+    const result = await lookup(host, text);
+    if (seq !== foundSeq) return;
+    found = result.repos;
+    foundNote = result.note;
+    foundBusy = false;
+  }, REPO_SEARCH_PAUSE_MS);
   return () => clearTimeout(timer);
 });
 
-/** A row of the list is the answer: it fills the field and adds it, so choosing costs one click. */
+/**
+ * A row of the list is the answer. With `multi` it is added in place (one at a time, the row showing it) and the list
+ * stays open; otherwise it fills the field and adds it, so choosing costs one click.
+ */
 function pickRepo(item: RepoSuggestion) {
-  repoInput = `${item.host}/${item.repo}`;
-  listOpen = false;
-  active = -1;
-  void add();
+  if (!multi) {
+    repoInput = `${item.host}/${item.repo}`;
+    listOpen = false;
+    activeKey = null;
+    void add();
+    return;
+  }
+  const key = repoKey(item);
+  if (done(item) || pendingKeys.includes(key)) return;
+  activeKey = key;
+  formError = null;
+  pendingKeys = [...pendingKeys, key];
+  inOrder(async () => { await onAdd({ kind: 'repo', host: item.host, repo: item.repo }); })
+    .then(() => { addedKeys = [...addedKeys, key]; })
+    .catch((error) => { formError = error instanceof Error ? error.message : String(error); })
+    .finally(() => { pendingKeys = pendingKeys.filter((pending) => pending !== key); });
 }
 
 /** `owner/` and `name` apart, so the name (what is searched for) reads first. */
@@ -149,10 +223,13 @@ function repoKeydown(event: KeyboardEvent) {
     if (shownRepos.length === 0) return;
     event.preventDefault();
     listOpen = true;
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    active = (active + step + shownRepos.length) % shownRepos.length;
+    const last = shownRepos.length - 1;
+    const down = event.key === 'ArrowDown';
+    const next = active < 0 ? (down ? 0 : last) : (active + (down ? 1 : -1) + shownRepos.length) % shownRepos.length;
+    activeKey = repoKey(shownRepos[next]!);
+    void tick().then(() => document.getElementById(`${uid}-opt-${next}`)?.scrollIntoView({ block: 'nearest' }));
   } else if (event.key === 'Enter' && listOpen && active >= 0 && shownRepos[active]) {
-    // Enter on a highlighted row adds it.
+    // Enter on a highlighted row adds it (and keeps the row highlighted, with `multi`).
     event.preventDefault();
     pickRepo(shownRepos[active]!);
   } else if (event.key === 'Escape' && listOpen) {
@@ -202,10 +279,12 @@ async function add(pickedFolder?: string) {
   busy = true;
   formError = null;
   try {
-    await onAdd(target(pickedFolder));
+    const picked = target(pickedFolder);
+    await inOrder(async () => { await onAdd(picked); });
     folder = '';
     repoInput = '';
     listOpen = false;
+    if (multi) onCancel?.();
   } catch (error) {
     formError = error instanceof Error ? error.message : String(error);
   } finally {
@@ -240,7 +319,7 @@ async function add(pickedFolder?: string) {
           aria-activedescendant={active >= 0 ? `${uid}-opt-${active}` : undefined}
           onfocus={() => (listOpen = true)}
           onblur={() => (listOpen = false)}
-          oninput={(event) => { repoInput = event.currentTarget.value; listOpen = true; active = -1; }}
+          oninput={(event) => { repoInput = event.currentTarget.value; listOpen = true; activeKey = null; }}
           onkeydown={repoKeydown} />
       {/if}
     </div>
@@ -256,25 +335,34 @@ async function add(pickedFolder?: string) {
       {#if repoOnly}{@render cancel()}{/if}
     </div>
     {#if kind === 'repo' && listOpen}
-      <ul class="hz-repo-list" id={listId} role="listbox" aria-label="Repos you can add">
-        {#each shownRepos as item, index (`${item.host}/${item.repo}`)}
+      <!-- A press anywhere in the list (a scrollbar included) keeps the focus in the field, so the list stays open. -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <ul class="hz-repo-list" id={listId} role="listbox" aria-label="Repos you can add" onmousedown={(event) => event.preventDefault()}>
+        {#each shownRepos as item, index (repoKey(item))}
           {@const parts = splitName(item.repo)}
+          {@const added = done(item)}
+          {@const pending = pendingKeys.includes(repoKey(item))}
           <!-- mousedown, not click: the input must not lose focus (and close the list) before the pick lands. -->
-          <li id={`${uid}-opt-${index}`} role="option" aria-selected={index === active} class="hz-repo-opt" class:on={index === active}
+          <li id={`${uid}-opt-${index}`} role="option" aria-selected={index === active} aria-disabled={added || undefined} class="hz-repo-opt" class:on={index === active} class:added
             title={`${item.host}/${item.repo}${item.private ? ' (private)' : ''}${item.description ? `\n${item.description}` : ''}`}
-            onmousedown={(event) => { event.preventDefault(); pickRepo(item); }} onmouseenter={() => (active = index)}>
+            onmousedown={() => pickRepo(item)} onmouseenter={() => (activeKey = repoKey(item))}>
             <span class="hz-repo-name"><span class="hz-repo-owner">{parts.owner}</span>{parts.name}</span>
             {#if item.private}<span class="hz-repo-tag">private</span>{/if}
             <span class="hz-repo-meta">{manyHosts ? item.host : ''}{manyHosts && item.description ? ' · ' : ''}{item.description ?? ''}</span>
+            {#if added}<span class="hz-repo-state"><Icon name="check" size={11} />Added</span>
+            {:else if pending}<span class="hz-repo-state"><Spinner size={10} />Adding…</span>{/if}
           </li>
         {/each}
-        {#if suggestBusy}
+        {#if lookingUp}
           <li class="hz-repo-note" role="presentation"><Spinner size={10} />Looking up repos…</li>
-        {:else if shownRepos.length === 0}
-          <li class="hz-repo-note" role="presentation">{suggestNote ?? (repoSearch.query ? 'No matching repos. A pasted URL still works.' : 'Nothing to suggest yet. A pasted URL still works.')}</li>
-        {:else if suggestNote}
-          <li class="hz-repo-note" role="presentation">{suggestNote}</li>
+        {:else if shownRepos.length === 0 && noteLines.length === 0}
+          <li class="hz-repo-note" role="presentation">{searchText.trim() && !repoSearchReady(searchText)
+            ? `Keep typing: the search starts at ${REPO_SEARCH_MIN} characters. A pasted URL still works.`
+            : searchText.trim() ? 'No matching repos. A pasted URL still works.' : 'Nothing to suggest yet. A pasted URL still works.'}</li>
         {/if}
+        {#each noteLines as line (line)}
+          <li class="hz-repo-note" role="presentation">{line}</li>
+        {/each}
       </ul>
     {/if}
   </div>

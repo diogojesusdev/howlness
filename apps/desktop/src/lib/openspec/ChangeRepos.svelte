@@ -325,15 +325,16 @@ function openAdd(kind: 'folder' | 'repo'): void {
 }
 
 /** Replaces the change's repos (the engine adds any howlness repo or folder that is not there yet). */
-async function save(next: RepoTarget[], busyKey = 'save'): Promise<void> {
-  if (busy) return;
+async function save(next: RepoTarget[], busyKey = 'save'): Promise<boolean> {
+  if (busy) return false;
   busy = busyKey;
   try {
     const result = await saveChangeRepos(scopeId, change, next);
     if (change === shown) repos = result;
-    adding = false;
+    return true;
   } catch (failure) {
     store.toast('error', failure instanceof Error ? failure.message : String(failure));
+    return false;
   } finally {
     busy = null;
   }
@@ -348,11 +349,8 @@ async function remove(row: TargetRepo): Promise<void> {
 
 /** Adds one target when the picker asks for it (a folder or a repo). */
 async function addTarget(target: RepoTarget): Promise<void> {
-  if (selection().some((item) => targetKey(item) === targetKey(target))) {
-    adding = false;
-    return;
-  }
-  await save([...selection(), target], 'add');
+  if (selection().some((item) => targetKey(item) === targetKey(target))) return;
+  if (!(await save([...selection(), target], 'add'))) throw new Error('Could not add it to this change. Try again.');
 }
 
 function status(target: TargetRepo, branch: string): { text: string; cls: string } | null {
@@ -699,6 +697,8 @@ async function open(target: TargetRepo, where: 'folder' | 'vscode') {
     folderHint="The change works in this folder itself (no worktree), even when it is a git repo."
     onCancel={() => (adding = false)}
     initialKind={addKind}
+    multi
+    isAdded={(item) => selection().some((target) => targetKey(target) === targetKey({ kind: 'repo', host: item.host, repo: item.repo }))}
     onAdd={addTarget} />
 {/snippet}
 

@@ -175,7 +175,6 @@ function addScope(target: RepoTarget): void {
   if (target.kind === 'repo') draft.scope.repos = [...new Set([...(draft.scope.repos ?? []), `${target.host}/${target.repo}`])];
   else draft.scope.folders = [...new Set([...(draft.scope.folders ?? []), target.path])];
   if (draft.scope.mode === 'all') draft.scope.mode = 'include';
-  addingScope = false;
 }
 
 function removeScope(kind: 'repos' | 'folders', value: string): void {
@@ -457,7 +456,8 @@ async function discuss(): Promise<void> {
           {#if !addingScope}<Button size="sm" icon="plus" onclick={() => (addingScope = true)}>Add a repo or folder</Button>{/if}
         </div>
         {#if addingScope}
-          <RepoPicker submitLabel="Add" onAdd={addScope} onCancel={() => (addingScope = false)}
+          <RepoPicker submitLabel="Add" onAdd={addScope} onCancel={() => (addingScope = false)} multi
+            isAdded={(item) => (draft.scope.repos ?? []).some((repo) => repo.toLowerCase() === `${item.host}/${item.repo}`.toLowerCase())}
             repoHint="Matched by the repo's remote: every clone and worktree of it counts." folderHint="Sessions in this folder or below it." />
         {/if}
       {/if}

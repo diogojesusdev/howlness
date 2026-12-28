@@ -3,6 +3,7 @@ import Loading from '../../ui/Loading.svelte';
 /** The pull requests being reviewed, and the ways to bring one in: a link, a Jira key, or a repository. */
 import type { PullRequest, RepoSuggestion, RepoSuggestions, Review, ReviewJiraImport } from '@howlness/protocol';
 import { api } from '../../api';
+import { REPO_SEARCH_PAUSE_MS, repoSearchReady } from '../../repoList';
 import { jiraUrl } from '../../chips';
 import { desk, errorText } from '../../review/desk.svelte';
 import { plainTitle, reviewStatus } from '../../review/model';
@@ -96,6 +97,8 @@ let searching = $state(false);
 $effect(() => {
   if (!browsing) return;
   const query = repoQuery;
+  // Under 3 characters the list stays as it is: a search from 1-2 letters costs a rate-limited call and finds little.
+  if (query.trim() && !repoSearchReady(query)) { searching = false; return; }
   let live = true;
   searching = true;
   const timer = setTimeout(async () => {
@@ -107,7 +110,7 @@ $effect(() => {
     } finally {
       if (live) searching = false;
     }
-  }, 250);
+  }, query.trim() ? REPO_SEARCH_PAUSE_MS : 0);
   return () => { live = false; clearTimeout(timer); };
 });
 

@@ -1392,6 +1392,10 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
 .hz-repo-tag { flex: none; padding: 0 4px; border: 1px solid var(--border-strong); color: var(--muted); font: var(--type-micro)/14px var(--mono, monospace); }
 .hz-repo-meta { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: var(--type-hint); }
 .hz-repo-note { display: flex; align-items: center; gap: 6px; padding: 4px 7px; color: var(--muted); font-size: var(--type-hint); }
+/* A repo already added stays in the list, quiet and not pressable; "Added" ends its line, "Adding…" while it is on its way. */
+.hz-repo-opt.added { cursor: default; }
+.hz-repo-opt.added .hz-repo-name { color: var(--muted); font-weight: 400; }
+.hz-repo-state { flex: none; display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: var(--muted); font-size: var(--type-hint); }
 .hz-offer { display: grid; gap: 4px; }
 .ws-branch-field { display: grid; gap: 4px; margin: 4px 0 8px; }
 .ws-branch-field input { background: var(--surface-panel); color: var(--text); border: 1px solid var(--border-strong); border-radius: 0; padding: 4px 8px; font: inherit; font-family: var(--mono, monospace); font-size: var(--type-control); }

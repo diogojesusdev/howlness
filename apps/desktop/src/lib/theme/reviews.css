@@ -10,7 +10,7 @@
 .rv .rv-title, .rv .rv-label { font-family: var(--sans); text-transform: none; letter-spacing: 0; }
 .rv-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rv-quiet, .rv-note { color: var(--muted); font-size: var(--type-hint); }
-.rv-note { padding: 2px 10px; line-height: 1.45; overflow-wrap: anywhere; }
+.rv-note { padding: 2px 10px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
 .rv-note.err { color: var(--error-bright); }
 .rv-more { display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--type-hint); cursor: pointer; }
 .rv-more:hover { color: var(--text); }

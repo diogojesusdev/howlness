@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GitHubHosts } from '../src/hosts.js';
 import { listHosts, listPullRequests, suggestRepos } from '../src/github.js';
 import { tempDir } from './helpers/tmp.js';
@@ -15,6 +15,8 @@ const out = (value) => process.stdout.write(JSON.stringify(value));
 if (args[0] === '--version') process.stdout.write('gh version 2 (fake)\\n');
 else if (args[0] === 'auth') process.stderr.write('ghe.example\\n  ✓ Logged in to ghe.example account octocat (keyring)\\n  - Active account: true\\n');
 else if (host === 'broken.example') { process.stderr.write('gh: HTTP 401\\n'); process.exit(1); }
+else if (host === 'limited.example' && args.includes('search/repositories')) { process.stderr.write('gh: API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID X (HTTP 403)\\n'); process.exit(1); }
+else if (args[1] === 'rate_limit') out({ resources: { search: { remaining: 0, reset: Math.floor(Date.now() / 1000) + 40 }, core: { remaining: 4000, reset: 0 } } });
 else if (args[1] === '-X' && args.includes('user/repos')) out([{ full_name: 'ACME/acme-commons', description: 'Shared code', private: true }, { full_name: 'me/dotfiles' }, { full_name: 'bad name/x y' }]);
 else if (args.includes('search/repositories')) out({ items: [{ full_name: 'ACME/acme-api' }] });
 else if (args[0] === 'pr' && args[1] === 'list') out([{ number: 3, title: 'Update acme', url: 'https://ghe.example/ACME/acme-api/pull/3', state: 'OPEN', isDraft: false, author: { login: 'octocat', name: 'Mona Lisa' } }]);
@@ -92,5 +94,63 @@ describe('repo suggestions for the Add form', () => {
     const searches = calls().split('\n').filter((line) => line.includes('search/repositories'));
     expect(searches).toHaveLength(1);
     expect(searches[0]!.startsWith('ghe.example ')).toBe(true);
+  });
+
+  const searchesOf = (host: string) => calls().split('\n').filter((line) => line.startsWith(`${host} `) && line.includes('search/repositories'));
+  const withHosts = (...names: string[]) => new GitHubHosts({ get: () => ({ hosts: names }), save: () => ({}) } as never);
+
+  it('keeps the other hosts\' repos when one is rate limited, and says so in one short line', async () => {
+    const hosts = withHosts('limited.example', 'ghe.example');
+    fs.writeFileSync(log, '');
+    const result = await hosts.repos('ACME/acm1');
+    expect(result.repos).toEqual([{ host: 'ghe.example', repo: 'ACME/acme-api' }]);
+    expect(result.note).toMatch(/^limited\.example: rate limited, try again in about (3\d|40) s$/);
+    expect(result.note).not.toMatch(/user ID|HTTP/);
+  });
+
+  it('does not ask a rate limited host again until its allowance is back, yet still asks the others', async () => {
+    const hosts = withHosts('limited.example', 'ghe.example');
+    fs.writeFileSync(log, '');
+    await hosts.repos('ACME/acm3');
+    const second = await hosts.repos('ACME/acm4');
+    expect(searchesOf('limited.example')).toHaveLength(1);
+    expect(searchesOf('ghe.example')).toHaveLength(2);
+    expect(second.note).toMatch(/^limited\.example: rate limited/);
+    // The recent list is another allowance: it is still asked while search is limited.
+    expect((await hosts.repos('')).repos.filter((repo) => repo.host === 'limited.example')).toHaveLength(2);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 45_000);
+      await hosts.repos('ACME/acm5');
+      expect(searchesOf('limited.example')).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks once for identical lookups in flight, and reuses a host\'s answer when the host set changes', async () => {
+    const hosts = withHosts('ghe.example', 'other.example');
+    fs.writeFileSync(log, '');
+    await Promise.all([hosts.repos('ACME/acm6'), hosts.repos('ACME/acm6')]);
+    expect(searchesOf('ghe.example')).toHaveLength(1);
+    expect(searchesOf('other.example')).toHaveLength(1);
+    await hosts.repos('acme/ACM6', 'ghe.example');
+    expect(searchesOf('ghe.example')).toHaveLength(1);
+  });
+
+  it('remembers another failure only for a moment', async () => {
+    const hosts = withHosts('broken.example');
+    fs.writeFileSync(log, '');
+    await hosts.repos('ACME/acm7');
+    await hosts.repos('ACME/acm7');
+    expect(calls().split('\n').filter((line) => line.includes('search/repositories'))).toHaveLength(1);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 6_000);
+      await hosts.repos('ACME/acm7');
+      expect(calls().split('\n').filter((line) => line.includes('search/repositories'))).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

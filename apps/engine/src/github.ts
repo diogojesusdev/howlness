@@ -92,12 +92,47 @@ const toSuggestion = (host: string) => (repo: GhRepo): RepoSuggestion | null =>
     ? { host, repo: repo.full_name, ...(repo.description ? { description: repo.description } : {}), ...(repo.private ? { private: true } : {}) }
     : null;
 
+/** GitHub refused a call because the account used up its allowance for it; `resetAt` (epoch ms) is when it is back. */
+export class RateLimited extends Error {
+  constructor(readonly resource: 'search' | 'core', readonly resetAt: number) {
+    super(`rate limited until ${new Date(resetAt).toISOString()}`);
+  }
+}
+
+const RATE_LIMIT_FALLBACK_MS = 60_000;
+
+/** A gh failure that is a rate limit, with when it ends: read from GitHub's allowance report, else a minute from now. */
+async function asRateLimited(host: string, resource: 'search' | 'core', error: unknown): Promise<RateLimited | null> {
+  if (!/rate limit|\(HTTP 429\)/i.test(error instanceof Error ? error.message : String(error))) return null;
+  const now = Date.now();
+  let resetAt = now + RATE_LIMIT_FALLBACK_MS;
+  try {
+    // The report itself is not counted against any allowance, so it can be asked for while one is used up.
+    const report = await gh(['api', 'rate_limit', ...hostnameArgs(host)], { host, timeoutMs: 10_000 });
+    const entry = (JSON.parse(report.stdout) as { resources?: Record<string, { remaining?: number; reset?: number }> }).resources?.[resource];
+    if (report.code === 0 && entry?.remaining === 0 && entry.reset) resetAt = entry.reset * 1000;
+  } catch { /* the fallback stands */ }
+  return new RateLimited(resource, Math.min(Math.max(resetAt, now + 5_000), now + 10 * 60_000));
+}
+
+/** Which GitHub allowance a repo lookup spends: the search one for typed text, the ordinary one for the recent list. */
+export const repoResource = (query: string): 'search' | 'core' => (query.trim().replace(/\.git$/, '') ? 'search' : 'core');
+
 /**
  * Repos on `host` that the signed-in account can see, for the Add form's select box.
  * No text: the account's most recently pushed repos. Text: GitHub search by name, where
- * `owner/part` narrows the search to that owner. Throws the gh error when the host fails.
+ * `owner/part` narrows the search to that owner. Throws the gh error when the host fails,
+ * and `RateLimited` when GitHub said the allowance for that kind of call is used up.
  */
 export async function suggestRepos({ host, query, limit = 30 }: { host: string; query: string; limit?: number }): Promise<RepoSuggestion[]> {
+  try {
+    return await fetchRepos({ host, query, limit });
+  } catch (error) {
+    throw (await asRateLimited(host, repoResource(query), error)) ?? error;
+  }
+}
+
+async function fetchRepos({ host, query, limit }: { host: string; query: string; limit: number }): Promise<RepoSuggestion[]> {
   const text = query.trim().replace(/\.git$/, '');
   const pick = toSuggestion(host);
   if (!text) {

@@ -1633,8 +1633,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {#if adding}
     <RepoPicker
       submitLabel="Add"
+      multi
+      isAdded={(item) => !!store.app?.scopes.some((scope) => scope.kind === 'repo' && !scope.background && scope.host?.toLowerCase() === item.host.toLowerCase() && scope.repo?.toLowerCase() === item.repo.toLowerCase())}
       onCancel={() => (adding = false)}
-      onAdd={async (target) => { await store.addScope(target); adding = false; }} />
+      onAdd={async (target) => { await store.addScope(target); }} />
   {/if}
   {#if multiRepoDialog}
     <MultiRepoDialog group={multiRepoDialog.group} onClose={() => (multiRepoDialog = null)} />
