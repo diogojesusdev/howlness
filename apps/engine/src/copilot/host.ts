@@ -704,7 +704,9 @@ export function explainCopilotFailure(error: unknown, executable: string | null)
 function readAccount(): { login: string; host: string } | null {
   const home = copilotHome();
   try {
-    const parsed = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')) as {
+    // The CLI writes `//` comment lines above the JSON; a strict parse would fail on them.
+    const text = fs.readFileSync(path.join(home, 'config.json'), 'utf8').replace(/^\uFEFF/, '').replace(/^[ \t]*\/\/.*$/gm, '');
+    const parsed = JSON.parse(text) as {
       lastLoggedInUser?: { host?: unknown; login?: unknown };
     };
     const user = parsed.lastLoggedInUser;

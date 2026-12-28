@@ -26,7 +26,11 @@ describe('the Copilot quota after the engine boots', () => {
 
   beforeAll(async () => {
     copilotHome = tempDir('quota-copilot-');
-    fs.writeFileSync(path.join(copilotHome, 'config.json'), JSON.stringify({ lastLoggedInUser: { host: 'https://quota.example', login: 'me' } }));
+    // The real CLI file starts with `//` comment lines, which a strict JSON parse rejects.
+    fs.writeFileSync(
+      path.join(copilotHome, 'config.json'),
+      `// User settings belong in settings.json.\n// This file is managed automatically.\n${JSON.stringify({ lastLoggedInUser: { host: 'https://quota.example', login: 'me' } }, null, 2)}\n`,
+    );
     dataDir = tempDir('quota-data-');
     fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ backend: 'copilot' }));
     harness = await startEngine(await freePort(), {
