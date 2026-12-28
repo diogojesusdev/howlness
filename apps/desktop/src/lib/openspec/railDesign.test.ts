@@ -93,8 +93,9 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(rail).toContain('{@render rowGlyph(session)}');
     expect(rail).toContain('<span class="hz-sess-subject">{rowSubject(shortSubjectOf(scopeId, session) ?? \'\')}</span>');
     const line = rail.slice(rail.indexOf('{@render stageTag(scopeId, session, archived)}'));
-    expect(line.indexOf('{@render stageSubject(scopeId, session)}')).toBeLessThan(line.indexOf('class="hz-sess-state"'));
-    expect(line.indexOf('class="hz-sess-state"')).toBeLessThan(line.indexOf('{@render stageAge(session)}'));
+    expect(line.indexOf('{@render stageSubject(scopeId, session)}')).toBeLessThan(line.indexOf('{@render rowTrail('));
+    const trail = rail.slice(rail.indexOf('{#snippet rowTrail('));
+    expect(trail.indexOf('class="hz-sess-state"')).toBeLessThan(trail.indexOf('{@render stageAge(session)}'));
   });
 
   it('threads sessions to their Master, only when there is one to reach', () => {
