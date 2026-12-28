@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineItem } from '@howlness/protocol';
-import { inInternalTurn, withoutInternalTurns } from './internalTurns';
+import { inInternalTurn, internalTurnActivity, withoutInternalTurns } from './internalTurns';
 
 const at = '2026-12-13T10:00:00.000Z';
 const user = (id: string, from?: 'internal' | 'app'): TimelineItem => ({ kind: 'user', id, at, text: id, from });
@@ -80,5 +80,17 @@ describe('internal turns', () => {
     expect(inInternalTurn([user('u'), reply('a'), user('nudge', 'internal'), tool('t')])).toBe(true);
     expect(inInternalTurn([user('nudge', 'internal'), reply('a'), user('u')])).toBe(false);
     expect(inInternalTurn([])).toBe(false);
+  });
+
+  it('names what a running internal turn is doing, and when it started', () => {
+    const started = '2026-12-13T10:05:00.000Z';
+    const plan: TimelineItem = { kind: 'user', id: 'plan', at: started, text: '', from: 'internal' };
+    expect(internalTurnActivity([user('u'), reply('a'), plan, tool('t')])).toEqual({ label: 'Checking the plan', since: started });
+    expect(internalTurnActivity([user('u'), user('nudge', 'internal')])).toMatchObject({ label: 'Finishing up' });
+  });
+
+  it('names nothing when the running turn is the user\'s', () => {
+    expect(internalTurnActivity([user('nudge', 'internal'), reply('a'), user('u')])).toBeNull();
+    expect(internalTurnActivity([])).toBeNull();
   });
 });

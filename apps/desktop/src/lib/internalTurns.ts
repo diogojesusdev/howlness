@@ -48,6 +48,22 @@ export function withoutInternalTurns(items: TimelineItem[]): TimelineItem[] {
   return out;
 }
 
+/**
+ * What a running internal turn is doing, in plain words for the live strip, and when it started. The thread hides
+ * these turns on purpose, but the session still reads as working while one runs, so the strip says why.
+ * The engine appends the end-of-turn plan check with an empty text (its prompt is never shown); any other internal
+ * message carries its own text (a tool call the model wrote out as text), which has no plainer name than "finishing up".
+ */
+export function internalTurnActivity(items: TimelineItem[]): { label: string; since: string } | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]!;
+    if (item.kind !== 'user') continue;
+    if (!isInternalMessage(item)) return null;
+    return { label: item.text.trim() ? 'Finishing up' : 'Checking the plan', since: item.at };
+  }
+  return null;
+}
+
 /** Whether the turn running now was started by an internal message: its live reply and steps stay hidden too. */
 export function inInternalTurn(items: TimelineItem[]): boolean {
   for (let index = items.length - 1; index >= 0; index -= 1) {
