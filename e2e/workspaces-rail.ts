@@ -506,14 +506,29 @@ export async function narrowWorkspacesRail(page: Page): Promise<void> {
 
 export async function checkWorkspacesRailHead(page: Page): Promise<void> {
   const rail = page.locator('.hz-rail');
-  // One quiet icon button per way to add something (ff3b5927): adding a workspace, and the Copilot app's import when
-  // that app is installed. No menu to open first, so both have to fit beside the title at the rail's minimum width.
+  // One quiet icon button for adding (it opens a small menu: a workspace, or a multi-repo one), and the Copilot app's
+  // import when that app is installed. Both have to fit beside the title at the rail's minimum width.
   const menu = rail.getByRole('button', { name: 'Add workspace' });
   const copilotImport = rail.getByRole('button', { name: 'Import Workspaces From Copilot' });
   const collapse = rail.getByRole('button', { name: 'Collapse the repos and folders panel' });
   await expect(menu).toBeVisible();
   await expect(copilotImport).toBeVisible();
   await menu.click();
+  const workspaceOption = page.getByRole('menuitem', { name: /^Workspace\b/ });
+  const multiRepoOption = page.getByRole('menuitem', { name: /^Multi-repo workspace\b/ });
+  await expect(workspaceOption).toBeVisible();
+  await expect(multiRepoOption).toBeVisible();
+  // The menu is lifted out of the rail, so the narrow rail does not clip it.
+  const optionBox = (await multiRepoOption.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(optionBox.x).toBeGreaterThanOrEqual(0);
+  expect(optionBox.x + optionBox.width).toBeLessThanOrEqual(viewport.width);
+  await page.keyboard.press('Escape');
+  await expect(workspaceOption).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await workspaceOption.click();
+  await expect(workspaceOption).toHaveCount(0);
   await expect(page.getByRole('form', { name: 'Pick a repo or folder' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel: close without adding' }).click();
   await expect(collapse).toBeVisible();

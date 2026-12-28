@@ -6,6 +6,7 @@ import EmptyState from '../ui/EmptyState.svelte';
 import Input from '../ui/Input.svelte';
 import MenuItem from '../ui/MenuItem.svelte';
 import Menu from '../ui/Menu.svelte';
+import MenuButton from '../ui/MenuButton.svelte';
 import Button from '../ui/Button.svelte';
 import Dialog from '../ui/Dialog.svelte';
 import Field from '../ui/Field.svelte';
@@ -1611,8 +1612,16 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       <span class="hz-head-actions">
         <IconButton quiet icon="message-square-plus" label="New session, with no repo or folder (runs in the app's own folder, shown under No workspace)" busy={newBusy}
           class="hz-head-btn" onclick={() => void newTopLevel()} />
-        <IconButton quiet icon="folder-plus" label="Add workspace" class="hz-head-btn" onclick={() => (adding = true)} />
-        <IconButton quiet icon="layers" label="New multi-repo workspace: several repos whose sessions know about each other" class="hz-head-btn" onclick={() => (multiRepoDialog = { group: null })} />
+        <MenuButton icon="folder-plus" label="Add workspace" class="hz-head-btn">
+          <MenuItem onclick={() => (adding = true)}>
+            <Icon name="folder-plus" size={14} />
+            <span class="hz-add-text"><span class="hz-add-title">Workspace</span><span class="hz-add-hint">One repo or folder, with its own sessions.</span></span>
+          </MenuItem>
+          <MenuItem onclick={() => (multiRepoDialog = { group: null })}>
+            <Icon name="layers" size={14} />
+            <span class="hz-add-text"><span class="hz-add-title">Multi-repo workspace</span><span class="hz-add-hint">Several repos whose sessions know about each other.</span></span>
+          </MenuItem>
+        </MenuButton>
         {#if importer?.isInstalled()}
           <IconButton quiet icon="copilot" label="Import workspaces from Copilot" class="hz-head-btn" onclick={() => void importer?.show()} />
         {/if}
@@ -2166,6 +2175,10 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   /* The way into "No workspace" before that section exists: the section's own dashed rule over one quiet row in the
      box its header takes, so it reads as that section's entry rather than as another workspace. */
   .hz-none-add { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--border-strong); }
+  /* One option of the "Add workspace" menu: its name, and one line of what it is. The hint wraps inside a fixed width so
+     the menu stays as narrow as the rail it opens from. */
+  .hz-add-text { display: flex; flex-direction: column; gap: 1px; width: 214px; max-width: 100%; min-width: 0; padding: 2px 0; }
+  .hz-add-hint { color: var(--muted); font-size: var(--type-micro); line-height: 1.3; }
   .hz-none-add-btn { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 5px 7px; border: 0; background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
   .hz-none-add-btn:hover:not(:disabled), .hz-none-add-btn:focus-visible { color: var(--text); }
   .hz-none-add-btn:disabled { opacity: .6; cursor: default; }
