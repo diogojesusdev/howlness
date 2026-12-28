@@ -48,13 +48,48 @@ export const VERSION = own.version;
  */
 export const DEV_BUILD = !own.packaged;
 
+/** What the desktop shell names its user-data folder (Electron's `userData`); its engine gets it as HOWLNESS_DATA_DIR. */
+const SHELL_APP_ID = 'com.howlness.app';
+
+function appDataBase(): string {
+  if (process.platform === 'win32') return process.env.APPDATA ?? os.homedir();
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support');
+  return process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config');
+}
+
+/** The data folders of a real install: the engine's own default, and the one the desktop shell hands it. */
+export const realDataDirs = (): string[] => [path.join(appDataBase(), APP_NAME), path.join(appDataBase(), SHELL_APP_ID)];
+
+/** True under a test runner. Vitest sets VITEST in its workers, and the engines they spawn inherit it. */
+export const underTestRunner = (): boolean => Boolean(process.env.VITEST);
+
+const sameFolder = (a: string, b: string): boolean => {
+  const [x, y] = [path.resolve(a), path.resolve(b)];
+  return process.platform === 'linux' ? x === y : x.toLowerCase() === y.toLowerCase();
+};
+
+/**
+ * Under a test runner, refuses the user's real folders: a test that reaches `~/.howlness` or the app's data folder
+ * writes fixtures into what the user owns (it once replaced their Kubernetes MCP entry), so it fails loudly instead.
+ * `chosen` is the folder the environment named, or null when it named none and the default would apply. Only the folder
+ * itself is refused, not what lies below it: a worktree of the app itself sits under `%APPDATA%/com.howlness.app`,
+ * and its tests build their scratch folders there.
+ */
+export function refuseRealFolderInTests(what: string, variable: string, chosen: string | null, reals: string[]): void {
+  if (!underTestRunner()) return;
+  if (chosen === null) {
+    throw new Error(`${what} would be ${reals[0]}, the real folder, because ${variable} is not set under a test runner. Point ${variable} at a temporary folder.`);
+  }
+  const real = reals.find((folder) => sameFolder(chosen, folder));
+  if (real) throw new Error(`${what} is ${real}, the real folder, because ${variable} names it. A test must use a temporary folder.`);
+}
+
 /** Root for everything the app writes (sessions, clones, ledger). */
 export function dataDir(): string {
   const fromEnv = process.env.HOWLNESS_DATA_DIR?.trim();
-  if (fromEnv) return path.resolve(fromEnv);
-  if (process.platform === 'win32') return path.join(process.env.APPDATA ?? os.homedir(), APP_NAME);
-  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', APP_NAME);
-  return path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config'), APP_NAME);
+  const reals = realDataDirs();
+  refuseRealFolderInTests('The data folder', 'HOWLNESS_DATA_DIR', fromEnv ? path.resolve(fromEnv) : null, reals);
+  return fromEnv ? path.resolve(fromEnv) : reals[0];
 }
 
 export const paths = {
