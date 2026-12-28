@@ -178,6 +178,7 @@ import {
   permissionPreview,
   toolArgs,
   windowOf,
+  type CopilotElicitationRequest,
   type CopilotEvent,
   type CopilotPermissionRequest,
   type CopilotUsage,
