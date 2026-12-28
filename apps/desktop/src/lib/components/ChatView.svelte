@@ -55,7 +55,7 @@ import LaunchedSessions from './LaunchedSessions.svelte';
 import SubagentSessions from './SubagentSessions.svelte';
 import { liveSubagents, subagentRows } from '../subagentGroup';
 import Markdown from './Markdown.svelte';
-import { inInternalTurn, withoutInternalTurns } from '../internalTurns';
+import { inInternalTurn, internalTurnActivity, withoutInternalTurns } from '../internalTurns';
 import { groupNotifications, inNotificationTurn, isNotification, isQuietReply } from '../notifications';
 import MessageDetails from './MessageDetails.svelte';
 import MessageFrom from './MessageFrom.svelte';
@@ -376,13 +376,17 @@ const drawnTools = $derived.by(() => {
  */
 /** A turn held by a wait on another session (wait_for_session): the strip says what it waits for, not "Using wait_for_session". */
 const heldLine = $derived(session ? blockingWaitText(session, false) : '');
+/** A hidden turn running (howlness's own plan check): the thread shows none of it, so the strip says why the session still works. */
+const hiddenActivity = $derived(running && hiddenTurn ? internalTurnActivity(store.timeline) : null);
 const strip = $derived.by(() => {
   if (running && notificationTurn) return { steps: [], earlier: 0, label: 'Processing notification' };
+  if (hiddenActivity) return { steps: [], earlier: 0, label: heldLine || hiddenActivity.label };
   if (!live) return null;
   const { steps, earlier } = liveSteps(store.timeline, rendered.thinking, { drawnTools });
   return { steps, earlier, label: heldLine || live.label };
 });
-const liveMs = $derived(live?.since ? Math.max(0, now - Date.parse(live.since)) : null);
+const liveSince = $derived(live?.since ?? hiddenActivity?.since);
+const liveMs = $derived(liveSince ? Math.max(0, now - Date.parse(liveSince)) : null);
 
 /** The frame that will pin the thread, if one is pending: several updates in one frame share it. */
 let pinFrame = 0;
