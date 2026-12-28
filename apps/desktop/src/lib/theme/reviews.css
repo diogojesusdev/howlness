@@ -43,9 +43,15 @@
 .rv-add > .rv-more { justify-self: start; }
 .rv-add-field { display: flex; gap: 6px; }
 .rv-add-field > input { flex: 1; min-width: 0; }
-.rv-jira { width: 100%; border: 0; background: none; text-align: left; }
-button.rv-jira { cursor: pointer; }
-button.rv-jira:hover { color: var(--text); }
+/* A Jira issue and its pull requests are one group: the issue is a toned band with its count, the pull requests hang from
+   it on a hairline rail, and a gap sets one group apart from the next. */
+.rv .rv-group-head { font-family: var(--sans); text-transform: none; letter-spacing: 0; }
+.rv-group + .rv-group { margin-top: 10px; }
+.rv-group-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 0 10px; border: 0; background: var(--surface-field); color: var(--text); font-size: var(--type-control); font-weight: 600; text-align: left; }
+button.rv-group-head { cursor: pointer; }
+button.rv-group-head:hover { background: var(--surface-hover); color: var(--text-bright); }
+.rv-group-count { flex: none; color: var(--faint); font-size: var(--type-hint); font-weight: 400; }
+.rv-group-rows { margin-left: 15px; border-left: 1px solid var(--hairline); }
 /* A listed pull request and its files read as one card: one edge down both, the files indented under the title. */
 .rv-pull.listed { margin-bottom: 4px; border-left: 2px solid var(--border-strong); background: var(--surface-sunken); }
 .rv-pull.listed.on { border-left-color: var(--primary); }

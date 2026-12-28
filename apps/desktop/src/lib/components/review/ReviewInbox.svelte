@@ -36,6 +36,8 @@ const showAdd = $derived(adding || store.reviews.length === 0);
 const isLink = $derived(/\/pull\/\d+/.test(text));
 const isJira = $derived(!isLink && /[A-Za-z][A-Za-z0-9]+-\d+/.test(text));
 
+const countLabel = (count: number) => `${count} ${count === 1 ? 'PR' : 'PRs'}`;
+
 function toggleAdd(): void {
   desk.adding = !desk.adding;
   note = [];
@@ -190,12 +192,19 @@ function menuFor(event: MouseEvent, id: string): void {
     {#if store.reviews.length}<h3 class="rv-label">In review</h3>{/if}
   {/if}
   {#each groups.groups as group (group.key)}
-    <div role="group" aria-label={`${group.key} pull requests`}>
+    <div class="rv-group" role="group" aria-label={`${group.key} pull requests`}>
       {#if jiraUrl(group.key, { jiraBase })}
-        <button type="button" class="rv-label rv-jira" aria-label={`Open Jira issue ${group.key}`} data-tip={`Open ${group.key} on Jira in your browser`} onclick={() => { const url = jiraUrl(group.key, { jiraBase }); if (url) void openExternal(url); }}><Icon name="jira" size={11} />{group.key}</button>
-      {:else}<h3 class="rv-label rv-jira"><Icon name="jira" size={11} />{group.key}</h3>{/if}
-      {#each group.reviews as review (review.id)}{@render row(review)}{/each}
+        <button type="button" class="rv-group-head" aria-label={`Open Jira issue ${group.key}`} data-tip={`Open ${group.key} on Jira in your browser`} onclick={() => { const url = jiraUrl(group.key, { jiraBase }); if (url) void openExternal(url); }}><Icon name="jira" size={12} /><span class="rv-cut">{group.key}</span><span class="grow"></span><span class="rv-group-count">{countLabel(group.reviews.length)}</span></button>
+      {:else}<h3 class="rv-group-head"><Icon name="jira" size={12} /><span class="rv-cut">{group.key}</span><span class="grow"></span><span class="rv-group-count">{countLabel(group.reviews.length)}</span></h3>{/if}
+      <div class="rv-group-rows">{#each group.reviews as review (review.id)}{@render row(review)}{/each}</div>
     </div>
   {/each}
-  {#each groups.ungrouped as review (review.id)}{@render row(review)}{/each}
+  {#if groups.groups.length && groups.ungrouped.length}
+    <div class="rv-group" role="group" aria-label="Pull requests with no Jira issue">
+      <h3 class="rv-group-head"><span class="rv-cut">No Jira issue</span><span class="grow"></span><span class="rv-group-count">{countLabel(groups.ungrouped.length)}</span></h3>
+      <div class="rv-group-rows">{#each groups.ungrouped as review (review.id)}{@render row(review)}{/each}</div>
+    </div>
+  {:else}
+    {#each groups.ungrouped as review (review.id)}{@render row(review)}{/each}
+  {/if}
 </div>
