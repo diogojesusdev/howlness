@@ -19,8 +19,8 @@ export type TimelineEntry =
 /** Which step groups the reader folded, by group id. Only their clicks write here. */
 export type FoldOverrides = Readonly<Record<string, boolean>>;
 
-/** Working steps: calls, notes and reasoning, and the hooks and approvals that need nothing from the reader any more. */
-const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind === 'tool' || item.kind === 'assistant'
+/** Working steps: calls, notes, reasoning and sub-agents, and the hooks and approvals that need nothing from the reader any more. */
+const isProcess = (item: TimelineItem) => item.kind === 'thinking' || item.kind === 'tool' || item.kind === 'assistant' || item.kind === 'subagent'
   || (item.kind === 'hook' && isQuietHook(item))
   || (item.kind === 'approval' && !!item.approval.decision && item.approval.decision !== 'deny');
 
@@ -187,7 +187,7 @@ export function runMs(run: readonly TimelineItem[], next: TimelineItem | undefin
 /**
  * Groups each turn into process groups and a final answer. A turn runs from one user prompt to the next; `splitTurn`
  * says where its work ends. Work forms a group per uninterrupted run, so nothing is reordered, and anything that needs
- * the reader (a question, an approval) or says what happened (sub-agents, errors, next steps) stays a plain row.
+ * the reader (a question, an approval) or says what happened (errors, next steps) stays a plain row.
  * `running` is true while the newest turn is still going; that turn's groups are `live`. Whether a group shows its
  * steps is the reader's fold state alone (see `isGroupFolded`). With `quietBookkeeping`, a run that holds nothing but
  * finished bookkeeping calls (the next-step check every reply ends with, a goal or a todo tick) draws no "Worked for…

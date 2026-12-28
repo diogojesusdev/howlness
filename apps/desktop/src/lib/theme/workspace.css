@@ -1434,7 +1434,7 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
   .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 }
 
-/* ---- Sub-agents (Copilot's task tool): a card per sub-agent in the chat, a live strip, and ⑂ counts on cards and title bars ---- */
+/* ---- Sub-agents (Copilot's task tool): their lines in the chat are in SubagentLane.svelte; here the ⑂ counts on cards and title bars ---- */
 .ws-sa-icon { color: var(--subagent); font-weight: 700; }
 .ws-sa-badge { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--subagent) 55%, transparent); background: color-mix(in srgb, var(--subagent) 12%, transparent); color: var(--subagent-text); font-size: var(--type-hint); font-weight: 700; white-space: nowrap; animation: ws-sa-pulse 1.6s ease-in-out infinite; }
 /* The sub-agent mark on a rail row: the same badge, one line tall; amber and still while one waits for the user. */
@@ -1451,41 +1451,8 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
 .ws-skills-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ws-skills-name { color: #d6b8ee; font-weight: 600; }
 @keyframes ws-sa-pulse { 0%, 100% { background: color-mix(in srgb, var(--subagent) 8%, transparent); } 50% { background: color-mix(in srgb, var(--subagent) 28%, transparent); } }
-/* A sub-agent in its launcher's thread: one compact card — a head row (glyph, name, state tag, time, Open), the task on
-   two muted lines, and the report as a quote. It keeps the height it had while it ran: the state tag and the time keep
-   their width, so the thread below it does not move when the sub-agent ends. */
-.ws-sa-card { display: grid; gap: 3px; justify-self: start; min-width: 0; max-width: 100%; padding: 5px 8px 6px; border: 1px solid color-mix(in srgb, var(--subagent) 35%, transparent); border-left: 3px solid var(--subagent); background: color-mix(in srgb, var(--subagent) 4%, transparent); font-size: var(--type-hint); }
-.ws-sa-card.running { border-left-color: var(--subagent); }
-.ws-sa-card.done { border-left-color: var(--ok); }
-.ws-sa-card.failed { border-left-color: var(--error); }
-.ws-sa-card.partial { border-left-color: var(--warn); }
-.ws-sa-card.ended { border-left-color: var(--faint); }
-.ws-sa-card.interrupted { border-left-color: var(--warn); }
-/* A jump from the header landed on this card: a ring for a moment, so the eye finds it in a long thread. */
-.ws-sa-card.flash { box-shadow: 0 0 0 1px var(--primary); }
-.ws-sa-card.stopped { border-left-color: var(--faint); opacity: .85; }
-.ws-sa-card > summary { cursor: pointer; list-style: none; display: grid; gap: 2px; padding: 5px 8px; }
-.ws-sa-card > summary::-webkit-details-marker { display: none; }
-.ws-sa-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.ws-sa-name { color: var(--text); font-size: var(--type-hint); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
-/* The state and the time keep one width each however long they read, so the head never reflows as it changes. */
-.ws-sa-head .ws-sa-state { flex: none; min-width: 62px; justify-content: center; padding: 0 6px; font-size: var(--type-micro); }
-.ws-sa-elapsed { flex: none; min-width: 7ch; text-align: right; color: var(--faint); font: var(--type-micro) var(--mono); font-variant-numeric: tabular-nums; }
-.ws-sa-elapsed.live { color: var(--muted); }
-.ws-sa-type { padding: 0 6px; border: 1px solid var(--border-strong); color: var(--muted); font-size: var(--type-hint); white-space: nowrap; }
-.ws-sa-type.bg { border-style: dashed; }
-.ws-sa-desc { color: var(--muted); }
 .ws-retry-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ws-retry-banner > span:first-child { flex: 1 1 auto; }
-.ws-sa-peek { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ws-sa-peek.running { color: var(--subagent-text); }
-.ws-sa-peek.failed { color: var(--error); }
-/* The task on two muted lines (the whole of it is the tooltip), and the report quoted under it. */
-.ws-sa-task { display: -webkit-box; -webkit-box-orient: vertical; line-clamp: 2; -webkit-line-clamp: 2; overflow: hidden; color: var(--muted); font-size: var(--type-hint); line-height: 1.4; overflow-wrap: anywhere; }
-.ws-sa-reply { display: -webkit-box; -webkit-box-orient: vertical; line-clamp: 4; -webkit-line-clamp: 4; overflow: hidden; margin: 1px 0 0; padding-left: 8px; border-left: 2px solid var(--border-strong); color: var(--muted); font-size: var(--type-hint); line-height: 1.45; overflow-wrap: anywhere; }
-.ws-sa-body { display: grid; gap: 8px; padding: 6px 10px 10px; border-top: 1px dashed color-mix(in srgb, var(--subagent) 35%, transparent); max-height: 420px; overflow: auto; overflow-wrap: anywhere; }
-.ws-sa-task .ws-bubble { max-width: 92%; }
-.ws-sa-body { font-size: var(--type-control); }
 
 /* Run / Stop of a folder (Workspace header) */
 .hz-run { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }

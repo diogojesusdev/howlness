@@ -162,6 +162,7 @@ export const PROGRESS_NOTES = [
   'While you work, the user follows along in a log built from the short notes you write between tool calls:',
   '- Before each new phase of work write one or two short plain sentences, in the user\'s language: what you just found, if anything, then what you do next. Example: "Every click sends a new request, and the server charges each one. Now I\'ll reproduce that in a test." One note per phase, not per tool call; say it in the same message as the next tool call.',
   '- When you choose between real alternatives yourself, add a line of its own right then: "Decision: <what you chose> over <the alternative>. <Why, in one or two plain sentences.>" Keep the word "Decision:" in English. Only for a choice the user could have made differently, never for routine steps, and not one the user made.',
+  '- When you hand work to a sub-agent, its short name or description is what the user follows it by: write the question it answers or the part it does, in a few plain words ("Can a refund go out twice?"), not a code name.',
 ].join('\n');
 
 /**

@@ -736,7 +736,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
       ],
       parameters: schema({
         task: { type: 'string', description: 'Full instructions for the sub-agent: goal, context, files, constraints, definition of done; include the user\'s relevant request(s) verbatim and attributed, and name files/quotes/attachments it cannot see.' },
-        name: { type: 'string', description: 'Short name shown on the sub-agent card.' },
+        name: { type: 'string', description: 'The question it answers or the part it does, in a few plain words: the user follows it under this name (e.g. "Can a refund go out twice?").' },
         preset: { type: 'string', description: `Persona id for the sub-agent (default: explorer)${agentList ? `. Available: ${agentList}` : ''}.` },
         read_only: { type: 'boolean', description: 'Give the sub-agent read-only tools.' },
         model: { type: 'string', description: 'Model reference for the sub-agent, as list_sessions prints it (default: this session\'s model).' },

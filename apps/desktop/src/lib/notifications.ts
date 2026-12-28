@@ -13,6 +13,10 @@ export const isNotification = (item: TimelineItem): item is UserItem =>
 
 export interface NotificationGroup {
   count: number;
+  /** The agent had nothing to tell the user about any of them. */
+  quiet: boolean;
+  /** Its turn still runs, so what came of it is not known yet. */
+  running: boolean;
   senders: MessageSender[];
   /** Each notification of the group, with what the agent did about it that the thread does not show on its own. */
   turns: Array<{ notice: UserItem; work: TimelineItem[] }>;
@@ -61,11 +65,12 @@ export function groupNotifications(items: TimelineItem[], running = false): { it
     const group = open && !loud ? groups.get(open.head.id) : undefined;
     if (open && group && open.quiet && !loud) {
       group.count += 1;
+      group.running = last;
       group.turns.push({ notice: first, work });
       if (!group.senders.some((known) => known.sessionId === sender.sessionId && known.commandId === sender.commandId)) group.senders.push(sender);
       continue;
     }
-    groups.set(first.id, { count: 1, senders: [sender], turns: [{ notice: first, work }] });
+    groups.set(first.id, { count: 1, quiet: !loud, running: last, senders: [sender], turns: [{ notice: first, work }] });
     open = { head: first, quiet: !loud };
     out.push(first, ...shown);
   }

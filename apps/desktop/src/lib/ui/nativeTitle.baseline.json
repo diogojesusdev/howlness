@@ -41,7 +41,6 @@
   "components/SettingsPage.svelte": 1,
   "components/StageDraftMarker.svelte": 1,
   "components/StateMark.svelte": 3,
-  "components/SubagentCard.svelte": 4,
   "components/TerminalPanel.svelte": 5,
   "components/ToolCard.svelte": 7,
   "components/UncommittedChanges.svelte": 2,

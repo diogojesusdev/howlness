@@ -37,7 +37,7 @@ import { blockingWaitText, leadBackOf, leadClearNote, leadRole, leadTitle, paren
 import { hookReturnTarget, isHookSession } from '../railSessions';
 import { visibleBack } from '../sessionBack';
 import { dropPosition, movedInQueue, type QueueDrop } from '../queueOrder';
-import { buildRelated, LIVE_TURN, linksUnderReply } from '../related';
+import { buildRelated, LIVE_TURN, linksUnderReply, type RelatedRef } from '../related';
 import { buildTurnRefs } from '../turnRefs';
 import { liveActivity, thoughtLine } from '../liveActivity';
 import ApprovalCard from './ApprovalCard.svelte';
@@ -55,9 +55,12 @@ import SubagentSessions from './SubagentSessions.svelte';
 import { liveSubagents, subagentRows } from '../subagentGroup';
 import Markdown from './Markdown.svelte';
 import { inInternalTurn, internalTurnActivity, withoutInternalTurns } from '../internalTurns';
-import { groupNotifications, inNotificationTurn, isNotification, isQuietReply } from '../notifications';
+import { groupNotifications, inNotificationTurn, isNotification, isQuietReply, type NotificationGroup } from '../notifications';
 import MessageDetails from './MessageDetails.svelte';
+import { isLane } from '../agentLanes';
 import MessageFrom from './MessageFrom.svelte';
+import SessionTalk from './SessionTalk.svelte';
+import { talkAnswers, talkOut } from '../sessionTalk';
 import ModelSwitchDialog from './ModelSwitchDialog.svelte';
 import RewindDialog from './RewindDialog.svelte';
 import Pickers from './Pickers.svelte';
@@ -69,7 +72,6 @@ import Spinner from './Spinner.svelte';
 import EngineLoading from './EngineLoading.svelte';
 import UsageChip from './UsageChip.svelte';
 import { showsResume } from '../interruptedTurn';
-import SubagentCard from './SubagentCard.svelte';
 import ApproachRunCard from './ApproachRunCard.svelte';
 import HookRow from './HookRow.svelte';
 import Thinking from './Thinking.svelte';
@@ -236,7 +238,14 @@ const cancelledFor = (promptId: string) => folded.byPrompt.get(promptId);
 
 // The work between a prompt and its answer, as titled chapters. A chapter opens and folds only by its own head.
 const entries = $derived(toChapters(groupTimeline(visibleTimeline, visibleTurnRunning, true), toolRoot));
+/** What other sessions answered to the messages this one sent. */
+const answers = $derived(talkAnswers(store.timeline));
 const relatedAfter = $derived(session ? buildRelated(store.timeline, session, store.app?.sessions ?? []) : new Map());
+/** While the turn runs, only the related sessions its own messages do not show already. */
+const relatedLive = $derived.by(() => {
+  const shown = new Set(entries.flatMap((entry) => (entry.kind === 'talk' ? [talkOut(entry.item).to] : [])));
+  return ((relatedAfter.get(LIVE_TURN) ?? []) as RelatedRef[]).filter((ref) => !shown.has(ref.id));
+});
 const refsAfter = $derived(session ? buildTurnRefs(store.timeline, visibleTurnRunning) : new Map());
 const liveRefs = $derived(refsAfter.get(LIVE_TURN) ?? []);
 /** Where the last turn's hoisted Next steps begin: the live References card stays above them. */
@@ -1310,6 +1319,10 @@ async function revealHit(index: number) {
   if (!hit) return;
   const chapter = entries.find((entry): entry is Chapter => entry.kind === 'chapter' && entry.items.some((item) => item.id === hit.itemId));
   if (chapter) runFolds.set(chapter.id, true);
+  const item = store.timeline.find((entry) => entry.id === hit.itemId);
+  if (item && isLane(item)) runFolds.set(`lane:${item.id}`, true);
+  const talk = entries.find((entry) => entry.kind === 'talk' && entry.ids.includes(hit.itemId));
+  if (talk) runFolds.set(`talk:${talk.kind === 'talk' ? talk.id : ''}`, true);
   openedMsgs = { ...openedMsgs, [hit.itemId]: true };
   await tick();
   const found = scroller ? scanRanges(scroller, findQuery).get(hit.itemId) : undefined;
@@ -1762,9 +1775,49 @@ const kindLabel = $derived(session && !lead && !stage
         {#if clearedAt}
           <div class="ws-faint small" style="text-align:center">Earlier messages are hidden. <Button size="sm" onclick={showCleared}>Show them</Button></div>
         {/if}
+        {#snippet noticeTurns(group: NotificationGroup)}
+          {#each group.turns as turn, index (turn.notice.id)}
+            {@const thoughts = turn.work.filter((step) => (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim() && !isQuietReply(step.text))}
+            {@const tools = turn.work.filter((step) => step.kind === 'tool')}
+            <div class="hl-notice" class:hl-notice-more={index > 0}>
+              <div class="hl-user-text hl-notice-text"><Markdown text={turn.notice.text} history agentLinks /></div>
+              {#if turn.work.length}
+                <details class="hl-notice-work" ontoggle={() => (layoutTick += 1)}>
+                  <summary>How the agent handled it{tools.length ? ` · ${tools.length} tool call${tools.length === 1 ? '' : 's'}` : ''}{thoughts.length ? '' : ' · no reasoning recorded'}</summary>
+                  {#each turn.work as step (step.id)}
+                    {#if (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim()}
+                      {#if isQuietReply(step.text)}
+                        <div class="ws-faint small hl-notice-quiet">Replied: nothing to tell you.</div>
+                      {:else}
+                        <div class="hl-notice-step" class:hl-notice-thought={step.kind === 'thinking'}>
+                          <span class="hl-notice-label">{step.kind === 'thinking' ? 'Reasoning' : 'Note'}</span>
+                          <Markdown text={step.kind === 'assistant' ? stripLeakedToolCalls(step.text) : step.text} history agentLinks />
+                        </div>
+                      {/if}
+                    {:else if step.kind === 'tool'}
+                      <ToolCard item={step} root={toolRoot} />
+                    {/if}
+                  {/each}
+                </details>
+              {/if}
+            </div>
+          {/each}
+        {/snippet}
         {#snippet timelineItem(item: TimelineItem)}
           <div class="hl-find-item" data-find-id={item.id}>
-          {#if item.kind === 'user'}
+          {#if item.kind === 'user' && item.from && item.sender && !cancelledFor(item.id)}
+            {@const group = notified.groups.get(item.id)}
+            <SessionTalk heard={item} {group} open={!!openedMsgs[item.id]} onToggle={() => toggleMsg(item.id)} row={timelineItem}>
+              {#snippet more()}
+                {#if group}{@render noticeTurns(group)}
+                {:else}
+                  <PromptText markdown history text={item.text} attachments={item.attachments ?? []} />
+                  {#if item.attachments?.length}<AttachmentChips files={item.attachments} />{/if}
+                {/if}
+                <div><Button size="sm" action="quote" onclick={() => quoteInPrompt(item.text, 'agent', item.id)}>Quote in prompt</Button></div>
+              {/snippet}
+            </SessionTalk>
+          {:else if item.kind === 'user'}
             {@const cancelledId = cancelledFor(item.id)}
             <div class="ws-msg-user hl-has-actions" class:hl-msg-other={!!item.from} data-prompt-id={item.from ? undefined : item.id}>
               <div class="ws-bubble {item.from && !openedMsgs[item.id] ? 'ws-bubble-folded' : ''} {cancelledId ? 'ws-bubble-cancelled' : ''} {item.from === 'workspace-master' ? 'ws-bubble-workspace-master' : item.from === 'session' ? 'ws-bubble-agent' : item.from === 'app' ? 'ws-bubble-report' : ''}">
@@ -1782,32 +1835,7 @@ const kindLabel = $derived(session && !lead && !stage
                     {/if}
                   </div>
                   {#if !folded && group}
-                    {#each group.turns as turn, index (turn.notice.id)}
-                      {@const thoughts = turn.work.filter((step) => (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim() && !isQuietReply(step.text))}
-                      {@const tools = turn.work.filter((step) => step.kind === 'tool')}
-                      <div class="hl-notice" class:hl-notice-more={index > 0}>
-                        <div class="hl-user-text hl-notice-text"><Markdown text={turn.notice.text} history agentLinks /></div>
-                        {#if turn.work.length}
-                          <details class="hl-notice-work" ontoggle={() => (layoutTick += 1)}>
-                            <summary>How the agent handled it{tools.length ? ` · ${tools.length} tool call${tools.length === 1 ? '' : 's'}` : ''}{thoughts.length ? '' : ' · no reasoning recorded'}</summary>
-                            {#each turn.work as step (step.id)}
-                              {#if (step.kind === 'thinking' || step.kind === 'assistant') && step.text.trim()}
-                                {#if isQuietReply(step.text)}
-                                  <div class="ws-faint small hl-notice-quiet">Replied: nothing to tell you.</div>
-                                {:else}
-                                  <div class="hl-notice-step" class:hl-notice-thought={step.kind === 'thinking'}>
-                                    <span class="hl-notice-label">{step.kind === 'thinking' ? 'Reasoning' : 'Note'}</span>
-                                    <Markdown text={step.kind === 'assistant' ? stripLeakedToolCalls(step.text) : step.text} history agentLinks />
-                                  </div>
-                                {/if}
-                              {:else if step.kind === 'tool'}
-                                <ToolCard item={step} root={toolRoot} />
-                              {/if}
-                            {/each}
-                          </details>
-                        {/if}
-                      </div>
-                    {/each}
+                    {@render noticeTurns(group)}
                   {:else if !folded}
                     <div class="hl-user-text" class:hl-struck={cancelledId}><PromptText markdown history text={item.text} attachments={item.attachments ?? []} /></div>
                   {/if}
@@ -1910,8 +1938,6 @@ const kindLabel = $derived(session && !lead && !stage
               onDismiss={async () => { await store.abort(); }} />
           {:else if item.kind === 'approval'}
             <ApprovalCard approval={item.approval} onDecide={(decision) => decide(item.approval.id, decision)} />
-          {:else if item.kind === 'subagent'}
-            <SubagentCard {item} flash={subagentFlash === item.childId} />
           {:else if item.kind === 'approach-run'}
             <ApproachRunCard {item} />
           {:else if item.kind === 'next'}
@@ -1982,9 +2008,11 @@ const kindLabel = $derived(session && !lead && !stage
             {@render timelineItem(entry.item)}
           {:else if entry.kind === 'decision'}
             <div class="hl-find-item" data-find-id={entry.noteId}><DecisionNote decision={entry.decision} /></div>
+          {:else if entry.kind === 'talk'}
+            <div class="hl-find-item" data-find-id={entry.id}><SessionTalk talk={entry} answer={answers.get(entry.id)} row={timelineItem} /></div>
           {:else}
             {@const open = isOpen(entry)}
-            <ChapterView chapter={entry} {open} root={toolRoot} row={timelineItem}
+            <ChapterView chapter={entry} {open} root={toolRoot} row={timelineItem} flash={subagentFlash}
               onToggle={() => runFolds.set(entry.id, !open)} onStep={() => runFolds.set(`${entry.id}:step`, true)} />
           {/if}
         {/each}
@@ -1993,12 +2021,12 @@ const kindLabel = $derived(session && !lead && !stage
           {#each liveRefs as block, blockIndex (blockIndex)}<RichRefs {block} />{/each}
         {/if}
 
-        {#if relatedAfter.get(LIVE_TURN)}
-          <RelatedSessions refs={relatedAfter.get(LIVE_TURN)!} note={running ? 'Related sessions · this turn so far' : 'Related sessions'} />
+        {#if relatedLive.length}
+          <RelatedSessions refs={relatedLive} note={running ? 'Related sessions · this turn so far' : 'Related sessions'} />
         {/if}
 
-        {#if running && subagentsLive.length > 0}
-        <!-- The turn's own stream may be hidden (an app notification turn, an internal nudge), but the work it waits on is
+        {#if running && internalTurn && subagentsLive.length > 0}
+        <!-- The turn's own stream is hidden (an app notification turn, an internal nudge), but the work it waits on is
              not: the rail shows this session as busy while it delegates, so the thread says the same thing. -->
         <div class="hl-sa-wait small" aria-live="polite">
           <Icon name="git-fork" size={12} />

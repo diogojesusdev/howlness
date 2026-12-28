@@ -1,6 +1,8 @@
 import type { TimelineItem } from '@howlness/protocol';
+import { isDelegation, isLane, type LaneItem } from './agentLanes';
 import { readNote, withoutDecisions, type AgentNote, type Decision } from './agentNotes';
 import { isBookkeeping, runMs, type TimelineEntry } from './processGroups';
+import { talkKind } from './sessionTalk';
 import { stepsSummary } from './stepText';
 import { todoLines, type TodoLine } from './toolText';
 
@@ -30,11 +32,29 @@ export interface Chapter {
   failed: boolean;
   /** Only reasoning or hooks, no steps: one quiet line. */
   aside: boolean;
+  /** The sub-agents it handed work to: always in sight, each a line of its own (ADR-0068). */
+  lanes: LaneItem[];
+  /** The turn it belongs to still runs. */
+  live: boolean;
+}
+
+/** A message this session sent to another one, or a session it started: an entry of its own, never a step (ADR-0068). */
+export interface Talk {
+  kind: 'talk';
+  id: string;
+  item: ToolItem;
+  /** What the agent said came of it. */
+  found: string;
+  foundFrom?: string;
+  /** What led to it (the note, the reasoning) and followed it, for when it is opened. */
+  items: TimelineItem[];
+  ids: string[];
 }
 
 export type ThreadEntry =
   | Extract<TimelineEntry, { kind: 'item' }>
   | Chapter
+  | Talk
   | { kind: 'decision'; id: string; noteId: string; decision: Decision };
 
 type ProcessEntry = Extract<TimelineEntry, { kind: 'process' }>;
@@ -43,6 +63,7 @@ type Note = Extract<TimelineItem, { kind: 'assistant' }>;
 
 /** A tool call that is work, not a label or a plan tick. */
 export const isStep = (item: TimelineItem): item is ToolItem => item.kind === 'tool' && !isBookkeeping(item.name);
+const isWork = (item: TimelineItem): boolean => isStep(item) || isLane(item);
 
 const noteCache = new WeakMap<object, { text: string; note: AgentNote }>();
 function noteOf(item: Note): AgentNote {
@@ -79,7 +100,7 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
   const out: ThreadEntry[] = [];
   let todos: TodoLine[] = [];
   /** The newest finished chapter of the turn: the one the next note's finding is about. */
-  let last: Chapter | null = null;
+  let last: Chapter | Talk | null = null;
   let planned = new Set<string>();
 
   const split = (entry: ProcessEntry, next: TimelineItem | undefined) => {
@@ -88,7 +109,7 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
     if (entry.active) {
       // Text the running turn wrote after its last step may be its answer: it stays open until a step follows it.
       const index = items.findLastIndex((item) => item.kind === 'assistant' && !!item.text.trim());
-      if (index >= 0 && !items.slice(index + 1).some(isStep)) {
+      if (index >= 0 && !items.slice(index + 1).some(isWork)) {
         tail = items[index] as Note;
         items = items.filter((_, position) => position !== index);
       }
@@ -103,15 +124,28 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
         last.items.push(...rows);
         last.ids.push(...rows.map((row) => row.id));
       } else if (!entry.active && rows.some((row) => row.kind !== 'tool')) {
-        out.push(last = { kind: 'chapter', id: rows[0].id, title: asideTitle(rows), found: '', items: rows, ids: rows.map((row) => row.id), steps: 0, ms: 0, active: false, failed: false, aside: true });
+        out.push(last = { kind: 'chapter', id: rows[0].id, title: asideTitle(rows), found: '', items: rows, ids: rows.map((row) => row.id), steps: 0, ms: 0, active: false, failed: false, aside: true, lanes: [], live: entry.live });
       }
     };
     const close = (following: TimelineItem | undefined) => {
       const chapter = current;
       current = null;
       if (!chapter) return;
-      const tools = chapter.items.filter((item): item is ToolItem => item.kind === 'tool');
-      if (tools.length === 0 || (!chapter.titleFrom && !tools.some(isStep))) {
+      const lanes = chapter.items.filter(isLane);
+      const talks = chapter.items.filter((item): item is ToolItem => !!talkKind(item));
+      const tools = chapter.items.filter((item): item is ToolItem => item.kind === 'tool' && !talks.includes(item) && !isLane(item) && !isDelegation(item, lanes));
+      const say = (extra: TimelineItem[]) => talks.forEach((item, index) => {
+        const more = index ? [] : extra;
+        const talk: Talk = { kind: 'talk', id: item.id, item, found: '', items: more, ids: [item.id, ...more.map((row) => row.id)] };
+        out.push(talk);
+        last = talk;
+      });
+      if (talks.length && !lanes.length && !tools.some(isStep)) {
+        // Nothing but messages: they are the entry, and what led to them opens with the first.
+        say([...notes, ...chapter.items.filter((item) => !talks.includes(item as ToolItem) && !notes.includes(item as Note))]);
+        return;
+      }
+      if (!lanes.length && (tools.length === 0 || (!chapter.titleFrom && !tools.some(isStep)))) {
         // A note no step followed is simply something the agent said.
         attach(chapter.items.filter((item) => item.kind !== 'assistant'));
         for (const note of notes) {
@@ -121,12 +155,16 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
         return;
       }
       const steps = tools.filter(isStep);
+      chapter.items = chapter.items.filter((item) => !talks.includes(item as ToolItem));
+      chapter.ids = chapter.ids.filter((id) => !talks.some((item) => item.id === id));
+      chapter.lanes = lanes;
       chapter.steps = steps.length || tools.length;
       chapter.ms = runMs(chapter.items, following);
       chapter.active = entry.live && tools.some((tool) => tool.ok === undefined && !tool.resultText);
       chapter.failed = steps[steps.length - 1]?.ok === false;
       out.push(chapter);
       last = chapter;
+      say([]);
     };
     let notes: Note[] = [];
     const open = (id: string): Chapter => {
@@ -134,12 +172,12 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
       const title = step && !planned.has(step) ? step : '';
       if (title) planned.add(title);
       notes = [];
-      current = { kind: 'chapter', id, title, found: '', items: loose, ids: loose.map((row) => row.id), steps: 0, ms: 0, active: false, failed: false, aside: false };
+      current = { kind: 'chapter', id, title, found: '', items: loose, ids: loose.map((row) => row.id), steps: 0, ms: 0, active: false, failed: false, aside: false, lanes: [], live: entry.live };
       loose = [];
       return current;
     };
     const add = (chapter: Chapter, item: TimelineItem) => { chapter.items.push(item); chapter.ids.push(item.id); };
-    const hasSteps = (chapter: Chapter | null): boolean => !!chapter?.items.some(isStep);
+    const hasSteps = (chapter: Chapter | null): boolean => !!chapter?.items.some(isWork);
 
     items.forEach((item) => {
       if (item.kind === 'assistant') {
@@ -148,7 +186,7 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
         if (current && (hasSteps(current) || note.decisions.length)) close(item);
         let { title, found } = note;
         let placed = false;
-        if (found && last && !last.aside && !last.found) {
+        if (found && last && !(last.kind === 'chapter' && last.aside) && !last.found) {
           last.found = found;
           last.foundFrom = item.id;
           last.ids.push(item.id);
@@ -167,6 +205,10 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
         chapter.ids.push(item.id);
         notes.push(item);
         if (note.more || (found && !placed && found !== title)) chapter.items.push(item);
+        return;
+      }
+      if (item.kind === 'subagent') {
+        add(current ?? open(item.id), item);
         return;
       }
       if (item.kind === 'tool') {
@@ -189,7 +231,7 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
     const before = out.length;
     close(tail ?? next);
     attach(loose);
-    const newest = out.length > before ? last : null;
+    const newest = out.length > before ? out.findLast((item, index): item is Chapter => index >= before && item.kind === 'chapter') : null;
     if (newest && entry.active && !tail) newest.active = true;
     if (tail) out.push({ kind: 'item', item: tail, answer: { label: true } });
   };
@@ -204,7 +246,8 @@ export function toChapters(entries: readonly TimelineEntry[], root = ''): Thread
   });
   for (const entry of out) {
     if (entry.kind !== 'chapter') continue;
-    if (!entry.title) entry.title = entry.active ? 'Working' : stepsSummary(entry.items, root);
+    if (!entry.title) entry.title = entry.lanes.length ? `Handing work to ${entry.lanes.length === 1 ? 'a sub-agent' : `${entry.lanes.length} sub-agents`}`
+      : entry.active ? 'Working' : stepsSummary(entry.items, root);
     if (entry.active) entry.failed = false;
   }
   return out;
@@ -215,6 +258,8 @@ export const LATEST_STEPS = 3;
 
 /** The rows a chapter draws: all of them when open, the newest steps while it runs closed, none otherwise. */
 export function chapterRows(chapter: Chapter, open: boolean): TimelineItem[] {
-  if (open) return chapter.items;
-  return chapter.active ? chapter.items.filter(isStep).slice(-LATEST_STEPS) : [];
+  // A sub-agent is a line of its own below the steps, and the call that started it says nothing more.
+  const rows = chapter.items.filter((item) => !isLane(item) && !isDelegation(item, chapter.lanes));
+  if (open) return rows;
+  return chapter.active ? rows.filter(isStep).slice(-LATEST_STEPS) : [];
 }

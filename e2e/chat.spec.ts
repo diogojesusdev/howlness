@@ -834,7 +834,7 @@ test('quotes a selected passage into the next message', async ({ page }) => {
     selection.addRange(range);
     document.querySelector('.ws-messages')!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.locator('.hl-quote-btn').click();
+  await page.getByRole('button', { name: 'Quote', exact: true }).click();
   // The selection becomes one chip at the caret, and the same chip is in the sent message.
   const quoteChip = page.locator('.ws-composer [data-prompt-editor] .hl-pref[data-ref-kind="quote"]');
   await expect(quoteChip).toContainText('Summary');

@@ -548,7 +548,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   unknown or missing pattern id is not a card: the block stays plain code or text, with nothing lost (the same honesty
   as a missing file reference).
 - **A running orchestration pattern shows one live run card with a Stop button.** A native orchestration run
-  (`run_approach`) is one compact card in the session history, styled like a sub-agent card: the pattern's title and
+  (`run_approach`) is one compact card in the session history, styled as a framed card: the pattern's title and
   state, its reason, each participant row (role, aspect or model, live state, cost when known), total spend, and the
   result — a verifier verdict with the builder's report and the verifier report, council proposals with their real
   models plus the anonymous vote tally and recommendation, specialist findings ordered by severity, or for the
@@ -612,6 +612,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   steps while closed. Raw commands, paths and output appear only in an opened step or a tooltip. Only a decision the
   agent made is a filled block. The free space right of the text names the files a chapter touched, changed ones first,
   and goes away when it is narrow: nothing is said only there.
+- **Sub-agents and messages between sessions show where they happen, by their real names (ADR-0068).** A sub-agent is a
+  line of the chapter that started it, visible while the chapter is closed; what it needs from the user is answered on
+  that line. A message to another session and its answer are one entry. The words sub-agent, session, Workspace Master and
+  background command explain themselves on hover (`Term.svelte`): never replace them with a softer synonym, and never call
+  a sub-agent a session.
 - **Optimistic and immediate.** A sent prompt appears at once, before the engine confirms it. A click reacts in the
   same frame (pressed state, spinner via `busy`).
 - **A new session's draft row becomes the session, in place.** While a session is being composed the rail's "New
