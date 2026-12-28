@@ -97,6 +97,7 @@ import { nextAppState, shouldReadOnFocus, stateRetryDelay } from './stateGuard';
 import { messageDraft } from './drafts.svelte';
 import { nextStepsTimelineItem, upsertNextItem } from './nextStepsTimeline';
 import { buildSessionIndex } from './sessionIndex';
+import { scopeViewAllowed } from './noWorkspace';
 
 /** Shared empty list so a window with no state builds the session index once, not on every read. */
 const NO_SESSIONS: SessionSummary[] = [];
@@ -214,6 +215,8 @@ export class Store {
   pickMainView(index: number): void {
     const id = (['sessions', 'source', 'artifacts', 'repoArtifacts', 'terminal'] as const)[index];
     if (!id || !this.scopeId || (id === 'terminal' && !this.terminalAvailable)) return;
+    // "No workspace" has only some of the views: its shortcuts for the others do nothing.
+    if (!scopeViewAllowed(id, !!this.scope(this.scopeId)?.internal)) return;
     this.tab = 'workspace';
     this.navEpoch += 1;
     this.pickScopeView(id);

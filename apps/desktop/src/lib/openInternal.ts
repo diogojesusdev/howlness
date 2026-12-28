@@ -74,6 +74,21 @@ async function openReference(target: Extract<InternalTarget, { kind: 'pr' | 'jir
 }
 
 /**
+ * Shows a file in the Files tab. "No workspace" has no Files tab, so there the file opens in VS Code instead of the
+ * click doing nothing.
+ */
+async function showFile(scopeId: string | null, path: string, from: number | null, to: number | null): Promise<void> {
+  const scope = scopeId ? store.scope(scopeId) : null;
+  if (scope?.internal && scope.path) {
+    const absolute = /^(?:[a-zA-Z]:[\\/]|[\\/])/.test(path) ? path : `${scope.path.replace(/[\\/]+$/, '')}/${path}`;
+    await api.post(`/api/scopes/${scope.id}/open`, { target: 'vscode', path: absolute, ...(from ? { line: from } : {}) });
+    return;
+  }
+  store.pendingFile = { path, from, to };
+  store.scopeView = 'artifacts';
+}
+
+/**
  * A file link opens the Files tab. A session can also link a file it wrote outside the repo (a Copilot session's
  * `files/icon-options.png`); that one is kept as an artifact of the repo and opened there instead of failing.
  */
@@ -85,8 +100,7 @@ async function openFile(target: Extract<InternalTarget, { kind: 'file' }>): Prom
       const file = await api.get<{ path: string; absolutePath: string; scopeId: string | null; unavailable: boolean }>(`/api/scopes/${scopeId}/referenced-file?path=${encodeURIComponent(target.path)}`);
       if (file.scopeId) {
         if (scopeId !== file.scopeId) await store.selectScope(file.scopeId);
-        store.pendingFile = { path: file.path, from: target.from, to: target.to };
-        store.scopeView = 'artifacts';
+        await showFile(file.scopeId, file.path, target.from, target.to);
       } else {
         await api.post(`/api/scopes/${scopeId}/open`, { target: 'vscode', path: file.absolutePath, ...(target.from ? { line: target.from } : {}) });
       }
@@ -117,6 +131,5 @@ async function openFile(target: Extract<InternalTarget, { kind: 'file' }>): Prom
       return;
     }
   }
-  store.pendingFile = { path: target.path, from: target.from, to: target.to };
-  store.scopeView = 'artifacts';
+  await showFile(scopeId, target.path, target.from, target.to);
 }

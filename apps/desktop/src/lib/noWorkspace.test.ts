@@ -1,6 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionSummary } from '@howlness/protocol';
-import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from './noWorkspace';
+import { noWorkspaceSessions, scopeViewAllowed, scopeViewFor, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from './noWorkspace';
+import type { Tab } from './store.svelte';
+
+const ALL_VIEWS: Tab[] = ['sessions', 'source', 'artifacts', 'terminal', 'repoArtifacts', 'notes', 'memory', 'capabilities', 'settings', 'retro', 'validate'];
+
+describe('scope views of No workspace', () => {
+  it('offers only sessions, notes and memory', () => {
+    expect(ALL_VIEWS.filter((view) => scopeViewAllowed(view, true))).toEqual(['sessions', 'notes', 'memory']);
+  });
+
+  it('leaves every view of a real workspace alone', () => {
+    expect(ALL_VIEWS.every((view) => scopeViewAllowed(view, false))).toBe(true);
+    expect(scopeViewFor('source', false)).toBe('source');
+  });
+
+  it('falls back to sessions for a view it does not have (saved view, link, shortcut)', () => {
+    for (const view of ['source', 'artifacts', 'terminal', 'repoArtifacts', 'settings', 'capabilities'] as Tab[]) {
+      expect(scopeViewFor(view, true)).toBe('sessions');
+    }
+    expect(scopeViewFor('memory', true)).toBe('memory');
+  });
+});
 
 const session = (id: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
   id, scopeId: 'own', title: id, kind: 'work', state: 'idle', createdAt: '2026-12-09T10:00:00.000Z',

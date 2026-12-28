@@ -1,5 +1,20 @@
 import type { SessionSummary } from '@howlness/protocol';
 import { orderedSessions } from './railOrder';
+import type { Tab } from './store.svelte';
+
+/**
+ * The scope-page views "No workspace" offers. It is the app's private folder, not a repo or folder: it has no source
+ * control, files to browse, terminal or Runbook, and no workspace settings, so those views are not offered. Sessions are
+ * the page; My notes and Memory are keyed by the scope id and work as they do anywhere (Memory is what its sessions
+ * are shown when they open, so the user must be able to read and prune it).
+ */
+const NO_WORKSPACE_VIEWS: ReadonlySet<Tab> = new Set<Tab>(['sessions', 'notes', 'memory']);
+
+/** Whether a scope view exists for the scope: every view does for a real workspace, a few for "No workspace". */
+export const scopeViewAllowed = (view: Tab, internal: boolean): boolean => !internal || NO_WORKSPACE_VIEWS.has(view);
+
+/** The view to show: the wanted one, or Sessions when "No workspace" has no such view (a saved view, a link, a shortcut). */
+export const scopeViewFor = (view: Tab, internal: boolean): Tab => (scopeViewAllowed(view, internal) ? view : 'sessions');
 
 /**
  * The sessions of the app's own folder — the ones that belong to no repo or folder — split the way the rail's

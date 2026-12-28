@@ -21,6 +21,7 @@ import { needsByChange } from '../openspec/needs';
 import { panelTabs, readPanelState, resolveTab, writePanelState, type PanelTab } from '../rightPanel';
 import { workRows } from '../runningWork';
 import { sessionArtifactList } from '../sessionArtifacts';
+import { scopeViewAllowed } from '../noWorkspace';
 import { store } from '../store.svelte';
 import { subagentRows } from '../subagentGroup';
 import { toolDisplayName, toolRowTitle } from '../toolText';
@@ -54,6 +55,8 @@ let pinnedId = $state<string | null>(null);
 let reveal = $state<{ id: string } | null>(null);
 
 const sessionId = $derived(store.sessionId);
+/** "No workspace" has no Workspace artifacts tab to open from here. */
+const internal = $derived(!!store.scope(scopeId)?.internal);
 const list = $derived(sessionArtifactList({
   scopeId,
   sessionId,
@@ -234,7 +237,7 @@ function seenNow(artifact: RepoArtifact): void {
       tabs={[
         ...(tabs.includes('graph') ? [{ id: 'graph', title: 'OpenSpec Overview' }] : []),
         ...(tabs.includes('changes') ? [{ id: 'changes', title: 'All changes', badge: needsBadge }] : []),
-        ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: maximize }] : []),
+        ...(tabs.includes('artifacts') ? [{ id: 'artifacts', title: 'Session artifacts', icon: 'artifact' as const, badge: artifactsBadge, actions: scopeViewAllowed('repoArtifacts', internal) ? maximize : undefined }] : []),
         ...(tabs.includes('side') ? [{ id: 'side', title: 'Side chat', icon: 'message-square' as const, badge: sideBadge }] : []),
         ...(tabs.includes('running') ? [{ id: 'running', title: 'Running', icon: 'terminal' as const, badge: workLive > 0 ? { text: String(workLive), title: `${workLive} running now` } : undefined }] : []),
       ]}
