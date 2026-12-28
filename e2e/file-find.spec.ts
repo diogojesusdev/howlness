@@ -256,6 +256,39 @@ test('session Ctrl+F still uses session search outside a file viewer', async ({ 
   await expect(page.locator('.hl-find-count')).toHaveText(/1 of [1-9]\d*/);
   await expect(find(page)).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('session-find-reference.png') });
+
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stop).toHaveCount(0);
+
+  // The prompt and the reply that quotes it: stepping goes forward, back and around.
+  const hits = page.locator('.hl-find-count');
+  await expect(hits).toHaveText('1 of 2');
+  await search.press('Enter');
+  await expect(hits).toHaveText('2 of 2');
+  await search.press('Enter');
+  await expect(hits).toHaveText('1 of 2');
+  await search.press('Shift+Enter');
+  await expect(hits).toHaveText('2 of 2');
+
+  // A new prompt adds a hit and its reply streams in: the reader stays on the hit they were on.
+  await composer.fill('[slow] another needle');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(stop).toBeVisible();
+  await expect(hits).toHaveText('2 of 3');
+  await expect(stop).toHaveCount(0);
+  await expect(hits).toHaveText('2 of 3');
+  await search.focus();
+  await search.press('Enter');
+  await expect(hits).toHaveText('3 of 3');
+
+  // Clearing the view takes every hit away; the search starts over when they come back.
+  await page.screenshot({ path: test.info().outputPath('session-find-stepped.png') });
+  await page.getByRole('button', { name: 'Clear…', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Clear this session' }).getByRole('button', { name: /^Clear view/ }).click();
+  await expect(hits).toHaveText('no results');
+  await page.getByRole('button', { name: 'Show it again' }).click();
+  await search.press('Enter');
+  await expect(hits).toHaveText('1 of 3');
   await page.keyboard.press('Escape');
   await expect(search).toHaveCount(0);
 });

@@ -1408,7 +1408,13 @@ function closeFind() {
 // A new query starts at its first hit; a fresh session starts without a search.
 $effect(() => {
   void findQuery;
-  if (findOpen) void goToHit(findHits.length ? 0 : -1);
+  if (!findOpen) return;
+  // Untracked: going to a hit reads and writes the folds it opens, and new hits in a streaming reply must not move the reader.
+  untrack(() => void goToHit(findHits.length ? 0 : -1));
+});
+// Hits can go away under the current one (the view is cleared): stay on one that exists.
+$effect(() => {
+  if (findIndex >= findHits.length) findIndex = findHits.length - 1;
 });
 $effect(() => {
   void store.sessionId;
