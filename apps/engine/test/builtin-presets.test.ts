@@ -32,7 +32,7 @@ describe('built-in presets', () => {
     }
     expect(prompt).toContain('The same rule applies to the briefs you write for start_session and the messages you send with message_session or task');
     // The rules it already had.
-    for (const rule of ['at most 3 sessions', 'Rename'.toLowerCase(), 'link_sessions', 'howlness:', 'NO_REPLY']) expect(prompt.toLowerCase()).toContain(rule.toLowerCase());
+    for (const rule of ['one session per turn', 'Rename'.toLowerCase(), 'link_sessions', 'howlness:', 'NO_REPLY']) expect(prompt.toLowerCase()).toContain(rule.toLowerCase());
     // It never tells the session to make the change itself.
     expect(prompt).not.toContain('smallest correct');
     expect(prompt).not.toMatch(/\b(implement and verify|verify it here)\b/);

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCustomTools, type SessionBridge, type ToolHost } from '../src/pi/tools.js';
-import { COORDINATION_LIMIT, CoordinationLimits, SECOND_START, TOO_MANY_ARCHIVES } from '../src/coordination.js';
+import { CoordinationLimits, SECOND_START, TOO_MANY_ARCHIVES } from '../src/coordination.js';
 
 type Tools = ReturnType<typeof createCustomTools>;
 
@@ -316,7 +316,7 @@ describe('session tools', () => {
   describe('inter-session primitives', () => {
     function full(overrides: Partial<SessionBridge> = {}) {
       const limits = new CoordinationLimits();
-      limits.begin('me', true);
+      limits.begin('me');
       const bridge = makeBridge({
         claim: (action, count) => limits.claim('me', action, { count }),
         release: (action, count) => limits.release('me', action, count),
@@ -507,7 +507,7 @@ describe('session tools', () => {
   describe('limits and refusals (the legacy tool)', () => {
     function limited(overrides: Partial<SessionBridge> = {}, coordinator = true) {
       const limits = new CoordinationLimits();
-      limits.begin('me', true);
+      limits.begin('me');
       const bridge = makeBridge({
         coordinator,
         claim: (action, count) => limits.claim('me', action, { count, oneStartPerTurn: coordinator }),
@@ -527,19 +527,12 @@ describe('session tools', () => {
       expect(findTool(tools, 'start_session').description).toContain('One per turn');
     });
 
-    it('caps sessions started or messaged per user message, and a refused action does not count', async () => {
-      const { limits, tools } = limited({
-        messageSession: vi.fn(async ({ sessionId }: { sessionId: string }) => {
-          if (sessionId === 'busy') throw new Error('that session is working right now. Wait for its result before you send it a message, or tell the user');
-        }),
-      });
-      expect(outputOf(await findTool(tools, 'message_session').execute('c1', { session_id: 'busy', text: 'x' })))
-        .toBe('Could not message that session: that session is working right now. Wait for its result before you send it a message, or tell the user. Do not retry it blindly: tell the user, or fix what this says.');
-      expect(outputOf(await findTool(tools, 'start_session').execute('c2', { prompt: 'A' }))).toMatch(/^Started/);
-      limits.begin('me', false);
-      expect(outputOf(await findTool(tools, 'message_session').execute('c3', { session_id: 's2', text: 'x' }))).toMatch(/^Message sent\. When that session finishes/);
-      expect(outputOf(await findTool(tools, 'message_session').execute('c4', { session_id: 's2', text: 'y' }))).toBe('Message sent. When that session finishes you get its last message as a new message. Send any other message this turn needs, then end your turn without calling other tools.');
-      expect(outputOf(await findTool(tools, 'message_session').execute('c5', { session_id: 's2', text: 'z' }))).toBe(`Not sent: ${COORDINATION_LIMIT}`);
+    it('puts no cap on messages, in one turn or across them', async () => {
+      const { bridge, tools } = limited();
+      for (let index = 0; index < 8; index += 1) {
+        expect(outputOf(await findTool(tools, 'message_session').execute(`c${index}`, { session_id: 's2', text: 'x' }))).toMatch(/^Message sent\./);
+      }
+      expect(bridge.messageSession).toHaveBeenCalledTimes(8);
     });
 
     it('reports which sessions were not archived, and refuses more than a turn may archive', async () => {
@@ -589,36 +582,9 @@ describe('session tools', () => {
       expect(linked).toEqual([['a', 'b']]);
     });
 
-    it('counts a started OpenSpec stage towards the request cap, but not a refused one', async () => {
-      const limits = new CoordinationLimits();
-      limits.begin('me', true);
-      const bridge = makeBridge({
-        claim: (action, count) => limits.claim('me', action, { count, oneStartPerTurn: true }),
-        release: (action, count) => limits.release('me', action, count),
-      });
-      let answer = 'Not started: Apply cannot start yet.';
-      const openspec = {
-        change: 'c', stages: ['Apply'],
-        status: async () => '',
-        runStage: vi.fn(async () => answer),
-      };
-      const tools = createCustomTools({ ...makeHost(bridge), openspec });
-      const run = () => findTool(tools, 'openspec_run_stage').execute('c', { stage: 'Apply', name: 'Apply it' }).then(outputOf);
-      for (let index = 0; index < 4; index += 1) expect(await run()).toBe('Not started: Apply cannot start yet.');
-      answer = 'Started Apply for c as session x ("Apply it").';
-      expect(await run()).toMatch(/^Started/);
-      limits.begin('me', false);
-      expect(await run()).toMatch(/^Started/);
-      limits.begin('me', false);
-      expect(await run()).toMatch(/^Started/);
-      limits.begin('me', false);
-      expect(await run()).toBe(`Not started: ${COORDINATION_LIMIT}`);
-      expect(openspec.runStage).toHaveBeenCalledTimes(7);
-    });
-
     it('lets the Workspace Master hand a change to its Change Master, and a Change Master hand work to the Workspace Master', async () => {
       const limits = new CoordinationLimits();
-      limits.begin('me', true);
+      limits.begin('me');
       const claim = (action: Parameters<NonNullable<SessionBridge['claim']>>[0], count?: number) => limits.claim('me', action, { count, oneStartPerTurn: true });
       const release = (action: Parameters<NonNullable<SessionBridge['release']>>[0], count?: number) => limits.release('me', action, count);
       const master = makeBridge({ coordinator: true, claim, release });
@@ -640,9 +606,9 @@ describe('session tools', () => {
       expect(workspaceMasterBridge.messageSession).toHaveBeenCalledWith({ sessionId: 'orch1', text: 'Start a new change', notifyMe: true });
     });
 
-    it('returns a refused hand-off as text and gives its message back', async () => {
+    it('returns a refused hand-off as text', async () => {
       const limits = new CoordinationLimits();
-      limits.begin('me', true);
+      limits.begin('me');
       const bridge = makeBridge({
         coordinator: true,
         claim: (action, count) => limits.claim('me', action, { count }),

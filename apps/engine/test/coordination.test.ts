@@ -21,18 +21,15 @@ import {
   TOO_MANY_WAITS,
   transcriptText,
   WaitGraph,
-  COORDINATION_LIMIT,
   CoordinationLimits,
   CoordinatorReports,
   MAX_TURN_ARCHIVES,
   MAX_TURN_RENAMES,
   messageRefusal,
   stopRefusal,
-  MAX_COORDINATED_SESSIONS,
   renameRefusal,
   SECOND_START,
   TOO_MANY_ARCHIVES,
-  TOO_MANY_MESSAGES,
   TOO_MANY_RENAMES,
   heldFor,
   waitCost,
@@ -54,52 +51,34 @@ const target = (over: Partial<CoordinatedSession> = {}): CoordinatedSession => (
 describe('coordination limits (the legacy tool askServer.js)', () => {
   it('starts one session per turn for a coordinator, and any number below the request cap for others', () => {
     const limits = new CoordinationLimits();
-    limits.begin('o', true);
+    limits.begin('o');
     expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBeNull();
     expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBe(SECOND_START);
-    limits.begin('w', true);
+    limits.begin('w');
     expect(limits.claim('w', 'start')).toBeNull();
     expect(limits.claim('w', 'start')).toBeNull();
   });
 
-  it('caps sessions started or messaged per user message, across turns the app started', () => {
+  it('puts no cap on how many sessions are started or messaged', () => {
     const limits = new CoordinationLimits();
-    limits.begin('o', true);
-    expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBeNull();
-    // A child's report starts the next turn: per-turn counters reset, the request's do not.
-    limits.begin('o', false);
-    expect(limits.claim('o', 'message')).toBeNull();
-    expect(limits.claim('o', 'stage')).toBeNull();
-    limits.begin('o', false);
-    expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBe(COORDINATION_LIMIT);
-    expect(limits.claim('o', 'message')).toBe(COORDINATION_LIMIT);
-    expect(COORDINATION_LIMIT).toContain('their next message continues with a fresh limit');
-    // The user's next message starts over.
-    limits.begin('o', true);
-    expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBeNull();
-  });
-
-  it('caps messages, renames and archives per turn, and gives room back on release', () => {
-    const limits = new CoordinationLimits();
-    limits.begin('o', true);
-    // Released claims do not count.
-    for (let index = 0; index < 5; index += 1) {
-      expect(limits.claim('o', 'message')).toBeNull();
-      limits.release('o', 'message');
+    for (let turn = 0; turn < 10; turn += 1) {
+      limits.begin('o');
+      expect(limits.claim('o', 'start', { oneStartPerTurn: true })).toBeNull();
     }
-    limits.begin('q', true);
-    expect(limits.claim('q', 'message')).toBeNull();
-    expect(limits.claim('q', 'message')).toBeNull();
-    expect(limits.claim('q', 'message')).toBeNull();
-    expect(limits.claim('q', 'message')).toBe(TOO_MANY_MESSAGES);
+    limits.begin('w');
+    for (let index = 0; index < 10; index += 1) expect(limits.claim('w', 'start')).toBeNull();
+  });
 
+  it('caps renames and archives per turn, and gives room back on release', () => {
+    const limits = new CoordinationLimits();
+    limits.begin('q');
     for (let index = 0; index < MAX_TURN_RENAMES; index += 1) expect(limits.claim('q', 'rename')).toBeNull();
     expect(limits.claim('q', 'rename')).toBe(TOO_MANY_RENAMES);
     expect(limits.claim('q', 'archive', { count: MAX_TURN_ARCHIVES - 1 })).toBeNull();
     expect(limits.claim('q', 'archive', { count: 2 })).toBe(TOO_MANY_ARCHIVES);
     limits.release('q', 'archive', 3);
     expect(limits.claim('q', 'archive', { count: 4 })).toBeNull();
-    limits.begin('q', false);
+    limits.begin('q');
     expect(limits.claim('q', 'rename')).toBeNull();
   });
 });
@@ -368,15 +347,13 @@ describe('inter-session helpers', () => {
 
   it('bounds waits and configures per turn, without touching the per-request cap', () => {
     const limits = new CoordinationLimits();
-    limits.begin('s', true);
+    limits.begin('s');
     for (let index = 0; index < MAX_TURN_WAITS; index += 1) expect(limits.claim('s', 'wait')).toBeNull();
     expect(limits.claim('s', 'wait')).toBe(TOO_MANY_WAITS);
     limits.release('s', 'wait');
     expect(limits.claim('s', 'wait')).toBeNull();
     for (let index = 0; index < MAX_TURN_CONFIGURES; index += 1) expect(limits.claim('s', 'configure')).toBeNull();
     expect(limits.claim('s', 'configure')).toBe(TOO_MANY_CONFIGURES);
-    // Neither counts as starting or messaging a session.
-    expect(limits.claim('s', 'message')).toBeNull();
   });
 
   it('lets anyone change another session but not an archived one', () => {

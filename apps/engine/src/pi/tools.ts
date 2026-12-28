@@ -5,11 +5,9 @@ import { WEB_TOOLS } from '../web.js';
 import { commandState, outputTail } from '../background.js';
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent';
 import {
-  MAX_COORDINATED_SESSIONS,
   MAX_SESSION_LINKS,
   MAX_TURN_ARCHIVES,
   MAX_TURN_CONFIGURES,
-  MAX_TURN_MESSAGES,
   MAX_TURN_RENAMES,
   MAX_TURN_WAITS,
   SESSION_NAME_MAX,
@@ -1099,7 +1097,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + `Stages: ${openspec.stages.join(', ')}. The engine refuses a stage whose gate is closed (for example Apply before the `
           + 'review passes) or that is already running, and the result says why. One stage per turn: after a stage started, end your '
           + 'turn; the session\'s result arrives as the next message. The new session does not see this conversation, so put '
-          + `what it needs to know in \`notes\`. At most ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
+          + `what it needs to know in \`notes\`.`,
         promptSnippet: 'openspec_run_stage: start an OpenSpec stage of a change as its own session (one per turn).',
         promptGuidelines: [
           'Only run stages the user asked for (or that their request clearly implies); never rerun a finished stage unless asked.',
@@ -1110,16 +1108,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           notes: { type: 'string', description: 'Extra instructions for that session, such as what the previous stage found.' },
         }, ['stage']),
         async execute(_callId: string, params: any) {
-          // The legacy tool's per-request cap covers stages too; the bridge already allows one stage per turn.
-          const refused = host.sessions?.claim?.('stage') ?? null;
-          if (refused) return text(`Not started: ${refused}`);
           const result = await openspec.runStage({
             stage: String(params.stage ?? ''),
             change: typeof params.change === 'string' && params.change.trim() ? params.change.trim() : undefined,
             notes: typeof params.notes === 'string' ? params.notes : undefined,
           });
-          // Every refusal of runStage starts otherwise ("Not started: …", "A stage was already started …").
-          if (!/^Started /.test(result)) host.sessions?.release?.('stage');
           return text(result);
         },
       },
@@ -1453,14 +1446,11 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
     // The two leads reach each other by role, so neither needs the other's session id.
     const handOff = async (resolve: () => Promise<string>, body: string, started: string, follow: string) => {
       if (!body) return text('Not sent: write the whole request in `text`, then call the tool again.');
-      const refused = bridge.claim?.('message') ?? null;
-      if (refused) return text(`Not sent: ${refused}`);
       try {
         const delivery = await bridge.messageSession({ sessionId: await resolve(), text: body, notifyMe: true });
         const receipt = delivery === 'queued' ? inboxReceipt : delivery === 'steer' ? steerReceipt : started;
         return text(`${receipt} ${follow}`);
       } catch (error) {
-        bridge.release?.('message');
         return text(`Not sent: ${failure(error)}.`);
       }
     };
@@ -1475,9 +1465,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'constraints and definition of done. The new session does not see this conversation: include the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. Use task instead when you need the result inside this turn. '
           + 'You can also pick its `model`, `effort`, `mode` and `backend` (list_sessions prints the valid values). '
           + (coordinator
-            ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message. '
-            : 'With notify_me, its first turn\'s result arrives as your next message. ')
-          + `At most ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
+            ? 'One per turn: after it started, end your turn; when that session finishes, its last message arrives as the next message.'
+            : 'With notify_me, its first turn\'s result arrives as your next message.'),
         promptSnippet: coordinator
           ? 'start_session: start a background session with the right preset and skills (one per turn; its result comes back).'
           : 'start_session: start a background session with the right preset and skills, and get its id.',
@@ -1539,9 +1528,8 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           + 'supported model boundary. A running Copilot target receives it privately for after its active prompt, without interruption. '
           + 'The other session does not see your conversation: write the whole request, including the user\'s relevant request(s) verbatim, quoted and attributed (e.g. The user asked, verbatim: "…"), alongside your framing, never just a paraphrase, and name any files, quotes or attachments it cannot see. '
           + (coordinator
-            ? 'Then end your turn: when that session finishes, its last message arrives as the next message. '
-            : 'For its answer: notify_me (it arrives as your next message after you end your turn) or wait_for_session (block here). ')
-          + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
+            ? 'Then end your turn: when that session finishes, its last message arrives as the next message.'
+            : 'For its answer: notify_me (it arrives as your next message after you end your turn) or wait_for_session (block here).'),
         promptSnippet: 'message_session: privately hand work or context to another session (any scope; asynchronous, earliest safe delivery).',
         parameters: schema({
           session_id: { type: 'string', description: 'The id of the session, or its link (howlness://session/<id>).' },
@@ -1553,8 +1541,6 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
           const sessionId = sessionIdOf(params.session_id);
           const body = String(params.text ?? '').trim();
           if (!sessionId || !body) return text('Not sent: give the session_id (from your state) and the text of the message, then call message_session again.');
-          const refused = bridge.claim?.('message') ?? null;
-          if (refused) return text(`Not sent: ${refused}`);
           try {
             const notifyMe = coordinator || params.notify_me === true;
             const immediate = params.immediate === true;
@@ -1574,7 +1560,6 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
                 : ' Call wait_for_session to block until it answers, or read_session later.';
             return reply(`${receipt}${follow}`);
           } catch (error) {
-            bridge.release?.('message');
             return text(`Could not message that session: ${failure(error)}. Do not retry it blindly: tell the user, or fix what this says.`);
           }
         },
@@ -1613,8 +1598,7 @@ export function createCustomTools(host: ToolHost): ToolDefinition<any>[] {
             'Hand work on one OpenSpec change to that change\'s Change Master (created on the first need), which handles everything '
             + 'inside its change. Name the change; the call returns immediately. Never for a Change Master that waits for '
             + 'the user\'s answer (the tool refuses and says why). The Change Master does not see your conversation: write the whole request. '
-            + 'Then end your turn: when it finishes, its last message arrives as the next message. '
-            + `At most ${MAX_TURN_MESSAGES} per turn and ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message.`,
+            + 'Then end your turn: when it finishes, its last message arrives as the next message.',
           promptSnippet: 'message_change_master: hand work on one change to its Change Master (the reply comes back).',
           parameters: schema({
             change: { type: 'string', description: 'The name of the change (openspec_status with change "*" lists them).' },

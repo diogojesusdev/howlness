@@ -892,7 +892,7 @@ export class SessionHost {
   /** Summaries waiting for the end of the coalescing window (see `#publishSummary`). */
   #summaryPending = new Map<string, SessionRecord>();
   #summaryTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The legacy tool's Workspace Master limits, per turn and per user message (coordination.ts). */
+  /** The legacy tool's Workspace Master limits, per turn (coordination.ts). */
   #limits = new CoordinationLimits();
   /** Tells Workspace Masters when a session they started or messaged ends a turn. */
   #reports: CoordinatorReports;
@@ -3144,7 +3144,7 @@ export class SessionHost {
         live.turnWork.planReplyPending = false;
       }
       for (const host of hostsIn(item.text)) live.taint.hosts.add(host);
-      this.#limits.begin(record.id, true);
+      this.#limits.begin(record.id);
       if (record.kind === 'workspace-master') record.requestAt = nowIso();
     }
     this.#appendUser(live, item.text, item.attachments ?? [], item.from ?? undefined, item.quotes, item.sender ?? undefined, item.clientId, undefined, true);
@@ -4486,9 +4486,8 @@ export class SessionHost {
     live.lastPrompt = text;
     live.lastAttachments = attachments;
     live.lastQuotes = quotes ?? [];
-    // Only the user's own message starts a new request with fresh limits; the app's reports do not.
     const byUser = !inbox && (!from || from === 'resend');
-    this.#limits.begin(record.id, byUser);
+    this.#limits.begin(record.id);
     // A request from the user while the header still draws the previous request's finished plan: the mark is set now, and
     // the agent hears it before its first tool call (the end-of-turn nudge is too late, and skipped once the turn wrote any plan).
     const planNote = byUser && !retry && !live.silentPlanTurn && live.canPlan !== false ? planBeforeRequestNote(live.meta.plan) : null;

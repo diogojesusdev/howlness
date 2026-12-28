@@ -27,10 +27,6 @@ export function notificationRule(role: LeadRole | null): string {
     + `Reply with exactly ${QUIET_REPLY} and nothing else only when the notification is a plain confirmation of routine work (it finished as expected and there is nothing to report or decide). `
     + 'Call suggest_next_steps before finishing; use an empty list unless your reply is for the user and offers them a useful action.\n</notification_rule>';
 }
-/** Sessions started or messaged per user message; the user's next message starts over. */
-export const MAX_COORDINATED_SESSIONS = 3;
-/** Messages one turn may send. */
-export const MAX_TURN_MESSAGES = 3;
 /** Sessions one turn may archive. */
 export const MAX_TURN_ARCHIVES = 10;
 /** Renames one turn may make. */
@@ -51,10 +47,6 @@ export const SESSION_NAME_MAX = 60;
 
 export const SECOND_START = 'A session was already started in this turn, so this one was not. Start one session per turn: end your turn now '
   + 'without calling any other tool, and start the next one when the result of the first arrives.';
-export const COORDINATION_LIMIT = `The limit of ${MAX_COORDINATED_SESSIONS} sessions started or messaged per user message was reached, so this `
-  + 'was not done. Tell the user what is done and what is left; their next message continues with a fresh limit.';
-export const TOO_MANY_MESSAGES = `${MAX_TURN_MESSAGES} messages were already sent in this turn, so this one was not. End your turn now without `
-  + 'calling any other tool; send it when you get the next message.';
 export const TOO_MANY_ARCHIVES = `${MAX_TURN_ARCHIVES} sessions were already archived in this turn, so these were not. End your turn now `
   + 'without calling any other tool and tell the user what is left to archive.';
 export const TOO_MANY_CONFIGURES = `${MAX_TURN_CONFIGURES} sessions were already reconfigured in this turn, so this one was not. Carry on without changing more.`;
@@ -64,20 +56,17 @@ export const WAIT_REASON_REQUIRED = `A wait above ${WAIT_REASON_SECONDS} s must 
   + 'from that session to write this turn) or end your turn: its last message arrives as your next message, and the user can talk to you meanwhile.';
 export const TOO_MANY_RENAMES = `${MAX_TURN_RENAMES} sessions were already renamed in this turn, so this one was not. Carry on without renaming more.`;
 
-export type CoordinationAction = 'start' | 'stage' | 'message' | 'rename' | 'archive' | 'configure' | 'wait';
+export type CoordinationAction = 'start' | 'rename' | 'archive' | 'configure' | 'wait';
 
 interface Counters {
   starts: number;
-  messages: number;
   renames: number;
   archives: number;
   configures: number;
   waits: number;
-  /** Started or messaged since the user's last message (the legacy tool's "coordination"). */
-  coordinated: number;
 }
 
-const fresh = (coordinated = 0): Counters => ({ starts: 0, messages: 0, renames: 0, archives: 0, configures: 0, waits: 0, coordinated });
+const fresh = (): Counters => ({ starts: 0, renames: 0, archives: 0, configures: 0, waits: 0 });
 
 /** One line, cut to `max` characters. */
 export const oneLine = (value: unknown, max: number): string => {
@@ -128,17 +117,15 @@ export function waitReport(input: {
 }
 
 /**
- * The counters behind the limits. A turn resets the per-turn ones; only a turn
- * the user asked for resets the per-request one, so the app's reports cannot
- * keep a coordinator going on their own.
+ * The counters behind the per-turn limits; every turn starts them over. How many
+ * sessions may be started or messaged in all is not limited (ADR-0055).
  */
 export class CoordinationLimits {
   #counters = new Map<string, Counters>();
 
-  /** A turn of `sessionId` starts; `byUser` when the user (not the app or another session) sent its message. */
-  begin(sessionId: string, byUser: boolean): void {
-    const previous = this.#counters.get(sessionId);
-    this.#counters.set(sessionId, fresh(byUser ? 0 : previous?.coordinated ?? 0));
+  /** A turn of `sessionId` starts. */
+  begin(sessionId: string): void {
+    this.#counters.set(sessionId, fresh());
   }
 
   /**
@@ -154,19 +141,7 @@ export class CoordinationLimits {
     switch (action) {
       case 'start':
         if (options.oneStartPerTurn && counters.starts >= 1) return SECOND_START;
-        if (counters.coordinated >= MAX_COORDINATED_SESSIONS) return COORDINATION_LIMIT;
         counters.starts += 1;
-        counters.coordinated += 1;
-        return null;
-      case 'stage':
-        if (counters.coordinated >= MAX_COORDINATED_SESSIONS) return COORDINATION_LIMIT;
-        counters.coordinated += 1;
-        return null;
-      case 'message':
-        if (counters.messages >= MAX_TURN_MESSAGES) return TOO_MANY_MESSAGES;
-        if (counters.coordinated >= MAX_COORDINATED_SESSIONS) return COORDINATION_LIMIT;
-        counters.messages += 1;
-        counters.coordinated += 1;
         return null;
       case 'rename':
         if (counters.renames >= MAX_TURN_RENAMES) return TOO_MANY_RENAMES;
@@ -181,7 +156,6 @@ export class CoordinationLimits {
         counters.configures += 1;
         return null;
       case 'wait':
-        // Waiting starts nothing, so it does not count towards the per-request cap; only the turn's own budget.
         if (counters.waits >= MAX_TURN_WAITS) return TOO_MANY_WAITS;
         counters.waits += 1;
         return null;
@@ -194,12 +168,10 @@ export class CoordinationLimits {
     if (!counters) return;
     const down = (value: number) => Math.max(0, value - count);
     if (action === 'start') counters.starts = down(counters.starts);
-    if (action === 'message') counters.messages = down(counters.messages);
     if (action === 'rename') counters.renames = down(counters.renames);
     if (action === 'archive') counters.archives = down(counters.archives);
     if (action === 'configure') counters.configures = down(counters.configures);
     if (action === 'wait') counters.waits = down(counters.waits);
-    if (action === 'start' || action === 'stage' || action === 'message') counters.coordinated = down(counters.coordinated);
   }
 
   forget(sessionId: string): void {

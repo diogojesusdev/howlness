@@ -370,8 +370,8 @@ added to `CUSTOM_TOOLS` in `agents.ts`.
   `coordinationGate` (Update change may follow the design, which the button does not allow) plus the same clash rule
   as the buttons; the 409 text comes back as `Not started: …`. One stage per turn is tracked from the hub's
   `run.start`/`run.end` (a `TurnTracker`), claimed before the start is awaited because PI runs the tool calls of
-  one message in parallel (a refused call frees the turn again); the legacy tool's "3 sessions per coordination" limit was not
-  ported: one per turn already makes the Workspace Master report between stages. The session is identified by its
+  one message in parallel (a refused call frees the turn again); the legacy tool's "3 sessions per coordination" limit does not
+  apply (ADR-0055): one per turn already makes the Workspace Master report between stages. The session is identified by its
   stage, change and session ID, not an individual title.
 - **Digest** (`digest.ts`): computed on each call (no `state.md`): step and label, tasks, review line and gate,
   "Apply anyway", artifacts present, Next, stages running / startable / waiting with reasons, the code checks with
