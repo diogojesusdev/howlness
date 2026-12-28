@@ -19,6 +19,7 @@ import { duplicateSharedToLocal, moveSessionToShared } from '../sessionTransfer'
 import { canMoveToShared } from '../sessionTransferRules';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
 import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText, workingCount } from '../orchestration';
+import { isPickClick, pickAll, pickRow as pickRowState } from '../railSelection';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { countSummarySession, emptySummaryCounts, railSummaryState, summaryMark, type SummaryCounts } from '../railSummary';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
@@ -320,6 +321,8 @@ const reviewsShown = (key: string): boolean => reviewsOpen[key] ?? readSize(`rai
 /** The scope whose sessions are in multi-select mode, and the ones ticked. */
 let selectingFor = $state<string | null>(null);
 let selected = $state<string[]>([]);
+/** The row a Shift+click measures its range from: the last one clicked. */
+let anchor = $state<string | null>(null);
 /** The scope a bulk delete is running on. */
 let bulkBusy = $state<string | null>(null);
 /** Session groups a feature supplies (OpenSpec: by change) that the user folded, by `scopeId\ngroupKey`. */
@@ -530,6 +533,7 @@ function startSelecting(scopeId: string) {
   menu = null;
   selectingFor = scopeId;
   selected = [];
+  anchor = null;
   setExpanded({ ...expanded, [scopeId]: true });
   if (!reviewsShown(scopeId)) reviewsOpen = { ...reviewsOpen, [scopeId]: true };
 }
@@ -537,6 +541,7 @@ function startSelecting(scopeId: string) {
 function stopSelecting() {
   selectingFor = null;
   selected = [];
+  anchor = null;
 }
 
 /**
@@ -551,20 +556,41 @@ function toggleReviews(key: string, open: boolean) {
   if (hidden.size > 0) setSelected(selected.filter((id) => !hidden.has(id)));
 }
 
-/** The checkbox that shows on a row's hover: multi-select, already holding that session. */
-function startSelectingWith(scopeId: string, id: string) {
-  startSelecting(scopeId);
-  selected = [id];
-}
-
 /** A selection that empties out ends the bulk mode: an empty bar has nothing to act on. */
 function setSelected(next: string[]) {
   if (next.length === 0 && selected.length > 0) stopSelecting();
   else selected = next;
 }
 
-function toggleSelected(id: string) {
-  setSelected(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id]);
+/** The rows ticking can reach, top to bottom as they are on screen: a row of a folded group is not drawn, so it is not here. */
+const visiblePickIds = (): string[] => [...document.querySelectorAll<HTMLElement>('[data-pick-id]')].map((row) => row.dataset.pickId!);
+
+/**
+ * A click on a row's tick, or on a row with Shift or Ctrl/Cmd held, or on any row while selecting. Outside select mode it
+ * starts it with that row ticked; inside, a plain click toggles, Ctrl toggles, Shift takes the range from the anchor.
+ */
+function pickRow(scopeId: string, id: string, keys?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) {
+  const inScope = selectingFor === scopeId;
+  if (!inScope) startSelecting(scopeId);
+  const next = pickRowState({ selected: inScope ? selected : [], anchor: inScope ? anchor : null }, id, inScope ? visiblePickIds() : [], keys);
+  anchor = next.anchor;
+  setSelected([...next.selected]);
+}
+
+/** Ctrl/Cmd+A while selecting ticks every row on screen, unless the user is typing somewhere. */
+function selectVisible(event: KeyboardEvent) {
+  if (!selectingFor || event.key.toLowerCase() !== 'a' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.defaultPrevented) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], [role="textbox"]')) return;
+  event.preventDefault();
+  const next = pickAll({ selected, anchor }, visiblePickIds());
+  selected = [...next.selected];
+}
+
+/** Shift+mousedown would stretch the browser's text selection across the rows: a pick click is not a text selection. */
+function keepTextUnselected(event: MouseEvent) {
+  if (!isPickClick(event)) return;
+  if ((event.target as HTMLElement | null)?.closest('.hz-sess-open, .hz-sess-pick, .ws-launched-open, .ws-launched-pick, .hz-card')) event.preventDefault();
 }
 
 function selectAllSessions(scopeId: string, sessions: SessionSummary[]) {
@@ -1056,7 +1082,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     const target = event.target as HTMLElement | null;
     if (menu && target && !target.closest('.ws-head-menu')) menu = null;
   }}
-  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; if (selectingFor) stopSelecting(); } }} />
+  onmousedown={keepTextUnselected}
+  onkeydown={(event) => { if (event.key === 'Escape') { menu = null; if (selectingFor) stopSelecting(); } else selectVisible(event); }} />
 
 {#snippet unreadMenuItem(session: SessionSummary)}
   {#if sessionUnread(session)}
@@ -1280,6 +1307,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
     class:dragging={!!drag && dragSession?.id === session.id} class:drop-before={drag?.mark === 'before'} class:drop-after={drag?.mark === 'after'}
     draggable={!!drag?.movable && renamingSession !== session.id}
     data-block={drag?.rootId}
+    data-pick-id={selecting ? session.id : undefined}
     ondragstart={(event) => { if (drag?.movable) startSessionDrag(event, scopeId, session); }}
     ondragover={(event) => { if (drag) overSession(event, scopeId, drag.rootId); }}
     ondragleave={(event) => { if (drag) leaveSession(event, drag.rootId); }}
@@ -1292,7 +1320,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       <button type="button" class="hz-sess-open" role="checkbox" aria-checked={checked}
         aria-label={`${checked ? 'Deselect' : 'Select'} ${shownTitle(scopeId, session) || 'Untitled session'}`}
         title={hoverTitle(session, shownTitle(scopeId, session), stageTime ?? '')}
-        onclick={() => toggleSelected(session.id)}>
+        onclick={(event) => pickRow(scopeId, session.id, event)}>
         <span class="hz-sess-mark"></span>
         <span class="hz-sess-body">
           <span class="hz-sess-line">
@@ -1322,14 +1350,14 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       {#if !archived}
         <button type="button" class="hz-sess-pick" aria-label={`Select ${shownTitle(scopeId, session) || 'Untitled session'}`}
           title="Select this session" draggable="false"
-          onclick={(event) => { event.stopPropagation(); startSelectingWith(scopeId, session.id); }}>
+          onclick={(event) => { event.stopPropagation(); pickRow(scopeId, session.id, event); }}>
           <SelectionTick />
         </button>
       {/if}
       <button type="button" class="hz-sess-open" aria-label={stage ? shownTitle(scopeId, session) : undefined}
         aria-current={active && !selecting ? 'true' : undefined}
         title={hoverTitle(session, shownTitle(scopeId, session), stageTime ?? '')}
-        onclick={() => void openSession(scopeId, session)}>
+        onclick={(event) => { if (!archived && !landing && !session.sharedId && isPickClick(event)) pickRow(scopeId, session.id, event); else void openSession(scopeId, session); }}>
         <span class="hz-sess-mark">
           {#if openingId === session.id}
             <Spinner size={10} />
@@ -1436,7 +1464,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
       class:no-stage={!tag} class:dim={archived} class:menu-open={menu?.id === session.id && menu.kind !== 'scope'}
       role="button" tabindex="0" aria-label={stage ? shownTitle(session.scopeId, session) : undefined} aria-current={active ? 'true' : undefined}
       title={hoverTitle(session, shown, tag ? `OpenSpec stage: ${tag.text}` : '', archived ? 'Archived' : info.line?.text ?? '')}
-      onclick={() => void openSession(scopeId, session)}
+      onclick={(event) => { if (!archived && !landing && !session.sharedId && isPickClick(event)) pickRow(scopeId, session.id, event); else void openSession(scopeId, session); }}
       onkeydown={(event) => {
         if ((event.key === 'Enter' || event.key === ' ') && event.target === event.currentTarget) {
           event.preventDefault();
@@ -1793,7 +1821,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
         {#if showSessions && !scope.members}
           <div class="hz-lead">
             <LeadCard {scope} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
-              onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected} />
+              onPick={(id, event) => pickRow(scope.id, id, event)} onToggleSelected={(id, event) => pickRow(scope.id, id, event)} />
           </div>
         {/if}
 
@@ -1820,7 +1848,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
                            meta row (collapse/name/status, Jira, + new session), with no separate head row below it. -->
                       <div class="hz-group-banner">
                         <Lead {scope} {group} rowMenu={sessionMenuFor} selecting={selectingFor === scope.id} selectedIds={selected}
-                          onActivate={() => openChangeCard(scope.id, group)} onPick={(id) => startSelectingWith(scope.id, id)} onToggleSelected={toggleSelected}>
+                          onActivate={() => openChangeCard(scope.id, group)} onPick={(id, event) => pickRow(scope.id, id, event)} onToggleSelected={(id, event) => pickRow(scope.id, id, event)}>
                           {#snippet changeMeta()}
                             {@render changeGroupMeta(scope, group, jira)}
                           {/snippet}

@@ -5,6 +5,7 @@ import { fmtTime, fmtUsd } from '../format';
 import { sessionAge } from '../sessionAge.svelte';
 import { awaitsApproval, launchedState, leadIsEmpty, leadRole, leadTitle, stateMark, waitingFor, type LeadRole } from '../orchestration';
 import type { RailGroup } from '../railGroups';
+import { isPickClick } from '../railSelection';
 import { store } from '../store.svelte';
 import { clearedAt } from '../clearedView.svelte';
 import { isUnread } from '../sessionsSeen';
@@ -44,8 +45,8 @@ let {
   onActivate?: () => void;
   selecting?: boolean;
   selectedIds?: string[];
-  onPick?: (id: string) => void;
-  onToggleSelected?: (id: string) => void;
+  onPick?: (id: string, event?: MouseEvent) => void;
+  onToggleSelected?: (id: string, event?: MouseEvent) => void;
 } = $props();
 
 let busy = $state(false);
@@ -111,9 +112,10 @@ async function open() {
   }
 }
 
-/** A launched row: in selecting mode it toggles its tick, otherwise it opens the session. */
-const activate = (item: SessionSummary) => {
-  if (selecting) onToggleSelected?.(item.id);
+/** A launched row: in selecting mode it toggles its tick, with Shift or Ctrl/Cmd held it starts selecting, otherwise it opens the session. */
+const activate = (item: SessionSummary, event: MouseEvent) => {
+  if (selecting) onToggleSelected?.(item.id, event);
+  else if (onPick && isPickClick(event)) onPick(item.id, event);
   else void store.openSession(item.scopeId, item.id);
 };
 </script>
@@ -168,14 +170,15 @@ const activate = (item: SessionSummary) => {
            button may not contain buttons. The open control is the row's own body, so a click anywhere on it still
            opens the session and Enter/Space work from the keyboard. -->
       <div class="ws-launched-row" class:bead={!!stage || !!item.emoji} class:pickable={selecting || !!onPick} class:selecting class:checked={checked}
-        class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}>
+        class:selected={!selecting && store.sessionId === item.id} class:needs={state === 'needs'}
+        data-pick-id={selecting ? item.id : undefined}>
         {#if selecting}
           <!-- The tick is drawn in the state mark's slot and this row's own body is the checkbox: one control, the
                same square the hover pick shows, and the title keeps its place. -->
           <span class="ws-launched-tick" aria-hidden="true"><SelectionTick {checked} /></span>
         {:else if onPick}
           <button type="button" class="ws-launched-pick" aria-label={`Select ${item.title || 'Untitled session'}`} data-tip="Select this session"
-            draggable="false" onclick={() => onPick(item.id)}><SelectionTick /></button>
+            draggable="false" onclick={(event) => onPick(item.id, event)}><SelectionTick /></button>
         {/if}
         <button type="button" class="ws-launched-open"
           role={selecting ? 'checkbox' : undefined}
@@ -183,7 +186,7 @@ const activate = (item: SessionSummary) => {
           data-tip={[shownTitle, cardLine(item, everySession).text, `Last active ${fmtTime(item.state === 'running' ? item.updatedAt : item.lastTurnEndedAt ?? item.updatedAt)}`].join('\n')}
           aria-label={selecting ? `${checked ? 'Deselect' : 'Select'} ${shownTitle || 'Untitled session'}` : `Open ${shownTitle || 'Untitled session'}`}
           aria-current={!selecting && store.sessionId === item.id ? 'true' : undefined}
-          onclick={() => activate(item)}>
+          onclick={(event) => activate(item, event)}>
           <!-- What the session is (its stage's icon or its emoji) is a bead on the Master's thread; a session with neither
                hangs from it on a short elbow. -->
           <span class="hz-sess-mark" aria-hidden="true">

@@ -451,6 +451,11 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
 - **A list's bulk select covers every row it lists.** The rail's select mode includes the PR review rows of a workspace
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
+- **The rail selects like a file explorer.** Ctrl (Cmd on macOS) + click on a session row ticks it and starts select mode
+  when it is not on; Shift + click ticks the rows from the last one clicked to this one, in the order on screen (rows of
+  a folded group are skipped), and Ctrl + Shift adds that range to what is ticked. Inside select mode a plain click
+  still toggles one row, and Ctrl/Cmd + A ticks every row on screen unless the user is typing. Outside select mode a
+  plain click opens the session. Shift + click never stretches a text selection over the rows.
 - **The Session artifacts list deletes in bulk, with a count.** Select ticks cards (Select all / Select none, Esc or
   Cancel leaves) and Delete removes them; Delete all removes every artifact the panel lists. Both ask first through
   `confirmAction`, naming the count, and delete nothing without a yes. The toolbar shows only while the index has
