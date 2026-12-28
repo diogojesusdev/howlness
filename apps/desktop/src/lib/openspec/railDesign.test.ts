@@ -17,6 +17,13 @@ describe('the Workspaces rail change card (Design C)', () => {
     expect(grouper).toContain('stages: summary ? ribbonSegments(summary, list) : archivedChange ? ribbonSegments(archivedChange, archived) : null,');
   });
 
+  it('keeps a row\'s leading icon while focus sits in it, hiding it only where the select checkbox shows', () => {
+    const rule = rail.split('\n').find((line) => line.includes('.hz-sess-mark') && line.includes('visibility: hidden'));
+    expect(rule).toBeDefined();
+    expect(rule).not.toContain('focus-within');
+    expect(rule).toContain('.hz-sess-pick:focus-visible');
+  });
+
   it('folds the change meta row into the Change Master banner, before the ribbon and tiles', () => {
     const snippet = rail.indexOf('{#snippet changeGroupMeta(scope: Scope, group: RailGroup, jira: ChangeLink | null)}');
     const banner = rail.indexOf('<div class="hz-group-banner">');

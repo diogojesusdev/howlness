@@ -2472,7 +2472,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-sess-pick { z-index: 2; padding: 0; border: 0; background: transparent; cursor: pointer; opacity: 0; }
   .hz-sess-tick { pointer-events: none; }
   .hz-sess:hover > .hz-sess-pick, .hz-sess > .hz-sess-pick:focus-visible { opacity: 1; }
-  .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick):focus-within .hz-sess-mark, .hz-sess-selecting .hz-sess-mark { visibility: hidden; }
+  .hz-sess:has(> .hz-sess-pick):hover .hz-sess-mark, .hz-sess:has(> .hz-sess-pick:focus-visible) .hz-sess-mark, .hz-sess-selecting .hz-sess-mark { visibility: hidden; }
   .hz-sess.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
   .hz-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0 2px 3px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
