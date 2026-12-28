@@ -126,7 +126,7 @@ test('a Workspace Master shows the sessions it launched with their state, and op
   const clearDialog = page.getByRole('dialog', { name: 'Clear this session' });
   await expect(clearDialog).toBeVisible();
   await expect(page.getByRole('menuitem', { name: /^(Delete|Archive)/ })).toHaveCount(0);
-  await clearDialog.getByRole('button', { name: 'Cancel' }).click();
+  await clearDialog.getByRole('button', { name: 'Cancel' }).last().click();
   await expect(clearDialog).toHaveCount(0);
 
   await railLaunched.getByRole('button', { name: 'Open Helper', exact: true }).click();

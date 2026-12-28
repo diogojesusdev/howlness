@@ -352,7 +352,7 @@ test('gates a tool call behind an approval and runs it after allowing', async ({
   await page.getByRole('button', { name: 'Allow for this session' }).click();
   await waitForAssistant(page, 'tool call finished');
   await page.locator('.hl-chapter-head').click();
-  await expect(page.locator('.hl-tool')).toContainText('hello from the mock provider');
+  await expect(page.locator('.hl-tool').first()).toContainText('hello from the mock provider');
 });
 
 test('folds a finished turn\'s steps into a chapter, and opens each call from it', async ({ page }) => {
@@ -369,7 +369,7 @@ test('folds a finished turn\'s steps into a chapter, and opens each call from it
   await expect(page.getByRole('switch', { name: /verbose/i })).toHaveCount(0);
 
   await heads.first().click();
-  const step = page.locator('.hl-tool');
+  const step = page.locator('.hl-tool').first();
   await expect(step).toHaveCount(1);
   await step.locator('summary').click();
   await expect(step.locator('.hl-tool-args')).toContainText('echo');
