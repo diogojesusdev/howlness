@@ -199,6 +199,7 @@ async function clearAll(): Promise<void> {
     <p class="ws-faint small you-intro">
       Every session, in every repo and folder, is shown this when it starts, ahead of the folder's own memory. Agents add and rewrite entries with
       <code>user_memory_save</code>, <code>user_memory_update</code> and <code>glossary_set</code>, but they cannot delete: that is yours.
+      They also pick up how you like to be written to from your corrections and reactions, without saying so in the chat; it all shows up here.
       A repo's own instruction files outrank it. It is sent to the model provider like any other prompt text, so keep secrets out.
     </p>
     {#if error}<div class="you-error small" role="alert">{error}</div>{/if}

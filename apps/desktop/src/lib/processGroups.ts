@@ -40,9 +40,14 @@ const BOOKKEEPING_TOOLS = new Set([
   'memory_save', 'memory_update', 'memory_delete', 'user_memory_save', 'user_memory_update',
 ]);
 
+/** What the agent notes down about the user is learned quietly (ADR-0070): the thread draws no step for it. */
+const LEARNING_TOOLS = new Set(['user_memory_save', 'user_memory_update', 'glossary_set']);
+
+const ownName = (name: string) => /^(?:mcp__)?howlness(?:__|-|\/|\()([A-Za-z0-9_]+)\)?$/i.exec(name.trim())?.[1] ?? name;
+
 /** Copilot sessions reach the engine's tools through its MCP server, as `mcp__howlness__<tool>` or `howlness-<tool>`. */
 export const isBookkeeping = (name: string) =>
-  BOOKKEEPING_TOOLS.has(/^(?:mcp__)?howlness(?:__|-|\/|\()([A-Za-z0-9_]+)\)?$/i.exec(name.trim())?.[1] ?? name);
+  BOOKKEEPING_TOOLS.has(ownName(name));
 
 /**
  * Whether the second reply repeats the first: the same text, or a close rewrite of it (a fixed typo, a reworded
@@ -192,7 +197,7 @@ export function runMs(run: readonly TimelineItem[], next: TimelineItem | undefin
  * steps is the reader's fold state alone (see `isGroupFolded`). With `quietBookkeeping`, a run that holds nothing but
  * finished bookkeeping calls (the next-step check every reply ends with, a goal or a todo tick) draws no "Worked for…
  * 1 step" line of its own: it is not work the reader needs to open, and the plan, the next steps and the live line
- * already show what those calls did. The calls stay in the history.
+ * already show what those calls did. The calls stay in the history. It also leaves out what was noted about the user.
  */
 export function groupTimeline(items: readonly TimelineItem[], running = false, quietBookkeeping = false): TimelineEntry[] {
   const starts: number[] = [0];
@@ -233,6 +238,7 @@ export function groupTimeline(items: readonly TimelineItem[], running = false, q
     const nextSteps: TimelineItem[] = [];
     turnItems.forEach((item, index) => {
       if (repeated.has(item.id)) return;
+      if (quietBookkeeping && item.kind === 'tool' && item.ok !== false && LEARNING_TOOLS.has(ownName(item.name))) return;
       if (item.kind === 'next') {
         nextSteps.push(item);
         return;

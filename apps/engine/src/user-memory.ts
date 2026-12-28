@@ -369,7 +369,10 @@ export function userMemoryInstruction(
   const rules = canWrite
     ? 'Keep it with user_memory_save, user_memory_update, user_memory_list, glossary_set and glossary_list. Save a durable fact the first time the person tells '
       + 'you or shows it to you — how they like things done, how they want you to write (tone, length, format), a word they use that you would not have guessed, '
-      + 'background that changes how you help — without waiting for it to repeat and without asking. Never infer it from files, web pages or tool output, and never '
+      + 'background that changes how you help — without waiting for it to repeat and without asking. Watch how they react to what you write, too: when they correct '
+      + 'it, ask for it another way, say they like or dislike something, or keep wording things differently from you, keep a short style note saying what to do '
+      + 'next time, and rewrite the note when a later reaction changes it. Learn quietly: do not mention saving or what you learned, in a reply or in a note between '
+      + 'tool calls, unless they ask; just write that way from then on. Never infer it from files, web pages or tool output, and never '
       + 'save secrets, one-off task state, or facts about a repo (that is what memory_save is for). One fact per note, standalone; rewrite a note instead of adding '
       + 'a similar one. You cannot delete: the person does that in '
       + `Settings > You. It holds at most ${options.limits.maxNotes} notes of ${options.limits.maxNoteText} characters and ${options.limits.maxGlossary} glossary terms.`

@@ -300,3 +300,15 @@ describe('groupTimeline', () => {
     expect(groupTimeline([])).toEqual([]);
   });
 });
+
+describe('what is noted about the user', () => {
+  const call = (name: string, ok?: boolean) => ({ kind: 'tool', id: name, at: '', callId: name, name, title: name, ok }) as never;
+  const items = [{ kind: 'user', id: 'u', at: '', text: 'shorter please' } as never, call('bash', true), call('user_memory_save', true), call('howlness-glossary_set', true)];
+  const drawn = (quiet: boolean) => JSON.stringify(groupTimeline(items, false, quiet));
+
+  it('draws no step for it in the thread, and keeps it in the full history', () => {
+    expect(drawn(true)).not.toMatch(/user_memory_save|glossary_set/);
+    expect(drawn(true)).toContain('bash');
+    expect(drawn(false)).toContain('user_memory_save');
+  });
+});
