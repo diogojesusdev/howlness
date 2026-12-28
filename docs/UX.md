@@ -44,7 +44,7 @@ the thing being read get emphasis.
   left bar, a floating menu or dialog, a text field or select, a stage's outline tag.
 - **No boxes on chrome.** Header and row actions are `IconButton`s that are `quiet` or `bare`: no fill or outline until
   hover or focus. Tool calls in the chat have no outline or fill. The workspace header bar is borderless chrome too:
-  its OpenSpec tag, change and branch pickers, `+ New change…`, Runbook/Stop and the run-state, question and
+  its OpenSpec tag, branch and change pickers, `+ New change…`, Runbook/Stop and the run-state, question and
   sub-agent tags keep their colours and heights with no outline at rest; the pickers and buttons get a quiet hover
   fill, and keyboard focus brings the box (and focus ring) back. The right-hand side panel is the same quiet chrome:
   its maximize, panel-collapse and OpenSpec Overview header icon buttons and the artifact reader's action row are
@@ -202,7 +202,8 @@ the thing being read get emphasis.
 - **Starting from All changes is one click and keeps the screen.** A ready row's Start runs its next step with the composed
   prompt, a pencil beside it edits that prompt in the composer first, and ticked rows start together from the group's
   header line. Ticking never moves a row, and a start never opens the new session (ADR-0034).
-- **An OpenSpec workspace picks its change in the top bar, beside its branch.** A chip next to the branch picker
+- **An OpenSpec workspace picks its change in the top bar, after its branch.** The header reads name, `openspec` tag,
+  branch picker, change picker, `+ New change…`. A chip right of the branch picker
   shows the change the OpenSpec views show and opens a filterable list of the active changes, then the archived ones
   marked `archived`. Each row says which change it is without opening it: its name, its title (cut first when the row is
   short), a question mark when one of its sessions waits for the user, and where it stands. Picking an active change switches the view and, when its branch is not the checkout's current

@@ -30,6 +30,16 @@ describe('the borderless workspace header bar', () => {
     expect(css).toMatch(/\.hz-run-state \{[^}]*border: 1px solid transparent/);
   });
 
+  it('shows the branch picker before the change picker, then New change', () => {
+    const page = read('./components/ScopePage.svelte');
+    const branch = page.indexOf('<BranchPicker');
+    const change = page.indexOf('<ChangePicker');
+    const create = page.indexOf('class="hz-new-change"');
+    expect(branch).toBeGreaterThan(-1);
+    expect(change).toBeGreaterThan(page.lastIndexOf('<BranchPicker'));
+    expect(create).toBeGreaterThan(change);
+  });
+
   it('keeps the pickers borderless at rest with a hover fill and a focus box', () => {
     for (const [file, trigger] of [
       ['./components/ChangePicker.svelte', '.hz-change-trigger'],

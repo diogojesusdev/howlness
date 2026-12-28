@@ -419,10 +419,6 @@ const mainTabs = $derived.by((): ExtraTab[] => {
     <h2 class="hz-name" title={scope?.path ?? undefined}>{scope?.internal ? 'No workspace' : scope?.label}</h2>
     {#if scope?.openspec}
       <OpenSpecTag info={scope.openspec} size={12} quiet />
-      <!-- The change the OpenSpec views show, next to the branch picker: picking one switches the view and, for an
-           active change, its branch when the checkout is on another one. -->
-      <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
-        onchanged={() => { void loadGit(true); overviewReload += 1; }} onOpenSession={openSession} />
     {/if}
     {#if !internal}
     <span class="hz-git">
@@ -460,6 +456,10 @@ const mainTabs = $derived.by((): ExtraTab[] => {
     </span>
     {/if}
     {#if scope?.openspec}
+      <!-- The change the OpenSpec views show, after the branch picker: picking one switches the view and, for an
+           active change, its branch when the checkout is on another one. -->
+      <ChangePicker scopeId={scope.id} changes={sourceOverview?.changes ?? null} archived={sourceOverview?.archived ?? []} current={sourceChange}
+        onchanged={() => { void loadGit(true); overviewReload += 1; }} onOpenSession={openSession} />
       <!-- What the rail's Change row used to offer (and the rail's + menu still offers as New change, through the
            same flow): the Workspace Master opens with a prompt to edit, so a change starts with a sentence and no set-up step. -->
       <Button size="sm" icon="plus" quiet class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"

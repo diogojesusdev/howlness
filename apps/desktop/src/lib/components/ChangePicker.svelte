@@ -3,7 +3,7 @@ import SearchField from '../ui/SearchField.svelte';
 import EmptyState from '../ui/EmptyState.svelte';
 import Loading from '../ui/Loading.svelte';
 /**
- * The OpenSpec change the workspace shows, in its top bar next to the branch picker. Clicking it opens a list of the
+ * The OpenSpec change the workspace shows, in its top bar after the branch picker. Clicking it opens a list of the
  * workspace's active and archived changes with a free-text filter. Picking a change switches the OpenSpec view to it,
  * and for an active change checks out its branch when the checkout is on another one (the same checkout the branch
  * picker runs; when git refuses, or the branch does not exist, that sort-it-out session opens). An archived change
