@@ -24,6 +24,7 @@ import {
   togglePick, laneOf, menuStagesOf, menuStepOf, nodeById, repoId, SPECS_LANE, SPECS_LANE_LABEL, stateWord, STATE_WORD, stepPanelActions, TRACK_ID, TRUNK_HUE,
   type GraphAction, type GraphLane, type GraphNext, type GraphState, type PanelAction, type PanelBodyKind,
 } from './changeGraph';
+import { changeCiInFlux, CI_FAST_POLL_MS, CI_SETTLED_POLL_MS, shouldRefreshOnReturn } from './ciPoll';
 import { changeLinks } from './changeLinks';
 import { pickedChange } from './changePick';
 import { clarifyQuestions } from './clarifyQuestions';
@@ -61,9 +62,6 @@ import './openspec.css';
  * read stay drawn meanwhile.
  */
 let { scopeId, visible }: { scopeId: string; visible: boolean } = $props();
-
-/** GitHub and the cluster are asked this often while the tab is on screen. */
-const POLL_MS = 90_000;
 
 // ---- Which change: the choice OpenSpec progress made (ChangeProgressColumn), now made here. ----
 let overview = $state<OpenSpecOverview | null>(null);
@@ -178,6 +176,13 @@ $effect(() => {
 // The graph draws from the detail alone, and these six reads spawn git and the checks CLI: firing them the moment a
 // change is picked (before the detail answered) starved it, and "Reading the change…" sat there for a second or two
 // instead of the fraction of a second the detail takes on its own.
+//
+// A read is 'full' (everything), 'local' (what git and the files answer, no GitHub) or 'ci' (only what follows a pull
+// request's CI: the repos, the report and the next steps, so a poll every few seconds stays cheap).
+type GraphRead = 'full' | 'local' | 'ci';
+let reload: ((mode: GraphRead) => Promise<unknown>) | null = null;
+let lastGitHubAt = 0;
+let ciRead: Promise<unknown> | null = null;
 $effect(() => {
   const id = scopeId;
   const name = detail?.id;
@@ -187,24 +192,58 @@ $effect(() => {
   const archived = !!overview?.archived.some((item) => item.id === name);
   let alive = true;
   const base = `/api/scopes/${encodeURIComponent(id)}/openspec/changes/${encodeURIComponent(name)}`;
-  const load = (withGitHub: boolean) => Promise.allSettled([
-    fetchRepos(id, name).then((value) => { if (alive) repos = remember(cacheKey('repos', id, name), value); }),
-    ...(archived ? [] : [api.get<ChangeNextSteps>(`${base}/next-steps`).then((value) => { if (alive) next = remember(cacheKey('next', id, name), value); })]),
-    fetchEnv(id, name).then((value) => { if (alive) env = remember(cacheKey('env', id, name), value); }),
-    fetchChecks(id, name).then((value) => { if (alive) checks = remember(cacheKey('checks', id, name), value); }),
-    ...(withGitHub && !archived ? [
-      api.get<ChangeReport>(`${base}/report`).then((value) => { if (alive) report = remember(cacheKey('report', id, name), value); }),
-      fetchRelatedPrs(id, name).then((value) => { if (alive) related = remember(cacheKey('related', id, name), value); }),
-    ] : []),
-  ]);
-  void load(true);
-  const timer = setInterval(() => { if (!document.hidden) void load(true); }, POLL_MS);
+  const readRepos = () => fetchRepos(id, name).then((value) => { if (alive) repos = remember(cacheKey('repos', id, name), value); });
+  const readNext = () => api.get<ChangeNextSteps>(`${base}/next-steps`).then((value) => { if (alive) next = remember(cacheKey('next', id, name), value); });
+  const readReport = () => api.get<ChangeReport>(`${base}/report`).then((value) => { if (alive) report = remember(cacheKey('report', id, name), value); });
+  // The ranked Next steps reuse the report the engine read last: asked after it, they see the CI result it just found.
+  const readReportThenNext = () => readReport().then(readNext, readNext);
+  const load = (mode: GraphRead) => {
+    if (mode !== 'local') lastGitHubAt = Date.now();
+    if (mode === 'ci') {
+      // A slow GitHub must not stack reads up: the next tick finds this one still running and waits.
+      if (ciRead) return ciRead;
+      const read: Promise<unknown> = Promise.allSettled([readRepos(), ...(archived ? [] : [readReportThenNext()])]).finally(() => { if (ciRead === read) ciRead = null; });
+      ciRead = read;
+      return read;
+    }
+    return Promise.allSettled([
+      readRepos(),
+      ...(archived ? [] : [readNext()]),
+      fetchEnv(id, name).then((value) => { if (alive) env = remember(cacheKey('env', id, name), value); }),
+      fetchChecks(id, name).then((value) => { if (alive) checks = remember(cacheKey('checks', id, name), value); }),
+      ...(mode === 'full' && !archived ? [
+        readReportThenNext(),
+        fetchRelatedPrs(id, name).then((value) => { if (alive) related = remember(cacheKey('related', id, name), value); }),
+      ] : []),
+    ]);
+  };
+  reload = load;
+  void load('full');
   // A file or a session of this change moved: the local facts are cheap, GitHub waits for its own tick.
-  const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) void load(false); }, 500);
+  const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) void load('local'); }, 500);
   return () => {
     alive = false;
-    clearInterval(timer);
+    reload = null;
+    ciRead = null;
     stop();
+  };
+});
+
+// How often GitHub is asked: often while a shown pull request's CI is running or failing (its result changes within
+// minutes), rarely once everything is settled. Only while the tab is on screen and the window is visible, and at once
+// when the window comes back: a result that turned while it was away is read before the user looks.
+const ciInFlux = $derived(changeCiInFlux(repos));
+$effect(() => {
+  if (!detail?.id || !visible) return;
+  const fast = ciInFlux;
+  const timer = setInterval(() => { if (!document.hidden) void reload?.(fast ? 'ci' : 'full'); }, fast ? CI_FAST_POLL_MS : CI_SETTLED_POLL_MS);
+  const back = () => { if (!document.hidden && shouldRefreshOnReturn(lastGitHubAt, Date.now())) void reload?.('full'); };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('focus', back);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', back);
+    window.removeEventListener('focus', back);
   };
 });
 

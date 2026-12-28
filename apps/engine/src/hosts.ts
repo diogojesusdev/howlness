@@ -1,5 +1,6 @@
 import type { DeployRun, DeployWorkflow, PrRefInfo, PullRequest, RepoSuggestion, RepoSuggestions } from '@howlness/protocol';
 import type { SettingsStore } from './config.js';
+import { PR_IN_FLUX_TTL_MS, prTtl, shared } from './pr-freshness.js';
 import { dispatchableWorkflows, dispatchWorkflow, ghAvailable, ghErrorLine, isGitHubHost, listHosts, listPullRequests, prForBranch, prStanding, prSummary, prView, RateLimited, repoResource, requiredApprovals, reviewPrDetails, searchPullRequestsByKey, suggestRepos, workflowRun, type JiraPrHit, type PrStanding } from './github.js';
 
 /** "40 s" under a minute and a half, whole minutes after: a wait is only ever shown as a rough guide. */
@@ -13,6 +14,8 @@ const shortLine = (text: string): string => (text.length > 100 ? `${text.slice(0
 
 interface CacheEntry {
   at: number;
+  /** How long this answer is kept: short while the pull request's CI is in flux (see `prTtl`). */
+  ttl: number;
   value: PullRequest | null;
 }
 
@@ -22,12 +25,13 @@ export class GitHubHosts {
   #gh = false;
   #hosts: string[] = [];
   #prCache = new Map<string, CacheEntry>();
-  #prTtl = 30_000;
+  #prFlights = new Map<string, Promise<PullRequest | null>>();
   #infoCache = new Map<string, { at: number; value: PrRefInfo }>();
   #infoTtl = 60_000;
   #standingCache = new Map<string, { at: number; value: PrStanding }>();
   #standingTtl = 20_000;
   #checksCache = new Map<string, { at: number; value: { name: string; state: string; url?: string }[] }>();
+  #checksFlights = new Map<string, Promise<{ name: string; state: string; url?: string }[]>>();
   #requiredCache = new Map<string, { at: number; value: { count: number | null; readable: boolean } }>();
   #requiredTtl = 60 * 60_000;
   #repoCache = new Map<string, { until: number; value: { repos: RepoSuggestion[]; note: string | null } }>();
@@ -142,10 +146,13 @@ export class GitHubHosts {
     if (!host || !repo || !branch || branch === 'main' || branch === 'master') return null;
     const key = `${host}/${repo}#${branch}`;
     const cached = this.#prCache.get(key);
-    if (cached && Date.now() - cached.at < this.#prTtl) return cached.value;
-    const value = await prForBranch({ host, repo, branch }).catch(() => null);
-    this.#prCache.set(key, { at: Date.now(), value });
-    return value;
+    if (cached && Date.now() - cached.at < cached.ttl) return cached.value;
+    // The graph, the Code section and the report ask together: they share one call per branch.
+    return shared(this.#prFlights, key, async () => {
+      const value = await prForBranch({ host, repo, branch }).catch(() => null);
+      this.#prCache.set(key, { at: Date.now(), ttl: prTtl(value), value });
+      return value;
+    });
   }
 
   /** One pull request by number, for a chip's hover card; failures are thrown, never cached. */
@@ -203,13 +210,18 @@ export class GitHubHosts {
     return value;
   }
 
-  /** The checks of one pull request by name, for a change report; failures are thrown, never cached. */
+  /**
+   * The checks of one pull request by name, for a change report; failures are thrown, never cached. The report asks
+   * only while something fails, so the answer is kept as briefly as any in-flux CI: the names clear soon after a re-run passes.
+   */
   async prChecks(host: string, repo: string, number: number): Promise<{ name: string; state: string; url?: string }[]> {
     const key = `${host}/${repo}#${number}`;
     const cached = this.#checksCache.get(key);
-    if (cached && Date.now() - cached.at < this.#infoTtl) return cached.value;
-    const value = reviewPrDetails(await prView({ host, repo, number })).checks;
-    this.#checksCache.set(key, { at: Date.now(), value });
-    return value;
+    if (cached && Date.now() - cached.at < PR_IN_FLUX_TTL_MS) return cached.value;
+    return shared(this.#checksFlights, key, async () => {
+      const value = reviewPrDetails(await prView({ host, repo, number })).checks;
+      this.#checksCache.set(key, { at: Date.now(), value });
+      return value;
+    });
   }
 }

@@ -116,10 +116,16 @@ $effect(() => {
   repos = lastSeen<ChangeRepos>(`change-repos\n${id}\n${name}`);
   void load(name);
   const timer = setInterval(() => { if (!document.hidden && store.tab === 'workspace') void load(name); }, POLL_MS);
+  // A pull request or a CI result that changed while the window was away is read when it comes back.
+  const back = () => { if (!document.hidden && store.tab === 'workspace') void load(name); };
+  document.addEventListener('visibilitychange', back);
+  window.addEventListener('focus', back);
   const stop = onOpenSpecChanged(id, (changed) => { if (!changed || changed === name) { void load(name); suggestTick += 1; } }, 300);
   return () => {
     if (shown === name) shown = null;
     clearInterval(timer);
+    document.removeEventListener('visibilitychange', back);
+    window.removeEventListener('focus', back);
     stop();
   };
 });
