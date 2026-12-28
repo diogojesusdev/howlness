@@ -57,8 +57,14 @@ const copilotWarning = $derived(!copilot?.installed
       <span class="hl-logo" aria-hidden="true">◇</span>
       <span class="hl-brand-name">
         <span>howlness</span>
-        <span class="hl-conn hl-runtime" data-tip={runtimeTitle}>
-          <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
+        <span class="hl-runtime-line">
+          <span class="hl-conn hl-runtime" data-tip={runtimeTitle}>
+            <Icon name={backend === 'copilot' ? 'terminal' : 'bot'} size={12} />{runtimeName(backend)}{#if backend !== 'copilot'}<span class="hl-runtime-gate">({backend})</span>{/if}
+          </span>
+          <!-- The Copilot plan's share used, beside the backend: the words and the exact figures are in its tooltip. -->
+          {#if quota}
+            <span class={`hl-conn hl-quota ${quota.tone}`} data-tip={quota.title} role="img" aria-label={quota.title}>{#if backend !== 'copilot'}<Icon name="copilot" size={11} />{/if}<span>({quota.percent}%<span class="hl-top-word">&nbsp;used</span>)</span></span>
+          {/if}
         </span>
       </span>
     </div>
@@ -85,9 +91,6 @@ const copilotWarning = $derived(!copilot?.installed
       {/if}
       {#if !store.connected && !store.loading}
         <span class="hl-conn hl-engine-warn" role="status" data-tip="The engine is not reachable. howlness keeps trying to reconnect."><Icon name="triangle-alert" size={12} />Engine offline</span>
-      {/if}
-      {#if quota}
-        <span class={`hl-conn hl-quota ${quota.tone}`} data-tip={quota.title}><Icon name="copilot" size={12} /><span class="hl-top-word">Copilot</span>{quota.percent}% used<span class="hl-ctx hl-quota-bar" aria-hidden="true"><i style={`width:${quota.percent}%`}></i></span></span>
       {/if}
       {#if store.runningCount > 0}
         <span class="hl-conn" data-tip="Sessions working now"><span class="hl-dot run"></span>{store.runningCount} running</span>

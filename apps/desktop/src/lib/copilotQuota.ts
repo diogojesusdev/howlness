@@ -25,7 +25,7 @@ export function quotaResetDate(value: string | null | undefined): string | null 
 }
 
 /**
- * What the top bar shows for the account's monthly Copilot quota, as the share already used, or null when nothing
+ * What the top bar shows beside the backend for the account's monthly Copilot quota, as the share already used, or null when nothing
  * should show: no figure yet, or an unlimited plan (there is nothing to watch).
  */
 export function quotaMeter(quota: CopilotQuota | null | undefined): QuotaMeter | null {

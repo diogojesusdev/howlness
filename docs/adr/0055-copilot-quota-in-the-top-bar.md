@@ -1,6 +1,6 @@
 # ADR-0055: The Copilot plan's monthly usage shows in the top bar, as the share used
 
-- **Status:** Accepted
+- **Status:** Superseded by ADR-0073
 - **Date:** 2026-12-28
 - **Sources:** the user's request and answers in the session of 2026-12-28 ("show somewhere always visible the user plan
   usage, so that user knows how much of its budget it has already used"; move it, do not keep both; say "used");
