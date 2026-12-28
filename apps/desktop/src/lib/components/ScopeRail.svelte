@@ -23,6 +23,7 @@ import { isPickClick, pickAll, pickRow as pickRowState } from '../railSelection'
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { countSummarySession, emptySummaryCounts, railSummaryState, summaryMark, type SummaryCounts } from '../railSummary';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
+import { scopeDrop, type ScopeDrop } from '../railScopeDrop';
 import { noWorkspaceSessions, showsNewNoWorkspaceEntry, showsNoWorkspaceSection } from '../noWorkspace';
 import { countUnread, isUnread } from '../sessionsSeen';
 import { isHookSession } from '../railSessions';
@@ -82,8 +83,10 @@ let menu = $state<{ kind: 'scope' | 'new' | 'session' | 'archived' | 'shared'; i
 let renaming = $state<string | null>(null);
 let renameText = $state('');
 let dragId = $state<string | null>(null);
-/** Where a dropped scope would land: above or below the row under the pointer. */
-let dropAt = $state<{ id: string; side: 'before' | 'after' } | null>(null);
+/** What a dropped scope would do (see `railScopeDrop`); null where it may not be dropped. */
+let dropPlan = $state<ScopeDrop | null>(null);
+/** Where the drop line is drawn: above or below a row. */
+const dropAt = $derived(dropPlan?.line ?? null);
 /** The order the user dragged each repo or folder's sessions into (see `railOrder`). */
 let sessionOrder = $state<SessionOrder>(readSessionOrder());
 /** The session row being dragged, and where it would land: above or below a block (a row and what it launched). */
@@ -975,25 +978,20 @@ function dropSide(event: DragEvent, row: HTMLElement): 'before' | 'after' {
 
 function endDrag() {
   dragId = null;
-  dropAt = null;
+  dropPlan = null;
 }
 
-async function drop(at: { id: string; side: 'before' | 'after' }) {
-  const moving = dragId;
+/** Puts the dragged row where the plan says: a repo among its group's repos, anything else among the top-level rows. */
+async function drop(plan: ScopeDrop) {
   endDrag();
-  if (!moving || moving === at.id) return;
-  const scopes = store.app?.scopes ?? [];
-  const target = scopes.find((scope) => scope.id === at.id);
-  if (!target) return;
-  const current = scopes.map((scope) => scope.id);
-  const ids = current.filter((id) => id !== moving);
-  let to = ids.indexOf(at.id);
-  if (to < 0) return;
-  if (at.side === 'after') to += 1;
-  ids.splice(to, 0, moving);
   // Dropped back where it was: no request, and no refresh that would flicker the rail.
-  if (ids.every((id, index) => id === current[index])) return;
-  await store.reorderScopes(ids);
+  if (plan.unchanged) return;
+  try {
+    if (plan.group) await store.setMultiRepoMembers(plan.group, plan.ids);
+    else await store.reorderScopes(plan.ids);
+  } catch (error) {
+    store.toast('error', error instanceof Error ? error.message : String(error));
+  }
 }
 
 /** Sessions can be dragged in the whole list: not while a search narrows it, nor while they are multi-selected. */
@@ -1696,18 +1694,21 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           class:drop-after={dropAt?.id === scope.id && dropAt.side === 'after'}
           ondragstart={(event) => { dragId = scope.id; event.dataTransfer?.setData('text/plain', scope.id); }}
           ondragover={(event) => {
-            event.preventDefault();
-            if (!dragId || dragId === scope.id) { dropAt = null; return; }
-            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            if (!dragId) { event.preventDefault(); return; }
             const side = dropSide(event, event.currentTarget);
-            if (dropAt?.id !== scope.id || dropAt.side !== side) dropAt = { id: scope.id, side };
+            const plan = scopeDrop(store.app?.scopes ?? [], dragId, { id: scope.id, side }, scopes.map((row) => row.id));
+            // No drop here: no line and no drop cursor.
+            if (!plan) { dropPlan = null; return; }
+            event.preventDefault();
+            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+            if (dropPlan?.line.id !== plan.line.id || dropPlan.line.side !== plan.line.side) dropPlan = plan;
           }}
           ondragleave={(event) => {
             // Moving onto a child must not clear the line; the next row's dragover sets it.
             const next = event.relatedTarget as Node | null;
-            if (dropAt?.id === scope.id && !(next && event.currentTarget.contains(next))) dropAt = null;
+            if (dropPlan && !(next && event.currentTarget.contains(next))) dropPlan = null;
           }}
-          ondrop={(event) => { event.preventDefault(); if (dropAt) void drop(dropAt); else endDrag(); }}
+          ondrop={(event) => { event.preventDefault(); if (dropPlan) void drop(dropPlan); else endDrag(); }}
           ondragend={() => endDrag()}>
           <button type="button" class="hz-scope-caret" aria-expanded={showSessions} aria-label={`${showSessions ? 'Hide' : 'Show'} sessions in ${scope.label}`}
             onclick={() => toggleOpen(scope)}>
