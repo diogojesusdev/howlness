@@ -11,8 +11,8 @@ import { planStatus } from '../planStatus';
 /**
  * The visible plan of the session: the goal it is working towards and the steps.
  * The agent owns both through `set_goal`/`todo_write`; this is a read-out, so it
- * is a compact strip that expands, not an editor. The title row is its one fold
- * control; folded, it says which step is running.
+ * is a compact strip, not an editor. It shows only while open: folded, the
+ * header's PlanChip stands for it. Its title row folds it.
  */
 const plan = $derived(store.plan);
 const goal = $derived(plan.goal);
@@ -21,7 +21,6 @@ const hasPlan = $derived(!!goal || todos.length > 0);
 const done = $derived(todos.filter((todo) => todo.status === 'completed').length);
 const percent = $derived(todos.length ? Math.round((done / todos.length) * 100) : 0);
 const status = $derived(planStatus(goal?.status, todos));
-const running = $derived(todos.find((todo) => todo.status === 'in_progress'));
 // "No steps yet" is a promise that some are coming; once the session stopped working nobody is going to write them.
 const working = $derived(store.session(store.sessionId)?.state === 'running');
 
@@ -51,16 +50,13 @@ $effect(() => {
 });
 </script>
 
-{#if hasPlan}
-  <div class="hl-plan" class:open>
-    <button type="button" class="hl-plan-bar" aria-expanded={open}
+{#if hasPlan && open}
+  <div class="hl-plan">
+    <button type="button" class="hl-plan-bar" aria-expanded="true"
       title={goal ? `${goal.objective}${goal.doneWhen ? ` — DoD: ${goal.doneWhen}` : ''}` : 'The steps the agent planned'}
-      onclick={() => (planDisclosure.open = !planDisclosure.open)}>
+      onclick={() => (planDisclosure.open = false)}>
       <span class="hl-plan-icon" aria-hidden="true"><Icon name="target" size={13} /></span>
       <span class="hl-plan-objective">{goal?.objective ?? 'Plan'}</span>
-      {#if !open && running}
-        <span class="hl-plan-now"><span class="hl-plan-todo-mark" aria-hidden="true"><Spinner size={10} /></span><span>{running.content}</span></span>
-      {/if}
       <span class="hl-plan-end">
       {#if goal}<span class="hl-plan-status {status}">{status}</span>{/if}
       {#if todos.length > 0}
@@ -69,11 +65,11 @@ $effect(() => {
           {done}/{todos.length} steps
         </span>
       {/if}
-      <span class="hl-plan-toggle" aria-hidden="true"><Icon name={open ? 'chevron-down' : 'chevron-right'} size={13} /></span>
+      <span class="hl-plan-toggle" aria-hidden="true"><Icon name="chevron-down" size={13} /></span>
       </span>
     </button>
 
-    {#if open && (goal?.doneWhen || goal?.note || todos.length > 0 || working)}
+    {#if goal?.doneWhen || goal?.note || todos.length > 0 || working}
       <div class="hl-plan-body">
         {#if goal?.doneWhen}<p class="hl-plan-when"><span>DoD</span>{goal.doneWhen}</p>{/if}
         {#if goal?.note}<p class="hl-plan-note">{goal.note}</p>{/if}
@@ -114,9 +110,6 @@ $effect(() => {
   .hl-plan-bar:hover { background: color-mix(in srgb, var(--text-bright) 4%, transparent); }
   .hl-plan-icon { display: inline-flex; color: var(--primary); }
   .hl-plan-objective { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-  .hl-plan-now { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; margin-left: 8px; font-family: var(--sans); color: var(--text); }
-  .hl-plan-now > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hl-plan-now .hl-plan-todo-mark { color: var(--primary); }
   .hl-plan-end { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-left: auto; }
   .hl-plan-status {
     flex: none; font-size: var(--type-micro); text-transform: capitalize;

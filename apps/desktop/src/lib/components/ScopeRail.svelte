@@ -74,7 +74,7 @@ let adding = $state(false);
 let multiRepoDialog = $state<{ group: Scope | null } | null>(null);
 /** The multi-repo workspace whose shared instructions file is open. */
 let instructionsFor = $state<Scope | null>(null);
-/** The Workspaces header's ⋯ menu (add a workspace, import from Copilot) and the import dialog it opens. */
+/** The Workspaces header's + menu (a session, a workspace, an import from Copilot) and the import dialog it opens. */
 let importer = $state<ReturnType<typeof CopilotAppImport> | null>(null);
 /** "+ New": a session that belongs to no repo or folder, so it can take a moment to open. */
 let newBusy = $state(false);
@@ -1607,12 +1607,13 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
         {#if onCollapse}<CollapseToggle variant="title" side="left" collapsed={false} label="repos and folders panel" title="Workspaces" onToggle={() => onCollapse?.()} />{:else}Workspaces{/if}
         {#if workspaceCount > 0}<span class="hz-ws-count">{workspaceCount}</span>{/if}
       </h3>
-      <!-- One glyph per way to add something: the quiet button the rail uses elsewhere, with no second mark stacked
-           on it. The collapse toggle follows after a wider gap, so it reads as the panel's own control. -->
+      <!-- One + for everything you can add, so the head stays quiet. The collapse toggle follows after a wider gap, so it reads as the panel's own control. -->
       <span class="hz-head-actions">
-        <IconButton quiet icon="message-square-plus" label="New session, with no repo or folder (runs in the app's own folder, shown under No workspace)" busy={newBusy}
-          class="hz-head-btn" onclick={() => void newTopLevel()} />
-        <MenuButton icon="folder-plus" label="Add workspace" class="hz-head-btn">
+        <MenuButton icon="plus" label="Add a workspace or a session" class="hz-head-btn">
+          <MenuItem disabled={newBusy} onclick={() => void newTopLevel()}>
+            <Icon name="message-square-plus" size={14} />
+            <span class="hz-add-text"><span class="hz-add-title">Session with no workspace</span><span class="hz-add-hint">Runs in the app's own folder, shown under No workspace.</span></span>
+          </MenuItem>
           <MenuItem onclick={() => (adding = true)}>
             <Icon name="folder-plus" size={14} />
             <span class="hz-add-text"><span class="hz-add-title">Workspace</span><span class="hz-add-hint">One repo or folder, with its own sessions.</span></span>
@@ -1621,10 +1622,13 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             <Icon name="layers" size={14} />
             <span class="hz-add-text"><span class="hz-add-title">Multi-repo workspace</span><span class="hz-add-hint">Several repos whose sessions know about each other.</span></span>
           </MenuItem>
+          {#if importer?.isInstalled()}
+            <MenuItem onclick={() => void importer?.show()}>
+              <Icon name="copilot" size={14} />
+              <span class="hz-add-text"><span class="hz-add-title">Import from Copilot</span><span class="hz-add-hint">Bring in the workspaces of the Copilot app.</span></span>
+            </MenuItem>
+          {/if}
         </MenuButton>
-        {#if importer?.isInstalled()}
-          <IconButton quiet icon="copilot" label="Import workspaces from Copilot" class="hz-head-btn" onclick={() => void importer?.show()} />
-        {/if}
         <CopilotAppImport bind:this={importer} />
         {#if onCollapse}
           <CollapseToggle side="left" collapsed={false} label="repos and folders panel" onToggle={() => onCollapse?.()} />

@@ -1,6 +1,6 @@
 /**
- * Whether the session's plan panel shows its body. One value for every session, so a reader who folds the plan away on
- * one session finds it folded on the next. It is deliberately not persisted: a reload or a restart opens it again,
- * because a folded plan is a view the reader chose for now, not a setting.
+ * Whether the session's plan strip is open under the header. Folded, the header's plan chip stands for it. One value for
+ * every session, so a reader who opens it on one session finds it open on the next. It is deliberately not persisted:
+ * a reload folds it again.
  */
-export const planDisclosure = $state({ open: true });
+export const planDisclosure = $state({ open: false });

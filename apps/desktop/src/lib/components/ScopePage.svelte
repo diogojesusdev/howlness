@@ -68,6 +68,10 @@ const agentsWorking = $derived(sessions.reduce((sum, session) => sum + (session.
 const spent = $derived(store.spend(scope?.id ?? null));
 const clone = $derived(scope?.kind === 'repo' ? scope.clone ?? null : null);
 let retrying = $state(false);
+/** The header's own width: wide enough, the views sit beside the name instead of on a row of their own. */
+let mainWidth = $state(0);
+/** An OpenSpec header also carries its change picker, so it needs more. When something extra still does not fit, the row wraps. */
+const oneRow = $derived(mainWidth >= (store.activeScope?.openspec ? 1360 : 1080));
 
 async function retryClone() {
   const id = scope?.id;
@@ -96,6 +100,8 @@ const overview = $derived.by(() => {
   const first = git.find((item) => !item.sessionId) ?? git[0] ?? null;
   return { repos: git.length, first };
 });
+/** The branch this header names. Until git was read, the open session's own counts as named, so its chip does not flash and shift the header. */
+const workspaceBranch = $derived((git || internal ? overview?.first?.branch : store.activeSession?.branch) ?? null);
 /** The workspace's repository page: a repo scope's own repo, or a folder's GitHub-style `origin` from the git read. */
 const repoWeb = $derived(scopeRepoWeb(scope, overview?.first ?? null));
 
@@ -370,6 +376,8 @@ type View = typeof store.scopeView;
 interface ExtraTab extends OverflowTab {
   id: View;
   label: string;
+  /** A shorter name for the one-row header, where width is tight. */
+  short?: string;
   icon: IconName;
   description?: string;
   badges: { text: string; title: string; tone: string }[];
@@ -400,7 +408,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
     scope?.openspec
       ? { id: 'artifacts', label: 'OpenSpec artifacts', icon: 'files', description: 'The open change and what the branch changed, marked against its base', badges: [] }
       : { id: 'artifacts', label: 'Files', icon: 'files', description: 'Browse and edit the files', badges: [] },
-    { id: 'repoArtifacts', label: 'Workspace artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
+    { id: 'repoArtifacts', label: 'Workspace artifacts', short: 'Artifacts', icon: 'artifact', description: 'Designs, mockups, prototypes and reports the sessions made, kept by howlness outside the repo', badges: count(artifactCount, 'Artifacts') },
     ...(store.terminalAvailable ? [{ id: 'terminal' as const, label: 'Terminal', icon: 'terminal' as const, description: 'Interactive shells in this folder (Ctrl+Shift+` for a new one)', badges: count(terminalCount, 'Open shells') }] : []),
     // Last, so Ctrl+1 to Ctrl+5 keep their views in every workspace.
     ...(scope?.openspec ? [{ id: 'validate' as const, label: 'OpenSpec validate', icon: 'list-checks' as const, description: 'Runs openspec validate and openspec doctor for this workspace', badges: [] }] : []),
@@ -409,9 +417,9 @@ const mainTabs = $derived.by((): ExtraTab[] => {
 });
 </script>
 
-<div class="hz-main">
+<div class="hz-main" bind:clientWidth={mainWidth}>
   {#snippet openspecHead(session: SessionSummary)}<SessionOpenSpec {session} />{/snippet}
-  <div class="hz-head">
+  <div class="hz-head" class:hz-one={oneRow} class:hz-slim={mainWidth > 0 && mainWidth <= 620}>
     <!-- Kind and path live in the icon and its tooltips, so the name row stays one short line. -->
     <span class="ws-key hz-kind" title={scope?.kind === 'repo' ? 'A repo' : scope?.internal ? 'No workspace' : 'A folder'}>
       <Icon name={scope?.kind === 'repo' ? 'worktree' : scope?.internal ? 'circle-dashed' : 'folder'} size={17} stroke={1.8} />
@@ -450,7 +458,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
             <Chip tone="accent" class="hz-tree" title={`This session works in its own worktree: ${sessionTree.path}`}><Icon name="worktree" size={12} />{treeName(sessionTree.path)}</Chip>
           {/if}
         {/if}
-      {:else}
+      {:else if git || internal}
         <span class="ws-faint small">Not a git repo</span>
       {/if}
     </span>
@@ -465,6 +473,37 @@ const mainTabs = $derived.by((): ExtraTab[] => {
       <Button size="sm" icon="plus" quiet class="hz-new-change" title="Start a new OpenSpec change: the Workspace Master opens with a prompt to edit"
         onclick={() => newChange.open(scope?.id)}>New change…</Button>
     {/if}
+    <!-- The views people use all day are named; the rest are in More, where the one that is open shows as a tab too. A pane
+         too narrow for the names shows the icons, whose names are on hover and focus (data-label). -->
+    <nav class="ws-tabs hz-tabs" aria-label="Scope views">
+      {#each mainTabs as item, index (item.id)}
+        <Tab class="hz-tab" selected={tab === item.id} aria-label={item.label} data-label={item.label} aria-description={item.description} aria-keyshortcuts={item.id === 'validate' ? undefined : `Control+${index + 1}`} onclick={() => store.pickScopeView(item.id)}>
+          <Icon name={item.icon} size={15} /><span class="hz-tab-name">{(oneRow && 'short' in item ? item.short : null) ?? item.label}</span>
+          {#if item.id === 'source'}
+            {#each warnings as warning (warning.icon)}
+              <span class="scm-warning" class:ci={warning.tone === 'err'} data-tip={warning.label} aria-hidden="true"><Icon name={warning.icon} size={11} /></span>
+            {/each}
+          {/if}
+          {#each item.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} data-tip={badge.title}>{badge.text}</span>{/each}
+        </Tab>
+      {/each}
+      {#each tabsView.visible as extra (extra.id)}
+        <Tab class="hz-tab" selected aria-label={extra.label} data-label={extra.label} aria-description={extra.description}>
+          <Icon name={extra.icon} size={15} /><span class="hz-tab-name">{extra.label}</span>
+        </Tab>
+      {/each}
+      <span class="hz-tabs-more">
+        <MenuButton text="More" class="hz-more" label={tabsView.dot ? 'More views (something needs a look)' : 'More views'}>
+          {#each extraTabs as extra (extra.id)}
+            <MenuItem title={extra.description} aria-current={tab === extra.id ? 'page' : undefined} onclick={() => store.pickScopeView(extra.id)}>
+              <Icon name={extra.icon} size={14} /><span class="hz-more-name">{extra.label}</span><span class="grow"></span>
+              {#each extra.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} aria-label={badge.title}>{badge.text}</span>{/each}
+            </MenuItem>
+          {/each}
+        </MenuButton>
+        {#if tabsView.dot}<span class="hz-more-dot" aria-hidden="true"></span>{/if}
+      </span>
+    </nav>
     <span class="hz-state">
       <!-- An OpenSpec workspace runs per code repo (Code, in the progress column), not as one workspace. -->
       {#if !scope?.openspec && !internal}
@@ -499,37 +538,6 @@ const mainTabs = $derived.by((): ExtraTab[] => {
     </span>
   </div>
 
-  <!-- The views people use all day are named; the rest are in More, where the one that is open shows as a tab too. A pane
-       too narrow for the names shows the icons, whose names are on hover and focus (data-label). -->
-  <nav class="ws-tabs hz-tabs" aria-label="Scope views">
-    {#each mainTabs as item, index (item.id)}
-      <Tab class="hz-tab" selected={tab === item.id} aria-label={item.label} data-label={item.label} aria-description={item.description} aria-keyshortcuts={item.id === 'validate' ? undefined : `Control+${index + 1}`} onclick={() => store.pickScopeView(item.id)}>
-        <Icon name={item.icon} size={15} /><span class="hz-tab-name">{item.label}</span>
-        {#if item.id === 'source'}
-          {#each warnings as warning (warning.icon)}
-            <span class="scm-warning" class:ci={warning.tone === 'err'} data-tip={warning.label} aria-hidden="true"><Icon name={warning.icon} size={11} /></span>
-          {/each}
-        {/if}
-        {#each item.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} data-tip={badge.title}>{badge.text}</span>{/each}
-      </Tab>
-    {/each}
-    {#each tabsView.visible as extra (extra.id)}
-      <Tab class="hz-tab" selected aria-label={extra.label} data-label={extra.label} aria-description={extra.description}>
-        <Icon name={extra.icon} size={15} /><span class="hz-tab-name">{extra.label}</span>
-      </Tab>
-    {/each}
-    <span class="hz-tabs-more">
-      <MenuButton text="More" class="hz-more" label={tabsView.dot ? 'More views (something needs a look)' : 'More views'}>
-        {#each extraTabs as extra (extra.id)}
-          <MenuItem title={extra.description} aria-current={tab === extra.id ? 'page' : undefined} onclick={() => store.pickScopeView(extra.id)}>
-            <Icon name={extra.icon} size={14} /><span class="hz-more-name">{extra.label}</span><span class="grow"></span>
-            {#each extra.badges as badge (badge.title)}<span class={`ws-tab-badge ${badge.tone}`.trim()} aria-label={badge.title}>{badge.text}</span>{/each}
-          </MenuItem>
-        {/each}
-      </MenuButton>
-      {#if tabsView.dot}<span class="hz-more-dot" aria-hidden="true"></span>{/if}
-    </span>
-  </nav>
 
 
   <div class="ws-panes">
@@ -541,7 +549,7 @@ const mainTabs = $derived.by((): ExtraTab[] => {
         {:else if store.draft}
           <ChatView draft />
         {:else if store.activeSession}
-          {#if scope?.openspec}<ChatView head={openspecHead} />{:else}<ChatView />{/if}
+          {#if scope?.openspec}<ChatView head={openspecHead} {workspaceBranch} />{:else}<ChatView {workspaceBranch} />{/if}
         {:else}
           <!-- A workspace with no session to open says so, in the app's empty-pane card (`hl-empty`): nothing is
                loading, so nothing spins. Starting one is the rail's and the header's job (`+ New session` in the
@@ -593,6 +601,15 @@ const mainTabs = $derived.by((): ExtraTab[] => {
 
 <style>
   .scm-warning { display: inline-flex; color: var(--warn); }
+  /* The views are part of the header: a row of their own in a narrow pane, beside the name and branch in a wide one. */
+  .hz-head { border-bottom: 1px solid var(--hairline); }
+  .hz-head > .hz-tabs { order: 10; flex: 1 1 100%; min-width: 0; margin: 0 -8px; border-bottom: 0; }
+  .hz-head.hz-one { padding-top: 0; }
+  .hz-head.hz-one > .hz-tabs { order: 0; flex: 0 0 auto; margin: 0 0 0 8px; padding: 0; }
+  .hz-head.hz-one > :global(.hz-tabs .hz-tab) { padding: 8px 6px; }
+  .hz-head.hz-one .hz-name { max-width: 24ch; }
+  /* A narrow pane keeps the icons; the names stay on hover and focus (`data-label`). */
+  .hz-head.hz-slim > :global(.hz-tabs .hz-tab-name) { display: none; }
   .scm-warning.ci { color: color-mix(in srgb, var(--error) 75%, var(--text)); }
   .hz-clone-err { color: var(--error); min-width: 0; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The workspace's folder, said once here: a session header used to repeat it under every session. It is the flexible

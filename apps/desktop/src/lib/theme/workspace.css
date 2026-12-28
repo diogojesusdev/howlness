@@ -1304,7 +1304,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-rail > .hz-scopes { flex: 1 1 auto; min-height: 0; }
 .hz-scopes { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .hz-scopes > .hz-scope-list { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; }
-.hz-main { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 6px; min-width: 0; min-height: 0; padding: 6px 8px 8px; }
+.hz-main { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; min-width: 0; min-height: 0; padding: 6px 8px 8px; }
 .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; }
 .hz-scopes { gap: 6px; grid-template-columns: minmax(0, 1fr); }
 .hz-scope-list { list-style: none; margin: 0; padding: 1px 0; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 2px; }
@@ -1323,7 +1323,7 @@ body.ws-resizing-row, body.ws-resizing-row * { cursor: row-resize !important; us
 .hz-scope-menu { flex: none; display: flex; }
 .hz-scope-input { flex: 1; min-width: 0; padding: 3px 6px; font: inherit; font-size: var(--type-control); font-weight: 600; color: inherit; background: var(--surface-panel); border: 1px solid var(--primary); border-radius: 0; }
 /* the ··· stays out of the way until the row is hovered or focused (or its menu is open); it keeps its place, so nothing shifts */
-.hz-scope-more { display: inline-flex; align-items: center; justify-content: center; width: 0; min-width: 1px; margin-right: -1px; overflow: hidden; align-self: stretch; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1; padding: 0; cursor: pointer; opacity: 0; }
+.hz-scope-more { order: -1; display: inline-flex; align-items: center; justify-content: center; width: 0; min-width: 1px; margin-right: -1px; overflow: hidden; align-self: stretch; border: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1; padding: 0; cursor: pointer; opacity: 0; }
 .hz-scope-row:hover .hz-scope-more, .hz-scope-row:focus-within .hz-scope-more, .hz-scope-more[aria-expanded="true"] { width: 30px; margin-right: 0; opacity: 1; }
 .hz-scope-more:hover, .hz-scope-more[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--text-bright) 10%, transparent); }
 /* Starting a session is the main thing you do with a repo or folder: its + keeps its slot at rest, one click away
@@ -1430,7 +1430,7 @@ a.ws-chip:hover { border-color: color-mix(in srgb, var(--neutral) 45%, transpare
   .hz-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
   .hz-layout > .ws-divider { display: none; }
   .hz-rail { max-height: 18dvh; }
-  .hz-main { grid-template-rows: auto auto minmax(0, 1fr); }
+  .hz-main { grid-template-rows: auto minmax(0, 1fr); }
   .hz-chat-pane { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 }
 

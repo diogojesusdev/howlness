@@ -436,7 +436,7 @@ test('keeps the completed answer visible during a silent checklist reminder and 
 
   await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
-  await expect(page.getByTitle('1 of 1 steps done')).toBeVisible();
+  await expect(page.locator('.hl-plan-chip')).toContainText('1/1');
   await expect(answer).toBeVisible();
   await expect(processHeads).toHaveCount(originalProcessCount);
   await page.screenshot({ path: testInfo.outputPath('answer-during-reminder.png') });
@@ -445,7 +445,7 @@ test('keeps the completed answer visible during a silent checklist reminder and 
   await expect(answer).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(answer).toBeVisible();
-  await expect(page.getByTitle('1 of 1 steps done')).toBeVisible();
+  await expect(page.locator('.hl-plan-chip')).toContainText('1/1');
   await expect(processHeads).toHaveCount(originalProcessCount);
   expect(pageErrors).toEqual([]);
 });
@@ -556,7 +556,7 @@ test('starts a session from the repo or folder row, with the caret in the compos
 test('starts a top-level session with + New, under No workspace', async ({ page }) => {
   await openScope(page);
   // The rail header's quiet icon button (the tooltip is its label), not a "+ New" pill.
-  await page.getByRole('button', { name: /^New session, with no repo or folder/ }).click();
+  await page.getByRole('button', { name: 'New session with no workspace' }).click();
   await expect(page.locator('.hz-id h2').last()).toHaveText('New session · No workspace');
   // The app's own folder never becomes a workspace row; its sessions get a section of their own.
   await expect(page.locator('.hz-none-name')).toContainText('No workspace');
@@ -676,7 +676,7 @@ test('shows queued user messages but not automatic plan reminders', async ({ pag
   await card.getByRole('button', { name: 'Send answer' }).click();
   await waitForAssistant(page, 'Please include the migration notes');
   await expect(queue).toHaveCount(0);
-  await expect(page.locator('.hl-plan')).toBeVisible();
+  await expect(page.locator('.hl-plan-chip')).toBeVisible();
   await expect(page.getByText(/Todo list \(shown in the session header\)|has not been touched since it was written|NO_REPLY/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -739,26 +739,25 @@ test('Enter sends a message into the running turn, listed as unread until the ag
   await expect(page.getByText(/Cancelled|You stopped/)).toHaveCount(0);
 });
 
-// The plan opens expanded and the reader's open or folded choice follows them to the next session (bf2c8902).
-test('opens session todos expanded and keeps a fold across sessions', async ({ page }) => {
+// The plan is a chip in the session header until it is opened, and that choice follows the reader to the next session.
+test('opens session todos from the header chip and keeps the choice across sessions', async ({ page }) => {
   await openScope(page);
   await startSession(page, '[plan] Check the release notes');
-  const plan = page.locator('.hl-plan').getByRole('button', { name: /^Ship it: Check the release notes/ });
+  const chip = page.locator('.hl-plan-chip');
   const steps = page.locator('.hl-plan-todos');
 
-  await expect(plan).toContainText('1/3');
-  await expect(plan).toHaveAttribute('aria-expanded', 'true');
-  await expect(steps.getByText('Make the change')).toBeVisible();
-  await plan.press('Enter');
-  await expect(plan).toHaveAttribute('aria-expanded', 'false');
+  await expect(chip).toContainText('1/3');
+  await expect(chip).toHaveAttribute('aria-expanded', 'false');
   await expect(steps).toHaveCount(0);
+  await chip.press('Enter');
+  await expect(chip).toHaveAttribute('aria-expanded', 'true');
+  await expect(steps.getByText('Make the change')).toBeVisible();
 
   await waitForAssistant(page, 'mock provider');
   await startSession(page, '[plan] Prepare the release checklist');
-  const nextPlan = page.locator('.hl-plan').getByRole('button', { name: /^Ship it: Prepare the release checklist/ });
-  await expect(nextPlan).toContainText('1/3');
-  await expect(nextPlan).toHaveAttribute('aria-expanded', 'false');
-  await expect(steps).toHaveCount(0);
+  await expect(chip).toHaveAttribute('aria-label', /1 of 3 steps done/);
+  await expect(chip).toHaveAttribute('aria-expanded', 'true');
+  await expect(steps.getByText('Make the change')).toBeVisible();
 });
 
 test('renders rich chat widgets and switches tabs', async ({ page }) => {

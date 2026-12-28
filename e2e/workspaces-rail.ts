@@ -161,7 +161,7 @@ export async function checkReviewSessionSelection(page: Page, screenshotPath?: s
   const session = (
     id: string, scopeId: string, title: string, kind: SessionSummary['kind'], archivedAt: string | null = null,
   ): SessionSummary => ({
-    id, scopeId, title, kind, state: 'running', createdAt: stamp, updatedAt: stamp, archivedAt,
+    id, scopeId, title, kind, state: 'idle', createdAt: stamp, updatedAt: stamp, archivedAt,
     cwd: process.env.E2E_WORKSPACE!, costUsd: 0, tokens: 0, plan: { goal: null, todos: [] },
   } as SessionSummary);
   const sessions = [
@@ -506,14 +506,13 @@ export async function narrowWorkspacesRail(page: Page): Promise<void> {
 
 export async function checkWorkspacesRailHead(page: Page): Promise<void> {
   const rail = page.locator('.hz-rail');
-  // One quiet icon button for adding (it opens a small menu: a workspace, or a multi-repo one), and the Copilot app's
-  // import when that app is installed. Both have to fit beside the title at the rail's minimum width.
-  const menu = rail.getByRole('button', { name: 'Add workspace' });
-  const copilotImport = rail.getByRole('button', { name: 'Import Workspaces From Copilot' });
+  // One quiet + for everything that can be added (a small menu; the Copilot app's import is in it when that app is
+  // installed). It has to fit beside the title at the rail's minimum width.
+  const menu = rail.getByRole('button', { name: 'Add a workspace or a session' });
   const collapse = rail.getByRole('button', { name: 'Collapse the repos and folders panel' });
   await expect(menu).toBeVisible();
-  await expect(copilotImport).toBeVisible();
   await menu.click();
+  await expect(page.getByRole('menuitem', { name: /^Import from Copilot/ })).toBeVisible();
   const workspaceOption = page.getByRole('menuitem', { name: /^Workspace\b/ });
   const multiRepoOption = page.getByRole('menuitem', { name: /^Multi-repo workspace\b/ });
   await expect(workspaceOption).toBeVisible();

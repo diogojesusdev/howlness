@@ -67,6 +67,7 @@ import RewindDialog from './RewindDialog.svelte';
 import Pickers from './Pickers.svelte';
 import NextSteps from './NextSteps.svelte';
 import PlanPanel from './PlanPanel.svelte';
+import PlanChip from './PlanChip.svelte';
 import RelatedSessions from './RelatedSessions.svelte';
 import PromptRail from './PromptRail.svelte';
 import Spinner from './Spinner.svelte';
@@ -90,9 +91,12 @@ import { clearHighlights, openAncestors, paintHighlights, scanRanges } from '../
 let {
   draft = false,
   head,
+  workspaceBranch = null,
 }: {
   draft?: boolean;
   head?: Snippet<[SessionSummary]>;
+  /** The branch the workspace header already names: a session on it does not repeat it. */
+  workspaceBranch?: string | null;
 } = $props();
 
 let scroller = $state<HTMLDivElement | undefined>();
@@ -1631,11 +1635,12 @@ const kindLabel = $derived(session && !lead && !stage
         {:else}
           {#if session.emoji}<span class="hl-title-emoji" aria-hidden="true">{session.emoji}</span>{/if}
           <h2 class="hl-session-title" ondblclick={() => { if (isSide) return; renaming = true; renameText = session.title; }} title={titleTooltip}>{headTitle}</h2>
-          {#if !isSide}<IconButton bare action="edit" size="sm" class="hl-title-edit" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />{/if}
+          {#if !isSide}<IconButton bare action="edit" size="sm" class="hl-title-edit hl-reveal" label="Rename this session" onclick={() => { renaming = true; renameText = session.title; }} />{/if}
         {/if}
         {#if recovery}<Chip variant="tag" title={recovery.title}><Icon name={recovery.tone === 'error' ? 'triangle-alert' : 'rotate-cw'} size={11} /> {recovery.label}</Chip>{/if}
         {#if session.state === 'needs'}<Chip variant="tag" tone="warn"><Icon name="circle-alert" size={12} />needs you</Chip>{/if}
         <span class="grow"></span>
+        {#if store.reviewChat?.sessionId !== session.id || session.state === 'running'}<PlanChip />{/if}
         <div class="hl-head-chips">
           {#if reviewOf && store.reviewChat?.sessionId === session.id}
             <IconButton bare size="sm" action="open-session" label="Open this session in the Workspace tab" onclick={() => store.openReviewSession(session.scopeId, session.id)} />
@@ -1649,7 +1654,7 @@ const kindLabel = $derived(session && !lead && !stage
               <Icon name="handoff" size={12} />Continued from {continuedFrom.title}
             </Button>
           {/if}
-          {#if session.branch}
+          {#if session.branch && (branchLink || session.branch !== workspaceBranch)}
             {#if branchLink}
               <!-- The branch has a pull request: the quiet chip becomes a link to it, with the PR marker beside the name. -->
               <button type="button" class="hl-chip hl-chip-quiet hl-branch hl-branch-link" data-tip={branchLink.title} aria-label={branchLink.title}
@@ -1669,6 +1674,8 @@ const kindLabel = $derived(session && !lead && !stage
           {#each reviewJira as link (link.key)}
             <IconButton quiet icon="jira" label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
           {/each}
+          <!-- Shown while the pointer or the keyboard is on the header; their room is kept, so nothing shifts. -->
+          <span class="hl-reveal hl-reveal-group" class:hl-reveal-on={findOpen}>
           <IconButton quiet icon="search" label={keyHint('Find in session (Ctrl+F)')} active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
           {#if !store.remote}
             <IconButton quiet icon="link-2" label="Copy a link that opens this session" onclick={() => void copyLink()} />
@@ -1677,6 +1684,7 @@ const kindLabel = $derived(session && !lead && !stage
           {#if canSide}
             <IconButton quiet action="side-chat" label={hasSide ? 'Open the side chat of this session' : 'New side chat: a discardable copy of this session, beside it'} onclick={openSideChat} />
           {/if}
+          </span>
           {#if isSide}
             <span class="ws-head-menu">
               <IconButton quiet icon="more" label="More for this side chat" expanded={menu} onclick={() => (menu = !menu)} />
@@ -2368,6 +2376,10 @@ const kindLabel = $derived(session && !lead && !stage
      drops what says least, and the actions at the end never shrink, so the icons never overlap whatever the width. */
   .ws-chat-head { container: chat-head / inline-size; }
   .ws-chat-head .hz-head-actions { flex: none; }
+  .hl-reveal-group { display: inline-flex; align-items: center; gap: 3px; }
+  @media (hover: hover) {
+    .hz-id:not(:hover):not(:focus-within) :global(.hl-reveal:not(.hl-reveal-on)) { opacity: 0; }
+  }
   @container chat-head (max-width: 1100px) { .hl-head-chips > :global(.hl-opt) { display: none; } }
   @container chat-head (max-width: 720px) {
     .hl-lead-text { display: none; }
