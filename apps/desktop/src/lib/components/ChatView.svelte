@@ -1655,18 +1655,19 @@ const kindLabel = $derived(session && !lead && !stage
             <IconButton quiet icon="jira" label={link.label} title={link.title} onclick={() => void openExternal(link.url)} />
           {/each}
           <IconButton quiet icon="search" label={keyHint('Find in session (Ctrl+F)')} active={findOpen} onclick={() => (findOpen ? closeFind() : openFind())} />
+          {#if !store.remote}
+            <IconButton quiet icon="link-2" label="Copy a link that opens this session" onclick={() => void copyLink()} />
+          {/if}
+          <IconButton quiet icon="eraser" label="Clear…" onclick={() => (clearOpen = true)} />
+          <!-- What is left after Copy link and Clear: a lead has only the backend switch; nothing left, no menu. -->
+          {#if !lead || (switchTarget && !store.remote)}
           <span class="ws-head-menu">
-            <IconButton quiet icon="more" label={lead ? 'Clear' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
+            <IconButton quiet icon="more" label={lead ? 'Switch backend' : stage ? 'Archive or delete session' : 'Rename, archive or delete'} expanded={menu} onclick={() => (menu = !menu)} busy={!!actionBusy} />
             {#if menu}
               <Menu>
                 {#if !lead && !stage}
                   <MenuItem action="edit" onclick={() => { menu = false; renaming = true; renameText = session.title; }}>
                     Rename…
-                  </MenuItem>
-                {/if}
-                {#if !store.remote}
-                  <MenuItem title="Copy a link that opens this session" onclick={() => { menu = false; void copyLink(); }}>
-                    <Icon name="link-2" size={14} />Copy link
                   </MenuItem>
                 {/if}
                 {#if switchTarget && !store.remote}
@@ -1683,9 +1684,6 @@ const kindLabel = $derived(session && !lead && !stage
                     Archive
                   </MenuItem>
                 {/if}
-                <MenuItem title="Clear the view, or delete the history" onclick={() => { menu = false; clearOpen = true; }}>
-                  <Icon name="eraser" size={14} />Clear…
-                </MenuItem>
                 {#if !lead}
                   <MenuItem action="delete" onclick={remove}>
                     Delete…
@@ -1694,6 +1692,7 @@ const kindLabel = $derived(session && !lead && !stage
               </Menu>
             {/if}
           </span>
+          {/if}
         </div>
       </div>
       {#if head}{@render head(session)}{/if}

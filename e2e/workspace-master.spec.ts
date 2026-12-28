@@ -121,12 +121,13 @@ test('a Workspace Master shows the sessions it launched with their state, and op
   await expect(badge).toContainText('workspace-master');
   await expect(page.getByRole('group', { name: 'Workspace Master', exact: true })).toBeFocused();
 
-  // A lead cannot be deleted or archived, only cleared: its menu button says so.
-  await page.getByRole('button', { name: 'Clear', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: /^Clear/ })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /^Delete/ })).toHaveCount(0);
-  await expect(page.getByRole('menuitem', { name: /^Archive/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  // A lead cannot be deleted or archived, only cleared: the header shows Clear… as a button, and no ⋯ menu is left.
+  await page.getByRole('button', { name: 'Clear…', exact: true }).click();
+  const clearDialog = page.getByRole('dialog', { name: 'Clear this session' });
+  await expect(clearDialog).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /^(Delete|Archive)/ })).toHaveCount(0);
+  await clearDialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(clearDialog).toHaveCount(0);
 
   await railLaunched.getByRole('button', { name: 'Open Helper', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);

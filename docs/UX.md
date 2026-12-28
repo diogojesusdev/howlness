@@ -452,7 +452,7 @@ repo with no picked mode gets no manual-deploy warning and no next step. The gra
   and of No workspace, not only the ordinary ones; archived rows stay out, their header having its own trash. Entering
   it opens the groups it acts on, and folding one takes its rows out of the selection: never a ticked row off screen.
 - **A permanent lead is cleared from its rail row too.** The Workspace Master and Change Master cards' ⋯ menu carries
-  Clear… (the same Clear view / Delete history dialog as the chat menu): they cannot be archived or deleted, and Delete
+  Clear… (the same Clear view / Delete history dialog as the chat header's Clear… button): they cannot be archived or deleted, and Delete
   history clears the conversation in place so the lead stays in the rail, empty, with its place and settings; its own
   cost and token totals reset, while a Change Master's spend stays in its change's total (ADR-0051).
 - **An archived change keeps its Change Master, read-only.** An archived OpenSpec change that still has sessions shows
