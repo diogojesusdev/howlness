@@ -18,7 +18,7 @@ import { railSharedSessions, sharedProviderLabel, sharedWorking, type SharedSess
 import { duplicateSharedToLocal, moveSessionToShared } from '../sessionTransfer';
 import { canMoveToShared } from '../sessionTransferRules';
 import { fmtClock, fmtCredits, fmtTime, fmtUsdCents } from '../format';
-import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText } from '../orchestration';
+import { awaitsApproval, leadClearNote, leadRole, nestLaunched, stateMark, waitingText, workingCount } from '../orchestration';
 import { railGroups, type RailGroup, type RailRowInfo } from '../railGroups';
 import { countSummarySession, emptySummaryCounts, railSummaryState, summaryMark, type SummaryCounts } from '../railSummary';
 import { moveBlock, orderedSessions, pruneSessionOrder, railBlocks, readSessionOrder, writeSessionOrder, type RailBlock, type SessionOrder } from '../railOrder';
@@ -536,11 +536,19 @@ function selectAllSessions(scopeId: string, sessions: SessionSummary[]) {
   setSelected(selected.length === sessions.length ? [] : sessions.map((session) => session.id));
 }
 
+/** Working sessions among the selected rows: they are named in the bar and asked about before they are removed. */
+function workingPicked(sessions: SessionSummary[]): number {
+  return workingCount(sessions.filter((session) => selected.includes(session.id)));
+}
+const workingText = (count: number): string => `${count} working session${count === 1 ? '' : 's'}`;
+
 async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
   const ids = selected.filter((id) => sessions.some((session) => session.id === id));
   if (ids.length === 0) return;
   const count = `${ids.length} session${ids.length === 1 ? '' : 's'}`;
-  if (!(await confirmAction({ title: `Delete ${count} from ${scope.label}?`, body: `Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete', tone: 'danger' }))) return;
+  const working = workingPicked(sessions);
+  const warning = working > 0 ? `Includes ${workingText(working)}, still running.\n\n` : '';
+  if (!(await confirmAction({ title: `Delete ${count} from ${scope.label}?`, body: `${warning}Their chats are removed for good; worktrees on disk stay.${scope.openspec ? ' Their cost stays in the totals of their changes.' : ''}`, action: 'Delete', tone: 'danger' }))) return;
   bulkBusy = scope.id;
   try {
     await store.deleteSessions(ids);
@@ -555,6 +563,9 @@ async function deleteSelected(scope: Scope, sessions: SessionSummary[]) {
 async function archiveSelected(scope: Scope, sessions: SessionSummary[]) {
   const ids = selected.filter((id) => sessions.some((session) => session.id === id));
   if (ids.length === 0) return;
+  // Archiving is undoable, so it only asks when a working session is in the pick.
+  const working = workingPicked(sessions);
+  if (working > 0 && !(await confirmAction({ title: `Archive ${ids.length} session${ids.length === 1 ? '' : 's'} from ${scope.label}?`, body: `Includes ${workingText(working)}, still running. Archived sessions leave the list and stop their background commands.`, action: 'Archive', icon: 'archive', tone: 'danger' }))) return;
   bulkBusy = scope.id;
   try {
     const done = await store.archiveSessions(ids);
@@ -1123,6 +1134,15 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   {:else if session.emoji}<span class="hz-sess-emoji" aria-hidden="true">{session.emoji}</span>{/if}
 {/snippet}
 
+{#snippet rowTrail(session: SessionSummary, mark: ReturnType<typeof stateMark>, archived: boolean, withAge: boolean)}
+  {#if !archived && session.contact}<ContactMark {session} />{/if}
+  {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
+  <QueuedMark count={session.queued ?? 0} />
+  <!-- The state sits at the row's right end, before the age: the left slot says what the session is. -->
+  {#if mark}<span class="hz-sess-state"><StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} /></span>{/if}
+  {#if withAge}{@render stageAge(session)}{/if}
+{/snippet}
+
 {#snippet stageAge(session: SessionSummary)}
   <span class="hz-sess-age" class:superseded={superseded.has(session.id)}>{sessionAge(session)}</span>
 {/snippet}
@@ -1225,11 +1245,11 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
             {#if stage}
               {@render stageTag(scopeId, session, false)}
               {@render stageSubject(scopeId, session)}
-              {@render stageAge(session)}
             {:else}
               <span class="hz-sess-name">{session.title || 'Untitled session'}</span>
-              {#if tile}{@render stageAge(session)}{/if}
             {/if}
+            <!-- Selecting never hides what a session is doing: a working one must stay recognisable before it is archived or deleted. -->
+            {@render rowTrail(session, mark, false, !!stage || tile)}
           </span>
           {#if session.openspec && !stage && !tile}<span class="hz-sess-agent">{@render stageTag(scopeId, session, !tile)}</span>{/if}
         </span>
@@ -1277,12 +1297,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
               <span class="hz-sess-name" role="presentation" ondblclick={(event) => { event.stopPropagation(); if (!archived && !session.sharedId) startSessionRename(session, session.title || 'Untitled session'); }}>{session.title || 'Untitled session'}</span>
               {#if session.sharedId}<span class="hz-shared-tag" data-tip={`Moved to ${sharedConnection.url || 'the shared server'}`}><Icon name="plug" size={9} /><span>Shared</span></span>{/if}
             {/if}
-            {#if !archived && session.contact}<ContactMark {session} />{/if}
-            {#if !archived}<SubagentMark activity={subagentActivity.get(session.id)} />{/if}
-            <QueuedMark count={session.queued ?? 0} />
-            <!-- The state sits at the row's right end, before the age: the left slot says what the session is. -->
-            {#if mark}<span class="hz-sess-state"><StateMark state={mark} check={false} unread={mark === 'done' && sessionUnread(session)} seed={session.id} approval={awaitsApproval(session)} title={mark === 'needs' ? waitingText(session) : undefined} /></span>{/if}
-            {#if stage || tile}{@render stageAge(session)}{/if}
+            {@render rowTrail(session, mark, archived, !!stage || tile)}
           </span>
           {#if session.openspec && !stage && !tile}
             <!-- The stage says what the session is for; the agent behind it is not shown in the rail. -->
@@ -1820,7 +1835,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           <!-- Every row the scope lists: its own sessions and its PR reviews. A review row selects like any other. -->
           {@const selectable = [...sessions, ...reviews]}
           <div class="hz-bulk" role="group" aria-label={`Archive or delete sessions in ${scope.label}`}>
-            <span class="hz-bulk-count">{selected.length} selected</span>
+            <span class="hz-bulk-count">{selected.length} selected{#if workingPicked(selectable) > 0}<span class="hz-bulk-working"> · {workingPicked(selectable)} working</span>{/if}</span>
             <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(scope.id, selectable)}>
               {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
             </button>
@@ -1928,7 +1943,7 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
           {#if selectingFor === id}
             {@const selectable = [...noWorkspace.live, ...noWorkspace.reviews]}
             <div class="hz-bulk" role="group" aria-label="Archive or delete sessions with no workspace">
-              <span class="hz-bulk-count">{selected.length} selected</span>
+              <span class="hz-bulk-count">{selected.length} selected{#if workingPicked(selectable) > 0}<span class="hz-bulk-working"> · {workingPicked(selectable)} working</span>{/if}</span>
               <button type="button" class="hz-bulk-link" onclick={() => selectAllSessions(id, selectable)}>
                 {selected.length === selectable.length && selectable.length > 0 ? 'None' : 'All'}
               </button>
@@ -2325,7 +2340,8 @@ function shownTitle(scopeId: string, session: SessionSummary): string {
   .hz-sess.checked { background: color-mix(in srgb, var(--primary) 10%, transparent); }
   .hz-sess-selecting .hz-sess-name { color: var(--text); }
   .hz-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0 2px 3px; padding: 4px 6px; border: 1px solid var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
-  .hz-bulk-count { flex: 1; min-width: 0; color: var(--accent); font-size: var(--type-hint); font-weight: 600; white-space: nowrap; }
+  .hz-bulk-count { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--accent); font-size: var(--type-hint); font-weight: 600; white-space: nowrap; }
+  .hz-bulk-working { color: var(--running); }
   .hz-bulk-link, .hz-bulk-cancel { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: var(--type-hint); cursor: pointer; }
   .hz-bulk-link:hover, .hz-bulk-cancel:hover { color: var(--text); }
   .hz-bulk-archive, .hz-bulk-delete { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--error); background: transparent; color: var(--error); font-family: inherit; font-size: var(--type-hint); cursor: pointer; }
