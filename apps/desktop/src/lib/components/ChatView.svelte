@@ -318,7 +318,8 @@ const strip = $derived.by(() => {
 });
 const turnStart = $derived(running ? store.timeline.findLast((item) => item.kind === 'user')?.at ?? null : null);
 const liveSince = $derived(hiddenActivity?.since ?? turnStart);
-const liveMs = $derived(liveSince ? Math.max(0, now - Date.parse(liveSince)) : null);
+/** No clock on a quiet notification turn: it is not work the user asked for. */
+const liveMs = $derived(liveSince && !notificationTurn ? Math.max(0, now - Date.parse(liveSince)) : null);
 
 /** The frame that will pin the thread, if one is pending: several updates in one frame share it. */
 let pinFrame = 0;

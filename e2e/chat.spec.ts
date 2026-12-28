@@ -511,6 +511,8 @@ test('notifies the desktop bridge once for each real background run', async ({ p
     sockets.push(socket);
   });
   await openScope(page);
+  // Opening the workspace selects its Workspace Master, and a session on screen sends no notification: look elsewhere.
+  await newSessionButton(page).click();
   await expect.poll(() => sockets.length).toBe(1);
   const notices = await page.evaluateHandle(() => {
     const received: Array<{ title: string; body: string }> = [];
